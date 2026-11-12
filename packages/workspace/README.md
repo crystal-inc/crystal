@@ -631,6 +631,12 @@ Opening stored data upgrades the complete source before admitting the runtime:
   Incoming snapshot replacements use the same nondestructive admission boundary.
   Current opens reuse
   the same model without a second snapshot decode/replay.
+- **Authoritative server state (Yjs):** a document awaiting authority runs the
+  same chain on the server's head in `completeFreshHydration('authoritative')`,
+  before today's schema checks, under `WORKSPACE_SCHEMA_UPGRADE_ORIGIN`
+  (`/migrations`): untracked by history and skipped by the realtime outbox, so a
+  view-only client never publishes it. The server copy keeps its schema until
+  the server migrates it.
 - **Isolated snapshots:** the same transformations run in memory before today's
   root/schema validators. Server loaders supply all raw trailing rows before this
   admission. A writable server load durably checkpoints schema changes under the
