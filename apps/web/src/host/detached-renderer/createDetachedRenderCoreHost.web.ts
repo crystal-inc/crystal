@@ -26,7 +26,14 @@ import {
 } from '@repo/renderer';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import {
+  DeltaSerializerV2,
+  type SerializerPrograms,
+} from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import {
+  createScenePrograms,
+  type ScenePrograms,
+} from '@repo/renderer/render-core/channels/scenePrograms';
 import { sha256Bytes } from '@repo/shared';
 import {
   createCandidateResourceDecoder,
@@ -51,6 +58,7 @@ type DetachedCore = Pick<
   | 'registerFont'
   | 'registerAsset'
   | 'registerAssetRgba'
+  | 'registerProgram'
   | 'resizeSurface'
   | 'setViewport'
   | 'setBackground'
@@ -87,6 +95,7 @@ export interface DetachedRenderCoreHostDependencies {
     graph: SceneGraph,
     localScene: unknown,
     textLayoutMetrics: TextLayoutMetricsProvider,
+    programs: SerializerPrograms,
   ) => DetachedSerializer;
   readonly createExportChannel: (
     rasterExport: DetachedCore['rasterExport'],
@@ -105,7 +114,7 @@ const defaultDependencies: DetachedRenderCoreHostDependencies = {
   loadCore: (canvas, callbacks) => loadRenderCore(canvas, callbacks),
   createResourceDecoder: () => createCandidateResourceDecoder(),
   createLocalScene: (graph) => new LocalScene(graph),
-  createSerializer: (graph, localScene, textLayoutMetrics) =>
+  createSerializer: (graph, localScene, textLayoutMetrics, programs) =>
     new DeltaSerializerV2(
       graph,
       localScene as LocalScene,
@@ -114,6 +123,8 @@ const defaultDependencies: DetachedRenderCoreHostDependencies = {
       undefined,
       () => textLayoutMetrics,
       MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+      undefined,
+      programs,
     ),
   createExportChannel: (rasterExport, resolveId) =>
     createRenderCoreExportChannel(rasterExport, resolveId),
@@ -292,6 +303,8 @@ export function createDetachedRenderCoreHost(
       let settleUsed = false;
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
+      /** The candidate scene's program definitions, registered with this session's core. */
+      let scenePrograms: ScenePrograms | null = null;
       let registeredGraph: SceneGraph | null = null;
       let candidateMetrics: TextLayoutMetricsProvider | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
@@ -475,10 +488,12 @@ export function createDetachedRenderCoreHost(
               serializer!.resolveFontId(family, weight, italic),
           );
           candidateMetrics = textLayoutMetrics;
+          scenePrograms = createScenePrograms(input.source.listPrograms());
           const nextSerializer = dependencies.createSerializer(
             input.graph,
             localScene,
             textLayoutMetrics,
+            scenePrograms.serializer,
           );
           serializer = nextSerializer;
           registeredGraph = input.graph;
@@ -512,6 +527,10 @@ export function createDetachedRenderCoreHost(
               image.height,
             );
           }
+          // Before any delta: the snapshot's program usages name these numbers.
+          assertCoreAvailable();
+          assertSignal(input.signal);
+          scenePrograms.registerAll(sessionCore);
           stage = 'resources-ready';
           return resources.acknowledgements;
         } catch (error) {
@@ -987,6 +1006,7 @@ export function createDetachedRenderCoreHost(
         for (const cleanup of [
           disposeDecoder,
           () => serializer?.dispose(),
+          () => scenePrograms?.dispose(),
           teardownCore,
           () => {
             retainedGeometry.clear();

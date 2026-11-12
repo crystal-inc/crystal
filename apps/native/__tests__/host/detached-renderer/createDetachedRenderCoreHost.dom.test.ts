@@ -56,6 +56,7 @@ const EMPTY_SOURCE = Object.freeze({
   getImage: () => undefined,
   listFonts: () => [],
   listImages: () => [],
+  listPrograms: () => [],
 }) as FrozenSceneResourceSourceV1;
 
 const VIEWPORT: SceneRasterizerViewportV1 = Object.freeze({

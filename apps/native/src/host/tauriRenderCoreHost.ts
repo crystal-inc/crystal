@@ -858,6 +858,14 @@ export function createTauriRenderCoreHost(
         ),
       );
     },
+    // A program definition's registration payload carries its own wire id.
+    // Ordered with the frame commits, so it lands before the delta naming it.
+    registerProgram(bytes): void {
+      fireVoid('register_program', bytes);
+    },
+    unregisterProgram(wireId): void {
+      fireVoid('unregister_program', { id: wireId });
+    },
     registerAnimationClip(clipId, bytes): void {
       fireVoid('register_animation_clip', withHeader([clipId], bytes));
     },

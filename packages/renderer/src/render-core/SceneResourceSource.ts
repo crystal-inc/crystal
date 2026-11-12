@@ -3,6 +3,7 @@ import {
   type NativeSceneResourceBundleV2,
 } from '@repo/engine/serialization';
 
+import type { ProgramDefinition } from '@repo/paint';
 import type { CandidateRenderRequiredResourceV1 } from './candidateRenderContracts';
 
 type CandidateRenderFontResourceV1 = Extract<
@@ -36,6 +37,11 @@ export interface FrozenSceneResourceSourceV1 {
   getImage(id: string): FrozenSceneImageResourceV1 | undefined;
   listFonts(): readonly FrozenSceneFontResourceV1[];
   listImages(): readonly FrozenSceneImageResourceV1[];
+  /**
+   * The program definitions the scene's program fills and effects name,
+   * ordered by id. A renderer registers them before drawing the scene.
+   */
+  listPrograms(): readonly ProgramDefinition[];
 }
 
 const verifiedSources = new WeakSet<FrozenSceneResourceSourceV1>();
@@ -117,6 +123,11 @@ export function createFrozenSceneResourceSource(
     }),
   );
 
+  // The bundle carries validated definitions; each read hands out a private copy.
+  const programs: readonly ProgramDefinition[] = (input.programs ?? []).map(
+    ({ contentHash: _contentHash, ...program }) =>
+      structuredClone(program) as ProgramDefinition,
+  );
   const source: FrozenSceneResourceSourceV1 = {
     kind: 'frozen',
     getFont: (key) => {
@@ -138,6 +149,10 @@ export function createFrozenSceneResourceSource(
     },
     listFonts: () => Object.freeze(fonts.map(cloneFont)),
     listImages: () => Object.freeze(images.map(cloneImage)),
+    listPrograms: () =>
+      Object.freeze(
+        programs.map((program) => structuredClone(program) as ProgramDefinition),
+      ),
   };
   Object.freeze(source);
   verifiedSources.add(source);

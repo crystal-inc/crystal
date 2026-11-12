@@ -29,6 +29,7 @@ const EMPTY_SOURCE = Object.freeze({
   getImage: () => undefined,
   listFonts: () => [],
   listImages: () => [],
+  listPrograms: () => [],
 }) as FrozenSceneResourceSourceV1;
 
 const REGISTER_INPUT: SceneRasterizerRegisterResourcesInputV1 = {
@@ -373,6 +374,52 @@ describe('detached render-core host through Full readiness', () => {
     expect(fakes.core.applyDeltas).not.toHaveBeenCalled();
   });
 
+  it('registers the scene program definitions with the session core before the bulk', async () => {
+    const wave = {
+      id: 'wave',
+      name: 'Wave',
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [],
+    };
+    const fakes = setup();
+    const registerProgram = vi.fn((bytes: Uint8Array) => {
+      fakes.order.push('register-program');
+      return new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
+    });
+    Object.assign(fakes.core, { registerProgram });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...REGISTER_INPUT,
+      source: { ...EMPTY_SOURCE, listPrograms: () => [wave] },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    await session.readiness.applySnapshot({
+      selection: { rootIds: ['first', 'second'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+
+    expect(registerProgram).toHaveBeenCalledTimes(1);
+    expect(fakes.order.indexOf('register-program')).toBeLessThan(
+      fakes.order.indexOf('apply'),
+    );
+    // The serializer encodes usages against the same definitions and numbers.
+    const programs = vi.mocked(fakes.dependencies.createSerializer!).mock
+      .calls[0]![3];
+    expect(programs.definitions.get('wave')).toEqual(wave);
+    expect(programs.ids!.existingIdFor('wave')).toBe(
+      registerProgram.mock.results[0]!.value,
+    );
+    await session.dispose();
+  });
+
   it('serializes, registers all ready resources, configures the surface, then pushes one bulk', async () => {
     const decoded: DecodedCandidateResources = Object.freeze({
       acknowledgements: Object.freeze([]),
@@ -455,6 +502,7 @@ describe('detached render-core host through Full readiness', () => {
         .calls[0]![0],
       fakes.localScene,
       expect.objectContaining({ internFont: expect.any(Function), measureText: expect.any(Function) }),
+      expect.objectContaining({ definitions: expect.any(Object) }),
     );
     expect(fakes.canvases[0]).toMatchObject({ width: 21, height: 7 });
     expect(fakes.resizeObserved).toEqual([[21, 7]]);
