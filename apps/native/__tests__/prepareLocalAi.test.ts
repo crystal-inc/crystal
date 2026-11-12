@@ -341,3 +341,49 @@ it('requires Node 22.13 or later, where node:sqlite needs no flag', async () => 
       'LOCAL_AI_NODE_RUNTIME_INCOMPATIBLE',
     );
 });
+
+it('leaves Finder metadata out of the packaged helper and its manifest', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-ds-store-'));
+  const artifactDirectory = join(root, 'source');
+  const destination = join(root, 'bundle');
+  await mkdir(join(artifactDirectory, 'assets', 'icons'), { recursive: true });
+  await writeFile(join(artifactDirectory, 'executor.mjs'), '');
+  await writeFile(join(artifactDirectory, 'assets', 'prompt.txt'), 'prompt');
+  await writeFile(join(artifactDirectory, '.DS_Store'), 'finder');
+  await writeFile(join(artifactDirectory, 'assets', '.DS_Store'), 'finder');
+  await writeFile(
+    join(artifactDirectory, 'assets', 'icons', '.DS_Store'),
+    'finder',
+  );
+  const nodeBinary = join(root, 'node');
+  await writeFile(nodeBinary, 'portable-node');
+  const npmDirectory = join(root, 'npm');
+  await mkdir(join(npmDirectory, 'bin'), { recursive: true });
+  await writeFile(join(npmDirectory, 'bin', 'npm-cli.js'), 'npm cli fixture');
+  await writeFile(join(npmDirectory, '.DS_Store'), 'finder');
+  const manifest = await prepareLocalAi(
+    {
+      artifactDirectory,
+      nodeBinary,
+      npmDirectory,
+      targetArch: 'arm64',
+      destination,
+    },
+    {
+      inspectNode: async () => ({
+        version: 'v22.13.0',
+        arch: 'arm64',
+        portable: true,
+      }),
+    },
+  );
+  expect(
+    Object.keys(manifest.assets).filter((name) => name.endsWith('.DS_Store')),
+  ).toEqual([]);
+  expect(
+    Object.keys(await resourceSnapshot(destination)).filter((name) =>
+      name.endsWith('.DS_Store'),
+    ),
+  ).toEqual([]);
+  await rm(root, { recursive: true, force: true });
+});
