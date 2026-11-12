@@ -5,6 +5,7 @@
     "detached_renderer_destroy_session",
     "detached_renderer_register_font",
     "detached_renderer_register_asset_rgba",
+    "detached_renderer_register_program",
     "detached_renderer_seal_resources",
     "detached_renderer_resize_surface",
     "detached_renderer_set_viewport",
@@ -39,6 +40,12 @@
       "height": 1,
       "bodyHex": "0102030405060708",
       "payloadHex": "08070605040302014433221102000000010000000102030405060708"
+    },
+    "registerProgram": {
+      "headerBytes": 8,
+      "wireId": 7,
+      "bodyHex": "0700000000000000000000000400000068616c660000",
+      "payloadHex": "08070605040302010700000000000000000000000400000068616c660000"
     },
     "applyDeltas": {
       "headerBytes": 8,

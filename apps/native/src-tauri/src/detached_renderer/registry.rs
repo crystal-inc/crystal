@@ -12,6 +12,11 @@ pub(crate) const MAX_DETACHED_RENDER_SESSIONS: usize = 4;
 /// `validate_resize`. A tall page is drawn at a smaller scale, not refused.
 /// Mirrors `viewportWorldDimension` in the shared wire fixture.
 const MAX_VIEWPORT_WORLD_DIMENSION: f32 = 1_048_576.0;
+/// One program definition's registration payload. Generous over what
+/// render-core's store accepts (two 16 KiB sources and 16 named knobs), so the
+/// store stays the one place a definition's CONTENT is refused; this only
+/// bounds what a session may copy before reaching it.
+pub(crate) const MAX_PROGRAM_DEFINITION_BYTES: usize = 64 * 1024;
 pub(crate) const SESSION_CAP: &str = "detached-renderer: session-cap";
 pub(crate) const SHUTDOWN: &str = "detached-renderer: shutdown";
 pub(crate) const UNKNOWN_SESSION: &str = "detached-renderer: unknown-session";
@@ -55,6 +60,9 @@ pub(crate) trait DetachedHost: Send + 'static {
         width: u32,
         height: u32,
     ) -> Result<(), String>;
+    /// Register one program definition (already decoded by admission). A
+    /// definition the store refuses is not an error: its usages draw nothing.
+    fn register_program(&self, bytes: Vec<u8>) -> Result<(), String>;
     fn resize_surface(&self, width: i32, height: i32) -> Result<i32, String>;
     #[allow(clippy::too_many_arguments)]
     fn set_viewport(
@@ -149,6 +157,12 @@ impl DetachedHost for RenderHost {
         host_dead(RenderHost::register_asset_rgba(
             self, id, rgba, width, height,
         ))
+    }
+
+    fn register_program(&self, bytes: Vec<u8>) -> Result<(), String> {
+        // The `REGISTER_PROGRAM_*` status is a diagnostic on render-core's
+        // store; a refused definition leaves its usages undrawn, as on the web.
+        host_dead(RenderHost::register_program(self, bytes)).map(|_status| ())
     }
 
     fn resize_surface(&self, width: i32, height: i32) -> Result<i32, String> {
@@ -254,6 +268,7 @@ pub(crate) enum SessionPhase {
 enum PendingResource {
     Font { id: u32, bytes: usize },
     Asset { id: u32, pixels: u64 },
+    Program { id: u32, bytes: usize },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -273,6 +288,7 @@ pub(crate) struct SessionState {
     pub decoded_pixels: u64,
     font_ids: HashSet<u32>,
     asset_ids: HashSet<u32>,
+    program_ids: HashSet<u32>,
     pub resized_device_size: Option<(u32, u32)>,
     viewport: Option<ViewportState>,
     pub background_set: bool,
@@ -290,6 +306,7 @@ impl Default for SessionState {
             decoded_pixels: 0,
             font_ids: HashSet::new(),
             asset_ids: HashSet::new(),
+            program_ids: HashSet::new(),
             resized_device_size: None,
             viewport: None,
             background_set: false,
@@ -332,6 +349,7 @@ enum PreparedResourceMetadata {
         width: u32,
         height: u32,
     },
+    Program,
 }
 
 impl<H: DetachedHost> PreparedResourceRegistration<H> {
@@ -934,6 +952,9 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
                 state.decoded_pixels = state.decoded_pixels.saturating_sub(pixels);
                 state.asset_ids.remove(&id);
             }
+            PendingResource::Program { id, .. } => {
+                state.program_ids.remove(&id);
+            }
         }
     }
 
@@ -976,6 +997,11 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
                     return Err(LIMIT.to_owned());
                 }
             }
+            PendingResource::Program { id, bytes } => {
+                if state.program_ids.contains(&id) || bytes > MAX_PROGRAM_DEFINITION_BYTES {
+                    return Err(LIMIT.to_owned());
+                }
+            }
         }
         let token = Self::next_token(&mut state)?;
         state.entry_count += 1;
@@ -987,6 +1013,9 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
             PendingResource::Asset { id, pixels } => {
                 state.decoded_pixels += pixels;
                 state.asset_ids.insert(id);
+            }
+            PendingResource::Program { id, .. } => {
+                state.program_ids.insert(id);
             }
         }
         state.provisional_resources.insert(token, resource);
@@ -1288,6 +1317,72 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         let (prepared, rgba) =
             self.prepare_asset_rgba_with(session_id, id, rgba, width, height, prepare)?;
         self.finish_asset_rgba_registration(prepared, rgba)
+    }
+
+    fn admit_program(
+        &self,
+        session_id: u64,
+        bytes: &[u8],
+    ) -> Result<PreparedResourceRegistration<H>, String> {
+        if bytes.len() > MAX_PROGRAM_DEFINITION_BYTES {
+            return Err(LIMIT.to_owned());
+        }
+        // The contract's shape (lengths, UTF-8, role, flags, nothing trailing):
+        // a payload render-core could not decode never reaches the host.
+        let (id, _) = render_core::render::programs::decode_program_definition(bytes)
+            .map_err(|_| INVALID_PAYLOAD.to_owned())?;
+        let session = self.session(session_id)?;
+        let token = Self::reserve_resource(
+            &session,
+            PendingResource::Program {
+                id,
+                bytes: bytes.len(),
+            },
+        )?;
+        Ok(PreparedResourceRegistration {
+            session,
+            token,
+            metadata: PreparedResourceMetadata::Program,
+            armed: true,
+            host_attempted: false,
+        })
+    }
+
+    pub(crate) fn prepare_program_registration(
+        &self,
+        session_id: u64,
+        bytes: &[u8],
+    ) -> Result<(PreparedResourceRegistration<H>, Vec<u8>), String> {
+        let prepared = self.admit_program(session_id, bytes)?;
+        let bytes = match Self::try_clone_payload(bytes) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                Self::rollback_prepared_resource(&prepared);
+                return Err(error);
+            }
+        };
+        Ok((prepared, bytes))
+    }
+
+    pub(crate) fn finish_program_registration(
+        &self,
+        mut prepared: PreparedResourceRegistration<H>,
+        bytes: Vec<u8>,
+    ) -> Result<(), String> {
+        let PreparedResourceMetadata::Program = prepared.metadata else {
+            return Err(INVALID_PAYLOAD.to_owned());
+        };
+        prepared.mark_host_attempted();
+        let result = Self::with_host(&prepared.session, |host| host.register_program(bytes));
+        let result = Self::finish_resource(&prepared.session, prepared.token, result);
+        prepared.disarm();
+        result
+    }
+
+    #[cfg(test)]
+    pub(crate) fn register_program(&self, session_id: u64, bytes: &[u8]) -> Result<(), String> {
+        let (prepared, bytes) = self.prepare_program_registration(session_id, bytes)?;
+        self.finish_program_registration(prepared, bytes)
     }
 
     pub(crate) fn seal_resources(&self, session_id: u64) -> Result<(), String> {

@@ -26,6 +26,7 @@ import {
   packApplyDeltas,
   packRegisterAssetRgba,
   packRegisterFont,
+  packRegisterProgram,
   parseDetachedCreateResponse,
   parseDetachedExportResponse,
   parseDetachedGeometryResponse,
@@ -178,6 +179,17 @@ describe('detached renderer wire v2', () => {
         fixture.errors.invalidPayload,
       );
     }
+  });
+
+  it('packs an exact program-definition payload behind the session header', () => {
+    const program = fixture.binary.registerProgram;
+    expect(program.headerBytes).toBe(8);
+    expect(
+      hex(packRegisterProgram(fixture.session.decimal, bytes(program.bodyHex))),
+    ).toBe(program.payloadHex);
+    expect(() =>
+      packRegisterProgram(fixture.session.decimal, new Uint8Array(3)),
+    ).toThrow(fixture.errors.invalidPayload);
   });
 
   it('packs exact little-endian font, RGBA, and delta payloads', () => {
