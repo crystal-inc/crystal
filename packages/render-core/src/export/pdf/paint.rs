@@ -37,12 +37,10 @@ pub(super) fn build_fill(
             opacity: norm(opacity * alpha_of(*rgba)),
             rule,
         }),
-        // Neutral placeholder until a later P3 task (PDF emission) handles programs.
-        ScenePaint::Program { .. } => Some(KFill {
-            paint: rgb_of(0xE8E8E8FF).into(),
-            opacity: norm(opacity),
-            rule,
-        }),
+        // A program fill's node is raster-isolated (`effect_disposition`); when
+        // no island could be made it draws nothing here, as an unusable program
+        // does on the canvas, and the fills below it remain.
+        ScenePaint::Program { .. } => None,
         ScenePaint::Image { .. } => Some(KFill {
             paint: rgb_of(0xE8E8E8FF).into(),
             opacity: norm(opacity),
@@ -128,7 +126,9 @@ pub(super) fn build_stroke(
     report: &mut ExportReport,
     node: u32,
 ) -> Option<KStroke> {
-    if stroke.width <= 0.0 {
+    // A program paint is fill-only: a stroke carrying one draws nothing, as
+    // on the canvas.
+    if stroke.width <= 0.0 || matches!(stroke.paint, ScenePaint::Program { .. }) {
         return None;
     }
     if stroke.position != StrokePosition::Center {
@@ -136,8 +136,7 @@ pub(super) fn build_stroke(
     }
     let (paint, extra_alpha) = match &stroke.paint {
         ScenePaint::Solid { rgba } => (rgb_of(*rgba).into(), alpha_of(*rgba)),
-        // Placeholder until a later P3 task (PDF emission) handles programs.
-        ScenePaint::Program { .. } => (rgb_of(0xE8E8E8FF).into(), 1.0),
+        ScenePaint::Program { .. } => return None,
         ScenePaint::Image { .. } => (rgb_of(0xE8E8E8FF).into(), 1.0),
         ScenePaint::Linear { stops, .. }
         | ScenePaint::Radial { stops, .. }

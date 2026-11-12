@@ -1265,6 +1265,9 @@ impl RenderState {
             // Base and character-override text both come from export-local maps
             // created from this request's retained shapes and fonts.
             let text = TextLayouts(&*subtree_text, &*override_text);
+            // Programs draw at the export's frozen frame (time 0, no pointer,
+            // a stateful fill's first frame), never the canvas's live state.
+            let programs = crate::render::programs::ExportPrograms::new(&mut self.programs);
             let canvas = surface.canvas();
 
             // THE ONE CLEAR. Split out of `paint_export_roots` precisely so a
@@ -1333,7 +1336,7 @@ impl RenderState {
                     &images,
                     &instances,
                     &text,
-                    &crate::render::programs::NoPrograms,
+                    &programs,
                     &roots[*painted_roots..end],
                     root_base,
                     *paint_scale,
