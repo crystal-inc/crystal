@@ -61,7 +61,14 @@ function visiblePrefix(md: string): string {
 
 // The four metrics `collect.ts`'s `UNAVAILABLE_METRICS` always reports as
 // unavailable — see result.ts / result's `UnavailablePerfResult` doc comment.
-const ALWAYS_UNAVAILABLE = new Set(['geometryPatches', 'geometryPasses', 'dirtyNodes', 'dirtyTouches']);
+const ALWAYS_UNAVAILABLE = new Set([
+  'geometryPatches',
+  'geometryPasses',
+  'dirtyNodes',
+  'dirtyTouches',
+  'programLiveVisible',
+  'programEffectBakes',
+]);
 
 describe('renderComment', () => {
   it('says "nothing got slower" and shows no table when nothing regressed', () => {

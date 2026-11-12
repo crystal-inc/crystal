@@ -65,4 +65,9 @@ export const SCENE_MANIFEST: Readonly<Record<string, SceneManifestEntry>> = {
     sha256:
       '0fc6011bf0150262b1169832be4e8fabec277519b60d5a5b12be44cd882b50d1',
   },
+  'programs-51': {
+    nodeCount: 51,
+    sha256:
+      '1e757c5c182eba478b1a8cc091bd2c1b37f51859a3e62d8f4e43b5f6d1a0c670',
+  },
 };
