@@ -664,3 +664,40 @@ fn state_eviction_stops_once_enough_is_freed_oldest_first() {
     );
     assert!(store.current_state(11, 1, [8.0, 8.0]).is_some());
 }
+
+// ---- diagnostics readback ----
+
+#[test]
+fn diagnostics_are_drained_once_and_bounded() {
+    let mut store = ProgramStore::default();
+    assert!(store.register(7, fill("not sksl", vec![])).is_err());
+    let json = store.take_diagnostics_json();
+    let parsed: serde_json::Value = serde_json::from_slice(&json).expect("valid JSON");
+    let entries = parsed.as_array().expect("array");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["wireId"], 7);
+    assert!(entries[0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("compile error"));
+    // Drained: a second read is empty.
+    assert_eq!(store.take_diagnostics_json(), b"[]");
+
+    // Many long messages stay under the cap and the output stays valid JSON.
+    for id in 0..MAX_DIAGNOSTICS as u32 {
+        store.report(id, "x\"\n".repeat(2000));
+    }
+    let json = store.take_diagnostics_json();
+    assert!(json.len() <= MAX_DIAGNOSTICS_JSON_BYTES);
+    let parsed: serde_json::Value = serde_json::from_slice(&json).expect("valid JSON");
+    assert!(!parsed.as_array().unwrap().is_empty());
+}
+
+#[test]
+fn compile_diagnostics_keep_the_authors_line_numbers() {
+    let mut store = ProgramStore::default();
+    let source = "half4 main(float2 p) {\n  return nope;\n}";
+    assert!(store.register(3, fill(source, vec![])).is_err());
+    let json = String::from_utf8(store.take_diagnostics_json()).unwrap();
+    assert!(json.contains("error: 2:"), "{json}");
+}

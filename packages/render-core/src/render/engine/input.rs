@@ -377,6 +377,12 @@ impl RenderState {
         status
     }
 
+    /// Drain the program diagnostics recorded so far as bounded UTF-8 JSON
+    /// (`[{"wireId":n,"message":"…"}]`); a second call returns `[]`.
+    pub fn take_program_diagnostics(&mut self) -> Vec<u8> {
+        self.programs.take_diagnostics_json()
+    }
+
     /// Drop the definition behind `wire_id`; its users repaint without it.
     pub fn unregister_program(&mut self, wire_id: u32) {
         self.programs.unregister(wire_id);
