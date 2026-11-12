@@ -202,6 +202,7 @@ impl RenderState {
             Ok(changed) => {
                 if changed {
                     self.content_epoch = self.content_epoch.wrapping_add(1);
+                    self.note_program_visibility_change();
                 }
                 (0, changed)
             }
@@ -212,6 +213,7 @@ impl RenderState {
                 // the pool. Keep cache invalidation conservative, but never call
                 // the rejected frame identity-eligible.
                 self.content_epoch = self.content_epoch.wrapping_add(1);
+                self.note_program_visibility_change();
                 let code = err.code();
                 let occurrence = crate::metrics::bump_delta_error_count();
                 if occurrence == 1 {

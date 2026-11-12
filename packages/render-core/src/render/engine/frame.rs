@@ -180,6 +180,25 @@ fn repaint_live_programs(
     LiveProgramsShown { animating, pointer }
 }
 
+impl RenderState {
+    /// Count the live programs on screen without repainting anything, and
+    /// settle `program_pointer_maybe_live`.
+    fn recount_live_programs(&mut self) {
+        let bake_vp = self.bake_viewport();
+        let (visible, _) = visible_interest_rects(&bake_vp);
+        self.program_live_visible =
+            repaint_drawers(self, &visible, &bake_vp, ProgramStore::animates, false);
+        self.program_pointer_live_visible =
+            repaint_drawers(self, &visible, &bake_vp, ProgramStore::reads_pointer, false);
+        self.program_pointer_unsettled = false;
+        let (animating, pointer) = (self.program_live_visible, self.program_pointer_live_visible);
+        crate::metrics::with_metrics(|m| {
+            m.program_live_visible = animating;
+            m.program_pointer_live_visible = pointer;
+        });
+    }
+}
+
 /// Count the drawers on screen of programs `is_live` accepts and, when
 /// `repaint`, repaint them for this logical frame.
 ///
@@ -459,6 +478,14 @@ impl RenderState {
         let frame = self.render_pass(budget_ms, clock, opens_program_frame, pointer_moved);
         if frame == FrameType::Full {
             self.program_frame_open = false;
+            // Something applied while this logical frame was open may have
+            // changed what is on screen: count again now, at its completion,
+            // rather than switch generations mid-frame. Nothing repaints here;
+            // an animating program found brings the next logical frame, which
+            // repaints it, and a pointer program counted wakes on the pointer.
+            if self.program_pointer_unsettled {
+                self.recount_live_programs();
+            }
         }
         frame
     }
