@@ -8,6 +8,9 @@ pub struct RasterExportArtifact {
     pub bytes: Vec<u8>,
     /// Final device framing: world-aligned for nodes/selections, local crop axes for Slices.
     pub node_geometry: Option<[i32; 4]>,
+    /// Nodes painted WITHOUT their program effects (their content could not be
+    /// baked), in paint order; empty when every effect drew.
+    pub effects_omitted: Vec<u32>,
 }
 
 impl std::ops::Deref for RasterExportArtifact {
