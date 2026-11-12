@@ -27,6 +27,8 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 import {
   createScenePrograms,
+  parseProgramNotDrawn,
+  programNotDrawnDiagnostic,
   type ScenePrograms,
 } from '@repo/renderer/render-core/channels/scenePrograms';
 import {
@@ -638,12 +640,12 @@ describe('createDetachedRenderCoreHostNative', () => {
     });
 
     expect(applied.diagnostics).toEqual([
-      {
-        kind: 'lossy-rendering',
-        feature: "program-not-drawn:wave:error: unknown identifier 'x'",
-        nodeId: null,
-      },
+      programNotDrawnDiagnostic('wave', "error: unknown identifier 'x'"),
     ]);
+    expect(parseProgramNotDrawn(applied.diagnostics[0]!.feature)).toEqual({
+      programId: 'wave',
+      reason: "error: unknown identifier 'x'",
+    });
     await session.dispose();
   });
 
