@@ -1,10 +1,9 @@
 import { useState } from 'react';
+import type { ProgramEffect, ProgramInputSpec } from '@repo/paint';
 import type {
-  ProgramEffect,
-  ProgramInputSpec,
-  ProgramInputValue,
-} from '@repo/paint';
-import type { ProgramItem } from '@/features/editor/core/utils/programInputsAcross';
+  ProgramItem,
+  ProgramKnobEdit,
+} from '@/features/editor/core/utils/programInputsAcross';
 import {
   ChevronDown,
   ChevronRight,
@@ -40,7 +39,7 @@ export function ProgramEffectRow({
   onInputChange: (
     programId: string,
     spec: ProgramInputSpec,
-    value: ProgramInputValue,
+    value: ProgramKnobEdit,
   ) => void;
   onToggleVisible: () => void;
   onRemove: () => void;

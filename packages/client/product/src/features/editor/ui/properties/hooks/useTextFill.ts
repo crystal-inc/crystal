@@ -1,14 +1,17 @@
 import { useSyncExternalStore } from 'react';
+import {
+  equalFillListsAcrossPrograms,
+  withProgramKnobEdit,
+  type ProgramKnobEdit,
+} from '@/features/editor/core/utils/programInputsAcross';
 import { generateId } from '@repo/shared';
 import {
   BLACK,
   isProgramPaint,
   solidFill,
-  withProgramInput,
   type Fill,
   type Paint,
   type ProgramInputSpec,
-  type ProgramInputValue,
   type ProgramPaint,
 } from '@repo/paint';
 import { captureTextRange, identifyTextFills } from '@repo/engine/nodes';
@@ -23,7 +26,6 @@ import {
 } from '@/features/editor/core/text/editScope';
 import { applyMarkAtScope } from '@/features/editor/core/text/applyTextEdit';
 import { readTextScopeFills } from '@/features/editor/core/text/readTextScopeFills';
-import { equalFillListsAcrossPrograms } from '@/features/editor/core/utils/programInputsAcross';
 import { resolveActiveTextEditorMarks } from '@/features/editor/core/text-creation-properties/textValueReader';
 import {
   MIXED,
@@ -152,7 +154,7 @@ export function useTextFill(targets: readonly ResolvedSceneTarget[]) {
       index: number,
       programId: string,
       spec: ProgramInputSpec,
-      value: ProgramInputValue,
+      value: ProgramKnobEdit,
     ) =>
       write('Change fill', (current) =>
         current.map((fill, position) =>
@@ -163,7 +165,7 @@ export function useTextFill(targets: readonly ResolvedSceneTarget[]) {
                 ...fill,
                 paint: {
                   ...fill.paint,
-                  inputs: withProgramInput(fill.paint.inputs, spec, value),
+                  inputs: withProgramKnobEdit(fill.paint.inputs, spec, value),
                 },
               }
             : fill,

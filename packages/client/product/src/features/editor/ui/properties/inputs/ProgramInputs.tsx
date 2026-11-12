@@ -1,14 +1,17 @@
 import { Fragment } from 'react';
-import type { ProgramInputSpec, ProgramInputValue } from '@repo/paint';
-import type { MIXED } from '@/features/editor/core/utils/mixed';
+import type { ProgramInputSpec } from '@repo/paint';
+import type {
+  ProgramKnobEdit,
+  ProgramKnobValue,
+} from '@/features/editor/core/utils/programInputsAcross';
 import { Properties } from '../index';
 import { ProgramInputField } from './ProgramInputField';
 
 export interface ProgramInputsProps {
   specs: readonly ProgramInputSpec[];
   /** Already read through `readProgramInput`; `MIXED` where a selection disagrees. */
-  values: Readonly<Record<string, ProgramInputValue | typeof MIXED>>;
-  onChange(spec: ProgramInputSpec, value: ProgramInputValue): void;
+  values: Readonly<Record<string, ProgramKnobValue>>;
+  onChange(spec: ProgramInputSpec, value: ProgramKnobEdit): void;
   disabled?: boolean;
 }
 
@@ -31,7 +34,7 @@ export function ProgramInputs({
             {heading ? <Properties.Label>{heading}</Properties.Label> : null}
             <ProgramInputField
               spec={spec}
-              value={values[spec.name] as ProgramInputValue | typeof MIXED}
+              value={values[spec.name] as ProgramKnobValue}
               onChange={onChange}
               disabled={disabled}
             />
