@@ -747,7 +747,11 @@ it('carries the programs the look uses and reports each one the session could no
         ...result,
         artifact: {
           ...result.artifact,
-          diagnostics: [programNotDrawnDiagnostic('broken', 'error: 1: unknown identifier')],
+          // A session may report one refusal more than once; the look names it once.
+          diagnostics: [
+            programNotDrawnDiagnostic('broken', 'error: 1: unknown identifier'),
+            programNotDrawnDiagnostic('broken', 'error: 1: unknown identifier'),
+          ],
         },
       };
     },

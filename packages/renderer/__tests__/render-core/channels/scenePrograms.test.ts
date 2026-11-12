@@ -7,6 +7,7 @@ import {
   createScenePrograms,
   MAX_PROGRAM_NOT_DRAWN_REASON,
   parseProgramNotDrawn,
+  programNotDrawn,
   programNotDrawnDiagnostic,
 } from '../../../src/render-core/channels/scenePrograms';
 import { encodeProgramDefinition } from '../../../src/render-core/channels/programDefinitionCodec';
@@ -85,6 +86,20 @@ describe('scenePrograms', () => {
 
     serializer.dispose();
     programs.dispose();
+  });
+
+  it('states a refused program with a trimmed, bounded reason and a fallback', () => {
+    expect(programNotDrawn('wave', ' error: oops ')).toEqual({
+      programId: 'wave',
+      reason: 'error: oops',
+    });
+    expect(programNotDrawn('wave', '  ')).toEqual({
+      programId: 'wave',
+      reason: 'render-core refused the definition',
+    });
+    expect(programNotDrawn('wave', 'e'.repeat(2_000)).reason).toHaveLength(
+      MAX_PROGRAM_NOT_DRAWN_REASON,
+    );
   });
 
   it('names a refused program and why in one bounded candidate diagnostic', () => {
