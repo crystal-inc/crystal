@@ -370,6 +370,7 @@ impl RenderState {
             self.program_users.remove_node(id);
             self.programs.drop_node_state(id);
             self.program_effect_stamps.remove(&id);
+            self.program_effect_extents.remove(&id);
         }
         for &id in &applied.upserted {
             super::program_effects::stamp_program_bleed(self, id);
