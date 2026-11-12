@@ -266,12 +266,11 @@ function clamp(v: number, lo: number | undefined, hi: number | undefined): numbe
 
 /** Thrown by `writeProgramInput` when a value does not have the shape its spec's type takes. */
 export class ProgramInputError extends Error {
-  constructor(
-    readonly inputName: string,
-    message: string,
-  ) {
+  readonly inputName: string;
+  constructor(inputName: string, message: string) {
     super(`program input "${inputName}": ${message}`);
     this.name = 'ProgramInputError';
+    this.inputName = inputName;
   }
 }
 
