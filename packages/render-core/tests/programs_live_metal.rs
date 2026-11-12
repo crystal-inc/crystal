@@ -858,3 +858,106 @@ fn the_reply_settles_to_asleep_once_a_render_reflects_the_program_leaving() {
     settle(&mut state, &clock);
     assert!(!state.program_pointer_maybe_live());
 }
+
+// ── Visibility changes inside a logical frame ──────────────────────────────
+
+/// A settled scene with `nodes` plus a large static backdrop, then a pan that
+/// leaves a logical frame OPEN after a `Partial` render.
+fn open_partial_frame(nodes: &[Node], clock: &TestClock) -> RenderState {
+    let mut all = vec![node(90, (-4000.0, -4000.0, 12000.0, 12000.0), STATIC)];
+    for n in nodes {
+        all.push(Node { ..*n });
+    }
+    let mut state = pointer_scene(&all);
+    settle(&mut state, clock);
+    // A pan reveals tiles that do not fit a zero budget: the frame stays open.
+    state.set_viewport(-1500.0, -1500.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+    assert_eq!(
+        state.render(0.0, clock),
+        FrameType::Partial,
+        "frame left open"
+    );
+    state
+}
+
+/// Finish the open logical frame without opening another.
+fn finish_frame(state: &mut RenderState, clock: &TestClock) {
+    for _ in 0..50 {
+        if state.render(1000.0, clock) == FrameType::Full {
+            return;
+        }
+    }
+    panic!("frame did not finish");
+}
+
+#[test]
+fn a_visibility_change_mid_frame_settles_to_asleep_without_a_visible_pointer_program() {
+    let clock = TestClock::new();
+    let mut state = open_partial_frame(
+        &[node(1, (9000.0, 9000.0, 200.0, 200.0), POINTER_X)],
+        &clock,
+    );
+    // V: the pointer program moves, still off screen.
+    assert_eq!(
+        state.apply_deltas(&bulk(&[
+            node(90, (-4000.0, -4000.0, 12000.0, 12000.0), STATIC),
+            node(1, (9500.0, 9000.0, 200.0, 200.0), POINTER_X),
+        ])),
+        0
+    );
+    assert!(state.program_pointer_maybe_live(), "unknown until counted");
+    finish_frame(&mut state, &clock);
+    assert!(
+        !state.program_pointer_maybe_live(),
+        "the frame's completion counts what V changed"
+    );
+    assert!(!state.needs_animation_frame(0.0));
+}
+
+#[test]
+fn a_pointer_program_brought_on_screen_mid_frame_is_counted_and_follows_the_pointer() {
+    let clock = TestClock::new();
+    let mut state = open_partial_frame(&[], &clock);
+    // V: a pointer program appears where the panned view shows it.
+    assert_eq!(
+        state.apply_deltas(&bulk(&[
+            node(90, (-4000.0, -4000.0, 12000.0, 12000.0), STATIC),
+            node(1, (1600.0, 1600.0, 200.0, 200.0), POINTER_X),
+        ])),
+        0
+    );
+    finish_frame(&mut state, &clock);
+    assert_eq!(
+        state.program_pointer_live_visible(),
+        1,
+        "counted at completion"
+    );
+    // World x 1650 is local x 50 of the 200-wide box; it sits at device
+    // (1650 - 1500, …) under the pan.
+    state.set_program_pointer(1650.0, 1650.0, POINTER_PRESENT);
+    assert!(state.needs_animation_frame(0.0), "a pointer move wakes it");
+    frame_at(&mut state, &clock);
+    let red = red_at(&mut state, 200, 200);
+    assert!(
+        red.abs_diff(64) <= 1,
+        "repainted at the new pointer: red {red}"
+    );
+}
+
+#[test]
+fn an_animating_program_brought_on_screen_mid_frame_keeps_the_loop_awake() {
+    let clock = TestClock::new();
+    let mut state = open_partial_frame(&[], &clock);
+    assert_eq!(
+        state.apply_deltas(&bulk(&[
+            node(90, (-4000.0, -4000.0, 12000.0, 12000.0), STATIC),
+            node(1, (1600.0, 1600.0, 200.0, 200.0), LIVE),
+        ])),
+        0
+    );
+    finish_frame(&mut state, &clock);
+    assert!(
+        state.needs_animation_frame(0.0),
+        "the time program animates"
+    );
+}

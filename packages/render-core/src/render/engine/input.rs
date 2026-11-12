@@ -178,6 +178,7 @@ impl RenderState {
             return false;
         };
         self.scene_presentation.invalidate();
+        self.note_program_visibility_change();
         self.coverage.clear();
         self.screen = screen;
         self.viewport.surface_w = width;
@@ -315,6 +316,7 @@ impl RenderState {
         }
 
         self.scene_presentation.invalidate();
+        self.note_program_visibility_change();
         self.viewport.tx = x;
         self.viewport.ty = y;
         self.viewport.scale = scale;
@@ -382,6 +384,8 @@ impl RenderState {
     }
 
     fn repaint_program_users(&mut self, wire_id: u32) {
+        // A definition decides whether its users read the clock or the pointer.
+        self.note_program_visibility_change();
         let users = self.program_users.users_of(wire_id);
         // An effect's declared bleed comes with its definition: restamp it
         // before the users re-project, so their tiles follow the new reach.
@@ -597,6 +601,7 @@ impl RenderState {
             return false;
         }
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -639,6 +644,7 @@ impl RenderState {
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         true
     }
@@ -650,6 +656,7 @@ impl RenderState {
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         true
     }
@@ -686,6 +693,7 @@ impl RenderState {
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -708,6 +716,7 @@ impl RenderState {
         // channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -775,6 +784,7 @@ impl RenderState {
         if dirty_ids.is_empty() {
             return false;
         }
+        self.note_program_visibility_change();
         self.compositor_translation = None;
         self.direct_modifier_paint = false;
         self.direct_paint_plan = None;
