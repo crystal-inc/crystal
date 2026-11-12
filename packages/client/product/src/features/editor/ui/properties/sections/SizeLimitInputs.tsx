@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { Ruler } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
@@ -89,23 +90,24 @@ export function SizeLimitsToggle({
 }) {
   const preview = useAutoLayoutCanvasPreview(selection);
   return (
-    <ToolIconButton
-      icon={<Ruler size={12} />}
-      active={open}
-      showIndicator={false}
-      onMouseEnter={() => preview.show({ kind: 'bounds' })}
-      onMouseLeave={preview.clear}
-      onFocus={() => preview.show({ kind: 'bounds' })}
-      onBlur={preview.clear}
-      aria-label='Toggle size limits'
-      aria-pressed={open}
-      title='Min / max size'
-      className={cn('h-5 w-5 rounded-md', open && PANEL_TOGGLE_ACTIVE_CLASS)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggle();
-      }}
-    />
+    <Tooltip label='Min / max size' size='compact'>
+      <ToolIconButton
+        icon={<Ruler size={12} />}
+        active={open}
+        showIndicator={false}
+        onMouseEnter={() => preview.show({ kind: 'bounds' })}
+        onMouseLeave={preview.clear}
+        onFocus={() => preview.show({ kind: 'bounds' })}
+        onBlur={preview.clear}
+        aria-label='Toggle size limits'
+        aria-pressed={open}
+        className={cn('h-5 w-5 rounded-md', open && PANEL_TOGGLE_ACTIVE_CLASS)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+      />
+    </Tooltip>
   );
 }
 

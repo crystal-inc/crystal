@@ -62,7 +62,7 @@ export function ColorModifierAdvanced({
           variant='compact'
           size={12}
           onClick={() => setShowAdvanced((v) => !v)}
-          title={
+          tooltip={
             showAdvanced
               ? 'Hide advanced color options'
               : 'Show advanced color options'

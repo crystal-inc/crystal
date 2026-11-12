@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 interface StyleOverrideDotProps {
   readonly fieldLabel: string;
   readonly stylePath: string;
@@ -15,12 +16,15 @@ export function StyleOverrideDot({
   onReset,
 }: StyleOverrideDotProps) {
   return (
-    <button
-      type='button'
-      aria-label={`Reset ${fieldLabel} to style`}
-      title={`${fieldLabel} overrides ${stylePath}. Resetting re-applies the whole style.`}
-      onClick={onReset}
-      className='absolute -right-0.5 -top-0.5 z-10 h-1.5 w-1.5 rounded-full bg-foreground outline-none ring-2 ring-[var(--panel-bg)] focus-visible:ring-foreground/30'
-    />
+    <Tooltip
+      description={`${fieldLabel} overrides ${stylePath}. Resetting re-applies the whole style.`}
+    >
+      <button
+        type='button'
+        aria-label={`Reset ${fieldLabel} to style`}
+        onClick={onReset}
+        className='absolute -right-0.5 -top-0.5 z-10 h-1.5 w-1.5 rounded-full bg-foreground outline-none ring-2 ring-[var(--panel-bg)] focus-visible:ring-foreground/30'
+      />
+    </Tooltip>
   );
 }

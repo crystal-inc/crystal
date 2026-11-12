@@ -9,6 +9,7 @@ import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSe
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
+import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 
 import { createTestNode } from '@repo/engine/testing';
@@ -47,10 +48,12 @@ async function renderDetails({
   sizingControls?: boolean;
 } = {}) {
   const utils = await renderWithDoc(
-    <PropertyPanelSelectionHarness
-      ids={['a']}
-      component={sizingControls ? SizingAndLayoutControls : AutoLayoutDetails}
-    />,
+    <TooltipSizeProvider size='compact'>
+      <PropertyPanelSelectionHarness
+        ids={['a']}
+        component={sizingControls ? SizingAndLayoutControls : AutoLayoutDetails}
+      />
+    </TooltipSizeProvider>,
     {
       setup: (doc) => {
         const page = doc.getPages()[0];
@@ -104,9 +107,16 @@ describe('AutoLayout distribution control', () => {
 
     // A numeric gap keeps auto spacing inactive; Between is its default choice.
     const trigger = screen.getByRole('combobox', { name: 'Spacing' });
+    expect(trigger.hasAttribute('data-has-leading-icon')).toBe(true);
     expect(trigger.textContent).toContain('Between');
 
+    await user.hover(trigger);
+    const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(tooltip.textContent).toBe('Spacing');
+    expect(tooltip.classList.contains('text-caption')).toBe(true);
+
     await user.click(trigger);
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
     expect(screen.queryByRole('option', { name: 'Packed' })).toBeNull();
     expect(
       screen.getAllByRole('option').map((option) => option.textContent?.trim()),
@@ -114,6 +124,7 @@ describe('AutoLayout distribution control', () => {
     await user.click(screen.getByRole('option', { name: 'Evenly' }));
 
     await waitFor(() => expect(readAlign()).toBe('evenly'));
+    expect(trigger.textContent).toContain('Evenly');
   });
 
   it('reflects an active auto-spacing mode and can switch to Between', async () => {

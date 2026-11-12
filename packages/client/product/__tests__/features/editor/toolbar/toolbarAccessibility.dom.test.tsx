@@ -6,16 +6,23 @@ import { Toolbar } from '@/features/editor/ui/toolbar'
 afterEach(() => cleanup())
 
 describe('toolbar accessible names', () => {
-  it('names a standalone tool from its user-facing label', () => {
+  it('names a standalone tool and shows its shortcut on keyboard focus', async () => {
+    const user = userEvent.setup()
     render(
       <Toolbar.Provider orientation="horizontal">
-        <Toolbar.Button label="Text" title="Text (T)">
+        <Toolbar.Button label="Text" shortcut={['T']}>
           <span aria-hidden>T</span>
         </Toolbar.Button>
       </Toolbar.Provider>,
     )
 
-    expect(screen.getByRole('button', { name: 'Text' })).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Text', description: 'T' })
+    expect(button.getAttribute('title')).toBeNull()
+    await user.tab()
+    expect(document.activeElement).toBe(button)
+    const tooltip = await screen.findByRole('tooltip', { hidden: true })
+    expect(tooltip.textContent).toBe('Text T')
+    expect(tooltip.querySelector('kbd')?.textContent).toBe('T')
   })
 
   it('names both controls and the shortcut-bearing item in a split tool menu', async () => {
@@ -41,7 +48,12 @@ describe('toolbar accessible names', () => {
     expect(menuButton.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('menu', { name: 'Shapes options' })).toBeNull()
 
-    await user.click(menuButton)
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).toBe(menuButton)
+    expect(await screen.findByRole('tooltip', { hidden: true })).toBeTruthy()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
     expect(menuButton.getAttribute('aria-expanded')).toBe('true')
     const menu = screen.getByRole('menu', { name: 'Shapes options' })
     expect(menu.classList.contains('z-50')).toBe(true)
@@ -61,10 +73,10 @@ describe('toolbar tool state', () => {
     const user = userEvent.setup()
     render(
       <Toolbar.Provider orientation="horizontal">
-        <Toolbar.Button label="Text" title="Text (T)" active>
+        <Toolbar.Button label="Text" shortcut={['T']} active>
           <span aria-hidden>T</span>
         </Toolbar.Button>
-        <Toolbar.Button label="Comment" title="Comment (C)">
+        <Toolbar.Button label="Comment" shortcut={['C']}>
           <span aria-hidden>C</span>
         </Toolbar.Button>
         <Toolbar.Menu label="Shapes">
@@ -102,7 +114,7 @@ describe('toolbar tool state', () => {
     // moving object inside a control that has not moved.
     const { container } = render(
       <Toolbar.Provider orientation="horizontal">
-        <Toolbar.Button label="Text" title="Text (T)" active>
+        <Toolbar.Button label="Text" shortcut={['T']} active>
           <span aria-hidden>T</span>
         </Toolbar.Button>
       </Toolbar.Provider>,

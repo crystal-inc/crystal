@@ -3,6 +3,7 @@ import type { TokenType } from '@repo/engine/tokens';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { MoreHorizontal } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { TOKEN_TYPE_ICONS } from '../../shared/domain/tokenTypeIcons';
 import type { TokenTypeCatalogEntry } from '../../shared/domain/tokenTypeGroups';
 import { splitTypeGrid } from '../domain/editorTypes';
@@ -24,23 +25,23 @@ export function TokenTypeGrid({ value, onChange }: TokenTypeGridProps) {
     const Icon = TOKEN_TYPE_ICONS[entry.type];
     const checked = entry.type === value;
     return (
-      <button
-        key={entry.type}
-        type='button'
-        role='radio'
-        aria-checked={checked}
-        title={entry.label}
-        onClick={() => onChange(entry.type)}
-        className={cn(
-          'flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-caption transition-colors',
-          checked
-            ? 'bg-foreground text-primary-foreground'
-            : 'bg-[var(--panel-input-bg)] text-foreground hover:bg-surface-hover',
-        )}
-      >
-        <Icon aria-hidden='true' size={12} strokeWidth={1.5} />
-        <span className='truncate'>{entry.label}</span>
-      </button>
+      <Tooltip key={entry.type} text={entry.label}>
+        <button
+          type='button'
+          role='radio'
+          aria-checked={checked}
+          onClick={() => onChange(entry.type)}
+          className={cn(
+            'flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-caption transition-colors',
+            checked
+              ? 'bg-foreground text-primary-foreground'
+              : 'bg-[var(--panel-input-bg)] text-foreground hover:bg-surface-hover',
+          )}
+        >
+          <Icon aria-hidden='true' size={12} strokeWidth={1.5} />
+          <span className='truncate'>{entry.label}</span>
+        </button>
+      </Tooltip>
     );
   };
 

@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useState } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
@@ -66,39 +67,41 @@ function Tile({
         className,
       )}
     >
-      <button
-        ref={setTrigger}
-        type='button'
-        aria-haspopup='menu'
-        aria-expanded={open}
-        aria-label={`Switch view, ${control.title}`}
-        title='Switch view'
-        onClick={() => setOpen((value) => !value)}
-        className={cn(
-          TILE_BUTTON_CLASS,
-          'min-w-0 flex-1 justify-start gap-1.5 pr-1.5 pl-2 text-section-label font-medium',
-          open && 'bg-app-control-hover text-foreground',
-        )}
-      >
-        {/* A page is named by its name alone; a browser carries its globe. */}
-        {control.kind === 'browser' ? (
-          <Globe size={14} strokeWidth={1.75} aria-hidden='true' />
-        ) : null}
-        <span className='max-w-[140px] truncate'>{control.title}</span>
-        <ChevronDown size={12} strokeWidth={1.75} aria-hidden='true' />
-      </button>
-      <button
-        type='button'
-        aria-label={`Close ${control.title}`}
-        title='Close view'
-        onClick={control.close}
-        className={cn(
-          TILE_BUTTON_CLASS,
-          'w-[26px] justify-center text-foreground',
-        )}
-      >
-        <X size={16} strokeWidth={1.75} aria-hidden='true' />
-      </button>
+      <Tooltip label='Switch view'>
+        <button
+          ref={setTrigger}
+          type='button'
+          aria-haspopup='menu'
+          aria-expanded={open}
+          aria-label={`Switch view, ${control.title}`}
+          onClick={() => setOpen((value) => !value)}
+          className={cn(
+            TILE_BUTTON_CLASS,
+            'min-w-0 flex-1 justify-start gap-1.5 pr-1.5 pl-2 text-section-label font-medium',
+            open && 'bg-app-control-hover text-foreground',
+          )}
+        >
+          {/* A page is named by its name alone; a browser carries its globe. */}
+          {control.kind === 'browser' ? (
+            <Globe size={14} strokeWidth={1.75} aria-hidden='true' />
+          ) : null}
+          <span className='max-w-[140px] truncate'>{control.title}</span>
+          <ChevronDown size={12} strokeWidth={1.75} aria-hidden='true' />
+        </button>
+      </Tooltip>
+      <Tooltip label='Close view'>
+        <button
+          type='button'
+          aria-label={`Close ${control.title}`}
+          onClick={control.close}
+          className={cn(
+            TILE_BUTTON_CLASS,
+            'w-[26px] justify-center text-foreground',
+          )}
+        >
+          <X size={16} strokeWidth={1.75} aria-hidden='true' />
+        </button>
+      </Tooltip>
       {open && trigger ? (
         <Popover
           anchor={trigger}

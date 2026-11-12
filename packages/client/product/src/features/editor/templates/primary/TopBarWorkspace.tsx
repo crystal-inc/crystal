@@ -17,6 +17,7 @@ import {
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { ProjectId, TeamId, WorkspaceDoc } from '@repo/workspace';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
@@ -154,48 +155,49 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
         // so the label still says "context / subject" while there is only one
         // thing to click; changing PROJECT and changing WORKSPACE are both
         // the menu's job, through its groups.
-        <button
-          ref={setTrigger}
-          type='button'
-          aria-haspopup='menu'
-          aria-expanded={open}
-          // Explicit, because the visible spans concatenate into
-          // "DraftsLanding redesign" for assistive tech — the label restores
-          // the separator the aria-hidden slash only draws.
-          aria-label={project ? `${project.name} / ${name}` : name}
-          title='Switch file'
-          className={NAME_TRIGGER_CLASS_NAME}
-          onClick={() => setOpen((wasOpen) => !wasOpen)}
-        >
-          {project ? (
-            <>
-              <span
-                className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'
-                {...REPLAY_PRIVATE}
-              >
-                {projectCrumbLabel(project.name)}
-              </span>
-              <span
-                aria-hidden='true'
-                className='shrink-0 font-[420] text-foreground-subtle'
-              >
-                /
-              </span>
-            </>
-          ) : null}
-          <span className='truncate' {...REPLAY_PRIVATE}>
-            {name}
-          </span>
-          <ChevronDown
-            aria-hidden='true'
-            size={10}
-            strokeWidth={1.75}
-            className={cn(
-              'shrink-0 text-foreground-subtle transition-transform',
-              open && 'rotate-180',
-            )}
-          />
-        </button>
+        <Tooltip description={open ? '' : 'Switch file'}>
+          <button
+            ref={setTrigger}
+            type='button'
+            aria-haspopup='menu'
+            aria-expanded={open}
+            // Explicit, because the visible spans concatenate into
+            // "DraftsLanding redesign" for assistive tech — the label restores
+            // the separator the aria-hidden slash only draws.
+            aria-label={project ? `${project.name} / ${name}` : name}
+            className={NAME_TRIGGER_CLASS_NAME}
+            onClick={() => setOpen((wasOpen) => !wasOpen)}
+          >
+            {project ? (
+              <>
+                <span
+                  className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'
+                  {...REPLAY_PRIVATE}
+                >
+                  {projectCrumbLabel(project.name)}
+                </span>
+                <span
+                  aria-hidden='true'
+                  className='shrink-0 font-[420] text-foreground-subtle'
+                >
+                  /
+                </span>
+              </>
+            ) : null}
+            <span className='truncate' {...REPLAY_PRIVATE}>
+              {name}
+            </span>
+            <ChevronDown
+              aria-hidden='true'
+              size={10}
+              strokeWidth={1.75}
+              className={cn(
+                'shrink-0 text-foreground-subtle transition-transform',
+                open && 'rotate-180',
+              )}
+            />
+          </button>
+        </Tooltip>
       )}
 
       {open && trigger ? (
@@ -386,16 +388,21 @@ function ProjectWorkspaceOptions({
                 <Check aria-hidden='true' size={12} strokeWidth={2} />
               )}
             </button>
-            <button
-              type='button'
-              role='menuitem'
-              aria-label={`Open ${workspace.name} beside main`}
-              title='Open beside main'
-              className='shrink-0 rounded-lg px-2 py-1 text-app-inverted-foreground hover:bg-app-inverted-foreground/10'
-              onClick={() => onOpenBeside(workspace.id, workspace.name)}
-            >
-              <PanelRightOpen aria-hidden='true' size={14} strokeWidth={1.75} />
-            </button>
+            <Tooltip text='Open beside main'>
+              <button
+                type='button'
+                role='menuitem'
+                aria-label={`Open ${workspace.name} beside main`}
+                className='shrink-0 rounded-lg px-2 py-1 text-app-inverted-foreground hover:bg-app-inverted-foreground/10'
+                onClick={() => onOpenBeside(workspace.id, workspace.name)}
+              >
+                <PanelRightOpen
+                  aria-hidden='true'
+                  size={14}
+                  strokeWidth={1.75}
+                />
+              </button>
+            </Tooltip>
           </div>
         );
       })}

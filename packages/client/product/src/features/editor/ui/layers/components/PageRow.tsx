@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
@@ -54,18 +55,19 @@ export function PageRow({
       </button>
       <span className="flex items-center justify-center w-5 h-5 shrink-0 mr-px">
         {canDelete && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete();
-            }}
-            aria-label="Delete page"
-            title="Delete page"
-            className="hidden group-hover:flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-foreground/8 cursor-pointer transition-colors"
-          >
-            <X size={12} />
-          </button>
+          <Tooltip label="Delete page" size='compact'>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+              aria-label="Delete page"
+              className="hidden group-hover:flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-foreground/8 cursor-pointer transition-colors"
+            >
+              <X size={12} />
+            </button>
+          </Tooltip>
         )}
         {isActive && (
           <span

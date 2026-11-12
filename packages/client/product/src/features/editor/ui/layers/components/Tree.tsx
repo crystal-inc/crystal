@@ -146,7 +146,7 @@ function LayersTreeContent({
           The spacer carries the full scroll height; the block inside holds only
           the rows in the window and is translated to where they belong.
 
-          Rows are exactly the panel's width: a long name ends in an ellipsis
+          Rows are exactly the panel's width: a long name fades at the edge
           and the row's trailing controls stay in view, so the tree never
           scrolls sideways.
         */}

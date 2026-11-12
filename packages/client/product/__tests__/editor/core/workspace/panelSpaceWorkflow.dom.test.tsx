@@ -799,9 +799,7 @@ it('names a Space after its active tabs in panel order', async () => {
   await open(3, 'Bottom');
   await open(2, 'Right');
   await open(1, 'Left');
-  expect(spaceTab('Left · Right · Bottom').getAttribute('title')).toBe(
-    'Left · Right · Bottom',
-  );
+  expect(spaceTab('Left · Right · Bottom')).toBeTruthy();
 
   fireEvent.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
   expect(spaceTab('New tab · Right · Bottom')).toBeTruthy();

@@ -46,6 +46,7 @@ export function PaddingPairInputs({
       <PropertyInput
         label={<PaddingHorizontalIcon />}
         ariaLabel='Padding left and right'
+        labelTooltip='padding left/right'
         value={valueOrFallback<number>(layout.paddingLeft, 0)}
         mixed={horizontalMixed}
         displayValueOverride={horizontalDisplay}
@@ -56,6 +57,7 @@ export function PaddingPairInputs({
       <PropertyInput
         label={<PaddingVerticalIcon />}
         ariaLabel='Padding top and bottom'
+        labelTooltip='padding top/bottom'
         value={valueOrFallback<number>(layout.paddingTop, 0)}
         mixed={verticalMixed}
         displayValueOverride={verticalDisplay}

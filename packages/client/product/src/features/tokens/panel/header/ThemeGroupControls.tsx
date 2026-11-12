@@ -5,6 +5,7 @@ import { ChevronDown, Plus } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { UNGROUPED_TOKEN_THEME_GROUP_ID } from '@repo/engine/tokens';
 import { useTokenActions } from '@/features/editor/core/tokens';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
@@ -197,24 +198,25 @@ export function ThemeGroupControls({
   return (
     <ThemeRowFrame label='Themes' labelId={labelId} compact={compact}>
       <div className='flex min-w-0 items-center gap-3'>
-        <button
-          type='button'
-          aria-label={`Themes: ${layout.summary}`}
-          title={layout.summary}
-          aria-haspopup='dialog'
-          aria-expanded={summaryAnchor !== null}
-          onClick={(event) =>
-            setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
-          }
-          className='flex h-[30px] w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
-        >
-          <span className='truncate'>{layout.summary}</span>
-          <ChevronDown
-            aria-hidden='true'
-            size={10}
-            className='ml-auto shrink-0 opacity-60'
-          />
-        </button>
+        <Tooltip text={layout.summary}>
+          <button
+            type='button'
+            aria-label={`Themes: ${layout.summary}`}
+            aria-haspopup='dialog'
+            aria-expanded={summaryAnchor !== null}
+            onClick={(event) =>
+              setSummaryAnchor(summaryAnchor ? null : event.currentTarget)
+            }
+            className='flex h-[30px] w-24 shrink-0 items-center gap-1.5 rounded-md bg-app-tile px-2 text-label font-medium'
+          >
+            <span className='truncate'>{layout.summary}</span>
+            <ChevronDown
+              aria-hidden='true'
+              size={10}
+              className='ml-auto shrink-0 opacity-60'
+            />
+          </button>
+        </Tooltip>
         <button
           type='button'
           aria-label='Add theme'

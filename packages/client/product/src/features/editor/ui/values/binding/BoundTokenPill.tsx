@@ -1,9 +1,11 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { CSSProperties, Ref } from 'react';
 import { SelectPoint3d, X } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useNodeHasUnresolvedBinding } from '@/features/editor/core/tokens';
 import { UNRESOLVED_EDGE_STYLE } from '@/features/tokens/panel/list/PillPreviewParts';
 import { getLeafName } from '@/features/tokens/shared/domain/pathUtils';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 
 /**
  * What the pill sits on. `field`: inside a value field that already paints
@@ -108,33 +110,36 @@ export function BoundTokenPill({
       )}
       style={style}
     >
-      <button
-        ref={openRef}
-        type='button'
-        aria-label={openLabel}
-        value={openValue}
-        title={unresolved ? `${path} — unresolved` : path}
-        onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}
-        className={cn(
-          'flex h-full min-w-0 flex-1 items-center rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
-          compact ? 'gap-0.5 px-0.5' : 'gap-1 px-1.5',
-        )}
-      >
-        {showGlyph && !compact ? (
-          <SelectPoint3d
-            aria-hidden='true'
-            size={11}
-            strokeWidth={1.5}
-            className='shrink-0'
-          />
-        ) : null}
-        <span className='truncate'>{getLeafName(path)}</span>
-        {unresolved ? (
-          <span aria-hidden='true' className='shrink-0 text-caption'>
-            ?
-          </span>
-        ) : null}
-      </button>
+      <Tooltip description={unresolved ? `${path} — unresolved` : path}>
+        <button
+          ref={openRef}
+          type='button'
+          aria-label={openLabel}
+          value={openValue}
+          onClick={(event) =>
+            onOpen(event.currentTarget.getBoundingClientRect())
+          }
+          className={cn(
+            'flex h-full min-w-0 flex-1 items-center rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
+            compact ? 'gap-0.5 px-0.5' : 'gap-1 px-1.5',
+          )}
+        >
+          {showGlyph && !compact ? (
+            <SelectPoint3d
+              aria-hidden='true'
+              size={11}
+              strokeWidth={1.5}
+              className='shrink-0'
+            />
+          ) : null}
+          <OverflowFadeText>{getLeafName(path)}</OverflowFadeText>
+          {unresolved ? (
+            <span aria-hidden='true' className='shrink-0 text-caption'>
+              ?
+            </span>
+          ) : null}
+        </button>
+      </Tooltip>
       {/* Overlay, not a slot: opacity (not visibility) keeps it focusable.
           Hidden, it takes no pointer, so a click there opens the picker. */}
       <span className='pointer-events-none absolute inset-y-0 right-0 flex opacity-0 transition-opacity group-hover/pill:opacity-100 group-has-[:focus-visible]/pill:opacity-100'>

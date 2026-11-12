@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useSyncExternalStore } from 'react';
 import { useOptionalWorkspaceDoc } from '../WorkspaceDocContext';
 import { getWorkspaceCollaboration } from './documentPresence';
@@ -24,21 +25,21 @@ export function Collaborators() {
       aria-label='Collaborators'
     >
       {peers.slice(0, 5).map((peer) => (
-        <span
-          key={peer.connectionId}
-          title={peer.name}
-          aria-label={peer.name}
-          className='flex size-6 items-center justify-center rounded-full text-[10px] font-medium text-white'
-          style={{ backgroundColor: peer.color }}
-        >
-          {peer.name
-            .trim()
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((part) => part[0])
-            .join('')
-            .toUpperCase() || '?'}
-        </span>
+        <Tooltip key={peer.connectionId} text={peer.name}>
+          <span
+            aria-label={peer.name}
+            className='flex size-6 items-center justify-center rounded-full text-[10px] font-medium text-white'
+            style={{ backgroundColor: peer.color }}
+          >
+            {peer.name
+              .trim()
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((part) => part[0])
+              .join('')
+              .toUpperCase() || '?'}
+          </span>
+        </Tooltip>
       ))}
       {peers.length > 5 && (
         <span

@@ -2,6 +2,7 @@ import {
   useWorkspaceSyncStatus,
   type WorkspaceSyncStatus,
 } from '@/features/editor/core/hooks';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { TOP_BAR_TEXT_BUTTON_CLASS_NAME } from './topBarStyles';
 
 const KEPT_LOCALLY = 'Your edits are kept on this device until sync resumes.';
@@ -71,18 +72,19 @@ export function TopBarSyncStatus() {
       : null;
   return (
     <div className='pointer-events-auto flex h-full shrink-0 items-center gap-1'>
-      <p
-        role='status'
-        title={status ? detail : undefined}
-        className='whitespace-nowrap text-label font-medium text-foreground-muted'
-      >
-        {status ? (
-          <>
-            {labelOf(status)}
-            <span className='sr-only'>. {detail}</span>
-          </>
-        ) : null}
-      </p>
+      <Tooltip text={status ? detail : ''}>
+        <p
+          role='status'
+          className='whitespace-nowrap text-label font-medium text-foreground-muted'
+        >
+          {status ? (
+            <>
+              {labelOf(status)}
+              <span className='sr-only'>. {detail}</span>
+            </>
+          ) : null}
+        </p>
+      </Tooltip>
       {retry ? (
         <button
           type='button'

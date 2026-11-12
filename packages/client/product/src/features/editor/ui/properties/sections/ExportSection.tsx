@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { Download } from '@repo/ui-kit/icons';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Properties } from '../index';
@@ -47,9 +48,9 @@ export function ExportSection({
           style={{ background: 'var(--panel-input-bg)' }}
         >
           <Download size={14} className='shrink-0' />
-          <span className='truncate'>
+          <OverflowFadeText>
             {name ? `Export ${name}` : 'Export selection'}
-          </span>
+          </OverflowFadeText>
         </button>
       </Properties.Stack>
     </Properties.Section>

@@ -564,7 +564,7 @@ describe('PrimaryToolbar', () => {
   it('keeps selection bubbles out of vertical and compact legacy controls', () => {
     const controls = (
       <>
-        <Toolbar.Button active title='Standalone tool'>
+        <Toolbar.Button active label='Standalone tool'>
           <span>Tool</span>
         </Toolbar.Button>
         <Toolbar.Menu active>
@@ -583,7 +583,9 @@ describe('PrimaryToolbar', () => {
 
     expect(selectionBubbles(container)).toHaveLength(0);
     expect(
-      screen.getByTitle('Standalone tool').querySelector('[aria-hidden]'),
+      screen
+        .getByRole('button', { name: 'Standalone tool' })
+        .querySelector('[aria-hidden]'),
     ).not.toBeNull();
     expect(container.querySelector('.bg-primary')).not.toBeNull();
 
@@ -595,7 +597,9 @@ describe('PrimaryToolbar', () => {
 
     expect(selectionBubbles(container)).toHaveLength(0);
     expect(
-      screen.getByTitle('Standalone tool').querySelector('[aria-hidden]'),
+      screen
+        .getByRole('button', { name: 'Standalone tool' })
+        .querySelector('[aria-hidden]'),
     ).toBeNull();
     expect(container.querySelector('.bg-primary')).toBeNull();
   });
@@ -605,7 +609,7 @@ describe('PrimaryToolbar', () => {
       <>
         <Toolbar.Provider orientation='vertical'>
           <Toolbar.Bar className='legacy-vertical-bar'>
-            <Toolbar.Button title='Vertical tool'>
+            <Toolbar.Button label='Vertical tool'>
               <span>Tool</span>
             </Toolbar.Button>
             <Toolbar.Separator />
@@ -613,7 +617,7 @@ describe('PrimaryToolbar', () => {
         </Toolbar.Provider>
         <Toolbar.Provider orientation='horizontal' variant='compact'>
           <Toolbar.Bar className='legacy-compact-bar'>
-            <Toolbar.Button title='Compact tool'>
+            <Toolbar.Button label='Compact tool'>
               <span>Tool</span>
             </Toolbar.Button>
             <Toolbar.Separator />
