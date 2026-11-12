@@ -11,6 +11,7 @@ import type {
   RasterExportGeometry,
 } from '@repo/engine/export';
 import {
+  type CandidateRenderDiagnosticV1,
   type CandidateRenderGeometryResultV1,
   type ExportChannel,
   type ExportNodeIdResolver,
@@ -47,6 +48,7 @@ import {
 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   createScenePrograms,
+  programNotDrawnDiagnostic,
   type ScenePrograms,
 } from '@repo/renderer/render-core/channels/scenePrograms';
 import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
@@ -72,6 +74,7 @@ import {
   packApplyDeltas,
   packRegisterAssetRgba,
   packRegisterProgram,
+  parseDetachedProgramRegistration,
   packRegisterFont,
   parseDetachedCreateResponse,
   parseDetachedExportResponse,
@@ -176,6 +179,7 @@ export interface DetachedRenderCoreHostNativeDependencies {
     resolveId: ExportNodeIdResolver,
   ) => ExportChannel;
   readonly createPngComposer: () => DetachedPngComposer;
+  readonly createScenePrograms: typeof createScenePrograms;
   readonly createTextMeasurementCore: () => NativeTextMeasurementCore;
   readonly prepareCandidateGeometry: (
     graph: SceneGraph,
@@ -203,6 +207,7 @@ const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
     ),
   createExportChannel: createDetachedRenderCoreExportChannel,
   createPngComposer: () => createDetachedPngComposer(),
+  createScenePrograms,
   createTextMeasurementCore: () => createNativeTextMeasurementCore(),
   prepareCandidateGeometry: prepareCandidateRenderGeometryWithMetrics,
   now: () => performance.now(),
@@ -451,6 +456,12 @@ export function createDetachedRenderCoreHostNative(
       let registeredGraph: SceneGraph | null = null;
       /** The candidate scene's program definitions, registered with this session's host. */
       let scenePrograms: ScenePrograms | null = null;
+      /**
+       * One diagnostic per definition render-core refused (its usages draw
+       * nothing), carried on the snapshot result to the look.
+       */
+      let programsNotDrawn: readonly CandidateRenderDiagnosticV1[] =
+        Object.freeze([]);
       let candidateMetrics: TextLayoutMetricsProvider | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
@@ -483,6 +494,7 @@ export function createDetachedRenderCoreHostNative(
         cacheScope.dispose();
         selectedRootIds = Object.freeze([]);
         appliedViewport = null;
+        programsNotDrawn = Object.freeze([]);
         resources = null;
         registeredGraph = null;
       };
@@ -648,7 +660,7 @@ export function createDetachedRenderCoreHostNative(
               serializer!.resolveFontId(family, weight, italic),
           );
           candidateMetrics = textLayoutMetrics;
-          const nextPrograms = createScenePrograms(
+          const nextPrograms = dependencies.createScenePrograms(
             input.source.listPrograms(),
           );
           scenePrograms = nextPrograms;
@@ -725,23 +737,23 @@ export function createDetachedRenderCoreHostNative(
           tracePhase();
           traceOperation = 'program-upload';
           // Before any delta: the snapshot's program usages name these numbers.
-          const programPayloads: Uint8Array[] = [];
-          nextPrograms.registerAll({
-            registerProgram: (bytes) => {
-              programPayloads.push(bytes);
-            },
-          });
-          for (const definition of programPayloads) {
-            validateDetachedUnitResponse(
+          const notDrawn: CandidateRenderDiagnosticV1[] = [];
+          for (const { programId, payload } of nextPrograms.registrations) {
+            const registration = parseDetachedProgramRegistration(
               await invokeBounded(
                 DETACHED_RENDERER_COMMANDS.registerProgram,
-                packRegisterProgram(sessionId, definition),
+                packRegisterProgram(sessionId, payload),
                 input.signal,
                 deadline,
               ),
-              'program registration',
             );
+            if (registration.status === 'refused') {
+              notDrawn.push(
+                programNotDrawnDiagnostic(programId, registration.reason),
+              );
+            }
           }
+          programsNotDrawn = Object.freeze(notDrawn);
           tracePhase();
           traceOperation = 'resource-seal';
           validateDetachedUnitResponse(
@@ -926,7 +938,7 @@ export function createDetachedRenderCoreHostNative(
           stage = 'snapshot-applied';
           return Object.freeze({
             rootBounds: Object.freeze(rootBounds),
-            diagnostics: Object.freeze([]),
+            diagnostics: programsNotDrawn,
           });
         } catch (error) {
           return await terminalize(error);
