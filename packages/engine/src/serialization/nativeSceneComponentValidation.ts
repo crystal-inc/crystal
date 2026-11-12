@@ -27,7 +27,7 @@ import {
   BLEND_MODES,
   EFFECT_TYPES,
   IMAGE_ADJUSTMENT_ORDER,
-  PROGRAM_LIMITS,
+  validateProgramUsage,
 } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
@@ -360,41 +360,21 @@ function validateImageRasterOptions(
   }
 }
 
-const PROGRAM_INPUT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
-
 /**
- * The knob values a program usage carries: JSON, bounded by the program input
- * limit. Which names exist and what they mean belongs to the definition, which
- * travels in the resource bundle; an unknown name here is simply ignored at
- * resolution, so only the SHAPE of each value is checked.
+ * A program usage (paint or effect) is checked by `@repo/paint`'s one usage validator, the
+ * same check `.crystal` parsing and the plugin write path run, so no boundary admits a usage
+ * another refuses. Which names exist belongs to the definition in the resource bundle.
  */
-function validateProgramUsage(
+function assertProgramUsage(
   value: Record<string, unknown>,
+  kind: 'paint' | 'effect',
   label: string,
 ): void {
-  assertNonEmptyString(value.programId, `${label}.programId`);
-  assertPlainObject(value.inputs, `${label}.inputs`);
-  const names = Object.keys(value.inputs);
-  if (names.length > PROGRAM_LIMITS.inputs)
-    throw new Error(
-      `${label}.inputs must hold at most ${PROGRAM_LIMITS.inputs} entries`,
-    );
-  for (const name of names) {
-    if (!PROGRAM_INPUT_NAME_PATTERN.test(name))
-      throw new Error(`${label}.inputs has an invalid input name`);
-    const item = value.inputs[name];
-    const itemLabel = `${label}.inputs.${name}`;
-    if (typeof item === 'boolean') continue;
-    if (Array.isArray(item)) {
-      if (item.length < 2 || item.length > 4)
-        throw new Error(`${itemLabel} must contain 2 to 4 numbers`);
-      item.forEach((entry, index) =>
-        assertNumber(entry, `${itemLabel}[${index}]`),
-      );
-      continue;
-    }
-    assertNumber(item, itemLabel);
-  }
+  const result =
+    kind === 'paint'
+      ? validateProgramUsage(value, 'paint')
+      : validateProgramUsage(value, 'effect');
+  if (!result.ok) throw new Error(`${label}.${result.errors[0]}`);
 }
 
 function validatePaint(value: unknown, label: string): void {
@@ -407,7 +387,7 @@ function validatePaint(value: unknown, label: string): void {
   }
   if (value.type === 'program') {
     assertExactKeys(value, new Set(['type', 'programId', 'inputs']), label);
-    validateProgramUsage(value, label);
+    assertProgramUsage(value, 'paint', label);
     return;
   }
   if (value.type === 'image') {
@@ -712,8 +692,7 @@ function validateEffect(value: unknown, label: string): void {
       label,
     );
     assertRequiredKeys(value, ['type', 'programId', 'inputs', 'visible'], label);
-    validateProgramUsage(value, label);
-    assertBoolean(value.visible, `${label}.visible`);
+    assertProgramUsage(value, 'effect', label);
     if (value.referenceId !== undefined)
       assertNonEmptyString(value.referenceId, `${label}.referenceId`);
     return;

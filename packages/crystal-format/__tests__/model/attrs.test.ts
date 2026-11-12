@@ -534,6 +534,16 @@ describe('componentsFromAttrs', () => {
     expect(attempt({ type: 'program', programId: 'p', inputs: { a: [1, 2], b: 3, c: false } })).toBe(0);
   });
 
+  it('refuses a program usage whose input name no definition could declare', () => {
+    const fill = [{ paint: { type: 'program', programId: 'p', inputs: { 'my speed': 1 } }, opacity: 1, visible: true }];
+    const filled = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, fill } as never, null);
+    expect(filled.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'fill']]);
+    expect(filled.diagnostics[0]!.message).toMatch(/my speed/);
+    const effects = [{ type: 'program', programId: 'p', inputs: { 'my speed': 1 }, visible: true }];
+    const fx = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, effects } as never, null);
+    expect(fx.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'effects']]);
+  });
+
   it('parses and prints a program effect (no radius)', () => {
     const effects = [{ type: 'program', programId: 'p1', inputs: { k: 2 }, visible: true }];
     const parsed = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, effects }, null);

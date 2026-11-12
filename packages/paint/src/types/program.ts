@@ -66,6 +66,8 @@ export interface ProgramEffect {
 }
 
 export const PROGRAM_LIMITS = {
+  /** A program id is a document entity id: 1..256 characters, as `@repo/document-ops` bounds them. */
+  idLength: 256,
   sourceBytes: 16_384,
   inputs: 16,
   choiceOptions: 12,

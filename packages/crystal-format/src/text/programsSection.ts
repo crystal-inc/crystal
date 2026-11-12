@@ -1,4 +1,4 @@
-import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
+import { RESERVED_SOURCE_TAGS, validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
 import { canonicalProgramDefinition } from '../model/programs';
 import type { CrystalAttrValue } from '../model/types';
 import { readTag, skipComment } from './tokenizer';
@@ -21,8 +21,9 @@ import { inertJson, printAttrValue } from './values';
  * ```
  */
 
-const SOURCE_CLOSE = '</Source>';
-const PASS_CLOSE = '</Pass>';
+// The closing tags a body is read raw up to — the same constant the validator refuses in a source.
+const SOURCE_CLOSE = RESERVED_SOURCE_TAGS.source;
+const PASS_CLOSE = RESERVED_SOURCE_TAGS.pass;
 const PROGRAM_CLOSE = '</Program>';
 
 /** The attributes each tag of the section knows; any other is reported and dropped. */

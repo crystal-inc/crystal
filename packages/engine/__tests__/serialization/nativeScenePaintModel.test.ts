@@ -390,6 +390,23 @@ describe('native scene snapshot — programs', () => {
     expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/inputs/);
   });
 
+  it('refuses what the shared usage validator refuses', () => {
+    const { graph, id } = rectWith({ fills: { fills: [programFill] } });
+    const base = JSON.stringify(encodeNativeSceneSnapshot(graph, [id]));
+    const spaced = JSON.parse(base);
+    spaced.nodes[0].components.fills.fills[0].paint.inputs = { 'my speed': 1 };
+    expect(() => parseNativeSceneSnapshot(spaced)).toThrow(/my speed/);
+    const longId = JSON.parse(base);
+    longId.nodes[0].components.fills.fills[0].paint.programId = 'x'.repeat(257);
+    expect(() => parseNativeSceneSnapshot(longId)).toThrow(/programId/);
+
+    const effect = { type: 'program', programId: 'prog-2', inputs: {}, visible: true };
+    const fx = rectWith({ effects: { effects: [effect] } });
+    const tampered = JSON.parse(JSON.stringify(encodeNativeSceneSnapshot(fx.graph, [fx.id])));
+    tampered.nodes[0].components.effects.effects[0].inputs = { 'my speed': 1 };
+    expect(() => parseNativeSceneSnapshot(tampered)).toThrow(/my speed/);
+  });
+
   it('validates a program effect without radius', () => {
     const effect = { type: 'program', programId: 'prog-2', inputs: { amount: 3 }, visible: true, referenceId: 'program-effect' };
     const { graph, id } = rectWith({ effects: { effects: [effect] } });
