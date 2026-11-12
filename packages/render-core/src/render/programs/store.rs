@@ -16,8 +16,9 @@ use skia_safe::{
 use crate::scene::paint_data::ProgramUse;
 
 use super::{
-    reads_live_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role, Skeleton,
-    BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_INPUTS, MAX_SOURCE_BYTES, MAX_STATE_SIDE,
+    reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role,
+    Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_INPUTS, MAX_SOURCE_BYTES,
+    MAX_STATE_SIDE,
 };
 
 /// Where `pointer` / `prevPointer` read when there is no pointer: far outside
@@ -39,7 +40,10 @@ struct Registered {
     inputs: Vec<(String, u8)>,
     /// Total knob floats a usage must supply (the sum of `inputs` counts).
     knob_len: usize,
-    live: bool,
+    /// The main source or the pass reads `time`.
+    reads_time: bool,
+    /// The main source or the pass reads a pointer built-in.
+    reads_pointer: bool,
     /// Effect only: how far its output may reach outside the box.
     bleed: f32,
     /// Identity of what the state buffers hold: a change of either source
@@ -417,19 +421,25 @@ impl ProgramStore {
         self.states.clear();
     }
 
-    /// Whether the program changes without an edit because it reads the
-    /// clock or the pointer.
-    pub fn reads_time_or_pointer(&self, wire_id: u32) -> bool {
-        self.programs.get(&wire_id).is_some_and(|p| p.live)
-    }
-
-    /// Whether a node painting with `wire_id` changes without an edit: the
-    /// program reads the clock or the pointer, or steps a state pass. Decided
-    /// once, at registration.
-    pub fn is_live(&self, wire_id: u32) -> bool {
+    /// Whether a node painting with `wire_id` changes on every frame by
+    /// itself: the program reads the clock or steps a state pass. Decided once,
+    /// at registration.
+    pub fn animates(&self, wire_id: u32) -> bool {
         self.programs
             .get(&wire_id)
-            .is_some_and(|p| p.live || p.pass.is_some())
+            .is_some_and(|p| p.reads_time || p.pass.is_some())
+    }
+
+    /// Whether the program (main source or pass) reads a pointer built-in, so
+    /// a node painting with it changes when the pointer does.
+    pub fn reads_pointer(&self, wire_id: u32) -> bool {
+        self.programs.get(&wire_id).is_some_and(|p| p.reads_pointer)
+    }
+
+    /// Whether a node painting with `wire_id` changes without an edit: it
+    /// [animates](Self::animates) or [reads the pointer](Self::reads_pointer).
+    pub fn is_live(&self, wire_id: u32) -> bool {
+        self.animates(wire_id) || self.reads_pointer(wire_id)
     }
 
     /// The declared bleed of the EFFECT registered under `wire_id`, or `None`
@@ -526,11 +536,11 @@ impl ProgramStore {
             }
         }
 
-        let live = reads_live_builtin(&def.source)
-            || def
-                .pass
-                .as_ref()
-                .is_some_and(|p| reads_live_builtin(&p.source));
+        let reads = |test: fn(&str) -> bool| {
+            test(&def.source) || def.pass.as_ref().is_some_and(|p| test(&p.source))
+        };
+        let reads_time = reads(reads_time_builtin);
+        let reads_pointer = reads(reads_pointer_builtin);
         let mut hasher = DefaultHasher::new();
         main.full.hash(&mut hasher);
         if let Some((pass, _)) = &pass {
@@ -542,7 +552,8 @@ impl ProgramStore {
             pass,
             knob_len: def.inputs.iter().map(|(_, c)| *c as usize).sum(),
             inputs: def.inputs.clone(),
-            live,
+            reads_time,
+            reads_pointer,
             bleed: if def.role == Role::Effect {
                 def.bleed
             } else {

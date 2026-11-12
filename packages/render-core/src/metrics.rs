@@ -276,13 +276,13 @@ pub struct FrameMetrics {
     pub direct_draw_us: u32,
     pub direct_plan_builds: u32,
     // ── AGENT-WRITTEN PROGRAMS ───────────────────────────────────────────────
-    /// Live program nodes on screen this logical frame: nodes whose program reads
-    /// the clock or the pointer, or steps a state pass, and component instances
-    /// that render such a program, each with a visible tile and a
-    /// short side of at least `PROGRAM_LIVE_MIN_DEVICE_PX` device pixels. Each one
-    /// keeps the loop awake and repaints its visible tiles every logical frame; 0
-    /// means programs ask for no frames. Carried over the `Partial` renders that
-    /// continue one logical frame.
+    /// Animating program nodes on screen this logical frame: nodes whose program
+    /// reads the clock or steps a state pass, and component instances that
+    /// render such a program, each with a visible tile and a short side of at
+    /// least `PROGRAM_LIVE_MIN_DEVICE_PX` device pixels. Each one keeps the loop
+    /// awake and repaints its visible tiles every logical frame; 0 means
+    /// programs ask for no frames by themselves. Carried over the `Partial`
+    /// renders that continue one logical frame.
     pub program_live_visible: u32,
     /// Program sources compiled since the previous frame (compile-cache misses at
     /// registration). Registration happens between renders, so the frame that
@@ -296,6 +296,10 @@ pub struct FrameMetrics {
     /// per-bake pixel budget (the output is softer than the canvas there).
     /// Not on the packed wire yet.
     pub program_effect_density_reductions: u32,
+    /// Pointer-reading program nodes on screen this logical frame, counted as
+    /// `program_live_visible` is. They repaint only when the pointer they
+    /// sample changes; while this is 0 a pointer move asks for no frame.
+    pub program_pointer_live_visible: u32,
 }
 
 impl FrameMetrics {
@@ -468,6 +472,7 @@ thread_local! {
         program_compiles: 0,
         program_effect_bakes: 0,
         program_effect_density_reductions: 0,
+        program_pointer_live_visible: 0,
     }) };
 }
 

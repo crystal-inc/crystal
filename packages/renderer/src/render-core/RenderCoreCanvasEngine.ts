@@ -66,6 +66,7 @@ import {
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
 import { RenderCoreViewportPublisher } from './engine/RenderCoreViewportPublisher';
+import { ProgramPointerTracker } from './engine/ProgramPointerTracker';
 import { RenderCoreGraphBinding } from './engine/RenderCoreGraphBinding';
 import {
   RenderCoreFrameDriver,
@@ -392,6 +393,11 @@ export class RenderCoreCanvasEngine {
     getCore: () => this.core,
     getCanvas: () => this.canvas,
   });
+  /**
+   * The pointer over the canvas, fed by its pointer events and published to
+   * render-core once per frame for agent-written programs.
+   */
+  private readonly programPointer = new ProgramPointerTracker();
   private publishLegacyTextSources = true;
   getTextLayoutSource() {
     return this.graphBinding.textLayoutSource;
@@ -648,6 +654,8 @@ export class RenderCoreCanvasEngine {
       onPointerMove: this.onPointer,
       onPointerUp: this.onPointerUp,
       onPointerLeave: this.onPointerLeave,
+      pointer: this.programPointer,
+      onProgramPointerChange: this.onProgramPointerChange,
       wake: signal,
     });
 
@@ -709,6 +717,18 @@ export class RenderCoreCanvasEngine {
         pointerId: e.pointerId,
         hasCapture: canvas.hasPointerCapture(e.pointerId),
       }));
+    }
+  };
+
+  /**
+   * A pointer change reaches render-core with the next frame. Only wake the
+   * loop for it when render-core reported a pointer-reading program on screen:
+   * otherwise nothing would repaint, and a pointer moving over a still canvas
+   * must not cost frames.
+   */
+  private onProgramPointerChange = (): void => {
+    if (this.core?.programPointerLive?.()) {
+      this.frameDriver.signalStateChange('program-pointer');
     }
   };
 
@@ -1065,6 +1085,12 @@ export class RenderCoreCanvasEngine {
       background,
       theme.dotColor,
       pattern,
+    );
+    // ── Program pointer ──────────────────────────────────────────────────────
+    // Derived from the live camera, so a pan under a still pointer moves it in
+    // world space too.
+    this.viewportPublisher.publishProgramPointer(
+      this.programPointer.sample(this.context.state.getViewport()),
     );
     const t5 = mark();
 

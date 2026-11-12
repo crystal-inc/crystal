@@ -72,6 +72,7 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     programCompiles: 0,
     programEffectBakes: 0,
     programEffectDensityReductions: 0,
+    programPointerLiveVisible: 0,
     paint: { ...PAINT_BREAKDOWN_ZERO },
   } satisfies FrameMetricsSnapshot;
   return { ...zero, ...over };

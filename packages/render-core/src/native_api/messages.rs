@@ -14,6 +14,8 @@
 //!     animation wake condition directly before sleeping or painting.
 //!   * `set_modifier_group` / `update_modifier_group` — group drag modifiers
 //!     travel in the atomic `FrameCommit` payload, not separate messages.
+//!   * `set_program_pointer` — the program pointer travels in the same payload;
+//!     `program_pointer_live_visible` is read from the frame-metrics readback.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
 //!   * `export_step` / `export_status` / `export_take` / `export_take_geometry` —

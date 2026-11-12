@@ -207,6 +207,12 @@ export type WakeSource =
    * not the ids of the text nodes that use it.
    */
   | 'fonts'
+  /**
+   * The pointer moved, pressed or left while render-core reported a
+   * pointer-reading program on screen (`RenderCoreHost.programPointerLive`).
+   * A pointer change with none on screen wakes nothing.
+   */
+  | 'program-pointer'
   /** A caller that passed no source. A non-zero count here is a missing literal. */
   | 'unattributed';
 
@@ -229,6 +235,7 @@ export const WAKE_SOURCES: readonly WakeSource[] = Object.freeze([
   'debug-toggle',
   'local-scene',
   'fonts',
+  'program-pointer',
   'unattributed',
 ] as const);
 

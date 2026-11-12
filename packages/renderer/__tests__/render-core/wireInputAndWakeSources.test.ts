@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
 import { wireInputAndWakeSources } from '../../src/render-core/wireInputAndWakeSources';
+import { ProgramPointerTracker } from '../../src/render-core/engine/ProgramPointerTracker';
 import { testCanvasStateProvider } from '../interactions/_testCanvasStateProvider';
 import { nodeSelection } from '../_sceneSelection';
 
@@ -45,6 +46,8 @@ describe('local collaboration view publication', () => {
       onPointerMove: () => {},
       onPointerUp: () => {},
       onPointerLeave: () => {},
+      pointer: new ProgramPointerTracker(),
+      onProgramPointerChange: () => {},
       wake: () => {},
     });
     expect(publish).toHaveBeenLastCalledWith({
@@ -75,5 +78,105 @@ describe('local collaboration view publication', () => {
     );
     expect(publish).toHaveBeenCalledTimes(calls);
     expect(stateListeners.size).toBe(0);
+  });
+});
+
+describe('program pointer tracking', () => {
+  function wire() {
+    const canvas = document.createElement('canvas');
+    const graph = createStandaloneSceneGraph();
+    let viewport = { x: 10, y: 20, scale: 2 };
+    const state = testCanvasStateProvider(graph, {
+      getViewport: () => viewport,
+      subscribe: () => () => {},
+    });
+    const presence: PresenceProvider = {
+      getLocalPresence: () => null,
+      setLocalPresence: () => {},
+      getRemotePresences: () => new Map(),
+      subscribe: () => () => {},
+      setLocalKey: () => {},
+      setSharedKey: () => {},
+      getKeyedPresences: () => new Map(),
+      subscribeKeyed: () => () => {},
+    };
+    const pointer = new ProgramPointerTracker();
+    const changed = vi.fn();
+    const off = wireInputAndWakeSources({
+      canvas,
+      state,
+      presence,
+      onPointerDown: () => {},
+      onPointerMove: () => {},
+      onPointerUp: () => {},
+      onPointerLeave: () => {},
+      pointer,
+      onProgramPointerChange: changed,
+      wake: () => {},
+    });
+    return {
+      canvas,
+      pointer,
+      changed,
+      off,
+      setViewport: (v: typeof viewport) => {
+        viewport = v;
+      },
+      sample: () => pointer.sample(viewport),
+    };
+  }
+
+  it('reports a move, a press and a release once each, in world space', () => {
+    const { canvas, changed, sample, off } = wire();
+    canvas.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
+    );
+    expect(sample()).toEqual({ worldX: 45, worldY: 90, flags: 1 });
+    // The same position again is no change.
+    canvas.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
+    );
+    expect(changed).toHaveBeenCalledTimes(1);
+    canvas.dispatchEvent(
+      new MouseEvent('pointerdown', { clientX: 100, clientY: 200, buttons: 1 }),
+    );
+    expect(sample().flags).toBe(3);
+    canvas.dispatchEvent(
+      new MouseEvent('pointerup', { clientX: 100, clientY: 200, buttons: 0 }),
+    );
+    expect(sample().flags).toBe(1);
+    expect(changed).toHaveBeenCalledTimes(3);
+    off();
+  });
+
+  it('follows the camera under a still pointer', () => {
+    const { canvas, sample, setViewport, off } = wire();
+    canvas.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
+    );
+    setViewport({ x: -150, y: 75, scale: 2 });
+    expect(sample()).toEqual({ worldX: 125, worldY: 62.5, flags: 1 });
+    off();
+  });
+
+  it('publishes absent when the pointer leaves or the window blurs', () => {
+    const { canvas, changed, sample, off } = wire();
+    canvas.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 100, clientY: 200 }),
+    );
+    canvas.dispatchEvent(new MouseEvent('pointerleave'));
+    expect(sample()).toEqual({ worldX: 0, worldY: 0, flags: 0 });
+    canvas.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 100, clientY: 200, buttons: 1 }),
+    );
+    window.dispatchEvent(new Event('blur'));
+    expect(sample().flags).toBe(0);
+    expect(changed).toHaveBeenCalledTimes(4);
+    off();
+    // Torn down: nothing is tracked any more.
+    canvas.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 1, clientY: 1 }),
+    );
+    expect(changed).toHaveBeenCalledTimes(4);
   });
 });

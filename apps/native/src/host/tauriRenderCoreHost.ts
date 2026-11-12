@@ -198,6 +198,7 @@ import {
   frameReplyStatus,
   idF32Body,
   mergeStateFrameCommits,
+  programPointerBody,
   type DecodedFrameCommitReply,
   type NativeFrameRecord,
   u32Body,
@@ -823,6 +824,18 @@ export function createTauriRenderCoreHost(
     },
     cleanModifiers(): void {
       bufferFrameRecord(FRAME_RECORD.CLEAN_MODIFIERS, new Uint8Array(0));
+    },
+    setProgramPointer(worldX, worldY, flags): void {
+      bufferFrameRecord(
+        FRAME_RECORD.SET_PROGRAM_POINTER,
+        programPointerBody(worldX, worldY, flags),
+      );
+    },
+    // Answered from the background-warmed metrics cache (an EARLIER completed
+    // native frame); each read refreshes it, so a pointer-reading program that
+    // came on screen is seen by the next pointer move after that.
+    programPointerLive(): boolean {
+      return readCache.readFrameMetrics().programPointerLiveVisible > 0;
     },
 
     // ── out-of-band commands (NOT part of a frame) ───────────────────────────

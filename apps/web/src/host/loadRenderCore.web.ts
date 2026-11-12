@@ -148,6 +148,11 @@ export interface RenderCoreModule {
   // built before programs: that host draws no program usage.
   _register_program?: (ptr: number, len: number) => number;
   _unregister_program?: (id: number) => void;
+  // Program pointer — the WORLD-space pointer programs read (`flags` bit 0
+  // present, bit 1 pressed), and whether a pointer-reading program is on
+  // screen. Absent from a module built before them.
+  _set_program_pointer?: (worldX: number, worldY: number, flags: number) => void;
+  _program_pointer_live_visible?: () => number;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
   // decoded face on the alias `{id}-{weight}-{style}` (`font_alias`), the SAME
@@ -573,6 +578,24 @@ function programChannel(
       }
     },
     unregisterProgram: (wireId) => unregister.call(module, wireId),
+  };
+}
+
+/**
+ * The program-pointer channel over `module`'s exports, or nothing when the
+ * module predates it (pointer-reading programs then see no pointer, and a
+ * pointer move never wakes the loop).
+ */
+function programPointerChannel(
+  module: RenderCoreModule,
+): Pick<LoadedRenderCore, 'setProgramPointer' | 'programPointerLive'> {
+  const set = module._set_program_pointer;
+  const live = module._program_pointer_live_visible;
+  if (typeof set !== 'function' || typeof live !== 'function') return {};
+  return {
+    setProgramPointer: (worldX, worldY, flags) =>
+      set.call(module, worldX, worldY, flags),
+    programPointerLive: () => live.call(module) !== 0,
   };
 }
 
@@ -1049,6 +1072,7 @@ export async function loadRenderCore(
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
     ...programChannel(module),
+    ...programPointerChannel(module),
     registerFont: (familyId, faceId, bytes, opts) =>
       pushFont(module, familyId, faceId, bytes, opts),
     unregisterFont: (fontId, weight, italic) =>

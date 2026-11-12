@@ -15,7 +15,7 @@ use skia_safe::{AlphaType, ColorType, ImageInfo};
 /// both sides — the TS parser throws on a buffer shorter than this, and the
 /// round-trip test pins the layout. Fields are ADDED at the END; existing
 /// offsets never move.
-pub const FRAME_METRICS_BYTES: usize = 344;
+pub const FRAME_METRICS_BYTES: usize = 348;
 
 /// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed
 /// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
@@ -140,6 +140,7 @@ pub fn pack_frame_metrics(
     put_u32(out, o, m.program_compiles);
     put_u32(out, o, m.program_effect_bakes);
     put_u32(out, o, m.program_effect_density_reductions);
+    put_u32(out, o, m.program_pointer_live_visible);
     debug_assert_eq!(*o, FRAME_METRICS_BYTES);
 }
 
@@ -389,6 +390,7 @@ mod tests {
             program_compiles: 4,                  // off 332
             program_effect_bakes: 5,              // off 336
             program_effect_density_reductions: 6, // off 340
+            program_pointer_live_visible: 7,      // off 344
             ..Default::default()
         };
         let v = VramReport {
@@ -425,5 +427,6 @@ mod tests {
         assert_eq!(u32_at(332), 4, "program_compiles @332");
         assert_eq!(u32_at(336), 5, "program_effect_bakes @336");
         assert_eq!(u32_at(340), 6, "program_effect_density_reductions @340");
+        assert_eq!(u32_at(344), 7, "program_pointer_live_visible @344");
     }
 }

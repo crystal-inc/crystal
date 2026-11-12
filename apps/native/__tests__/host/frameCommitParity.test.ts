@@ -14,6 +14,7 @@ import {
   f32Body,
   idF32Body,
   mergeStateFrameCommits,
+  programPointerBody,
 } from '../../src/host/render-core/nativeFrameCodec';
 
 /**
@@ -272,6 +273,20 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
     ]);
     expect(() => mergeStateFrameCommits(older.bytes, delta.bytes)).toThrow(
       'only state frame commits can be merged',
+    );
+  });
+
+  it('writes the program-pointer body the Rust decoder reads', () => {
+    // `a_program_pointer_record_carries_world_xy_and_flags` in
+    // `native_api/frame_commit.rs` decodes exactly these 12 bytes.
+    const body = programPointerBody(12.5, -3, 3);
+    const view = new DataView(body.buffer, body.byteOffset, body.byteLength);
+    expect(body.byteLength).toBe(12);
+    expect(view.getFloat32(0, true)).toBe(12.5);
+    expect(view.getFloat32(4, true)).toBe(-3);
+    expect(view.getUint32(8, true)).toBe(3);
+    expect(rustSource).toMatch(
+      /TAG_SET_PROGRAM_POINTER => Some\(12\)/,
     );
   });
 
