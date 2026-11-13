@@ -30,9 +30,9 @@ vi.mock(
 );
 vi.mock('@/platform/saveFile', () => ({ saveFile: mocks.save }));
 
-async function renderRect(width = 100, height = 40) {
+async function renderRect(width = 100, height = 40, ids = ['rect']) {
   const utils = await renderWithDoc(
-    <PropertyPanelSelectionHarness ids={['rect']} component={ExportSection} />,
+    <PropertyPanelSelectionHarness ids={ids} component={ExportSection} />,
     {
       setup: (doc) => {
         const page = doc.getPages()[0];
@@ -42,6 +42,12 @@ async function renderRect(width = 100, height = 40) {
             transform: { x: 0, y: 0, width, height, rotation: 0 },
           }),
           id: 'rect',
+        });
+        page.sceneGraph.addNode({
+          ...createNode('rect', {
+            transform: { x: 0, y: 0, width, height, rotation: 0 },
+          }),
+          id: 'rect2',
         });
       },
     },
@@ -64,14 +70,14 @@ describe('video export control', () => {
   it('shows the defaults and leaves the image rows alone', async () => {
     await renderRect();
     expect((screen.getByLabelText('Duration') as HTMLInputElement).value).toBe(
-      '5',
+      '5.0',
     );
     expect(
       screen.getByRole('combobox', { name: 'Frame rate' }).textContent,
     ).toContain('30');
     expect(
       (screen.getByLabelText('Video scale') as HTMLInputElement).value,
-    ).toBe('1');
+    ).toBe('1.00');
     expect(
       screen.getByRole('combobox', { name: 'Export format' }).textContent,
     ).toContain('PNG');
@@ -182,5 +188,92 @@ describe('video export control', () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+  });
+
+  it('aborts a running export when the panel goes away, and saves nothing', async () => {
+    let signal!: AbortSignal;
+    mocks.run.mockImplementation(
+      (input: VideoExportInput) =>
+        new Promise((resolve) => {
+          signal = input.signal!;
+          input.signal!.addEventListener('abort', () =>
+            resolve({
+              ok: true,
+              data: { filename: 'x.mp4', bytes: new Uint8Array([1]) },
+            }),
+          );
+        }),
+    );
+    const { user, unmount } = await renderRect();
+    await user.click(screen.getByRole('button', { name: 'Export video' }));
+    await waitFor(() => expect(mocks.run).toHaveBeenCalled());
+    unmount();
+    expect(signal.aborted).toBe(true);
+    await Promise.resolve();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('aborts the old run when the exported node changes', async () => {
+    let signal!: AbortSignal;
+    mocks.run.mockImplementation(
+      (input: VideoExportInput) =>
+        new Promise(() => {
+          signal = input.signal!;
+          input.onProgress?.(3, 150);
+        }),
+    );
+    const { user, rerender } = await renderRect();
+    await user.click(screen.getByRole('button', { name: 'Export video' }));
+    await screen.findByText('Exporting 3 / 150');
+    rerender(
+      <PropertyPanelSelectionHarness
+        ids={['rect2']}
+        component={ExportSection}
+      />,
+    );
+    await waitFor(() => expect(signal.aborted).toBe(true));
+    expect(screen.queryByText(/Exporting/)).toBeNull();
+  });
+
+  it('shows a thrown export or save error inline', async () => {
+    mocks.run.mockRejectedValue(new Error('encoder exploded'));
+    const { user } = await renderRect();
+    await user.click(screen.getByRole('button', { name: 'Export video' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'encoder exploded',
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Export video' }),
+    ).toBeTruthy();
+  });
+
+  it('keeps the previous value for non-finite duration input', async () => {
+    const { user } = await renderRect();
+    const input = screen.getByLabelText('Duration') as HTMLInputElement;
+    await user.click(input);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    await user.clear(input);
+    await user.type(input, 'abc');
+    await user.tab();
+    expect(input.value).toBe('5.0');
+  });
+
+  it('snaps duration to half-second steps', async () => {
+    const { user } = await renderRect();
+    const input = screen.getByLabelText('Duration') as HTMLInputElement;
+    await user.click(input);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    await user.clear(input);
+    await user.type(input, '2.3');
+    await user.tab();
+    expect(input.value).toBe('2.5');
+  });
+
+  it('offers no video control for a multi-selection', async () => {
+    await renderRect(100, 40, ['rect', 'rect2']);
+    expect(screen.queryByRole('button', { name: 'Export video' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Export selection' }),
+    ).toBeTruthy();
   });
 });
