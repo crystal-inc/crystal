@@ -107,6 +107,11 @@ describe('video export control', () => {
       scale: 1,
     });
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(
+      screen
+        .getByRole('combobox', { name: 'Frame rate' })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
 
     const bytes = new Uint8Array([1, 2, 3]);
     finish({ ok: true, data: { filename: 'Rectangle.mp4', bytes } });

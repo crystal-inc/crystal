@@ -133,11 +133,11 @@ describe('selectEncoderConfig / canEncodeMp4', () => {
     vi.stubGlobal('VideoEncoder', {
       isConfigSupported: async (config: VideoEncoderConfig) => {
         asked.push(config.codec);
-        return { supported: config.codec === MP4_CODEC_CANDIDATES[1] };
+        return { supported: config.codec === MP4_CODEC_CANDIDATES[3] };
       },
     });
     const config = await selectEncoderConfig(392, 846, 30);
-    expect(asked).toEqual([MP4_CODEC_CANDIDATES[0], MP4_CODEC_CANDIDATES[1]]);
+    expect(asked).toEqual(MP4_CODEC_CANDIDATES.slice(0, 4));
     expect(config).toMatchObject({
       codec: 'avc1.4d0033',
       width: 392,
