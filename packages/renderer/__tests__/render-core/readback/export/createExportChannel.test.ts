@@ -321,6 +321,29 @@ describe('createExportChannel', () => {
     ]);
   });
 
+  it('asks for raw RGBA at a program time and returns the pixel geometry', async () => {
+    const geometry = { deviceLeft: 0, deviceTop: 0, deviceWidth: 2, deviceHeight: 1 };
+    const raw = Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]);
+    const fake = fakeTransport({ kind: 'completed', bytes: raw, geometry });
+    const channel = createExportChannel(fake.transport, () => ({ id: 7, generation: 'doc-a' }));
+
+    const result = await channel.exportNode('node-a', { scale: 1, format: 'rgba', time: 1.5 });
+
+    // Raw pixels: bytes are w*h*4 and the size rides in `geometry`.
+    expect(result).toMatchObject({ ok: true, bytes: raw, geometry });
+    expect(fake.requests).toEqual([
+      { kind: 'node', nodeId: 7, scale: 1, format: 2, quality: 90, contentsOnly: true, timeS: 1.5 },
+    ]);
+  });
+
+  it('refuses a selection export at a time or as raw pixels instead of dropping them', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
+    expect(errorOf(await channel.exportSelection(['a'], { scale: 1, format: 'rgba' })).kind).toBe('failed');
+    expect(errorOf(await channel.exportSelection(['a'], { scale: 1, format: 'png', time: 1 })).kind).toBe('failed');
+    expect(fake.requests).toEqual([]);
+  });
+
   it('routes PDF through the same node policy with its resolved source', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
     const channel = createExportChannel(fake.transport, () => ({

@@ -9,6 +9,8 @@ export type ExportRequest =
       readonly format: number;
       readonly quality: number;
       readonly contentsOnly: boolean;
+      /** Program time in seconds; absent = 0. */
+      readonly timeS?: number;
     }
   | {
       readonly kind: 'selection';
