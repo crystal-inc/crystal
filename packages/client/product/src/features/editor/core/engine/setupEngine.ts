@@ -17,6 +17,7 @@ import {
   SceneGeometrySystem,
 } from '@repo/renderer';
 import { SceneGeometryProjection } from '@repo/renderer';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { stageImage } from '@/features/editor/core/images/stageImage';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -98,6 +99,7 @@ export function createRenderCoreEngine(
         }
         return stageImage(doc, file);
       },
+      onDropError: () => notify('Could not add one or more images.', { severity: 'error' }),
     }),
   );
   engine.interactions.register(

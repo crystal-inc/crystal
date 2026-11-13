@@ -11,7 +11,7 @@ commands.allow = [
   "begin_export_region", "await_export", "cancel_export", "export_node_pdf",
   "create_canvas_output", "set_canvas_output_rect", "close_canvas_output",
   "read_canvas_output_geometry", "capture_canvas_window",
-  "set_canvas_active", "set_toolbar_glass_rects", "host_platform", "sample_screen_color", "pick_file_entries",
+  "set_canvas_active", "set_toolbar_glass_rects", "host_platform", "sample_screen_color", "pick_file_entries", "read_clipboard_file_entries", "describe_dropped_file_entries",
   "detached_renderer_create_session", "detached_renderer_destroy_session",
   "detached_renderer_register_font", "detached_renderer_register_asset_rgba",
   "detached_renderer_seal_resources", "detached_renderer_resize_surface",
