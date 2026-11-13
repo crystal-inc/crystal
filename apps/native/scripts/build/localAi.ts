@@ -63,6 +63,17 @@ async function inspectNode(nodeBinary: string): Promise<NodeInspection> {
   };
 }
 
+/**
+ * Finder metadata. Finder writes it into any folder it shows, at any moment —
+ * also into a build stage while it is being assembled — so it is never part of
+ * the helper: not copied, not hashed into the manifest.
+ */
+const FINDER_METADATA = '.DS_Store';
+
+function isPackaged(source: string): boolean {
+  return basename(source) !== FINDER_METADATA;
+}
+
 async function hashFiles(root: string): Promise<Record<string, string>> {
   const hashes: Record<string, string> = {};
   async function visit(directory: string): Promise<void> {
@@ -70,7 +81,7 @@ async function hashFiles(root: string): Promise<Record<string, string>> {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) await visit(path);
       else if (entry.isFile()) {
-        if (entry.name === 'manifest.json') continue;
+        if (entry.name === 'manifest.json' || !isPackaged(path)) continue;
         hashes[relative(root, path)] = `sha256:${createHash('sha256')
           .update(await readFile(path))
           .digest('hex')}`;
@@ -141,7 +152,7 @@ export async function prepareLocalAi(
   if (!(await stat(join(npmDirectory, 'bin', 'npm-cli.js'))).isFile())
     throw new Error('LOCAL_AI_NPM_RUNTIME_MISSING');
   const destination = resolve(input.destination);
-  await rm(destination, { recursive: true, force: true });
+  await rm(destination, { recursive: true, force: true, maxRetries: 5 });
   await mkdir(join(destination, 'bin'), { recursive: true });
   await cp(
     join(input.artifactDirectory, 'executor.mjs'),
@@ -154,14 +165,16 @@ export async function prepareLocalAi(
   await cp(
     join(input.artifactDirectory, 'assets'),
     join(destination, 'assets'),
-    { recursive: true },
+    { recursive: true, filter: isPackaged },
   );
   await cp(input.nodeBinary, join(destination, 'bin', 'node'));
   await cp(npmDirectory, join(destination, 'npm'), {
     recursive: true,
     dereference: true,
     filter: (source) =>
-      basename(source) !== '__pycache__' && !/\.py[co]$/u.test(source),
+      isPackaged(source) &&
+      basename(source) !== '__pycache__' &&
+      !/\.py[co]$/u.test(source),
   });
   // Built-in defaults have lower precedence than user/project npm configuration.
   // Never derive global installations from Node's signed application location.

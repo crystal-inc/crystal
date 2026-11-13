@@ -754,7 +754,29 @@ geometry`), not the canvas's, so it matches a device viewport, reflowed
   patching until the next session. An iframe load nobody asked for — page
   script navigating it away — restores the last full serialization.
 
-## Behavior
+## Comments
+
+`features/comments` pins comment threads on the canvas; they are stored in the
+document (`doc.comments`, see the `@repo/workspace` README), so they work the
+same on local and hosted files and sync with the document. With the Comment
+tool (`C`) a click opens a composer where it landed — nothing is stored until
+it is posted — anchored to the topmost element under the click (a layer inside
+an instance anchors to the instance), or to the page point on empty canvas.
+`CommentLayer` (mounted in `EditorCanvas`) draws pins only while the tool is
+active or a thread is open; a pin follows its element, falls back to where it
+was placed once the element is gone ("Detached"), and is hidden rather than
+clamped when off the surface. Resolved threads are hidden unless "Show
+resolved" is on. Only a message's author edits or deletes it; deleting a
+thread's first message deletes the thread. Comments never enter Undo.
+
+**Hand to agent** (`handOffThread`, through the shared
+`features/agent/application/agentTask`) starts a new agent task with the
+thread's messages as quoted data and the anchored element selected, opens its
+chat, and records an agent message (`Crystal`) carrying the turn, so every
+collaborator sees the hand-off; this client updates its status when it sees the
+turn end. The compact document store does not carry comments yet: there the
+tool is disabled.
+
 
 The **Behavior** section (after Appearance) edits a layer's
 `NodeComponents.behavior` entries. A single concrete layer lists its own

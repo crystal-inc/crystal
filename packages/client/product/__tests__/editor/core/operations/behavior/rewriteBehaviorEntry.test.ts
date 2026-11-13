@@ -34,4 +34,20 @@ describe('behavior rewrite', () => {
     expect((await chooseBehaviorRewriteModel(service([session('gone')]), 'd'))?.id).toBe('a');
     expect((await chooseBehaviorRewriteModel(service([]), 'd'))?.id).toBe('a');
   });
+
+  it('uses the latest approved model for new tasks when the last-used release is excluded', async () => {
+    const older = 'device:claude-code-cli:claude-fable-5-1';
+    const latest = 'device:claude-code-cli:claude-fable-5-2';
+    const models = [
+      model('device:claude-code-cli:claude-haiku-5-5'),
+      model(older),
+      model(latest),
+    ];
+    const service = {
+      listModels: async () => ({ models, diagnostics: [] }),
+      listSessions: async () => [session(older)],
+    };
+
+    expect((await chooseBehaviorRewriteModel(service, 'd'))?.id).toBe(latest);
+  });
 });

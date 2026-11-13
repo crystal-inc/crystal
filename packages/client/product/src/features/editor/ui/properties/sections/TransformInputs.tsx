@@ -23,7 +23,6 @@ import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
 
 /** Scrubbing a rotation clicks into every eighth of a turn: 0°, 45°, 90°, … */
-const ROTATION_HAPTICS = { detentEvery: 45 } as const;
 
 /**
  * One-shot transform action button. Intentionally has NO active/toggled state.
@@ -276,7 +275,6 @@ export function TransformInputs({
                       value={valueOrFallback<number>(rotation, 0)}
                       onChange={setRotation}
                       suffix='°'
-                      haptics={ROTATION_HAPTICS}
                       mixed={isMixed(rotation)}
                       mixedDetails={rotationPopover}
                     />

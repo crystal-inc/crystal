@@ -1,0 +1,72 @@
+import { screenToWorld } from '@repo/engine/geometry';
+import type { OperationResult } from '@repo/workspace/operations';
+import type { NodeId } from '@repo/engine/nodes';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  mainCanvasViewState,
+  type CanvasViewStatePorts,
+} from '@/features/editor/core/engine/canvasStateBinding';
+import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
+import { createInstance } from './createInstance';
+
+/** Where a new instance goes: the middle of the visible canvas, or under a pointer. */
+export type InstancePlacement =
+  | { readonly kind: 'center' }
+  | { readonly kind: 'pointer'; readonly clientX: number; readonly clientY: number };
+
+/**
+ * Place an instance of a component set, centred on the placement point, on
+ * the canvas's current page — the Components panel's double-click and drop.
+ *
+ * Returns null when a pointer placement is not over the visible canvas (the
+ * drop missed it), so the caller can treat it as a cancelled drag.
+ */
+export async function placeComponentInstance(
+  componentSetId: string,
+  placement: InstancePlacement,
+  ports: CanvasViewStatePorts = mainCanvasViewState,
+): Promise<OperationResult<{ instanceId: NodeId }> | null> {
+  const size = ports.viewportSize.getState();
+  const visible = getCanvasVisibleRect(ports.viewportSize);
+  if (visible.width === 0 || visible.height === 0) return null;
+  const screen =
+    placement.kind === 'center'
+      ? { x: visible.x + visible.width / 2, y: visible.y + visible.height / 2 }
+      : { x: placement.clientX - size.originX, y: placement.clientY - size.originY };
+  if (
+    screen.x < visible.x ||
+    screen.y < visible.y ||
+    screen.x > visible.x + visible.width ||
+    screen.y > visible.y + visible.height
+  )
+    return null;
+  const world = screenToWorld(screen.x, screen.y, ports.viewport.getState());
+  const { width, height } = defaultVariantSize(componentSetId, ports);
+  return createInstance({
+    componentSetId: componentSetId as NodeId,
+    position: { x: world.x - width / 2, y: world.y - height / 2 },
+  });
+}
+
+function defaultVariantSize(
+  componentSetId: string,
+  ports: CanvasViewStatePorts,
+): { width: number; height: number } {
+  const doc = getCurrentDoc();
+  const pageId = ports.page.getState().activePageId;
+  const resolved =
+    doc && pageId
+      ? doc.componentRegistry.resolveComponentSet({
+          pageId,
+          nodeId: componentSetId,
+        })
+      : undefined;
+  const set = resolved?.node.components.componentSet;
+  const variant = set ? resolved.scene.getNode(set.defaultVariantId) : undefined;
+  return variant
+    ? {
+        width: variant.components.transform.width,
+        height: variant.components.transform.height,
+      }
+    : { width: 0, height: 0 };
+}
