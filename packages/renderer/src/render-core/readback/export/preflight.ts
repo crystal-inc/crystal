@@ -14,7 +14,8 @@ import { EMPTY_REPORT } from './result';
 /** Build the plan consumed by the pure node budget predicates. */
 export function planFrom(opts: ExportNodeOptions): ExportPlan {
   return {
-    format: opts.format,
+    // Raw pixels are budgeted like the PNG they would otherwise become.
+    format: opts.format === 'rgba' ? 'png' : opts.format,
     scale: opts.scale,
     contentsOnly: opts.contentsOnly ?? true,
     transparentBackground: true,

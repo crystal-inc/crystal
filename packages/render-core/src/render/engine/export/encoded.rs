@@ -1,4 +1,4 @@
-//! Raster (PNG/JPEG) export entry: the id-addressed request entry points, queue,
+//! Raster (PNG/JPEG/raw RGBA) export entry: the id-addressed request entry points, queue,
 //! step loop, explicit outcome surface, three phase bodies, and `encode_export`. Shares the
 //! bounds/size/matrix helpers in the parent `export` module and the continuation
 //! types in `export::job`.
@@ -18,6 +18,7 @@ use super::request::{
 };
 use super::{
     compute_node_export_geometry, export_encoded_format, parent_world_matrix,
+    raster_export_format_supported, EXPORT_FORMAT_RGBA,
     region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
     ExportRequestId, ExportStatus, NodeExportRequest, RegionExportFormat, RegionExportRequest,
     EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG, PREVIEW_JPEG_QUALITY, SelectionExportRequest,
@@ -126,6 +127,25 @@ pub(super) fn encode_export(
     Some(data.as_bytes().to_vec())
 }
 
+/// The straight (unpremultiplied) RGBA8 pixels of `surface`, row-major — the
+/// `EXPORT_FORMAT_RGBA` artifact. `None` when the read-back fails.
+fn read_raw_rgba(surface: &mut skia_safe::Surface) -> Option<Vec<u8>> {
+    let (width, height) = (surface.width(), surface.height());
+    let info = skia_safe::ImageInfo::new(
+        (width, height),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let row_bytes = usize::try_from(width).ok()? * 4;
+    let mut pixels = vec![0u8; row_bytes * usize::try_from(height).ok()?];
+    // `Surface::read_pixels` reads a GPU target through its own context
+    // (`image_snapshot().read_pixels` fails silently on one).
+    surface
+        .read_pixels(&info, &mut pixels, row_bytes, (0, 0))
+        .then_some(pixels)
+}
+
 /// Everything a validated export request has settled by the time it becomes a
 /// job. Explicit crops carry fixed framing; ordinary nodes carry a deferred
 /// framing plan whose geometry is resolved from export-owned text layouts.
@@ -139,6 +159,8 @@ struct ExportStart {
     clear: Color,
     format: u32,
     quality: u32,
+    /// The program time every program of the job draws at (seconds).
+    program_time_s: f32,
 }
 
 impl RenderState {
@@ -160,7 +182,8 @@ impl RenderState {
     }
 
     /// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
-    /// visual bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). The
+    /// visual bounds, as `format` (0 = PNG, 1 = JPEG @ `quality`, 2 = raw
+    /// straight RGBA8), with every program drawn at `request.time_s`. The
     /// bake reuses the same `paint_subtree` walk the tile raster runs, with
     /// request-local retained shapes, resources, modifiers, and text layouts.
     ///
@@ -324,8 +347,14 @@ impl RenderState {
             format,
             quality,
             contents_only,
+            time_s,
         } = request;
-        if !scale.is_finite() || scale <= 0.0 || export_encoded_format(format).is_none() {
+        if !scale.is_finite()
+            || scale <= 0.0
+            || !raster_export_format_supported(format)
+            || !time_s.is_finite()
+            || time_s < 0.0
+        {
             return None;
         }
         if ExportFraming::for_kind(&pool.get(id)?.kind) == ExportFraming::DocumentRegion {
@@ -359,6 +388,7 @@ impl RenderState {
                 clear,
                 format,
                 quality,
+                program_time_s: time_s,
             });
         }
         // CHEAP CERTAIN-FAILURE GATE. Text ink can only expand this box-only
@@ -392,6 +422,7 @@ impl RenderState {
             clear,
             format,
             quality,
+            program_time_s: time_s,
         })
     }
 
@@ -403,7 +434,7 @@ impl RenderState {
     ) -> Option<ExportStart> {
         if !request.scale.is_finite()
             || request.scale <= 0.0
-            || export_encoded_format(request.format).is_none()
+            || !raster_export_format_supported(request.format)
         {
             return None;
         }
@@ -430,6 +461,7 @@ impl RenderState {
             },
             format: request.format,
             quality: request.quality,
+            program_time_s: 0.0,
         })
     }
 
@@ -471,6 +503,7 @@ impl RenderState {
             clear,
             format,
             quality: PREVIEW_JPEG_QUALITY,
+            program_time_s: 0.0,
         })
     }
 
@@ -497,6 +530,7 @@ impl RenderState {
             clear,
             format,
             quality,
+            program_time_s,
         } = start;
         let text_working_remaining_bytes = accepted.text_working_bytes;
         let (roots, resource_snapshot_remaining_bytes) = {
@@ -535,6 +569,7 @@ impl RenderState {
             modifiers,
             format,
             quality,
+            program_time_s,
             paint_clip: None,
             phase: ExportPhase::Prepare,
             // This prepares text into an id-keyed map before paint, so traversal
@@ -1252,6 +1287,7 @@ impl RenderState {
                 assets,
                 override_text,
                 programs: pinned_programs,
+                program_time_s,
                 effects_omitted,
                 ..
             } = &mut *job;
@@ -1272,9 +1308,12 @@ impl RenderState {
             // Base and character-override text both come from export-local maps
             // created from this request's retained shapes and fonts.
             let text = TextLayouts(&*subtree_text, &*override_text);
-            // Programs draw at the export's frozen frame (time 0, no pointer,
+            // Programs draw at the export's frozen frame (its time, no pointer,
             // a stateful fill's first frame), never the canvas's live state.
-            let programs = crate::render::programs::ExportPrograms::new(pinned_programs);
+            let programs = crate::render::programs::ExportPrograms::new(
+                pinned_programs,
+                crate::render::programs::ExportPrograms::frame_at(*program_time_s),
+            );
             let canvas = surface.canvas();
 
             // THE ONE CLEAR. Split out of `paint_export_roots` precisely so a
@@ -1392,8 +1431,12 @@ impl RenderState {
     /// than re-encoding nothing.
     fn advance_encode(&mut self, job: &mut ExportJob) {
         if let Some(mut surface) = job.surface.take() {
-            let image = surface.image_snapshot();
-            job.bytes = encode_export(&image, Some(&mut self.ctx), job.format, job.quality);
+            job.bytes = if job.format == EXPORT_FORMAT_RGBA {
+                read_raw_rgba(&mut surface)
+            } else {
+                let image = surface.image_snapshot();
+                encode_export(&image, Some(&mut self.ctx), job.format, job.quality)
+            };
         }
         job.phase = ExportPhase::Done;
     }
