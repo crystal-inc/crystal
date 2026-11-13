@@ -176,8 +176,8 @@ export type LocalFileDragEvent =
   | {
       readonly type: 'drop';
       readonly position: LocalFileDragPosition;
-      readonly files: readonly LocalFileReference[];
-      readonly picked?: readonly PickedFile[];
+      /** Claim the drop before reading its filesystem metadata. */
+      readonly pickFiles: () => Promise<readonly PickedFile[]>;
     }
   | { readonly type: 'leave' };
 
@@ -207,6 +207,7 @@ export interface FileHost {
     mimeType: string,
   ): Promise<SaveResult>;
   pickFiles(request: PickFilesRequest): Promise<PickFilesResult>;
+  readClipboardFiles?(): Promise<readonly PickedFile[]>;
   readonly exposesLocalFileReferences?: true;
   subscribeLocalFileDrag?(
     listener: (event: LocalFileDragEvent) => void,

@@ -36,6 +36,7 @@ interface PaintCategoryControlProps {
   /** A caller-owned segment after the paint categories. */
   extra?: { readonly title: string; readonly icon: ReactNode };
   onChange: (value: PaintCategoryValue) => void;
+  className?: string;
 }
 
 export function PaintCategoryControl({
@@ -43,6 +44,7 @@ export function PaintCategoryControl({
   capabilities,
   extra,
   onChange,
+  className,
 }: PaintCategoryControlProps) {
   const available = new Set<PaintCategory>();
   for (const type of capabilities.paintTypes) {
@@ -79,6 +81,11 @@ export function PaintCategoryControl({
 
   if (options.length < 2) return null;
   return (
-    <SegmentedControl value={value} onChange={onChange} options={options} />
+    <SegmentedControl
+      value={value}
+      onChange={onChange}
+      options={options}
+      className={className}
+    />
   );
 }
