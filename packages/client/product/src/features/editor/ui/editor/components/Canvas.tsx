@@ -4,7 +4,6 @@ import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 import type { ReactNode } from 'react';
-import { FocusOverlay } from '@/features/focus-mode/ui/FocusOverlay';
 import { CommentLayer } from '@/features/comments/ui/CommentLayer';
 
 /** Full canvas experience — root + image placer + canvas context menu. */
@@ -15,7 +14,6 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
         <EditorCanvasRoot>
           <EditorImagePlacer />
           <TextEditorOverlay />
-          <FocusOverlay />
           <AgentCanvasOverlay />
           <CommentLayer />
           {children}
@@ -29,7 +27,6 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
         <CanvasContextMenu.UngroupItem />
         <CanvasContextMenu.AutoLayoutItem />
         <CanvasContextMenu.LayerOrderItems />
-        <CanvasContextMenu.OpenInFocusItem />
         <CanvasContextMenu.OpenInBrowserItem />
         <CanvasContextMenu.ExportItem />
         <CanvasContextMenu.SelectSameSeparator />

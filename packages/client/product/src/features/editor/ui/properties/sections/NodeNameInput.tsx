@@ -29,7 +29,10 @@ import { PROPERTY_TARGET } from '../propertyTargets';
 import { useEditSelection } from '../hooks/useEditSelection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { InstanceOptionsMenu } from '../instance-menu';
-import { PreviewSplitButton, canPreviewSelection } from './PreviewSplitButton';
+import {
+  BrowserPreviewButton,
+  canPreviewSelection,
+} from './BrowserPreviewButton';
 
 /** Selected-node header: the node-type icon, the name with its location
  *  (page › ancestors) underneath, and the component actions. The name and the
@@ -55,8 +58,6 @@ export function NodeNameInput({
   const edit = useEditSelection(selection.targets);
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const graph = useSceneGraph();
-
   if (!resolved || nodeName == null) return null;
 
   const handleStartEdit = () => {
@@ -107,12 +108,12 @@ export function NodeNameInput({
 
       {(resolved?.rootInstance ||
         resolved?.target.kind === 'node' ||
-        canPreviewSelection(selection, graph)) && (
+        canPreviewSelection(selection)) && (
         <div className='flex shrink-0 items-center gap-1'>
           {resolved?.rootInstance && (
             <InstanceOptionsMenu targets={[resolved.target]} />
           )}
-          <PreviewSplitButton selection={selection} />
+          <BrowserPreviewButton selection={selection} />
           {resolved?.target.kind === 'node' && (
             <ComponentToggle
               nodeId={resolved.target.nodeId as NodeId}

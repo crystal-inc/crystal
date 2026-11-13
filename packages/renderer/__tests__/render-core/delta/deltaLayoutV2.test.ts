@@ -219,7 +219,7 @@ describe('delta layout v2', () => {
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(16);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
-    // Focus mode's clear region: a world box plus the wash alpha.
+    // Historical overlay framing remains fixed for compatibility.
     expect(CHROME_FOCUS_DIM_RECORD_SIZE).toBe(28);
     expect(CHROME_FOCUS_DIM_OFFSETS.rotation).toBe(16);
     expect(CHROME_FOCUS_DIM_OFFSETS.skew).toBe(20);

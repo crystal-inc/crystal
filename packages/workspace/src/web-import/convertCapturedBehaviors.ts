@@ -182,7 +182,9 @@ export function applyCapturedBehaviors(
     try {
       url = new URL(interaction.href);
       if (!['http:', 'https:', 'file:', 'about:'].includes(url.protocol)) {
-        warn('Unsafe or unsupported link scheme is unavailable in Focus Mode');
+        warn(
+          'Unsafe or unsupported link scheme is unavailable in imported interactions',
+        );
         continue;
       }
       const documentUrl = new URL(interaction.documentUrl ?? '');
@@ -191,12 +193,14 @@ export function applyCapturedBehaviors(
       url.hash = '';
       documentUrl.hash = '';
       if (url.href !== documentUrl.href) {
-        warn('External or cross-page link is unavailable in Focus Mode');
+        warn(
+          'External or cross-page link is unavailable in imported interactions',
+        );
         continue;
       }
       if (!hasFragment) {
         warn(
-          'Same-page navigation without a fragment is unavailable in Focus Mode',
+          'Same-page navigation without a fragment is unavailable in imported interactions',
         );
         continue;
       }
@@ -222,7 +226,7 @@ export function applyCapturedBehaviors(
         ],
       };
     } catch {
-      warn('Malformed or unsafe link is unavailable in Focus Mode');
+      warn('Malformed or unsafe link is unavailable in imported interactions');
     }
   }
   for (const node of nodes) {

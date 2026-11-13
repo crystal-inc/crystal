@@ -93,7 +93,7 @@ it.each([
   { engine: 'Chromium', open: newPage },
   { engine: 'WebKit', open: newWebKitPage },
 ])(
-  'matches canonical Chromium CSS and direct sRGB CSS for all three captured fades in Focus ($engine)',
+  'matches canonical Chromium CSS and direct sRGB CSS for all three captured fades in HTML preview ($engine)',
   async ({ open }) => {
     const cases = [
       { sourceKey: 255, width: 921.328125 },

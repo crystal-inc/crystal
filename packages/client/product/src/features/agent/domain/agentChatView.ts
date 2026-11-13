@@ -1,7 +1,9 @@
-import type { AgentArtifactEntry } from './agentArtifacts';
+import type {
+  AgentArtifactEntry,
+  CurrentChatComponentArtifact,
+} from './agentArtifacts';
 import type { CanvasReferenceDraftState } from './agentDraft';
 import type {
-  AgentArtifact,
   AgentAvailabilityDiagnostic,
   AgentPhotoAttribution,
   AgentSessionModelOption,
@@ -76,7 +78,7 @@ export type AgentChatItemView =
       kind: 'ui';
       key: string;
       seq: number;
-      artifact: Extract<AgentArtifact, { kind: 'ui' }>;
+      artifact: CurrentChatComponentArtifact;
     }>
   | Readonly<{ kind: 'notice'; key: string; notice: AiNotice }>
   | Readonly<{

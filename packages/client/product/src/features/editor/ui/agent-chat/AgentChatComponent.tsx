@@ -1,13 +1,14 @@
 import type { ExternalBrowserHost } from '@/platform';
 import { useRef, useState, type ReactNode } from 'react';
-import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
+import type { AgentChatAction } from '@repo/api-contracts';
 import { AgentChatActionCard } from './cards/AgentChatActionCard';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
+import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 
-export type ChatComponentArtifact = Extract<AgentArtifact, { kind: 'ui' }>;
+export type ChatComponentArtifact = CurrentChatComponentArtifact;
 type ComponentArtifacts = {
-  [Component in ChatComponentArtifact['component']]: Extract<
-    ChatComponentArtifact,
+  [Component in CurrentChatComponentArtifact['component']]: Extract<
+    CurrentChatComponentArtifact,
     { component: Component }
   >;
 };
@@ -48,7 +49,9 @@ export function AgentChatComponent(props: ComponentProps) {
       <div className='text-app-label-muted'>This component is unavailable.</div>
     );
   }
-  return <AgentChatComponentFrame key={artifact.id} {...props} />;
+  return (
+    <AgentChatComponentFrame key={artifact.id} {...props} artifact={artifact} />
+  );
 }
 
 function AgentChatComponentFrame(props: ComponentProps) {
