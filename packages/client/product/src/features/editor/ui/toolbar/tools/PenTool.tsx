@@ -15,7 +15,6 @@ export function PenTool() {
     <Toolbar.Button
       active={isActive}
       onClick={() => setSubTool('pen', 'pen')}
-      title="Pen (P)"
       label="Pen"
       shortcut={SHORTCUT_KEYS['pen']}
     >

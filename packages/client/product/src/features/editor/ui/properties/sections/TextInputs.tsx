@@ -20,7 +20,7 @@ import {
 } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { TextAlignButtons } from './TextAlignButtons';
 import { TypographyFields } from '@/features/editor/ui/values/typography/TypographyFields';
 import { FontWeightSelect } from '@/features/editor/ui/values/typography/FontWeightSelect';
@@ -170,7 +170,7 @@ function ToggleGroup<T extends string>({
       onChange={onChange}
       options={options.map((o) => ({
         value: o.value,
-        title: o.title,
+        tooltip: o.title,
         ariaLabel: `${label}: ${o.title}`,
         content: o.render,
       }))}
@@ -503,6 +503,7 @@ export function TextInputs({
                   target={FONT_SIZE_TARGET}
                   label={<Type size={12} aria-hidden='true' />}
                   ariaLabel='Size'
+                  labelTooltip='Font size'
                   value={valueOrFallback<number>(fontSize, 16)}
                   onChange={(v) => {
                     mark('fontSize', v, FONT_SIZE_TARGET);
@@ -603,7 +604,7 @@ export function TextInputs({
                 </span>
               }
             >
-              <Select
+              <PropertySelect
                 aria-label='Case'
                 className='w-full min-w-0'
                 value={isMixed(textCase) ? MIXED_SENTINEL : textCase}
@@ -644,7 +645,7 @@ export function TextInputs({
             <Properties.Divider />
             <TextOptionRow label='Text resize'>
               <div className='min-w-0 flex-1'>
-                <Select
+                <PropertySelect
                   aria-label='Text resize'
                   value={isMixed(autoResize) ? MIXED_SENTINEL : autoResize}
                   onChange={(value) => {

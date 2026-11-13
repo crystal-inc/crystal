@@ -1,3 +1,4 @@
+import { Tooltip, TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { useSyncExternalStore, type ReactNode, type RefCallback } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
@@ -49,26 +50,28 @@ export function PaneTabs({
   children: ReactNode;
 }) {
   return (
-    <div
-      data-panel-space-tab-strip={space ? '' : undefined}
-      className='flex shrink-0 items-center gap-1 px-0.5'
-      style={{
-        height: PANEL_SPACE_TAB_HEIGHT,
-        paddingBottom: CONTROL_ROW_INSET,
-      }}
-    >
+    <TooltipSizeProvider size='compact'>
       <div
-        ref={observeTabStrip}
-        role='tablist'
-        aria-label={label}
-        className='-m-2 min-w-0 overflow-x-auto [scrollbar-width:none]'
-        style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
-        onScroll={(event) => updateTabStripFade(event.currentTarget)}
+        data-panel-space-tab-strip={space ? '' : undefined}
+        className='flex shrink-0 items-center gap-1 px-0.5'
+        style={{
+          height: PANEL_SPACE_TAB_HEIGHT,
+          paddingBottom: CONTROL_ROW_INSET,
+        }}
       >
-        <div className='flex w-max items-center gap-0.5 p-2'>{children}</div>
+        <div
+          ref={observeTabStrip}
+          role='tablist'
+          aria-label={label}
+          className='-m-2 min-w-0 overflow-x-auto [scrollbar-width:none]'
+          style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
+          onScroll={(event) => updateTabStripFade(event.currentTarget)}
+        >
+          <div className='flex w-max items-center gap-0.5 p-2'>{children}</div>
+        </div>
+        {actions}
       </div>
-      {actions}
-    </div>
+    </TooltipSizeProvider>
   );
 }
 
@@ -101,45 +104,47 @@ export function PaneTab({
       className={`${paneTabShellClassName(active)}
       data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`}
     >
-      <button
-        id={id}
-        type='button'
-        role='tab'
-        aria-controls={panelId}
-        aria-selected={active}
-        ref={dragRef}
-        onPointerDown={
-          dragRef
-            ? (event) => {
-                if (event.button === 0)
-                  event.currentTarget.setPointerCapture?.(event.pointerId);
-              }
-            : undefined
-        }
-        title={title}
-        onClick={onSelect}
-        className={`${paneTabLabelClassName} ${dragRef ? 'cursor-default touch-none select-none' : ''}`}
-      >
-        <PaneTabLabel
-          browser={tab?.adapter.descriptor.resource.kind === 'browser'}
-          title={title}
-        />
-      </button>
-      {onClose ? (
+      <Tooltip text={title}>
         <button
+          id={id}
           type='button'
-          aria-label={`Close ${title}`}
-          title={`Close ${title}`}
-          className={`${paneTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`}
-          onClick={onClose}
+          role='tab'
+          aria-controls={panelId}
+          aria-selected={active}
+          ref={dragRef}
+          onPointerDown={
+            dragRef
+              ? (event) => {
+                  if (event.button === 0)
+                    event.currentTarget.setPointerCapture?.(event.pointerId);
+                }
+              : undefined
+          }
+          onClick={onSelect}
+          className={`${paneTabLabelClassName} ${dragRef ? 'cursor-default touch-none select-none' : ''}`}
         >
-          <X
-            aria-hidden='true'
-            size={8}
-            viewBox='6 6 12 12'
-            strokeWidth={1.5}
+          <PaneTabLabel
+            browser={tab?.adapter.descriptor.resource.kind === 'browser'}
+            title={title}
           />
         </button>
+      </Tooltip>
+      {onClose ? (
+        <Tooltip label={`Close ${title}`}>
+          <button
+            type='button'
+            aria-label={`Close ${title}`}
+            className={`${paneTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`}
+            onClick={onClose}
+          >
+            <X
+              aria-hidden='true'
+              size={8}
+              viewBox='6 6 12 12'
+              strokeWidth={1.5}
+            />
+          </button>
+        </Tooltip>
       ) : null}
     </div>
   );

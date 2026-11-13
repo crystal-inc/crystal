@@ -70,6 +70,44 @@ export function createScenePrograms(
 export const PROGRAM_NOT_DRAWN_FEATURE = 'program-not-drawn';
 
 const PROGRAM_NOT_DRAWN_PREFIX = `${PROGRAM_NOT_DRAWN_FEATURE}:`;
+const PROGRAM_RENDER_PREFIX = 'program-render:';
+
+/** A bounded render-core message produced while painting, which may describe a degraded draw. */
+export interface ProgramRenderMessage {
+  readonly wireId: number;
+  readonly message: string;
+}
+
+/** Preserve painter messages without claiming that a warning means every usage was omitted. */
+export function programRenderDiagnostics(
+  registrations: readonly SceneProgramRegistration[],
+  messages: readonly ProgramRenderMessage[],
+): CandidateRenderDiagnosticV1[] {
+  const ids = new Map(
+    registrations.map(({ programId, payload }) => [
+      new DataView(
+        payload.buffer,
+        payload.byteOffset,
+        payload.byteLength,
+      ).getUint32(0, true),
+      programId,
+    ]),
+  );
+  return messages.slice(0, 64).flatMap(({ wireId, message }) => {
+    const programId = ids.get(wireId);
+    const reason = message.trim().slice(0, MAX_PROGRAM_NOT_DRAWN_REASON);
+    return programId === undefined || !reason
+      ? []
+      : [
+          {
+            kind: 'lossy-rendering' as const,
+            feature:
+              PROGRAM_RENDER_PREFIX + JSON.stringify({ programId, reason }),
+            nodeId: null,
+          },
+        ];
+  });
+}
 
 /** The longest reason a program-not-drawn diagnostic carries, in code units. */
 export const MAX_PROGRAM_NOT_DRAWN_REASON = 500;
@@ -122,10 +160,24 @@ export function programNotDrawnDiagnostic(
  * `null` for any other feature (including a malformed one).
  */
 export function parseProgramNotDrawn(feature: string): ProgramNotDrawn | null {
-  if (!feature.startsWith(PROGRAM_NOT_DRAWN_PREFIX)) return null;
+  return parseProgramDiagnostic(feature, PROGRAM_NOT_DRAWN_PREFIX);
+}
+
+/** A painter warning has its own feature: it does not prove the program was absent. */
+export function parseProgramRenderDiagnostic(
+  feature: string,
+): ProgramNotDrawn | null {
+  return parseProgramDiagnostic(feature, PROGRAM_RENDER_PREFIX);
+}
+
+function parseProgramDiagnostic(
+  feature: string,
+  prefix: string,
+): ProgramNotDrawn | null {
+  if (!feature.startsWith(prefix)) return null;
   let value: unknown;
   try {
-    value = JSON.parse(feature.slice(PROGRAM_NOT_DRAWN_PREFIX.length));
+    value = JSON.parse(feature.slice(prefix.length));
   } catch {
     return null;
   }

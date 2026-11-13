@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { NamedStageRow } from '../profilerReducers';
 
 /**
@@ -24,9 +25,11 @@ export function NamedStageRows({
     <ul className="space-y-0.5 text-caption">
       {rows.map((row) => (
         <li key={row.name} className="grid grid-cols-[8rem_1fr_3.5rem] items-center gap-x-2">
-          <span className="truncate text-foreground-muted" title={row.name}>
-            {row.name}
-          </span>
+          <Tooltip text={row.name}>
+            <span className="truncate text-foreground-muted">
+              {row.name}
+            </span>
+          </Tooltip>
           <span className="h-1.5 overflow-hidden rounded bg-black/20">
             <span
               className="block h-full bg-emerald-500/70"

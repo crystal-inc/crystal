@@ -38,6 +38,7 @@ import {
   AGENT_TURN_ACTION_LABELS,
   AGENT_ZOOM_FRAME_LABEL,
   AI_NOTICE_ACTION_LABELS,
+  agentToolGroupLabel,
 } from '@/features/ai-agent/domain/aiNotices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import type {
@@ -65,12 +66,17 @@ import { AgentModelSwitchDialog, modelSwitchNeedsConfirmation } from './AgentMod
 import { AgentChatActivity } from './AgentChatActivity';
 import { AgentChatToolGroup, ImageSearchLabel } from './AgentChatToolGroup';
 import {
+  useAgentToolLabelHold,
+  type AgentToolStatus,
+} from './useAgentToolLabelHold';
+import {
   buildAgentActivityView,
   type AgentActivityView,
 } from '@/features/agent/domain/agentActivityView';
 import {
   findAgentChatItem,
   groupConsecutiveAgentTools,
+  type AgentChatBlock,
   type AgentChatToolGroup as AgentChatToolGroupView,
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
@@ -280,13 +286,27 @@ function Turn({
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
   const showRunning = running && !state.connectionLost;
-  const currentInBlock = !!activity.current && activity.liveWorkKey !== null;
+  const blocks = useMemo(
+    () => groupConsecutiveAgentTools(activity.work),
+    [activity.work],
+  );
   const currentInStandaloneTool = activity.work.some(
     (block) =>
       block.kind === 'tool' &&
       block.key === activity.current?.key &&
       block.status === 'running',
   );
+  const heldLabel = useAgentToolLabelHold(
+    showRunning ? currentToolStatus(activity, blocks) : null,
+    showRunning,
+  );
+  const currentKey = heldLabel === null ? activity.current?.key : undefined;
+  const currentInBlock =
+    (activity.current !== null || heldLabel !== null) &&
+    activity.liveWorkKey !== null;
+  const separateLabel =
+    !currentInBlock &&
+    (heldLabel ?? (!currentInStandaloneTool && activity.current?.label));
   return (
     <MessageReveals value={reveals}>
       <article
@@ -309,20 +329,23 @@ function Turn({
             recovering={turn.recovering}
             connectionLost={state.connectionLost}
           >
-            {groupConsecutiveAgentTools(activity.work).map((block) =>
+            {blocks.map((block) =>
               block.kind === 'tool-group' ? (
                 <ToolGroup
                   key={block.key}
                   group={block}
                   showRunning={showRunning}
-                  currentKey={activity.current?.key}
+                  currentKey={currentKey}
                 />
               ) : block.kind === 'activity-group' ? (
                 <WorkBlock
                   key={block.key}
                   block={block}
                   running={showRunning}
-                  currentKey={activity.current?.key}
+                  currentKey={currentKey}
+                  heldLabel={
+                    block.key === activity.liveWorkKey ? heldLabel : null
+                  }
                   current={
                     currentInBlock && block.key === activity.liveWorkKey
                       ? activity.current
@@ -333,16 +356,15 @@ function Turn({
                 <Item
                   key={block.key}
                   item={block}
-                  showRunning={showRunning}
-                  currentKey={activity.current?.key}
+                  showRunning={
+                    showRunning && (heldLabel === null || block.kind !== 'activity')
+                  }
+                  currentKey={currentKey}
                 />
               ),
             )}
-            {activity.current && !currentInBlock && !currentInStandaloneTool ? (
-              <AgentChatActivity
-                label={activity.current.label}
-                active={showRunning}
-              />
+            {separateLabel ? (
+              <AgentChatActivity label={separateLabel} active={showRunning} />
             ) : null}
           </AgentChatWork>
           {turn.outcome ? (
@@ -370,6 +392,55 @@ function Turn({
       </article>
     </MessageReveals>
   );
+}
+
+function currentToolStatus(
+  activity: AgentActivityView,
+  blocks: readonly (AgentChatBlock | AgentChatToolGroupView)[],
+): AgentToolStatus | null {
+  const current = activity.current;
+  if (!current) return null;
+  const liveBlock = blocks.find((block) => block.key === activity.liveWorkKey);
+  const grouped =
+    liveBlock?.kind === 'activity-group'
+      ? groupConsecutiveAgentTools(liveBlock.items)
+      : blocks;
+  for (const block of grouped) {
+    if (
+      block.kind === 'tool-group' &&
+      (liveBlock?.kind !== 'activity-group' || grouped.length === 1) &&
+      block.items.some(
+        (item) => item.key === current.key && item.status === 'running',
+      )
+    )
+      return {
+        key: current.key,
+        label: agentToolGroupLabel({
+          name: block.items[0]!.name,
+          status: 'running',
+        }),
+        completed: false,
+      };
+    if (block.kind === 'tool' && block.key === current.key) {
+      if (liveBlock?.kind !== 'activity-group' && block.status === 'running')
+        return { key: block.key, label: activityLabel(block), completed: false };
+      if (current.label === block.label)
+        return {
+          key: block.key,
+          label: current.label,
+          completed: block.status === 'completed',
+        };
+    }
+  }
+  if (liveBlock?.kind !== 'activity-group') return null;
+  const item = findAgentChatItem(liveBlock.items, current.key);
+  return item?.kind === 'tool' && item.label === current.label
+    ? {
+        key: item.key,
+        label: current.label,
+        completed: item.status === 'completed',
+      }
+    : null;
 }
 
 function ScopeItems({
@@ -458,32 +529,42 @@ function WorkBlock({
   running,
   current,
   currentKey,
+  heldLabel,
 }: {
   block: AgentChatActivityBlock;
   running: boolean;
   currentKey?: string;
   current: AgentActivityView['current'];
+  heldLabel: string | null;
 }) {
   const grouped = groupConsecutiveAgentTools(block.items);
   const onlyItem = grouped.length === 1 ? grouped[0] : undefined;
   if (onlyItem?.kind === 'tool') {
-    const isCurrent = current?.key === onlyItem.key && current.label === onlyItem.label;
+    const isCurrent = heldLabel
+      ? heldLabel === activityLabel(onlyItem)
+      : current?.key === onlyItem.key && current.label === onlyItem.label;
+    const liveLabel = heldLabel ?? current?.label;
     return (
       <>
         <ToolCard
           key={onlyItem.detailSeverity ?? 'info'}
           item={onlyItem}
           showRunning={running}
-          currentKey={isCurrent ? currentKey : undefined}
+          currentKey={isCurrent ? onlyItem.key : undefined}
           inlineDetails
         />
-        {current && !isCurrent ? (
-          <AgentChatActivity label={current.label} active={running} />
+        {liveLabel && !isCurrent ? (
+          <AgentChatActivity label={liveLabel} active={running} />
         ) : null}
       </>
     );
   }
-  if (onlyItem?.kind === 'tool-group')
+  if (onlyItem?.kind === 'tool-group') {
+    const liveLabel =
+      heldLabel ??
+      (current && !findAgentChatItem(block.items, current.key)
+        ? current.label
+        : null);
     return (
       <>
         <ToolGroup
@@ -491,26 +572,28 @@ function WorkBlock({
           showRunning={running}
           currentKey={currentKey}
         />
-        {current && !findAgentChatItem(block.items, current.key) ? (
-          <AgentChatActivity label={current.label} active={running} />
+        {liveLabel ? (
+          <AgentChatActivity label={liveLabel} active={running} />
         ) : null}
       </>
     );
+  }
   const last = block.items.at(-1)!;
   const label =
     last.kind === 'notice'
       ? last.notice.message
       : activityLabel(last);
   const liveLabel =
-    current && findAgentChatItem(block.items, current.key)
+    heldLabel ??
+    (current && findAgentChatItem(block.items, current.key)
       ? current.label
-      : 'Thinking…';
+      : 'Thinking…');
   return (
     <div className='min-w-0'>
       <AgentChatActivity
         name='Work between messages'
-        label={current ? liveLabel : label}
-        active={current !== null}
+        label={current || heldLabel ? liveLabel : label}
+        active={current !== null || heldLabel !== null}
       >
         <ScopeItems
           items={block.items}

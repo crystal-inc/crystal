@@ -78,13 +78,19 @@ describe('Auto layout settings', () => {
     const stacking = screen.getByRole('group', { name: 'Canvas stacking' });
     expect(
       within(stacking)
-        .getByRole('button', { name: 'Last on top' })
+        .getByRole('button', {
+          name: 'Last on top',
+          description: 'Later layers cover earlier ones',
+        })
         .getAttribute('aria-pressed'),
     ).toBe('true');
     const stroke = screen.getByRole('group', { name: 'Inside stroke' });
     expect(
       within(stroke)
-        .getByRole('button', { name: 'Included' })
+        .getByRole('button', {
+          name: 'Included',
+          description: 'Inside stroke pushes content in like padding',
+        })
         .getAttribute('aria-pressed'),
     ).toBe('true');
   });

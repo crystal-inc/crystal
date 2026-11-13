@@ -48,7 +48,7 @@ export function TextAlignButtons({
         onChange={onTextAlignChange}
         options={TEXT_ALIGN.map(({ value, Icon }) => ({
           value,
-          title: `Align ${value}`,
+          tooltip: `Align ${value}`,
           ariaLabel: `Horizontal alignment: ${value}`,
           content: <Icon size={14} />,
         }))}
@@ -59,7 +59,7 @@ export function TextAlignButtons({
         onChange={onVerticalAlignChange}
         options={VERTICAL_ALIGN.map(({ value, Icon }) => ({
           value,
-          title: `Align ${value}`,
+          tooltip: `Align ${value}`,
           ariaLabel: `Vertical alignment: ${value}`,
           content: <Icon size={14} />,
         }))}

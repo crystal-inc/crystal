@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { rgbaToCss, rgbaToHex, type RGBA } from '@repo/paint';
 import { useDocumentColors } from './useDocumentColors';
 
@@ -16,15 +17,19 @@ export function DocumentColors({ onSelect }: DocumentColorsProps) {
       </span>
       <div className='flex flex-wrap gap-1.5'>
         {colors.map((color) => (
-          <button
+          <Tooltip
             key={`${rgbaToHex(color)}:${color.a.toFixed(3)}`}
-            type='button'
-            aria-label={`Use ${rgbaToHex(color).toUpperCase()}`}
-            title={rgbaToHex(color).toUpperCase()}
-            className='size-5 cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10 transition-shadow hover:ring-foreground/30'
-            style={{ backgroundColor: rgbaToCss(color) }}
-            onClick={() => onSelect(color)}
-          />
+            text={rgbaToHex(color).toUpperCase()}
+            size='compact'
+          >
+            <button
+              type='button'
+              aria-label={`Use ${rgbaToHex(color).toUpperCase()}`}
+              className='size-5 cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10 transition-shadow hover:ring-foreground/30'
+              style={{ backgroundColor: rgbaToCss(color) }}
+              onClick={() => onSelect(color)}
+            />
+          </Tooltip>
         ))}
       </div>
     </div>

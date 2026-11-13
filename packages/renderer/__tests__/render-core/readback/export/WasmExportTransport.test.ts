@@ -353,3 +353,30 @@ it('takes signed final geometry from the same addressed WASM artifact as the byt
 });
 
 });
+
+it('keeps omitted program effects beside the addressed raster bytes', async () => {
+  const host = wasmModule();
+  const reportJson =
+    '[{"code":"effect-rasterization-failed","status":"omitted","node":8}]';
+  const report = new TextEncoder().encode(reportJson);
+  const heap = new Uint8Array(256);
+  heap.set(BYTES, PTR);
+  heap.set(report, 128);
+  host.mod.HEAPU8 = heap;
+  host.mod._export_node_pdf_report = () => 128;
+  host.mod._export_node_pdf_report_len = () => report.length;
+  const transport = new WasmExportTransport(host.mod, {
+    schedule(step) {
+      queueMicrotask(step);
+    },
+    dispose() {},
+  });
+  expect(await transport.submit(NODE).result).toMatchObject({
+    kind: 'completed',
+    bytes: Uint8Array.from(BYTES),
+    reportJson,
+  });
+  host.mod._export_node_pdf_report_len = () => 0;
+  expect(await transport.submit(NODE).result).not.toHaveProperty('reportJson');
+  transport.dispose();
+});

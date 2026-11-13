@@ -5,6 +5,7 @@ import {
   SegmentedControl,
   type SegmentedControlOption,
 } from '@repo/ui-kit/inputs/SegmentedControl';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useOrderedSets, useTokenSets } from '@/features/editor/core/tokens';
 import { FolderRenameInput } from '../../../shared/components/FolderRenameInput';
 import { computeSetCoverage } from '../../../shared/domain/coverage';
@@ -15,17 +16,17 @@ const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
   {
     value: 'enabled',
     content: 'Included',
-    title: 'Included — this Theme turns the Set on',
+    tooltip: 'Included — this Theme turns the Set on',
   },
   {
     value: 'reference-only',
     content: 'Reference',
-    title: "Reference — the Set's tokens can be referenced, not applied",
+    tooltip: "Reference — the Set's tokens can be referenced, not applied",
   },
   {
     value: 'disabled',
     content: 'Off',
-    title: 'Off — this Theme leaves the Set off',
+    tooltip: 'Off — this Theme leaves the Set off',
   },
 ];
 
@@ -154,12 +155,13 @@ export function ThemeMembershipPane({
                   {set.name}
                 </span>
                 {covered && covered.covered < covered.total ? (
-                  <span
-                    className='shrink-0 text-caption text-app-label-muted'
-                    title={`${covered.covered} of ${covered.total} paths in ${groupLabel}`}
+                  <Tooltip
+                    description={`${covered.covered} of ${covered.total} paths in ${groupLabel}`}
                   >
-                    {covered.covered}/{covered.total}
-                  </span>
+                    <span className='shrink-0 text-caption text-app-label-muted'>
+                      {covered.covered}/{covered.total}
+                    </span>
+                  </Tooltip>
                 ) : null}
               </div>
               <div className='w-full min-w-0'>

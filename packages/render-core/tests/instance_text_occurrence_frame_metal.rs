@@ -772,7 +772,7 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
     fn finish_export(state: &mut RenderState, id: u32) -> Vec<u8> {
         assert_eq!(state.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Full);
         match state.take_export_outcome(id) {
-            Some(ExportOutcome::Completed(bytes)) => bytes,
+            Some(ExportOutcome::Completed(artifact)) => artifact.bytes,
             other => panic!("recorded export did not complete: {other:?}"),
         }
     }

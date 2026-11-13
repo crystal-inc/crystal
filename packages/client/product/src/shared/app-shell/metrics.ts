@@ -47,9 +47,9 @@ export const PROPERTIES_PANEL_DEFAULT_WIDTH = 264;
 /** A work space docked beside the canvas. Wider than a panel because it holds a
  *  full surface (tokens: sets sidebar + list), narrower than half a window so
  *  the canvas it sits next to stays usable. */
-export const WORK_SPACE_DEFAULT_WIDTH = 420;
-export const WORK_SPACE_MIN_WIDTH = 320;
-export const WORK_SPACE_MAX_WIDTH = 900;
+export const WORK_SPACE_DEFAULT_WIDTH = 340;
+export const WORK_SPACE_MIN_WIDTH = 300;
+export const WORK_SPACE_MAX_WIDTH = 420;
 
 export const SIDEBAR_OFFSET = 0;
 export const RIGHT_PANEL_OFFSET = 12;

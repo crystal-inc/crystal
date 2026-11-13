@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Search } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { Tooltip } from '@repo/ui-kit/overlays';
 
 /** The Tokens panel's one search field — List and Table share it. */
 export function TokenSearchInput({
@@ -30,14 +31,15 @@ export function TokenSearchInput({
           className='min-w-0 flex-1 bg-transparent text-label font-medium text-foreground outline-none'
         />
       </label>
-      <Button
-        variant='primary'
-        className='w-[30px] shrink-0'
-        icon={<Search aria-hidden='true' size={14} strokeWidth={1.5} />}
-        aria-label='Search tokens'
-        title='Search tokens'
-        onClick={() => input.current?.focus()}
-      />
+      <Tooltip label='Search tokens'>
+        <Button
+          variant='primary'
+          className='w-[30px] shrink-0'
+          icon={<Search aria-hidden='true' size={14} strokeWidth={1.5} />}
+          aria-label='Search tokens'
+          onClick={() => input.current?.focus()}
+        />
+      </Tooltip>
     </div>
   );
 }

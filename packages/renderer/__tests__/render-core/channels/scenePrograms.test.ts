@@ -9,6 +9,8 @@ import {
   parseProgramNotDrawn,
   programNotDrawn,
   programNotDrawnDiagnostic,
+  programRenderDiagnostics,
+  parseProgramRenderDiagnostic,
 } from '../../../src/render-core/channels/scenePrograms';
 import { encodeProgramDefinition } from '../../../src/render-core/channels/programDefinitionCodec';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
@@ -32,6 +34,28 @@ const WAVE: ProgramDefinition = {
 };
 
 describe('scenePrograms', () => {
+  it('bounds painter warnings separately from confirmed missing programs', () => {
+    const programs = createScenePrograms([WAVE]);
+    const warnings = programRenderDiagnostics(
+      programs.registrations,
+      Array.from({ length: 80 }, () => ({
+        wireId: 1,
+        message: 'x'.repeat(1000),
+      })),
+    );
+    expect(warnings).toHaveLength(64);
+    expect(parseProgramRenderDiagnostic(warnings[0]!.feature)).toEqual({
+      programId: 'wave',
+      reason: 'x'.repeat(500),
+    });
+    expect(parseProgramNotDrawn(warnings[0]!.feature)).toBeNull();
+    expect(
+      programRenderDiagnostics(programs.registrations, [
+        { wireId: 999, message: 'another session' },
+      ]),
+    ).toEqual([]);
+    programs.dispose();
+  });
   it('registers every definition under the number the scene delta names', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(

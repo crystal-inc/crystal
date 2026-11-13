@@ -1,6 +1,7 @@
 import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
 import { Plus, Settings2 } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import {
   CONTROL_HEIGHT,
   CONTROL_TILE_ACTIVE_CLASS,
@@ -121,29 +122,30 @@ export function TokenThemesSection({
         {/* One button, two jobs, named for the one it can do: with no TokenThemes
          *  yet there is nothing to edit, and "Edit" would send a first-time
          *  user looking for something that isn't there. */}
-        <button
-          type='button'
-          aria-label={hasTokenThemes ? 'Edit themes' : 'Add theme'}
-          title={hasTokenThemes ? 'Edit themes' : 'Add theme'}
-          style={{ height: CONTROL_HEIGHT }}
-          className={cn(
-            CONTROL_TILE_CLASS,
-            CONTROL_TILE_ACTIVE_CLASS,
-            // A floor, not a width: the Select beside it is `flex-1`, so any
-            // pixel this button gives up is handed straight to the Select and
-            // the whole row shifts. Holding the floor across both labels keeps
-            // "Add" becoming "Edit" from moving anything.
-            'min-w-[72px] shrink-0 cursor-pointer justify-center gap-1.5 px-2.5 text-section-label font-medium',
-          )}
-          onClick={onEditThemes}
-        >
-          {hasTokenThemes ? (
-            <Settings2 aria-hidden='true' size={14} strokeWidth={1.75} />
-          ) : (
-            <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
-          )}
-          {hasTokenThemes ? 'Edit' : 'Add'}
-        </button>
+        <Tooltip label={hasTokenThemes ? 'Edit themes' : 'Add theme'}>
+          <button
+            type='button'
+            aria-label={hasTokenThemes ? 'Edit themes' : 'Add theme'}
+            style={{ height: CONTROL_HEIGHT }}
+            className={cn(
+              CONTROL_TILE_CLASS,
+              CONTROL_TILE_ACTIVE_CLASS,
+              // A floor, not a width: the Select beside it is `flex-1`, so any
+              // pixel this button gives up is handed straight to the Select and
+              // the whole row shifts. Holding the floor across both labels keeps
+              // "Add" becoming "Edit" from moving anything.
+              'min-w-[72px] shrink-0 cursor-pointer justify-center gap-1.5 px-2.5 text-section-label font-medium',
+            )}
+            onClick={onEditThemes}
+          >
+            {hasTokenThemes ? (
+              <Settings2 aria-hidden='true' size={14} strokeWidth={1.75} />
+            ) : (
+              <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
+            )}
+            {hasTokenThemes ? 'Edit' : 'Add'}
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

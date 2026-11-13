@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 
 interface WorkspaceNameFieldProps {
@@ -52,21 +53,22 @@ export function WorkspaceNameField({
   }
 
   return (
-    <span
-      role='button'
-      tabIndex={0}
-      title='Rename file'
-      onClick={startEdit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          startEdit();
-        }
-      }}
-      className={cn('cursor-text', displayClassName)}
-    >
-      {name}
-    </span>
+    <Tooltip description='Rename file'>
+      <span
+        role='button'
+        tabIndex={0}
+        onClick={startEdit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            startEdit();
+          }
+        }}
+        className={cn('cursor-text', displayClassName)}
+      >
+        {name}
+      </span>
+    </Tooltip>
   );
 }
 

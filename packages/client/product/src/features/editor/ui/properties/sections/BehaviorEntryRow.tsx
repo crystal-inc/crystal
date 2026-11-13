@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useId, useState, type ComponentType } from 'react';
 import {
   AlertTriangle,
@@ -14,9 +15,10 @@ import {
   RotateCw,
 } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
@@ -82,10 +84,7 @@ export function behaviorWarningText(warning: BehaviorWarning): string {
 export function BehaviorKindIcon({ kind }: { kind: BehaviorKind }) {
   const Icon = BEHAVIOR_KIND_ICONS[kind];
   return (
-    <span
-      title={BEHAVIOR_KIND_LABELS[kind]}
-      className='flex shrink-0 items-center text-foreground-muted'
-    >
+    <span className='flex shrink-0 items-center text-foreground-muted'>
       <Icon size={14} aria-hidden />
     </span>
   );
@@ -157,50 +156,57 @@ export function BehaviorEntryRow({
               <IconButton
                 icon={entry.enabled ? Eye : EyeOff}
                 variant='compact'
+                tooltip={entry.enabled ? 'Disable behavior' : 'Enable behavior'}
                 ariaLabel={`${entry.enabled ? 'Disable' : 'Enable'} behavior ${position}`}
                 onClick={() => onUpdate({ enabled: !entry.enabled })}
               />
               <IconButton
                 icon={Minus}
                 variant='compact'
+                tooltip='Remove behavior'
                 ariaLabel={`Remove behavior ${position}`}
                 onClick={onRemove}
               />
             </>
           }
         >
-          <button
-            type='button'
-            aria-expanded={expanded}
-            aria-busy={running || undefined}
-            aria-controls={expanded ? detailsId : undefined}
-            onClick={onToggleExpanded}
-            className={cn(
-              BEHAVIOR_ROW_CLASS,
-              'cursor-pointer transition-colors hover:text-foreground',
-              !entry.enabled && 'opacity-50',
-            )}
-            style={{ background: 'var(--panel-input-bg)' }}
+          <Tooltip
+            description={BEHAVIOR_KIND_LABELS[entry.kind]}
+            size='compact'
           >
-            <BehaviorKindIcon kind={entry.kind} />
-            <span className='min-w-0 flex-1 truncate text-label text-foreground'>
-              {name}
-            </span>
-            {running && (
-              <Loader2
-                size={12}
-                aria-hidden
-                className='shrink-0 animate-spin text-foreground-muted motion-reduce:animate-none'
-              />
-            )}
-            {warning && (
-              <AlertTriangle
-                size={12}
-                aria-hidden
-                className='shrink-0 text-danger'
-              />
-            )}
-          </button>
+            <button
+              type='button'
+              aria-expanded={expanded}
+              aria-busy={running || undefined}
+              aria-controls={expanded ? detailsId : undefined}
+              onClick={onToggleExpanded}
+              className={cn(
+                BEHAVIOR_ROW_CLASS,
+                'cursor-pointer transition-colors hover:text-foreground',
+                !entry.enabled && 'opacity-50',
+              )}
+              style={{ background: 'var(--panel-input-bg)' }}
+            >
+              <BehaviorKindIcon kind={entry.kind} />
+              <OverflowFadeText className='min-w-0 flex-1 text-label text-foreground'>
+                {name}
+              </OverflowFadeText>
+              {running && (
+                <Loader2
+                  size={12}
+                  aria-hidden
+                  className='shrink-0 animate-spin text-foreground-muted motion-reduce:animate-none'
+                />
+              )}
+              {warning && (
+                <AlertTriangle
+                  size={12}
+                  aria-hidden
+                  className='shrink-0 text-danger'
+                />
+              )}
+            </button>
+          </Tooltip>
         </Properties.Field>
 
         {warning && (
@@ -235,7 +241,7 @@ export function BehaviorEntryRow({
 
             {entry.kind === 'navigate' && (
               <Properties.Field>
-                <Select
+                <PropertySelect
                   aria-label={`Behavior ${position} target frame`}
                   value={frameId ?? ''}
                   placeholder='Choose a frame'
@@ -303,7 +309,7 @@ function BehaviorCodeEditor({
         </InputRow>
       </Properties.Field>
       <Properties.Field>
-        <Select
+        <PropertySelect
           aria-label={`Behavior ${position} kind`}
           value={entry.kind}
           onChange={(kind) => {

@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { createStrokeEndpointRow } from './createStrokeEndpointRow';
 import { useEndpoints } from '../hooks/useEndpoints';
 import type { SplitFieldRow } from '../components/SplitFields';
@@ -15,7 +16,7 @@ import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
   StrokeWidthIcon,
@@ -389,7 +390,7 @@ function StrokeSettings({
           {
             id: 'stroke-settings',
             left: (
-              <Select
+              <PropertySelect
                 aria-label={`Stroke ${position} position`}
                 leadingIcon={
                   <SquareDashedBottom
@@ -411,6 +412,7 @@ function StrokeSettings({
                 target={widthTarget}
                 label={<StrokeWidthIcon />}
                 ariaLabel={`Stroke ${position} width`}
+                labelTooltip='Stroke width'
                 value={strokeScalarWidth(stroke.weight)}
                 onChange={onWidthChange}
                 min={0}
@@ -422,25 +424,32 @@ function StrokeSettings({
                   icon={SlidersHorizontal}
                   variant='compact'
                   size={14}
+                  tooltip='More stroke options'
                   ariaLabel='More stroke options'
                   ariaPressed={advancedOpen}
                   onClick={() => setAdvancedOpen((open) => !open)}
                 />
                 {supportsPerSide ? (
-                  <button
-                    type='button'
-                    onClick={onToggleWeightMode}
-                    aria-label={
+                  <Tooltip
+                    label={
                       perSide ? 'Uniform stroke width' : 'Per-side stroke width'
                     }
-                    title={
-                      perSide ? 'Uniform stroke width' : 'Per-side stroke width'
-                    }
-                    aria-pressed={perSide}
-                    className='flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground'
+                    size='compact'
                   >
-                    {perSide ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
-                  </button>
+                    <button
+                      type='button'
+                      onClick={onToggleWeightMode}
+                      aria-label={
+                        perSide
+                          ? 'Uniform stroke width'
+                          : 'Per-side stroke width'
+                      }
+                      aria-pressed={perSide}
+                      className='flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground'
+                    >
+                      {perSide ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
+                    </button>
+                  </Tooltip>
                 ) : null}
               </>
             ),
@@ -457,6 +466,7 @@ function StrokeSettings({
               target={{ kind: 'borderSide', side, aspect: 'width' }}
               label={<Icon />}
               ariaLabel={`Stroke ${position} width ${side}`}
+              labelTooltip={`Width (${side})`}
               value={sideValueAt(stroke.weight, side)}
               onChange={(v) => onSideChange(side, v)}
               min={0}
@@ -468,7 +478,7 @@ function StrokeSettings({
         <Properties.Field gutter={gutterSpacer}>
           <div className='grid min-w-0 grid-cols-2 gap-1.5'>
             <LabelledControl label='Style'>
-              <Select
+              <PropertySelect
                 aria-label={`Stroke ${position} style`}
                 value={dashStyle}
                 onChange={(v) => onDashStyleChange(v as DashStyle)}
@@ -477,7 +487,7 @@ function StrokeSettings({
               />
             </LabelledControl>
             <LabelledControl label='Blend'>
-              <Select
+              <PropertySelect
                 aria-label={`Stroke ${position} blend mode`}
                 value={stroke.blendMode ?? 'normal'}
                 onChange={(v) => onBlendModeChange(v as BlendMode)}
@@ -495,6 +505,7 @@ function StrokeSettings({
               nodeId={nodeId}
               label='Dash'
               ariaLabel={`Stroke ${position} dash length`}
+              labelTooltip='Dash length'
               value={dashLen}
               onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
               min={0}
@@ -503,6 +514,7 @@ function StrokeSettings({
               nodeId={nodeId}
               label='Gap'
               ariaLabel={`Stroke ${position} dash gap`}
+              labelTooltip='Dash gap'
               value={dashGap}
               onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
               min={0}
@@ -511,6 +523,7 @@ function StrokeSettings({
               nodeId={nodeId}
               label='Offset'
               ariaLabel={`Stroke ${position} dash offset`}
+              labelTooltip='Dash offset'
               value={dashOffset}
               onChange={(o) => onPatch({ dashOffset: o })}
             />

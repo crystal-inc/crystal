@@ -93,6 +93,26 @@ async function render(
 }
 
 describe('work space value', () => {
+  it('shows Tokens or Components in the one left panel, and closes it from the open one', async () => {
+    const { user } = await render();
+    const state = () => [
+      screen.getByRole('status', { name: 'Tokens open' }).textContent,
+      screen.getByRole('status', { name: 'Components open' }).textContent,
+    ];
+    const tokens = screen.getByRole('button', { name: 'Probe tokens' });
+    const components = screen.getByRole('button', { name: 'Probe components' });
+
+    await user.click(components);
+    expect(state()).toEqual(['false', 'true']);
+    // The other view switches the panel over rather than closing it.
+    await user.click(tokens);
+    expect(state()).toEqual(['true', 'false']);
+    await user.click(components);
+    expect(state()).toEqual(['false', 'true']);
+    await user.click(components);
+    expect(state()).toEqual(['false', 'false']);
+  });
+
   it('keeps the Agents panel on its chat while Tokens opens beside it', async () => {
     const { user } = await render();
     expect(view()).toBe('new-chat');

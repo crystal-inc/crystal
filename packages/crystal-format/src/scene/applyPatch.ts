@@ -182,7 +182,7 @@ class Writer {
     return {
       // No Token Set grants means no token write is allowed; the scope still answers for programs.
       grants: this.authority.scopeTokenSets ?? [],
-      hasProgram: id => programs.get(id) !== undefined,
+      hasProgram: id => programs.has(id),
       hasSet: id => store.getSet(id) !== undefined,
       // Ambiguous paths are existing content too; an additive grant must never overwrite them.
       hasToken: (setId, path) => store.getTokenAtPath(setId, path).kind !== 'Missing',

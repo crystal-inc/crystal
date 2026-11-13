@@ -63,7 +63,7 @@ const MODULE_MIN_HEIGHT = 68;
 function SidebarHarness() {
   return (
     <WorkSpaceHarness>
-      <SidebarHomeView mode='space' />
+      <SidebarHomeView />
     </WorkSpaceHarness>
   );
 }
@@ -254,6 +254,32 @@ afterEach(() => {
 });
 
 describe('SidebarHomeView — module widths', () => {
+  it('shrinks collapsed Layers and restores its chosen size and handles on reopen', async () => {
+    const { user } = await renderView();
+    await dragModuleWidth(user, 'Layers', DRAG_DELTA);
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
+    const chosenHeight = card('Layers').style.height;
+    const toggle = screen.getByRole('button', { name: 'Layers' });
+    expect(toggle.classList.contains('w-full')).toBe(true);
+
+    await user.click(toggle);
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(regionOf('Layers').style.width).toBe('fit-content');
+    expect(card('Layers').style.height).toBe('');
+    expect(
+      screen.queryByRole('separator', { name: /^Resize Layers/ }),
+    ).toBeNull();
+
+    await user.click(toggle);
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(regionOf('Layers').style.width).toBe('280px');
+    expect(card('Layers').style.height).toBe(chosenHeight);
+    expect(rule('Resize Layers width')).toBeTruthy();
+    expect(rule('Resize Layers')).toBeTruthy();
+  });
+
   it('gives each card its own rounded right-edge handle', async () => {
     useCanvasTokensStore.setState({ requested: true });
     await renderView({ tokens: true });

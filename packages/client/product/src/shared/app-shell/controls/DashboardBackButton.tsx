@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { ChevronLeft } from '@repo/ui-kit/icons';
 import { TITLEBAR_LEADING_OFFSET } from '../metrics';
 
@@ -9,14 +10,15 @@ const DASHBOARD_BACK_BUTTON_CLASS_NAME =
 
 export function DashboardBackButton({ onClick }: { onClick(): void }) {
   return (
-    <button
-      type='button'
-      aria-label='Go to dashboard'
-      title='Go to dashboard'
-      className={DASHBOARD_BACK_BUTTON_CLASS_NAME}
-      onClick={onClick}
-    >
-      <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
-    </button>
+    <Tooltip label='Go to dashboard'>
+      <button
+        type='button'
+        aria-label='Go to dashboard'
+        className={DASHBOARD_BACK_BUTTON_CLASS_NAME}
+        onClick={onClick}
+      >
+        <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
+      </button>
+    </Tooltip>
   );
 }

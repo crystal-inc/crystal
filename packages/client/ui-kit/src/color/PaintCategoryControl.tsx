@@ -41,6 +41,7 @@ interface PaintCategoryControlProps {
   /** A caller-owned segment after the paint categories. */
   extra?: { readonly title: string; readonly icon: ReactNode };
   onChange: (value: PaintCategoryValue) => void;
+  className?: string;
 }
 
 export function PaintCategoryControl({
@@ -48,6 +49,7 @@ export function PaintCategoryControl({
   capabilities,
   extra,
   onChange,
+  className,
 }: PaintCategoryControlProps) {
   const available = new Set<PaintCategory>();
   for (const type of capabilities.paintTypes) {
@@ -62,13 +64,13 @@ export function PaintCategoryControl({
     .filter((category) => available.has(category))
     .map((category) => ({
       value: category,
-      title: CATEGORY_PRESENTATION[category].label,
+      tooltip: CATEGORY_PRESENTATION[category].label,
       content: categoryIcon(category),
     }));
   if (extra) {
     options.push({
       value: 'extra',
-      title: extra.title,
+      tooltip: extra.title,
       content: (
         <>
           {extra.icon}
@@ -80,6 +82,11 @@ export function PaintCategoryControl({
 
   if (options.length < 2) return null;
   return (
-    <SegmentedControl value={value} onChange={onChange} options={options} />
+    <SegmentedControl
+      value={value}
+      onChange={onChange}
+      options={options}
+      className={className}
+    />
   );
 }

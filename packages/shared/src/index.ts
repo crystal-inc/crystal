@@ -121,6 +121,8 @@ export {
   isSvgFile,
   isImageFile,
   isImageMime,
+  imageMimeFromFileName,
+  isImportableImageFile,
   isRasterImageFile,
   looksLikeSvgMarkup,
 } from './utils/fileType';

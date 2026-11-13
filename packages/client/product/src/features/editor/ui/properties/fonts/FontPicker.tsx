@@ -1,3 +1,4 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useState } from 'react';
 import {
   FONT_LIST,
@@ -88,9 +89,9 @@ export function FontPicker({ value, onChange, mixed }: FontPickerProps) {
         )}
         style={{ background: 'var(--panel-input-bg)' }}
       >
-        <span className='truncate'>
+        <OverflowFadeText>
           {mixed ? 'Mixed' : value.replace(/ \[web [0-9a-f]{8}\]$/, '')}
-        </span>
+        </OverflowFadeText>
         <ChevronDown
           size={10}
           className='pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-foreground-muted'
@@ -252,12 +253,9 @@ function FontOption({
       <span className='flex w-3 shrink-0 items-center justify-center'>
         {selected && <Check size={12} />}
       </span>
-      <span
-        className='truncate'
-        style={{ fontFamily: fontFamilyWithFallback(family) }}
-      >
+      <OverflowFadeText style={{ fontFamily: fontFamilyWithFallback(family) }}>
         {family}
-      </span>
+      </OverflowFadeText>
     </button>
   );
 }

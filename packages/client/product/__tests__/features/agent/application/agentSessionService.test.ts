@@ -362,6 +362,42 @@ describe('agent session service', () => {
     service.dispose();
   });
 
+  it('keeps a device attachment out of the upload path when its local bridge is unavailable', async () => {
+    const { agent, service } = setup(connected);
+    agent.createSession.mockResolvedValueOnce({
+      ...summary,
+      model: { id: device.id, executionLocation: 'device' },
+    });
+    await service.createSession({ documentId: 'd1', model: device });
+    const toFile = vi.fn(
+      async () =>
+        new File(['local bytes'], 'brief.txt', { type: 'text/plain' }),
+    );
+    try {
+      await expect(
+        service.sendMessage({
+          documentId: 'd1',
+          sessionId: 's1',
+          text: 'Read the brief',
+          editorContext,
+          attachments: [
+            {
+              id: 'file',
+              name: 'brief.txt',
+              kind: 'file',
+              path: '/tmp/brief.txt',
+              file: { name: 'brief.txt', toFile },
+            },
+          ],
+        }),
+      ).rejects.toThrow('ATTACHMENT_UPLOAD_UNREADABLE');
+      expect(toFile).not.toHaveBeenCalled();
+      expect(agent.sendMessage).not.toHaveBeenCalled();
+    } finally {
+      service.dispose();
+    }
+  });
+
   it('preserves composer aliases when uploaded links and local files are interleaved', async () => {
     const file = {
       deviceId: 'mac',

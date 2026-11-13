@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import './browserView.css';
 import { ProjectBrowserPreview } from './ProjectBrowserPreview';
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -281,52 +282,56 @@ function BrowserControls({
           }}
         >
           <div className='editor-browser-history flex min-w-0 flex-wrap items-center gap-1.5'>
-            <button
-              type='button'
-              aria-label='Go back'
-              title='Back'
-              disabled={!state.canGoBack}
-              onClick={() => void session.back()}
-              className={BROWSER_BUTTON_CLASS_NAME}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              type='button'
-              aria-label='Go forward'
-              title='Forward'
-              disabled={!state.canGoForward}
-              onClick={() => void session.forward()}
-              className={BROWSER_BUTTON_CLASS_NAME}
-            >
-              <ChevronRight size={16} />
-            </button>
-            <button
-              type='button'
-              aria-label={state.loading ? 'Stop loading' : 'Reload page'}
-              title={state.loading ? 'Stop' : 'Reload'}
-              onClick={() => {
-                setActionError(null);
-                void (state.loading ? session.stop() : session.reload());
-              }}
-              className={BROWSER_BUTTON_CLASS_NAME}
-            >
-              {state.loading ? <X size={15} /> : <RotateCw size={14} />}
-            </button>
-            <button
-              type='button'
-              aria-label='Select element'
-              aria-pressed={state.picking}
-              title='Select element (⇧⌘C)'
-              disabled={!canPick}
-              onClick={() => void session.setPicking?.(!state.picking)}
-              className={cn(
-                BROWSER_BUTTON_CLASS_NAME,
-                state.picking && 'bg-app-control-hover',
-              )}
-            >
-              <PickElement size={15} />
-            </button>
+            <Tooltip label='Back'>
+              <button
+                type='button'
+                aria-label='Go back'
+                disabled={!state.canGoBack}
+                onClick={() => void session.back()}
+                className={BROWSER_BUTTON_CLASS_NAME}
+              >
+                <ChevronLeft size={16} />
+              </button>
+            </Tooltip>
+            <Tooltip label='Forward'>
+              <button
+                type='button'
+                aria-label='Go forward'
+                disabled={!state.canGoForward}
+                onClick={() => void session.forward()}
+                className={BROWSER_BUTTON_CLASS_NAME}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </Tooltip>
+            <Tooltip label={state.loading ? 'Stop' : 'Reload'}>
+              <button
+                type='button'
+                aria-label={state.loading ? 'Stop loading' : 'Reload page'}
+                onClick={() => {
+                  setActionError(null);
+                  void (state.loading ? session.stop() : session.reload());
+                }}
+                className={BROWSER_BUTTON_CLASS_NAME}
+              >
+                {state.loading ? <X size={15} /> : <RotateCw size={14} />}
+              </button>
+            </Tooltip>
+            <Tooltip label='Select element' shortcut='⇧⌘C'>
+              <button
+                type='button'
+                aria-label='Select element'
+                aria-pressed={state.picking}
+                disabled={!canPick}
+                onClick={() => void session.setPicking?.(!state.picking)}
+                className={cn(
+                  BROWSER_BUTTON_CLASS_NAME,
+                  state.picking && 'bg-app-control-hover',
+                )}
+              >
+                <PickElement size={15} />
+              </button>
+            </Tooltip>
           </div>
           <div className='editor-browser-address group relative min-w-0 self-center'>
             <AddressIcon loading={state.loading} url={state.url} />
@@ -354,44 +359,50 @@ function BrowserControls({
               className='h-[26px] w-full truncate rounded-[10px] bg-transparent pl-8 pr-3 text-label text-app-label-muted outline-none transition-[background-color,color] placeholder:text-app-label-muted hover:bg-app-control-hover hover:text-foreground focus:bg-app-control-hover focus:text-foreground'
             />
           </div>
-          <span
-            className='editor-browser-insert'
-            title={needsCanvas ? BROWSER_INSERT_NO_CANVAS : undefined}
-          >
+          <Tooltip text={needsCanvas ? BROWSER_INSERT_NO_CANVAS : ''}>
+            <span className='editor-browser-insert'>
+              <Tooltip label={needsCanvas ? '' : 'Insert page'}>
+                <button
+                  ref={setInsertButton}
+                  type='button'
+                  aria-label='Insert page'
+                  aria-description={
+                    needsCanvas ? BROWSER_INSERT_NO_CANVAS : undefined
+                  }
+                  aria-haspopup={offersChoice ? 'dialog' : undefined}
+                  aria-expanded={
+                    offersChoice ? !!destinationChoices : undefined
+                  }
+                  disabled={!canCapture || needsCanvas || busy !== null}
+                  onClick={() => insert('page')}
+                  className={BROWSER_BUTTON_CLASS_NAME}
+                >
+                  {busy === 'page' ? (
+                    <Loader2
+                      size={15}
+                      className='animate-spin motion-reduce:animate-none'
+                    />
+                  ) : (
+                    <InsertPage size={15} />
+                  )}
+                </button>
+              </Tooltip>
+            </span>
+          </Tooltip>
+          <Tooltip label='Open in browser'>
             <button
-              ref={setInsertButton}
               type='button'
-              aria-label='Insert page'
-              aria-description={
-                needsCanvas ? BROWSER_INSERT_NO_CANVAS : undefined
-              }
-              aria-haspopup={offersChoice ? 'dialog' : undefined}
-              aria-expanded={offersChoice ? !!destinationChoices : undefined}
-              title={needsCanvas ? undefined : 'Insert page'}
-              disabled={!canCapture || needsCanvas || busy !== null}
-              onClick={() => insert('page')}
-              className={BROWSER_BUTTON_CLASS_NAME}
-            >
-              {busy === 'page' ? (
-                <Loader2
-                  size={15}
-                  className='animate-spin motion-reduce:animate-none'
-                />
-              ) : (
-                <InsertPage size={15} />
+              aria-label='Open in default browser'
+              disabled={!externalUrl}
+              onClick={() => void external()}
+              className={cn(
+                BROWSER_BUTTON_CLASS_NAME,
+                'editor-browser-external',
               )}
+            >
+              <ExternalLink size={15} />
             </button>
-          </span>
-          <button
-            type='button'
-            aria-label='Open in default browser'
-            title='Open in browser'
-            disabled={!externalUrl}
-            onClick={() => void external()}
-            className={cn(BROWSER_BUTTON_CLASS_NAME, 'editor-browser-external')}
-          >
-            <ExternalLink size={15} />
-          </button>
+          </Tooltip>
         </form>
         {/* Filled from inside the document: this view is mounted outside it. */}
         <div

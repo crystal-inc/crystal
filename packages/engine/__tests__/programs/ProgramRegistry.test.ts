@@ -87,6 +87,25 @@ const backends: readonly [string, () => Harness][] = [
 ];
 
 describe.each(backends)('%s program registry', (_name, open) => {
+  it('distinguishes a stored unreadable definition from an unused or removed id', () => {
+    const { registry, writeRaw, destroy } = open();
+    expect(registry.has('future')).toBe(false);
+    writeRaw('future', {
+      name: 'Future',
+      role: 'future-role',
+      source: 'future source',
+      inputs: [],
+    });
+    expect(registry.get('future')).toBeUndefined();
+    expect(registry.list()).toEqual([]);
+    expect(registry.has('future')).toBe(true);
+    registry.remove('future');
+    expect(registry.has('future')).toBe(false);
+    registry.upsert({ ...fill, id: 'future' });
+    expect(registry.has('future')).toBe(true);
+    destroy();
+  });
+
   it('upserts, reads, lists and removes definitions', () => {
     const { registry, destroy } = open();
     expect(registry.get('p1')).toBeUndefined();

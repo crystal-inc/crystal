@@ -13,6 +13,7 @@ import {
 import { FloatingContainer } from '../containers/FloatingContainer';
 import { Pipette } from '../icons';
 import { OverlayPortal, useOverlay } from '../overlays';
+import { Tooltip } from '../overlays/Tooltip';
 import { cn } from '../utils/cn';
 import { createColorPickerAnchor } from './createColorPickerAnchor';
 import { DocumentColorSwatches } from './DocumentColorSwatches';
@@ -468,44 +469,43 @@ export function ColorPickerPopover({
           zIndex: stacking?.surfaceZIndex,
         }}
       >
-        <div className='flex items-center gap-1'>
-          <div className='min-w-0 flex-1'>
-            <PaintCategoryControl
-              value={showExtra ? 'extra' : activeCategory}
-              capabilities={capabilities}
-              extra={
-                extraTab
-                  ? { title: extraTab.title, icon: extraTab.icon }
-                  : undefined
+        <div className='flex items-center gap-1 empty:hidden'>
+          <PaintCategoryControl
+            className='min-w-0 flex-1'
+            value={showExtra ? 'extra' : activeCategory}
+            capabilities={capabilities}
+            extra={
+              extraTab
+                ? { title: extraTab.title, icon: extraTab.icon }
+                : undefined
+            }
+            onChange={(next) => {
+              if (next === 'extra') {
+                setExtraActive(true);
+                return;
               }
-              onChange={(next) => {
-                if (next === 'extra') {
-                  setExtraActive(true);
-                  return;
-                }
-                setExtraActive(false);
-                // Leaving the extra tab for the category already shown changes
-                // nothing — emitting would rewrite (and unbind) an unchanged paint.
-                if (next !== activeCategory) handlePaintCategoryChange(next);
-              }}
-            />
-          </div>
+              setExtraActive(false);
+              // Leaving the extra tab for the category already shown changes
+              // nothing — emitting would rewrite (and unbind) an unchanged paint.
+              if (next !== activeCategory) handlePaintCategoryChange(next);
+            }}
+          />
           {requestColorSample && activeCategory !== 'image' && (
-            <button
-              type='button'
-              title='Eyedropper (I)'
-              aria-label='Eyedropper'
-              aria-pressed={sampling}
-              className={cn(
-                'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md',
-                sampling
-                  ? 'bg-black text-white'
-                  : 'text-foreground-secondary hover:bg-surface-hover',
-              )}
-              onClick={() => toggleSampling()}
-            >
-              <Pipette size={16} aria-hidden='true' />
-            </button>
+            <Tooltip label='Eyedropper' shortcut='I'>
+              <button
+                type='button'
+                aria-pressed={sampling}
+                className={cn(
+                  'ml-auto flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md',
+                  sampling
+                    ? 'bg-black text-white'
+                    : 'text-foreground-secondary hover:bg-surface-hover',
+                )}
+                onClick={() => toggleSampling()}
+              >
+                <Pipette size={16} aria-hidden='true' />
+              </button>
+            </Tooltip>
           )}
         </div>
         {showExtra ? (

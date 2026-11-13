@@ -54,6 +54,10 @@ pnpm lint
 
 Focused endpoint commands are available through their own manifests; for example `pnpm --filter native build:macos` and `pnpm --filter web test`.
 
+To prepare the editable Performance scenes, start development with
+`pnpm native:dev --bench-workspaces` or `pnpm web:dev --bench-workspaces`.
+Ordinary dev startup reuses any existing benchmark files.
+
 ### Private submodules
 
 The server workspace lives in a separate private repository, mounted as a git submodule under `.private/` and exposed at its normal workspace path by a tracked symlink. `scripts/links.manifest.sh` is the single source of truth for those links; `scripts/ensure-links.sh` creates and repairs them.

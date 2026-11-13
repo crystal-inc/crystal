@@ -104,6 +104,19 @@ export {
   WorkspaceSchemaVersionError,
 } from './design-document/workspaceSchema';
 export { WorkspacePage } from './design-document/WorkspacePage';
+export { CommentStore, COMMENTS_ORIGIN } from './comments/CommentStore';
+export {
+  CommentValidationError,
+  MAX_COMMENT_BODY_LENGTH,
+  type CommentAnchor,
+  type CommentAuthor,
+  type CommentHandoff,
+  type CommentHandoffStatus,
+  type CommentMessage,
+  type CommentThread,
+  type CommentThreadStatus,
+  type CommentValidationCode,
+} from './comments/commentTypes';
 export {
   configureWorkspaceBackend,
   defaultWorkspaceBackend,
