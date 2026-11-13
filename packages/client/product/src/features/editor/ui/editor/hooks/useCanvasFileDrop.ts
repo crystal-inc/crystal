@@ -11,6 +11,7 @@ import {
   isImportableImageFile,
 } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import type { CanvasEngineResetPort } from '@/features/editor/core/engine/currentCanvasEngine';
 import { getClientHost } from '@/platform';
 
 export function useCanvasFileDrop(
@@ -20,7 +21,11 @@ export function useCanvasFileDrop(
 ) {
   const fileHost = getClientHost().files;
 
-  function drop(files: readonly (() => Promise<File>)[], x: number, y: number) {
+  function drop(
+    files: Parameters<NonNullable<CanvasEngineResetPort['dropFiles']>>[0],
+    x: number,
+    y: number,
+  ) {
     const engine = session.getEngine();
     if (!engine?.dropFiles || !session.state.isEditable()) return;
     focus();
@@ -45,23 +50,26 @@ export function useCanvasFileDrop(
         // including in split view, and let the chat own drops over its own UI.
         const overCanvas =
           !!root &&
+          !root.closest('[inert]') &&
           root.ownerDocument
             .elementFromPoint(x, y)
             ?.closest('[data-canvas-view]') === root;
         devTrace('interaction.canvas-file-drop', () => ({
           viewId: session.descriptor.viewId,
           overCanvas,
-          count: event.picked?.length ?? 0,
         }));
         if (!overCanvas) return;
-        const files = (event.picked ?? [])
-          .filter(
-            (file) =>
-              file.kind !== 'directory' &&
-              (isImageMime(file.mediaType) || imageMimeFromFileName(file.name)),
-          )
-          .map((file) => () => file.toFile());
-        if (files.length) dropNativeFiles(files, x, y);
+        dropNativeFiles(
+          async () => (await event.pickFiles())
+            .filter(
+              (file) =>
+                file.kind !== 'directory' &&
+                (isImageMime(file.mediaType) || imageMimeFromFileName(file.name)),
+            )
+            .map((file) => () => file.toFile()),
+          x,
+          y,
+        );
       })
       .then(
         (stop) => {

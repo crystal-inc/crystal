@@ -17,6 +17,8 @@ interface ToolbarButtonProps {
   label?: string;
   shortcut?: string[];
   className?: string;
+  /** An unavailable tool: shown, explained by its label, not selectable. */
+  disabled?: boolean;
 }
 
 /** Toolbar button. Renders as dropdown item when inside Menu.Items context. */
@@ -27,6 +29,7 @@ export function ToolbarButton({
   label,
   shortcut,
   className,
+  disabled = false,
 }: ToolbarButtonProps) {
   // Hooks must run unconditionally and in the same order on every render —
   // call them up front, then branch the JSX below.
@@ -50,6 +53,7 @@ export function ToolbarButton({
         // a screen-reader user unable to tell which sub-tool is running.
         role='menuitemradio'
         aria-checked={active}
+        disabled={disabled}
         onClick={() => {
           onClick?.();
           menuCtx.closeMenu();
@@ -75,6 +79,7 @@ export function ToolbarButton({
         isUnifiedHorizontal ? 'text-white' : 'text-primary [&_svg]:fill-current'
       }
       onClick={onClick}
+      disabled={disabled}
       // A tool button is a TOGGLE: it stays on until another tool takes over.
       // Without this, assistive technology is told the text tool was pressed but
       // never that it is the one currently in effect — while the tools that open

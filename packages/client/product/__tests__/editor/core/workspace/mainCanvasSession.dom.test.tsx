@@ -949,8 +949,7 @@ it.each(['browser', 'Finder'] as const)(
             notify({
               type: 'drop',
               position: { x: clientX, y: clientY },
-              files: [reference],
-              picked: [
+              pickFiles: async () => [
                 {
                   name: file.name,
                   localReference: reference,

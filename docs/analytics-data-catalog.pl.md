@@ -8,7 +8,7 @@ Pierwsze wdrożenie obejmuje produkt, replay i błędy. Z agenta zbieramy tylko 
 | -------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `app.started`, `app.ready` | typ zdarzenia, przy `app.ready` czas od startu strony         | start i osiągnięcie gotowości po zgodzie                                   |
 | `agent.turn`               | status, silnik (`crystal`/`device`), id modelu, kod błędu, czas | tury wysłane w tej sesji; odtwarzana historia się nie liczy               |
-| `feature.used`             | zamknięta nazwa funkcji                                       | pierwsze użycie narzędzia/panelu w sesji aplikacji (adopcja, nie aktywność) |
+| `feature.used`             | zamknięta nazwa funkcji                                       | pierwsze użycie narzędzia/panelu w sesji aplikacji (adopcja, nie aktywność); `comments` — pierwszy komentarz, `comments.agent` — pierwsze przekazanie wątku agentowi |
 | `onboarding.step`          | zamknięta nazwa kroku i status                                | lejek onboardingu; nawigacja/pominięcie nie dowodzi odpowiedzi             |
 | `document.open`            | lokalny identyfikator dokumentu, status, opcjonalny czas      | udane/nieudane wejście do dokumentu                                        |
 | `work.persisted`           | dokument, operacja, identyfikator sekwencji, wersja definicji | skutecznie zapisana zmiana; bez treści dokumentu                           |

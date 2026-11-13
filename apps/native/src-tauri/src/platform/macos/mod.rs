@@ -10,7 +10,6 @@ pub mod cursor;
 pub mod file_clipboard;
 pub mod file_drop;
 pub mod file_picker;
-pub mod haptics;
 pub mod sandbox;
 pub mod toolbar_glass;
 pub mod traffic_lights;
