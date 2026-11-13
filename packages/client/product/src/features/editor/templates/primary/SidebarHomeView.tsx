@@ -1,5 +1,5 @@
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import {
   useCanvasTokensActions,
@@ -29,6 +29,7 @@ import {
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useWorkSpace } from './WorkSpaceContext';
+import { usePanelElementHeight } from '@/shared/panel/hooks/usePanelElementHeight';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
   useSidebarModuleHeight,
@@ -46,6 +47,7 @@ const TOKENS_MAX_HEIGHT = 331;
 const TOKENS_MIN_HEIGHT = 160;
 /** Room for a module's header and one row. */
 const MODULE_MIN_HEIGHT = 68;
+const LAYERS_CONTENT_BOTTOM_PADDING = 4;
 
 /**
  * Where the column itself stops, measured up from the bottom of the window.
@@ -67,6 +69,8 @@ export const COLUMN_BOTTOM_INSET = 80;
  * report. Layers has no automatic ceiling, so it uses the Tokens ceiling as its seed.
  */
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
+const noLayersSubscription = () => () => {};
+const defaultLayersOpen = () => true;
 
 export function SidebarHomeView({
   mode = 'page',
@@ -129,7 +133,17 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
       animate: canvasTokensShown,
     });
   }
-  const [layersOpen, setLayersOpen] = useState(true);
+  const [pageLayersOpen, setPageLayersOpen] = useState(true);
+  const canvasLayers = sharedLayers.canvasLayers;
+  const spaceLayersOpen = useSyncExternalStore(
+    canvasLayers?.subscribe ?? noLayersSubscription,
+    canvasLayers?.get ?? defaultLayersOpen,
+  );
+  const layersOpen = canvasLayers ? spaceLayersOpen : pageLayersOpen;
+  const toggleLayers = () => {
+    if (canvasLayers) canvasLayers.set(!canvasLayers.get());
+    else setPageLayersOpen((open) => !open);
+  };
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -283,12 +297,18 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
   const tokensClaim = claimOf(tokensFloor, tokensHeight.height);
   claims.set('tokens', tokensClaim);
 
+  const [layersHeadingHeight, layersHeadingRef] = usePanelElementHeight();
+  const [layersTreeHeight, layersTreeRef] = usePanelElementHeight();
   const layersHeight = useSidebarModuleHeight({
     module: 'layers',
     seedHeight: LAYERS_SEED_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     reservedBelow: reservedBelow('layers'),
     resizable: layersOpen,
+    contentHeight:
+      layersHeadingHeight === null || layersTreeHeight === null
+        ? undefined
+        : layersHeadingHeight + layersTreeHeight + LAYERS_CONTENT_BOTTOM_PADDING,
     columnLayoutVersion,
     reportColumnLayout,
   });
@@ -362,17 +382,21 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
             >
               <CardSectionHeading
                 id='sidebar-layers-heading'
+                elementRef={layersHeadingRef}
                 open={layersOpen}
                 fullWidth
-                onToggle={() => setLayersOpen((open) => !open)}
+                onToggle={toggleLayers}
               >
                 <SharedLayersTitle />
               </CardSectionHeading>
               {/* The virtualized tree owns its scroll container. */}
               {layersOpen ? (
-                <div className='flex min-h-0 flex-1 flex-col px-1 pb-1'>
+                <div
+                  className='flex min-h-0 flex-1 flex-col px-1'
+                  style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
+                >
                   <TooltipSizeProvider size='compact'>
-                    <SharedLayers />
+                    <SharedLayers contentRef={layersTreeRef} />
                   </TooltipSizeProvider>
                 </div>
               ) : null}

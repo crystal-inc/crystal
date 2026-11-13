@@ -382,13 +382,13 @@ describe('agent activity view', () => {
   });
 
   it.each(['turn.completed', 'turn.failed', 'turn.cancelled'] as const)(
-    'keeps partial output in finished work on %s',
+    'shows partial output inline for completion or Stop and archives it on failure (%s)',
     (kind) => {
       const payload: AgentSessionEventPayload =
         kind === 'turn.failed' ? { kind, code: 'internal' } : { kind };
       const done = view([started, writing, event(5, payload)]);
       expect(done.current).toBeNull();
-      if (kind === 'turn.completed') {
+      if (kind !== 'turn.failed') {
         expect(done.finalMessage?.text).toBe('Done');
         expect(done.work).toHaveLength(0);
       } else {
@@ -399,6 +399,32 @@ describe('agent activity view', () => {
       }
     },
   );
+
+  it('keeps tool work available when stopped before writing a reply', () => {
+    const stopped = view([
+      started,
+      editing,
+      edited,
+      event(4, { kind: 'message.delta', step: 1, attempt: 1, delta: '  ' }),
+      event(5, { kind: 'turn.cancelled' }),
+    ]);
+    expect(stopped.finalMessage).toBeNull();
+    expect(workItems(stopped)).toMatchObject([{ kind: 'tool', status: 'completed' }]);
+  });
+
+  it('does not present a response from before steering as a reply to the follow-up', () => {
+    const stopped = view([
+      started,
+      event(2, { kind: 'message.completed', step: 0, text: 'First response' }),
+      event(3, { kind: 'message.received', messageId: 'follow-up', text: 'Use green', attachmentIds: [] }),
+      event(4, { kind: 'turn.cancelled' }),
+    ]);
+    expect(stopped.finalMessage).toBeNull();
+    expect(workItems(stopped)).toMatchObject([
+      { kind: 'text', text: 'First response' },
+      { kind: 'user-message', text: 'Use green' },
+    ]);
+  });
 
   it('replays the same work groups without duplicates and excludes retracted drafts', () => {
     const events = [

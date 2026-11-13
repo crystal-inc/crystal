@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, type Ref } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { DragProvider } from '@repo/ui-kit/list/drag';
@@ -32,18 +32,23 @@ import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 const LAYER_ROW_OVERSCAN = 16;
 
 /** Flat-list layer tree with drag-and-drop reordering. */
-export function LayersTree({ label = 'Layer tree' }: { label?: string }) {
+interface LayersTreeProps {
+  label?: string;
+  contentRef?: Ref<HTMLDivElement>;
+}
+
+export function LayersTree({ label = 'Layer tree', contentRef }: LayersTreeProps) {
   const graph = useCanvasSceneStore((state) => state.graph);
   return graph ? (
-    <LayersTreeContent label={label} graph={graph} />
+    <LayersTreeContent label={label} contentRef={contentRef} graph={graph} />
   ) : (
-    <EmptyLayers />
+    <EmptyLayers contentRef={contentRef} />
   );
 }
 
-function EmptyLayers() {
+function EmptyLayers({ contentRef }: Pick<LayersTreeProps, 'contentRef'>) {
   return (
-    <div className='px-5 py-2'>
+    <div ref={contentRef} className='px-5 py-2'>
       <span className='text-section-label text-foreground-muted'>
         No layers
       </span>
@@ -53,11 +58,9 @@ function EmptyLayers() {
 
 function LayersTreeContent({
   label,
+  contentRef,
   graph,
-}: {
-  label: string;
-  graph: SceneGraph;
-}) {
+}: LayersTreeProps & { graph: SceneGraph }) {
   const {
     state: { collapsedKeys },
     actions: { setCollapsedKeys },
@@ -110,7 +113,7 @@ function LayersTreeContent({
       ? flatItems.findIndex((item) => item.key === selectionReveal.key)
       : -1;
 
-  if (rootIds.length === 0) return <EmptyLayers />;
+  if (rootIds.length === 0) return <EmptyLayers contentRef={contentRef} />;
 
   return (
     <DragProvider
@@ -151,6 +154,7 @@ function LayersTreeContent({
           scrolls sideways.
         */}
         <div
+          ref={contentRef}
           style={{ height: virtualizer.getTotalSize() }}
           className='px-1 pb-2 w-full'
         >
