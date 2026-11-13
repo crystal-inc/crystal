@@ -138,7 +138,8 @@ function validateInput(input: VideoExportInput): Failure | null {
   return null;
 }
 
-function exceedsCap(width: number, height: number): boolean {
+/** Whether the even-rounded frame is past the 4K caps. */
+export function videoSizeExceedsCap(width: number, height: number): boolean {
   const even = evenVideoSize(width, height);
   return (
     Math.max(even.width, even.height) > MAX_VIDEO_SIDE ||
@@ -191,7 +192,7 @@ export async function runVideoExport(
   }
   // Refuse before rendering anything when the node's own size is already over.
   if (
-    exceedsCap(
+    videoSizeExceedsCap(
       Math.ceil(target.bounds.width * scale),
       Math.ceil(target.bounds.height * scale),
     )
@@ -246,7 +247,7 @@ export async function runVideoExport(
       const width = geometry.deviceWidth;
       const height = geometry.deviceHeight;
       if (!frameSize) {
-        if (exceedsCap(width, height)) {
+        if (videoSizeExceedsCap(width, height)) {
           return fail('video-too-large', VIDEO_TOO_LARGE_MESSAGE);
         }
         frameSize = { width, height };
