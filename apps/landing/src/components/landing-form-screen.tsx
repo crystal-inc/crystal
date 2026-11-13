@@ -19,7 +19,10 @@ export function LandingFormScreen({
       }
       id='main-content'
     >
-      <section className={styles.visual} aria-label='Crystal'>
+      <section
+        className={visual ? styles.visual : styles.accessBrand}
+        aria-label='Crystal'
+      >
         <Link href='/' aria-label='Crystal home' className={styles.brand}>
           <CrystalMark solid className={styles.brandMark} />
         </Link>
