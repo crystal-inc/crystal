@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { modKeySymbol } from '@/shared/utils/keyboard';
-import { useCanvasSelectionStore } from '@/features/editor/core/hooks/useCanvasState';
+// import { useCanvasSelectionStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+// import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { CanvasColorControl } from '@/features/editor/ui/values/color/CanvasColorControl';
 import {
   fitCanvas,
-  fitSelection,
+  // fitSelection,
   zoomIn,
   zoomOut,
   zoomTo100,
@@ -29,13 +29,13 @@ interface ZoomActionButtonProps {
 }
 
 const VIEW_OPTION_ROW =
-  'flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30';
+  'flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-section-label font-medium text-foreground transition-colors hover:bg-app-control-hover focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 function ViewOptionSeparator() {
   return (
     <div
       aria-hidden='true'
-      className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
+      className='mx-2 my-1 h-px bg-[var(--panel-separator)]'
     />
   );
 }
@@ -55,7 +55,7 @@ function ZoomActionButton({
     >
       <span>{label}</span>
       {shortcut !== undefined && (
-        <span aria-hidden='true' className='text-app-inverted-foreground/50'>
+        <span aria-hidden='true' className='text-foreground-subtle'>
           {shortcut}
         </span>
       )}
@@ -68,14 +68,13 @@ function ZoomActionButton({
 export function ZoomPanel() {
   const doc = useOptionalWorkspaceDoc();
   const canvas = useOptionalCanvasSession() ?? undefined;
-  const hasSelection = useCanvasSelectionStore(
-    ({ selection }) => sceneSelectionNodeIds(selection).size > 0,
-  );
+  // const hasSelection = useCanvasSelectionStore(
+  //   ({ selection }) => sceneSelectionNodeIds(selection).size > 0,
+  // );
 
   return (
     <FloatingContainer
       as='section'
-      tone='inverted'
       id='zoom-panel'
       aria-label='View and zoom options'
       className='w-[220px] p-1.5'
@@ -97,11 +96,12 @@ export function ZoomPanel() {
       />
       <ViewOptionSeparator />
       <ZoomActionButton label='Fit canvas' onClick={() => fitCanvas(canvas)} />
+      {/* The zoom control is hidden while a layer is selected.
       <ZoomActionButton
         label='Fit selection'
         onClick={() => fitSelection(canvas)}
         disabled={!hasSelection}
-      />
+      /> */}
       {doc ? (
         <>
           <ViewOptionSeparator />

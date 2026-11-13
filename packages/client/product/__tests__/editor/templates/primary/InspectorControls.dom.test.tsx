@@ -104,13 +104,13 @@ describe('EditorZoomControl', () => {
 
     await user.click(closedCapsule);
 
+    const openCapsule = screen.getByRole('button', {
+      name: 'Close view options, 125%',
+    });
+    expect(openCapsule.getAttribute('aria-expanded')).toBe('true');
     expect(
-      screen
-        .getByRole('button', {
-          name: 'Close view options, 125%',
-        })
-        .getAttribute('aria-expanded'),
-    ).toBe('true');
+      openCapsule.classList.contains('aria-expanded:bg-app-control-hover'),
+    ).toBe(true);
     expect(
       screen.getByRole('region', { name: 'View and zoom options' }),
     ).not.toBeNull();
