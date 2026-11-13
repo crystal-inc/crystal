@@ -16,10 +16,22 @@ export function waitForAgentTurnEnd(
   timelines: AgentTimelineRegistry,
   sessionId: string,
   turnId: string,
+  options?: { signal: AbortSignal; stopOnConnectionLost?: boolean },
 ): Promise<AgentTurnEnd> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    const signal = options?.signal;
+    signal?.throwIfAborted();
     let settled = false;
     const release: { current?: () => void } = {};
+    const settle = () => {
+      settled = true;
+      release.current?.();
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      settle();
+      reject(signal?.reason);
+    };
     const check = () => {
       if (settled) return;
       const snapshot = timelines.getSnapshot(sessionId);
@@ -28,13 +40,18 @@ export function waitForAgentTurnEnd(
       );
       let end: AgentTurnEnd | null = null;
       if (turn && isTerminalPhase(turn.phase)) end = { kind: 'ended', turn };
-      else if (snapshot.connection === 'closed') end = { kind: 'stream-closed' };
+      else if (
+        snapshot.connection === 'closed' ||
+        (options?.stopOnConnectionLost && snapshot.connection === 'lost')
+      ) {
+        end = { kind: 'stream-closed' };
+      }
       if (!end) return;
-      settled = true;
-      release.current?.();
+      settle();
       resolve(end);
     };
     release.current = timelines.subscribe(sessionId, check);
+    signal?.addEventListener('abort', abort, { once: true });
     check();
   });
 }

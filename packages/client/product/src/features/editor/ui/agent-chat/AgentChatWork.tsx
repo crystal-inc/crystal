@@ -6,7 +6,7 @@ import type { AgentChatTurnView } from '@/features/agent/domain/agentChatView';
 const WORK_LABELS = {
   queued: 'Waiting',
   running: 'Working',
-  paused: 'Paused',
+  paused: 'Stopped',
   completed: 'Worked',
   failed: 'Stopped',
   cancelled: 'Stopped',
@@ -26,14 +26,17 @@ function WorkDuration({
     const interval = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(interval);
   });
-  const stopped = phase === 'failed' || phase === 'cancelled';
+  const stopped = phase === 'paused' || phase === 'failed' || phase === 'cancelled';
   const label = connectionLost
     ? 'Connection lost'
     : recovering
       ? 'Recovering connection'
       : WORK_LABELS[phase];
   const seconds =
-    timing && !connectionLost && !recovering
+    timing &&
+    (phase === 'running' || timing.endedAtMs !== null) &&
+    !connectionLost &&
+    !recovering
       ? Math.max(
           0,
           Math.floor(((timing.endedAtMs ?? now) - timing.startedAtMs) / 1_000),
@@ -47,7 +50,7 @@ function WorkDuration({
         : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   return (
     <span
-      role={timing && !connectionLost && !recovering ? 'timer' : undefined}
+      role={duration !== null ? 'timer' : undefined}
       aria-live='off'
       className='flex min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted'
     >
@@ -83,7 +86,7 @@ export function AgentChatWork({
     <WorkDuration
       key={`${phase}:${timing?.startedAtMs ?? ''}:${running && !!connectionLost}:${!!recovering}`}
       phase={phase}
-      timing={phase === 'paused' ? null : timing}
+      timing={timing}
       recovering={phase === 'running' && recovering}
       connectionLost={running && connectionLost}
     />

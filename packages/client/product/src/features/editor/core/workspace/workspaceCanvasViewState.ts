@@ -8,23 +8,38 @@ import type { CanvasSession } from './canvasSession';
 export function createWorkspaceCanvasViewState(
   initialPageId?: string,
   initial?: CanvasViewSnapshot,
+  initialLayersOpen?: boolean,
 ) {
   const saved: { current: CanvasViewSnapshot | null } = {
     current: initial ?? null,
   };
   let session: CanvasSession | null = null;
+  let layersOpen = initialLayersOpen;
   const listeners = new Set<() => void>();
+  const subscribe = (changed: () => void) => {
+    listeners.add(changed);
+    return () => {
+      listeners.delete(changed);
+    };
+  };
   const notify = () => {
     for (const changed of listeners) changed();
   };
   let pageId: string | null = initialPageId ?? null;
   return {
     saved,
-    subscribe(changed: () => void) {
-      listeners.add(changed);
-      return () => {
-        listeners.delete(changed);
-      };
+    subscribe,
+    layers: {
+      subscribe,
+      get: () => layersOpen ?? true,
+      initialize(open: boolean) {
+        layersOpen ??= open;
+      },
+      set(open: boolean) {
+        if (layersOpen === open) return;
+        layersOpen = open;
+        notify();
+      },
     },
     getPageId: () => pageId,
     getSession: () => (session?.binding.isCurrent() ? session : undefined),
@@ -32,6 +47,7 @@ export function createWorkspaceCanvasViewState(
       return {
         pageId,
         snapshot: session ? captureCanvasViewSnapshot(session) : saved.current,
+        ...(layersOpen === undefined ? {} : { layersOpen }),
       };
     },
     own(current: CanvasSession): () => void {

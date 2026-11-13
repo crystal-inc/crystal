@@ -27,6 +27,7 @@ import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorCont
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
 import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import type { WorkspaceRealtimeOpenDocument } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -58,6 +59,83 @@ const spaceTab = (name = 'New tab · New tab') =>
   within(screen.getByRole('group', { name: 'Spaces' })).getByRole('tab', {
     name,
   });
+
+it('defaults Layers by the number of Space panes when each canvas opens', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const first = doc.getPages()[0]!;
+  const second = doc.getPage(doc.addPage('Sketches'))!;
+  for (const page of [first, second]) {
+    page.sceneGraph.addNode({
+      ...createNode('frame'),
+      name: `${page.name} frame`,
+    });
+  }
+
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const measure = measuredSplitGeometry();
+  render(persistedProduct([doc], { primaryLayout: true }));
+  const openPage = (number: number, name: string) => {
+    fireEvent.click(
+      within(pane(number)).getByRole('button', { name: 'Open page' }),
+    );
+    fireEvent.click(within(pane(number)).getByRole('button', { name }));
+  };
+  const layers = () => within(screen.getByRole('region', { name: 'Layers' }));
+  const expectLayers = (open: boolean) =>
+    waitFor(() => {
+      expect(
+        layers().getByRole('button', { name: 'Layers', expanded: open }),
+      ).toBeTruthy();
+    });
+  const toggleLayers = () =>
+    fireEvent.click(layers().getByRole('button', { name: 'Layers' }));
+  const focusPage = (number: number, name: string) =>
+    fireEvent.click(within(pane(number)).getByRole('tab', { name }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  fireEvent.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+  measure();
+  openPage(1, first.name);
+  await expectLayers(true);
+
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  openPage(1, second.name);
+  await expectLayers(true);
+  expect(within(pane(1)).getAllByRole('tab')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+  openPage(2, first.name);
+  await expectLayers(false);
+
+  focusPage(1, first.name);
+  await expectLayers(true);
+  focusPage(2, first.name);
+  await expectLayers(false);
+  toggleLayers();
+  await expectLayers(true);
+  focusPage(1, second.name);
+  await expectLayers(true);
+  toggleLayers();
+  await expectLayers(false);
+  focusPage(2, first.name);
+  await expectLayers(true);
+  focusPage(1, second.name);
+  await expectLayers(false);
+
+  const saved = createEditorSpaceStorage('test-user').read();
+  const savedLayers = (id: string) =>
+    saved?.panes.find((pane) => pane.id === id)?.tabs.map((tab) => tab.viewState);
+  expect(savedLayers('space-1')).toEqual([
+    expect.objectContaining({ pageId: first.id, layersOpen: true }),
+    expect.objectContaining({ pageId: second.id, layersOpen: false }),
+  ]);
+  expect(savedLayers('space-2')).toEqual([
+    expect.objectContaining({ pageId: first.id, layersOpen: true }),
+  ]);
+});
 
 it('adds agent Browser tabs to the chosen pane in the active Space', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });

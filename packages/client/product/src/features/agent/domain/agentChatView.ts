@@ -11,7 +11,6 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import {
   AGENT_TOOL_STATUS_LABELS,
   AGENT_SUBAGENT_STATUS_LABELS,
-  AGENT_TURN_CANCELLED_NOTICE,
   agentChildCardLabel,
   agentSessionNotice,
   agentToolCardDetail,
@@ -157,6 +156,8 @@ export interface AgentChatActions {
 export interface AgentChatMeta {
   readonly canvasReferenceState?: CanvasReferenceDraftState;
   readonly sessionId: string | null;
+  readonly sessionModelId?: string;
+  readonly hasConversationHistory?: boolean;
   readonly undoableTurnIds: ReadonlySet<string>;
   readonly retryableTurnId: string | null;
 }
@@ -323,7 +324,6 @@ function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.undone) return agentServerUndoNotice(turn.undone);
   if (turn.phase === 'failed')
     return agentTurnFailureNotice(turn.failureCode ?? 'internal', turn.usageLimitResetsAt, turn.failureMessage);
-  if (turn.phase === 'cancelled') return AGENT_TURN_CANCELLED_NOTICE;
   return null;
 }
 
@@ -369,6 +369,7 @@ export function buildAgentChatView(
       cached.localFiles === localFiles
     )
       return cached;
+    const stoppedAtMs = turn.pausedAtMs ?? turn.endedAtMs;
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
       userText,
@@ -380,8 +381,12 @@ export function buildAgentChatView(
       ...(turn.recovering ? { recovering: true } : {}),
       timing:
         turn.startedAtMs !== null &&
-        (turn.phase === 'running' || turn.endedAtMs !== null)
-          ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
+        (turn.phase === 'running' || stoppedAtMs !== null)
+          ? {
+              // Offset the clock by time already spent paused, including on replay.
+              startedAtMs: turn.startedAtMs + (turn.pausedDurationMs ?? 0),
+              endedAtMs: stoppedAtMs,
+            }
           : null,
       items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
       ...(turn.pendingMessages?.length

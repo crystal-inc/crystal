@@ -241,8 +241,12 @@ function SidebarModuleResizeHandle({
       Math.max(requestedDelta, active.minDelta),
       active.maxDelta,
     );
-    active.above.resizeGesture.resizeShared(active.aboveSize + delta);
-    active.below.resizeGesture.resizeShared(active.belowSize - delta);
+    const aboveSize = active.aboveSize + delta;
+    const belowSize = active.belowSize - delta;
+    if (aboveSize !== above.panel.state.size)
+      above.resizeGesture.resizeShared(aboveSize);
+    if (belowSize !== below.panel.state.size)
+      below.resizeGesture.resizeShared(belowSize);
   };
 
   const pairedPanel: PanelContextValue = {
@@ -290,11 +294,16 @@ function pairedGesture(
     below,
     aboveSize,
     belowSize,
-    // The pair's outer footprint does not move, so neither module's dynamic
-    // viewport ceiling limits the split. Only their floors do: the upper half
-    // cannot shrink through its own, and cannot grow through the lower one's.
-    minDelta: aboveRange.min - aboveSize,
-    maxDelta: belowSize - belowRange.min,
+    // The outer footprint stays fixed. Each half must fit between its floor
+    // and the height of its content, independently of the viewport ceiling.
+    minDelta: Math.max(
+      aboveRange.min - aboveSize,
+      belowSize - (below.contentHeight ?? Infinity),
+    ),
+    maxDelta: Math.min(
+      belowSize - belowRange.min,
+      (above.contentHeight ?? Infinity) - aboveSize,
+    ),
   };
 }
 
@@ -303,11 +312,13 @@ function pairedRange(
   above: SidebarModuleHeight,
   below: SidebarModuleHeight,
 ): PanelContextValue['meta'] {
-  const total = above.panel.state.size + below.panel.state.size;
-  return {
-    minSize: above.panel.meta.minSize,
-    maxSize: total - below.panel.meta.minSize,
-  };
+  const { aboveSize, minDelta, maxDelta } = pairedGesture(
+    above,
+    below,
+    { min: above.panel.meta.minSize, max: above.panel.meta.maxSize },
+    { min: below.panel.meta.minSize, max: below.panel.meta.maxSize },
+  );
+  return { minSize: aboveSize + minDelta, maxSize: aboveSize + maxDelta };
 }
 
 /**

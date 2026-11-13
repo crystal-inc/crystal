@@ -153,7 +153,7 @@ export function AiChatInput({
   const lastEscapeAtRef = useRef<number | null>(null);
   const inputPlaceholder = attachments.length ? '' : placeholder;
   const hasContent = Boolean(value.trim()) || attachments.length > 0;
-  const primaryAction = action === 'resume' || !hasContent ? action : 'send';
+  const primaryAction = hasContent ? 'send' : action;
   const actionLabel = ACTION_LABELS[primaryAction];
   const ActionIcon = primaryAction === 'resume' ? PlaySolid : ChevronRight;
   const canSend =
