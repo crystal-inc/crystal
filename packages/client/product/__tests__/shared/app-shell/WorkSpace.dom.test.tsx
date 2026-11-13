@@ -5,6 +5,8 @@ import {
   AppShell,
   useAppShellWorkSpaceController,
   WORK_SPACE_DEFAULT_WIDTH,
+  WORK_SPACE_LEADING_INSET,
+  WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell';
 import { Panel } from '@/shared/panel';
 
@@ -80,7 +82,9 @@ describe('<AppShell.WorkSpace>', () => {
     expect(space.classList.contains('overflow-hidden')).toBe(false);
     expect(clip?.classList.contains('overflow-hidden')).toBe(true);
     expect(resizeHandle.parentElement).toBe(space);
-    expect(surface.style.width).toBe('402px');
+    expect(surface.style.width).toBe(
+      `${WORK_SPACE_DEFAULT_WIDTH - WORK_SPACE_LEADING_INSET - WORK_SURFACE_GUTTER}px`,
+    );
   });
 
   it('takes input, unlike the canvas surface it sits beside', () => {
