@@ -241,6 +241,7 @@ fn export_modified(component: bool, flat: bool) -> Run {
         format: 0,
         quality: 100,
         contents_only: true,
+        time_s: 0.0,
     });
     drive(&mut state, id)
 }

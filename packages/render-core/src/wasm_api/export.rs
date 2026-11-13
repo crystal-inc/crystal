@@ -24,6 +24,23 @@ pub extern "C" fn export_node(
     contents_only: u32,
     text_working_bytes: u32,
 ) -> u32 {
+    export_node_at(id, scale, format, quality, contents_only, text_working_bytes, 0.0)
+}
+
+/// [`export_node`] with every program drawn at `time_s` seconds (a video
+/// frame). `format` 2 asks for raw straight RGBA8 (`w · h · 4` bytes, the
+/// size in `export_take_geometry`) instead of an encoded image. A non-finite or
+/// negative `time_s` is `Rejected`.
+#[no_mangle]
+pub extern "C" fn export_node_at(
+    id: u32,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: u32,
+    text_working_bytes: u32,
+    time_s: f32,
+) -> u32 {
     // `text_working_bytes`: 0 = the default export text budget; see
     // `export_text_working_bytes` for the clamp.
     with_state_mut(|state| {
@@ -35,6 +52,7 @@ pub extern "C" fn export_node(
                     format,
                     quality,
                     contents_only: contents_only != 0,
+                    time_s,
                 },
                 text_working_bytes as usize,
             )

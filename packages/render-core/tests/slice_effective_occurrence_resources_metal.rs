@@ -445,6 +445,7 @@ fn drive(state: &mut RenderState, node_id: u32, format: u32) -> ExportOutcome {
         format,
         quality: 100,
         contents_only: true,
+        time_s: 0.0,
     });
     let clock = InstantClock::default();
     for _ in 0..1000 {
