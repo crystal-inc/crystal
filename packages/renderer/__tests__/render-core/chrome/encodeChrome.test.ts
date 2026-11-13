@@ -16,7 +16,6 @@ import {
   CHROME_CORNER_HANDLE_RECORD_SIZE,
   CHROME_CURSOR_OFFSETS,
   CHROME_CURSOR_RECORD_SIZE,
-  CHROME_FOCUS_DIM_OFFSETS,
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
   CHROME_HEADER_SIZE,
@@ -236,7 +235,12 @@ describe('encodeChrome', () => {
     };
     expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
     expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
-    expect(encodes).toBe(new Set([...state.labels.map((label) => label.text), ...state.cursors.map((cursor) => cursor.name)]).size);
+    expect(encodes).toBe(
+      new Set([
+        ...state.labels.map((label) => label.text),
+        ...state.cursors.map((cursor) => cursor.name),
+      ]).size,
+    );
   });
 
   it('header carries counts, flags, theme, and colors', () => {
@@ -738,44 +742,17 @@ function emptyState(): FlatChromeState {
   };
 }
 
-describe('focus dim transport', () => {
-  it('writes the focus dim after the marquee and before the hover contour, gated on HAS_FOCUS_DIM', () => {
-    const dim = { x: 1, y: 2, w: 3, h: 4, rotation: 0.5, skew: -0.25, alpha: 0.55 };
-    const state: FlatChromeState = {
+describe('retired optional chrome records', () => {
+  it('never emits the retired overlay flag or record, even from an older JavaScript caller', () => {
+    const oldState = {
       ...emptyState(),
-      marquee: { x: 9, y: 9, w: 9, h: 9 },
-      focusDim: dim,
-    };
-    const bytes = serializeChrome(state);
-    const view = new DataView(bytes.buffer);
-    expect(
-      view.getUint16(CHROME_HEADER_OFFSETS.flags, true) &
-        CHROME_HEADER_FLAGS.HAS_FOCUS_DIM,
-    ).not.toBe(0);
-    const at = CHROME_HEADER_SIZE + CHROME_MARQUEE_RECT_SIZE;
-    expect(view.getFloat32(at + CHROME_FOCUS_DIM_OFFSETS.x, true)).toBe(1);
-    expect(view.getFloat32(at + CHROME_FOCUS_DIM_OFFSETS.w, true)).toBe(3);
-    expect(view.getFloat32(at + CHROME_FOCUS_DIM_OFFSETS.rotation, true)).toBe(0.5);
-    expect(view.getFloat32(at + CHROME_FOCUS_DIM_OFFSETS.skew, true)).toBe(-0.25);
-    expect(
-      view.getFloat32(at + CHROME_FOCUS_DIM_OFFSETS.alpha, true),
-    ).toBeCloseTo(0.55, 6);
-    expect(bytes.length).toBe(measureChrome(state));
-  });
-
-  it('a frame without focus is byte-identical to one that omits the field', () => {
-    expect(serializeChrome({ ...emptyState(), focusDim: null })).toEqual(
-      serializeChrome(emptyState()),
-    );
-  });
-
-  it('keeps the label group readable after a focus dim', () => {
-    const state: FlatChromeState = {
-      ...fullState(),
       focusDim: { x: 1, y: 2, w: 3, h: 4, rotation: 0, skew: 0, alpha: 0.55 },
     };
-    const bytes = serializeChrome(state);
-    expect(readChromeLabels(bytes).labels).toEqual(state.labels);
-    expect(readChromeLabels(bytes).endOffset).toBe(bytes.byteLength);
+    const bytes = serializeChrome(oldState);
+    expect(
+      new DataView(bytes.buffer).getUint16(CHROME_HEADER_OFFSETS.flags, true) &
+        CHROME_HEADER_FLAGS.HAS_FOCUS_DIM,
+    ).toBe(0);
+    expect(bytes).toEqual(serializeChrome(emptyState()));
   });
 });

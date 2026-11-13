@@ -1,4 +1,8 @@
-import type { AgentSessionEvent } from '@repo/api-contracts';
+import {
+  AgentSessionEventSchema,
+  type AgentSessionEvent,
+} from '@repo/api-contracts';
+import { createAgentArtifactResolver } from '@/features/agent/domain/agentArtifacts';
 import { describe, expect, it, vi } from 'vitest';
 import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
 import { EMPTY_AGENT_TIMELINE_SNAPSHOT } from '@/features/agent/application/agentTimelineStream';
@@ -133,6 +137,139 @@ it('keeps canvas observers on the replacement reader and releases them with the 
     release();
     await vi.waitFor(() => expect(signals[1]?.aborted).toBe(true));
   } finally {
+    registry.dispose();
+  }
+});
+
+it('normalizes retired cards at log admission while retaining child text, references and reconnect progress', async () => {
+  const record = (
+    seq: number,
+    payload: AgentSessionEvent['payload'],
+    child = false,
+  ): AgentSessionEvent =>
+    AgentSessionEventSchema.parse({
+      seq,
+      payload,
+      turnId: child ? 'child-turn' : 't1',
+      sessionPath: child ? ['child'] : [],
+      createdAt: '2026-11-13T12:00:00Z',
+    });
+  const image = `sha256:${'a'.repeat(64)}`;
+  const text =
+    'Keep the result: ![Old](artifact:old) ![Preview](artifact:browser) ![Image](/tmp/result.png)';
+  const records = [
+    record(1, { kind: 'turn.started', ordinal: 1 }),
+    record(2, {
+      kind: 'agent.spawned',
+      childSessionId: 'child',
+      childTurnId: 'child-turn',
+      toolCallId: 'spawn',
+      index: 0,
+      frameId: 'frame',
+      name: null,
+      brief: 'Preview',
+      modelId: 'crystal:test',
+    }),
+    record(
+      3,
+      {
+        kind: 'artifact.available',
+        toolCallId: 'old-card',
+        artifact: {
+          kind: 'ui',
+          id: 'old',
+          component: 'action-card',
+          title: 'Old preview',
+          action: { type: 'open-focus', pageId: 'p1', nodeId: 'frame' },
+          references: [],
+        },
+      },
+      true,
+    ),
+    record(
+      4,
+      {
+        kind: 'artifact.available',
+        toolCallId: 'browser-card',
+        artifact: {
+          kind: 'ui',
+          id: 'browser',
+          component: 'action-card',
+          title: 'Preview',
+          action: { type: 'open-browser', url: 'http://localhost:5173' },
+          references: [],
+        },
+      },
+      true,
+    ),
+    record(
+      5,
+      {
+        kind: 'artifact.available',
+        toolCallId: 'look',
+        artifact: {
+          kind: 'image',
+          id: image,
+          assetRef: image,
+          references: ['/tmp/result.png'],
+        },
+      },
+      true,
+    ),
+    record(6, { kind: 'message.completed', step: 1, text }, true),
+  ];
+  const before = structuredClone(records);
+  const cursors: number[] = [];
+  const registry = createAgentTimelineRegistry({
+    reconnectDelaysMs: [0],
+    open: () => async (since, signal) => {
+      cursors.push(since);
+      return (async function* () {
+        if (since === 0) {
+          yield* records.slice(0, 3);
+          throw new Error('disconnect after the historical card');
+        }
+        yield* records.slice(3);
+        await new Promise((resolve) =>
+          signal.addEventListener('abort', resolve, { once: true }),
+        );
+      })();
+    },
+  });
+  const seen: number[] = [];
+  const stop = registry.subscribeEvents('s1', (event) => seen.push(event.seq));
+  try {
+    await vi.waitFor(() =>
+      expect(registry.getSnapshot('s1').timeline.lastSeq).toBe(6),
+    );
+    const timeline = registry.getSnapshot('s1').timeline;
+    expect(cursors).toEqual([0, 3]);
+    expect(timeline.artifacts?.map((entry) => entry.artifact.id)).toEqual([
+      'browser',
+      image,
+    ]);
+    const child = timeline.turns[0]?.items.find(
+      (item) => item.kind === 'child',
+    );
+    expect(child?.items.filter((item) => item.kind === 'ui')).toEqual([
+      expect.objectContaining({
+        artifact: expect.objectContaining({ id: 'browser' }),
+      }),
+    ]);
+    expect(child?.items).toContainEqual(
+      expect.objectContaining({ kind: 'text', text }),
+    );
+    const resolve = createAgentArtifactResolver(timeline.artifacts ?? []);
+    expect(resolve('artifact:old')).toBeUndefined();
+    expect(resolve('artifact:browser')).toMatchObject({ id: 'browser' });
+    expect(resolve('/tmp/result.png')).toMatchObject({
+      kind: 'image',
+      assetRef: image,
+    });
+    expect(seen).toEqual([1, 2, 4, 5, 6]);
+    expect(records).toEqual(before);
+  } finally {
+    stop();
     registry.dispose();
   }
 });

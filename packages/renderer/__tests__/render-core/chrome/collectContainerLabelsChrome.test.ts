@@ -90,7 +90,7 @@ function inputs(
 }
 
 describe('collectContainerLabelsChrome', () => {
-  it('keeps only the focused frame label while a focus frame is given', () => {
+  it('keeps every eligible frame label', () => {
     const graph = makeGraph({
       home: frame('home', 'Home', { x: 0, y: 0, width: 300, height: 150 }),
       settings: frame('settings', 'Settings', {
@@ -101,13 +101,8 @@ describe('collectContainerLabelsChrome', () => {
       }),
     });
     expect(
-      collectContainerLabelsChrome(inputs({ graph, focusFrameId: 'home' })).map(
-        (l) => l.text,
-      ),
-    ).toEqual(['Home']);
-    expect(
-      collectContainerLabelsChrome(inputs({ graph, focusFrameId: null }))
-        .map((l) => l.text)
+      collectContainerLabelsChrome(inputs({ graph }))
+        .map((label) => label.text)
         .sort(),
     ).toEqual(['Home', 'Settings']);
   });

@@ -21,7 +21,6 @@ export interface CanvasContextMenuActions {
   selectAllWithSameType: () => void;
   export: () => void;
   openInBrowser: () => void;
-  openInFocus: () => void;
 }
 
 interface Meta {
@@ -47,8 +46,6 @@ interface Meta {
    *  exportable — SVG always, PNG/JPG via render-core). */
   canExport: boolean;
   canOpenInBrowser: boolean;
-  /** True when the selection resolves to one top-level frame. Gates "Focus". */
-  canFocus: boolean;
   /** True when at least one of the action items is eligible. Read by
    *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
   hasAnyAction: boolean;

@@ -72,8 +72,8 @@ describe('isForwardedKey', () => {
     [{ key: '=', code: 'Equal' }, false],
     [{ key: 'a', code: 'KeyA' }, false],
     [{ key: 'z', code: 'KeyZ', metaKey: true }, false],
-    [{ key: 'ƒ', code: 'KeyF', altKey: true }, true],
-    [{ key: 'f', code: 'KeyF', altKey: true }, true],
+    [{ key: 'ƒ', code: 'KeyF', altKey: true }, false],
+    [{ key: 'f', code: 'KeyF', altKey: true }, false],
     [{ key: 'F', code: 'KeyF', shiftKey: true }, false],
     [{ key: 'f', code: 'KeyF' }, false],
     [{ key: 'ƒ', code: 'KeyF', altKey: true, metaKey: true }, false],
@@ -432,7 +432,7 @@ describe('installInputForwarding', () => {
 });
 
 describe('Alt+F from the twin', () => {
-  it('posts the Focus toggle outside a field, and keeps it in a text field', () => {
+  it('leaves Alt+F in the page, including text fields and checkboxes', () => {
     const posted = install();
     // Option+F on macOS reports the symbol it types, not the letter.
     const altF = () =>
@@ -451,20 +451,7 @@ describe('Alt+F from the twin', () => {
     checkbox.type = 'checkbox';
     document.body.append(checkbox);
     checkbox.dispatchEvent(altF());
-    const altKey = {
-      type: 'crystal:input',
-      input: {
-        kind: 'key',
-        key: 'ƒ',
-        code: 'KeyF',
-        metaKey: false,
-        ctrlKey: false,
-        altKey: true,
-        shiftKey: false,
-      },
-    };
-    // Window, then the checkbox — never the text field.
-    expect(posted).toEqual([altKey, altKey]);
+    expect(posted).toEqual([]);
   });
 
   it('no longer forwards Shift+F', () => {

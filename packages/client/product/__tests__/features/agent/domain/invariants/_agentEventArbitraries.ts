@@ -1,8 +1,8 @@
 import { fc } from '@fast-check/vitest';
 import type {
-  AgentSessionEvent,
-  AgentSessionEventPayload,
-} from '@repo/api-contracts';
+  AgentTimelineEvent as AgentSessionEvent,
+  AgentTimelineEventPayload as AgentSessionEventPayload,
+} from '@/features/agent/domain/agentTimeline';
 
 const toolCallId = fc.constantFrom('c0', 'c1', 'c2');
 const asset = `sha256:${'f'.repeat(64)}`;

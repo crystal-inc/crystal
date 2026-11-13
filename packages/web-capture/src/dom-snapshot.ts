@@ -156,7 +156,9 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         'Disclosure states and hidden content were not captured',
       );
     else if (tag === 'form')
-      unsupported.push('Form submission is unavailable in Focus Mode');
+      unsupported.push(
+        'Form submission is unavailable in imported interactions',
+      );
     else if (['input', 'select', 'textarea'].includes(tag))
       unsupported.push('Form control behavior was not captured');
     else if (tag === 'canvas')

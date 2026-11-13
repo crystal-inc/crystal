@@ -12,12 +12,7 @@ import { canvasSceneContext } from '@/features/editor/core/operations/interactiv
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
-import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
 import { canOpenInBrowser as canOpenNodesInBrowser } from '@/features/editor/core/operations/canOpenInBrowser';
-import {
-  focusAnchorIds,
-  resolveFocusFrame,
-} from '@/features/focus-mode/core/resolveFocusFrame';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import {
@@ -117,10 +112,6 @@ export function CanvasContextMenuProvider({
     nodes,
     targetCount: selection.targets.size,
   });
-  const canFocus =
-    graph != null &&
-    resolveFocusFrame(focusAnchorIds(selection.targets.values()), graph) !==
-      null;
 
   const canReorderLayers =
     canEditSelection && hasSelection && eligibleIds !== null;
@@ -137,8 +128,7 @@ export function CanvasContextMenuProvider({
     canSelectSameStroke ||
     canSelectSameType ||
     canExport ||
-    canOpenInBrowser ||
-    canFocus;
+    canOpenInBrowser;
 
   const actions: CanvasContextMenuActions = {
     reorderLayers: (direction) =>
@@ -175,7 +165,6 @@ export function CanvasContextMenuProvider({
     },
     export: () => void exportSelectionFromContext(canvas ?? undefined),
     openInBrowser: () => openBrowser(ids, graph, canvas),
-    openInFocus: () => void openSelectionInFocus(canvas ?? undefined),
   };
 
   const value: CanvasContextMenuValue = {
@@ -194,7 +183,6 @@ export function CanvasContextMenuProvider({
       canSelectSameType,
       canExport,
       canOpenInBrowser,
-      canFocus,
       hasAnyAction,
     },
   };

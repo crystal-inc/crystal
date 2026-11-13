@@ -18,15 +18,13 @@ import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
-import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
-import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import { __resetThemeCacheForMeasurement } from '@/features/editor/core/engine/stateProvider';
 
 /**
  * Every store `createStateProvider().subscribe` fans out over — which is the
  * COMPLETE set of product state the canvas engine can observe. Keeping this
- * list and that fan-out the same eleven is the point: a store the engine can read
+ * list and that fan-out aligned is the point: a store the engine can read
  * but this cannot reset is a store that carries a previous run's answer into
  * the next one's measurement.
  */
@@ -40,8 +38,6 @@ const OBSERVED_STORES: readonly StoreApi<unknown>[] = [
   useActivePageStore,
   useEditingStore,
   useCanvasPreferencesStore,
-  useFocusModeStore,
-  useFocusTwinReportStore,
 ];
 
 /**

@@ -19,7 +19,7 @@ afterAll(async () => {
   await closeWebKit();
 });
 
-async function focusTwin(
+async function htmlPreview(
   html: string,
   open: (html: string) => Promise<Page>,
   screenshotRaster = false,
@@ -56,7 +56,7 @@ const ENGINES: [string, (html: string) => Promise<Page>][] = [
   ['Chromium', openPage],
   ['WebKit', openWebKitPage],
 ];
-describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
+describe.each(ENGINES)('imported HTML behaviors (%s)', (_engine, open) => {
   async function pinMotion(page: Page, nodeId: string, top: number, start = 0) {
     await page.evaluate((start) => scrollTo(0, start), start);
     await page.evaluate(
@@ -101,7 +101,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   }
 
   it('holds pin geometry before scroll callbacks for a sticky header inside page clipping', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       '<style>body{margin:0}main{height:2400px}header{position:sticky;top:12px;height:64px;background:red}</style><main><header id="sticky">Navigation</header></main>',
       open,
     );
@@ -186,7 +186,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   it.each(['snapshot', 'responsive'] as const)(
     'keeps viewport pinning in standalone %s exports with a bounded outer viewport',
     async (layout) => {
-      const { page, imported } = await focusTwin(
+      const { page, imported } = await htmlPreview(
         '<style>body{margin:0;height:2400px}header{position:fixed;top:12px;width:300px;height:64px;background:red}</style><header id="fixed">Navigation</header>',
         open,
       );
@@ -362,7 +362,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
       { length: 130 },
       (_, index) => `<span class="child">${index}</span>`,
     ).join('');
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<style>.group:hover .child{opacity:.2}#late{width:140px;height:60px;margin:20px;background:red}#late:hover{opacity:.4;background:blue}</style><div class="group">${children}</div><div id="late">Late control</div>`,
       open,
     );
@@ -391,7 +391,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
       { length: 5000 },
       (_, index) => `.unused-${index}{color:red}`,
     ).join('');
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<style>${staticCss}#card{background:red}#card:hover{opacity:.4;background:blue}</style><div id="card" style="margin:20px;width:140px;height:60px">Card</div>`,
       open,
     );
@@ -420,7 +420,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
       { length: 25 },
       (_, index) => `<div id="card${index}" class="card">${index}</div>`,
     ).join('');
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<style>.card{display:inline-block;margin:2px;width:60px;height:30px;background:red}.card:hover{opacity:.4;background:blue}</style>${cards}`,
       open,
     );
@@ -445,7 +445,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
         .evaluate((element) => getComputedStyle(element).backgroundColor),
     ).toBe('rgb(0, 0, 255)');
   });
-  it('imports static ancestor chains and escaped utility selectors through Focus while restoring the source cascade', async () => {
+  it('imports static ancestor chains and escaped utility selectors through HTML preview while restoring the source cascade', async () => {
     const html = String.raw`<style>
       .button{display:inline-block;width:140px;height:60px;margin:20px;background:red}
       .unused:hover,.nav[data-label="nav,cta:hover"] > .toolbar > .button:hover{opacity:.4;transform:translateY(6px)}
@@ -523,7 +523,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
       .locator('#link')
       .evaluate((element) => element.getBoundingClientRect().top);
     await source.close();
-    const { page, imported } = await focusTwin(html, open);
+    const { page, imported } = await htmlPreview(html, open);
     const link = imported.nodes.find((node) => node.name === 'link')!;
     const body = page
       .locator(`[data-crystal-id="${link.id}"] > .crystal-body`)
@@ -535,7 +535,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   });
 
   it('reports background recoloring baked into raster pixels while retaining independent opacity states', async () => {
-    const { page, imported, ir } = await focusTwin(
+    const { page, imported, ir } = await htmlPreview(
       `<style>
       #card{margin:20px;width:100px;height:50px;background:red;clip-path:circle(50%)}
       #card:hover{background:blue;opacity:.5}
@@ -566,7 +566,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
     ).toBe('0.5');
   });
   it('imports own-layer CSS states from public constructed stylesheets', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<button id="card" style="margin:20px;width:140px;height:60px">Card</button>
       <script>const sheet = new CSSStyleSheet();sheet.replaceSync('#card:hover{opacity:.4}');document.adoptedStyleSheets = [sheet];</script>`,
       open,
@@ -597,7 +597,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
         .locator('#header')
         .evaluate((element) => element.getBoundingClientRect().top);
       await source.close();
-      const { page, imported, ir } = await focusTwin(html, open);
+      const { page, imported, ir } = await htmlPreview(html, open);
       const header = imported.nodes.find((node) => node.name === 'header')!;
       expect(header.components.behavior).toBeUndefined();
       expect(ir.warnings).toContainEqual(
@@ -720,7 +720,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
     ).toBe('rgb(0, 255, 0)');
   });
   it('recognizes stylesheet-authored fixed top anchoring in both capture engines', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<style>header{position:fixed;top:12px;width:100%;height:64px;background:#eee}</style><body style="margin:0">
       <header id="header">Navigation</header><div style="height:1800px"></div>
     </body>`,
@@ -739,7 +739,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
       .toBeCloseTo(12, 1);
   });
   it('keeps a viewport-fixed overlay outside an ordinary clipping ancestor', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<body style="margin:0"><main style="overflow:hidden;height:1800px"><header id="overlay" style="position:fixed;top:12px;width:300px;height:64px;background:red">Navigation</header></main></body>`,
       open,
     );
@@ -758,7 +758,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   });
 
   it('keeps a bottom-fixed narrow overlay visible after scrolling and viewport resize', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<body style="margin:0;height:1800px"><aside id="cookie" style="position:fixed;bottom:24px;left:20px;width:300px;height:100px;background:black;color:white;transform:matrix(1,0,0,1,0,0)">Cookie notice</aside></body>`,
       open,
     );
@@ -786,7 +786,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
     await page.close();
   });
   it('keeps a document sticky header when the root clips horizontal overflow', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<style>html{overflow-x:clip}body{margin:0}main{height:1800px}header{position:sticky;top:0;width:800px;height:64px;background:black;color:white}</style><main><header id="sticky">Navigation</header></main>`,
       open,
     );
@@ -803,12 +803,12 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
       .toBeCloseTo(0, 1);
     await page.close();
   });
-  it('imports a same-document inline anchor that scrolls in the Focus twin and releases its listeners', async () => {
+  it('imports a same-document inline anchor that scrolls in the HTML preview and releases its listeners', async () => {
     const html = await readFile(
       new URL('./fixtures/pages/imported-behaviors.html', import.meta.url),
       'utf8',
     );
-    const { page, imported } = await focusTwin(html, open);
+    const { page, imported } = await htmlPreview(html, open);
     const link = imported.nodes.find((node) => node.name === 'pricing-link');
     const target = imported.nodes.find((node) => node.name === 'pricing');
     expect(link?.components.behavior?.entries).toHaveLength(1);
@@ -952,7 +952,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   });
 
   it('cleans up anchor focus attributes when the same node also owns CSS states', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<style>#link:hover{opacity:.7}</style><body style="margin:0">
       <a id="link" href="#target" style="display:block;margin:20px;width:140px;height:50px">Jump</a>
       <div style="height:1000px"></div><div id="target" style="height:600px">Target</div>
@@ -978,7 +978,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   it.each(['fixed', 'sticky'])(
     'keeps a simple %s top header visible without changing solver geometry and restores it on disposal',
     async (position) => {
-      const { page, imported } = await focusTwin(
+      const { page, imported } = await htmlPreview(
         `<body style="margin:0">
       <header id="header" style="position:${position};top:12px;width:100%;height:64px;background:#eee;z-index:10;contain:layout;will-change:transform"><span id="header-label" style="display:block;line-height:64px">Navigation</span></header>
     <div style="height:1800px;background:#cdf"></div>
@@ -1037,7 +1037,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   );
 
   it('releases a sticky header at its captured containing block boundary', async () => {
-    const { page, imported } = await focusTwin(
+    const { page, imported } = await htmlPreview(
       `<body style="margin:0">
     <section id="header-container" style="height:420px">
       <header id="header" style="position:sticky;top:12px;width:100%;height:64px;background:#eee">Navigation</header>
@@ -1059,7 +1059,7 @@ describe.each(ENGINES)('imported Focus behaviors (%s)', (_engine, open) => {
   });
 
   it('retains resolved base URLs and reports unsupported controls without importing their handlers', async () => {
-    const { imported, ir } = await focusTwin(
+    const { imported, ir } = await htmlPreview(
       `<head><base href="https://other.test/page"></head><body>
     <a id="external" href="#target">Other page</a>
     <a id="unsafe" href="javascript:alert('not imported')">Script</a>
