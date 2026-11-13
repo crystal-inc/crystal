@@ -3,7 +3,6 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { getClientHost } from '@/platform';
 import { getCurrentDoc } from '../engine/currentDoc';
-import { useEditorTabActions } from '../hooks/useEditorTabActions';
 import {
   useEditorTabsOwner,
   useOptionalEditorTabsOwner,
@@ -29,7 +28,7 @@ export function CodeProjectWorkspaceAttachment({
 
 function BoundAttachment({ document }: { document: WorkspaceDoc }) {
   const auth = useOptionalAuthServices();
-  const actions = useEditorTabActions();
+  const editor = useEditorSpace()!;
   const owner = useEditorTabsOwner();
   const identity = useWorkspaceViewIdentity();
   useMountEffect(() => {
@@ -58,8 +57,28 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
           name: project.name,
           workspaceId: document.id,
         };
-        if (!actions.openCodeProject(ref))
-          throw new Error('The project preview could not be opened.');
+        if (editor.isCodePresentationActive()) {
+          if (
+            !editor.openCodeProjectPreview(
+              ref,
+              project.connected === true,
+              false,
+            )
+          )
+            throw new Error('The project preview could not be opened.');
+        } else if (
+          !editor
+            .getContents(identity.key)
+            .some(
+              ({ adapter }) =>
+                !adapter.signal.aborted &&
+                adapter.browser?.workspaceId === ref.workspaceId &&
+                adapter.browser.codeProject?.id === ref.id,
+            )
+        ) {
+          // An agent can repair a Design preview the user opened without navigating.
+          return;
+        }
         owner.previews.entry(ref).opened(project);
       },
     );

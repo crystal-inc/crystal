@@ -22,7 +22,7 @@ const ConnectProjectRepositorySchema = z.strictObject({
 
 /** Declarative user actions only: publishing a card never executes its action. */
 export const AgentChatActionSchema = z.union([
-  z.union([ConnectProjectDirectorySchema, ConnectProjectRepositorySchema]),
+  ConnectProjectDirectorySchema,
   z
     .object({
       type: z.literal('open-focus'),
@@ -40,7 +40,10 @@ export const AgentChatActionSchema = z.union([
         .regex(/^[Hh][Tt][Tt][Pp][Ss]?:\/\//),
     })
     .strict(),
-  z.strictObject({ type: z.literal('open-code-mode') }),
+  z.strictObject({
+    type: z.literal('open-code-mode'),
+    projectId: z.string().min(1).max(200).optional(),
+  }),
   z.strictObject({ type: z.literal('open-design-mode') }),
 ]);
 export type AgentChatAction = z.infer<typeof AgentChatActionSchema>;
@@ -59,6 +62,7 @@ export const StoredAgentChatComponentSchema = AgentChatActionCardSchema.extend({
   action: z.union([
     AgentChatActionSchema,
     ConnectProjectDirectorySchema.omit({ directory: true }),
+    ConnectProjectRepositorySchema,
     z
       .strictObject({
         type: z.literal('connect-repository'),

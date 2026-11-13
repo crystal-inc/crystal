@@ -141,15 +141,33 @@ export function createCodeModeProject(ports: ProjectPorts) {
           ports.assertCanEdit();
           const result = await request(
             current.directory
-              ? { action: 'connect_folder', directory: current.directory }
+              ? {
+                  action: 'connect_folder',
+                  directory: current.directory,
+                  add: true,
+                }
               : { action: 'reserve', leaseId: current.leaseId },
           );
           if (current.directory) {
             if (!('project' in result) || result.project.status !== 'ready')
               throw new Error('Project folder could not be connected.');
+            let main: Pick<CodeProjectReference, 'id' | 'name'> =
+              result.project;
+            if (!result.project.connected) {
+              if (!active(current)) return;
+              const catalogue = await request({ action: 'list' });
+              if (!('projects' in catalogue))
+                throw new Error('Project list is unavailable.');
+              const connectedProject = catalogue.projects.find(
+                ({ connected }) => connected,
+              );
+              if (!connectedProject)
+                throw new Error('The main project is no longer connected.');
+              main = connectedProject;
+            }
             current.selected = {
-              id: result.project.id,
-              name: result.project.name,
+              id: main.id,
+              name: main.name,
               workspaceId: ports.workspaceId,
             };
             return;

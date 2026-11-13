@@ -56,7 +56,7 @@ export function useBrowserSurface(session: BrowserSession) {
         // The surface's own rounding is the single statement of the pane's
         // shape; the native guest copies it rather than knowing about panes.
         const style = getComputedStyle(element);
-        const scaled = element.closest('[data-code-canvas-group="code"]');
+        const scaled = element.closest('[data-scaled-browser-layout]');
         const contentScale =
           scaled && rect.width > 0 && element.offsetWidth > 0
             ? Math.min(1, rect.width / element.offsetWidth)
@@ -134,7 +134,13 @@ export function useBrowserSurface(session: BrowserSession) {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'],
+        attributeFilter: [
+          'style',
+          'class',
+          'hidden',
+          'aria-hidden',
+          'data-scaled-browser-layout',
+        ],
       });
       mutation.observe(document.documentElement, {
         attributes: true,

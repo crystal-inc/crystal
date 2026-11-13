@@ -17,6 +17,16 @@ export function connectCodeModeCanvas(
   >,
   space: ReturnType<typeof createEditorSpace>,
   isCurrent: () => boolean,
+  endTextEditing: () => void = () => {},
+  cameraMemory?: {
+    read():
+      | { viewport: ViewportState; size: { width: number; height: number } }
+      | undefined;
+    write(
+      viewport: ViewportState,
+      size: { width: number; height: number },
+    ): void;
+  },
 ) {
   const signal = new AbortController();
   const viewId = `code-mode-preview:${crypto.randomUUID()}`;
@@ -24,59 +34,49 @@ export function connectCodeModeCanvas(
   let releaseViewPresentation: (() => void) | undefined;
   let releaseCamera: (() => void) | undefined;
   let mode = 'design';
-  let mainScreen = owner.getMainScreen();
   let saved: ViewportState | null = null;
-  let canvasSize = owner.getCanvasViewportRect();
+  let canvasSize: { width: number; height: number } =
+    owner.getCanvasViewportRect();
   let visible = state.viewportSize.getState().visible;
   const stopSize = state.viewportSize.subscribe((next) => {
     if (owner.getMode() === 'design') visible = next.visible;
   });
+  const rememberCamera = () => {
+    if (
+      owner.getMode() === 'code' &&
+      isCurrent() &&
+      canvasSize.width > 0 &&
+      canvasSize.height > 0
+    ) {
+      const { x, y, scale } = state.viewport.getState();
+      cameraMemory?.write(
+        { x, y, scale },
+        { width: canvasSize.width, height: canvasSize.height },
+      );
+    }
+  };
+  const stopCamera = cameraMemory
+    ? state.viewport.subscribe(rememberCamera)
+    : undefined;
   const focusPreview = () => {
     if (
       isCurrent() &&
       owner.getMode() === 'code' &&
+      !owner.isCanvasEditable() &&
       space.getFocusedViewId() === 'main-canvas'
     )
       space.focus(viewId);
   };
   const stopFocus = space.subscribe(focusPreview);
-  const synchronize = () => {
-    const next = owner.getMode();
-    if (!isCurrent()) return;
-    const opening = owner.getCanvasViewportRect();
-    const screen = owner.getMainScreen();
-    if (next === 'code' && mainScreen !== screen && screen === 'canvas')
-      space.focus(viewId);
-    mainScreen = screen;
-    if (mode === next) {
-      if (
-        next === 'code' &&
-        canvasSize.width > 0 &&
-        canvasSize.height > 0 &&
-        opening.width > 0 &&
-        opening.height > 0 &&
-        (opening.width !== canvasSize.width ||
-          opening.height !== canvasSize.height)
-      ) {
-        const camera = state.viewport.getState();
-        // Only a real pane resize changes the rendered camera; PiP motion is compositing.
-        camera.setViewport(resizePreviewViewport(camera, canvasSize, opening));
-        canvasSize = opening;
-      }
-      return;
-    }
-    mode = next;
-    if (next === 'code') {
-      unregister = space.register({
-        descriptor: {
-          viewId,
-          paneId: 'main',
-          resource: { kind: 'canvas-preview', key: viewId },
-        },
-        signal: signal.signal,
-        commands: {},
-        release() {},
-      });
+  const synchronizeSelection = () => {
+    if (owner.isCanvasEditable()) {
+      if (!releaseViewPresentation) return;
+      releaseViewPresentation();
+      releaseViewPresentation = undefined;
+      space.focus('main-canvas', { awaitRegistration: true });
+    } else if (!releaseViewPresentation) {
+      endTextEditing();
+      state.selection.getState().cancelSelectionInteraction();
       const selection = createSelectionStore(
         () => state.scene.getState().graph,
         () => {},
@@ -109,14 +109,61 @@ export function connectCodeModeCanvas(
         stopScene();
         releasePresentation();
       };
+      const focused = space.getFocusedViewId();
+      if (focused === null || focused === 'main-canvas') space.focus(viewId);
+    }
+  };
+  const synchronize = () => {
+    const next = owner.getMode();
+    if (!isCurrent()) return;
+    const opening = owner.getCanvasViewportRect();
+    if (mode === next) {
+      if (next === 'code') synchronizeSelection();
+      if (
+        next === 'code' &&
+        opening.width > 0 &&
+        opening.height > 0 &&
+        (opening.width !== canvasSize.width ||
+          opening.height !== canvasSize.height)
+      ) {
+        const camera = state.viewport.getState();
+        // Only a real pane resize changes the rendered camera; PiP motion is compositing.
+        const viewport =
+          canvasSize.width > 0 && canvasSize.height > 0
+            ? resizePreviewViewport(camera, canvasSize, opening)
+            : fitPipViewport(camera, visible, opening);
+        canvasSize = opening;
+        camera.setViewport(viewport);
+        rememberCamera();
+      }
+      return;
+    }
+    mode = next;
+    if (next === 'code') {
+      unregister = space.register({
+        descriptor: {
+          viewId,
+          paneId: 'main',
+          resource: { kind: 'canvas-preview', key: viewId },
+        },
+        signal: signal.signal,
+        commands: {},
+        release() {},
+      });
       releaseCamera = retainCanvasSnapshotCamera(state.viewport);
       const camera = state.viewport.getState();
       saved = { x: camera.x, y: camera.y, scale: camera.scale };
-      state.viewport
-        .getState()
-        .setViewport(fitPipViewport(saved, visible, opening));
-      canvasSize = opening;
-      space.focus(viewId);
+      const remembered = cameraMemory?.read();
+      const hasOpening = opening.width > 0 && opening.height > 0;
+      const viewport = remembered
+        ? hasOpening
+          ? resizePreviewViewport(remembered.viewport, remembered.size, opening)
+          : remembered.viewport
+        : fitPipViewport(saved, visible, opening);
+      canvasSize = hasOpening ? opening : (remembered?.size ?? opening);
+      camera.setViewport(viewport);
+      rememberCamera();
+      synchronizeSelection();
     } else if (saved) {
       state.viewport.getState().setViewport(saved);
       saved = null;
@@ -124,7 +171,7 @@ export function connectCodeModeCanvas(
       releaseViewPresentation = undefined;
       releaseCamera?.();
       releaseCamera = undefined;
-      space.focus('main-canvas');
+      space.focus('main-canvas', { awaitRegistration: true });
       unregister?.();
       unregister = undefined;
     }
@@ -135,6 +182,7 @@ export function connectCodeModeCanvas(
     stopMode();
     stopFocus();
     stopSize();
+    stopCamera?.();
     if (saved && isCurrent()) state.viewport.getState().setViewport(saved);
     releaseViewPresentation?.();
     releaseCamera?.();

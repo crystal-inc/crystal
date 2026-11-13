@@ -5,13 +5,10 @@ import { AgentChatComponentSchema } from './chat-components';
 describe('chat component artifacts', () => {
   it.each([
     { type: 'connect-project', directory: '/Users/me/project' },
-    {
-      type: 'connect-project',
-      repositoryUrl: 'https://github.com/acme/website',
-    },
     { type: 'open-focus', pageId: 'page-1', nodeId: 'frame-1' },
     { type: 'open-browser', url: 'http://localhost:5173/preview' },
     { type: 'open-code-mode' },
+    { type: 'open-code-mode', projectId: 'admin' },
     { type: 'open-design-mode' },
   ])('accepts the typed $type card', (action) => {
     const artifact = {
@@ -120,6 +117,25 @@ describe('chat component artifacts', () => {
       action: { type: 'connect-project' },
     };
     const artifact = { ...component, kind: 'ui', id: 'ui:old', references: [] };
+    expect(AgentArtifactSchema.parse(artifact)).toEqual(artifact);
+    expect(AgentChatComponentSchema.safeParse(component).success).toBe(false);
+  });
+
+  it('replays a saved URL card while requiring a directory for new cards', () => {
+    const component = {
+      component: 'action-card',
+      title: 'Connect repository',
+      action: {
+        type: 'connect-project',
+        repositoryUrl: 'https://github.com/acme/website',
+      },
+    };
+    const artifact = {
+      ...component,
+      kind: 'ui',
+      id: 'ui:repository',
+      references: [],
+    };
     expect(AgentArtifactSchema.parse(artifact)).toEqual(artifact);
     expect(AgentChatComponentSchema.safeParse(component).success).toBe(false);
   });

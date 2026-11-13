@@ -1,3 +1,11 @@
+import {
+  useCodeModeCanvasVisible,
+  useEditorMode,
+} from '@/features/editor/core/code-mode/CodeModeContext';
+import {
+  isCodeDesignTab,
+  useCodeModeDockActions,
+} from '@/features/editor/core/code-mode/useCodeModeDockActions';
 import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
@@ -32,7 +40,8 @@ import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPale
 import { useAgentCanvasRuns } from '@/features/agent/hooks/useAgentCanvasRuns';
 import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { AddTabButton } from './page-tabs/AddTabButton';
-import { PageTab, type PageTabMenuItem } from './page-tabs/PageTab';
+import { PageTab } from './page-tabs/PageTab';
+import type { TabOption } from '@/features/editor/ui/editor/components/TabOptionsMenu';
 import { SpaceDockPreview } from '@/features/editor/ui/editor/components/SpaceDockPreview';
 import { connectEditorTabStrip } from './page-tabs/tabStripLayout';
 
@@ -45,6 +54,13 @@ const TAB_STRIP_MASK = edgeFadeMask(
 export function TopBarPages() {
   const { tabs, activeTabId } = useEditorTabs();
   const actions = useEditorTabActions();
+  const code = useEditorMode() === 'code';
+  const canvasVisible = useCodeModeCanvasVisible();
+  const dock = useCodeModeDockActions(actions.activate);
+  const activate = (tab: EditorTab) => {
+    if (code && isCodeDesignTab(tab)) dock.navigateDesign(tab);
+    else actions.activate(tab);
+  };
   const pageActions = usePageActions();
   const { pages: documentPages } = usePages();
   const editor = useEditorSpace();
@@ -55,6 +71,7 @@ export function TopBarPages() {
   const {
     stripRef,
     dockCards,
+    pipHit,
     detached,
     cardScale,
     tabRef,
@@ -75,12 +92,16 @@ export function TopBarPages() {
     (number) => {
       const tab = orderedTabs[number - 1];
       if (!tab) return false;
-      actions.activate(tab);
+      activate(tab);
       return true;
     },
     // ⌘W closes a space — a browser or a split. A page stays: its tab is
     // the page itself, removed only by deleting it.
     () => {
+      if (code) {
+        dock.closeActiveTab();
+        return;
+      }
       const active = spaces.find((tab) => tab.id === activeTabId);
       if (isPanelSpace(active?.resource)) actions.closeSpaceTab();
       else if (active) actions.close([active.id]);
@@ -124,7 +145,7 @@ export function TopBarPages() {
    * A split's own menu: each half, named by the side it sits on, can be
    * replaced with another view or closed, leaving the other alone.
    */
-  const splitMenuItems = (tab: EditorTab): PageTabMenuItem[] => {
+  const splitMenuItems = (tab: EditorTab): TabOption[] => {
     if (tab.resource.kind !== 'split' || isPanelSpace(tab.resource)) return [];
     const mainSide = tab.resource.mainSide;
     const hasSecond = actions.splitHasSecondView(tab);
@@ -151,7 +172,9 @@ export function TopBarPages() {
   };
   const renderTab = (tab: EditorTab) => {
     const resource = tab.resource;
-    const active = tab.id === activeTabId;
+    const active =
+      tab.id === activeTabId &&
+      (!code || (canvasVisible && isCodeDesignTab(tab)));
     const shortcutNumber = shortcutNumbers.get(tab.id);
     const editable =
       resource.kind === 'canvas' &&
@@ -227,7 +250,7 @@ export function TopBarPages() {
               resource.kind === 'canvas' && detached?.sourceId === tab.id
             }
             workSurfaceCandidate={active}
-            draggable={resource.kind !== 'split'}
+            draggable={resource.kind !== 'split' || (code && spaceEditable)}
             editing={editing === tab.id}
             workIndicator={
               ownPage && workingPageIds.has(ownPage.pageId) ? (
@@ -237,7 +260,7 @@ export function TopBarPages() {
                 />
               ) : null
             }
-            onActivate={() => actions.activate(tab)}
+            onActivate={() => activate(tab)}
             {...(deletePage
               ? {
                   menu: [
@@ -330,6 +353,7 @@ export function TopBarPages() {
     >
       <SpaceDockPreview
         cards={dockCards}
+        pipHit={pipHit}
         tab={detached}
         scale={cardScale}
         tabRef={tabRef}

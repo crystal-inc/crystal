@@ -1,4 +1,4 @@
-import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
+import type { AgentArtifact } from '@repo/api-contracts';
 import type { ExternalBrowserHost } from '@/platform';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
@@ -20,7 +20,7 @@ export function AgentChatActionCard({
   run,
 }: Readonly<{
   artifact: ChatActionArtifact;
-  onAction?: (action: AgentChatAction) => Promise<void>;
+  onAction?: (action: ChatActionArtifact['action']) => Promise<void>;
   externalBrowsers?: ExternalBrowserHost;
   connected?: boolean;
   pending: boolean;
@@ -30,6 +30,7 @@ export function AgentChatActionCard({
   const presentation = ACTION_PRESENTATION[action.type];
   const Icon = presentation.icon;
   const isConnection = action.type === 'connect-project';
+  const repositoryLink = isConnection && 'repositoryUrl' in action;
   const missingTarget =
     isConnection && !('directory' in action) && !('repositoryUrl' in action);
   const destination = actionDestination(action);
@@ -68,9 +69,11 @@ export function AgentChatActionCard({
         >
           {connected
             ? 'Connected'
-            : pending
-              ? presentation.pendingLabel
-              : presentation.label}
+            : repositoryLink
+              ? 'Use in chat'
+              : pending
+                ? presentation.pendingLabel
+                : presentation.label}
         </button>
         {artifact.action.type === 'open-browser' ? (
           <AgentChatBrowserMenu

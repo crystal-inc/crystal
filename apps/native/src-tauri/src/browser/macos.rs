@@ -943,8 +943,8 @@ fn cut_out_overlays(
             }
             continue;
         }
-        // The container mask below removes the shadow caster itself, leaving
-        // only its falloff above the live page outside the transparent opening.
+        // Use only a shadow path. A filled shape bleeds through the
+        // antialiased edge of the container mask.
         for shadow in &clip.shadows {
             let path = CGMutablePath::new();
             unsafe {
@@ -952,7 +952,6 @@ fn cut_out_overlays(
             }
             let shade = CAShapeLayer::layer();
             shade.setFrame(bounds);
-            shade.setPath(Some(&path));
             let [r, g, b, a] = shadow.color;
             let color = CGColor::new_srgb(r, g, b, 1.);
             shade.setShadowColor(Some(&color));

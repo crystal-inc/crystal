@@ -1,4 +1,5 @@
 import * as platform from '@/platform';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import {
   EditorTabsProvider,
   useEditorTabsOwner,
@@ -442,28 +443,30 @@ it.each([
       );
     }
     const mounted = render(
-      <WorkspaceDocProvider value={doc}>
-        <CanvasSessionProvider value={view.session}>
-          <EditorTabsProvider
-            ownerId={ownerId}
-            createCanvas={() => null}
-            createBrowser={(paneId, url, workspaceId, codeProject) =>
-              createBrowserContent(
-                host,
-                (request) => <Browser request={request} />,
-                url,
-                { paneId, workspaceId, codeProject },
-              )
-            }
-          >
-            <EditorSpaceProvider persistence={{ ownerId, content: {} }}>
-              <CodeModeProvider>
-                <Fixture />
-              </CodeModeProvider>
-            </EditorSpaceProvider>
-          </EditorTabsProvider>
-        </CanvasSessionProvider>
-      </WorkspaceDocProvider>,
+      <RouterProvider>
+        <WorkspaceDocProvider value={doc}>
+          <CanvasSessionProvider value={view.session}>
+            <EditorTabsProvider
+              ownerId={ownerId}
+              createCanvas={() => null}
+              createBrowser={(paneId, url, workspaceId, codeProject) =>
+                createBrowserContent(
+                  host,
+                  (request) => <Browser request={request} />,
+                  url,
+                  { paneId, workspaceId, codeProject },
+                )
+              }
+            >
+              <EditorSpaceProvider persistence={{ ownerId, content: {} }}>
+                <CodeModeProvider>
+                  <Fixture />
+                </CodeModeProvider>
+              </EditorSpaceProvider>
+            </EditorTabsProvider>
+          </CanvasSessionProvider>
+        </WorkspaceDocProvider>
+      </RouterProvider>,
     );
     const user = userEvent.setup();
     try {
@@ -513,11 +516,18 @@ it.each([
         browser.adapter.descriptor.viewId,
       );
       await user.click(screen.getByRole('button', { name: 'Show canvas' }));
-      expect(paneOwner.space.getFocusedViewId()).toMatch(/^code-mode-preview:/);
       expect(
         screen.queryByRole('region', { name: 'Canvas preview' }),
       ).toBeNull();
       expect(liveBrowser.closest('[data-app-pip]')).not.toBeNull();
+      act(() => presentation.finishTransition());
+      expect(paneOwner.space.getFocusedViewId()).toBe('main-canvas');
+      const browserLayout = liveBrowser.closest<HTMLElement>(
+        '[data-scaled-browser-layout]',
+      );
+      expect(browserLayout?.style.width).toBe(`${bounds.preview.width}px`);
+      expect(browserLayout?.style.height).toBe(`${bounds.preview.height}px`);
+      expect(browserLayout?.style.transform).toMatch(/^scale\(0\./);
       expect(mounted.container.querySelector('canvas')).toBe(liveCanvas);
       expect(screen.getByTestId('existing-browser')).toBe(liveBrowser);
       expect(host.create).toHaveBeenCalledTimes(overMain ? 2 : 1);

@@ -3,6 +3,7 @@ import {
   type StoredWorkspaceRef,
 } from '@/features/workspace-runtime/storedWorkspaceRef';
 import { recentViewKey, type RecentEditorView } from './recentEditorViews';
+import { rememberActiveTab, tabAfterLeaving } from './tabActivationHistory';
 
 /** A view that can fill Main on its own: a page, or a browser. */
 export type EditorViewResource =
@@ -53,6 +54,8 @@ export interface EditorTabsSnapshot {
   readonly activeTabId: string | null;
   readonly contextWorkspaceId: string | null;
   readonly contextWorkspaceKey?: string | null;
+  readonly lastTabByWorkspace?: Readonly<Record<string, string>>;
+  readonly tabActivationHistory?: readonly string[];
   readonly lastPageByWorkspace?: Readonly<Record<string, string>>;
   readonly recentViews?: Readonly<Record<string, readonly RecentEditorView[]>>;
 }
@@ -183,10 +186,36 @@ export function createEditorTabs(
   const publish = (next: EditorTabsSnapshot, sync = false) => {
     if (!alive) return;
     if (!sync) revision += 1;
+    let history = next.tabActivationHistory;
+    if (
+      !history &&
+      snapshot.activeTabId !== next.activeTabId &&
+      snapshot.activeTabId
+    )
+      history = [snapshot.activeTabId];
+    if (next.activeTabId && snapshot.activeTabId !== next.activeTabId)
+      history = rememberActiveTab(history, next.activeTabId);
+    if (history && next.tabs !== snapshot.tabs) {
+      const available = new Set(next.tabs.map(({ id }) => id));
+      if (history.some((id) => !available.has(id)))
+        history = history.filter((id) => available.has(id));
+    }
+    if (history !== next.tabActivationHistory)
+      next = { ...next, tabActivationHistory: history };
     if (snapshot.activeTabId !== next.activeTabId) {
       const leaving = snapshot.tabs.find(
         (tab) => tab.id === snapshot.activeTabId,
       );
+      const key =
+        leaving &&
+        (leaving.resource.kind === 'canvas'
+          ? editorTabWorkspaceKey(leaving.resource)
+          : tabOwnerWorkspaceKey(leaving));
+      if (key && leaving)
+        next = {
+          ...next,
+          lastTabByWorkspace: { ...next.lastTabByWorkspace, [key]: leaving.id },
+        };
       if (leaving?.resource.kind === 'canvas')
         next = {
           ...next,
@@ -474,7 +503,11 @@ export function createEditorTabs(
       const activeTabId =
         snapshot.activeTabId && !leaving.has(snapshot.activeTabId)
           ? snapshot.activeTabId
-          : (preferred?.id ?? returnTo?.id ?? neighbour?.id ?? null);
+          : (tabAfterLeaving(
+              snapshot.tabActivationHistory,
+              tabs.filter(shown).map(({ id }) => id),
+              preferred?.id ?? returnTo?.id ?? neighbour?.id,
+            ) ?? null);
       publish({ ...snapshot, tabs, activeTabId });
       return tabs.find((tab) => tab.id === activeTabId) ?? null;
     },
@@ -529,6 +562,7 @@ export function createEditorTabs(
       });
       if (changed) {
         const activeKept = tabs.some((tab) => tab.id === snapshot.activeTabId);
+        const workspaceKey = currentWorkspaceKey();
         // Losing the page on screen moves the reader; a rename does not.
         publish(
           {
@@ -536,7 +570,15 @@ export function createEditorTabs(
             tabs,
             activeTabId: activeKept
               ? snapshot.activeTabId
-              : (tabs[0]?.id ?? null),
+              : (tabAfterLeaving(
+                  snapshot.tabActivationHistory,
+                  tabs
+                    .filter((tab) => showsOnWorkspaceStrip(tab, workspaceKey))
+                    .map(({ id }) => id),
+                  tabs.find((tab) => isWorkspacePage(tab, workspaceKey))?.id ??
+                    tabs.find((tab) => showsOnWorkspaceStrip(tab, workspaceKey))
+                      ?.id,
+                ) ?? null),
           },
           activeKept,
         );

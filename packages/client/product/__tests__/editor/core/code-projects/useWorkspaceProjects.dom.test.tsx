@@ -115,7 +115,7 @@ it('preserves projects on picker cancellation and never materializes folder byte
   await act(() => f.result.current.pickProject());
   expect(mock.call).toHaveBeenCalledWith(
     'canvas',
-    { action: 'connect_folder', directory: '/source/app' },
+    { action: 'connect_folder', directory: '/source/app', add: true },
     expect.any(String),
   );
   expect(toFile).not.toHaveBeenCalled();

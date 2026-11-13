@@ -2,11 +2,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { ChevronDown, Folder, Plus, X } from '@repo/ui-kit/icons';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
-import {
-  projectSourceName,
-  sourceKey,
-  type WorkspaceProjectSource,
-} from '@/features/editor/core/code-projects/workspaceProjectSource';
+import { type WorkspaceProjectFolder } from '@/features/editor/core/code-projects/workspaceProjectSource';
 
 export function AgentChatProjects({
   projects,
@@ -18,7 +14,7 @@ export function AgentChatProjects({
   onConnect,
 }: Readonly<{
   projects: readonly WorkspaceProject[];
-  importing: readonly WorkspaceProjectSource[];
+  importing: readonly WorkspaceProjectFolder[];
   pending: boolean;
   error: string | null;
   onSelect(projectId: string): void;
@@ -31,7 +27,7 @@ export function AgentChatProjects({
     : projects;
   const names = [
     ...orderedProjects.map(({ name }) => name),
-    ...importing.map(projectSourceName),
+    ...importing.map(({ name }) => name),
   ];
   return (
     <>
@@ -75,14 +71,14 @@ export function AgentChatProjects({
                   </ContextMenu.Item>
                 </div>
               ))}
-              {importing.map((source) => (
+              {importing.map(({ directory, name }) => (
                 <ContextMenu.Item
-                  key={sourceKey(source)}
+                  key={directory}
                   icon={<Folder size={14} />}
                   disabled
                   onSelect={() => {}}
                 >
-                  {projectSourceName(source)}
+                  {name}
                 </ContextMenu.Item>
               ))}
               {onConnect ? (

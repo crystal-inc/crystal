@@ -28,7 +28,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-it('enters nested children with completed double-clicks through the native read-only PiP and keeps Design selection intact', async () => {
+it('uses the native hierarchy and canonical selection on the full Canvas in Code', async () => {
   const doc = await WorkspaceTesting.open({
     workspaceId: 'pip-native-child-entry',
   });
@@ -60,7 +60,7 @@ it('enters nested children with completed double-clicks through the native read-
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
   const dirtyTracker = new DirtyTracker(view.session.state);
   // GPU/DOM command dispatch is not needed: exercise the real pointing handler
-  // against the real preview state, graph, spatial index and completed input.
+  // against the canonical selection state, graph, and spatial index.
   const context = {
     canvas: document.createElement('canvas'),
     state: view.session.state,
@@ -143,102 +143,32 @@ it('enters nested children with completed double-clicks through the native read-
         .getState()
         .setViewport({ x: 0, y: 0, scale: 1 }),
     );
-    const input = screen.getByRole('button', {
-      name: 'Canvas: click to select, Space-drag to pan',
-    });
+    expect(view.session.state.isEditable()).toBe(true);
+    expect(view.session.state.getSelection().targets).toBe(
+      designSelection.targets,
+    );
     vi.spyOn(Date, 'now').mockReturnValue(1000);
-    const user = userEvent.setup();
     const targets = () => [
-      ...view.session.state.getSelection().targets.values(),
+      ...view.session.binding.state.selection
+        .getState()
+        .selection.targets.values(),
     ];
-    await user.pointer({ target: input, coords: { clientX: 60, clientY: 60 } });
+    const point = { x: 60, y: 60 };
+    act(() => handler.hover(point));
     expect(view.session.state.getSelection().hoveredTarget).toEqual(
       nodeSceneTarget('group'),
     );
-    await user.click(input);
+    act(() => handler.select(point, false));
     expect(targets()).toEqual([nodeSceneTarget('group')]);
-    // The next completed click enters one direct child, using native hierarchy rules.
-    await user.click(input);
+    act(() => handler.select(point, false));
     expect(targets()).toEqual([nodeSceneTarget('nested')]);
-    await user.dblClick(input);
+    act(() => {
+      handler.select(point, false);
+      handler.select(point, false);
+    });
     expect(targets()).toEqual([nodeSceneTarget('child')]);
-    await user.pointer({
-      target: input,
-      coords: { clientX: 100, clientY: 60 },
-    });
-    expect(view.session.state.getSelection().hoveredTarget).toEqual(
-      nodeSceneTarget('sibling'),
-    );
-    await user.click(input);
-    expect(targets()).toEqual([nodeSceneTarget('sibling')]);
-    // Repeating a click on an already selected leaf must not briefly remove
-    // its native contour between pointerdown and pointerup.
-    const hoverChanges: Array<unknown> = [];
-    const stopHover = view.session.state.subscribe(() => {
-      hoverChanges.push(view.session.state.getSelection().hoveredTarget);
-    });
-    await user.pointer({ target: input, keys: '[MouseLeft>]' });
-    expect(view.session.state.getSelection().hoveredTarget).toEqual(
-      nodeSceneTarget('sibling'),
-    );
-    await user.pointer({ keys: '[/MouseLeft]' });
-    stopHover();
-    expect(hoverChanges).not.toContain(null);
-    expect(targets()).toEqual([nodeSceneTarget('sibling')]);
-    expect(view.session.state.isEditable()).toBe(false);
-    expect(view.session.binding.state.selection.getState().selection).toBe(
-      designSelection,
-    );
-    expect(view.session.state.getEditingState().nodeId).toBeNull();
-    await user.keyboard('[Delete]');
-    expect(graph.getNode('sibling')).toBeDefined();
-    for (const gesture of [
-      'window drag',
-      'Space pan',
-      'middle pan',
-      'cancel',
-      'wheel',
-      'focusout',
-    ]) {
-      await user.keyboard('[Escape]');
-      await user.click(input);
-      expect(targets()).toEqual([nodeSceneTarget('group')]);
-      if (gesture === 'window drag') {
-        await user.pointer([
-          {
-            target: input,
-            keys: '[MouseLeft>]',
-            coords: { clientX: 100, clientY: 60 },
-          },
-          { coords: { clientX: 130, clientY: 60 } },
-          { coords: { clientX: 100, clientY: 60 } },
-          { keys: '[/MouseLeft]' },
-        ]);
-      } else if (gesture === 'Space pan') {
-        await user.keyboard('[Space>]');
-        await user.click(input);
-        await user.keyboard('[/Space]');
-      } else if (gesture === 'middle pan') {
-        await user.pointer([
-          { target: input, keys: '[MouseMiddle>]' },
-          { keys: '[/MouseMiddle]' },
-        ]);
-      } else if (gesture === 'cancel') {
-        await user.pointer({ target: input, keys: '[MouseLeft>]' });
-        window.dispatchEvent(new Event('pointercancel'));
-        await user.pointer({ keys: '[/MouseLeft]' });
-      } else if (gesture === 'focusout') {
-        await user.pointer({ target: input, keys: '[MouseLeft>]' });
-        input.blur();
-        await user.pointer({ keys: '[/MouseLeft]' });
-      } else {
-        input.dispatchEvent(new WheelEvent('wheel', { deltaY: 0 }));
-      }
-      await user.click(input);
-      expect(targets(), gesture).toEqual([nodeSceneTarget('group')]);
-      await user.click(input);
-      expect(targets(), gesture).toEqual([nodeSceneTarget('nested')]);
-    }
+    act(() => owner?.setMode('design'));
+    expect(targets()).toEqual([nodeSceneTarget('child')]);
   } finally {
     mounted.unmount();
     releaseRenderer();

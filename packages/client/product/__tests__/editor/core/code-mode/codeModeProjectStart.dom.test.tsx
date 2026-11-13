@@ -74,6 +74,7 @@ const project = {
 async function setup(
   hasDesign = false,
   repositories?: platform.RepositoryHost,
+  focusChat = vi.fn(),
 ) {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   const page = doc.getPages()[0]!;
@@ -101,7 +102,8 @@ async function setup(
     ): Promise<CodeProjectLocalResult> => {
       if (input.action === 'reserve')
         return { reservation: { project, leaseId: input.leaseId } };
-      if (input.action === 'connect_folder') return { project };
+      if (input.action === 'connect_folder')
+        return { project: { ...project, connected: true } };
       if (input.action === 'list') return { projects: [] };
       if (input.action === 'release')
         return { released: true, retained: false };
@@ -154,7 +156,7 @@ async function setup(
             owner.setMode(next);
           }}
         />
-        <EditorCanvases main={<canvas />} />
+        <EditorCanvases main={<canvas />} onFocusChat={focusChat} />
       </div>
     );
   }
@@ -185,17 +187,15 @@ async function setup(
   } else render(editor);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Code' }));
-  return { user, execute, pickDirectory, captured, view, doc };
+  return { user, execute, pickDirectory, captured, view, doc, focusChat };
 }
 it('enters and reenters Code idle, allocating only after explicit start and showing actual startup', async () => {
   const { user, execute, captured } = await setup();
   expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
   expect(execute).not.toHaveBeenCalled();
   expect(
-    screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Connect repository',
-    }).disabled,
-  ).toBe(true);
+    screen.queryByRole('button', { name: 'Connect repository' }),
+  ).toBeNull();
   expect(screen.queryByText('Starting project…')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Design' }));
   await user.click(screen.getByRole('button', { name: 'Code' }));
@@ -245,143 +245,32 @@ it('offers the source chooser when the connected folder can no longer be opened'
   expect(screen.getByRole('button', { name: 'Choose folder' })).toBeTruthy();
   expect(execute.mock.calls.map((call) => call[1].action)).toEqual(['get']);
 });
-it('loads the GitHub catalogue on entering Code before opening the picker', async () => {
-  const account = { id: 1, login: 'alex' };
+it('routes repository setup to chat without loading the GitHub catalogue', async () => {
   const host = {
-    status: vi.fn<platform.RepositoryHost['status']>(async () => ({
-      account,
-      tools: {
-        git: { available: true, source: 'system' },
-        github: { available: true, source: 'system' },
-      },
-    })),
-    repositories: vi.fn<platform.RepositoryHost['repositories']>(async () => ({
-      account,
-      repositories: [],
-    })),
+    status: vi.fn<platform.RepositoryHost['status']>(),
+    repositories: vi.fn<platform.RepositoryHost['repositories']>(),
     connect: vi.fn<platform.RepositoryHost['connect']>(),
     clone: vi.fn<platform.RepositoryHost['clone']>(),
   } satisfies platform.RepositoryHost;
-  const { user } = await setup(false, host);
-
-  await vi.waitFor(() => expect(host.repositories).toHaveBeenCalledOnce());
-  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: 'Connect repository' }));
-  await screen.findByText('No matching repositories');
-  expect(host.status).toHaveBeenCalledOnce();
-  expect(host.repositories).toHaveBeenCalledOnce();
-  expect(host.connect).not.toHaveBeenCalled();
+  const { user, focusChat, execute } = await setup(false, host);
+  await user.click(
+    screen.getByRole('button', { name: 'Paste a repository link in chat.' }),
+  );
+  expect(focusChat).toHaveBeenCalledOnce();
+  expect(host.status).not.toHaveBeenCalled();
+  expect(host.repositories).not.toHaveBeenCalled();
   expect(host.clone).not.toHaveBeenCalled();
-  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Back' }));
-  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
+  expect(execute.mock.calls.every(([, input]) => input.action === 'list')).toBe(
+    true,
+  );
 });
 
-it('uses the shared multi-project connection flow inline and imports after the chooser closes', async () => {
-  const account = { id: 1, login: 'alex' };
-  const host = {
-    status: vi.fn<platform.RepositoryHost['status']>(async () => ({
-      account,
-      tools: {
-        git: { available: true, source: 'system' },
-        github: { available: true, source: 'system' },
-      },
-    })),
-    repositories: vi.fn<platform.RepositoryHost['repositories']>(async () => ({
-      account,
-      repositories: ['website', 'components'].map((name, index) => ({
-        id: index + 1,
-        owner: 'acme',
-        name,
-        fullName: `acme/${name}`,
-        private: true,
-        defaultBranch: 'main',
-        htmlUrl: `https://github.com/acme/${name}`,
-      })),
-    })),
-    connect: vi.fn<platform.RepositoryHost['connect']>(),
-    clone: vi.fn<platform.RepositoryHost['clone']>(),
-  } satisfies platform.RepositoryHost;
-  const { user, doc } = await setup(false, host);
-  let finish!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-  host.clone.mockImplementation(async (workspaceId, source) => {
-    await pending;
-    return {
-      ...project,
-      workspaceId,
-      name: source.kind === 'github' ? source.name : 'url',
-    };
-  });
-  try {
-    await user.click(
-      screen.getByRole('button', { name: 'Connect repository' }),
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await user.click(await screen.findByRole('checkbox', { name: /website/ }));
-    await user.click(screen.getByRole('checkbox', { name: /components/ }));
-    await user.click(
-      screen.getByRole('button', { name: 'Add 2 repositories' }),
-    );
-    expect(
-      screen.getByRole('heading', { name: 'Connect project' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Remove website' })).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Remove components' }),
-    ).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Add repository' }));
-    await user.click(await screen.findByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('button', { name: 'Remove website' })).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Remove components' }),
-    ).toBeTruthy();
-    expect(host.clone).not.toHaveBeenCalled();
-    await user.click(
-      screen.getByRole('button', { name: 'Connect 2 projects' }),
-    );
-    expect(
-      screen.getByRole('heading', { name: 'Start a project' }),
-    ).toBeTruthy();
-    await vi.waitFor(() =>
-      expect(host.clone).toHaveBeenCalledWith(
-        doc.id,
-        {
-          kind: 'github',
-          accountId: 1,
-          repositoryId: 1,
-          owner: 'acme',
-          name: 'website',
-        },
-        expect.any(Function),
-        expect.any(AbortSignal),
-        true,
-      ),
-    );
-  } finally {
-    await act(async () => {
-      finish();
-      await pending;
-    });
-  }
-  await vi.waitFor(() => expect(host.clone).toHaveBeenCalledTimes(2));
-});
 it('uses the existing canvas instead of a scratch tile and switches without starting a project', async () => {
   const { user, execute } = await setup(true);
   expect(screen.getByRole('button', { name: 'Open canvas' })).toBeTruthy();
   expect(
     screen.queryByRole('heading', { name: 'Start from scratch' }),
   ).toBeNull();
-  const canvasHint =
-    'Click PiP, then select an element to give Crystal context.';
-  const openCanvas = screen.getByRole('button', { name: 'Open canvas' });
-  expect(screen.queryByText(canvasHint)).toBeNull();
-  await user.hover(openCanvas);
-  expect(screen.getByText(canvasHint)).toBeTruthy();
-  await user.unhover(openCanvas);
-  expect(screen.queryByText(canvasHint)).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Show canvas' }));
   expect(screen.getByRole('button', { name: 'Show app' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Show app' }));
@@ -391,42 +280,6 @@ it('uses the existing canvas instead of a scratch tile and switches without star
   expect(execute).not.toHaveBeenCalled();
 });
 
-it('cancels GitHub authorization by returning to the source chooser in Code', async () => {
-  const tools = {
-    git: { available: true, source: 'system' as const },
-    github: { available: true, source: 'system' as const },
-  };
-  let authorizationSignal: AbortSignal | undefined;
-  const host = {
-    status: vi.fn<platform.RepositoryHost['status']>(async () => ({
-      account: null,
-      tools,
-    })),
-    repositories: vi.fn<platform.RepositoryHost['repositories']>(),
-    connect: vi.fn<platform.RepositoryHost['connect']>(
-      async ({ onAuthorization }, signal) => {
-        authorizationSignal = signal;
-        onAuthorization({
-          id: 'login',
-          userCode: 'ABCD-EFGH',
-          verificationUri: 'https://github.com/login/device',
-        });
-        return new Promise(() => {});
-      },
-    ),
-    clone: vi.fn<platform.RepositoryHost['clone']>(),
-  } satisfies platform.RepositoryHost;
-  const { user } = await setup(false, host);
-  await user.click(screen.getByRole('button', { name: 'Connect repository' }));
-  await user.click(
-    await screen.findByRole('button', { name: 'Continue with GitHub' }),
-  );
-  expect(screen.getByText('ABCD-EFGH')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Back' }));
-  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
-  expect(authorizationSignal?.aborted).toBe(true);
-});
 it('does not start on folder cancellation, then connects the directory the user chooses', async () => {
   const { user, execute, pickDirectory, captured } = await setup();
   await user.click(screen.getByRole('button', { name: 'Choose folder' }));
@@ -441,7 +294,7 @@ it('does not start on folder cancellation, then connects the directory the user 
     expect(captured.project!.getSnapshot().phase).toBe('opened'),
   );
   expect(execute.mock.calls.map((call) => call[1])).toEqual([
-    { action: 'connect_folder', directory: '/projects/my app' },
+    { action: 'connect_folder', directory: '/projects/my app', add: true },
   ]);
 });
 it('ignores folder selection completed after leaving Code', async () => {
@@ -535,7 +388,11 @@ it('retains one workspace project when moving from an empty page to another page
   ).toEqual([
     {
       workspace: doc.id,
-      input: { action: 'connect_folder', directory: '/projects/shared' },
+      input: {
+        action: 'connect_folder',
+        directory: '/projects/shared',
+        add: true,
+      },
     },
   ]);
 });

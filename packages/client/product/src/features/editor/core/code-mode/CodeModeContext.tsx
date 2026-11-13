@@ -1,4 +1,4 @@
-import { isPanelSpace } from '../editor-tabs/editorTabs';
+import { editorTabWorkspaceKey, isPanelSpace } from '../editor-tabs/editorTabs';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { getClientHost } from '@/platform';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
@@ -20,6 +20,13 @@ import { useMountEffect } from '@repo/shared/react';
 import { codeProjectOptions } from '../queries/codeProjectQueries';
 import { useCanvasSession } from '../workspace/CanvasSessionContext';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
+import { useOptionalWorkspaceDocumentBinding } from '../workspace/WorkspaceDocContext';
+import { workspaceViewIdentity } from '../workspace/workspaceViewIdentity';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import {
+  createCodePresentationStorage,
+  type SavedCodeCamera,
+} from '../storage/codePresentationStorage';
 import { connectCodeModeCanvas } from './codeModeCanvas';
 import { codeModeCanvasTransform } from './codeModeGeometry';
 import {
@@ -40,12 +47,50 @@ const app = () => 'app' as const;
 const noBounds = () => null;
 
 export function CodeModeProvider({ children }: { children: ReactNode }) {
-  const [owner] = useState(() =>
-    createCodeModePresentation(animateCodeModeSwap),
-  );
   const session = useCanvasSession();
   const editor = useEditorSpace();
   const tabs = useOptionalEditorTabsOwner();
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const identity = workspaceViewIdentity(
+    session.document.id,
+    binding?.ref ?? getWorkspaceDocumentRef(session.document),
+  );
+  const canEnterCode = () => {
+    const current = tabs?.controller.getSnapshot();
+    const key = current?.contextWorkspaceKey ?? current?.contextWorkspaceId;
+    if (key && key !== identity.key && key !== identity.legacyKey) return false;
+    const active = current?.tabs.find(({ id }) => id === current.activeTabId);
+    return !isPanelSpace(active?.resource);
+  };
+  const [{ owner, storage, initialCamera }] = useState(() => {
+    const storage =
+      tabs && createCodePresentationStorage(tabs.ownerId, identity.key);
+    const saved = storage?.read();
+    return {
+      owner: createCodeModePresentation(
+        animateCodeModeSwap,
+        canEnterCode,
+        saved,
+      ),
+      storage,
+      initialCamera: saved?.camera,
+    };
+  });
+  const camera = useRef(initialCamera);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const flush = () => {
+    if (saveTimer.current === undefined) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+    storage?.write(owner.capture(), camera.current);
+  };
+  const scheduleSave = () => {
+    if (!storage) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(flush, 150);
+  };
   const [project] = useState(() => {
     const host = getClientHost().localAi;
     return createCodeModeProject({
@@ -60,13 +105,80 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
   useMountEffect(() => {
     const current = ++generation.current;
     let mode = owner.getMode();
+    let shownCanvasId: string | null = null;
     const unsubscribe = owner.subscribe(() => {
+      scheduleSave();
       const next = owner.getMode();
-      if (next === mode) return;
-      mode = next;
-      if (next === 'design') void project.leave();
+      if (next !== mode) {
+        mode = next;
+        if (next === 'design') {
+          shownCanvasId = null;
+          void project.leave();
+          return;
+        }
+        const snapshot = tabs?.controller.getSnapshot();
+        const active = snapshot?.tabs.find(
+          (tab) => tab.id === snapshot.activeTabId,
+        );
+        if (
+          active?.resource.kind === 'canvas' &&
+          !owner.getDockLayout().canvasSourceId
+        )
+          owner.setCanvasSource(active.id);
+      }
+      if (next !== 'code' || !tabs || !session.binding.isCurrent()) return;
+      const canvas = owner.getScreenView('canvas');
+      if (canvas.kind !== 'design' || owner.isOpeningHidden('canvas')) {
+        shownCanvasId = null;
+        return;
+      }
+      const id = canvas.id ?? owner.getDockLayout().canvasSourceId;
+      if (id === shownCanvasId) return;
+      const snapshot = tabs.controller.getSnapshot();
+      const tab = snapshot.tabs.find((item) => item.id === id);
+      const selected = snapshot.tabs.find(
+        (item) => item.id === snapshot.activeTabId,
+      );
+      if (
+        tab?.resource.kind !== 'canvas' ||
+        editorTabWorkspaceKey(tab.resource) !== identity.key ||
+        (canvas.id === null && selected?.resource.kind === 'split')
+      )
+        return;
+      if (!session.document.getPage(tab.resource.pageId)) return;
+      shownCanvasId = id;
+      if (snapshot.activeTabId !== id) tabs.controller.activate(tab.id);
+      const page = session.binding.state.page.getState();
+      if (page.activePageId !== tab.resource.pageId)
+        page.setActivePageId(tab.resource.pageId);
     });
+    let previousTabs = tabs?.controller.getSnapshot().tabs;
+    const stopTabChanges = tabs?.controller.subscribe(() => {
+      owner.refreshMode();
+      const snapshot = tabs.controller.getSnapshot();
+      if (previousTabs === snapshot.tabs) return;
+      previousTabs = snapshot.tabs;
+      if (owner.getMode() !== 'code') return;
+      const ids = new Set(
+        snapshot.tabs
+          .filter(
+            (tab) =>
+              tab.resource.kind === 'canvas' &&
+              editorTabWorkspaceKey(tab.resource) === identity.key,
+          )
+          .map(({ id }) => id),
+      );
+      owner.syncCanvasTabs(
+        ids,
+        snapshot.activeTabId,
+        editor?.getCodeBrowserIds() ?? [],
+      );
+    });
+    window.addEventListener('pagehide', flush);
     return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+      stopTabChanges?.();
       unsubscribe();
       queueMicrotask(() => {
         if (generation.current === current) {
@@ -76,16 +188,38 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
       });
     };
   });
-  useMountEffect(() =>
-    editor
-      ? connectCodeModeCanvas(
-          owner,
-          session.binding.state,
-          editor.space,
-          session.binding.isCurrent,
-        )
-      : undefined,
-  );
+  useMountEffect(() => {
+    const getPage = () => session.binding.state.page.getState().activePageId;
+    const disconnect =
+      editor &&
+      connectCodeModeCanvas(
+        owner,
+        session.binding.state,
+        editor.space,
+        session.binding.isCurrent,
+        () => session.binding.state.editing.getState().exitEditing(),
+        storage
+          ? {
+              read() {
+                const saved = camera.current;
+                return saved?.pageId === getPage() ? saved : undefined;
+              },
+              write(viewport, size) {
+                const pageId = getPage();
+                if (!pageId) return;
+                camera.current = {
+                  pageId,
+                  viewport,
+                  size,
+                } satisfies SavedCodeCamera;
+                scheduleSave();
+              },
+            }
+          : undefined,
+      );
+    owner.refreshMode();
+    return disconnect ?? undefined;
+  });
   return (
     <Context value={owner}>
       <ProjectContext value={project}>
@@ -111,6 +245,32 @@ export function useCodeModeMainScreen() {
   return useSyncExternalStore(
     owner?.subscribe ?? noSubscribe,
     owner?.getMainScreen ?? app,
+  );
+}
+
+const editableWithoutCode = () => true;
+export function useCodeModeCanvasEditable() {
+  const owner = useCodeModeOwner();
+  return useSyncExternalStore(
+    owner?.subscribe ?? noSubscribe,
+    owner?.isCanvasEditable ?? editableWithoutCode,
+  );
+}
+
+const notTucked = () => false;
+export function useCodeModeCanvasVisible() {
+  const owner = useCodeModeOwner();
+  return !useSyncExternalStore(
+    owner?.subscribe ?? noSubscribe,
+    owner?.isCanvasTucked ?? notTucked,
+  );
+}
+
+export function useCodeModeDockLayout() {
+  const owner = useCodeModeOwner();
+  return useSyncExternalStore(
+    owner?.subscribe ?? noSubscribe,
+    owner?.getDockLayout ?? noBounds,
   );
 }
 
@@ -172,6 +332,11 @@ function ProjectPreviewConnection({
   const owner = useCodeModeOwner()!;
   const session = useCanvasSession();
   const queryClient = use(QueryClientContext);
+  const binding = useOptionalWorkspaceDocumentBinding();
+  const { key: workspaceKey } = workspaceViewIdentity(
+    session.document.id,
+    binding?.ref ?? getWorkspaceDocumentRef(session.document),
+  );
   const activeTab = () => {
     const { tabs: items, activeTabId } = tabs.controller.getSnapshot();
     return items.find((tab) => tab.id === activeTabId);
@@ -192,7 +357,13 @@ function ProjectPreviewConnection({
           reference,
         ),
       present: (content) =>
-        editor.present(content, owner.isAppVisible, isSpaceVisible),
+        editor.present(
+          content,
+          owner.isProjectVisible,
+          isSpaceVisible,
+          owner,
+          workspaceKey,
+        ),
       start: (reference) => tabs.previews.entry(reference).open(),
     });
   });
@@ -200,7 +371,6 @@ function ProjectPreviewConnection({
   useMountEffect(() => {
     const current = ++generation.current;
     const unbind = project.bindPreview(lifecycle.open, lifecycle.close);
-    const unbindOpener = editor.bindCodeProjectPreview(project.openExisting);
     const workspaceId = session.document.id;
     const host = getClientHost().localAi;
     const catalogue =
@@ -212,6 +382,13 @@ function ProjectPreviewConnection({
         : null;
     let projects: readonly Pick<CodeProject, 'id' | 'name' | 'connected'>[] =
       [];
+    const unbindOpener = editor.bindCodeProjectPreview(
+      project.openExisting,
+      ({ id }) => {
+        const entry = projects.find((item) => item.id === id);
+        return !entry || entry.connected === true;
+      },
+    );
     let mode = owner.getMode();
     let legacyPreviewAnchor = editor.getMainAnchor();
     const resumeConnected = () => {
@@ -245,19 +422,17 @@ function ProjectPreviewConnection({
       const previous = projects;
       projects = items.filter((item) => item.workspaceId === workspaceId);
       for (const item of previous) {
-        if (!item.connected && !projects.some((next) => next.id === item.id))
-          void project.discardProject({
-            id: item.id,
-            name: item.name,
-            workspaceId,
-          });
+        if (projects.some((next) => next.id === item.id)) continue;
+        const reference = { id: item.id, name: item.name, workspaceId };
+        editor.closeCodeProjectBrowser(reference);
+        if (!item.connected) void project.discardProject(reference);
       }
       const connected = projects.find((item) => item.connected);
-      void project.syncConnected(
-        connected
-          ? { id: connected.id, name: connected.name, workspaceId }
-          : null,
-      );
+      const main = connected
+        ? { id: connected.id, name: connected.name, workspaceId }
+        : null;
+      if (main) editor.closeCodeProjectBrowser(main);
+      void project.syncConnected(main);
       if (!connected) resumeConnected();
     };
     const stopCatalogue = catalogue?.subscribe(readCatalogue);

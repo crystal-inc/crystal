@@ -15,7 +15,9 @@ import {
   editorTabAnchor,
   editorTabWorkspaceKey,
   isPanelSpace,
+  isWorkspacePage,
   mainViewResource,
+  tabOwnerWorkspaceKey,
 } from '../editor-tabs/editorTabs';
 
 /** Reconcile only the document whose authenticated editor is actually ready. */
@@ -65,8 +67,8 @@ export function useEditorTabsBinding() {
     );
     stale.push(...emptySplits);
     if (stale.length) controller.close(stale.map((tab) => tab.id));
-    // Pages and legacy splits follow the foreground document. Managed Spaces
-    // are owned by their original workspace and stay available on its strip.
+    // Page IDs also identify saved Code tabs. Keep them across document changes;
+    // only the current document's pages are shown in its strip.
     const context = controller.getSnapshot();
     if (
       (context.contextWorkspaceKey ?? context.contextWorkspaceId) !==
@@ -75,12 +77,23 @@ export function useEditorTabsBinding() {
       const foreign = context.tabs.filter((tab) => {
         const main = mainViewResource(tab);
         return (
+          tab.resource.kind === 'split' &&
           !isPanelSpace(tab.resource) &&
           main.kind === 'canvas' &&
           editorTabWorkspaceKey(main) !== identity.key
         );
       });
       if (foreign.length) controller.close(foreign.map((tab) => tab.id));
+      const remembered = controller
+        .getSnapshot()
+        .tabs.find(
+          (tab) =>
+            tab.id === context.lastTabByWorkspace?.[identity.key] &&
+            (isWorkspacePage(tab, identity.key) ||
+              (tabOwnerWorkspaceKey(tab) === identity.key &&
+                editorTabWorkspaceKey(tab.resource) === identity.key)),
+        );
+      if (remembered) controller.activate(remembered.id);
     }
     const initial = controller.getSnapshot();
     const activeTab = initial.tabs.find(
@@ -101,13 +114,11 @@ export function useEditorTabsBinding() {
       const candidate =
         reference?.origin.kind === 'local' ? undefined : legacy[doc.id];
       const ids: unknown[] | null = Array.isArray(candidate) ? candidate : null;
-      for (const page of doc.getPages()) {
-        if (ids === null || ids.includes(page.id))
-          controller.open(
-            { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
-            page.name,
-          );
-      }
+      controller.ensurePages(
+        doc.id,
+        doc.getPages().filter((page) => ids === null || ids.includes(page.id)),
+        reference,
+      );
       const active = doc.getPage(ports.page.getState().activePageId ?? '');
       if (active)
         controller.open(
@@ -129,10 +140,12 @@ export function useEditorTabsBinding() {
         doc.id,
       );
       const page =
+        doc.getPage(initial.lastPageByWorkspace?.[identity.key] ?? '') ??
         doc.getPage(saved?.pageId ?? '') ??
         doc.getPage(ports.page.getState().activePageId ?? '') ??
         doc.getPages()[0];
       if (page) {
+        controller.ensurePages(doc.id, doc.getPages(), reference);
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
           page.name,

@@ -8,6 +8,7 @@ import {
   useSceneRootIds,
 } from '@/features/editor/core/hooks';
 import {
+  editorStorage,
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
@@ -16,6 +17,8 @@ import { SharedLayers, SharedLayersTitle } from './SharedLayers';
 import { MainTokensUnavailable } from './MainTokensUnavailable';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
+import { useOptionalEditorTabsOwner } from '../../core/hooks/useEditorTabs';
+import { useWorkspaceViewIdentity } from '../../core/workspace/workspaceViewIdentity';
 import { Layers } from '@/features/editor/ui/layers';
 import { AiNotices } from '@/features/editor/ui/ai';
 import {
@@ -120,19 +123,21 @@ export const COLUMN_BOTTOM_INSET = 80;
  */
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 
+type SidebarMode = 'page' | 'space' | 'code';
+
 export function SidebarHomeView({
   mode = 'page',
 }: {
-  mode?: 'page' | 'space';
+  mode?: SidebarMode;
 } = {}) {
   return (
     <ReactProfilerBoundary id='sidebar'>
-      <SidebarHomeViewContent onPage={mode === 'page'} />
+      <SidebarHomeViewContent mode={mode} />
     </ReactProfilerBoundary>
   );
 }
 
-function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
+function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
   const workSpace = useWorkSpace();
   const layersWidth = useAppShellLeftPanelController({
     defaultSize: CANVAS_SIDEBAR_DEFAULT_WIDTH,
@@ -159,7 +164,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
   // has no panel, as an empty page has none.
   const hasLayers = sharedLayers.showsSide
     ? sharedLayers.sideHasLayers
-    : onPage && rootLayerIds.length > 0;
+    : mode !== 'space' && rootLayerIds.length > 0;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -181,7 +186,19 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
       animate: canvasTokensShown,
     });
   }
-  const [layersOpen, setLayersOpen] = useState(true);
+  const owner = useOptionalEditorTabsOwner();
+  const { key: workspaceKey } = useWorkspaceViewIdentity();
+  const layersKey = `${EDITOR_STORAGE_KEYS.layersDisclosure}:${encodeURIComponent(owner?.ownerId ?? '')}:${encodeURIComponent(workspaceKey)}`;
+  const [layers, setLayers] = useState(() => ({
+    design: editorStorage.get<unknown>(`${layersKey}:design`, true) !== false,
+    code: editorStorage.get<unknown>(`${layersKey}:code`, false) === true,
+  }));
+  const layersMode = mode === 'code' ? 'code' : 'design';
+  const layersOpen = layers[layersMode];
+  const toggleLayers = () => {
+    editorStorage.set(`${layersKey}:${layersMode}`, !layersOpen);
+    setLayers({ ...layers, [layersMode]: !layersOpen });
+  };
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -218,7 +235,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
           {
             module: 'layers' as const,
             floor: MODULE_MIN_HEIGHT,
-            resizable: true,
+            resizable: layersOpen,
           },
         ]
       : []),
@@ -358,7 +375,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
           gap: CONTROL_ROW_INSET,
         }}
       >
-        {onPage && workSpace.modelCatalogNotice ? (
+        {mode !== 'space' && workSpace.modelCatalogNotice ? (
           <AiNotices
             scope='workspace-actions-notice'
             className='pointer-events-auto w-72 max-w-full shrink-0 rounded-[10px] bg-app-surface py-2 shadow-sm'
@@ -376,7 +393,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
             widthHandleLabel='Resize Layers width'
             surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             below={canvasTokensShown ? tokensHeight : null}
-            handle={ruleFor('layers', 'Resize Layers')}
+            handle={layersOpen ? ruleFor('layers', 'Resize Layers') : null}
             shrink={1}
             shrinkPastContent
           >
@@ -405,11 +422,17 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
               // and the drag range is what keeps the height honest.
               // The inspector's box: 4px to the card's edge.
               className={`pointer-events-auto flex min-h-0 flex-col p-1${
-                layersHeight.height !== null && endsTheColumn('layers')
+                layersOpen &&
+                layersHeight.height !== null &&
+                endsTheColumn('layers')
                   ? ' shrink-0'
                   : ''
               }`}
-              style={{ height: layersHeight.height ?? undefined }}
+              style={{
+                height: layersOpen
+                  ? (layersHeight.height ?? undefined)
+                  : undefined,
+              }}
             >
               <div
                 className={`flex min-h-0 flex-col${layersOpen ? ' flex-1' : ' shrink-0'}`}
@@ -417,7 +440,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
                 <CardSectionHeading
                   id='sidebar-layers-heading'
                   open={layersOpen}
-                  onToggle={() => setLayersOpen((open) => !open)}
+                  onToggle={toggleLayers}
                 >
                   <SharedLayersTitle />
                 </CardSectionHeading>

@@ -1183,6 +1183,34 @@ it('sends screenshot options to native and cancels the same capture on abort', a
   });
 });
 
+it('screenshots a URL in a disposable hidden viewport without creating a browser tab', async () => {
+  const native = captureTransport();
+  native.invoke.mockImplementation(async (command) => {
+    if (command === 'capture_session_open') return 'hidden';
+    if (command === 'capture_session_snapshot')
+      return 'data:image/png;base64,aGVsbG8=';
+    return undefined;
+  });
+  await expect(
+    native.host.screenshotUrl!('http://127.0.0.1:5219/', {
+      width: 390,
+      height: 844,
+    }),
+  ).resolves.toEqual({ mediaType: 'image/png', base64: 'aGVsbG8=' });
+  expect(native.invoke.mock.calls.map(([name]) => name)).toEqual([
+    'capture_session_open',
+    'capture_session_snapshot',
+    'capture_session_close',
+  ]);
+  expect(native.invoke).toHaveBeenCalledWith('capture_session_open', {
+    url: 'http://127.0.0.1:5219/',
+    width: 390,
+    height: 844,
+    pixelRatio: 1,
+  });
+  expect(native.closed()).toEqual(['hidden']);
+});
+
 it('takes a diagnostic top screenshot in the hidden session before closing it', async () => {
   const native = captureTransport();
   native.invoke.mockImplementation(async (command) => {

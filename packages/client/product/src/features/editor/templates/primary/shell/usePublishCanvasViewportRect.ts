@@ -1,3 +1,4 @@
+import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { workSurfacePanes } from '@/features/editor/core/editor-space/workSurfacePanes';
 import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
 import { useCallback, type RefCallback } from 'react';
@@ -35,13 +36,17 @@ export function usePublishCanvasViewportRect(
         const { x, y, width, height } = surface.getBoundingClientRect();
         publishWorkArea?.({ x, y, width, height });
         const code = codeMode?.getMode() === 'code';
+        const tabHeight = code && publishWorkArea ? PANEL_SPACE_TAB_HEIGHT : 0;
         codeMode?.setBounds({
           ...codeMode.getBounds(),
           preview: {
             x: x + WORK_SURFACE_PANE_INSET,
-            y: y + WORK_SURFACE_PANE_INSET,
+            y: y + WORK_SURFACE_PANE_INSET + tabHeight,
             width: Math.max(0, width - WORK_SURFACE_PANE_INSET * 2),
-            height: Math.max(0, height - WORK_SURFACE_PANE_INSET * 2),
+            height: Math.max(
+              0,
+              height - WORK_SURFACE_PANE_INSET * 2 - tabHeight,
+            ),
           },
         });
         if (paneOwnsMain) return;

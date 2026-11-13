@@ -1,6 +1,6 @@
 import type { ExternalBrowserHost } from '@/platform';
 import { useRef, useState, type ReactNode } from 'react';
-import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
+import type { AgentArtifact } from '@repo/api-contracts';
 import { AgentChatActionCard } from './cards/AgentChatActionCard';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 
@@ -17,7 +17,7 @@ type ComponentProps<
 > = Readonly<{
   artifact: ComponentArtifacts[Component];
   externalBrowsers?: ExternalBrowserHost;
-  onAction?: (action: AgentChatAction) => Promise<void>;
+  onAction?: (action: ComponentArtifacts[Component]['action']) => Promise<void>;
   connected?: boolean;
   errorAction?: Readonly<{ label: string; onClick: () => void }>;
 }>;

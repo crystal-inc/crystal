@@ -37,6 +37,7 @@ export function useBrowserTool(document: WorkspaceDoc) {
         revealSpaceView: (viewId) =>
           editor.selectCodeBrowser(viewId) || editor.revealSpaceView(viewId),
       },
+      screenshotUrl: browserHost.screenshotUrl?.bind(browserHost),
       assertAccess: () => {
         if (document.ydoc.isDestroyed || canvas?.signal.aborted)
           throw new Error('workspace-unavailable: browser workspace closed');

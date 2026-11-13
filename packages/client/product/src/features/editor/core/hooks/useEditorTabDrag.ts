@@ -12,7 +12,12 @@ import { useEditorTabActions } from './useEditorTabActions';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
 import {
+  codeDockCards,
+  codeDockTarget,
   findSpaceCanvasTab,
+  type ClientRect,
+  type CodeDockTarget,
+  type SpaceDockCard,
   spaceDockCards,
   spaceDockCardScale,
   SpaceTabStripDrag,
@@ -21,8 +26,16 @@ import {
 import { sameStripList } from '../editor-tabs/tabStripProjection';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
-import { editorTabWorkspaceKey } from '../editor-tabs/editorTabs';
+import {
+  editorTabWorkspaceKey,
+  mainViewResource,
+} from '../editor-tabs/editorTabs';
 import { usePageActions } from './usePage';
+import { useCodeModeOwner } from '../code-mode/CodeModeContext';
+import {
+  isCodeDesignTab,
+  useCodeModeDockActions,
+} from '../code-mode/useCodeModeDockActions';
 import { useSpaceDockFlight } from './useSpaceDockFlight';
 
 /** The element a tab occupies in the strip; the strip slides these. */
@@ -33,6 +46,8 @@ export function useEditorTabDrag() {
   const { controller } = useEditorTabsOwner();
   const actions = useEditorTabActions();
   const editor = useEditorSpace();
+  const codeMode = useCodeModeOwner();
+  const codeDock = useCodeModeDockActions(actions.activate);
   const doc = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
   const pageActions = usePageActions();
@@ -51,7 +66,10 @@ export function useEditorTabDrag() {
     y: number;
   } | null>(null);
   const [dockCards, setDockCards] =
-    useState<ReturnType<typeof spaceDockCards>>(NO_DOCK_CARDS);
+    useState<
+      readonly SpaceDockCard<SpaceDockCard['target'] | CodeDockTarget>[]
+    >(NO_DOCK_CARDS);
+  const [pipHit, setPipHit] = useState<ClientRect | null>(null);
   const [detached, setDetached] = useState<
     (SpaceDockTab & { sourceId: string }) | null
   >(null);
@@ -72,6 +90,10 @@ export function useEditorTabDrag() {
           armed,
         )
       : NO_DOCK_CARDS;
+  const usesCodeDock = (tab: ReturnType<typeof tabOf>) =>
+    codeMode?.getMode() === 'code' &&
+    isCodeDesignTab(tab) &&
+    editorTabWorkspaceKey(mainViewResource(tab)) === identity.key;
   const targetStripAt = (
     strip: SpaceTabStripDrag,
     tab: NonNullable<ReturnType<typeof tabOf>>,
@@ -130,11 +152,12 @@ export function useEditorTabDrag() {
     current.state = current.session.move(current.x, current.y);
     const tab = tabOf(current.id);
     const torn = current.state?.detached ?? false;
+    const code = usesCodeDock(tab);
     const strip =
-      torn && tab
+      torn && tab && !code
         ? targetStripAt(current.strip, tab, current.x, current.y)
         : null;
-    if (!torn) current.strip.clear();
+    if (!torn || code) current.strip.clear();
     setDetached(
       torn && tab
         ? {
@@ -152,11 +175,29 @@ export function useEditorTabDrag() {
           }
         : null,
     );
-    setDockCards(
-      tab && tab.resource.kind !== 'split' && (torn || current.state?.pulling)
-        ? dockCardsAt(current.x, current.y, torn)
-        : NO_DOCK_CARDS,
-    );
+    const pip = code && torn ? (codeMode?.getPipDropRect() ?? null) : null;
+    const directHit = codeDockTarget([], pip, current.x, current.y)
+      ? pip
+      : null;
+    setPipHit(directHit);
+    if (code && codeMode && (torn || current.state?.pulling)) {
+      const cards = codeDockCards(
+        codeMode.getBounds().preview,
+        current.x,
+        current.y,
+        reducedMotion,
+        torn,
+      );
+      setDockCards(
+        directHit ? cards.map((card) => ({ ...card, hit: false })) : cards,
+      );
+    } else {
+      setDockCards(
+        tab && tab.resource.kind !== 'split' && (torn || current.state?.pulling)
+          ? dockCardsAt(current.x, current.y, torn)
+          : NO_DOCK_CARDS,
+      );
+    }
     setCardScale(
       spaceDockCardScale(reducedMotion ? 0 : current.state.pullProgress, torn),
     );
@@ -208,6 +249,7 @@ export function useEditorTabDrag() {
   return {
     stripRef,
     dockCards,
+    pipHit,
     detached,
     cardScale,
     tabRef: flight.tabRef,
@@ -224,7 +266,9 @@ export function useEditorTabDrag() {
           sourceId: event.sourceId,
           startX: event.initialX,
           startY: event.initialY,
-          keepSourceOnDetach: tabOf(event.sourceId)?.resource.kind === 'canvas',
+          keepSourceOnDetach:
+            tabOf(event.sourceId)?.resource.kind === 'canvas' ||
+            usesCodeDock(tabOf(event.sourceId)),
         }),
         source,
         origin: source.getBoundingClientRect(),
@@ -240,6 +284,7 @@ export function useEditorTabDrag() {
       drag.current = null;
       setDockCards(NO_DOCK_CARDS);
       setDetached(null);
+      setPipHit(null);
       if (!current) return;
       const { session, state } = current;
       const tab = tabOf(current.id);
@@ -255,6 +300,24 @@ export function useEditorTabDrag() {
       }
       if (state?.detached) {
         release();
+        if (usesCodeDock(tab) && codeMode) {
+          current.strip.clear();
+          const cards = codeDockCards(
+            codeMode.getBounds().preview,
+            current.x,
+            current.y,
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+          );
+          const target = codeDockTarget(
+            cards,
+            codeMode.getPipDropRect(),
+            current.x,
+            current.y,
+          );
+          if (target) codeDock.drop({ kind: 'design', id: tab.id });
+          else flight.land({ source: current.source });
+          return;
+        }
         const strip = targetStripAt(current.strip, tab, current.x, current.y);
         current.strip.clear();
         const target =

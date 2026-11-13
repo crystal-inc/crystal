@@ -343,6 +343,36 @@ it('hides and restores the native guest when its surface is CSS-hidden', async (
   );
 });
 
+it('passes the display scale to the native guest inside a scaled preview', async () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(
+    PANE.width * 2,
+  );
+  const { session, container } = await renderBrowser({ url: 'https://ex.com' });
+  const browser = container.querySelector('.editor-browser')!;
+  await act(async () => browser.setAttribute('data-scaled-browser-layout', ''));
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: PANE.width, contentScale: 0.5 }),
+      true,
+      [],
+    ),
+  );
+  await act(async () => browser.removeAttribute('data-scaled-browser-layout'));
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenLastCalledWith(
+      {
+        x: 0,
+        y: 0,
+        width: PANE.width,
+        height: PANE.height,
+        bottomCornerRadius: expect.any(Number),
+      },
+      true,
+      [],
+    ),
+  );
+});
+
 it('publishes pending browser geometry when its window becomes hidden', async () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);

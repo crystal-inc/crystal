@@ -6,23 +6,23 @@ import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 import type { ReactNode } from 'react';
 import { FocusOverlay } from '@/features/focus-mode/ui/FocusOverlay';
-import { useEditorMode } from '@/features/editor/core/code-mode/CodeModeContext';
+import { useCodeModeCanvasEditable } from '@/features/editor/core/code-mode/CodeModeContext';
 
 /** Full canvas experience — root + drop overlay + image placer + canvas context menu. */
 export function EditorCanvas({ children }: { children?: ReactNode }) {
-  const preview = useEditorMode() === 'code';
+  const editable = useCodeModeCanvasEditable();
   return (
     <CanvasContextMenu.Root>
       <CanvasContextMenu.Trigger>
         <EditorCanvasRoot>
-          {preview ? null : (
+          {editable ? (
             <>
               <EditorDropOverlay />
               <EditorImagePlacer />
               <TextEditorOverlay />
               <FocusOverlay />
             </>
-          )}
+          ) : null}
           <AgentCanvasOverlay />
           {children}
         </EditorCanvasRoot>

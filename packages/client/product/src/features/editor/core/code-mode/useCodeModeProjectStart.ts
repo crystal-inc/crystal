@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useCodeModeDockActions } from './useCodeModeDockActions';
 import { getClientHost } from '@/platform';
 import { useCanvasSession } from '../workspace/CanvasSessionContext';
 import { useCodeModeOwner, useCodeModeProject } from './CodeModeContext';
@@ -7,6 +8,7 @@ import { useCodeModeOwner, useCodeModeProject } from './CodeModeContext';
 export function useCodeModeProjectStart() {
   const owner = useCodeModeOwner()!;
   const project = useCodeModeProject()!;
+  const { showCurrentCanvas } = useCodeModeDockActions();
   const session = useCanvasSession();
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -14,13 +16,10 @@ export function useCodeModeProjectStart() {
   const available = !!host.localAi?.codeProject;
   return {
     available,
-    canConnectRepository: available && !!host.localAi?.repositories,
     canPickDirectory: available && !!host.files.pickDirectory,
     picking,
     error,
-    openCanvas() {
-      if (owner.getMainScreen() !== 'canvas') owner.swapScreens();
-    },
+    openCanvas: showCurrentCanvas,
     async chooseFolder() {
       if (picking || !available || !host.files.pickDirectory) return;
       setPicking(true);

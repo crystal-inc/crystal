@@ -172,6 +172,8 @@ export function setupProductCanvasHarness(
     editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorSpace}:test-user`);
     editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorTabs}:test-user`);
     editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorTabs}:standalone`);
+    editorStorage.removePrefix(EDITOR_STORAGE_KEYS.codePresentation);
+    editorStorage.removePrefix(EDITOR_STORAGE_KEYS.layersDisclosure);
     __resetForMeasurement();
     fixture.useProductionResourceBudget = false;
     nativeViewportCalls.length = 0;

@@ -1,4 +1,3 @@
-import type { AgentChatAction } from '@repo/api-contracts';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -11,7 +10,7 @@ afterEach(cleanup);
 
 const actionCards: ReadonlyArray<{
   title: string;
-  action: AgentChatAction;
+  action: ChatComponentArtifact['action'];
   label: string;
   destination?: string;
 }> = [
@@ -27,7 +26,7 @@ const actionCards: ReadonlyArray<{
       type: 'connect-project',
       repositoryUrl: 'https://github.com/acme/website',
     },
-    label: 'Connect',
+    label: 'Use in chat',
     destination: 'acme/website',
   },
   {
