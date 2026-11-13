@@ -818,6 +818,7 @@ impl RenderHost {
                 format,
                 quality,
                 contents_only,
+                time_s: 0.0,
             })?
             .wait()?;
         Ok(match outcome {

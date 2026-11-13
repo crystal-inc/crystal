@@ -365,6 +365,7 @@ fn checkpoint_observation_exports_review_overlay_and_scoped_live_pixels() {
         format: 0,
         quality: 100,
         contents_only: true,
+        time_s: 0.0,
     };
 
     fn complete(state: &mut RenderState, id: u32) -> Vec<u8> {

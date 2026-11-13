@@ -1445,7 +1445,10 @@ fn bake_effect_island_target(
         let instances = RenderedInstances(&instance_images, &instance_hashes);
         // The island draws programs at the export's frozen frame, like the
         // raster export, so a PDF and a PNG of one scene agree.
-        let export_programs = crate::render::programs::ExportPrograms::new(programs);
+        let export_programs = crate::render::programs::ExportPrograms::new(
+            programs,
+            crate::render::programs::ExportPrograms::frame_at(0.0),
+        );
         try_paint_export_subtree(
             surface.canvas(),
             paint_source,

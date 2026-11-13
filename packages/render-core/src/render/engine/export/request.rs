@@ -28,6 +28,10 @@ pub struct NodeExportRequest {
     pub format: u32,
     pub quality: u32,
     pub contents_only: bool,
+    /// The program time, in seconds, every program of the export draws at
+    /// (`0.0` = the ordinary still export; a video frame names its own). It
+    /// must be finite and non-negative, else the request is `Rejected`.
+    pub time_s: f32,
 }
 
 /// One raster job paints these non-nested subtrees in the supplied back-to-front order.
