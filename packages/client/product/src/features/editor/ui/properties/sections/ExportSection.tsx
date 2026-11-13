@@ -5,7 +5,9 @@ import {
   makeDefaultExportSetting,
   useExportSettings,
 } from '../hooks/useExportSettings';
+import { useVideoExport } from '../hooks/useVideoExport';
 import { ExportRow } from './ExportRow';
+import { VideoExportControl } from './VideoExportControl';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /**
@@ -21,6 +23,7 @@ export function ExportSection({
 }) {
   const { settings, addExport, updateExport, removeExport, runExport } =
     useExportSettings(selection.targets);
+  const video = useVideoExport(selection.targets);
   const visibleSettings =
     settings.length > 0 ? settings : [makeDefaultExportSetting()];
   const name = selection.nodes.length === 1 ? selection.nodes[0]!.name : null;
@@ -51,6 +54,7 @@ export function ExportSection({
             {name ? `Export ${name}` : 'Export selection'}
           </span>
         </button>
+        <VideoExportControl video={video} />
       </Properties.Stack>
     </Properties.Section>
   );
