@@ -50,13 +50,15 @@ describe('AccessInviteForm', () => {
     );
   });
 
-  it('shows the existing reservation time after a refresh', async () => {
+  it('resumes the reservation after a refresh with no visible countdown', async () => {
     fetchMock.mockImplementation(async () => reservation(12 * 60 * 1000));
     const first = render(<AccessInviteForm />);
-    expect(await screen.findByText(/12 minutes remaining/)).toBeTruthy();
+    expect(await screen.findByLabelText('Email address')).toBeTruthy();
+    expect(screen.queryByText(/minutes? remaining/)).toBeNull();
     first.unmount();
     render(<AccessInviteForm />);
-    expect(await screen.findByText(/12 minutes remaining/)).toBeTruthy();
+    expect(await screen.findByLabelText('Email address')).toBeTruthy();
+    expect(screen.queryByText(/minutes? remaining/)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -81,13 +83,9 @@ describe('AccessInviteForm', () => {
     await user.type(input, 'other@example.com');
     await user.click(screen.getByRole('button', { name: 'Get access' }));
     expect(
-      await screen.findByRole('heading', { name: 'Access granted.' }),
+      await screen.findByRole('heading', { name: 'Check your email' }),
     ).toBeTruthy();
-    expect(
-      screen.getByText(
-        'We’ll email the Crystal download link to the address you provided.',
-      ),
-    ).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('form')).toBeNull();
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/api/access-invites/redeem',
