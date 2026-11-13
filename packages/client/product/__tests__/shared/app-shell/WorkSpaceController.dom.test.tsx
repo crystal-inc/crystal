@@ -88,6 +88,14 @@ describe('useAppShellWorkSpaceController', () => {
     );
   });
 
+  it('clamps a saved width from the previous resize range', () => {
+    localStorage.setItem('editor:panel:workSpace:width', '900');
+
+    render(<Harness />);
+
+    expect(screen.getByText('true').getAttribute('data-width')).toBe('420');
+  });
+
   it('restores the mounted panel to its closed default-width baseline', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -103,6 +111,6 @@ describe('useAppShellWorkSpaceController', () => {
     expect(localStorage.getItem('editor:panel:testWorkSpace:collapsed')).toBe(
       'true',
     );
-    expect(localStorage.getItem('editor:panel:workSpace:width')).toBe('420');
+    expect(localStorage.getItem('editor:panel:workSpace:width')).toBe('340');
   });
 });
