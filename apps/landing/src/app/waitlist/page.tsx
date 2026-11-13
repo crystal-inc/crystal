@@ -1,3 +1,4 @@
+import { UmamiAnalytics } from '../../components/umami-analytics';
 import { WaitlistScreen } from '../../components/waitlist-screen';
 import { pageMetadata } from '../../lib/seo';
 
@@ -8,5 +9,10 @@ export const metadata = pageMetadata(
 );
 
 export default function WaitlistPage() {
-  return <WaitlistScreen />;
+  return (
+    <>
+      <WaitlistScreen />
+      <UmamiAnalytics />
+    </>
+  );
 }

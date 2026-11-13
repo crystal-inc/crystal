@@ -277,6 +277,12 @@
 .successAction {
   margin-top: 36px;
 }
+.accessScreen .description,
+.accessScreen .back,
+.accessScreen .footer,
+.accessScreen .email::placeholder {
+  color: #6d6e78;
+}
 .screen a:focus-visible,
 .submit:focus-visible,
 .consent input:focus-visible {
@@ -321,6 +327,9 @@
     min-height: 290px;
     padding: 24px;
     border-radius: 14px;
+  }
+  .accessScreen .visual {
+    min-height: 120px;
   }
   .visualCopy {
     padding: 36px 0 2px;

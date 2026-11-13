@@ -1,3 +1,4 @@
+import { UmamiAnalytics } from '../../components/umami-analytics';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CrystalMark } from '../../components/crystal-mark';
@@ -23,6 +24,7 @@ export default function LegalLayout({
       <main className={styles.main}>
         <article className={styles.document}>{children}</article>
       </main>
+      <UmamiAnalytics />
     </div>
   );
 }
