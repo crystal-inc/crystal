@@ -8,7 +8,7 @@ import {
 } from '../../lib/access-invite';
 import { readJsonObjectRequest } from '../http/read-json-object-request';
 import { readInviteSession } from './browser-session';
-import { upstreamSettings } from './invite-api-runtime';
+import { requestInviteApi } from './request-invite-api';
 
 const MAX_BODY_BYTES = 1024;
 type Operation = 'reserve' | 'redeem';
@@ -65,30 +65,15 @@ export async function forwardInviteRequest(
   }
 
   try {
-    const settings = upstreamSettings();
-    if (!settings) return unavailable();
-
-    const headers: Record<string, string> = {
-      'content-type': 'application/json',
-      'x-product-invites-key': settings.key,
-    };
-    const clientIp = request.headers.get('cf-connecting-ip');
-    if (clientIp) headers['x-product-invites-client-ip'] = clientIp;
-
-    const response = await fetch(
-      `${settings.origin}/auth/product-invites/public/${operation}`,
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(
-          operation === 'redeem'
-            ? { token, browserSession, email }
-            : { token, browserSession },
-        ),
-        redirect: 'manual',
-        signal: AbortSignal.timeout(10_000),
-      },
+    const response = await requestInviteApi(
+      request,
+      operation,
+      operation === 'redeem'
+        ? { token, browserSession, email }
+        : { token, browserSession },
     );
+    if (!response) return unavailable();
+
     const value: unknown = await response.json();
     if (response.ok) {
       if (operation === 'reserve' && isInviteReservation(value)) {
