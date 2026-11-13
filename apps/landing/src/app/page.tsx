@@ -1,4 +1,3 @@
-import { UmamiAnalytics } from '../components/umami-analytics';
 import { LandingPage } from '../components/landing-page';
 import { landingCopy } from '../content/landing-copy';
 import { pageMetadata, SITE_URL } from '../lib/seo';
@@ -30,7 +29,6 @@ export default function Page() {
         }}
       />
       <LandingPage />
-      <UmamiAnalytics />
     </>
   );
 }

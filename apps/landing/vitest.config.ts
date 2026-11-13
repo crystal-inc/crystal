@@ -6,6 +6,6 @@ export default defineConfig({
   resolve: { dedupe: ['react', 'react-dom'] },
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['__tests__/**/*.test.{ts,tsx}'],
   },
 });

@@ -13,7 +13,7 @@ async function check(name, run) {
     console.error(`FAIL ${name}: ${e.message}`);
   }
 }
-for (const path of ['/', '/waitlist', '/download', '/privacy', '/terms'])
+for (const path of ['/', '/waitlist', '/privacy', '/terms'])
   await check(path, async () => {
     const r = await fetch(base + path);
     assert.equal(r.status, 200);
@@ -68,7 +68,7 @@ await check('sitemap', async () => {
     .document;
   assert.deepEqual(
     [...d.querySelectorAll('loc')].map((x) => x.textContent).sort(),
-    ['/', '/waitlist', '/download', '/privacy', '/terms']
+    ['/', '/waitlist', '/privacy', '/terms']
       .map((p) => 'https://crystal.design' + p)
       .sort(),
   );
@@ -80,7 +80,7 @@ await check('robots', async () => {
     (await r.text()).includes('Sitemap: https://crystal.design/sitemap.xml'),
   );
 });
-for (const path of ['/editor-embed.html', '/editor-agent-embed.html'])
+for (const path of ['/invite', '/download', '/editor-embed.html', '/editor-agent-embed.html'])
   await check(path, async () => {
     const r = await fetch(base + path);
     assert.equal(r.status, 200);

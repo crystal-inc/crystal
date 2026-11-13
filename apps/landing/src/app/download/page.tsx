@@ -10,6 +10,7 @@ export const metadata = {
     'Download Crystal',
     'Get the latest stable release of Crystal for a Mac with Apple Silicon or Intel.',
   ),
+  robots: { index: false, follow: false },
   referrer: 'no-referrer',
 } as const;
 export const dynamic = 'force-dynamic';
