@@ -1,5 +1,6 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
+import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
@@ -101,7 +102,7 @@ export function localModelsNote(
   diagnostics: readonly AgentAvailabilityDiagnostic[],
 ): string | null {
   const local = models.filter((model) => model.executionLocation === 'device');
-  if (local.some((model) => model.availability === 'available')) return null;
+  if (modelPickerChoices(local).length > 0) return null;
   const code =
     diagnostics.find((diagnostic) => DEVICE_CODES.has(diagnostic.code))?.code ??
     local.find((model) => model.unavailableReason)?.unavailableReason;
@@ -159,7 +160,7 @@ export function modelCatalogNotice({
       action: 'reload-models',
     };
   if (status !== 'ready') return null;
-  if (models.some((model) => model.availability === 'available')) return null;
+  if (modelPickerChoices(models).length > 0) return null;
   const reason =
     diagnostics.find(
       (diagnostic) => diagnostic.code !== 'agent.device-required',
@@ -317,7 +318,12 @@ export function composerNotices({
         'Earlier on-device AI history is preserved on this Mac, but its library cannot be verified. This library starts separate AI history; earlier sessions, undo, and attachments have not been imported.',
     });
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
-  if (catalogNotice) notices.push(catalogNotice);
+  const canContinue = selectedModel?.models.some(
+    (model) =>
+      model.id === selectedModel.id && model.availability === 'available',
+  );
+  if (catalogNotice && (catalogNotice.id !== 'catalog:empty' || !canContinue))
+    notices.push(catalogNotice);
   else if (selectedModel && !runInProgress) {
     const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
     if (notice) notices.push(notice);

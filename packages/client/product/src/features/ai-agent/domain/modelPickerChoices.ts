@@ -5,12 +5,17 @@ type ModelVersion = {
   version: readonly number[];
 };
 
-type Candidate = ModelVersion & {
-  model: AgentModelSummary;
+type ModelRelease = ModelVersion & {
   preference: number;
   snapshot: number;
   displayName: string;
 };
+
+const approvedFamilies: ReadonlyMap<string, readonly string[]> = new Map([
+  ['claude-code-cli', ['claude-fable', 'claude-opus', 'claude-sonnet']],
+  ['codex-cli', ['gpt-astra', 'gpt-sol', 'gpt-terra']],
+  ['google-vertex', ['gemini-carbon', 'gemini-argon', 'gemini-flash']],
+]);
 
 function parseVersion(identity: string): ModelVersion | null {
   // Context windows and dated snapshots are variants of a release, not versions.
@@ -34,16 +39,27 @@ function parseVersion(identity: string): ModelVersion | null {
   };
 }
 
-function runtimeIdentity(model: AgentModelSummary): string {
-  if (model.deviceModel) return model.deviceModel.runtimeModelId;
-  const device = /^device:(?:claude-code-cli|codex-cli):(.+)$/.exec(model.id);
-  return device?.[1] ?? model.id;
+function runtimeIdentity(model: AgentModelSummary) {
+  if (model.deviceModel) {
+    return {
+      identity: model.deviceModel.runtimeModelId,
+      provider: model.deviceModel.adapterId,
+    };
+  }
+  const qualified = /^(?:device:([^:]+)|crystal:(google-vertex)):(.+)$/.exec(
+    model.id,
+  );
+  return {
+    identity: qualified?.[3] ?? model.id,
+    provider: qualified?.[1] ?? qualified?.[2],
+  };
 }
 
 function modelFamily(
   model: AgentModelSummary,
-): Omit<Candidate, 'model'> | null {
-  const identity = runtimeIdentity(model);
+  identity: string,
+  provider?: string,
+): ModelRelease | null {
   const runtime = parseVersion(identity);
   const label = parseVersion(
     model.displayName
@@ -72,19 +88,17 @@ function modelFamily(
       snapshot: Number(/-(\d{8})(?:\[[^\]]*\])?$/.exec(identity)?.[1] ?? 0),
     };
   }
-  const adapter =
-    model.deviceModel?.adapterId ?? /^device:([^:]+):/.exec(model.id)?.[1];
   // Claude's CLI also advertises bare family aliases (opus, sonnet, …).
-  // Keep an alias alone, but avoid an extra row when explicit releases exist.
+  // Prefer a concrete release when the CLI reports both forms.
   if (
-    adapter === 'claude-code-cli' &&
+    provider === 'claude-code-cli' &&
     /^[a-z]+(?:\[[^\]]*\])?$/.test(identity)
   ) {
     return {
       family: `claude-${identity.replace(/\[.*$/, '')}`,
       version: [],
       displayName: model.displayName,
-      preference: 0,
+      preference: identity.includes('[') ? 0 : 1,
       snapshot: 0,
     };
   }
@@ -104,63 +118,44 @@ function compareVersions(
 
 /**
  * Project new picker choices without changing the canonical catalogue or a chat's
- * pinned selection. Each provider/location/family gets two releases and one row
- * per release; unfamiliar identities stay available. Discovery order is preserved.
+ * pinned selection. Keep the latest eligible release of each approved family
+ * for managed providers, preserving discovery order and independent providers.
  */
-export function modelPickerChoices(
-  models: readonly AgentModelSummary[],
-): AgentModelSummary[] {
-  const groups = new Map<string, Candidate[]>();
-  const choices = new Map<AgentModelSummary, AgentModelSummary>();
+export function modelPickerChoices<Model extends AgentModelSummary>(
+  models: readonly Model[],
+  allowedModelIds?: readonly string[],
+): Model[] {
+  const latest = new Map<string, ModelRelease & { model: Model }>();
+  const choices = new Map<Model, Model>();
   for (const model of models) {
-    const parsed = modelFamily(model);
+    if (
+      model.availability !== 'available' ||
+      (allowedModelIds && !allowedModelIds.includes(model.id))
+    )
+      continue;
+    const { identity, provider } = runtimeIdentity(model);
+    const parsed = modelFamily(model, identity, provider);
+    const approved = provider ? approvedFamilies.get(provider) : undefined;
     if (!parsed) {
-      choices.set(model, model);
+      if (!approved) choices.set(model, model);
       continue;
     }
-    const provider =
-      model.deviceModel?.adapterId ??
-      /^device:([^:]+):/.exec(model.id)?.[1] ??
-      parsed.family.split('-')[0];
-    const key = `${model.executionLocation}:${provider}:${parsed.family}`;
-    let family = groups.get(key);
-    if (!family) {
-      family = [];
-      groups.set(key, family);
-    }
-    family.push({ model, ...parsed });
+    if (approved && !approved.includes(parsed.family)) continue;
+    const key = `${model.executionLocation}:${provider ?? ''}:${parsed.family}`;
+    const current = latest.get(key);
+    if (
+      !current ||
+      (compareVersions(parsed.version, current.version) ||
+        parsed.preference - current.preference ||
+        parsed.snapshot - current.snapshot) > 0
+    )
+      latest.set(key, { model, ...parsed });
   }
-  for (const family of groups.values()) {
-    const versioned = family.filter(
-      (candidate) => candidate.version.length > 0,
+  for (const { model, displayName } of latest.values()) {
+    choices.set(
+      model,
+      displayName === model.displayName ? model : { ...model, displayName },
     );
-    if (!versioned.length) {
-      for (const candidate of family)
-        choices.set(candidate.model, candidate.model);
-      continue;
-    }
-    const releases = versioned.toSorted(
-      (left, right) =>
-        compareVersions(right.version, left.version) ||
-        right.preference - left.preference ||
-        right.snapshot - left.snapshot,
-    );
-    const retained = releases
-      .filter(
-        (candidate, index) =>
-          index === 0 ||
-          compareVersions(candidate.version, releases[index - 1]!.version) !==
-            0,
-      )
-      .slice(0, 2);
-    for (const candidate of retained) {
-      choices.set(
-        candidate.model,
-        candidate.displayName === candidate.model.displayName
-          ? candidate.model
-          : { ...candidate.model, displayName: candidate.displayName },
-      );
-    }
   }
   return models.flatMap((model) => {
     const choice = choices.get(model);
