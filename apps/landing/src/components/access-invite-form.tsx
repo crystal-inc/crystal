@@ -8,6 +8,7 @@ import {
   isInviteAcceptance,
   isInviteReservation,
 } from '../lib/access-invite';
+import { InviteConfirmation } from './invite-confirmation';
 import styles from './waitlist-screen.module.css';
 
 type Reservation =
@@ -143,7 +144,7 @@ function ReservationForm({ token }: { token: string }) {
   }
 
   if (submission.phase === 'accepted') {
-    return <InviteMessage title='Check your email' focus centered />;
+    return <InviteConfirmation />;
   }
   if (reservation.phase === 'unavailable') return <UnavailableInvite />;
   if (reservation.phase === 'retry') {
@@ -210,19 +211,17 @@ function ReservationForm({ token }: { token: string }) {
 
 function InviteMessage({
   action,
-  centered = false,
   children,
   focus = false,
   title,
 }: {
   action?: () => void;
-  centered?: boolean;
-  children?: string;
+  children: string;
   focus?: boolean;
   title: string;
 }) {
   return (
-    <div className={centered ? styles.inviteConfirmation : styles.formContent}>
+    <div className={styles.formContent}>
       <h1
         className={styles.title}
         ref={
@@ -236,11 +235,9 @@ function InviteMessage({
       >
         {title}
       </h1>
-      {children && (
-        <p className={styles.description} role='status'>
-          {children}
-        </p>
-      )}
+      <p className={styles.description} role='status'>
+        {children}
+      </p>
       {action ? (
         <button className={styles.submit} onClick={action} type='button'>
           Try again

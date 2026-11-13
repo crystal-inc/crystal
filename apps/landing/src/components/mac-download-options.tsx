@@ -1,7 +1,8 @@
 'use client';
 
 import { useMountEffect } from '@repo/shared/react';
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
+import { celebrateDownload } from './download-confetti';
 import styles from './waitlist-screen.module.css';
 import downloadStyles from './mac-download-options.module.css';
 
@@ -52,11 +53,9 @@ async function detectDevice(browser: BrowserInfo): Promise<Device> {
 export function MacDownloadOptions({
   appleSilicon,
   intel,
-  version,
 }: {
   appleSilicon: string;
   intel: string;
-  version: string;
 }) {
   const [device, setDevice] = useState<Device | null>(null);
   useMountEffect(() => {
@@ -79,16 +78,24 @@ export function MacDownloadOptions({
         ? ['appleSilicon']
         : ['appleSilicon', 'intel'];
 
+  function handleDownload(event: MouseEvent<HTMLAnchorElement>) {
+    celebrateDownload(event.currentTarget);
+  }
+
   return (
     <>
-      <p className={styles.description}>
-        Version {version}.
-        {device === 'other' &&
-          ' Open this page on your Mac to install Crystal.'}
-      </p>
+      {device === 'other' && (
+        <p className={styles.description}>
+          Open this page on your Mac to install Crystal.
+        </p>
+      )}
       <div className={downloadStyles.options}>
         {detected && (
-          <a className={styles.submit} href={installers[detected]}>
+          <a
+            className={styles.submit}
+            href={installers[detected]}
+            onClick={handleDownload}
+          >
             Download for {chipNames[detected]}
           </a>
         )}
@@ -108,6 +115,7 @@ export function MacDownloadOptions({
                 key={chip}
                 className={downloadStyles.secondary}
                 href={installers[chip]}
+                onClick={handleDownload}
               >
                 Download for {chipNames[chip]}
               </a>

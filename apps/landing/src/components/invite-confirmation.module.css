@@ -1,0 +1,96 @@
+.stage {
+  --pointer-x: 0;
+  --pointer-y: 0;
+  width: min(100%, 420px);
+  margin: 0 auto;
+  perspective: 850px;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  min-height: 160px;
+  aspect-ratio: 1.64;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(20px, 6vw, 29px);
+  border-radius: 23px;
+  background:
+    radial-gradient(ellipse at 21% 23%, #fcf9ff, transparent 56%),
+    radial-gradient(ellipse at 78% 42%, #ffcadf, transparent 56%),
+    linear-gradient(136deg, #dcccff, #f7e9fa 58%, #ffc8b8);
+  box-shadow:
+    0 16px 34px #3d245028,
+    inset 0 0 0 1px #ffffff8a;
+  transform: rotateX(calc(var(--pointer-y) * -10deg))
+    rotateY(calc(var(--pointer-x) * 12deg));
+  transition: transform 200ms ease-out;
+}
+
+.art {
+  position: absolute;
+  inset: -8%;
+  z-index: -2;
+  pointer-events: none;
+  transform: translate(
+    calc(var(--pointer-x) * -12px),
+    calc(var(--pointer-y) * -10px)
+  );
+  transition: transform 200ms ease-out;
+}
+
+.card::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at calc(50% + var(--pointer-x) * 42%)
+      calc(50% + var(--pointer-y) * 42%),
+    #ffffff90,
+    transparent 58%
+  );
+  content: '';
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.mark {
+  width: 25px;
+  height: 25px;
+  color: #272034;
+}
+
+.title {
+  margin: 0;
+  color: #272034;
+  font-size: clamp(26px, 5.6vw, 37px);
+  font-weight: 570;
+  line-height: 1.1;
+  letter-spacing: -0.058em;
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage {
+    cursor: default;
+  }
+
+  .card,
+  .art {
+    transform: none;
+    transition: none;
+  }
+
+  .card::after {
+    background: none;
+  }
+}
