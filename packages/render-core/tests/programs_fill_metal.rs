@@ -331,7 +331,10 @@ fn a_stateful_nodes_state_is_released_when_it_stops_using_the_program() {
     let mut state = make_state();
     register_generation(&mut state);
     let stateful = rect(1, LEFT, &[Fill::Program(PROGRAM, &[])]);
-    assert_eq!(state.apply_deltas(&delta(true, std::slice::from_ref(&stateful))), 0);
+    assert_eq!(
+        state.apply_deltas(&delta(true, std::slice::from_ref(&stateful))),
+        0
+    );
     settle(&mut state);
     assert_eq!(state.programs().state_count(), 1);
 
@@ -413,38 +416,71 @@ fn a_frame_painted_across_partial_renders_steps_once() {
 
 // ─── Exports ─────────────────────────────────────────────────────────────────
 
-fn export_rgba(
+/// Drive one node export to completion: its bytes and its final geometry.
+fn export_artifact(
     state: &mut RenderState,
-    node_id: u32,
-    scale: f32,
-) -> (Vec<u8>, (i32, i32, Vec<u8>)) {
-    use render_core::render::{ExportOutcome, ExportStatus, NodeExportRequest};
-    use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
-    let id = state.begin_node_export(NodeExportRequest {
-        node_id,
-        scale,
-        format: 0,
-        quality: 100,
-        contents_only: true,
-    });
+    request: render_core::render::NodeExportRequest,
+) -> (Vec<u8>, [i32; 4]) {
+    use render_core::render::{ExportOutcome, ExportStatus};
+    let id = state.begin_node_export(request);
     let clock = InstantClock::default();
-    let bytes = loop {
+    loop {
         match state.export_status(id) {
             ExportStatus::Unknown => panic!("request {id} disappeared"),
             ExportStatus::Queued | ExportStatus::Active => {
                 state.export_step(f64::INFINITY, &clock);
             }
             _ => match state.take_export_outcome(id).expect("outcome") {
-                ExportOutcome::Completed(artifact) => break artifact.bytes,
+                ExportOutcome::Completed(artifact) => {
+                    let geometry = artifact.node_geometry.expect("node geometry");
+                    break (artifact.bytes, geometry);
+                }
                 other => panic!("expected a completed export, got {other:?}"),
             },
         }
-    };
+    }
+}
+
+/// A PNG export of `node_id` at program time `time_s`.
+fn png_request(node_id: u32, scale: f32, time_s: f32) -> render_core::render::NodeExportRequest {
+    render_core::render::NodeExportRequest {
+        node_id,
+        scale,
+        format: 0,
+        quality: 100,
+        contents_only: true,
+        time_s,
+    }
+}
+
+fn export_rgba(
+    state: &mut RenderState,
+    node_id: u32,
+    scale: f32,
+) -> (Vec<u8>, (i32, i32, Vec<u8>)) {
+    export_png_at(state, node_id, scale, 0.0)
+}
+
+/// A PNG export at `time_s`, decoded: the bytes and `(w, h, straight RGBA)`.
+fn export_png_at(
+    state: &mut RenderState,
+    node_id: u32,
+    scale: f32,
+    time_s: f32,
+) -> (Vec<u8>, (i32, i32, Vec<u8>)) {
+    use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
+    let (bytes, _) = export_artifact(state, png_request(node_id, scale, time_s));
     let image = Image::from_encoded(Data::new_copy(&bytes)).expect("decode export");
     let (w, h) = (image.width(), image.height());
     let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
     let mut buf = vec![0u8; (w * h * 4) as usize];
-    assert!(image.read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), CachingHint::Allow));
+    assert!(image.read_pixels(
+        &info,
+        &mut buf,
+        (w * 4) as usize,
+        (0, 0),
+        CachingHint::Allow
+    ));
     (bytes, (w, h, buf))
 }
 
@@ -460,11 +496,19 @@ fn a_raster_export_draws_a_stateful_fill_at_its_first_frame_not_the_canvas_state
     let records = [rect(1, LEFT, &[Fill::Program(PROGRAM, &[])])];
     assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
     settle(&mut state);
-    assert_eq!(pixel(&mut state, 50, 70), [0, 0, 255, 255], "the canvas stepped on");
+    assert_eq!(
+        pixel(&mut state, 50, 70),
+        [0, 0, 255, 255],
+        "the canvas stepped on"
+    );
     let steps = state.programs().state_step_count();
 
     let (first, image) = export_rgba(&mut state, 1, 1.0);
-    assert_eq!(export_pixel(&image, 30, 30), [255, 0, 0, 255], "firstFrame = 1");
+    assert_eq!(
+        export_pixel(&image, 30, 30),
+        [255, 0, 0, 255],
+        "firstFrame = 1"
+    );
     assert_eq!(
         state.programs().state_step_count(),
         steps,
@@ -478,7 +522,11 @@ fn a_raster_export_draws_a_stateful_fill_at_its_first_frame_not_the_canvas_state
         1,
         "the export keeps no state of its own"
     );
-    assert_eq!(pixel(&mut state, 50, 70), [0, 0, 255, 255], "the canvas state is untouched");
+    assert_eq!(
+        pixel(&mut state, 50, 70),
+        [0, 0, 255, 255],
+        "the canvas state is untouched"
+    );
 }
 
 #[test]
@@ -499,14 +547,22 @@ fn a_raster_export_reports_its_own_density_as_pixel_scale() {
     let (_, image) = export_rgba(&mut state, 1, 2.0);
     assert_eq!((image.0, image.1), (120, 120));
     let red = export_pixel(&image, 60, 60)[0];
-    assert!(red.abs_diff(128) <= 2, "pixelScale = 2 at scale 2, got red {red}");
+    assert!(
+        red.abs_diff(128) <= 2,
+        "pixelScale = 2 at scale 2, got red {red}"
+    );
 }
 
 #[test]
 fn an_unregistered_or_failed_program_fill_in_an_export_draws_nothing() {
     let mut state = make_state();
     assert_eq!(
-        state.register_program(&definition(PROGRAM, "half4 main(float2 p) { oops }", &[], None)),
+        state.register_program(&definition(
+            PROGRAM,
+            "half4 main(float2 p) { oops }",
+            &[],
+            None
+        )),
         REGISTER_PROGRAM_REFUSED
     );
     let records = [
@@ -516,11 +572,116 @@ fn an_unregistered_or_failed_program_fill_in_an_export_draws_nothing() {
     assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
     settle(&mut state);
     let (_, failed) = export_rgba(&mut state, 1, 1.0);
-    assert_eq!(export_pixel(&failed, 30, 30), [0, 0, 255, 255], "lower fill remains");
+    assert_eq!(
+        export_pixel(&failed, 30, 30),
+        [0, 0, 255, 255],
+        "lower fill remains"
+    );
     let (_, unregistered) = export_rgba(&mut state, 2, 1.0);
-    assert_eq!(export_pixel(&unregistered, 30, 30), [255, 0, 0, 255], "lower fill remains");
+    assert_eq!(
+        export_pixel(&unregistered, 30, 30),
+        [255, 0, 0, 255],
+        "lower fill remains"
+    );
     assert!(
-        state.programs().diagnostics().iter().any(|d| d.wire_id == PROGRAM),
+        state
+            .programs()
+            .diagnostics()
+            .iter()
+            .any(|d| d.wire_id == PROGRAM),
         "the failure stays diagnosed"
     );
+}
+
+// ─── Exports at a program time ───────────────────────────────────────────────
+
+const TIME_FILL: &str = "half4 main(float2 p) { return half4(fract(time), 0, 0, 1); }";
+
+fn time_scene() -> RenderState {
+    let mut state = make_state();
+    assert_eq!(
+        state.register_program(&definition(PROGRAM, TIME_FILL, &[], None)),
+        REGISTER_PROGRAM_OK
+    );
+    let records = [rect(1, LEFT, &[Fill::Program(PROGRAM, &[])])];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+    settle(&mut state);
+    state
+}
+
+#[test]
+fn export_at_time_differs_for_time_program() {
+    let mut state = time_scene();
+    let (_, start) = export_png_at(&mut state, 1, 1.0, 0.0);
+    let (_, half) = export_png_at(&mut state, 1, 1.0, 0.5);
+    assert_eq!(export_pixel(&start, 30, 30), [0, 0, 0, 255], "time 0");
+    let red = export_pixel(&half, 30, 30)[0];
+    assert!(
+        red.abs_diff(128) <= 2,
+        "time 0.5 draws fract(0.5), got red {red}"
+    );
+}
+
+#[test]
+fn export_at_same_time_is_deterministic() {
+    let mut state = time_scene();
+    let (first, _) = export_png_at(&mut state, 1, 1.0, 0.75);
+    settle(&mut state);
+    let (second, _) = export_png_at(&mut state, 1, 1.0, 0.75);
+    assert!(
+        first == second,
+        "two exports at one time are the same bytes"
+    );
+}
+
+#[test]
+fn export_node_default_time_is_zero() {
+    let mut state = time_scene();
+    // The old request shape — no time asked — draws time 0 exactly.
+    let (old, _) = export_rgba(&mut state, 1, 1.0);
+    let (at_zero, _) = export_png_at(&mut state, 1, 1.0, 0.0);
+    assert!(
+        old == at_zero,
+        "an export without a time is the time-0 export"
+    );
+    let (_, image) = export_rgba(&mut state, 1, 1.0);
+    assert_eq!(export_pixel(&image, 30, 30), [0, 0, 0, 255]);
+}
+
+#[test]
+fn export_at_a_non_finite_or_negative_time_is_rejected() {
+    use render_core::render::{ExportOutcome, ExportStatus};
+    let mut state = time_scene();
+    for time_s in [f32::NAN, f32::INFINITY, -1.0] {
+        let id = state.begin_node_export(png_request(1, 1.0, time_s));
+        assert_eq!(
+            state.export_status(id),
+            ExportStatus::Rejected,
+            "time {time_s}"
+        );
+        assert_eq!(state.take_export_outcome(id), Some(ExportOutcome::Rejected));
+    }
+}
+
+#[test]
+fn export_rgba_returns_raw_pixels() {
+    let mut state = make_state();
+    // Half-transparent blue over nothing: the raw bytes are STRAIGHT alpha.
+    let records = [rect(1, LEFT, &[Fill::Solid(0x0000FF80)])];
+    assert_eq!(state.apply_deltas(&delta(true, &records)), 0);
+    settle(&mut state);
+    let (bytes, geometry) = export_artifact(
+        &mut state,
+        render_core::render::NodeExportRequest {
+            format: 2,
+            ..png_request(1, 1.0, 0.0)
+        },
+    );
+    let (w, h) = (geometry[2], geometry[3]);
+    assert_eq!((w, h), (60, 60));
+    assert_eq!(bytes.len(), (w * h * 4) as usize, "w·h·4, no encoding");
+    let i = ((30 * w + 30) * 4) as usize;
+    let centre = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
+    assert_eq!(centre[3], 0x80, "alpha");
+    assert_eq!(&centre[..3], &[0, 0, 255], "straight, not premultiplied");
 }

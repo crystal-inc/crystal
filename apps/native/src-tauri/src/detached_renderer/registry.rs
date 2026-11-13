@@ -268,7 +268,7 @@ impl DetachedHost for RenderHost {
         contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         host_dead(RenderHost::export_node_artifact(self, render_core::render::engine::NodeExportRequest {
-            node_id: id, scale, format, quality, contents_only,
+            node_id: id, scale, format, quality, contents_only, time_s: 0.0,
         }))?.ok_or_else(|| "detached-renderer: export-failed".to_owned())
     }
 

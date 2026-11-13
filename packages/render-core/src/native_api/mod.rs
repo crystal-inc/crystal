@@ -856,6 +856,7 @@ mod metal_tests {
                 format: 0,
                 quality: 100,
                 contents_only: true,
+                time_s: 0.0,
             },
             accepted: accepted_tx,
             outcome: outcome_tx,
