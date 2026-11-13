@@ -61,6 +61,17 @@ describe('Tokens titlebar actions', () => {
     expect(onPin).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the shell hover background for both header actions', async () => {
+    await renderWithDoc(<TokensTitlebarActions onPinToCanvas={vi.fn()} />);
+
+    for (const name of ['Pin to canvas', 'More token options']) {
+      const action = screen.getByRole('button', { name });
+      expect(action.classList.contains('hover:bg-app-control-hover')).toBe(
+        true,
+      );
+    }
+  });
+
   it('offers JSON view, with file actions moved to the view header', async () => {
     await openMenu();
 

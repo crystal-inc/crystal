@@ -137,6 +137,10 @@ interface NavigationActions {
 }
 
 const EMPTY_AGENT_MODELS = [] as const;
+const LEFT_PANEL_TOGGLE_CLASS_NAME = cn(
+  TOP_BAR_ICON_BUTTON_CLASS_NAME,
+  'pointer-events-auto aria-pressed:bg-app-control aria-pressed:hover:bg-app-control-hover',
+);
 
 const UNMEASURED_PANE_INSETS = {
   top: WORK_SURFACE_PANE_INSET,
@@ -515,8 +519,8 @@ function PrimaryEditorBody({
                             aria-pressed={workSpace.tokensOpen}
                             data-editor-chrome-enter='top'
                             className={cn(
-                              TOP_BAR_ICON_BUTTON_CLASS_NAME,
-                              'group/tokens pointer-events-auto ml-1.5 shrink-0 items-center aria-pressed:bg-app-control',
+                              LEFT_PANEL_TOGGLE_CLASS_NAME,
+                              'group/tokens ml-1.5',
                             )}
                             onClick={workSpace.showTokens}
                           >
@@ -534,8 +538,8 @@ function PrimaryEditorBody({
                             aria-pressed={workSpace.componentsOpen}
                             data-editor-chrome-enter='top'
                             className={cn(
-                              TOP_BAR_ICON_BUTTON_CLASS_NAME,
-                              'group/components pointer-events-auto ml-0.5 shrink-0 items-center aria-pressed:bg-app-control',
+                              LEFT_PANEL_TOGGLE_CLASS_NAME,
+                              'group/components ml-0.5',
                             )}
                             onClick={workSpace.showComponents}
                           >

@@ -423,6 +423,20 @@ describe('primary editor AppShell composition', () => {
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
+  it('keeps the same hover surface on the Tokens and Components toggles', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    for (const name of ['Tokens', 'Components']) {
+      const toggle = screen.getByRole('button', { name });
+      expect(toggle.classList.contains('hover:bg-app-control-hover')).toBe(
+        true,
+      );
+      expect(
+        toggle.classList.contains('aria-pressed:hover:bg-app-control-hover'),
+      ).toBe(true);
+    }
+  });
+
   it('starts a fresh project closed despite a legacy open-workspace preference', () => {
     localStorage.setItem('editor:panel:workSpace:collapsed', 'false');
 
@@ -554,11 +568,14 @@ describe('primary editor AppShell composition', () => {
     expect(handles).toHaveLength(1);
     const resizeHandle = handles[0];
 
-    expect(resizeHandle?.getAttribute('aria-valuemin')).toBe('320');
-    expect(resizeHandle?.getAttribute('aria-valuemax')).toBe('900');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('340');
+    expect(resizeHandle?.getAttribute('aria-valuemin')).toBe('300');
+    expect(resizeHandle?.getAttribute('aria-valuemax')).toBe('420');
     resizeHandle?.focus();
+    await user.keyboard('{Home}');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('300');
     await user.keyboard('{End}');
-    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('900');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('420');
 
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
@@ -566,7 +583,7 @@ describe('primary editor AppShell composition', () => {
       within(screen.getByRole('region', { name: 'Tokens' }))
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
-    ).toBe('900');
+    ).toBe('420');
   });
 
   it('keeps pointer resizing interactive inside the transparent editor shell', () => {
@@ -578,11 +595,11 @@ describe('primary editor AppShell composition', () => {
       name: 'Resize panel',
     })[0];
 
-    fireEvent.pointerDown(resizeHandle, { clientX: 420, pointerId: 1 });
-    fireEvent.pointerMove(resizeHandle, { clientX: 500, pointerId: 1 });
-    fireEvent.pointerUp(resizeHandle, { clientX: 500, pointerId: 1 });
+    fireEvent.pointerDown(resizeHandle, { clientX: 340, pointerId: 1 });
+    fireEvent.pointerMove(resizeHandle, { clientX: 380, pointerId: 1 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 380, pointerId: 1 });
 
-    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('500');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('380');
   });
 
   it('removes the drag cursor layer if a resizing panel unmounts', () => {
@@ -594,7 +611,7 @@ describe('primary editor AppShell composition', () => {
     ).getAllByRole('separator', { name: 'Resize panel' })[0]!;
     resizeHandle.setPointerCapture = vi.fn();
 
-    fireEvent.pointerDown(resizeHandle, { clientX: 420, pointerId: 1 });
+    fireEvent.pointerDown(resizeHandle, { clientX: 340, pointerId: 1 });
 
     const cursorLayer = [
       ...document.body.querySelectorAll<HTMLElement>('div'),
