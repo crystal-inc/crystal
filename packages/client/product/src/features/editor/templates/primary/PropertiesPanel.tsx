@@ -38,7 +38,7 @@ import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/pro
 import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
-import { PreviewSplitButton } from '@/features/editor/ui/properties/sections/PreviewSplitButton';
+import { BrowserPreviewButton } from '@/features/editor/ui/properties/sections/BrowserPreviewButton';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 
 export function PrimaryPropertiesPanel() {
@@ -160,7 +160,7 @@ function SelectionInspector({
             ids={selection.nodeIds}
             action={
               <div className='flex items-center gap-1'>
-                <PreviewSplitButton selection={selection} />
+                <BrowserPreviewButton selection={selection} />
                 {isMultiInstanceSelection && (
                   <InstanceOptionsMenu
                     targets={targets.map(({ target }) => target)}

@@ -73,12 +73,8 @@ const CODE_FIELDS = [
   { field: 'html', label: 'HTML' },
 ] as const;
 
-/** The words a warning shows; shared by entry and aggregate rows. */
-export function behaviorWarningText(warning: BehaviorWarning): string {
-  return warning.kind === 'missing-navigate-target'
-    ? 'Navigate target missing'
-    : warning.message;
-}
+/** Shared by entry and aggregate rows that hold a dangling navigation target. */
+export const MISSING_NAVIGATE_TARGET_WARNING = 'Navigate target missing';
 
 /** The trigger an entry reacts to, as one small muted glyph; its name is the tooltip. */
 export function BehaviorKindIcon({ kind }: { kind: BehaviorKind }) {
@@ -212,7 +208,7 @@ export function BehaviorEntryRow({
         {warning && (
           <Properties.Field>
             <span className='text-caption text-danger'>
-              {behaviorWarningText(warning)}
+              {MISSING_NAVIGATE_TARGET_WARNING}
             </span>
           </Properties.Field>
         )}

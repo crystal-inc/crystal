@@ -1750,7 +1750,7 @@ creates still carries its own WebRTC globals. Navigation is the limit that
 remains: a page can navigate its own frame (`location.href = …`), and that
 request cannot be prevented from inside an iframe — a sandbox stops only
 top-level navigation and CSP has no directive for a frame's own navigation.
-Focus restores the twin when its frame loads something it did not ask for.
+An embedding host owns navigation handling; the runtime cannot block it.
 
 **Standalone pages.** With `behavior: { host: 'standalone', additionalRoots }`
 and one selected root, each additional root (an existing node-subtree frame,
@@ -1780,7 +1780,7 @@ Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
 `crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
 `crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
-forwarded key (Escape, Alt+F and the editor's zoom shortcuts; none of them
+forwarded key (Escape and the editor's zoom shortcuts; none of them
 while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
 `crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
 with focus in the twin (released too on blur, hiding or uninstall); Space typed

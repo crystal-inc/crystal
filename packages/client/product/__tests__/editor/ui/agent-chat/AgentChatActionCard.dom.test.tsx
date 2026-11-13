@@ -11,9 +11,9 @@ afterEach(cleanup);
 const card: ChatComponentArtifact = {
   kind: 'ui',
   component: 'action-card',
-  id: 'action:focus',
-  title: 'Test animations',
-  action: { type: 'open-focus', pageId: 'page', nodeId: 'hero' },
+  id: 'action:project',
+  title: 'Connect source',
+  action: { type: 'connect-project', directory: '/projects/site' },
   references: [],
 };
 it('prevents duplicate pending clicks and allows another attempt after an action fails', async () => {
@@ -26,9 +26,9 @@ it('prevents duplicate pending clicks and allows another attempt after an action
       }),
   );
   render(<AgentChatComponent artifact={card} onAction={execute} />);
-  await user.click(screen.getByRole('button', { name: 'Open' }));
+  await user.click(screen.getByRole('button', { name: 'Connect' }));
   expect(screen.getByRole('button').hasAttribute('disabled')).toBe(true);
-  await user.click(screen.getByRole('button', { name: 'Opening…' }));
+  await user.click(screen.getByRole('button', { name: 'Connecting…' }));
   expect(execute).toHaveBeenCalledOnce();
   rejectAction(new Error('Frame no longer exists'));
   await waitFor(() =>
@@ -37,13 +37,13 @@ it('prevents duplicate pending clicks and allows another attempt after an action
     ),
   );
   expect(screen.getByRole('button').hasAttribute('disabled')).toBe(false);
-  await user.click(screen.getByRole('button', { name: 'Open' }));
+  await user.click(screen.getByRole('button', { name: 'Connect' }));
   expect(execute).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 it('leaves a card readable when its originating workspace is unavailable', () => {
   render(<AgentChatComponent artifact={card} />);
-  expect(screen.getByText('Test animations')).toBeTruthy();
+  expect(screen.getByText('Connect source')).toBeTruthy();
   expect(screen.getByRole('button').hasAttribute('disabled')).toBe(true);
 });
 

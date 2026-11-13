@@ -14,7 +14,6 @@ import {
   type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
-import type { FocusDiagnostic } from '@/features/focus-mode/core/stores/focusTwinReport';
 import type { BehaviorDependencies } from './behaviorScope';
 
 /** One node — concrete or an instance layer — carrying one listed entry. */
@@ -25,9 +24,10 @@ export interface BehaviorOwner {
   readonly entryId: string;
 }
 
-export type BehaviorWarning =
-  | { readonly kind: 'missing-navigate-target'; readonly frameId: string }
-  | { readonly kind: 'diagnostic'; readonly message: string };
+export interface BehaviorWarning {
+  readonly kind: 'missing-navigate-target';
+  readonly frameId: string;
+}
 
 export interface AggregatedBehaviorRow {
   readonly key: string;
@@ -49,7 +49,6 @@ export interface CollectAggregatedBehaviorInput {
   readonly rootIds: readonly string[];
   /** List the roots' own entries first; otherwise only their descendants'. */
   readonly includeRoots: boolean;
-  readonly diagnostics: readonly FocusDiagnostic[];
   /** Filled with what this aggregation read, for scoped invalidation. */
   readonly dependencies?: BehaviorDependencies;
 }
@@ -64,22 +63,11 @@ interface Contribution {
 
 /**
  * What is wrong with one entry, or `null`. A navigate entry whose target no
- * longer exists holds a dangling soft reference. A twin diagnostic names the
- * entry by id — a runtime one also by the node it ran on, while a rejected
- * navigate names its TARGET as the node, so it is matched by the entry alone.
- *
- * Twin diagnostics are NOT applied to `inherited` entries. The twin reports a
- * node by `data-crystal-id`, which every occurrence of a component layer
- * shares (behavior is admitted per node id), so a diagnostic cannot say which
- * instance it came from; applying it would flag every instance. The same
- * diagnostic still marks the entry where it is edited — on the component.
+ * longer exists holds a dangling soft reference.
  */
 export function behaviorEntryWarning(
   entry: BehaviorEntry,
-  ownerNodeId: string,
   graph: SceneGraphLike,
-  diagnostics: readonly FocusDiagnostic[],
-  inherited = false,
 ): BehaviorWarning | null {
   if (
     entry.kind === 'navigate' &&
@@ -88,13 +76,7 @@ export function behaviorEntryWarning(
   ) {
     return { kind: 'missing-navigate-target', frameId: entry.navigate.frameId };
   }
-  if (inherited) return null;
-  const diagnostic = diagnostics.find(
-    (d) =>
-      d.entryId === entry.id &&
-      (d.nodeId === ownerNodeId || entry.kind === 'navigate'),
-  );
-  return diagnostic ? { kind: 'diagnostic', message: diagnostic.message } : null;
+  return null;
 }
 
 function ownEntries(node: BaseNode): readonly BehaviorEntry[] {
@@ -217,7 +199,6 @@ function contributeDescendants(
 function groupRows(
   contributions: readonly Contribution[],
   graph: SceneGraphLike,
-  diagnostics: readonly FocusDiagnostic[],
 ): readonly AggregatedBehaviorRow[] {
   const rows: {
     key: string;
@@ -235,13 +216,7 @@ function groupRows(
     const ownerKey = `${sceneTargetKey(owner.target)}|${entry.id}`;
     if (seen.has(ownerKey)) continue;
     seen.add(ownerKey);
-    const warning = behaviorEntryWarning(
-      entry,
-      owner.nodeId,
-      graph,
-      diagnostics,
-      inherited,
-    );
+    const warning = behaviorEntryWarning(entry, graph);
     if (warning) {
       rows.push({
         key: `warning|${sceneTargetKey(owner.target)}|${entry.id}`,
@@ -304,7 +279,7 @@ export function collectAggregatedBehavior(
     }
   }
   for (const id of roots) contributeDescendants(out, input, id);
-  return groupRows(out, input.graph, input.diagnostics);
+  return groupRows(out, input.graph);
 }
 
 /** Roots in order, without any that sits inside another root's subtree. */
@@ -334,7 +309,6 @@ export function collectInstanceLayerBehavior(input: {
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly layer: ResolvedSceneTarget;
-  readonly diagnostics: readonly FocusDiagnostic[];
   readonly dependencies?: BehaviorDependencies;
 }): readonly AggregatedBehaviorRow[] {
   const { layer } = input;
@@ -353,5 +327,5 @@ export function collectInstanceLayerBehavior(input: {
     layer.target.instanceId,
     layer.target,
   );
-  return groupRows(out, input.graph, input.diagnostics);
+  return groupRows(out, input.graph);
 }

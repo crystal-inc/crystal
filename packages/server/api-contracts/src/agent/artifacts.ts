@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentChatComponentSchema } from './chat-components';
+import { PersistedAgentChatComponentSchema } from './compatibility/index';
 import { AgentLocalFileSchema } from '../local-ai/files';
 
 export const AgentImageAssetRefSchema = z
@@ -20,7 +20,7 @@ const AgentUiArtifactSchema = z
   .transform(({ kind, id, references, ...component }, context) => {
     // The RPC contract uses Zod 3; tool JSON Schema uses Zod 4.
     // Validate the component with its owner without duplicating its fields.
-    const parsed = AgentChatComponentSchema.safeParse(component);
+    const parsed = PersistedAgentChatComponentSchema.safeParse(component);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         context.addIssue({

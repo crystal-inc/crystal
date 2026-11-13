@@ -32,8 +32,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   the import. Sticky stories keep one owner and local alternatives captured
   from that owner alone. Conversion uses native editable component variants,
   with the definitions beside the page and one placed instance in its original
-  slot. Focus switches the instance presentation through an opt-in transient
-  variant API; document scrolling and controls preserve the normal continuation.
+  slot. The HTML runtime switches the instance presentation through an opt-in
+  transient variant API; document scrolling and controls preserve the normal continuation.
   Global navigation, cookie notices and neighboring sections are never repeated
   as scene content. Each copied local tree reserves unique transport keys in
   the capture session, preserves original identity and remaps every local reference.
@@ -89,7 +89,7 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   bottom-anchored, and an ordinary overflow ancestor does not change their fixed
   containing block. Own identity transforms preserve that anchor; ancestor
   identity transforms still establish a containing block and remain guarded.
-  Fixed bottom inset is retained for Focus viewport resize.
+  Fixed bottom inset is retained for HTML preview viewport resize.
 - Generated `::before`/`::after` styles are read before materializing any spans
   or suppressing the source pseudos. Changing the DOM between those reads can
   change selectors such as `:has(span)` and forces repeated style flushes.
@@ -122,7 +122,7 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   merge into a supported candidate when it is admitted. Budget diagnostics
   identify the phase, limit and counts.
   `@repo/workspace/web-import` resolves these records to ordinary behavior
-  entries consumed by the existing Focus Mode runtime. Capture does not execute
+  entries consumed by the HTML preview runtime. Capture does not execute
   or copy arbitrary source event handlers, form submissions or hidden UI states.
 - A full extraction reads at most four image resources concurrently: the current
   resource plus three upcoming reads. Completed lookahead occupies a slot until

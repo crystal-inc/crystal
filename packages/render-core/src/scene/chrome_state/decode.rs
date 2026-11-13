@@ -75,12 +75,6 @@ use crate::delta::generated_layout_v2::{
     CHROME_SNAP_LINE_OFFSET_FROM, CHROME_SNAP_LINE_OFFSET_TO, CHROME_SNAP_LINE_OFFSET_VALUE,
     CHROME_SNAP_LINE_RECORD_SIZE,
 };
-use crate::delta::generated_layout_v2::{
-    CHROME_FOCUS_DIM_OFFSET_ALPHA, CHROME_FOCUS_DIM_OFFSET_H, CHROME_FOCUS_DIM_OFFSET_ROTATION,
-    CHROME_FOCUS_DIM_OFFSET_SKEW, CHROME_FOCUS_DIM_OFFSET_W, CHROME_FOCUS_DIM_OFFSET_X,
-    CHROME_FOCUS_DIM_OFFSET_Y, CHROME_FOCUS_DIM_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_FOCUS_DIM,
-};
-
 use super::super::apply_delta_v2::{Cursor, DeltaError};
 use super::types::*;
 use crate::delta::generated_layout_v2::*;
@@ -275,7 +269,6 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let component_selection_color = u32_at(buf, CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR);
     let has_marquee = flags & CHROME_HEADER_FLAG_HAS_MARQUEE != 0;
     let has_hover = flags & CHROME_HEADER_FLAG_HAS_HOVER != 0;
-    let has_focus_dim = flags & CHROME_HEADER_FLAG_HAS_FOCUS_DIM != 0;
     let hover_uses_component_accent =
         has_hover && flags & CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT != 0;
 
@@ -370,38 +363,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
-    // -- focus-dim record (gated on flag) — world box + wash alpha ----------
-    // Always consumed when flagged, so the groups behind it stay aligned even
-    // when the record itself is rejected. A non-finite placement drops the dim
-    // (nothing to keep clear means no wash at all, never a whole-canvas wash);
-    // `read_box` already sanitizes w/h. Alpha is clamped into 0..=1, and a
-    // non-finite alpha reads as no wash.
-    if has_focus_dim {
-        let rec = c.take(CHROME_FOCUS_DIM_RECORD_SIZE)?;
-        let rect = read_box(
-            rec,
-            0,
-            CHROME_FOCUS_DIM_OFFSET_X,
-            CHROME_FOCUS_DIM_OFFSET_Y,
-            CHROME_FOCUS_DIM_OFFSET_W,
-            CHROME_FOCUS_DIM_OFFSET_H,
-            CHROME_FOCUS_DIM_OFFSET_ROTATION,
-            Some(CHROME_FOCUS_DIM_OFFSET_SKEW),
-        );
-        let a = f32_at(rec, CHROME_FOCUS_DIM_OFFSET_ALPHA);
-        let alpha = if a.is_finite() {
-            a.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        if rect.x.is_finite()
-            && rect.y.is_finite()
-            && rect.rotation.is_finite()
-            && rect.skew.is_finite()
-        {
-            state.focus_dim = Some(ChromeFocusDim { rect, alpha });
-        }
-    }
+    super::compatibility::skip_retired_overlay(&mut c, flags)?;
 
     // -- hover contour vertices (length in the header, gated on the flag) --
     // The vertex group is ALWAYS walked, because its length is what says where
