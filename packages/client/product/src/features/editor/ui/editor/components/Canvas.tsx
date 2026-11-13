@@ -6,6 +6,7 @@ import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 import type { ReactNode } from 'react';
 import { FocusOverlay } from '@/features/focus-mode/ui/FocusOverlay';
+import { CommentLayer } from '@/features/comments/ui/CommentLayer';
 
 /** Full canvas experience — root + drop overlay + image placer + canvas context menu. */
 export function EditorCanvas({ children }: { children?: ReactNode }) {
@@ -18,6 +19,7 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
           <TextEditorOverlay />
           <FocusOverlay />
           <AgentCanvasOverlay />
+          <CommentLayer />
           {children}
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>

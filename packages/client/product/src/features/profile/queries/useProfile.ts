@@ -36,10 +36,11 @@ export function useProfile(): UseProfileResult {
   };
 }
 
-export function useProfileData() {
+export function useProfileData(options: { enabled?: boolean } = {}) {
   // Mailbox confirmation happens outside the app; returning must refresh identity.
   return useQuery({
     ...orpc.profile.get.queryOptions(),
     refetchOnWindowFocus: 'always',
+    enabled: options.enabled ?? true,
   });
 }
