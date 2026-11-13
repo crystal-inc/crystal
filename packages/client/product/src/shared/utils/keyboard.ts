@@ -62,7 +62,7 @@ export function formatShortcutKeys(keys: readonly string[]): string {
     .join(isApplePlatform ? '' : '+');
 }
 
-/** The fields key matching reads — a `KeyboardEvent`, or a key reported from elsewhere (the Focus twin). */
+/** The fields key matching reads — a `KeyboardEvent`, or a forwarded key. */
 export type KeyLike = Pick<
   KeyboardEvent,
   'key' | 'code' | 'isComposing' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'

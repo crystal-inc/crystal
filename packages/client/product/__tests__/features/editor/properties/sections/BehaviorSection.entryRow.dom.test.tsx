@@ -21,7 +21,6 @@ import { createFakeAgentSessionService } from '@test/features/agent/_fakeAgentSe
 import { renderWithProductData } from '../../../../_test-utils';
 import { BehaviorSection } from '@/features/editor/ui/properties/sections/BehaviorSection';
 import { useBehaviorRewriteStore } from '@/features/editor/core/stores/behaviorRewrite';
-import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 
 const LIFT = createBehaviorEntry({
@@ -77,7 +76,6 @@ async function open(user: UserEvent, n: number) {
 afterEach(() => {
   cleanup();
   clearLiveTestScene();
-  useFocusTwinReportStore.getState().resetSession();
   useBehaviorRewriteStore.setState({ byEntry: {} });
 });
 

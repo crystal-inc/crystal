@@ -1,4 +1,5 @@
-import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
+import type { AgentChatAction } from '@repo/api-contracts';
+import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 import type { ExternalBrowserHost } from '@/platform';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
@@ -6,7 +7,7 @@ import { ACTION_PRESENTATION, actionDestination } from './actionPresentation';
 import { AgentChatBrowserMenu } from './AgentChatBrowserMenu';
 
 export type ChatActionArtifact = Extract<
-  AgentArtifact,
+  CurrentChatComponentArtifact,
   { kind: 'ui'; component: 'action-card' }
 >;
 

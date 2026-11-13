@@ -1,7 +1,7 @@
 import type {
-  AgentSessionEvent,
-  AgentSessionEventPayload,
-} from '@repo/api-contracts';
+  AgentTimelineEvent as AgentSessionEvent,
+  AgentTimelineEventPayload as AgentSessionEventPayload,
+} from '@/features/agent/domain/agentTimeline';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildAgentChatView } from '@/features/agent/domain/agentChatView';
 import {

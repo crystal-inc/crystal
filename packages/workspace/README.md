@@ -377,15 +377,15 @@ for both dashboard and Insert imports. After assigning every node its final id,
 `applyCapturedBehaviors` resolves source identities into normal behavior entries:
 same-document anchors, conservative fixed/sticky header scroll behavior, and
 captured own-layer CSS hover/active/focus-visible endpoints. These travel with
-the document into the existing Focus Mode runtime. Measured text fragments do
+the document into the HTML preview runtime. Measured text fragments do
 not duplicate their source element's interaction, and text coalescing preserves
 interaction-bearing elements and referenced targets.
 
 Native scroll owners retain their measured content space, nonzero/RTL offset,
 loop endpoints and observed controls. Pinned stories lower to one placed instance
 and editable component variants beside the website; only the website is a
-placement root. Focus switches the active variant, preserves the document's
-normal continuation and releases listeners on patch/disposal. Control lookup is
+placement root. The HTML runtime switches the active variant, preserves the
+document's normal continuation and releases listeners on patch/disposal. Control lookup is
 scoped to the active occurrence, so inactive alternatives do not log missing
 controls and nested native arrows do not operate the containing story.
 

@@ -230,8 +230,6 @@ canvas-autocomplete   — the canvas ghost: a .crystal window around the selecti
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
-focus-mode            — Focus: a frame's live, behavior-running HTML twin over the
-                        dimmed canvas, with its bar, devices and report
 ```
 
 **Browser capture** — select / insert / copy from the built-in browser
@@ -678,108 +676,6 @@ The finished file is held in memory before it is saved, about 300 MB in the wors
 case (60 s). Limitation: stateful fills draw their first state at every frame, so
 motion driven by pointer or state is absent from the video.
 
-## Focus mode
-
-`features/focus-mode` shows one frame as its live HTML twin — the
-`@repo/engine/html-export` document with behavior running — in a sandboxed
-(`allow-scripts`) iframe laid exactly over the frame on a dimmed canvas
-(render-core paints the dim from `getFocusFrameId`). It is entered from the
-**Preview** split button in the properties panel — where the host has an
-embedded browser the main button is **Open in browser** and the arrow lists it
-and Focus; on web the main button is Focus and the arrow lists Focus only —
-from the canvas context menu, or with
-**Alt+F** (Option+F on macOS; `FOCUS_SHORTCUT` in the editor's shortcut table;
-plain `F` is the Frame tool). Alt+F inside Focus leaves it, from the editor window or from the
-twin, which forwards it unless a page text field has focus.
-`resolveFocusFrame` decides the frame: the single top-level frame that is, or
-contains, the whole selection (an instance layer anchors through its instance),
-judged by parenting config, so a section, slice or group root offers nothing.
-
-Behavior code in the twin has no `fetch`, XHR, WebSocket or WebRTC, but it can
-still navigate its own frame, and that request cannot be prevented from inside
-an iframe; Focus restores the twin when the frame loads something it did not
-ask for.
-
-The `focusMode` store holds `{ frameId, device, customWidth, history }`. `history` is the
-frames navigated away from in this session: a twin's `crystal.navigate` pushes,
-`crystal.back` pops, and a navigate target that is not a focusable top-level
-frame on the page becomes a diagnostic instead. The device is one of
-`FOCUS_DEVICES` (`full` follows the frame), remembered per workspace in
-`canvasPreferences.focusDevices`; exit keeps it. Focus exits on a document
-switch through `installFocusModeDocumentScope`, installed by
-`useBootstrapWorkspace`, and on page removal or deletion of the focused frame
-through `FocusTwin`.
-
-The **W** field and right-edge resize handle set a session-local custom preview
-width, shown as **Custom** in the device picker. The existing Auto Layout,
-Fill/Hug, bounds, horizontal Wrap, text sizing and constraints reflow at that
-width; no breakpoint rules are inferred. This changes the viewport only: it
-does not resize authored nodes, write document history, or replace the live
-iframe and its behavior state. The handle accounts for canvas zoom/rotation;
-Escape, lost capture and blur cancel its active drag. Arrow keys adjust width
-while it is focused, and other editor shortcuts remain suspended. Choosing a
-preset or entering/exiting Focus clears the custom width; in-session navigation
-retains it. Height still follows the chosen preset or Full frame. The inner
-main follows actual iframe width even when the session started at a preset.
-
-`FocusTwin` owns one twin session. The iframe is keyed on doc, page, frame and
-device, so entry, a device change and navigate / back REMOUNT it with a fresh
-`serializeTwin`; every other change reaches it as a keyed patch, coalesced to
-one per animation frame. It serializes the EFFECTIVE scene
-(`effectiveExportReader`), so live gesture previews show, and listens to the
-page graph, the page list, LocalScene and the component sources the frame
-renders (`collectReferencedComponentPages`: other pages wholesale, sets on the
-same page by root). Encoded images (128, by content hash) and font tuples (64,
-re-resolved each session) come from `focusAssetCache`, a per-document cache
-scope.
-
-- **Input.** A click on the dimmed canvas, Esc, Alt+F or the bar's ✕ exits;
-  a drag or a Space-held click pans; the wheel pans or zooms. The twin forwards
-  Escape, Alt+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
-  the canvas on a modifier wheel or pinch and otherwise pans only by the axes
-  the page could not scroll itself. Panning works over the twin as over the
-  canvas: while Space is held — in the editor window, or in the twin, which
-  reports `crystal:pan-hold` (never for Space typed into a field or pressed on
-  a button) — the twin takes no pointer events, so the press reaches the
-  catcher beneath it, which pans from the first pixel with a grab cursor and
-  keeps keyboard focus where it was; releasing Space makes the page
-  interactive again at once. A middle-button drag that starts in the twin
-  never reaches the page: the twin posts `crystal:pan` steps in screen px and
-  `FocusTwin` pans the camera by them, as a middle drag on the canvas does. Cmd-click (Ctrl-click off Apple platforms) in the twin
-  selects the layer under the pointer, exactly as on the canvas: the twin keeps
-  the click from the page and posts its occurrence key, and
-  `twinOccurrenceTarget` maps it to the node, or to the instance-layer target
-  for a layer rendered by an instance; Focus stays open and a stale key is
-  ignored. As on the canvas, Shift does not make that click additive.
-- **Inspect.** While that select modifier is held — pressed in the editor
-  window or in the twin (the twin reports `crystal:modifier`) — the twin looks
-  like the canvas: the element under the pointer gets the canvas hover outline
-  (1.5 px) and every selected layer the twin shows gets the selection outline
-  (1 px hairline), in the theme's `--selection` colour or the component accent
-  (`COMPONENT_SELECTION_COLOR`) for a component-family layer, exactly as the
-  canvas chrome picks them. The geometry is the twin's own (`crystal:inspect-
-geometry`), not the canvas's, so it matches a device viewport, reflowed
-  layout and live page state; `FocusTwin` sends the selection's occurrence keys
-  (`twinOccurrenceKeys`) and the overlay maps each quad through
-  `twinPointToCanvas` into an SVG layer above the twin, clipped to it and never
-  taking the pointer. It follows selection changes (a Cmd-click), scroll,
-  resize, patches and camera moves. There are no resize handles and no labels:
-  inside a frame the canvas shows no container labels either, and the frame's
-  own name is already visible above the twin. Releasing the key, or the editor
-  window losing focus, turns it off at once; off, nothing is drawn and the twin
-  behaves as before. The keyboard guard lets a bare Meta / Control press
-  through so the editor window can see it.
-- **Keyboard guard.** While Focus is open a capture listener suspends editor
-  shortcuts. Inputs and open menus keep their keys, the Focus bar keeps its own
-  (they never bubble to editor shortcuts), and Space, canvas zoom and the
-  devtools toggle pass.
-- **Report.** `focusTwinReport` holds the session's status, export warnings,
-  runtime diagnostics (deduplicated, at most 100) and patch failures. The bar
-  shows the warnings (each selects its node) and a failure; diagnostics mark
-  the entry in the Behavior section. The first patch failure reloads the twin once; a second stops
-  patching until the next session. An iframe load nobody asked for — page
-  script navigating it away — restores the last full serialization.
-
 ## Comments
 
 `features/comments` pins comment threads on the canvas; they are stored in the
@@ -802,7 +698,6 @@ chat, and records an agent message (`Crystal`) carrying the turn, so every
 collaborator sees the hand-off; this client updates its status when it sees the
 turn end. The compact document store does not carry comments yet: there the
 tool is disabled.
-
 
 The **Behavior** section (after Appearance) edits a layer's
 `NodeComponents.behavior` entries. A single concrete layer lists its own
