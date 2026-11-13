@@ -6,7 +6,7 @@ import { currentStableRelease } from '../../server/downloads/current-stable-rele
 
 export const metadata = pageMetadata(
   '/download',
-  'Download Crystal for Mac',
+  'Download Crystal',
   'Get the latest stable release of Crystal for a Mac with Apple Silicon or Intel.',
 );
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ export default async function DownloadPage() {
   return (
     <LandingFormScreen label='Crystal downloads'>
       <div className={styles.formContent}>
-        <h1 className={styles.title}>Download Crystal for Mac.</h1>
+        <h1 className={styles.title}>Download Crystal</h1>
         {release ? (
           <MacDownloadOptions
             appleSilicon={release.appleSilicon}
