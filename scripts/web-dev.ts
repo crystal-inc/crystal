@@ -61,7 +61,8 @@ async function main(): Promise<void> {
     parseSlotArgument(process.argv.slice(2)),
   );
   console.log(`${describeDevStack(stack, 'web')}. Ctrl+C stops this session.`);
-  prepareBenchWorkspaces((message) => console.warn(`[web:dev] ${message}`));
+  if (process.argv.includes('--bench-workspaces'))
+    prepareBenchWorkspaces((message) => console.warn(`[web:dev] ${message}`));
   child = spawn('bash', [privateLauncher, '--slot', String(stack.slot)], {
     cwd: root,
     env: { ...process.env, ...devStackEnv(stack) },
