@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacDownloadOptions } from '../mac-download-options';
 
@@ -10,6 +11,8 @@ const macUserAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
 });
 
@@ -19,7 +22,7 @@ describe('MacDownloadOptions', () => {
     ['x86', 'Intel', '/intel.dmg', 'Apple Silicon'],
   ])(
     'recommends the installer matching %s',
-    async (architecture, chip, href, other) => {
+    async (architecture, _chip, href, other) => {
       const getHighEntropyValues = vi.fn().mockResolvedValue({ architecture });
       vi.stubGlobal('navigator', {
         userAgent: macUserAgent,
@@ -28,7 +31,7 @@ describe('MacDownloadOptions', () => {
       });
       render(<MacDownloadOptions {...release} />);
       const link = await screen.findByRole('link', {
-        name: 'Download for ' + chip,
+        name: 'Download Crystal',
       });
       expect(link.getAttribute('href')).toBe(href);
       expect(getHighEntropyValues).toHaveBeenCalledWith(['architecture']);
@@ -74,5 +77,88 @@ describe('MacDownloadOptions', () => {
         .getAllByRole('link')
         .every((link) => link.closest('details:not([open])')),
     ).toBe(true);
+  });
+
+  it('captures one pageview and both deliberate installer clicks without changing either link', async () => {
+    const receipt = 'a'.repeat(64);
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('hidden');
+    window.history.replaceState(null, '', `/download#${receipt}`);
+    vi.stubGlobal('navigator', {
+      userAgent: macUserAgent,
+      userAgentData: {
+        platform: 'macOS',
+        getHighEntropyValues: async () => ({ architecture: 'arm' }),
+      },
+      maxTouchPoints: 0,
+    });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+
+    render(<MacDownloadOptions {...release} />);
+    const primary = await screen.findByRole('link', {
+      name: 'Download Crystal',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    const capture = fetchMock.mock.calls.map(([url, options]) => {
+      expect(url).toBe('/api/download-events');
+      expect(options).toEqual(
+        expect.objectContaining({
+          method: 'POST',
+          keepalive: true,
+          credentials: 'omit',
+        }),
+      );
+      return JSON.parse(String(options?.body));
+    });
+    expect(capture).toEqual([
+      {
+        event: 'download_page_viewed',
+        pageId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      },
+    ]);
+    const pageId = capture[0].pageId;
+
+    expect(primary.getAttribute('href')).toBe('/arm.dmg');
+    await user.click(primary);
+    await user.click(screen.getByText('Other version'));
+    const intel = screen.getByRole('link', { name: 'Download for Intel' });
+    expect(intel.getAttribute('href')).toBe('/intel.dmg');
+    await user.click(intel);
+    expect(
+      fetchMock.mock.calls
+        .slice(1)
+        .map(([, options]) => JSON.parse(String(options?.body))),
+    ).toEqual([
+      { event: 'download_clicked', pageId, architecture: 'aarch64', receipt },
+      { event: 'download_clicked', pageId, architecture: 'x86_64', receipt },
+    ]);
+  });
+
+  it('omits invalid fragments when downloading from the public page', async () => {
+    window.history.replaceState(null, '', '/download#plain-fragment');
+    vi.stubGlobal('navigator', { userAgent: macUserAgent, maxTouchPoints: 0 });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<MacDownloadOptions {...release} />);
+    await user.click(screen.getByText('Choose your Mac version'));
+    await user.click(screen.getByRole('link', { name: 'Download for Intel' }));
+    expect(JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body))).toEqual({
+      event: 'download_clicked',
+      pageId: expect.any(String),
+      architecture: 'x86_64',
+    });
   });
 });
