@@ -516,6 +516,7 @@ fn accepted_export_pins_modifier_before_live_batch_is_drained() {
         format: 0,
         quality: 100,
         contents_only: false,
+        time_s: 0.0,
     };
     let mut state = rectangle_fixture(1);
     settle(&mut state, "export-initial");

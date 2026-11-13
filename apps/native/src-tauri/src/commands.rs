@@ -803,6 +803,7 @@ pub async fn begin_export_node(
             format,
             quality,
             contents_only,
+            time_s: 0.0,
         })
         .map_err(|_| "host dead".to_string())
     })

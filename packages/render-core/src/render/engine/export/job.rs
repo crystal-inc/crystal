@@ -206,6 +206,9 @@ pub(crate) struct ExportJob {
     /// USER's choice — the two must never share a quality decision.
     pub format: u32,
     pub quality: u32,
+    /// The program time (seconds) every program of the job draws at: the node
+    /// request's `time_s`, `0` for every other request.
+    pub program_time_s: f32,
     /// Exact device crop within the ceil-sized surface (Slice raster only).
     pub paint_clip: Option<(f32, f32)>,
     /// The program definitions pinned when the request was accepted.

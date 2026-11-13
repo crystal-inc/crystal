@@ -1,9 +1,11 @@
 //! [`ExportPrograms`]: the programs of an export — one FROZEN frame.
 //!
 //! An export is a document, not a moment of the canvas: every program draws at
-//! time 0 with no pointer, and a stateful fill draws its FIRST frame, computed
-//! on its own buffers — never the state the live canvas has stepped to. Two
-//! exports of one scene are therefore the same pixels whenever they run.
+//! the export's own time (0 unless the request names one — a video frame does)
+//! with no pointer, and a stateful fill draws its FIRST frame, computed on its
+//! own buffers — never the state the live canvas has stepped to, whatever the
+//! time. Two exports of one scene at one time are therefore the same pixels
+//! whenever they run.
 //!
 //! `pixelScale` is the raster density the shader lands at on the surface being
 //! drawn (the export, an island, an effect-content bake), read off the canvas
@@ -28,15 +30,19 @@ use crate::scene::paint_data::ProgramUse;
 /// export runs never reaches its pixels.
 pub struct ExportPrograms<'a> {
     store: RefCell<&'a mut ProgramStore>,
+    /// The one frame every program of this export draws at.
+    frame: ProgramFrame,
     /// Nodes drawn without their program effects (their content could not be
     /// baked), in paint order.
     omitted: RefCell<Vec<u32>>,
 }
 
 impl<'a> ExportPrograms<'a> {
-    pub fn new(store: &'a mut ProgramStore) -> Self {
+    /// `frame` is [`ExportPrograms::frame_at`] the export's time.
+    pub fn new(store: &'a mut ProgramStore, frame: ProgramFrame) -> Self {
         Self {
             store: RefCell::new(store),
+            frame,
             omitted: RefCell::new(Vec::new()),
         }
     }
@@ -47,14 +53,21 @@ impl<'a> ExportPrograms<'a> {
     }
 }
 
-/// The frame every export draws: time 0, no pointer, frame 0.
-const FROZEN: ProgramFrame = ProgramFrame {
-    time_s: 0.0,
-    pointer_world: None,
-    prev_pointer_world: None,
-    pressed: false,
-    frame: 0,
-};
+impl ExportPrograms<'_> {
+    /// The frame an export at `time_s` seconds draws: that time, no pointer,
+    /// not pressed. `frame` is the 60 Hz frame index of the time
+    /// (`round(time_s · 60)`); it only names the moment, since an export never
+    /// steps a stateful fill (that draws its first frame at every time).
+    pub fn frame_at(time_s: f32) -> ProgramFrame {
+        ProgramFrame {
+            time_s,
+            pointer_world: None,
+            prev_pointer_world: None,
+            pressed: false,
+            frame: (f64::from(time_s) * 60.0).round() as u64,
+        }
+    }
+}
 
 /// Device pixels per local unit of what `canvas` draws now.
 fn canvas_density(canvas: &Canvas) -> f32 {
@@ -63,7 +76,7 @@ fn canvas_density(canvas: &Canvas) -> f32 {
 
 impl ProgramProvider for ExportPrograms<'_> {
     fn fill_shader(&self, fill: &ProgramFillUse, canvas: &Canvas) -> Option<Shader> {
-        let mut inputs = FROZEN.builtins(fill.world, fill.size, 1.0);
+        let mut inputs = self.frame.builtins(fill.world, fill.size, 1.0);
         inputs.pixel_scale = canvas_density(canvas);
         let mut store = self.store.borrow_mut();
         if !store.check_usage(fill.wire_id, Role::Fill, fill.knobs.len()) {
@@ -93,7 +106,7 @@ impl ProgramProvider for ExportPrograms<'_> {
     }
 
     fn effect_shader(&self, effect: &ProgramEffectUse, content: Shader) -> Option<Shader> {
-        let mut inputs = FROZEN.builtins(effect.world, effect.size, 1.0);
+        let mut inputs = self.frame.builtins(effect.world, effect.size, 1.0);
         inputs.pixel_scale = effect.pixel_scale;
         self.store
             .borrow()
@@ -112,10 +125,21 @@ mod tests {
 
     #[test]
     fn the_frozen_frame_has_no_time_and_no_pointer() {
-        let inputs = FROZEN.builtins(&Matrix::new_identity(), [10.0, 10.0], 1.0);
+        let frame = ExportPrograms::frame_at(0.0);
+        let inputs = frame.builtins(&Matrix::new_identity(), [10.0, 10.0], 1.0);
         assert_eq!(inputs.time_s, 0.0);
         assert_eq!(inputs.pointer, None);
         assert_eq!(inputs.prev_pointer, None);
         assert!(!inputs.pressed);
+        assert_eq!(frame.frame, 0);
+    }
+
+    #[test]
+    fn a_frame_at_a_time_carries_that_time_and_its_60_hz_index() {
+        let frame = ExportPrograms::frame_at(0.5);
+        assert_eq!(frame.time_s, 0.5);
+        assert_eq!(frame.frame, 30);
+        assert_eq!(frame.pointer_world, None);
+        assert!(!frame.pressed);
     }
 }

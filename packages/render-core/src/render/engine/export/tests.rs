@@ -26,6 +26,7 @@ fn accepted_node(registry: &PinRegistry, node_id: u32) -> AcceptedExport {
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         }),
         registry.pin(),
         Modifiers::new(),
@@ -629,10 +630,16 @@ fn unknown_format_code_encodes_to_none() {
     assert!(export_encoded_format(EXPORT_FORMAT_PNG).is_some());
     assert!(export_encoded_format(EXPORT_FORMAT_JPEG).is_some());
     assert!(
-        export_encoded_format(2).is_none(),
+        export_encoded_format(EXPORT_FORMAT_RGBA).is_none(),
+        "raw RGBA has no encoder"
+    );
+    assert!(
+        export_encoded_format(99).is_none(),
         "unknown format → None (never-silent)"
     );
-    assert!(export_encoded_format(99).is_none());
+    assert!(raster_export_format_supported(EXPORT_FORMAT_RGBA));
+    assert!(!raster_export_format_supported(3));
+    assert!(!raster_export_format_supported(99));
 }
 
 #[test]
