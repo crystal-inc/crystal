@@ -666,8 +666,9 @@ Each frame is rendered by the render-core node export at its program time as raw
 RGBA (see the renderer's export channel), so time-driven program motion plays. The
 frames are composited over the page background (the stored page canvas colour, else
 `#fafafa`) and padded to even dimensions, then encoded to H.264 MP4 with WebCodecs
-and mediabunny. This runs on web and on macOS; a host without the needed encoder
-shows an "unsupported" message instead of the control. Output is limited to 4K
+and mediabunny. This runs on web; macOS uses the same WebCodecs path but is not yet
+verified on a real run. A host without the needed encoder keeps the control visible
+and disabled, with the notice "Video export isn't supported here.". Output is limited to 4K
 (3840 × 2160, side and area): over it the control says to lower the scale.
 Cancelling, or closing or changing the panel or the selection, aborts the export.
 
