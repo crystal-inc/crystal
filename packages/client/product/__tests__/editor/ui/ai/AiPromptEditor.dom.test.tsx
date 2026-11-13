@@ -14,8 +14,6 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
 import { getClientHost, type PickedFile } from '@/platform';
-import { TextSelection } from 'prosemirror-state';
-import type { EditorView } from 'prosemirror-view';
 
 const image: AiAttachmentRef = {
   id: 'photo',
@@ -151,24 +149,35 @@ it('keeps ordinary text pastes in order when the native clipboard reads finish o
   }
 });
 
-it('replaces the original selection and preserves text typed at its edge during the native read', async () => {
+it('replaces the original selection and preserves text inserted at its edge during the native read', async () => {
   let finish!: (files: readonly PickedFile[]) => void;
   const restore = stubClipboardFiles(
     () => new Promise((resolve) => { finish = resolve; }),
   );
+  const onValueChange = vi.fn();
+  const composer = (value: string) => (
+    <AiChatInput
+      id='composer'
+      value={value}
+      onValueChange={onValueChange}
+      onAttachFiles={() => []}
+    />
+  );
   try {
-    render(<Harness initial='abc' attachments={[]} />);
+    const { rerender } = render(composer('abc'));
     const input = screen.getByRole('textbox', { name: 'Ask AI' });
-    const { view } = (input as HTMLElement & {
-      pmViewDesc: { view: EditorView };
-    }).pmViewDesc;
-    act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2, 3))));
+    input.focus();
+    const text = input.querySelector('p')!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(text, 1, text, 2);
+    await act(async () => document.dispatchEvent(new Event('selectionchange')));
     fireEvent.paste(input, {
       clipboardData: { files: [], getData: () => 'P' },
     });
-    act(() => view.dispatch(view.state.tr.insertText('X', 3)));
+    input.blur();
+    rerender(composer('abXc'));
+    expect(input.textContent).toBe('abXc');
     await act(async () => finish([]));
-    expect(input.textContent).toBe('aPXc');
+    expect(onValueChange).toHaveBeenLastCalledWith('aPXc');
   } finally {
     restore();
   }
