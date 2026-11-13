@@ -9,8 +9,33 @@ import { afterEach, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { AiAttachmentChip } from '@/features/editor/ui/ai/AiAttachmentChip';
+import { AiAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentPreview';
 
 afterEach(cleanup);
+
+it('switches from the attachment path to the remove tooltip when hovering the remove button', async () => {
+  const user = userEvent.setup();
+  render(
+    <AiAttachmentPreview
+      attachment={{
+        id: 'report',
+        kind: 'file',
+        name: 'report.pdf',
+        path: '/reports/report.pdf',
+      }}
+      removable
+    />,
+  );
+
+  await user.hover(screen.getByText('report.pdf'));
+  const pathTooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(pathTooltip.textContent).toBe('/reports/report.pdf');
+
+  await user.hover(screen.getByRole('button', { name: 'Remove report.pdf' }));
+  const removeTooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(removeTooltip.textContent).toBe('Remove report.pdf');
+});
+
 it('opens tray previews only on click or keyboard activation, like inline references', async () => {
   const user = userEvent.setup();
   render(
@@ -340,7 +365,8 @@ it('shows a directory reference without a preview action or file resolution', as
   fireEvent.click(screen.getByText('Source'));
   expect(resolvePreview).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: /Preview/ })).toBeNull();
-  expect(
-    screen.getByText('Source').closest('[title]')?.getAttribute('title'),
-  ).toBe('/projects/source');
+  const source = screen.getByText('Source');
+  await userEvent.setup().hover(source);
+  const tooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(tooltip.textContent).toBe('/projects/source');
 });

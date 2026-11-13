@@ -49,6 +49,7 @@ import {
 import {
   createScenePrograms,
   programNotDrawnDiagnostic,
+  programRenderDiagnostics,
   type ProgramNotDrawn,
   type ScenePrograms,
   type SceneProgramRegistration,
@@ -105,8 +106,15 @@ type NativeInvoke = (command: string, args?: unknown) => Promise<unknown>;
 
 export interface DetachedRenderCoreExport {
   exportSelection?(
-    nodeIds: readonly number[], scale: number, format: number, quality: number, contentsOnly: boolean,
-  ): Promise<{ readonly bytes: Uint8Array; readonly geometry: RasterExportGeometry }>;
+    nodeIds: readonly number[],
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: boolean,
+  ): Promise<{
+    readonly bytes: Uint8Array;
+    readonly geometry: RasterExportGeometry;
+  }>;
   exportNode(
     id: number,
     scale: number,
@@ -131,10 +139,24 @@ function detachedExportTransport(
       }
       const id = nextId++;
       const result: Promise<TransportOutcome> =
-        request.kind === 'node' || (request.kind === 'selection' && host.exportSelection)
+        request.kind === 'node' ||
+        (request.kind === 'selection' && host.exportSelection)
           ? (request.kind === 'node'
-              ? host.exportNode(request.nodeId, request.scale, request.format, request.quality, request.contentsOnly)
-              : host.exportSelection!(request.nodeIds, request.scale, request.format, request.quality, request.contentsOnly))
+              ? host.exportNode(
+                  request.nodeId,
+                  request.scale,
+                  request.format,
+                  request.quality,
+                  request.contentsOnly,
+                )
+              : host.exportSelection!(
+                  request.nodeIds,
+                  request.scale,
+                  request.format,
+                  request.quality,
+                  request.contentsOnly,
+                )
+            )
               .then((artifact) =>
                 artifact.bytes.length > 0
                   ? { kind: 'completed' as const, ...artifact }
@@ -149,7 +171,8 @@ function detachedExportTransport(
               }))
           : Promise.resolve({
               kind: 'failed',
-              detail: 'Detached native capture supports node or selection PNG export only.',
+              detail:
+                'Detached native capture supports node or selection PNG export only.',
             });
       return Object.freeze({ id, result, cancel() {} });
     },
@@ -526,6 +549,11 @@ export function createDetachedRenderCoreHostNative(
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
       const cacheScope = createCacheScope();
+      // This session owns the warnings its exports produced. Valid until PNG composition, bounded
+      // to the core's 64-entry diagnostic capacity, and released by terminal session cleanup.
+      const painterDiagnostics = cacheScope.slot<
+        readonly CandidateRenderDiagnosticV1[]
+      >([]);
       const retainedGeometry = cacheScope.map<
         string,
         Exclude<ReturnType<typeof parseDetachedGeometryResponse>, null>
@@ -982,7 +1010,17 @@ export function createDetachedRenderCoreHostNative(
                 `Exact export geometry is unavailable for root ${rootId}.`,
               );
             }
-            retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, geometry, input.viewport.scale)));
+            retainedGeometry.set(
+              rootId,
+              Object.freeze(
+                resolveDetachedRasterPlacement(
+                  registeredGraph!,
+                  rootId,
+                  geometry,
+                  input.viewport.scale,
+                ),
+              ),
+            );
             rootBounds.push(
               Object.freeze({
                 rootId,
@@ -1088,11 +1126,28 @@ export function createDetachedRenderCoreHostNative(
           quality: number,
           contentsOnly: boolean,
         ) {
+          const diagnosticGeneration = cacheScope.capture();
           const raw = await dependencies.invoke(
             DETACHED_RENDERER_COMMANDS.exportSelection,
-            buildSelectionExportRequest({ sessionId, nodeIds, scale, format, quality, contentsOnly }),
+            buildSelectionExportRequest({
+              sessionId,
+              nodeIds,
+              scale,
+              format,
+              quality,
+              contentsOnly,
+            }),
           );
-          return parseDetachedExportResponse(raw);
+          const exported = parseDetachedExportResponse(raw);
+          if (cacheScope.isCurrent(diagnosticGeneration))
+            painterDiagnostics.current = [
+              ...painterDiagnostics.current,
+              ...programRenderDiagnostics(
+                scenePrograms?.registrations ?? [],
+                exported.programDiagnostics ?? [],
+              ),
+            ].slice(0, 64);
+          return exported;
         },
         async exportNode(
           id: number,
@@ -1101,6 +1156,7 @@ export function createDetachedRenderCoreHostNative(
           quality: number,
           contentsOnly: boolean,
         ) {
+          const diagnosticGeneration = cacheScope.capture();
           const raw = await dependencies.invoke(
             DETACHED_RENDERER_COMMANDS.exportNode,
             buildExportRequest({
@@ -1112,7 +1168,16 @@ export function createDetachedRenderCoreHostNative(
               contentsOnly,
             }),
           );
-          return parseDetachedExportResponse(raw);
+          const exported = parseDetachedExportResponse(raw);
+          if (cacheScope.isCurrent(diagnosticGeneration))
+            painterDiagnostics.current = [
+              ...painterDiagnostics.current,
+              ...programRenderDiagnostics(
+                scenePrograms?.registrations ?? [],
+                exported.programDiagnostics ?? [],
+              ),
+            ].slice(0, 64);
+          return exported;
         },
       });
 
@@ -1211,7 +1276,17 @@ export function createDetachedRenderCoreHostNative(
             throw new Error(
               'Detached node export is missing final artifact geometry.',
             );
-          retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, result.geometry, viewport.scale)));
+          retainedGeometry.set(
+            rootId,
+            Object.freeze(
+              resolveDetachedRasterPlacement(
+                registeredGraph!,
+                rootId,
+                result.geometry,
+                viewport.scale,
+              ),
+            ),
+          );
           const bytes = new Uint8Array(result.bytes);
           const digest = `sha256:${sha256Bytes(bytes)}`;
           exportFacts.set(
@@ -1236,9 +1311,13 @@ export function createDetachedRenderCoreHostNative(
         assertCaptureReady();
         assertSignal(signal);
         if (composeUsed || exportFacts.size !== 0)
-          throw new Error('Detached selection capture is legal once, before individual exports.');
+          throw new Error(
+            'Detached selection capture is legal once, before individual exports.',
+          );
         if (!viewportsMatch(viewport, appliedViewport!))
-          throw new Error('Detached selection capture viewport does not match the applied viewport.');
+          throw new Error(
+            'Detached selection capture viewport does not match the applied viewport.',
+          );
         composeUsed = true;
         beginOperation();
         const onAbort = (): void => {
@@ -1272,7 +1351,7 @@ export function createDetachedRenderCoreHostNative(
             pngBytes: result.bytes,
             width: result.width,
             height: result.height,
-            diagnostics: result.diagnostics,
+            diagnostics: [...result.diagnostics, ...painterDiagnostics.current],
           };
         } catch (error) {
           return await terminalize(error);
@@ -1358,7 +1437,10 @@ export function createDetachedRenderCoreHostNative(
           });
           assertLive();
           assertSignal(signal);
-          return result;
+          return {
+            ...result,
+            diagnostics: [...result.diagnostics, ...painterDiagnostics.current],
+          };
         } catch (error) {
           return await terminalize(error);
         } finally {

@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { ComponentProps } from 'react';
 import { menuItemClassName } from './menuItemClassName';
 
@@ -28,19 +29,20 @@ export function MenuDisabled({
   ref,
 }: MenuDisabledProps) {
   return (
-    <div
-      ref={ref}
-      id={id}
-      title={title}
-      aria-label={ariaLabel}
-      aria-labelledby={ariaLabelledBy}
-      aria-describedby={ariaDescribedBy}
-      aria-description={ariaDescription}
-      aria-details={ariaDetails}
-      aria-disabled='true'
-      className={menuItemClassName('disabled', className)}
-    >
-      {children}
-    </div>
+    <Tooltip description={title ?? ''}>
+      <div
+        ref={ref}
+        id={id}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
+        aria-description={ariaDescription}
+        aria-details={ariaDetails}
+        aria-disabled='true'
+        className={menuItemClassName('disabled', className)}
+      >
+        {children}
+      </div>
+    </Tooltip>
   );
 }

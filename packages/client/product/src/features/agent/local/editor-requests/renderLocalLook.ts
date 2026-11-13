@@ -48,6 +48,7 @@ import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import {
   PROGRAM_NO_DEFINITION_REASON,
   parseProgramNotDrawn,
+  parseProgramRenderDiagnostic,
   programNotDrawn,
   type ProgramNotDrawn,
 } from '@repo/renderer/render-core/channels/scenePrograms';
@@ -154,7 +155,12 @@ export async function renderLocalLook(
       return failure('render-failed', 'request-owned image checksum mismatch');
     suppliedImages.set(resource.key, bytes);
   }
-  work.end('completed', { byteCount: [...suppliedImages.values()].reduce((total, bytes) => total + bytes.byteLength, 0) });
+  work.end('completed', {
+    byteCount: [...suppliedImages.values()].reduce(
+      (total, bytes) => total + bytes.byteLength,
+      0,
+    ),
+  });
   work.start('build', 'async');
   const built = await buildRasterScene(parsed.doc, {
     ...(request.pageId === undefined ? {} : { pageId: request.pageId }),
@@ -367,19 +373,25 @@ export async function renderLocalLook(
         !sameBox(stated.get(id)!, graph.getNode(id)!.components.transform),
     );
     // One entry per program, whatever the session reported more than once.
-    const programsNotDrawn = new Map<string, { programId: string; reason: string }>(
-      unrendered.map((entry) => [entry.programId, { ...entry }]),
-    );
+    const programsNotDrawn = new Map<
+      string,
+      { programId: string; reason: string }
+    >(unrendered.map((entry) => [entry.programId, { ...entry }]));
     for (const entry of rendered.artifact.diagnostics) {
       // A program the session refused is answered as such, not as an opaque diagnostic.
       const feature = (entry as { feature?: unknown }).feature;
       const refused =
         typeof feature === 'string' ? parseProgramNotDrawn(feature) : null;
+      const warning =
+        typeof feature === 'string'
+          ? parseProgramRenderDiagnostic(feature)
+          : null;
       if (refused) {
         if (!programsNotDrawn.has(refused.programId))
           programsNotDrawn.set(refused.programId, { ...refused });
-      }
-      else
+      } else if (warning) {
+        diagnostics.add(`program ${warning.programId}: ${warning.reason}`);
+      } else
         diagnostics.add(
           `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
         );
@@ -532,10 +544,12 @@ function fontResource(face: LocalEditorFontFace) {
     family: face.family,
     weight: face.weight,
     style: face.italic ? ('italic' as const) : ('normal' as const),
-    bytes: face.resourceBytes ?? createCanonicalByteArray(
-      face.bytes,
-      NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-    ),
+    bytes:
+      face.resourceBytes ??
+      createCanonicalByteArray(
+        face.bytes,
+        NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+      ),
     ...(face.subsetTag === undefined ? {} : { subsetTag: face.subsetTag }),
     ...(face.isFallback ? { isFallback: true } : {}),
   };

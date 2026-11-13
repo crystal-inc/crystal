@@ -1462,8 +1462,9 @@ describe('AgentChat compounds', () => {
       'Searching web',
     ],
   ])(
-    'shows %s at start and immediately previews the next tool without a Done suffix',
+    'shows %s at start and previews the next tool after the hold without a Done suffix',
     async (first, firstLabel, second, secondLabel) => {
+      vi.useFakeTimers();
       const chat = value();
       const user = userEvent.setup();
       let timeline = EMPTY_AGENT_TIMELINE;
@@ -1533,6 +1534,7 @@ describe('AgentChat compounds', () => {
       });
       view.rerender(content());
       expect(screen.getByRole('group', { name: 'Work between messages' }).querySelector('summary')).toBeTruthy();
+      act(() => vi.advanceTimersByTime(2_000));
       expect(
         screen.getAllByRole('status', { name: 'Current activity' }),
       ).toHaveLength(1);
@@ -1558,6 +1560,7 @@ describe('AgentChat compounds', () => {
       );
       view.rerender(content());
       const work = screen.getByRole('group', { name: 'Agent activity' });
+      vi.useRealTimers();
       await user.click(work.querySelector('summary')!);
       const finished = within(work).getByRole('group', {
         name: 'Work between messages',
@@ -1579,9 +1582,87 @@ describe('AgentChat compounds', () => {
       ).toBeNull();
     },
   );
-  it('uses the current native tool in the existing work group and freezes finished tool text', async () => {
+  it.each([true, false])(
+    'holds a live tool label for two seconds and skips finished intermediate tools (another tool running: %s)',
+    (anotherToolRunning) => {
+      vi.useFakeTimers();
+      const chat = value();
+      const tool = (
+        name: string,
+        label: string,
+        status: 'running' | 'completed',
+      ): AgentChatItemView => ({
+        kind: 'tool',
+        key: name,
+        name,
+        label,
+        status,
+        statusLabel: null,
+        detail: null,
+        changedIds: [],
+        lookAssetRefs: [],
+        photoAttribution: null,
+        subagents: [],
+      });
+      const read = tool('read', 'Reading page', 'running');
+      const command = tool('native:claude:Bash', 'Running command', 'running');
+      const edit = tool('edit', 'Editing', 'running');
+      const completed = (item: typeof read) =>
+        ({ ...item, status: 'completed' }) as const;
+      const content = (
+        items: readonly AgentChatItemView[],
+        phase: 'running' | 'completed' = 'running',
+      ) => (
+        <AgentChat.Provider value={chat}>
+          <AgentChat.Turn
+            turn={{
+              turnId: 'rapid-tools',
+              userText: null,
+              attachmentCount: 0,
+              pending: false,
+              phase,
+              timing: null,
+              outcome: null,
+              items,
+              activity: {
+                entries: [],
+                current: { kind: 'item', key: items.at(-1)!.key },
+              },
+            }}
+          />
+        </AgentChat.Provider>
+      );
+      const currentLabel = () =>
+        screen.getByRole('status', { name: 'Current activity' }).textContent;
+      const view = render(content([read]));
+      expect(currentLabel()).toBe('Reading page');
+      act(() => vi.advanceTimersByTime(50));
+      view.rerender(content([completed(read), command]));
+      expect(currentLabel()).toBe('Reading page');
+      act(() => vi.advanceTimersByTime(50));
+      const finished = [completed(read), completed(command)];
+      view.rerender(
+        content(anotherToolRunning ? [...finished, edit] : finished),
+      );
+      act(() => vi.advanceTimersByTime(1_899));
+      expect(currentLabel()).toBe('Reading page');
+      act(() => vi.advanceTimersByTime(1));
+      expect(currentLabel()).toBe(anotherToolRunning ? 'Editing' : 'Thinking…');
+      view.rerender(
+        content(
+          [completed(read), completed(command), completed(edit)],
+          'completed',
+        ),
+      );
+      expect(
+        screen.queryByRole('status', { name: 'Current activity' }),
+      ).toBeNull();
+    },
+  );
+
+  it('uses the current native tool in the existing work group and freezes finished tool text', () => {
+    vi.useFakeTimers();
     const chat = value();
-    const user = userEvent.setup();
     let timeline = EMPTY_AGENT_TIMELINE;
     let seq = 0;
     const append = (...payloads: AgentSessionEventPayload[]) => {
@@ -1635,7 +1716,8 @@ describe('AgentChat compounds', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(screen.getByRole('status').textContent).toBe('Editing files');
     const group = screen.getByRole('group', { name: 'Work between messages' });
-    await user.click(group.querySelector('summary')!);
+    fireEvent.click(group.querySelector('summary')!);
+    act(() => vi.advanceTimersByTime(0));
     const card = (name: string) => within(group).getByRole('group', { name });
     expect(
       card('Running command').querySelector('.agent-chat-current-label'),
@@ -1654,6 +1736,7 @@ describe('AgentChat compounds', () => {
       lint: null,
     });
     view.rerender(content());
+    act(() => vi.advanceTimersByTime(2_000));
     expect(screen.getByRole('status').textContent).toBe('Running command');
     expect(
       card('Editing files').querySelector('.agent-chat-current-label'),
@@ -1669,6 +1752,7 @@ describe('AgentChat compounds', () => {
       code: 'unavailable',
     });
     view.rerender(content());
+    act(() => vi.advanceTimersByTime(2_000));
     expect(screen.getByRole('status').textContent).toBe('Thinking…');
     expect(
       group.querySelector('summary .agent-chat-current-label')?.textContent,
@@ -1680,6 +1764,7 @@ describe('AgentChat compounds', () => {
   });
 
   it('lets the user toggle tool history while live work stays expanded until completion', async () => {
+    vi.useFakeTimers();
     const user = userEvent.setup();
     const chat = value();
     const tool = {
@@ -1737,7 +1822,8 @@ describe('AgentChat compounds', () => {
     expect(
       screen.getByRole('status', { name: 'Current activity' }).textContent,
     ).toBe('Reading page');
-    await user.click(activity.querySelector('summary')!);
+    fireEvent.click(activity.querySelector('summary')!);
+    act(() => vi.advanceTimersByTime(0));
     expect(activity.open).toBe(true);
     expect(screen.queryByText('Thinking', { exact: true })).toBeNull();
     const activeTool = within(activity).getByRole('group', {
@@ -1784,6 +1870,7 @@ describe('AgentChat compounds', () => {
     );
     expect(activity.open).toBe(true);
 
+    act(() => vi.advanceTimersByTime(2_000));
     expect(
       screen.getByRole('status', { name: 'Current activity' }).textContent,
     ).toBe('Thinking…');
@@ -1796,6 +1883,7 @@ describe('AgentChat compounds', () => {
     );
     expect(message.closest('details')).toBeNull();
     expect(message.parentElement?.querySelector('.activity-dot')).toBeNull();
+    vi.useRealTimers();
     await user.click(activity.querySelector('summary')!);
     expect(activity.open).toBe(false);
     expect(
@@ -3016,6 +3104,15 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
       lint: null,
     },
     {
+      kind: 'tool.completed',
+      toolCallId: 'icon',
+      name: 'place_icon',
+      subject: 'star',
+      count: 1,
+      changedIds: [],
+      lint: null,
+    },
+    {
       kind: 'tool.started',
       step: 0,
       toolCallId: 'guide',
@@ -3034,7 +3131,7 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
   ).toHaveLength(1);
   await user.click(group.querySelector('summary')!);
   expect(group.open).toBe(true);
-  expect(within(group).getByRole('group', { name: 'Guidance' })).toBeTruthy();
+  expect(within(group).queryByRole('group', { name: 'Guidance' })).toBeNull();
   append({
     kind: 'tool.completed',
     toolCallId: 'guide',
@@ -3045,6 +3142,7 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
     lint: null,
   });
   view.rerender(content());
+  expect(within(group).queryByRole('group', { name: 'Guidance' })).toBeNull();
   expect(group.querySelector('summary')!.textContent).toBe('Thinking…');
   expect(
     screen.getAllByRole('status', { name: 'Current activity' }),
@@ -3070,7 +3168,7 @@ it('keeps completed tools under one Thinking disclosure until later assistant te
     delta: 'The next step.',
   });
   view.rerender(content());
-  expect(group.querySelector('summary')!.textContent).toBe('Guidance');
+  expect(group.querySelector('summary')!.textContent).toBe('Icon: star');
   expect(group.open).toBe(true);
   expect(
     screen.getByRole('status', { name: 'Current activity' }).textContent,
@@ -3414,6 +3512,7 @@ describe('tool grouping and search disclosure', () => {
   it.each([1, 2])(
     'uses one current indicator for %i live searches, then restores Thinking after success or failure',
     (count) => {
+      vi.useFakeTimers();
       const chat = value();
       const searches = Array.from({ length: count }, (_, index) => ({
         ...tool(`search-${index}`, 'search_images'),
@@ -3453,6 +3552,12 @@ describe('tool grouping and search disclosure', () => {
             })),
           ),
         );
+        if (status === 'completed') {
+          expect(
+            screen.getByRole('status', { name: 'Current activity' }).textContent,
+          ).toBe('Searching images on Pexels');
+        }
+        act(() => vi.advanceTimersByTime(2_000));
         const thinking = screen.getAllByRole('status', {
           name: 'Current activity',
         });
@@ -3622,7 +3727,7 @@ it.each([
 it.each([
   ['device:claude-code-cli:claude-sonnet-5-5', 'device:claude-code-cli:claude-opus-5-5', true],
   ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', true],
-  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-5.6-luna', false],
+  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-6.1-terra', false],
 ] as const)('handles confirmation for a model switch from %s to %s', async (from, to, confirmation) => {
   const user = userEvent.setup();
   const chat = value();

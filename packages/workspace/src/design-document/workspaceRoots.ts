@@ -4,7 +4,7 @@
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages,
  * tokenSets, tokens, themes, themeGroups, activeThemes, tokenSetStatuses, programs,
- * images, fonts, fontBodies, pluginData, candidateCommits, designAgentCommits), plus
+ * images, fonts, fontBodies, pluginData, comments, candidateCommits, designAgentCommits), plus
  * legacy roots older documents may still carry. This module
  * is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
@@ -49,6 +49,11 @@ export const IMAGES = 'images';
 export const FONTS = 'fonts';
 export const FONT_BODIES = 'fontBodies';
 export const PLUGIN_DATA = 'pluginData';
+/**
+ * Comment threads (`CommentStore`). Document content that syncs and persists
+ * like any other root, but outside history: comments are never undone.
+ */
+export const COMMENTS = 'comments';
 /** Additive F0 commit ledger. Deliberately excluded from user Undo scope. */
 export const CANDIDATE_COMMITS = 'candidateCommits';
 /** Additive v0.2 canonical transaction ledger. Server-write-only. */
@@ -85,6 +90,7 @@ export const KNOWN_ROOTS = new Set([
   FONTS,
   FONT_BODIES,
   PLUGIN_DATA,
+  COMMENTS,
   CANDIDATE_COMMITS,
   DESIGN_AGENT_COMMITS,
 ]);
@@ -104,6 +110,7 @@ export interface WorkspaceRoots {
   readonly fonts: Y.Map<WorkspaceStoredFontResource>;
   readonly fontBodies: Y.Map<Uint8Array>;
   readonly pluginData: Y.Map<unknown>;
+  readonly comments: Y.Map<unknown>;
   readonly candidateCommits: Y.Map<unknown>;
   readonly designAgentCommits: Y.Map<unknown>;
 }
@@ -151,6 +158,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     fonts: bindRootMap<WorkspaceStoredFontResource>(doc, FONTS),
     fontBodies: bindRootMap<Uint8Array>(doc, FONT_BODIES),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
+    comments: bindRootMap<unknown>(doc, COMMENTS),
     candidateCommits: bindRootMap<unknown>(doc, CANDIDATE_COMMITS),
     designAgentCommits: bindRootMap<unknown>(doc, DESIGN_AGENT_COMMITS),
   };

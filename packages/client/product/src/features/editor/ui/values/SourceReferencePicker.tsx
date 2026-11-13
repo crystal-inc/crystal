@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { Fragment, useState, type ReactNode } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
 import {
@@ -39,20 +40,21 @@ export function SourceReferencePicker({
   return (
     <div className='flex min-w-0 flex-1 items-center gap-1'>
       <Fragment key={sourceRevision}>{children}</Fragment>
-      <button
-        type='button'
-        className='flex size-4 shrink-0 items-center justify-center rounded-sm text-app-label-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
-        title='Use token reference'
-        aria-label={`Use token reference for ${label}`}
-        onClick={(event) =>
-          setPicker({
-            anchor: event.currentTarget.getBoundingClientRect(),
-            trigger: event.currentTarget,
-          })
-        }
-      >
-        <SelectPoint3d aria-hidden='true' size={12} strokeWidth={1.5} />
-      </button>
+      <Tooltip label='Use token reference'>
+        <button
+          type='button'
+          className='flex size-4 shrink-0 items-center justify-center rounded-sm text-app-label-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+          aria-label={`Use token reference for ${label}`}
+          onClick={(event) =>
+            setPicker({
+              anchor: event.currentTarget.getBoundingClientRect(),
+              trigger: event.currentTarget,
+            })
+          }
+        >
+          <SelectPoint3d aria-hidden='true' size={12} strokeWidth={1.5} />
+        </button>
+      </Tooltip>
       {picker !== null && (
         <TokenPicker
           anchorRect={picker.anchor}

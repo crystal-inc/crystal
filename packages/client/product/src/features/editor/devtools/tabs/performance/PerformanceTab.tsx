@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 /** Presentational content for the editor devtools Performance tab. */
 
 import { useCallback, useSyncExternalStore } from 'react';
@@ -196,14 +197,15 @@ export function PerformanceTab({
                   {view.presentedMax.toFixed(1)} ms
                 </span>
               </div>
-              <canvas
-                ref={presentSparkRef}
-                width={SPARK_W}
-                height={SPARK_H}
-                style={{ width: '100%', height: SPARK_H }}
-                title='Time between frames actually presented by the native canvas'
-                className='rounded bg-black/20'
-              />
+              <Tooltip description='Time between frames actually presented by the native canvas'>
+                <canvas
+                  ref={presentSparkRef}
+                  width={SPARK_W}
+                  height={SPARK_H}
+                  style={{ width: '100%', height: SPARK_H }}
+                  className='rounded bg-black/20'
+                />
+              </Tooltip>
               <div className='mt-0.5 text-foreground-muted'>
                 over budget ({thresholdMs.toFixed(1)}ms):{' '}
                 {view.presentedOverBudget}/{view.presentedFrameMs.length}
@@ -214,15 +216,16 @@ export function PerformanceTab({
           {/* 1b — renderer-cost sparkline (click a bar → paint-breakdown drill-down) */}
           <section className='mb-3'>
             <div className='mb-1 font-semibold'>renderer cost</div>
-            <canvas
-              ref={sparkRef}
-              width={SPARK_W}
-              height={SPARK_H}
-              style={{ width: '100%', height: SPARK_H }}
-              onClick={onSparkClick}
-              title="Click a bar to drill into that frame's paint breakdown"
-              className='cursor-pointer rounded bg-black/20'
-            />
+            <Tooltip description="Click a bar to drill into that frame's paint breakdown">
+              <canvas
+                ref={sparkRef}
+                width={SPARK_W}
+                height={SPARK_H}
+                style={{ width: '100%', height: SPARK_H }}
+                onClick={onSparkClick}
+                className='cursor-pointer rounded bg-black/20'
+              />
+            </Tooltip>
             <div className='mt-0.5 flex items-center justify-between text-foreground-muted'>
               <span>
                 render over budget ({thresholdMs.toFixed(1)}ms):{' '}
@@ -462,26 +465,27 @@ export function PerformanceTab({
               )}
               {spikes.map((s, i) => (
                 <li key={`${s.timestampMs}-${i}`}>
-                  <button
-                    type='button'
-                    title="Drill into this spike's paint breakdown"
-                    onClick={() =>
-                      setSelectedFrame({
-                        snapshot: s.snapshot,
-                        timestampMs: s.timestampMs,
-                        deltaMs: 0,
-                      })
-                    }
-                    className='w-full cursor-pointer text-left text-foreground-muted hover:text-foreground'
-                  >
-                    ⚠ {s.frameMs.toFixed(1)}ms @ +{s.relativeSeconds.toFixed(1)}
-                    s —{' '}
-                    {s.topPasses
-                      .map(
-                        (p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`,
-                      )
-                      .join(' · ')}
-                  </button>
+                  <Tooltip description="Drill into this spike's paint breakdown">
+                    <button
+                      type='button'
+                      onClick={() =>
+                        setSelectedFrame({
+                          snapshot: s.snapshot,
+                          timestampMs: s.timestampMs,
+                          deltaMs: 0,
+                        })
+                      }
+                      className='w-full cursor-pointer text-left text-foreground-muted hover:text-foreground'
+                    >
+                      ⚠ {s.frameMs.toFixed(1)}ms @ +
+                      {s.relativeSeconds.toFixed(1)}s —{' '}
+                      {s.topPasses
+                        .map(
+                          (p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`,
+                        )
+                        .join(' · ')}
+                    </button>
+                  </Tooltip>
                 </li>
               ))}
             </ul>

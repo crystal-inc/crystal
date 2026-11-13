@@ -17,6 +17,8 @@ import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
 import { transact } from '../crdt/transact';
 
 export interface ProgramRegistry {
+  /** Whether a live record occupies this id, including unreadable definitions. */
+  has(id: string): boolean;
   get(id: string): ProgramDefinition | undefined;
   /** Every valid definition, ordered by id. */
   list(): readonly ProgramDefinition[];
@@ -136,6 +138,10 @@ export class YjsProgramRegistry implements ProgramRegistry {
     const changed = [...ids];
     for (const listener of [...this.listeners]) listener(changed);
   };
+
+  has(id: string): boolean {
+    return this.root.has(id);
+  }
 
   get(id: string): ProgramDefinition | undefined {
     const record = this.root.get(id);

@@ -1,7 +1,13 @@
 import { markInputDismissal } from '@repo/shared';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from '@testing-library/react';
 import { EditorImagePlacer } from '@/features/editor/ui/editor/canvas/EditorImagePlacer';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
@@ -189,12 +195,15 @@ describe('EditorImagePlacer', () => {
   });
 
   it('cancels a pending image before the user chooses its location', () => {
+    useToolStore.getState().setSubTool('move', 'hand');
     useToolStore.getState().setPendingDrop(imageDrop());
     render(<EditorImagePlacer />);
 
     fireEvent.keyDown(window, { key: 'Escape' });
 
     expect(useToolStore.getState().pendingDrop).toBeNull();
+    expect(useToolStore.getState().activeTool).toBe('move');
+    expect(useToolStore.getState().activeSubTools.move).toBe('move');
     expect(mockedInsertNodeAtPoint).not.toHaveBeenCalled();
   });
 
@@ -244,6 +253,30 @@ describe('EditorImagePlacer', () => {
     expect(mockedGetImageDimensions).not.toHaveBeenCalled();
     expect(useToolStore.getState().pendingDrop).toBeNull();
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
+  });
+
+  it('keeps the tool the user selects while the image is still decoding', async () => {
+    const dimensions = deferred<{ width: number; height: number }>();
+    mockedReadFileAsDataURL.mockResolvedValueOnce('data:image/png;base64,AA==');
+    mockedGetImageDimensions.mockReturnValueOnce(dimensions.promise);
+    const file = new File(['image'], 'slow.png', { type: 'image/png' });
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [{ name: file.name, toFile: async () => file }],
+    });
+    render(<EditorImagePlacer />);
+    openImagePicker();
+    await waitFor(() =>
+      expect(mockedGetImageDimensions).toHaveBeenCalledWith(file),
+    );
+
+    await act(async () => {
+      useToolStore.getState().setTool('text');
+      dimensions.resolve({ width: 20, height: 10 });
+    });
+
+    expect(useToolStore.getState().activeTool).toBe('text');
+    expect(useToolStore.getState().pendingDrop).toBeNull();
   });
 
   it('ignores a slower selection after a newer image has been prepared', async () => {

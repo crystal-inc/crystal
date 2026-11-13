@@ -58,7 +58,10 @@ export function createInstanceSync(
     const graph = context?.graph ?? requireGraph();
     const selection = context?.selection ?? useSelectionStore.getState();
 
-    const setNode = graph.getNode(input.componentSetId);
+    // The set may live on another page: an instance names it by id and the
+    // component index resolves it from wherever it is.
+    const source = resolveSourceGraph(graph, input.componentSetId);
+    const setNode = source.getNode(input.componentSetId);
     if (!setNode || !hasComponent(setNode, 'componentSet')) {
       return {
         ok: false,
@@ -71,7 +74,7 @@ export function createInstanceSync(
 
     const variantId =
       input.variantId ?? setNode.components.componentSet.defaultVariantId;
-    const variant = graph.getNode(variantId);
+    const variant = source.getNode(variantId);
     if (!variant) {
       return {
         ok: false,
@@ -86,7 +89,7 @@ export function createInstanceSync(
       y: input.position.y,
       width,
       height,
-      rotation: getWorldTransform(graph, variantId).rotation,
+      rotation: getWorldTransform(source, variantId).rotation,
     };
     const instance = createInstanceNode({
       transform: initialWorldPose,
@@ -145,6 +148,21 @@ export function createInstanceSync(
       },
     };
   }
+}
+
+/** The graph holding a component set: this one, else the page the index finds it on. */
+function resolveSourceGraph(graph: SceneGraph, componentSetId: string): SceneGraph {
+  if (graph.getNode(componentSetId)) return graph;
+  const doc = getCurrentDoc();
+  const pageId = doc
+    ?.getPages()
+    .find((page) => page.sceneGraph === graph)?.id;
+  if (!doc || !pageId) return graph;
+  const resolved = doc.componentRegistry.resolveComponentSet({
+    pageId,
+    nodeId: componentSetId,
+  });
+  return (resolved && doc.getPage(resolved.address.pageId)?.sceneGraph) ?? graph;
 }
 
 /**

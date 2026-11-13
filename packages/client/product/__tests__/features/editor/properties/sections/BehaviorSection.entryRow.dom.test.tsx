@@ -85,14 +85,16 @@ describe('BehaviorSection — entry row', () => {
   it('shows a collapsed row as trigger · title · eye · minus, with no details', async () => {
     await renderEntries();
     const lift = row(1);
-    const disclosure = lift.getByRole('button', { expanded: false });
+    const disclosure = lift.getByRole('button', {
+      expanded: false,
+      description: 'Hover',
+    });
     expect(disclosure.textContent).toBe('Lift');
-    expect(lift.getByTitle('Hover')).toBeTruthy();
     expect(lift.getByRole('button', { name: 'Disable behavior 1' })).toBeTruthy();
     expect(lift.getByRole('button', { name: 'Remove behavior 1' })).toBeTruthy();
     expect(screen.queryByLabelText('Behavior 1 description')).toBeNull();
     expect(screen.queryByLabelText('Behavior 1 CSS')).toBeNull();
-    expect(row(2).getByTitle('Press')).toBeTruthy();
+    expect(row(2).getByRole('button', { description: 'Press' })).toBeTruthy();
   });
 
   it('expands one entry at a time and collapses on a second click', async () => {
@@ -157,7 +159,7 @@ describe('BehaviorSection — entry row', () => {
       });
     };
     try {
-      const label = screen.getByTitle('Lift');
+      const label = row(1).getByText('Lift', { ignore: 'button span' });
       fireEvent.pointerDown(label);
       act(() => {
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 6 }));
@@ -282,8 +284,9 @@ describe('BehaviorSection — entry row', () => {
 
   it('keeps aggregate rows read-only in the same row style', async () => {
     await renderEntries([LIFT], ['page']);
-    const aggregate = within(screen.getByRole('group', { name: 'Lift ×3' }));
-    expect(aggregate.getByTitle('Hover')).toBeTruthy();
+    const aggregate = within(
+      screen.getByRole('group', { name: 'Lift ×3', description: 'Hover' }),
+    );
     expect(aggregate.queryByRole('button', { expanded: false })).toBeNull();
     expect(aggregate.queryByRole('textbox')).toBeNull();
     expect(aggregate.getByRole('button', { name: 'Select Lift owners' })).toBeTruthy();

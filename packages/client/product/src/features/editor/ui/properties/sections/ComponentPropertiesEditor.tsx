@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 import { Eye, Minus, Replace, Type } from '@repo/ui-kit/icons';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
@@ -79,6 +79,7 @@ function PropertyRow({
         <IconButton
           icon={Minus}
           variant='compact'
+          tooltip='Delete property'
           ariaLabel={`Delete ${def.name}`}
           onClick={onRemove}
         />
@@ -98,7 +99,7 @@ function PropertyRow({
           />
         </InputRow>
         {def.type === 'boolean' && (
-          <Select
+          <PropertySelect
             aria-label={`${def.name} default`}
             leadingIcon={DEFAULT_CAPTION}
             value={def.defaultValue === true ? 'true' : 'false'}
@@ -123,7 +124,7 @@ function PropertyRow({
           </InputRow>
         )}
         {def.type === 'instanceSwap' && (
-          <Select
+          <PropertySelect
             aria-label={`${def.name} default`}
             leadingIcon={DEFAULT_CAPTION}
             value={typeof def.defaultValue === 'string' ? def.defaultValue : ''}

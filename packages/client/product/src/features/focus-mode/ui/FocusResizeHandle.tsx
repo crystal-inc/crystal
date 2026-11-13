@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import { resizeCursorValue } from '@repo/renderer/cursors';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { MAX_FOCUS_WIDTH } from '../core/focusWidth';
 import { useFocusOverlayContext } from './FocusOverlayContext';
 import { isFocusGlobalKey } from '../core/hooks/useFocusKeyboardGuard';
@@ -42,7 +43,7 @@ export function FocusResizeHandle() {
   const { rect } = state;
   if (!rect) return null;
   const angle = (rect.rotation * Math.PI) / 180;
-  return (
+  const handle = (
     <div
       ref={attach}
       role='separator'
@@ -52,7 +53,6 @@ export function FocusResizeHandle() {
       aria-valuemax={MAX_FOCUS_WIDTH}
       aria-valuenow={rect.width}
       tabIndex={0}
-      title='Drag to resize preview width'
       className='touch-none rounded-full select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-muted'
       style={{
         position: state.positioning,
@@ -124,4 +124,6 @@ export function FocusResizeHandle() {
       </span>
     </div>
   );
+
+  return <Tooltip description='Drag to resize preview width'>{handle}</Tooltip>;
 }

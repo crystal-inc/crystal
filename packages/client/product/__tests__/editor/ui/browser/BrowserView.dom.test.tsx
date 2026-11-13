@@ -613,15 +613,20 @@ it('offers copy but disables insert when only the hidden Main canvas is open', a
     name: 'Example',
     warnings: [],
   });
-  const { press } = await renderBrowser(
+  const { press, user } = await renderBrowser(
     { url: 'https://ex.com', selection: PICKED },
     { managed: true },
   );
-  expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Insert page' })
-      .disabled,
-  ).toBe(true);
-  screen.getByTitle(/open an editable canvas.*split/i);
+  const insertButton = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Insert page',
+  });
+  expect(insertButton.disabled).toBe(true);
+  expect(insertButton.getAttribute('aria-description')).toMatch(
+    /open an editable canvas.*split/i,
+  );
+  await user.hover(insertButton.parentElement!);
+  const tooltip = await screen.findByRole('tooltip', { hidden: true });
+  expect(tooltip.textContent).toMatch(/open an editable canvas.*split/i);
   await press('insert');
   expect(capture).not.toHaveBeenCalled();
   expect(insert).not.toHaveBeenCalled();

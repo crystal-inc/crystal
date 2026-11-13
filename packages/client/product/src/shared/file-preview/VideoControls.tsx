@@ -28,7 +28,7 @@ export function VideoControls({ playback }: { playback: VideoPlayback }) {
       <IconButton
         icon={paused ? Play : Pause}
         ariaLabel={paused ? 'Play' : 'Pause'}
-        title={
+        tooltip={
           playFailed ? 'Playback failed. Try again' : paused ? 'Play' : 'Pause'
         }
         onClick={togglePlayback}
@@ -56,7 +56,7 @@ export function VideoControls({ playback }: { playback: VideoPlayback }) {
       <IconButton
         icon={muted ? VolumeOff : Volume}
         ariaLabel={muted ? 'Unmute' : 'Mute'}
-        title={muted ? 'Unmute' : 'Mute'}
+        tooltip={muted ? 'Unmute' : 'Mute'}
         onClick={playback.toggleMute}
       />
       {playFailed ? (

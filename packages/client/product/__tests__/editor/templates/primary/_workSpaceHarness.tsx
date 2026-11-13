@@ -40,6 +40,9 @@ export function WorkSpaceProbe() {
     <>
       <output aria-label='Panel open'>{String(workSpace.chatOpen)}</output>
       <output aria-label='Tokens open'>{String(workSpace.tokensOpen)}</output>
+      <output aria-label='Components open'>
+        {String(workSpace.componentsOpen)}
+      </output>
       <output aria-label='Can create chat'>
         {String(workSpace.canCreateChat)}
       </output>
@@ -63,6 +66,9 @@ export function WorkSpaceProbe() {
       </button>
       <button type='button' onClick={workSpace.showTokens}>
         Probe tokens
+      </button>
+      <button type='button' onClick={workSpace.showComponents}>
+        Probe components
       </button>
       <button type='button' onClick={workSpace.reset}>
         Probe reset

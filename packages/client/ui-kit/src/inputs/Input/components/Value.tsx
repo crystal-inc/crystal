@@ -4,14 +4,20 @@ import {
   useEffect,
   useCallback,
   type InputHTMLAttributes,
+  type ReactElement,
 } from 'react';
 import { useInputContext } from '../context';
 import { Popover } from '../../../containers/Popover';
+import { OverflowFadeText } from '../../../layout/OverflowFadeText';
+import { cn } from '../../../utils/cn';
 
 type ValueProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
   'value' | 'onChange' | 'type'
->;
+> & {
+  /** Fade overflow in the idle readout while preserving native editing. */
+  fadeText?: boolean;
+};
 
 /**
  * Three rendering branches — `mixed` wins over `editing`, which wins over the
@@ -25,7 +31,7 @@ type ValueProps = Omit<
  * stale draft under the next branch's `value` and either hide the "Mixed"
  * placeholder or show the wrong displayValue.
  */
-export function Value(props: ValueProps) {
+export function Value({ fadeText = false, ...props }: ValueProps) {
   const { state, actions, meta } = useInputContext();
   const [editingDraft, setEditingDraft] = useState('');
   const editingTouchedRef = useRef(false);
@@ -97,48 +103,68 @@ export function Value(props: ValueProps) {
     [],
   );
 
+  function renderValue(input: ReactElement, readout?: string) {
+    if (!fadeText) return input;
+    return (
+      <div className='relative flex min-w-0 flex-1'>
+        {input}
+        {readout !== undefined && (
+          <OverflowFadeText
+            aria-hidden='true'
+            align='end'
+            className='pointer-events-none absolute inset-0 text-foreground-secondary text-control tabular-nums'
+          >
+            {readout}
+          </OverflowFadeText>
+        )}
+      </div>
+    );
+  }
+
   if (state.mixed) {
     return (
       <>
-        <input
-          {...props}
-          ref={setInputElRef}
-          type='text'
-          value={mixedDraft}
-          placeholder='Mixed'
-          onChange={(e) => setMixedDraft(e.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => {
-            setFocused(false);
-            if (mixedDraftRef.current !== '') {
-              actions.commitEdit(mixedDraftRef.current);
-              mixedDraftRef.current = '';
-              setMixedDraft('');
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              // Same guard as blur, for the same reason: an UNTOUCHED mixed
-              // field has nothing to commit, and leaving one handler
-              // unconditional means the two answer differently the moment
-              // `commitEdit` does anything at all with an empty draft. Today it
-              // refuses one downstream, so the asymmetry is invisible — which is
-              // exactly how it survived.
+        {renderValue(
+          <input
+            {...props}
+            ref={setInputElRef}
+            type='text'
+            value={mixedDraft}
+            placeholder='Mixed'
+            onChange={(e) => setMixedDraft(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false);
               if (mixedDraftRef.current !== '') {
                 actions.commitEdit(mixedDraftRef.current);
                 mixedDraftRef.current = '';
                 setMixedDraft('');
               }
-              (e.currentTarget as HTMLInputElement).blur();
-            }
-            if (e.key === 'Escape') {
-              mixedDraftRef.current = '';
-              setMixedDraft('');
-              (e.currentTarget as HTMLInputElement).blur();
-            }
-          }}
-          className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control placeholder:text-foreground-muted'
-        />
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                // Same guard as blur, for the same reason: an UNTOUCHED mixed
+                // field has nothing to commit, and leaving one handler
+                // unconditional means the two answer differently the moment
+                // `commitEdit` does anything at all with an empty draft. Today it
+                // refuses one downstream, so the asymmetry is invisible — which is
+                // exactly how it survived.
+                if (mixedDraftRef.current !== '') {
+                  actions.commitEdit(mixedDraftRef.current);
+                  mixedDraftRef.current = '';
+                  setMixedDraft('');
+                }
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+              if (e.key === 'Escape') {
+                mixedDraftRef.current = '';
+                setMixedDraft('');
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+            }}
+            className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control placeholder:text-foreground-muted'
+          />,
+        )}
         {focused && meta.mixedDetails && inputEl ? (
           <Popover
             anchor={inputEl}
@@ -153,7 +179,7 @@ export function Value(props: ValueProps) {
   }
 
   if (state.editing) {
-    return (
+    return renderValue(
       <input
         {...props}
         ref={focusEditingInput}
@@ -200,7 +226,7 @@ export function Value(props: ValueProps) {
           }
         }}
         className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control tabular-nums'
-      />
+      />,
     );
   }
 
@@ -212,7 +238,7 @@ export function Value(props: ValueProps) {
     actions.setEditing(true);
   };
 
-  return (
+  const idleInput = (
     <input
       {...props}
       ref={releaseDisplayFocus}
@@ -224,7 +250,12 @@ export function Value(props: ValueProps) {
       onChange={() => {
         /* read-only — intercepted into edit-mode via onFocus */
       }}
-      className='flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-control tabular-nums focus:outline-none'
+      className={cn(
+        'min-w-0 text-right text-foreground-secondary cursor-text bg-transparent border-none text-control tabular-nums focus:outline-none',
+        fadeText ? 'w-full opacity-0' : 'flex-1 truncate',
+      )}
     />
   );
+
+  return renderValue(idleInput, state.displayValue);
 }

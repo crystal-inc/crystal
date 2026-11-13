@@ -13,6 +13,19 @@ pub struct RasterExportArtifact {
     pub effects_omitted: Vec<u32>,
 }
 
+impl RasterExportArtifact {
+    /// Losses belong to this artifact and use the same report vocabulary as PDF exports.
+    pub fn report(&self) -> crate::export::pdf::ExportReport {
+        use crate::export::pdf::{Degradation, DegradationCode, ExportReport};
+        ExportReport {
+            degradations: self.effects_omitted.iter().map(|&node| Degradation {
+                code: DegradationCode::EffectRasterizationFailed,
+                node,
+            }).collect(),
+        }
+    }
+}
+
 impl std::ops::Deref for RasterExportArtifact {
     type Target = [u8];
     fn deref(&self) -> &[u8] { &self.bytes }
@@ -221,5 +234,20 @@ impl<A> ExportQueue<A> {
         let queued = self.queued.remove(index).expect("located queued export");
         self.outcomes.insert(queued.id, ExportOutcome::Cancelled);
         true
+    }
+}
+
+#[cfg(test)]
+mod artifact_report_tests {
+    use super::RasterExportArtifact;
+
+    #[test]
+    fn raster_program_omissions_use_the_shared_export_report() {
+        let mut artifact = RasterExportArtifact {
+            bytes: vec![3, 1, 4], node_geometry: None, effects_omitted: vec![7, 11],
+        };
+        assert_eq!(artifact.report().to_json(), "[{\"code\":\"effect-rasterization-failed\",\"status\":\"omitted\",\"node\":7},{\"code\":\"effect-rasterization-failed\",\"status\":\"omitted\",\"node\":11}]");
+        artifact.effects_omitted.clear();
+        assert_eq!(artifact.report().to_json(), "[]");
     }
 }

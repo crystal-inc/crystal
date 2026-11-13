@@ -1,4 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import {
   useId,
@@ -11,7 +12,6 @@ import { flushSync } from 'react-dom';
 import {
   Input,
   useInputContext,
-  type ScrubHaptics,
 } from '@repo/ui-kit/inputs/Input';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { resizeCursorValue } from '@repo/renderer/cursors';
@@ -68,13 +68,12 @@ interface SourceablePropertyInputProps {
    */
   onChange: (n: number) => void;
   label?: ReactNode;
+  labelTooltip?: string;
   suffix?: string;
   min?: number;
   max?: number;
   step?: number;
   precision?: number;
-  /** What scrubbing feels like on haptic hardware, e.g. detents at 45°. */
-  haptics?: ScrubHaptics;
   mixed?: boolean;
   className?: string;
   /** `Input.Root` variant — `'inline'` drops the box background (for fields
@@ -189,8 +188,7 @@ function ScrubAwareValueSourceInput({
  * `onTokenPickerRequest` typing `{` as the first edit of a focus hands the
  * field to that picker instead of starting a reference by hand.
  *
- * `@repo/ui-kit` stays untouched — the scrub handle (`Input.DragLabel` +
- * `useScrub` inside `Input.Provider`) is composed as-is, while the value cell
+ * The scrub handle comes from `Input.DragLabel` and `Input.Provider`, while the value cell
  * is owned here so focus can swap px ↔ source string. We do NOT use
  * `Input.Value` for the value cell: it owns its own px editing draft and has no
  * way to show a source string on focus, so nesting `ValueSourceInput` inside it
@@ -206,12 +204,12 @@ export function SourceablePropertyInput({
   value,
   onChange,
   label,
+  labelTooltip,
   suffix,
   min,
   max,
   step,
   precision = 0,
-  haptics,
   mixed,
   className,
   variant,
@@ -498,10 +496,13 @@ export function SourceablePropertyInput({
         step={step}
         precision={precision}
         shiftSnapStep={propertyScrubSnapStep(target, step)}
-        haptics={haptics}
         mixed={mixed}
       >
-        <Input.Root variant={variant} className={cn('group/field', className)}>
+        <Input.Root
+          variant={variant}
+          className={cn('group/field', className)}
+          tooltip={labelTooltip}
+        >
           {label && (
             <Input.DragLabel
               htmlFor={stringLabel === undefined ? undefined : inputId}
@@ -575,9 +576,9 @@ export function SourceablePropertyInput({
           severity='error'
           live='off'
           id={`${inputId}-error`}
-          className='absolute -bottom-4 left-0 max-w-full truncate'
+          className='absolute -bottom-4 left-0 max-w-full'
         >
-          Invalid value
+          <OverflowFadeText>Invalid value</OverflowFadeText>
         </InlineNotice>
       )}
     </div>

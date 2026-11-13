@@ -760,3 +760,31 @@ describe('createExportChannel', () => {
     expect(errorOf(await pending).kind).toBe('cancelled');
   });
 });
+
+it.each(['node', 'selection', 'region'] as const)(
+  'preserves raster program omissions in a %s export',
+  async (kind) => {
+    const reportJson =
+      '[{"code":"effect-rasterization-failed","status":"omitted","node":8}]';
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG, reportJson });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 8,
+      generation: 'doc-a',
+    }));
+    const result =
+      kind === 'node'
+        ? await channel.exportNode('layer', { format: 'png', scale: 1 })
+        : kind === 'selection'
+          ? await channel.exportSelection(['layer'], {
+              format: 'png',
+              scale: 1,
+            })
+          : await channel.exportRegion(REGION);
+    expect(result.report.outcomes).toContainEqual(
+      expect.objectContaining({
+        nodeId: '8',
+        kind: 'omitted',
+      }),
+    );
+  },
+);

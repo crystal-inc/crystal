@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
+use render_core::render::engine::RasterExportArtifact;
 use render_core::render::{ExportOutcome, ExportStatus, RasterExportStatus};
 
 fn source(relative: &str) -> String {
@@ -75,8 +76,10 @@ fn raster_status_is_one_rust_protocol_pinned_to_typescript() {
     assert!(wasm.contains("RasterExportStatus::from"));
     assert!(!wasm.contains("Some(ExportStatus::Queued) => 1"));
 
-    let native = source("../../apps/native/src-tauri/src/commands.rs");
+    let native = source("../../apps/native/src-tauri/src/raster_export_frame.rs");
     assert!(native.contains("RasterExportStatus::for_outcome"));
+    let commands = source("../../apps/native/src-tauri/src/commands.rs");
+    assert!(commands.contains("raster_export_response"));
 }
 
 #[test]
@@ -98,7 +101,11 @@ fn every_raster_state_and_outcome_has_one_status() {
 
     for (outcome, terminal) in [
         (
-            ExportOutcome::Completed(vec![1]),
+            ExportOutcome::Completed(RasterExportArtifact {
+                bytes: vec![1],
+                node_geometry: None,
+                effects_omitted: Vec::new(),
+            }),
             RasterExportStatus::Completed,
         ),
         (ExportOutcome::Rejected, RasterExportStatus::Rejected),

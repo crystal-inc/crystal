@@ -27,6 +27,7 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   useSceneGraph,
   useSelectionActions,
@@ -138,9 +139,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     : modelsQuery.isError
       ? 'error'
       : 'loading';
-  const available = models.filter(
-    (model) => model.availability === 'available',
-  );
+  const available = modelPickerChoices(models);
   const session =
     sessionsQuery.data?.find(
       (candidate) => candidate.sessionId === input.sessionId,
@@ -161,7 +160,8 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       : (available[0]?.id ?? ''));
   const selectedModelId =
     modelSelection?.scope === pickerScope &&
-    modelSelection.from === savedModelId
+    modelSelection.from === savedModelId &&
+    available.some((model) => model.id === modelSelection.id)
       ? modelSelection.id
       : savedModelId;
   const executionLocation =
@@ -513,12 +513,13 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           sendingRef.current
         )
           return;
+        const target = available.find((model) => model.id === modelId);
+        if (!target) return;
         if (input.sessionId === null) {
           input.onNewChat(modelId);
           return;
         }
-        const target = available.find((model) => model.id === modelId);
-        if (target && target.executionLocation === executionLocation)
+        if (target.executionLocation === executionLocation)
           setModelSelection({
             scope: pickerScope,
             from: savedModelId,

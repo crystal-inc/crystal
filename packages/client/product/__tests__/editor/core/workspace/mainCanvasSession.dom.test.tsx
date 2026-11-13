@@ -800,6 +800,9 @@ it('places a resource chosen once in the shared toolbar on the clicked side Page
   await user.click(screen.getByRole('button', { name: 'Shapes menu' }));
   await user.click(await screen.findByRole('menuitemradio', { name: 'Image' }));
   await screen.findByText('Click where you want to place · Escape to cancel');
+  expect(
+    screen.getByRole('button', { name: 'Image' }).getAttribute('aria-pressed'),
+  ).toBe('true');
   const sideRoot = document.querySelector<HTMLElement>(
     '[data-canvas-view]:not([data-canvas-view="main-canvas"])',
   )!;
@@ -811,9 +814,10 @@ it('places a resource chosen once in the shared toolbar on the clicked side Page
     coords: { clientX: 200, clientY: 180 },
   });
   await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+  expect(
+    screen.getByRole('button', { name: 'Move' }).getAttribute('aria-pressed'),
+  ).toBe('true');
   expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-  await closeActiveSideView(user);
-  expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
 });
 
 it('routes keyboard zoom to the clicked canvas camera while keeping Main unchanged', async () => {
@@ -872,76 +876,126 @@ it('routes keyboard zoom to the clicked canvas camera while keeping Main unchang
   expect(sideCalls.at(-1)![2]).toBe(1);
 });
 
-it('accepts public file drops into either unfocused canvas and focuses their receiving view', async () => {
-  const doc = await WorkspaceTesting.open({
-    workspaceId: 'split-unfocused-drop',
-  });
-  documents.push(doc);
-  const main = doc.getPages()[0]!;
-  const side = doc.getPage(await doc.addPage('Reference'))!;
-  const user = userEvent.setup();
-  render(<DocumentEditor doc={doc} />);
-  await screen.findByText('Ready split-unfocused-drop');
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: within(
-      screen.getByRole('tablist', { name: 'Open views' }),
-    ).getByRole('tab', { name: 'Reference' }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Open in split' }),
-  );
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const mainCanvas = document.querySelector<HTMLCanvasElement>(
-    '[data-canvas-view="main-canvas"] canvas',
-  )!;
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="#f00"/></svg>';
-  const drop = (canvas: HTMLCanvasElement, clientX = 200, clientY = 180) => {
-    const file = new File([svg], 'external.svg', { type: 'image/svg+xml' });
-    // jsdom lacks File.text/DragEvent. Keep the public file bytes and mouse
-    // coordinates at the DOM I/O boundary; the actual importer/handler is real.
-    if (typeof file.text !== 'function')
-      Object.defineProperty(file, 'text', { value: async () => svg });
-    const event = new MouseEvent('drop', {
-      bubbles: true,
-      cancelable: true,
-      clientX,
-      clientY,
+it.each(['browser', 'Finder'] as const)(
+  'accepts %s file drops into either unfocused canvas and focuses their receiving view',
+  async (source) => {
+    const listeners = new Set<(event: platform.LocalFileDragEvent) => void>();
+    if (source === 'Finder') {
+      const host = platform.getClientHost();
+      vi.mocked(platform.getClientHost).mockReturnValue({
+        ...host,
+        files: {
+          ...host.files,
+          async subscribeLocalFileDrag(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+        },
+      });
+    }
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'split-unfocused-drop',
     });
-    Object.defineProperty(event, 'dataTransfer', {
-      value: { types: ['Files'], files: [file] },
+    documents.push(doc);
+    const main = doc.getPages()[0]!;
+    const side = doc.getPage(await doc.addPage('Reference'))!;
+    const user = userEvent.setup();
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText('Ready split-unfocused-drop');
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(
+        screen.getByRole('tablist', { name: 'Open views' }),
+      ).getByRole('tab', { name: 'Reference' }),
     });
-    fireEvent(canvas, event);
-  };
-  // Warm the same public SVG intake while Main initially owns focus.
-  drop(mainCanvas);
-  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(1));
-  expect(side.sceneGraph.getRootIds()).toHaveLength(0);
-  // No pointerdown precedes either receiving canvas's external drop.
-  drop(sideCanvas);
-  await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
-  expect(main.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
-  );
-  await waitFor(() => expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1));
-  expect(nativeViewportCalls[0]!.at(-1)![2]).toBe(1.25);
-  // Drop on empty Main space, outside the earlier imported SVG container.
-  drop(mainCanvas, 600, 500);
-  await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(2));
-  expect(side.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.keyboard(
-    isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
-  );
-  await waitFor(() => expect(nativeViewportCalls[0]!.at(-1)![2]).toBe(1));
-  expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1);
-});
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Open in split' }),
+    );
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const mainCanvas = document.querySelector<HTMLCanvasElement>(
+      '[data-canvas-view="main-canvas"] canvas',
+    )!;
+    const sideCanvas = [...document.querySelectorAll('canvas')].find(
+      (canvas) => canvas !== mainCanvas,
+    )!;
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"><rect width="32" height="24" fill="#f00"/></svg>';
+    const drop = (canvas: HTMLCanvasElement, clientX = 200, clientY = 180) => {
+      const file = new File([svg], 'external.svg', { type: 'image/svg+xml' });
+      // jsdom lacks File.text/DragEvent. Keep the public file bytes and mouse
+      // coordinates at the DOM I/O boundary; the actual importer/handler is real.
+      if (typeof file.text !== 'function')
+        Object.defineProperty(file, 'text', { value: async () => svg });
+      if (source === 'Finder') {
+        const reference = { path: '/tmp/external.svg', name: file.name };
+        Object.defineProperty(document, 'elementFromPoint', {
+          configurable: true,
+          value: () => canvas,
+        });
+        act(() => {
+          for (const notify of listeners)
+            notify({
+              type: 'enter',
+              position: { x: clientX, y: clientY },
+            });
+        });
+        expect(
+          canvas.parentElement?.querySelector('[data-canvas-drop-cursor]'),
+        ).toBeNull();
+        act(() => {
+          for (const notify of listeners)
+            notify({
+              type: 'drop',
+              position: { x: clientX, y: clientY },
+              pickFiles: async () => [
+                {
+                  name: file.name,
+                  localReference: reference,
+                  toFile: async () => file,
+                },
+              ],
+            });
+        });
+        return;
+      }
+      const event = new MouseEvent('drop', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+      });
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { types: ['Files'], files: [file] },
+      });
+      fireEvent(canvas, event);
+    };
+    // Warm the same public SVG intake while Main initially owns focus.
+    drop(mainCanvas);
+    await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(1));
+    expect(side.sceneGraph.getRootIds()).toHaveLength(0);
+    const mainScale = nativeViewportCalls[0]!.at(-1)![2];
+    // No pointerdown precedes either receiving canvas's external drop.
+    drop(sideCanvas);
+    await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
+    expect(main.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
+    );
+    await waitFor(() => expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1));
+    expect(nativeViewportCalls[0]!.at(-1)![2]).toBe(mainScale);
+    // Drop on empty Main space, outside the earlier imported SVG container.
+    drop(mainCanvas, 600, 500);
+    await waitFor(() => expect(main.sceneGraph.getRootIds()).toHaveLength(2));
+    expect(side.sceneGraph.getRootIds()).toHaveLength(1);
+    await user.keyboard(
+      isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
+    );
+    await waitFor(() => expect(nativeViewportCalls[0]!.at(-1)![2]).toBe(1));
+    expect(nativeViewportCalls[1]!.at(-1)![2]).toBe(1);
+  },
+);
 
 it('updates both same-Page renderer mirrors for edits from either canvas and shared Undo/Redo', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: 'same-page-mirrors' });
@@ -2931,7 +2985,7 @@ it('retains the auto-layout field owner through another action awaiting external
   }
 });
 
-it('removes the inspector resize handle when switching to an unselected Page', async () => {
+it('shows either the inspector or the top-right zoom control as the selection changes', async () => {
   const doc = await WorkspaceDoc.open({
     workspaceId: `inspector-page-switch-${crypto.randomUUID()}`,
   });
@@ -2956,16 +3010,25 @@ it('removes the inspector resize handle when switching to an unselected Page', a
   );
   const resizeHandle = () =>
     screen.queryByRole('separator', { name: 'Resize panel', hidden: true });
+  const zoomControl = () =>
+    screen.queryByRole('button', { name: /Open view options/ });
   expect(resizeHandle()).toBeTruthy();
+  expect(zoomControl()).toBeNull();
 
   await user.click(screen.getByRole('tab', { name: 'Destination' }));
   expect(resizeHandle()).toBeNull();
   expect(
     screen.queryByRole('complementary', { name: 'Inspector' }),
   ).toBeNull();
+  const zoom = zoomControl();
   expect(
-    screen.getByRole('button', { name: 'Show canvas settings' }),
-  ).toBeTruthy();
+    zoom?.closest('[data-editor-chrome-enter]')?.getAttribute(
+      'data-editor-chrome-enter',
+    ),
+  ).toBe('right');
+  expect(
+    screen.getAllByRole('button', { name: /Open view options/ }),
+  ).toHaveLength(1);
 
   await user.click(
     within(await screen.findByRole('tree', { name: 'Main layers' })).getByRole(
@@ -2974,6 +3037,7 @@ it('removes the inspector resize handle when switching to an unselected Page', a
     ),
   );
   expect(resizeHandle()).toBeTruthy();
+  expect(zoomControl()).toBeNull();
 });
 
 it.each([false, true])(

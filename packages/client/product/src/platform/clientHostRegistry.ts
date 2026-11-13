@@ -19,3 +19,7 @@ export function getClientHost(): ClientHost {
   }
   return installedHost;
 }
+
+export function getOptionalClientHost(): ClientHost | null {
+  return installedHost;
+}

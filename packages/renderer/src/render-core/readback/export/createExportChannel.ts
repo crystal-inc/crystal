@@ -325,9 +325,9 @@ export function createExportChannel(
         lifetime.signal,
         opts.signal,
         opts.limits?.maxMs,
-        (bytes) =>
+        (bytes, report) =>
           regionByteBudgetBlock(regionPlan(opts), bytes.length) ??
-          exportOk(bytes, EMPTY_REPORT),
+          exportOk(bytes, report),
       );
     },
 

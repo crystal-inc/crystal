@@ -167,7 +167,8 @@ ydoc
 ├── themeGroups        Y.Map<themeGroupId, Y.Map> — Token Theme Groups with `themeIds`
 ├── activeThemes       Y.Map<themeGroupId, themeId> — shared Token Theme context
 ├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
-└── programs           Y.Map<programId, Y.Map> — program definitions (name, role, source, inputs, pass?, bleed?), `doc.programs`
+├── programs           Y.Map<programId, Y.Map> — program definitions (name, role, source, inputs, pass?, bleed?), `doc.programs`
+└── comments           Y.Map<threadId, Y.Map>  — comment threads (CommentStore), outside history
 ```
 
 This view's text-editing target is NOT in the Y.Doc. `doc.setLocalEditingNodeId(...)` inside `doc.atomic('Enter editing' / 'Exit editing', …)` records it as a local history effect (`Undo.recordLocalEffect`) on that action's undo entry — minting the entry when the action writes nothing else — so undo/redo restore it while the document stays untouched. Older documents may still carry a legacy `editingSessions` root; it stays in `KNOWN_ROOTS` (hydration and raw-update protection accept it) and is otherwise ignored.
@@ -412,6 +413,26 @@ Activation scrolls the preview window to the document target. Imported scripts
 come from validated metadata; source handlers are never copied. Cross-page
 navigation, opaque controls, incomplete states and unsafe positioning retain
 located `Interaction` diagnostics.
+
+## Comments
+
+`doc.comments` is a `CommentStore` over the `comments` root: threads pinned to a
+page, each anchored to a node (`{ kind: 'node', pageId, nodeId, offsetX, offsetY,
+fallbackX, fallbackY }`, following the node; the fallback is where the pin was
+placed, used once the node is gone) or to a point of the page. A thread's
+messages are a keyed map ordered by `createdAt`, so concurrent replies merge. A
+body is trimmed and 1–4000 characters; only its author edits or deletes a
+message; deleting the first message deletes the thread, deleting a reply
+empties it. A message may record an agent hand-off
+(`{ sessionId, turnId, status }`).
+
+Comments are document content — they sync, persist and move the revision — but
+are never undone: writes use the untracked `COMMENTS_ORIGIN` and the root is not
+one of history's roots. They go through the document's write guard, so only
+someone who can edit the document can comment. Reads are snapshots, rebuilt
+once per change; a value a peer wrote in another shape is left out rather than
+thrown on. Older clients reject a document carrying this root
+(`WorkspaceSchemaVersionError`), so the server and clients must ship it together.
 
 ## Ephemeral documents and resource registries
 

@@ -92,7 +92,10 @@ describe('editor sidebar', () => {
       });
       expect(screen.queryByText('Make a hero')).toBeNull();
       expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
-      expect(screen.getByRole('heading', { name: 'Layers' })).toBeTruthy();
+      // The fixture only supplies the Main page; a Space needs a visible canvas.
+      expect(screen.queryByRole('heading', { name: 'Layers' }) !== null).toBe(
+        mode === 'page',
+      );
     },
   );
 

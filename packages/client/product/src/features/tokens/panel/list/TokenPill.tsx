@@ -1,6 +1,6 @@
 import { useId, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { X } from '@repo/ui-kit/icons';
-import { ContextMenu } from '@repo/ui-kit/overlays';
+import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { ApplyMenuNode } from '../../shared/components/buildApplyMenu';
 import { getLeafName } from '../../shared/domain/pathUtils';
@@ -116,27 +116,28 @@ export function TokenPill({
           )}
           style={surfaceStyle(preview)}
         >
-          <button
-            ref={buttonRef}
-            type='button'
-            title={tooltip}
-            // Not a toggle and not disabled — an inert pill still opens the
-            // editor — so both states are DESCRIBED rather than asserted.
-            aria-describedby={description === '' ? undefined : descriptionId}
-            onClick={onClick}
-            onDoubleClick={onDoubleClick}
-            className={cn(
-              'flex h-full min-w-0 items-center gap-1.5 rounded-[inherit] px-2',
-              FOCUS_RING_CLASS,
-              entry.applicable
-                ? 'cursor-pointer active:scale-95 motion-reduce:active:scale-100'
-                : 'cursor-default',
-            )}
-          >
-            <PillLeading preview={preview} />
-            <span className='truncate'>{getLeafName(entry.token.path)}</span>
-            <PillTrailing preview={preview} applied={applied} />
-          </button>
+          <Tooltip text={tooltip}>
+            <button
+              ref={buttonRef}
+              type='button'
+              // Not a toggle and not disabled — an inert pill still opens the
+              // editor — so both states are DESCRIBED rather than asserted.
+              aria-describedby={description === '' ? undefined : descriptionId}
+              onClick={onClick}
+              onDoubleClick={onDoubleClick}
+              className={cn(
+                'flex h-full min-w-0 items-center gap-1.5 rounded-[inherit] px-2',
+                FOCUS_RING_CLASS,
+                entry.applicable
+                  ? 'cursor-pointer active:scale-95 motion-reduce:active:scale-100'
+                  : 'cursor-default',
+              )}
+            >
+              <PillLeading preview={preview} />
+              <span className='truncate'>{getLeafName(entry.token.path)}</span>
+              <PillTrailing preview={preview} applied={applied} />
+            </button>
+          </Tooltip>
           {description === '' ? null : (
             <span id={descriptionId} className='sr-only'>
               {description}

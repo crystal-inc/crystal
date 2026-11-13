@@ -1,5 +1,6 @@
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { ChevronLeft } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { STARTER_KITS } from '../../shared/presets/catalog';
 import type { StarterKitId } from '../../shared/presets/types';
 import { TokenPresetLogo } from './TokenPresetLogo';
@@ -34,18 +35,19 @@ export function TokenPresetsView({
         <div className='flex items-center gap-1'>
           {/* Pulled left by its own padding so the chevron's ink, not its
               hit area, sits on the column. */}
-          <ToolIconButton
-            autoFocus
-            className='-ml-1.5 h-6 w-6 rounded-[7px] disabled:cursor-not-allowed disabled:opacity-40'
-            showIndicator={false}
-            icon={
-              <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
-            }
-            aria-label='Back to token creation'
-            title='Back to token creation'
-            disabled={inserting}
-            onClick={onBack}
-          />
+          <Tooltip label='Back to token creation'>
+            <ToolIconButton
+              autoFocus
+              className='-ml-1.5 h-6 w-6 rounded-[7px] disabled:cursor-not-allowed disabled:opacity-40'
+              showIndicator={false}
+              icon={
+                <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
+              }
+              aria-label='Back to token creation'
+              disabled={inserting}
+              onClick={onBack}
+            />
+          </Tooltip>
           <h2 className='text-title font-medium text-foreground'>
             Token presets
           </h2>

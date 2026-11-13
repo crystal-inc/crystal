@@ -1,4 +1,5 @@
-import { Select, type SelectNode } from '@repo/ui-kit/inputs/Select';
+import { type SelectNode } from '@repo/ui-kit/inputs/Select';
+import { PropertySelect } from '../components/PropertySelect';
 import { useActiveTokenThemes } from '@/features/editor/core/tokens';
 import { useTokenThemeOverrides } from '@/features/tokens/shared/hooks';
 import { Properties } from '../index';
@@ -101,7 +102,7 @@ export function TokenThemeOverrideField({
     <Properties.Field>
       <Properties.Grid>
         <div className='col-span-2'>
-          <Select
+          <PropertySelect
             multiple
             // Nothing to choose from: the summary still reads, but there is no
             // menu worth opening onto.
