@@ -12,7 +12,7 @@ import styles from './waitlist-screen.module.css';
 
 type Reservation =
   | { phase: 'loading' | 'unavailable' | 'retry' }
-  | { phase: 'reserved'; expiresAt: number; minutes: number };
+  | { phase: 'reserved'; expiresAt: number };
 
 type Submission =
   | { phase: 'idle' | 'submitting' | 'accepted' }
@@ -58,18 +58,11 @@ function ReservationForm({ token }: { token: string }) {
 
   function syncExpiry() {
     if (expiry.current === null) return;
-    const remaining = expiry.current - Date.now();
-    if (remaining <= 0) {
-      // The server can still confirm a submission sent before the deadline.
-      if (!redeemPending.current) setReservation({ phase: 'unavailable' });
-      return;
+    // The server can still confirm a submission sent before the deadline.
+    if (Date.now() >= expiry.current && !redeemPending.current) {
+      expiry.current = null;
+      setReservation({ phase: 'unavailable' });
     }
-    const minutes = Math.ceil(remaining / 60_000);
-    setReservation((current) =>
-      current.phase === 'reserved' && current.minutes !== minutes
-        ? { ...current, minutes }
-        : current,
-    );
   }
 
   async function reserve() {
@@ -80,13 +73,12 @@ function ReservationForm({ token }: { token: string }) {
     const { ok, value } = await postInvite('reserve', { token });
     if (ok && isInviteReservation(value)) {
       const expiresAt = Date.parse(value.expiresAt);
-      const minutes = Math.ceil((expiresAt - Date.now()) / 60_000);
-      expiry.current = expiresAt;
-      setReservation(
-        minutes > 0
-          ? { phase: 'reserved', expiresAt, minutes }
-          : { phase: 'unavailable' },
-      );
+      if (expiresAt > Date.now()) {
+        expiry.current = expiresAt;
+        setReservation({ phase: 'reserved', expiresAt });
+      } else {
+        setReservation({ phase: 'unavailable' });
+      }
     } else {
       setReservation({
         phase:
@@ -151,11 +143,7 @@ function ReservationForm({ token }: { token: string }) {
   }
 
   if (submission.phase === 'accepted') {
-    return (
-      <InviteMessage title='Access granted.' focus>
-        We’ll email the Crystal download link to the address you provided.
-      </InviteMessage>
-    );
+    return <InviteMessage title='Check your email' focus centered />;
   }
   if (reservation.phase === 'unavailable') return <UnavailableInvite />;
   if (reservation.phase === 'retry') {
@@ -216,27 +204,25 @@ function ReservationForm({ token }: { token: string }) {
           </button>
         </fieldset>
       </form>
-      <p className={styles.description}>
-        {reservation.minutes} {reservation.minutes === 1 ? 'minute' : 'minutes'}{' '}
-        remaining
-      </p>
     </div>
   );
 }
 
 function InviteMessage({
   action,
+  centered = false,
   children,
   focus = false,
   title,
 }: {
   action?: () => void;
-  children: string;
+  centered?: boolean;
+  children?: string;
   focus?: boolean;
   title: string;
 }) {
   return (
-    <div className={styles.formContent}>
+    <div className={centered ? styles.inviteConfirmation : styles.formContent}>
       <h1
         className={styles.title}
         ref={
@@ -250,9 +236,11 @@ function InviteMessage({
       >
         {title}
       </h1>
-      <p className={styles.description} role='status'>
-        {children}
-      </p>
+      {children && (
+        <p className={styles.description} role='status'>
+          {children}
+        </p>
+      )}
       {action ? (
         <button className={styles.submit} onClick={action} type='button'>
           Try again
