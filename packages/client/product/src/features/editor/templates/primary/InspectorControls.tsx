@@ -11,7 +11,6 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { ZoomPanel } from './ZoomPanel';
 import {
   CONTROL_HEIGHT,
-  CONTROL_TILE_ACTIVE_CLASS,
   CONTROL_TILE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from '@/shared/app-shell';
@@ -99,16 +98,11 @@ export function ZoomCapsule({
       className={cn(
         CONTROL_TILE_CLASS,
         // A 30px capsule reads as a pill at the tiles' 12px; the toolbar's controls use 8px.
-        'gap-2 rounded-[8px] px-2.5',
-        open ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
+        'gap-2 rounded-[8px] px-2.5 aria-expanded:bg-app-control-hover aria-expanded:text-foreground aria-expanded:hover:bg-app-control-hover',
+        CONTROL_TILE_RESTING_CLASS,
       )}
     >
-      <span
-        className={cn(
-          'min-w-[37px] text-center text-section-label font-medium tabular-nums',
-          open ? 'text-app-inverted-foreground' : 'text-foreground-subtle',
-        )}
-      >
+      <span className='min-w-[37px] text-center text-section-label font-medium tabular-nums'>
         {children}
       </span>
       <SlidersHorizontal aria-hidden='true' size={14} strokeWidth={1.75} />
