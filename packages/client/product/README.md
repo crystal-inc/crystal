@@ -648,6 +648,29 @@ loads fonts by family from its cache / CDN and the product never calls
 supported — the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
 
+## Video export
+
+The Export section of the properties panel offers an MP4 video of a single selected
+node (the control is hidden for several nodes). Its settings are transient, kept only
+while the panel is open and not persisted in the node's export settings: duration 0.5–60 s
+(default 5), 24 / 30 / 60 fps (default 30) and scale 0.25–4× (default 1).
+
+Each frame is rendered by the render-core node export at its program time as raw
+RGBA (see the renderer's export channel), so time-driven program motion plays. The
+frames are composited over the page background (the stored page canvas colour, else
+`#fafafa`) and padded to even dimensions, then encoded to H.264 MP4 with WebCodecs
+and mediabunny. This runs on web; macOS uses the same WebCodecs path but is not yet
+verified on a real run. A host without the needed encoder keeps the control visible
+and disabled, with the notice "Video export isn't supported here.". Output is limited to 4K
+(3840 × 2160, side and area): over it the control says to lower the scale.
+Cancelling, or closing or changing the panel or the selection, aborts the export,
+including pending encoder work. A frame reporting lost content stops the export
+without saving a partial video.
+
+The finished file is held in memory before it is saved, about 300 MB in the worst
+case (60 s). Limitation: stateful fills draw their first state at every frame, so
+motion driven by pointer or state is absent from the video.
+
 ## Focus mode
 
 `features/focus-mode` shows one frame as its live HTML twin — the

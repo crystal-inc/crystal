@@ -14,14 +14,17 @@ export type ExportNodeIdResolver = (
 export type RasterExportFormat = 'png' | 'jpg';
 
 /** Every format accepted by the public node-export channel. */
-export type ExportFormat = RasterExportFormat | 'pdf';
+export type ExportFormat = RasterExportFormat | 'rgba' | 'pdf';
 
 /** Numeric format codes shared with render-core's encoded raster export. */
-export const EXPORT_FORMAT_CODE: Readonly<Record<RasterExportFormat, number>> =
-  {
-    png: 0,
-    jpg: 1,
-  };
+export const EXPORT_FORMAT_CODE: Readonly<
+  Record<RasterExportFormat | 'rgba', number>
+> = {
+  png: 0,
+  jpg: 1,
+  /** Straight RGBA8, row-major, `w·h·4` bytes; the size is in `geometry`. */
+  rgba: 2,
+};
 
 /** JPEG quality used when the caller does not provide one. */
 export const DEFAULT_JPEG_QUALITY = 90;
@@ -35,7 +38,16 @@ interface ExportNodeBaseOptions {
 
 /** Resumable raster work supports cooperative abort and a wall-clock deadline. */
 export interface RasterExportNodeOptions extends ExportNodeBaseOptions {
-  format: RasterExportFormat;
+  /**
+   * `rgba` returns unencoded straight RGBA8 pixels (`w·h·4` bytes, row-major);
+   * the pixel size is `ExportResult.geometry.deviceWidth/deviceHeight`.
+   */
+  format: RasterExportFormat | 'rgba';
+  /**
+   * Program time in seconds the node is drawn at. Absent = time 0 (today's
+   * behaviour). Node exports only; a selection export refuses it.
+   */
+  time?: number;
   /** JPEG quality `1..=100`; ignored for PNG. */
   quality?: number;
   /** Bounds used by the pre-allocation pixel-budget check. */

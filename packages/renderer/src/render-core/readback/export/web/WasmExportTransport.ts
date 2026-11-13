@@ -8,6 +8,7 @@ import { copyWasmExportBuffer } from '../result';
 import { decodeRasterExportGeometry } from '../rasterExportGeometry';
 import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
 import { decodeRasterExportStatus } from '../rasterExportStatus';
+import { EXPORT_FORMAT_CODE } from '../types';
 import { ExportStepScheduler } from './ExportStepScheduler';
 
 export interface RenderCoreExportExports {
@@ -19,6 +20,16 @@ export interface RenderCoreExportExports {
     quality: number,
     contentsOnly: number,
     textWorkingBytes: number,
+  ): number;
+  /** Optional on older modules; timed and raw exports fail explicitly without it. */
+  _export_node_at?(
+    id: number,
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: number,
+    textWorkingBytes: number,
+    timeS: number,
   ): number;
   /** Optional on older modules; selection export fails explicitly when unavailable. */
   _export_selection?(idsPtr: number, idsLen: number, scale: number, format: number, quality: number, contentsOnly: number, textWorkingBytes: number): number;
@@ -100,15 +111,7 @@ export class WasmExportTransport implements ExportTransport {
     if (request.kind === 'pdf') return this.submitPdf(request);
 
     const id = request.kind === 'node'
-      ? this.mod._export_node(
-          request.nodeId,
-          request.scale,
-          request.format,
-          request.quality,
-          request.contentsOnly ? 1 : 0,
-          // The editor's exports keep render-core's default text budget.
-          0,
-        )
+      ? this.submitNode(request)
       : request.kind === 'selection'
       ? this.submitSelection(request)
       : this.submitRegion(request);
@@ -137,6 +140,17 @@ export class WasmExportTransport implements ExportTransport {
         }
       },
     };
+  }
+
+  private submitNode(request: Extract<ExportRequest, { kind: 'node' }>): number {
+    const { nodeId, scale, format, quality } = request;
+    const contentsOnly = request.contentsOnly ? 1 : 0;
+    // The editor's exports keep render-core's default text budget (0).
+    if (request.timeS === undefined && format !== EXPORT_FORMAT_CODE.rgba)
+      return this.mod._export_node(nodeId, scale, format, quality, contentsOnly, 0);
+    if (typeof this.mod._export_node_at !== 'function')
+      throw new Error('render-core timed export is unavailable');
+    return this.mod._export_node_at(nodeId, scale, format, quality, contentsOnly, 0, request.timeS ?? 0);
   }
 
   private submitRegion(request: Extract<ExportRequest, { kind: 'region' }>): number {
