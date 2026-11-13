@@ -4,7 +4,8 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { VIDEO_FPS_OPTIONS } from '@/features/editor/core/operations/export/video/runVideoExport';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
-import type { useVideoExport } from '../hooks/useVideoExport';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { useVideoExport } from '../hooks/useVideoExport';
 import { VideoEncodeProbe } from './VideoEncodeProbe';
 
 const FPS_OPTIONS = VIDEO_FPS_OPTIONS.map((fps) => ({
@@ -44,6 +45,7 @@ export function VideoExportControl({
           <PropertyInput
             ariaLabel='Duration'
             value={video.durationS}
+            precision={1}
             suffix='s'
             min={0.5}
             max={60}
@@ -55,6 +57,7 @@ export function VideoExportControl({
           <PropertyInput
             ariaLabel='Video scale'
             value={video.scale}
+            precision={2}
             suffix='×'
             min={0.25}
             max={4}
@@ -104,4 +107,17 @@ export function VideoExportControl({
       </button>
     </Properties.Stack>
   );
+}
+
+/**
+ * Hosts one node's video export: owns the export state so it ends with the
+ * panel and, keyed by node id, with the node.
+ */
+export function VideoExportForNode({
+  targets,
+}: {
+  targets: readonly ResolvedSceneTarget[];
+}) {
+  const video = useVideoExport(targets);
+  return <VideoExportControl video={video} />;
 }

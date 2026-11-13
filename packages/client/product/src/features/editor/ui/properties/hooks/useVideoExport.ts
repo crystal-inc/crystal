@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { saveFile } from '@/platform/saveFile';
@@ -25,6 +26,8 @@ export interface VideoProgress {
   done: number;
   total: number;
 }
+
+const DURATION_STEP_S = 0.5;
 
 const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
@@ -74,6 +77,9 @@ export function useVideoExport(targets: readonly ResolvedSceneTarget[]) {
       : null;
   const running = progress !== null;
 
+  // Leaving the panel ends the export: abort it (no save, no state writes).
+  useMountEffect(() => () => abort.current?.abort());
+
   const start = async () => {
     if (!nodeId || running || blocked || supported !== true) return;
     const controller = new AbortController();
@@ -99,8 +105,13 @@ export function useVideoExport(targets: readonly ResolvedSceneTarget[]) {
         return;
       }
       await saveFile(result.data.bytes, result.data.filename, 'video/mp4');
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setFailure(
+          error instanceof Error ? error.message : 'Video export failed',
+        );
     } finally {
-      abort.current = null;
+      if (abort.current === controller) abort.current = null;
       setProgress(null);
     }
   };
@@ -110,14 +121,19 @@ export function useVideoExport(targets: readonly ResolvedSceneTarget[]) {
     durationS,
     fps,
     scale,
-    setDurationS: (v: number) =>
-      setDurationS(clamp(v, MIN_VIDEO_DURATION_S, MAX_VIDEO_DURATION_S)),
+    setDurationS: (v: number) => {
+      if (!Number.isFinite(v)) return;
+      const snapped = Math.round(v / DURATION_STEP_S) * DURATION_STEP_S;
+      setDurationS(clamp(snapped, MIN_VIDEO_DURATION_S, MAX_VIDEO_DURATION_S));
+    },
     setFps: (v: number) => {
       if ((VIDEO_FPS_OPTIONS as readonly number[]).includes(v))
         setFps(v as VideoFps);
     },
-    setScale: (v: number) =>
-      setScale(clamp(v, MIN_VIDEO_SCALE, MAX_VIDEO_SCALE)),
+    setScale: (v: number) => {
+      if (Number.isFinite(v))
+        setScale(clamp(v, MIN_VIDEO_SCALE, MAX_VIDEO_SCALE));
+    },
     size,
     probeKey,
     reportSupport: (key: string, ok: boolean) => setSupport({ key, ok }),
