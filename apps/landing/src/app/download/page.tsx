@@ -18,7 +18,10 @@ export default async function DownloadPage() {
       <div className={styles.formContent}>
         <h1 className={styles.title}>Download Crystal for Mac.</h1>
         {release ? (
-          <MacDownloadOptions {...release} />
+          <MacDownloadOptions
+            appleSilicon={release.appleSilicon}
+            intel={release.intel}
+          />
         ) : (
           <>
             <p className={styles.description}>

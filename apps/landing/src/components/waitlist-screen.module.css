@@ -299,11 +299,6 @@
   flex: 1;
   padding: 0;
 }
-.inviteConfirmation {
-  width: 100%;
-  margin: 0 auto;
-  text-align: center;
-}
 .accessScreen .description,
 .accessScreen .back,
 .accessScreen .footer,
