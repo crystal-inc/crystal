@@ -1,4 +1,4 @@
-import type { AgentSessionEvent } from '@repo/api-contracts';
+import type { AgentTimelineEvent } from '../domain/agentTimeline';
 import {
   createAgentTimelineStream,
   EMPTY_AGENT_TIMELINE_SNAPSHOT,
@@ -17,7 +17,7 @@ export interface AgentTimelineRegistry {
   subscribe(sessionId: string, listener: () => void): () => void;
   subscribeEvents(
     sessionId: string,
-    listener: (event: AgentSessionEvent) => void,
+    listener: (event: AgentTimelineEvent) => void,
   ): () => void;
   getSnapshot(sessionId: string): AgentTimelineSnapshot;
   notePending(sessionId: string, turn: AgentPendingTurn): void;
@@ -31,7 +31,7 @@ export interface AgentTimelineRegistry {
 interface Entry {
   stream: AgentTimelineStream;
   readonly listeners: Set<() => void>;
-  readonly eventListeners: Set<(event: AgentSessionEvent) => void>;
+  readonly eventListeners: Set<(event: AgentTimelineEvent) => void>;
   readonly observations: Set<{
     listener: (observation: AgentStreamObservation) => void;
     release(): void;

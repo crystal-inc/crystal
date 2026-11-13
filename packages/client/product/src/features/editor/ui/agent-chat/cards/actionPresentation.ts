@@ -1,5 +1,5 @@
 import type { AgentChatAction } from '@repo/api-contracts';
-import { Folder, Globe, Play, type IconComponent } from '@repo/ui-kit/icons';
+import { Folder, Globe, type IconComponent } from '@repo/ui-kit/icons';
 
 type ActionPresentation = Readonly<{
   icon: IconComponent;
@@ -13,7 +13,6 @@ export const ACTION_PRESENTATION = {
     label: 'Connect',
     pendingLabel: 'Connecting…',
   },
-  'open-focus': { icon: Play, label: 'Open', pendingLabel: 'Opening…' },
   'open-browser': { icon: Globe, label: 'Open', pendingLabel: 'Opening…' },
 } satisfies Record<AgentChatAction['type'], ActionPresentation>;
 
@@ -22,8 +21,6 @@ export function actionDestination(action: AgentChatAction): string | undefined {
   switch (action.type) {
     case 'connect-project':
       return action.directory;
-    case 'open-focus':
-      return 'Animations in Focus mode';
     case 'open-browser': {
       try {
         return new URL(action.url).host;

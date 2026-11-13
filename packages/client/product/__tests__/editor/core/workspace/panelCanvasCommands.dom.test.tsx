@@ -24,7 +24,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { PageCanvas } from '@/features/editor/ui/editor/components/PageCanvas';
 
-// Keep real PageCanvas composition, operations and Focus UI, without starting
+// Keep real PageCanvas composition and operations, without starting
 // the native renderer or its native drop and text editing overlays in jsdom.
 vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
   EditorCanvasRoot: ({ children }: { children: ReactNode }) => (
@@ -136,14 +136,10 @@ it('opens the image picker from a focused Page when Main is not mounted', async 
   expect(pickFiles).toHaveBeenCalledOnce();
 });
 
-it('opens Focus in the selected Page canvas', async () => {
+it('does not open the retired Focus mode with Alt+F', async () => {
   await renderPagePanel();
   fireEvent.keyDown(window, { key: 'f', altKey: true });
-  expect(
-    screen
-      .getByRole('region', { name: 'Page canvas' })
-      .contains(await screen.findByRole('toolbar', { name: 'Focus' })),
-  ).toBe(true);
+  expect(screen.queryByRole('toolbar', { name: 'Focus' })).toBeNull();
 });
 
 it('shows and adjusts the focused Page camera from view options', async () => {

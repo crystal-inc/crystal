@@ -328,9 +328,10 @@ export const CHROME_LABEL_STYLES = {
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), an optional focus-dim record
-// (flags.hasFocusDim), hoverVertexCount hover-CONTOUR
-// vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
+// optional marquee rect (flags.hasMarquee), a retired optional overlay record
+// (historical flags.hasFocusDim; readers skip 28 bytes, writers omit it),
+// hoverVertexCount hover-CONTOUR vertex records (flags.hasHover),
+// labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,

@@ -2,9 +2,9 @@ import { StrictMode, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import type {
-  AgentSessionEvent,
-  AgentSessionEventPayload,
-} from '@repo/api-contracts';
+  AgentTimelineEvent as AgentSessionEvent,
+  AgentTimelineEventPayload as AgentSessionEventPayload,
+} from '@/features/agent/domain/agentTimeline';
 import {
   act,
   cleanup,

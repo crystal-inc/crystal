@@ -140,11 +140,6 @@ export const SECTION_LABEL_PILL_DARK = {
   ink: 0xebebeb,
 } as const;
 
-/**
- * How dark Focus mode makes everything outside the focused frame: the opacity
- * of the black wash render-core lays over the canvas around the clear region.
- */
-export const FOCUS_DIM_ALPHA = 0.55;
 /** Selected ordinary frame/section name and its size badge; outlines use the theme accent. */
 export const CONTAINER_LABEL_ACTIVE_COLOR = 0x0273d7;
 // Component-family chrome colors in wire-straight `0xRRGGBBAA`. Selection and

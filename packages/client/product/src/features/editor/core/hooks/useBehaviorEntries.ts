@@ -9,7 +9,6 @@ import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { EDIT_BEHAVIOR_LABEL } from '@/features/editor/core/operations/behavior/commitBehaviorEntries';
-import { useFocusTwinReport } from '@/features/focus-mode/core/hooks/useFocusTwinReport';
 import { addBehaviorEntry } from '@/features/editor/core/operations/behavior/addBehaviorEntry';
 import { updateBehaviorEntry } from '@/features/editor/core/operations/behavior/updateBehaviorEntry';
 import { removeBehaviorEntry } from '@/features/editor/core/operations/behavior/removeBehaviorEntry';
@@ -80,8 +79,8 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
   const liveEdit = useLiveEditSession();
   const graph = useSceneGraph();
   const { version } = useSceneWithVersion();
-  const { diagnostics } = useFocusTwinReport();
-  const single = selection.targets.length === 1 ? selection.targets[0] : undefined;
+  const single =
+    selection.targets.length === 1 ? selection.targets[0] : undefined;
   const editable = isBehaviorEditable(selection);
   const nodeId = single?.target.kind === 'node' ? single.target.nodeId : undefined;
   const entries = single?.node.components.behavior?.entries ?? NO_ENTRIES;
@@ -100,11 +99,11 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
     const map = new Map<string, BehaviorWarning>();
     if (!graph || !single) return map;
     for (const entry of entries) {
-      const warning = behaviorEntryWarning(entry, single.node.id, graph, diagnostics);
+      const warning = behaviorEntryWarning(entry, graph);
       if (warning) map.set(entry.id, warning);
     }
     return map;
-  }, [graph, single, entries, diagnostics, version]);
+  }, [graph, single, entries, version]);
 
   const fromComponent =
     single !== undefined &&

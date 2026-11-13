@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -17,7 +17,6 @@ import { renderWithDoc } from '../../../../_test-utils';
 import { BehaviorSection } from '@/features/editor/ui/properties/sections/BehaviorSection';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 
 async function renderSection(
   ids: readonly string[],
@@ -62,7 +61,6 @@ async function openEntry(user: UserEvent, n: number, { code = false } = {}) {
 afterEach(() => {
   cleanup();
   clearLiveTestScene();
-  useFocusTwinReportStore.getState().resetSession();
 });
 
 describe('BehaviorSection', () => {
@@ -169,19 +167,6 @@ describe('BehaviorSection', () => {
       screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
     );
     await waitFor(() => expect(readEntries('cta')).toEqual([]));
-  });
-
-  it('splits an entry the live twin reported into its own warning row', async () => {
-    const { liftEntryIds } = await renderSection(['page']);
-    act(() =>
-      useFocusTwinReportStore.getState().addDiagnostic({
-        entryId: liftEntryIds[1]!,
-        nodeId: 'c2',
-        message: 'el is null',
-      }),
-    );
-    expect(await screen.findByText('el is null')).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Lift ×2' })).toBeTruthy();
   });
 
   it('aggregates a multi-selection like a container', async () => {

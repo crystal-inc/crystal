@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { useFocusTwinReport } from '@/features/focus-mode/core/hooks/useFocusTwinReport';
 import {
   collectAggregatedBehavior,
   collectInstanceLayerBehavior,
@@ -106,7 +105,6 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
   const pageId = useScenePageId();
-  const { diagnostics } = useFocusTwinReport();
   const { setSelection } = useSelectionActions();
   const command = useBehaviorCommand(selection.key);
   const editable = isBehaviorEditable(selection);
@@ -134,7 +132,6 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
           graph,
           components: doc.componentIndex,
           layer: single,
-          diagnostics,
           dependencies,
         });
       }
@@ -144,7 +141,6 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
         components: doc.componentIndex,
         rootIds: nodeIds,
         includeRoots: targets.length > 1 || !editable,
-        diagnostics,
         dependencies,
       });
     };
@@ -153,16 +149,7 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
     // re-resolved target objects for the same addresses carry nothing the
     // tracker does not already cover, so their identity must not recompute.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    tracker,
-    revision,
-    doc,
-    graph,
-    pageId,
-    selectionKey,
-    editable,
-    diagnostics,
-  ]);
+  }, [tracker, revision, doc, graph, pageId, selectionKey, editable]);
   useLayoutEffect(
     () => tracker.adopt(collected.dependencies, collected.version),
     [tracker, collected],

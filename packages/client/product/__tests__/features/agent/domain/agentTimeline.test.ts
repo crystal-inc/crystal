@@ -1,7 +1,7 @@
 import type {
-  AgentSessionEvent,
-  AgentSessionEventPayload,
-} from '@repo/api-contracts';
+  AgentTimelineEvent as AgentSessionEvent,
+  AgentTimelineEventPayload as AgentSessionEventPayload,
+} from '@/features/agent/domain/agentTimeline';
 import { describe, expect, it } from 'vitest';
 import {
   activeAgentTurn,
@@ -26,8 +26,8 @@ describe('agent timeline', () => {
       kind: 'ui' as const,
       component: 'action-card' as const,
       id: 'action:1',
-      title: 'Focus',
-      action: { type: 'open-focus' as const, pageId: 'p1', nodeId: 'frame' },
+      title: 'Preview',
+      action: { type: 'open-browser' as const, url: 'http://localhost:5173' },
       references: [],
     };
     const events = [
@@ -43,7 +43,7 @@ describe('agent timeline', () => {
       event(3, {
         kind: 'message.completed',
         step: 0,
-        text: '![Focus](artifact:action:1)',
+        text: '![Preview](artifact:action:1)',
       }),
     ];
     const timeline = fold(...events);
