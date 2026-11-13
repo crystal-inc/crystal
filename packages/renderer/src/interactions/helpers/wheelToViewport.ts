@@ -5,8 +5,7 @@ import { MAX_WHEEL_DELTA, PAN_SPEED, WHEEL_LINE_HEIGHT_PX, ZOOM_WHEEL_COEFF } fr
  * One wheel event, reduced to what the canvas camera reacts to. `zoom` is what
  * the platform modifier (or a trackpad pinch, which browsers report with
  * `ctrlKey`) means; `horizontal` is what Shift means. The caller decides which
- * keys those are, so a second input source — the Focus twin — reaches the same
- * camera math without restating it.
+ * keys those are so input routing and camera math remain separate.
  */
 export interface WheelInput {
   readonly deltaX: number;

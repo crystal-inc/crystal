@@ -8,8 +8,7 @@ import { useOptionalEditorTabsOwner } from '@/features/editor/core/hooks/useEdit
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { resolveFocusFrame } from '@/features/focus-mode/core/resolveFocusFrame';
-import { useFocusMode } from '@/features/focus-mode/core/hooks/useFocusMode';
+import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 import {
   AgentChatComponent,
   type ChatComponentArtifact,
@@ -29,11 +28,10 @@ export function AgentChatWorkspaceComponent({
 
 function WorkspaceAction({
   artifact,
-}: Readonly<{ artifact: ChatComponentArtifact }>) {
+}: Readonly<{ artifact: CurrentChatComponentArtifact }>) {
   const document = useWorkspaceDoc();
   const projects = useWorkspaceProjects(document.id);
   const tabs = useEditorTabActions();
-  const focus = useFocusMode();
   const execute = async (action: AgentChatAction): Promise<void> => {
     if (getCurrentDoc() !== document)
       throw new Error('This document is no longer active.');
@@ -45,17 +43,6 @@ function WorkspaceAction({
         if (!tabs.openBrowser('main', action.url))
           throw new Error('The browser is unavailable.');
         return;
-      case 'open-focus': {
-        const page = document.getPage(action.pageId);
-        const frameId = page
-          ? resolveFocusFrame([action.nodeId], page.sceneGraph)
-          : null;
-        if (!page || !frameId)
-          throw new Error('This frame is no longer available.');
-        tabs.openPage(document.id, page.id, page.name);
-        focus.enter(frameId);
-        return;
-      }
     }
   };
   return (

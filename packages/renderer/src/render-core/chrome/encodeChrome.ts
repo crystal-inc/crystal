@@ -18,8 +18,6 @@ import {
   CHROME_CORNER_HANDLE_RECORD_SIZE,
   CHROME_CURSOR_OFFSETS,
   CHROME_CURSOR_RECORD_SIZE,
-  CHROME_FOCUS_DIM_OFFSETS,
-  CHROME_FOCUS_DIM_RECORD_SIZE,
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
   CHROME_HEADER_SIZE,
@@ -70,7 +68,7 @@ import type {
  *
  * WIRE ORDER (the encode/decode contract): header, then `selectionCount`
  * selection records with optional contour vertices, `snapLineCount` snap-line records, marquee rect IF
- * `flags.hasMarquee`, the focus-dim record IF `flags.hasFocusDim`,
+ * `flags.hasMarquee` (the retired optional overlay slot is never emitted),
  * `hoverVertexCount` hover-contour vertex records,
  * `labelCount` label records,
  * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
@@ -202,22 +200,6 @@ export interface FlatChromeRect {
 
 /** A marquee selection rectangle (axis-aligned, no rotation field on the wire). */
 export type FlatChromeMarquee = FlatChromeRect;
-
-/**
- * Focus mode's clear region: the focused frame's world box (x/y top-left, w/h
- * side lengths, rotation and shear in RADIANS — exactly a selection box's
- * meaning) plus the opacity, 0..1, of the black wash render-core lays over
- * everything outside it.
- */
-export interface FlatFocusDim {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  rotation: number;
-  skew: number;
-  alpha: number;
-}
 
 /**
  * A label attached to something on the canvas — a container's name, a
@@ -485,11 +467,6 @@ export interface FlatChromeState {
   snapLines: FlatChromeSnapLine[];
   /** Marquee rectangle, or null for no marquee. */
   marquee: FlatChromeMarquee | null;
-  /**
-   * Focus mode's clear region, or null when nothing is focused. Optional so a
-   * frame that never mentions it is the same frame as one with no focus.
-   */
-  focusDim?: FlatFocusDim | null;
   /** Hover outline contour, or null for nothing hovered. */
   hover: FlatChromeHover | null;
   labels: FlatChromeLabel[];
@@ -562,7 +539,6 @@ export function measureChrome(
   for (const line of state.snapLines)
     size += line.contacts.length * CHROME_SNAP_CONTACT_RECORD_SIZE;
   if (state.marquee !== null) size += CHROME_MARQUEE_RECT_SIZE;
-  if (state.focusDim) size += CHROME_FOCUS_DIM_RECORD_SIZE;
   if (state.hover !== null)
     size += state.hover.contour.length * CHROME_HOVER_VERTEX_RECORD_SIZE;
   size += state.labels.length * CHROME_LABEL_RECORD_SIZE;
@@ -671,7 +647,6 @@ export function encodeChrome(
   let flags = 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
-  if (state.focusDim) flags |= CHROME_HEADER_FLAGS.HAS_FOCUS_DIM;
   if (state.hover?.usesComponentAccent)
     flags |= CHROME_HEADER_FLAGS.HOVER_USES_COMPONENT_ACCENT;
   view.setUint16(off + CHROME_HEADER_OFFSETS.flags, flags, true);
@@ -757,23 +732,6 @@ export function encodeChrome(
     view.setFloat32(off + CHROME_MARQUEE_OFFSETS.w, state.marquee.w, true);
     view.setFloat32(off + CHROME_MARQUEE_OFFSETS.h, state.marquee.h, true);
     off += CHROME_MARQUEE_RECT_SIZE;
-  }
-
-  // -- focus-dim record (gated on flag) — world box + dim alpha ----------
-  const focusDim = state.focusDim;
-  if (focusDim) {
-    view.setFloat32(off + CHROME_FOCUS_DIM_OFFSETS.x, focusDim.x, true);
-    view.setFloat32(off + CHROME_FOCUS_DIM_OFFSETS.y, focusDim.y, true);
-    view.setFloat32(off + CHROME_FOCUS_DIM_OFFSETS.w, focusDim.w, true);
-    view.setFloat32(off + CHROME_FOCUS_DIM_OFFSETS.h, focusDim.h, true);
-    view.setFloat32(
-      off + CHROME_FOCUS_DIM_OFFSETS.rotation,
-      focusDim.rotation,
-      true,
-    );
-    view.setFloat32(off + CHROME_FOCUS_DIM_OFFSETS.skew, focusDim.skew, true);
-    view.setFloat32(off + CHROME_FOCUS_DIM_OFFSETS.alpha, focusDim.alpha, true);
-    off += CHROME_FOCUS_DIM_RECORD_SIZE;
   }
 
   // -- hover contour vertices (count in the header, gated on flag) -------

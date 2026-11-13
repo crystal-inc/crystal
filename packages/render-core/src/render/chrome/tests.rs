@@ -7,7 +7,7 @@ use super::handles::corner_handle_world_position;
 use super::*;
 use super::project::world_to_device;
 use crate::scene::chrome_state::{
-    ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeFocusDim, ChromeLabel,
+    ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeLabel,
     ChromeLabelAlign,
 };
 
@@ -2454,115 +2454,4 @@ fn selection_draws_corner_squares_without_edge_midpoint_squares() {
             );
         }
     }
-}
-
-// ── FOCUS DIM ───────────────────────────────────────────────────────────
-
-fn focus_dim_box(x: f32, y: f32, w: f32, h: f32, rotation: f32) -> ChromeFocusDim {
-    ChromeFocusDim {
-        rect: ChromeBox {
-            x,
-            y,
-            w,
-            h,
-            rotation,
-            skew: 0.0,
-        },
-        alpha: 0.55,
-    }
-}
-
-fn paint_dim_state(chrome: ChromeState, v: Viewport) -> skia_safe::Image {
-    use skia_safe::surfaces;
-    let mut surface = surfaces::raster_n32_premul((100, 100)).expect("raster surface");
-    surface.canvas().clear(Color::WHITE);
-    paint_chrome(surface.canvas(), &chrome, &v, &FontStore::default(), false);
-    surface.image_snapshot()
-}
-
-fn paint_dim(dim: Option<ChromeFocusDim>, v: Viewport) -> skia_safe::Image {
-    paint_dim_state(
-        ChromeState {
-            focus_dim: dim,
-            ..ChromeState::default()
-        },
-        v,
-    )
-}
-
-#[test]
-fn focus_dim_darkens_outside_and_leaves_the_frame_clear() {
-    let img = paint_dim(
-        Some(focus_dim_box(20.0, 20.0, 40.0, 30.0, 0.0)),
-        vp(1.0, 1.0),
-    );
-    assert_eq!(pixel_at(&img, 40, 35), [255, 255, 255, 255]);
-    // Outside: white under 0.55 black → 255 × 0.45 ≈ 115, neutral grey.
-    let out = pixel_at(&img, 5, 5);
-    assert!(
-        (out[0] as i32 - 115).abs() <= 2 && out[0] == out[1] && out[1] == out[2],
-        "{out:?}"
-    );
-    // The whole surface, not just a band near the frame.
-    let far = pixel_at(&img, 95, 95);
-    assert!((far[0] as i32 - 115).abs() <= 2, "{far:?}");
-}
-
-#[test]
-fn focus_dim_follows_pan_zoom_and_dpr() {
-    let mut v = vp(2.0, 1.5);
-    v.tx = -10.0;
-    v.ty = -5.0;
-    // device = (world + t) * 3: world x 20..30, y 20..30 → device x 30..60, y 45..75.
-    let img = paint_dim(Some(focus_dim_box(20.0, 20.0, 10.0, 10.0, 0.0)), v);
-    assert_eq!(pixel_at(&img, 45, 60), [255, 255, 255, 255]);
-    assert!(pixel_at(&img, 25, 60)[0] < 130);
-}
-
-#[test]
-fn focus_dim_cut_out_turns_with_a_rotated_frame() {
-    // Centred at (50, 50), 60 × 10, turned a quarter → a vertical clear strip.
-    let quarter = std::f32::consts::FRAC_PI_2;
-    let img = paint_dim(
-        Some(focus_dim_box(20.0, 45.0, 60.0, 10.0, quarter)),
-        vp(1.0, 1.0),
-    );
-    assert_eq!(pixel_at(&img, 50, 25), [255, 255, 255, 255]);
-    // Where the unturned box would have been.
-    assert!(pixel_at(&img, 25, 50)[0] < 130);
-}
-
-#[test]
-fn no_focus_dim_paints_nothing() {
-    let img = paint_dim(None, vp(1.0, 1.0));
-    assert_eq!(pixel_at(&img, 5, 5), [255, 255, 255, 255]);
-}
-
-#[test]
-fn focus_dim_sits_under_the_interaction_chrome() {
-    let img = paint_dim_state(
-        ChromeState {
-            focus_dim: Some(focus_dim_box(60.0, 60.0, 20.0, 20.0, 0.0)),
-            marquee: Some(ChromeBox {
-                x: 5.0,
-                y: 5.0,
-                w: 10.0,
-                h: 10.0,
-                rotation: 0.0,
-                skew: 0.0,
-            }),
-            selection_color: 0xFF0000FF,
-            ..ChromeState::default()
-        },
-        vp(1.0, 1.0),
-    );
-    // The marquee stroke stays red over the wash: the dim was drawn first. Had
-    // it been drawn last, the stroke pixel would be dimmed toward grey/dark.
-    let stroke = pixel_at(&img, 5, 10);
-    assert!(
-        stroke[0] as i32 > stroke[1] as i32 + 100 && stroke[0] > 150,
-        "{stroke:?}"
-    );
-    // And the wash is really there around it.
-    assert!(pixel_at(&img, 40, 40)[0] < 130);
 }

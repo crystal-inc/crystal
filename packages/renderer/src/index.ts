@@ -59,7 +59,7 @@ export {
 } from './core/effectiveTransform';
 // Read-only projection of committed graph + LocalScene overlay.
 export { effectiveSceneGraph } from './rendering/helpers/effectiveSceneGraph';
-// The one owner of canvas wheel math, shared with the Focus twin's input routing.
+// The shared owner of canvas wheel math.
 export {
   wheelToViewport,
   type WheelInput,

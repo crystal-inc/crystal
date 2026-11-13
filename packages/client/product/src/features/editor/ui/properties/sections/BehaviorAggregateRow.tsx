@@ -9,7 +9,7 @@ import {
   BEHAVIOR_KIND_LABELS,
   BEHAVIOR_ROW_CLASS,
   BehaviorKindIcon,
-  behaviorWarningText,
+  MISSING_NAVIGATE_TARGET_WARNING,
 } from './BehaviorEntryRow';
 
 /**
@@ -81,7 +81,7 @@ export function BehaviorAggregateRow({
           {row.warning && (
             <Properties.Field>
               <span className='text-caption text-danger'>
-                {behaviorWarningText(row.warning)}
+                {MISSING_NAVIGATE_TARGET_WARNING}
               </span>
             </Properties.Field>
           )}

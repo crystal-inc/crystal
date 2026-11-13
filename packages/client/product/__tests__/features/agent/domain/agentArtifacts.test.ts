@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentArtifact } from '@repo/api-contracts';
+import type { CurrentAgentArtifact as AgentArtifact } from '@/features/agent/domain/agentArtifacts';
 import {
   createAgentArtifactResolver,
   resolveInspectionImages,
@@ -18,8 +18,8 @@ describe('agent artifact references', () => {
       kind: 'ui',
       component: 'action-card',
       id: 'action:1',
-      title: 'Focus',
-      action: { type: 'open-focus', pageId: 'p1', nodeId: 'frame' },
+      title: 'Preview',
+      action: { type: 'open-browser', url: 'http://localhost:5173' },
       references: [],
     };
     const resolve = createAgentArtifactResolver([

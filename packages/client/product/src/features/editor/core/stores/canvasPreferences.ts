@@ -19,19 +19,12 @@ export interface CanvasPreferences {
   readonly autocomplete: CanvasAutocompleteSetting;
   /** Optional devtools opt-out of style propagation while autocomplete is enabled. */
   readonly autocompletePropagation: boolean;
-  /**
-   * The Focus mode device each workspace last used, keyed by workspace id. Raw
-   * strings: this store does not know the device catalogue, so the Focus mode
-   * reader validates a value before using it.
-   */
-  readonly focusDevices: Readonly<Record<string, string>>;
 }
 
 interface CanvasPreferencesStore extends CanvasPreferences {
   setBackground(background: Partial<CanvasBackgroundPreferences>): void;
   setAutocomplete(setting: CanvasAutocompleteSetting): void;
   setAutocompletePropagation(enabled: boolean): void;
-  setFocusDevice(workspaceId: string, device: string): void;
 }
 
 export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
@@ -41,7 +34,6 @@ export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
   },
   autocomplete: 'off',
   autocompletePropagation: true,
-  focusDevices: {},
 });
 
 const PROPAGATION_CHOICE_VERSION = 2;
@@ -60,31 +52,25 @@ function preferencesOf(state: CanvasPreferences): CanvasPreferences {
     background: state.background,
     autocomplete: state.autocomplete,
     autocompletePropagation: state.autocompletePropagation,
-    focusDevices: state.focusDevices,
   };
 }
 
-export const useCanvasPreferencesStore = create<CanvasPreferencesStore>((set, get) => ({
-  ...readCanvasPreferences(),
-  setBackground: (partial) =>
-    set(
-      persist({
-        ...preferencesOf(get()),
-        background: { ...get().background, ...partial },
-      }),
-    ),
-  setAutocomplete: (autocomplete) =>
-    set(persist({ ...preferencesOf(get()), autocomplete })),
-  setAutocompletePropagation: (autocompletePropagation) =>
-    set(persist({ ...preferencesOf(get()), autocompletePropagation })),
-  setFocusDevice: (workspaceId, device) =>
-    set(
-      persist({
-        ...preferencesOf(get()),
-        focusDevices: { ...get().focusDevices, [workspaceId]: device },
-      }),
-    ),
-}));
+export const useCanvasPreferencesStore = create<CanvasPreferencesStore>(
+  (set, get) => ({
+    ...readCanvasPreferences(),
+    setBackground: (partial) =>
+      set(
+        persist({
+          ...preferencesOf(get()),
+          background: { ...get().background, ...partial },
+        }),
+      ),
+    setAutocomplete: (autocomplete) =>
+      set(persist({ ...preferencesOf(get()), autocomplete })),
+    setAutocompletePropagation: (autocompletePropagation) =>
+      set(persist({ ...preferencesOf(get()), autocompletePropagation })),
+  }),
+);
 
 /** The legacy `editor:canvasAutocomplete` mode (`off | local | jev`), read once and removed. */
 function migrateLegacyAutocomplete(): CanvasAutocompleteSetting | null {
@@ -116,25 +102,12 @@ export function readCanvasPreferences(): CanvasPreferences {
     autocompletePropagation: explicitPropagationChoice
       ? base.autocompletePropagation === true
       : true,
-    focusDevices: storedFocusDevices(stored),
   };
   const legacy = migrateLegacyAutocomplete();
   // The legacy key is gone after this read, so the migrated value must land in
   // the current key now or it would not survive the next load.
   if (legacy !== null) return persist({ ...preferences, autocomplete: legacy });
   return deepFreeze(preferences);
-}
-
-/** Own string-valued entries of a stored `focusDevices` object; anything else is dropped. */
-function storedFocusDevices(stored: unknown): Record<string, string> {
-  if (stored === null || typeof stored !== 'object') return {};
-  const raw = (stored as { readonly focusDevices?: unknown }).focusDevices;
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const devices: Record<string, string> = {};
-  for (const [workspaceId, device] of Object.entries(raw)) {
-    if (typeof device === 'string') devices[workspaceId] = device;
-  }
-  return devices;
 }
 
 function isStoredPreferences(

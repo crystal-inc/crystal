@@ -32,7 +32,6 @@ import { useOptionalWorkspaceDocumentBinding } from './WorkspaceDocContext';
  * by this mount effect, which would capture the `null`.
  */
 
-import { installFocusModeDocumentScope } from '@/features/focus-mode/core/stores/focusMode';
 import { useState } from 'react';
 import { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
@@ -338,9 +337,6 @@ async function bootstrapWorkspace(
         isCurrentDocScope(signal),
       );
       setupCleanups.push(activePageGuard);
-      // Focus mode belongs to this document: switching away, or this editor
-      // unmounting, ends it.
-      setupCleanups.push(installFocusModeDocumentScope(doc));
       devTrace('bootstrap.runtime-attached', () => ({
         bootAttemptId,
         doc: devTraceObjectId(doc, 'doc'),

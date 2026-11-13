@@ -10,13 +10,6 @@ export const AgentChatActionSchema = z.discriminatedUnion('type', [
     .strict(),
   z
     .object({
-      type: z.literal('open-focus'),
-      pageId: z.string().min(1).max(512),
-      nodeId: z.string().min(1).max(512),
-    })
-    .strict(),
-  z
-    .object({
       type: z.literal('open-browser'),
       url: z
         .string()

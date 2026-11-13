@@ -2,6 +2,7 @@ import { oc } from '@orpc/contract';
 import { z } from 'zod';
 import { AgentTurnFailureCodeSchema } from '../agent/contract';
 import { AppUsageEventSchema } from '../app-usage/contract';
+import { LegacyAnalyticsFeatureUsedSchema } from './compatibility/index';
 
 const id = z.string().min(1).max(512);
 const duration = z.number().int().min(0).max(86_400_000);
@@ -23,7 +24,6 @@ export const ANALYTICS_FEATURES = [
   'tool.components',
   'agent.panel',
   'tokens.panel',
-  'focus-mode',
   'browser',
 ] as const;
 export const AnalyticsDataSchema = z.discriminatedUnion('type', [
@@ -211,7 +211,8 @@ export const ProductAnalyticsEventSchema = z
       'system',
       'unknown',
     ]),
-    data: AnalyticsDataSchema,
+    // Ingress also accepts durable events from clients predating feature retirement.
+    data: z.union([AnalyticsDataSchema, LegacyAnalyticsFeatureUsedSchema]),
   })
   .strict();
 export type ProductAnalyticsEvent = z.infer<typeof ProductAnalyticsEventSchema>;

@@ -5,7 +5,6 @@ import { AgentChatComponentSchema } from './chat-components';
 describe('chat component artifacts', () => {
   it.each([
     { type: 'connect-project', directory: '/Users/me/project' },
-    { type: 'open-focus', pageId: 'page-1', nodeId: 'frame-1' },
     { type: 'open-browser', url: 'http://localhost:5173/preview' },
   ])('accepts the typed $type card', (action) => {
     const artifact = {
@@ -53,7 +52,10 @@ describe('chat component artifacts', () => {
   });
 
   it('requires a registered component and rejects the old action wire format', () => {
-    const action = { type: 'open-focus', pageId: 'page-1', nodeId: 'frame-1' };
+    const action = {
+      type: 'open-browser',
+      url: 'http://localhost:5173/preview',
+    };
     for (const component of [undefined, 'html', 'form']) {
       expect(
         AgentChatComponentSchema.safeParse({ component, title: 'Open', action })
@@ -94,7 +96,10 @@ describe('chat component artifacts', () => {
   });
 
   it('rejects executable markup and bounds display fields', () => {
-    const action = { type: 'open-focus', pageId: 'page-1', nodeId: 'frame-1' };
+    const action = {
+      type: 'open-browser',
+      url: 'http://localhost:5173/preview',
+    };
     expect(
       AgentChatComponentSchema.safeParse({
         component: 'action-card',
