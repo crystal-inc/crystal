@@ -16,6 +16,8 @@ import { baseKeymap, splitBlock } from 'prosemirror-commands';
 import { history, undo, redo, closeHistory } from 'prosemirror-history';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { getClientHost, type PickedFile } from '@/platform';
+import { getOptionalClientHost } from '@/platform/clientHostRegistry';
+import { pickedFilesFromFileList } from '@/platform/pickedFilesFromFileList';
 import {
   agentDraftText,
   attachmentReference,
@@ -199,15 +201,9 @@ function provisionalReference(state: EditorState, position: number) {
   };
 }
 
-function pickedFiles(
-  files: FileList | undefined | null,
-): readonly PickedFile[] {
-  return Array.from(files ?? []).map((file) => ({
-    name: file.name,
-    size: file.size,
-    mediaType: file.type,
-    toFile: async () => file,
-  }));
+function pasteText(view: EditorView, text: string): void {
+  const slice = new Slice(draftDocument(text).content, 1, 1);
+  view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
 }
 
 function canvasReferenceAt(doc: ProseMirrorNode, position: number) {
@@ -511,6 +507,7 @@ export function AiPromptEditor(props: Props) {
       };
     };
     const doc = draftDocument(latest.current.value, latest.current.attachments);
+    let pendingNativePaste = Promise.resolve();
     const view = new EditorView(element, {
       state: EditorState.create({
         schema,
@@ -613,8 +610,48 @@ export function AiPromptEditor(props: Props) {
           ),
           allAttachments(),
         ),
+      handleDOMEvents: {
+        paste(view, event) {
+          const fileHost = getOptionalClientHost()?.files;
+          const { documentKey, onAttachFiles, disabled } = latest.current;
+          if (
+            !fileHost?.readClipboardFiles ||
+            !onAttachFiles ||
+            disabled ||
+            view.composing ||
+            hasChatClipboardNodes(event.clipboardData)
+          )
+            return false;
+
+          // The native pasteboard can hold Finder file URLs that are absent
+          // from WebKit's FileList. Snapshot the DOM fallback during the event.
+          const browserFiles = pickedFilesFromFileList(
+            event.clipboardData?.files,
+          );
+          const text = event.clipboardData?.getData('text/plain');
+          event.preventDefault();
+          const nativeFiles = fileHost.readClipboardFiles().catch(() => []);
+          pendingNativePaste = pendingNativePaste.then(async () => {
+            const read = await nativeFiles;
+            const files = read.length ? read : browserFiles;
+            const current = latest.current;
+            if (
+              editor.current !== view ||
+              current.documentKey !== documentKey ||
+              current.disabled
+            )
+              return;
+            if (files.length && current.onAttachFiles) {
+              insertAttachments(current.onAttachFiles(files));
+            } else if (text) {
+              pasteText(view, text);
+            }
+          });
+          return true;
+        },
+      },
       handlePaste(_view, event, slice) {
-        const files = pickedFiles(event.clipboardData?.files);
+        const files = pickedFilesFromFileList(event.clipboardData?.files);
         if (files.length && latest.current.onAttachFiles) {
           event.preventDefault();
           insertAttachments(latest.current.onAttachFiles(files));
@@ -632,14 +669,13 @@ export function AiPromptEditor(props: Props) {
         const text = event.clipboardData?.getData('text/plain');
         if (text !== undefined) {
           event.preventDefault();
-          const slice = new Slice(draftDocument(text).content, 1, 1);
-          view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+          pasteText(view, text);
           return true;
         }
         return false;
       },
       handleDrop(_view, event) {
-        const files = pickedFiles(event.dataTransfer?.files);
+        const files = pickedFilesFromFileList(event.dataTransfer?.files);
         if (!files.length || !latest.current.onAttachFiles) return false;
         event.preventDefault();
         if (getClientHost().files.exposesLocalFileReferences) return true;

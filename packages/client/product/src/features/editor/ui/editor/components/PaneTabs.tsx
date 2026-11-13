@@ -1,4 +1,4 @@
-import { Tooltip } from '@repo/ui-kit/overlays';
+import { Tooltip, TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { useSyncExternalStore, type ReactNode, type RefCallback } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
@@ -50,26 +50,28 @@ export function PaneTabs({
   children: ReactNode;
 }) {
   return (
-    <div
-      data-panel-space-tab-strip={space ? '' : undefined}
-      className='flex shrink-0 items-center gap-1 px-0.5'
-      style={{
-        height: PANEL_SPACE_TAB_HEIGHT,
-        paddingBottom: CONTROL_ROW_INSET,
-      }}
-    >
+    <TooltipSizeProvider size='compact'>
       <div
-        ref={observeTabStrip}
-        role='tablist'
-        aria-label={label}
-        className='-m-2 min-w-0 overflow-x-auto [scrollbar-width:none]'
-        style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
-        onScroll={(event) => updateTabStripFade(event.currentTarget)}
+        data-panel-space-tab-strip={space ? '' : undefined}
+        className='flex shrink-0 items-center gap-1 px-0.5'
+        style={{
+          height: PANEL_SPACE_TAB_HEIGHT,
+          paddingBottom: CONTROL_ROW_INSET,
+        }}
       >
-        <div className='flex w-max items-center gap-0.5 p-2'>{children}</div>
+        <div
+          ref={observeTabStrip}
+          role='tablist'
+          aria-label={label}
+          className='-m-2 min-w-0 overflow-x-auto [scrollbar-width:none]'
+          style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
+          onScroll={(event) => updateTabStripFade(event.currentTarget)}
+        >
+          <div className='flex w-max items-center gap-0.5 p-2'>{children}</div>
+        </div>
+        {actions}
       </div>
-      {actions}
-    </div>
+    </TooltipSizeProvider>
   );
 }
 

@@ -19,7 +19,7 @@ import { useActiveTool } from './useTool';
  *   - 'frame-presets' — the frame tool is active AND on its Frame sub-tool
  *                       (preset sizes)
  *   - 'selection'     — one or more nodes selected
- *   - 'default'       — nothing to inspect: the document view (page + preferences)
+ *   - 'default'       — nothing to inspect: show the canvas view options
  *
  * Order matters. The frame tool ordinarily outranks selection: picking the
  * tool is an explicit request for the size list, so it must not be shadowed by

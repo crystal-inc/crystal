@@ -208,6 +208,7 @@ export interface FileHost {
     mimeType: string,
   ): Promise<SaveResult>;
   pickFiles(request: PickFilesRequest): Promise<PickFilesResult>;
+  readClipboardFiles?(): Promise<readonly PickedFile[]>;
   readonly exposesLocalFileReferences?: true;
   subscribeLocalFileDrag?(
     listener: (event: LocalFileDragEvent) => void,
