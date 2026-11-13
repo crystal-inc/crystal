@@ -18,23 +18,37 @@ enum EntryKind {
 pub struct SelectedEntry {
     path: PathBuf,
     kind: EntryKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
 }
 
-fn selected_entries(paths: Vec<PathBuf>) -> Result<Vec<SelectedEntry>, String> {
-    paths
-        .into_iter()
-        .map(|path| {
-            let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
-            let kind = if metadata.is_dir() {
-                EntryKind::Directory
-            } else if metadata.is_file() {
-                EntryKind::File
-            } else {
-                return Err("Unsupported selected file type".to_owned());
-            };
-            Ok(SelectedEntry { path, kind })
-        })
-        .collect()
+fn selected_entry(path: PathBuf) -> Result<SelectedEntry, String> {
+    let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
+    let (kind, size) = if metadata.is_dir() {
+        (EntryKind::Directory, None)
+    } else if metadata.is_file() {
+        (EntryKind::File, Some(metadata.len()))
+    } else {
+        return Err("Unsupported selected file type".to_owned());
+    };
+    Ok(SelectedEntry { path, kind, size })
+}
+
+pub(super) fn selected_entries(paths: Vec<PathBuf>) -> Result<Vec<SelectedEntry>, String> {
+    let mut entries = Vec::new();
+    let mut first_error = None;
+    for path in paths {
+        match selected_entry(path) {
+            Ok(entry) => entries.push(entry),
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    match (entries.is_empty(), first_error) {
+        (true, Some(error)) => Err(error),
+        _ => Ok(entries),
+    }
 }
 
 #[tauri::command]
@@ -94,6 +108,13 @@ pub async fn pick_file_entries(
         .await
         .map_err(|_| "System file picker closed without a result".to_owned())??;
     let Some(paths) = paths else { return Ok(None) };
+    grant_selected_entries(app, paths).await.map(Some)
+}
+
+pub(super) async fn grant_selected_entries(
+    app: tauri::AppHandle,
+    paths: Vec<PathBuf>,
+) -> Result<Vec<SelectedEntry>, String> {
     // Filesystem classification stays off AppKit's UI thread. No directory
     // content is read or granted recursively by attaching a folder reference.
     tauri::async_runtime::spawn_blocking(move || {
@@ -118,7 +139,7 @@ pub async fn pick_file_entries(
                 }
             }
         }
-        Ok(Some(entries))
+        Ok(entries)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -146,5 +167,18 @@ mod tests {
     fn removed_selection_is_an_error_instead_of_a_file_reference() {
         let directory = tempfile::tempdir().unwrap();
         assert!(selected_entries(vec![directory.path().join("missing")]).is_err());
+    }
+
+    #[test]
+    fn a_missing_item_does_not_discard_the_rest_of_a_selection() {
+        let directory = tempfile::tempdir().unwrap();
+        let clip = directory.path().join("clip.mov");
+        std::fs::write(&clip, "video").unwrap();
+        let entries =
+            selected_entries(vec![directory.path().join("missing"), clip.clone()]).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, clip);
+        assert!(matches!(entries[0].kind, EntryKind::File));
+        assert_eq!(entries[0].size, Some(5));
     }
 }

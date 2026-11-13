@@ -121,7 +121,6 @@ interface WorkSpacePanelControls {
   toggle(): void;
   readonly documentId: string;
   readonly initialSessionId?: string;
-  readonly tokensAvailable?: boolean;
 }
 
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
@@ -135,7 +134,6 @@ export function useWorkSpaceValue({
   toggle,
   documentId,
   initialSessionId,
-  tokensAvailable = true,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const documentKey = useAgentDocumentKey(documentId);
   const service = useOptionalAgentSessionService();
@@ -227,9 +225,9 @@ export function useWorkSpaceValue({
         ACTIVE_STATUSES.has(session.lastTurn.status),
     }));
     return {
-      leftOpen: open && tokensAvailable,
-      tokensOpen: open && tokensAvailable && leftView === 'tokens',
-      componentsOpen: open && tokensAvailable && leftView === 'components',
+      leftOpen: open,
+      tokensOpen: open && leftView === 'tokens',
+      componentsOpen: open && leftView === 'components',
       leftView,
       listOpen: listOpen && !!service,
       chatOpen: chatOpen && !!service,
@@ -370,14 +368,12 @@ export function useWorkSpaceValue({
         return true;
       },
       showTokens() {
-        if (!tokensAvailable) return;
         observeFeature('tokens.panel');
         setLeftView('tokens');
         // The other view open: switch to this one rather than close.
         if (!open || leftView === 'tokens') toggle();
       },
       showComponents() {
-        if (!tokensAvailable) return;
         // The key the retired Components tool reported, kept so a server
         // on the current contract accepts it.
         observeFeature('tool.components');
@@ -397,7 +393,6 @@ export function useWorkSpaceValue({
     documentKey,
     open,
     toggle,
-    tokensAvailable,
     leftView,
     view,
     documentId,

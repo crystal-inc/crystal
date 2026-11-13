@@ -21,6 +21,7 @@ const source = new URL('../', import.meta.url);
 const tsx = createRequire(import.meta.url).resolve('tsx');
 
 for (const localAi of [undefined, 'true', 'false']) {
+  const prepareBench = localAi === 'true';
   test(`native:dev:hosted preserves Local AI preference: ${localAi ?? 'default'}`, async () => {
     const root = await mkdtemp(join(tmpdir(), 'crystal-hosted-dev-'));
     const bin = join(root, 'bin');
@@ -103,6 +104,7 @@ if (process.argv.includes('dev:macos')) {
           '--hosted',
           '--slot',
           '19',
+          ...(prepareBench ? ['--bench-workspaces'] : []),
         ],
         {
           cwd: root,
@@ -151,8 +153,8 @@ if (process.argv.includes('dev:macos')) {
       );
       assert.equal(
         preparation.length,
-        1,
-        'hosted development prepares editable benchmark files too',
+        Number(prepareBench),
+        'benchmark scenes are prepared only when requested',
       );
       const applications = children.filter(
         ({ args }) => !args.includes('scripts/build-bench-workspaces.ts'),

@@ -9,13 +9,20 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Slice, Schema, type Node as ProseMirrorNode } from 'prosemirror-model';
-import { EditorState, TextSelection, type Command } from 'prosemirror-state';
+import {
+  EditorState,
+  TextSelection,
+  type Command,
+  type SelectionBookmark,
+} from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, splitBlock } from 'prosemirror-commands';
 import { history, undo, redo, closeHistory } from 'prosemirror-history';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { getClientHost, type PickedFile } from '@/platform';
+import { getOptionalClientHost } from '@/platform/clientHostRegistry';
+import { pickedFilesFromFileList } from '@/platform/pickedFilesFromFileList';
 import {
   agentDraftText,
   attachmentReference,
@@ -199,15 +206,38 @@ function provisionalReference(state: EditorState, position: number) {
   };
 }
 
-function pickedFiles(
-  files: FileList | undefined | null,
-): readonly PickedFile[] {
-  return Array.from(files ?? []).map((file) => ({
-    name: file.name,
-    size: file.size,
-    mediaType: file.type,
-    toFile: async () => file,
-  }));
+function pasteText(
+  view: EditorView,
+  text: string,
+  bookmark?: SelectionBookmark,
+): void {
+  const slice = new Slice(draftDocument(text).content, 1, 1);
+  const transaction = view.state.tr;
+  if (bookmark) transaction.setSelection(bookmark.resolve(transaction.doc));
+  transaction.replaceSelection(slice);
+  if (bookmark && !view.state.selection.eq(bookmark.resolve(view.state.doc))) {
+    transaction.setSelection(
+      view.state.selection.map(transaction.doc, transaction.mapping),
+    );
+  }
+  view.dispatch(transaction.scrollIntoView());
+}
+
+function nativePasteBookmark(state: EditorState): SelectionBookmark {
+  const { selection } = state;
+  if (!(selection instanceof TextSelection) || selection.empty)
+    return selection.getBookmark();
+
+  const range = (from: number, to: number): SelectionBookmark => ({
+    map(mapping) {
+      const start = mapping.map(from, 1);
+      return range(start, Math.max(start, mapping.map(to, -1)));
+    },
+    resolve(doc: ProseMirrorNode) {
+      return TextSelection.between(doc.resolve(from), doc.resolve(to));
+    },
+  });
+  return range(selection.from, selection.to);
 }
 
 function canvasReferenceAt(doc: ProseMirrorNode, position: number) {
@@ -276,6 +306,7 @@ export function AiPromptEditor(props: Props) {
     }[]
   >([]);
   const pendingAttachments = useRef<readonly AiAttachmentRef[]>([]);
+  const nativePasteTargets = useRef(new Set<{ selection: SelectionBookmark }>());
   const allAttachments = (current = latest.current.attachments) => {
     return [
       ...current,
@@ -287,6 +318,7 @@ export function AiPromptEditor(props: Props) {
   const insertAttachments = (
     files: readonly AiAttachmentRef[],
     point?: { x: number; y: number },
+    bookmark?: SelectionBookmark,
   ) => {
     const view = editor.current;
     if (!view || latest.current.disabled || files.length === 0) return;
@@ -304,7 +336,10 @@ export function AiPromptEditor(props: Props) {
       focused && inside
         ? view.posAtCoords({ left: point.x, top: point.y })?.pos
         : undefined;
-    if (!focused) {
+    const pasteSelection = bookmark?.resolve(transaction.doc);
+    if (pasteSelection) {
+      transaction.setSelection(pasteSelection);
+    } else if (!focused) {
       transaction = transaction.setSelection(
         TextSelection.atEnd(transaction.doc),
       );
@@ -316,8 +351,13 @@ export function AiPromptEditor(props: Props) {
       transaction = transaction.replaceSelectionWith(
         schema.nodes.attachment.create({ id: file.id, file }),
       );
+    if (pasteSelection && !view.state.selection.eq(pasteSelection)) {
+      transaction.setSelection(
+        view.state.selection.map(transaction.doc, transaction.mapping),
+      );
+    }
     view.dispatch(closeHistory(transaction).scrollIntoView());
-    view.focus();
+    if (!bookmark) view.focus();
   };
   useImperativeHandle(props.inputRef, () => ({
     focus: (position) => {
@@ -511,6 +551,7 @@ export function AiPromptEditor(props: Props) {
       };
     };
     const doc = draftDocument(latest.current.value, latest.current.attachments);
+    let pendingNativePaste = Promise.resolve();
     const view = new EditorView(element, {
       state: EditorState.create({
         schema,
@@ -557,6 +598,8 @@ export function AiPromptEditor(props: Props) {
           if (nextReferences < previousReferences) closeHistory(transaction);
         }
         let next = view.state.apply(transaction);
+        for (const target of nativePasteTargets.current)
+          target.selection = target.selection.map(transaction.mapping);
         const referencedFiles = new Map<string, AiAttachmentRef>();
         if (transaction.docChanged) {
           const available = new Map(
@@ -574,8 +617,11 @@ export function AiPromptEditor(props: Props) {
                 cleanup.mapping.map(position + node.nodeSize),
               );
           });
-          if (cleanup.docChanged)
+          if (cleanup.docChanged) {
+            for (const target of nativePasteTargets.current)
+              target.selection = target.selection.map(cleanup.mapping);
             next = next.apply(cleanup.setMeta('addToHistory', false));
+          }
           const position = transaction.getMeta(PROVISIONAL_CANVAS_REFERENCE);
           canvasState().provisional =
             typeof position === 'number'
@@ -613,8 +659,55 @@ export function AiPromptEditor(props: Props) {
           ),
           allAttachments(),
         ),
+      handleDOMEvents: {
+        paste(view, event) {
+          const fileHost = getOptionalClientHost()?.files;
+          const { documentKey, onAttachFiles, disabled } = latest.current;
+          if (
+            !fileHost?.readClipboardFiles ||
+            !onAttachFiles ||
+            disabled ||
+            view.composing ||
+            hasChatClipboardNodes(event.clipboardData)
+          )
+            return false;
+
+          // The native pasteboard can hold Finder file URLs that are absent
+          // from WebKit's FileList. Snapshot the DOM fallback during the event.
+          const browserFiles = pickedFilesFromFileList(
+            event.clipboardData?.files,
+          );
+          const text = event.clipboardData?.getData('text/plain');
+          event.preventDefault();
+          const target = { selection: nativePasteBookmark(view.state) };
+          nativePasteTargets.current.add(target);
+          const nativeFiles = fileHost.readClipboardFiles().catch(() => []);
+          pendingNativePaste = pendingNativePaste.then(async () => {
+            const read = await nativeFiles;
+            const files = read.length ? read : browserFiles;
+            const current = latest.current;
+            if (
+              !nativePasteTargets.current.delete(target) ||
+              editor.current !== view ||
+              current.documentKey !== documentKey ||
+              current.disabled
+            )
+              return;
+            if (files.length && current.onAttachFiles) {
+              insertAttachments(
+                current.onAttachFiles(files),
+                undefined,
+                target.selection,
+              );
+            } else if (text) {
+              pasteText(view, text, target.selection);
+            }
+          });
+          return true;
+        },
+      },
       handlePaste(_view, event, slice) {
-        const files = pickedFiles(event.clipboardData?.files);
+        const files = pickedFilesFromFileList(event.clipboardData?.files);
         if (files.length && latest.current.onAttachFiles) {
           event.preventDefault();
           insertAttachments(latest.current.onAttachFiles(files));
@@ -632,14 +725,13 @@ export function AiPromptEditor(props: Props) {
         const text = event.clipboardData?.getData('text/plain');
         if (text !== undefined) {
           event.preventDefault();
-          const slice = new Slice(draftDocument(text).content, 1, 1);
-          view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+          pasteText(view, text);
           return true;
         }
         return false;
       },
       handleDrop(_view, event) {
-        const files = pickedFiles(event.dataTransfer?.files);
+        const files = pickedFilesFromFileList(event.dataTransfer?.files);
         if (!files.length || !latest.current.onAttachFiles) return false;
         event.preventDefault();
         if (getClientHost().files.exposesLocalFileReferences) return true;
@@ -657,6 +749,7 @@ export function AiPromptEditor(props: Props) {
     editor.current = view;
     if (latest.current.autoFocus) view.focus();
     return () => {
+      nativePasteTargets.current.clear();
       editor.current = null;
       view.destroy();
     };
@@ -667,6 +760,7 @@ export function AiPromptEditor(props: Props) {
     if (draftText(view.state.doc) !== props.value) {
       const doc = draftDocument(props.value, props.attachments);
       if (props.value === '') {
+        nativePasteTargets.current.clear();
         canvasState().provisional = null;
         view.updateState(
           EditorState.create({ schema, doc, plugins: view.state.plugins }),

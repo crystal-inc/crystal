@@ -5,6 +5,7 @@ import { parseSvg } from '@repo/engine/svg-import';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { usePendingDrop } from '@/features/editor/core/hooks';
 import { useCanvasImagePlacement } from '@/features/editor/core/workspace/useCanvasImagePlacement';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { registerImagePickerAction } from '@/features/editor/core/utils/imagePicker';
 import {
   isSvgFile,
@@ -17,6 +18,8 @@ import { toWorldPoint, buildImageNode } from '../operations/imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { useToolStore } from '@/features/editor/core/stores/tools';
+import { notify } from '@repo/ui-kit/feedback/notify';
 
 const LOCAL_ESCAPE_OWNER_SELECTOR = [
   'input',
@@ -30,7 +33,8 @@ const LOCAL_ESCAPE_OWNER_SELECTOR = [
 
 /** Image / SVG placement workflow — file picker + click-to-place. */
 export function useImagePlacementWorkflow() {
-  const { pendingDrop, setPendingDrop } = usePendingDrop();
+  const { pendingDrop, setPendingDrop, finishImagePlacement } =
+    usePendingDrop();
   const { session, viewport, originX, originY, select, context, projection } =
     useCanvasImagePlacement();
   const preparationGenerationRef = useRef(0);
@@ -44,10 +48,10 @@ export function useImagePlacementWorkflow() {
   pendingDropRef.current = pendingDrop;
 
   const prepareFile = useCallback(
-    async (file: File, generation: number) => {
+    async (file: File, isCurrent: () => boolean) => {
       if (isSvgFile(file)) {
         const svgText = await file.text();
-        if (generation !== preparationGenerationRef.current) return;
+        if (!isCurrent()) return;
         // TODO(5.8c-svg): standalone SVG import (drag-drop / clipboard) is a
         // click-to-place of ONE transient `_children` tree via
         // `insertNodeAtPoint`, not a page-level bulk import — it does not fit the
@@ -58,7 +62,7 @@ export function useImagePlacementWorkflow() {
         // across this multi-consumer surface (deferred from 5.8c; figma + web
         // are already staged through the IR).
         const { tree } = await parseSvg(svgText);
-        if (generation !== preparationGenerationRef.current) return;
+        if (!isCurrent()) return;
         const nextDrop = { kind: 'svg' as const, payload: { tree } };
         pendingDropRef.current = nextDrop;
         setPendingDrop(nextDrop);
@@ -67,7 +71,7 @@ export function useImagePlacementWorkflow() {
 
       const [src, { width: naturalWidth, height: naturalHeight }] =
         await Promise.all([readFileAsDataURL(file), getImageDimensions(file)]);
-      if (generation !== preparationGenerationRef.current) return;
+      if (!isCurrent()) return;
       const nextDrop = {
         kind: 'image',
         payload: { src, naturalWidth, naturalHeight },
@@ -79,8 +83,19 @@ export function useImagePlacementWorkflow() {
   );
 
   const chooseImage = useCallback(() => {
-    if (pickerOpeningGenerationRef.current !== null) return;
+    if (
+      pickerOpeningGenerationRef.current !== null ||
+      session?.state.isEditable() === false
+    )
+      return;
     const generation = ++preparationGenerationRef.current;
+    const tools = useToolStore.getState();
+    const page = session?.binding.getPage();
+    const isCurrent = () =>
+      generation === preparationGenerationRef.current &&
+      useToolStore.getState() === tools &&
+      (!session ||
+        (session.binding.isCurrent() && session.binding.getPage() === page));
     pickerOpeningGenerationRef.current = generation;
     preparingRef.current = true;
     void (async () => {
@@ -97,13 +112,14 @@ export function useImagePlacementWorkflow() {
         });
         if (pickerOpeningGenerationRef.current === generation)
           pickerOpeningGenerationRef.current = null;
-        if (!files || generation !== preparationGenerationRef.current) return;
+        if (!files || !isCurrent()) return;
         const file = await files[0].toFile();
-        if (generation !== preparationGenerationRef.current) return;
-        await prepareFile(file, generation);
+        if (!isCurrent()) return;
+        await prepareFile(file, isCurrent);
       } catch (error) {
-        if (generation === preparationGenerationRef.current) {
+        if (isCurrent()) {
           console.error('[EditorImagePlacer] image selection failed', error);
+          notify('Could not open this image.', { severity: 'error' });
         }
       } finally {
         if (generation === preparationGenerationRef.current) {
@@ -113,7 +129,7 @@ export function useImagePlacementWorkflow() {
           pickerOpeningGenerationRef.current = null;
       }
     })();
-  }, [prepareFile]);
+  }, [prepareFile, session]);
 
   useMountEffect(() => {
     const unregister = registerImagePickerAction(chooseImage, session);
@@ -173,6 +189,7 @@ export function useImagePlacementWorkflow() {
       console.error('[EditorImagePlacer] placement failed', error);
     } finally {
       insertingRef.current = false;
+      finishImagePlacement();
     }
   }
 
@@ -182,8 +199,16 @@ export function useImagePlacementWorkflow() {
         if (
           e.key !== 'Escape' ||
           isInputOwnedEvent(e) ||
-          isLocalEscapeOwner(e.target) ||
-          (!pendingDropRef.current && !preparingRef.current)
+          isLocalEscapeOwner(e.target)
+        )
+          return;
+        const focusedCanvas = mainCanvasSession.read()?.space.getFocusedCanvasSession();
+        const ownsPlacement = focusedCanvas
+          ? focusedCanvas === session
+          : session?.main !== false;
+        if (
+          !preparingRef.current &&
+          (!ownsPlacement || !pendingDropRef.current)
         )
           return;
         e.preventDefault();
@@ -192,15 +217,16 @@ export function useImagePlacementWorkflow() {
         preparingRef.current = false;
         pendingDropRef.current = null;
         setPendingDrop(null);
+        finishImagePlacement();
       },
-      [setPendingDrop],
+      [session, setPendingDrop, finishImagePlacement],
     ),
-    session?.main ?? true,
+    true,
     true,
   );
 
   return {
-    state: { pendingDrop, isMain: session?.main !== false },
+    state: { pendingDrop },
     actions: {
       placementPointerDown: placementClick.pointerDown,
       placementPointerMove: placementClick.pointerMove,
