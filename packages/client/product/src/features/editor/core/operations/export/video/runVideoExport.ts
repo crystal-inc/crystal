@@ -1,4 +1,7 @@
 import type { OperationResult } from '@repo/workspace/operations';
+import { pagePreviewBackground } from '@repo/workspace';
+import { hexToRgba } from '@repo/paint';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   resolveExportChannelTarget,
@@ -14,14 +17,19 @@ import {
 } from '@/features/editor/core/operations/exportSource';
 import {
   createMp4Encoder,
+  createOpaqueFrameWriter,
   evenVideoSize,
-  padRgbaToEven,
+  type OpaqueColor,
+  type OpaqueFrameWriter,
   type Mp4Encoder,
   type Mp4EncoderOptions,
 } from './encodeMp4';
 
 /** Longest side, in pixels, a video export may have (after even rounding). */
 export const MAX_VIDEO_SIDE = 3840;
+/** Most pixels a video frame may have: 4K UHD, within H.264 level 5.1/5.2
+ *  (3840×3840 is past what those levels admit). */
+export const MAX_VIDEO_PIXELS = 3840 * 2160;
 export const VIDEO_FPS_OPTIONS = [24, 30, 60] as const;
 export type VideoFps = (typeof VIDEO_FPS_OPTIONS)[number];
 export const MIN_VIDEO_DURATION_S = 0.5;
@@ -30,7 +38,7 @@ export const MIN_VIDEO_SCALE = 0.25;
 export const MAX_VIDEO_SCALE = 4;
 
 export const VIDEO_TOO_LARGE_MESSAGE =
-  'Video is limited to 3840 px per side — lower the scale.';
+  'Video is limited to 4K (3840×2160) — lower the scale.';
 export const VIDEO_UNSUPPORTED_MESSAGE = "Video export isn't supported here.";
 
 /**
@@ -65,6 +73,12 @@ export interface VideoExportPayload {
 }
 
 export interface VideoExportDeps {
+  /**
+   * The colour behind the node, `#rrggbb`: its page's preview background
+   * (`pagePreviewBackground`), i.e. what the canvas shows behind the frame. An
+   * MP4 has no alpha, so every frame is composited over it.
+   */
+  background: string;
   graph: SceneGraphLike;
   channel: Pick<RasterExportChannel, 'exportNode'> | null;
   /** An encoder for the even output size, or `null` when the host cannot. */
@@ -73,8 +87,12 @@ export interface VideoExportDeps {
 
 /** Deps for the given canvas, or the active editor. */
 export function videoExportDeps(canvas?: CanvasSession): VideoExportDeps {
+  const { doc, canonicalGraph, graph } = resolveExportSource(canvas);
+  // The graph is one page's: the node's page is the page owning that graph.
+  const page = doc ? findScenePage(doc, canonicalGraph) : undefined;
   return {
-    graph: resolveExportSource(canvas).graph,
+    background: pagePreviewBackground(page),
+    graph,
     channel: resolveExportChannel(canvas),
     createEncoder: createMp4Encoder,
   };
@@ -122,7 +140,20 @@ function validateInput(input: VideoExportInput): Failure | null {
 
 function exceedsCap(width: number, height: number): boolean {
   const even = evenVideoSize(width, height);
-  return Math.max(even.width, even.height) > MAX_VIDEO_SIDE;
+  return (
+    Math.max(even.width, even.height) > MAX_VIDEO_SIDE ||
+    even.width * even.height > MAX_VIDEO_PIXELS
+  );
+}
+
+/** `#rrggbb` (or `#rrggbbaa`, alpha ignored) as 0–255 channels. */
+function opaqueColor(hex: string): OpaqueColor {
+  const { r, g, b } = hexToRgba(hex);
+  return {
+    r: Math.round(r * 255),
+    g: Math.round(g * 255),
+    b: Math.round(b * 255),
+  };
 }
 
 /**
@@ -177,6 +208,7 @@ export async function runVideoExport(
   });
 
   let encoder: Mp4Encoder | null = null;
+  let frames: OpaqueFrameWriter | null = null;
   let frameSize: { width: number; height: number } | null = null;
   let finished = false;
   try {
@@ -218,8 +250,14 @@ export async function runVideoExport(
           return fail('video-too-large', VIDEO_TOO_LARGE_MESSAGE);
         }
         frameSize = { width, height };
+        frames = createOpaqueFrameWriter(
+          width,
+          height,
+          opaqueColor(deps.background),
+        );
         encoder = await deps.createEncoder({
-          ...evenVideoSize(width, height),
+          width: frames.width,
+          height: frames.height,
           fps,
         });
         if (!encoder)
@@ -233,7 +271,7 @@ export async function runVideoExport(
       }
       try {
         await encoder!.addFrame(
-          padRgbaToEven(result.bytes, width, height),
+          frames!.write(result.bytes),
           Math.round((i * 1e6) / fps),
         );
       } catch (error) {
@@ -244,7 +282,11 @@ export async function runVideoExport(
       }
       onProgress?.(i + 1, total);
     }
-    if (signal?.aborted || !encoder) return CANCELLED();
+    if (signal?.aborted) return CANCELLED();
+    if (!encoder) {
+      // total ≥ 12 frames, and frame 0 always creates the encoder.
+      return fail('video-encode-failed', 'Video export encoded no frames');
+    }
     let bytes: Uint8Array;
     try {
       bytes = await encoder.finish();
