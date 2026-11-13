@@ -124,3 +124,40 @@ it.each([
     ).toBeGreaterThanOrEqual(opening.height);
   },
 );
+
+it('returns a closed canvas PiP to the Code tab strip and keeps it closed when selecting a tab', () => {
+  const { owner } = setup();
+  owner.closePip();
+  expect(owner.getDockLayout().designTabs).toEqual([]);
+  expect(owner.isOpeningHidden('canvas')).toBe(true);
+  owner.selectView({ kind: 'design', id: null });
+  expect(owner.isOpeningHidden('canvas')).toBe(false);
+  expect(owner.isOpeningHidden('app')).toBe(true);
+});
+
+it('returns the displaced tab and hides only the new PiP tab on a drop', () => {
+  const { owner } = setup();
+  const project = { kind: 'browser', id: null } as const;
+  const docs = { kind: 'browser', id: 'docs' } as const;
+  const page = { kind: 'design', id: 'page-1' } as const;
+  const tabs = [project, docs, page];
+  owner.placeViewInPip(docs, false, tabs);
+  expect(owner.getDockLayout().detached).toEqual(docs);
+  owner.placeViewInPip(page, false, tabs);
+  expect(owner.getDockLayout().detached).toEqual(page);
+  expect(owner.getMainView()).toEqual(project);
+  owner.closePip();
+  expect(owner.getDockLayout().detached).toBeNull();
+  expect(owner.getDockLayout().designTabs).toEqual(['page-1']);
+});
+
+it('uses the existing browser fallback when a restored Code tab has no history', () => {
+  const { owner } = setup();
+  const project = { kind: 'browser', id: null } as const;
+  const canvas = { kind: 'design', id: null } as const;
+  const browser = { kind: 'browser', id: 'docs' } as const;
+  owner.restoreDockTabs(new Set(['docs']), new Set(), 'docs');
+  owner.closeView(browser, [project, canvas, browser]);
+  expect(owner.getMainView()).toEqual(project);
+  expect(owner.getPipView()).toEqual(canvas);
+});

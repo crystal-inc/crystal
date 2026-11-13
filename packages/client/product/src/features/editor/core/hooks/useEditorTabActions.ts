@@ -197,14 +197,19 @@ export function useEditorTabActions() {
     )
       activate(next);
   };
+  const lastCanvasPage = () => {
+    const previousPageId =
+      controller.getSnapshot().lastPageByWorkspace?.[identity.key];
+    return (
+      (previousPageId ? doc.getPage(previousPageId) : undefined) ??
+      doc.getPages()[0]
+    );
+  };
   const closeSpaceTab = (viewId?: string) => {
     const emptySpaceId = editor?.closeSpacePaneTab(viewId);
     if (!emptySpaceId) return;
     const snapshot = controller.getSnapshot();
-    const previousPageId = snapshot.lastPageByWorkspace?.[identity.key];
-    const page =
-      (previousPageId ? doc.getPage(previousPageId) : undefined) ??
-      doc.getPages()[0];
+    const page = lastCanvasPage();
     const preferred =
       page &&
       snapshot.tabs.find(
@@ -397,9 +402,7 @@ export function useEditorTabActions() {
     drop?: SpaceTabDrop,
   ) => {
     if (!getClientHost().browser || !editor) return false;
-    const codePreview = target === 'main' && editor.isCodePresentationActive();
     if (
-      !codePreview &&
       target === 'main' &&
       editor.focusBrowserSpace(
         (adapter) => browserMatchesAddress(adapter, url),
@@ -408,9 +411,8 @@ export function useEditorTabActions() {
     )
       return true;
     const replace = typeof target === 'object' ? target : undefined;
-    const paneId = codePreview
-      ? 'presentation'
-      : typeof target === 'object'
+    const paneId =
+      typeof target === 'object'
         ? target.paneId
         : target === 'main'
           ? FIRST_PANEL_SPACE_PANE
@@ -418,24 +420,24 @@ export function useEditorTabActions() {
     const content = owner.createBrowser(paneId, url, doc.id);
     if (!content) return false;
     if (target === 'main') {
-      if (
-        codePreview
-          ? editor.openCodeBrowser(content)
-          : editor.openBrowserSpace(content)
-      )
-        return true;
+      if (editor.openBrowserSpace(content)) return true;
       content.close();
       return false;
     }
     return !!editor.open(content, { drop, replace });
   };
   const openCodeProject = (
-    project: { id: string; name: string; workspaceId: string },
+    {
+      connected,
+      ...project
+    }: { id: string; name: string; workspaceId: string; connected?: boolean },
     target?: SpaceTabTarget,
   ) => {
     if (!getClientHost().browser || !editor) return false;
-    if (!target && editor.isCodePresentationActive())
-      return editor.openCodeProjectPreview(project);
+    if (!target && editor.isCodePresentationActive()) {
+      if (editor.selectExistingCodeProjectPreview(project, connected))
+        return true;
+    }
     const existing =
       !target &&
       editor.focusBrowserSpace(
@@ -523,6 +525,22 @@ export function useEditorTabActions() {
           workspaceName,
         ),
       );
+    },
+    openLastCanvasPage() {
+      const page = lastCanvasPage();
+      if (!page) return false;
+      activate(
+        controller.open(
+          {
+            kind: 'canvas',
+            workspaceId: doc.id,
+            pageId: page.id,
+            reference: referenceFor(doc.id),
+          },
+          page.name,
+        ),
+      );
+      return true;
     },
     createPage,
     openBrowser,

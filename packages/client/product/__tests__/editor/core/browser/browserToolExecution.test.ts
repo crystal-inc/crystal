@@ -196,12 +196,15 @@ function fixture({
       if (!accessAllowed) throw new Error('access-denied');
     },
   };
+  const screenshotUrl = vi.fn(async () => image);
   const execute = createBrowserToolExecution({
     ...dependencies,
+    screenshotUrl,
     create: (url, id) => create(url, id),
   });
   return {
     execute,
+    screenshotUrl,
     screenshots,
     panes,
     guests,
@@ -232,6 +235,22 @@ function fixture({
     },
   };
 }
+
+it('captures a URL without creating an editor guest or publishing a view id', async () => {
+  const f = fixture({ managed: true });
+  const url = 'http://127.0.0.1:5219/';
+  const viewport = { width: 390, height: 844 };
+  await expect(
+    f.execute({ action: 'screenshot_url', url, viewport }, 'hidden'),
+  ).resolves.toEqual({ result: { url, visible: false }, image });
+  expect(f.screenshotUrl).toHaveBeenCalledExactlyOnceWith(
+    url,
+    viewport,
+    expect.any(AbortSignal),
+  );
+  expect(f.guests).toHaveLength(0);
+  expect(f.panes).toHaveLength(0);
+});
 
 it('opens in a managed Space and returns to its moved tab when the operation is retried', async () => {
   const f = fixture({ managed: true });

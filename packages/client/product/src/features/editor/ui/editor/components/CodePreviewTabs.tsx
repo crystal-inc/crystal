@@ -1,71 +1,125 @@
-import { Plus } from '@repo/ui-kit/icons';
-import { useOptionalEditorTabsOwner } from '@/features/editor/core/hooks/useEditorTabs';
+import { DragProvider } from '@repo/ui-kit/list/drag';
+import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
+import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
+import { NEW_TAB_TITLE } from '@/features/editor/core/editor-space/toolsContent';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { getClientHost } from '@/platform';
-import { PaneTab, PaneTabs, paneTabActionClassName } from './PaneTabs';
+import {
+  useCodeModeDockLayout,
+  useCodeModeOwner,
+} from '@/features/editor/core/code-mode/CodeModeContext';
+import {
+  isCodeDesignTab,
+  resolveCodeCanvasTab,
+  useCodeModeDockActions,
+} from '@/features/editor/core/code-mode/useCodeModeDockActions';
+import { useCodeModeTabDrag } from '@/features/editor/core/code-mode/useCodeModeTabDrag';
+import { sameCodeTab } from '@/features/editor/core/code-mode/codeModePresentation';
+import { PaneTabs } from './PaneTabs';
+import { SpaceDockPreview } from './SpaceDockPreview';
 
 export function CodePreviewTabs({
   panelId,
+  alternatePanelId,
+  canvasPanelId,
   projectTabId,
 }: {
   panelId: string;
+  alternatePanelId: string;
+  canvasPanelId: string;
   projectTabId: string;
 }) {
   const editor = useEditorSpace();
-  const owner = useOptionalEditorTabsOwner();
-  const doc = useWorkspaceDoc();
+  const { tabs, activeTabId } = useEditorTabs();
+  const { activate } = useEditorTabActions();
+  const owner = useCodeModeOwner();
+  const dock = useCodeModeDockLayout();
+  const main = owner?.getMainView() ?? null;
+  const actions = useCodeModeDockActions(activate);
+  const canvasTab = resolveCodeCanvasTab(
+    tabs,
+    activeTabId,
+    dock?.canvasSourceId ?? null,
+  );
+  const project = editor?.presentation?.content;
+  const detached = dock?.detached ?? null;
+  const designTabs = (dock?.designTabs ?? []).flatMap((id) => {
+    const tab = tabs.find((item) => item.id === id);
+    return isCodeDesignTab(tab) && tab.id !== canvasTab?.id ? [tab] : [];
+  });
+  const views = [
+    {
+      id: projectTabId,
+      view: { kind: 'browser', id: null } as const,
+      tab: project ?? undefined,
+      label: NEW_TAB_TITLE,
+    },
+    {
+      id: `${canvasPanelId}-base`,
+      view: { kind: 'design', id: null } as const,
+      tab: undefined,
+      label: canvasTab?.title ?? 'Canvas',
+    },
+    ...(editor?.codeBrowserTabs ?? []).map((tab) => ({
+      id: tab.adapter.descriptor.viewId,
+      view: { kind: 'browser', id: tab.adapter.descriptor.viewId } as const,
+      tab,
+      label: undefined,
+    })),
+    ...designTabs.map((tab) => ({
+      id: `${canvasPanelId}-${tab.id}`,
+      view: { kind: 'design', id: tab.id } as const,
+      tab: undefined,
+      label: tab.title,
+    })),
+  ];
+  const visible = views.filter(({ view }) => !sameCodeTab(view, detached));
+  const drag = useCodeModeTabDrag(
+    new Map(visible.map(({ id, view }) => [id, view])),
+    actions.drop,
+  );
   if (!editor?.presentation || !owner) return null;
-  const canOpenBrowser = !!getClientHost().browser;
-  const project = editor.presentation.content;
-  const add = () => {
-    const content = owner.createBrowser('presentation', null, doc.id);
-    if (content && !editor.openCodeBrowser(content)) content.close();
-  };
-  const select = (id: string | null) => {
-    if (!editor.selectCodeBrowser(id)) return;
-    const viewId = id ?? project?.adapter.descriptor.viewId;
-    if (viewId) editor.focus(viewId, { awaitRegistration: true });
-  };
   return (
-    <PaneTabs
-      label='Code preview tabs'
-      actions={
-        canOpenBrowser ? (
-          <button
-            type='button'
-            aria-label='Add browser tab'
-            title='Add browser tab'
-            className={paneTabActionClassName}
-            onClick={add}
-          >
-            <Plus size={13} aria-hidden='true' />
-          </button>
-        ) : null
-      }
-    >
-      <PaneTab
-        id={projectTabId}
-        tab={project ?? undefined}
-        label='Project'
-        panelId={panelId}
-        active={!editor.selectedCodeBrowser}
-        onSelect={() => select(null)}
+    <DragProvider onDragStart={drag.onDragStart} onDragEnd={drag.onDragEnd}>
+      {drag.preview ? (
+        <SpaceDockPreview {...drag.preview} tabRef={drag.tabRef} />
+      ) : null}
+      <PaneTabs
+        label='Code preview tabs'
+        tabs={visible.map(({ id, view, tab, label }) => {
+          const viewId = view.id;
+          const canDock = view.kind === 'design' || !!tab;
+          return {
+            id,
+            tab,
+            label,
+            draggable: canDock,
+            menu: {
+              split: canDock
+                ? {
+                    left: () => actions.openInSplit(view, 'left'),
+                    right: () => actions.openInSplit(view, 'right'),
+                  }
+                : {},
+              pip: {
+                open: canDock ? () => actions.openInPip(view) : undefined,
+              },
+            },
+            panelId: sameCodeTab(view, owner.getScreenView('app'))
+              ? panelId
+              : view.kind === 'browser'
+                ? alternatePanelId
+                : canvasPanelId,
+            active: sameCodeTab(view, main),
+            onSelect: () => actions.select(view),
+            onClose:
+              viewId === null
+                ? undefined
+                : view.kind === 'browser'
+                  ? () => editor.closeCodeBrowser(viewId)
+                  : () => actions.closeDesignTab(viewId),
+          };
+        })}
       />
-      {editor.codeBrowserTabs.map((tab) => {
-        const id = tab.adapter.descriptor.viewId;
-        return (
-          <PaneTab
-            key={id}
-            id={id}
-            tab={tab}
-            panelId={panelId}
-            active={editor.selectedCodeBrowser === tab}
-            onSelect={() => select(id)}
-            onClose={() => editor.closeCodeBrowser(id)}
-          />
-        );
-      })}
-    </PaneTabs>
+    </DragProvider>
   );
 }

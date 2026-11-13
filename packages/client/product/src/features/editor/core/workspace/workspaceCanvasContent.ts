@@ -97,7 +97,7 @@ export function restoreWorkspaceCanvasContent(
     pageId: resolvedPageId,
     descriptor,
     signal: controller.signal,
-    viewState: createWorkspaceCanvasViewState(resolvedPageId, initial),
+    viewState: createWorkspaceCanvasViewState(resolvedPageId, initial, saved.title),
   };
   return {
     adapter: {
@@ -106,6 +106,8 @@ export function restoreWorkspaceCanvasContent(
       canvasSession: request.viewState.getSession,
       captureViewState: request.viewState.capture,
       subscribeViewState: request.viewState.subscribe,
+      getMetadata: request.viewState.getMetadata,
+      subscribeMetadata: request.viewState.subscribeMetadata,
       commands: {},
       release() {},
     },

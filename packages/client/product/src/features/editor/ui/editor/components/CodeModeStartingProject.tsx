@@ -4,15 +4,21 @@ import { CodeModeProjectStart } from './CodeModeProjectStart';
 import { useCodeModeProject } from '@/features/editor/core/code-mode/CodeModeContext';
 
 /** Startup belongs to the shared code_project host; this surface only shows progress and retries. */
-export function CodeModeStartingProject() {
+export function CodeModeStartingProject({
+  onFocusChat,
+}: {
+  onFocusChat?: () => void;
+}) {
   const project = useCodeModeProject();
   if (!project) return null;
-  return <ProjectStartup project={project} />;
+  return <ProjectStartup project={project} onFocusChat={onFocusChat} />;
 }
 function ProjectStartup({
   project,
+  onFocusChat,
 }: {
   project: NonNullable<ReturnType<typeof useCodeModeProject>>;
+  onFocusChat?: () => void;
 }) {
   const state = useSyncExternalStore(project.subscribe, project.getSnapshot);
   if (
@@ -20,7 +26,7 @@ function ProjectStartup({
     state.phase === 'choosing-source' ||
     state.phase === 'unavailable'
   )
-    return <CodeModeProjectStart />;
+    return <CodeModeProjectStart onFocusChat={onFocusChat} />;
   if (state.phase === 'opened') return null;
   return (
     <div

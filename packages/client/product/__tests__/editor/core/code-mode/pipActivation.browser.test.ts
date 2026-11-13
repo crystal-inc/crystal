@@ -2,14 +2,16 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { page } from '@vitest/browser/context';
+import { page, userEvent } from '@vitest/browser/context';
 import { PictureInPictureFrame } from '@/shared/picture-in-picture/PictureInPictureFrame';
 import { connectPipNavigation } from '@/features/editor/core/code-mode/pipNavigation';
 
 it('switches the PiP after a captured pointer is released by the browser', async () => {
   const container = document.createElement('div');
   container.style.cssText = 'position:relative;width:800px;height:600px';
-  document.body.append(container);
+  const outside = document.createElement('button');
+  outside.textContent = 'Outside PiP';
+  document.body.append(outside, container);
   const root = createRoot(container);
   const activate = vi.fn();
   const lostCapture = vi.fn();
@@ -40,6 +42,7 @@ it('switches the PiP after a captured pointer is released by the browser', async
             onMoveHandle: noop,
             onDropHandle: noop,
             onReveal: noop,
+            onClose: noop,
           },
           createElement(
             'button',
@@ -67,11 +70,24 @@ it('switches the PiP after a captured pointer is released by the browser', async
         ),
       ),
     );
+    const close = container.querySelector<HTMLElement>(
+      '.picture-in-picture-close',
+    )!;
+    const visibility = () => getComputedStyle(close).visibility;
+    expect(visibility()).toBe('hidden');
+    await page.getByRole('button', { name: 'Outside PiP' }).click();
+    await userEvent.tab();
+    expect(document.activeElement?.textContent).toBe('Show canvas');
+    await expect.poll(visibility).toBe('hidden');
     await page.getByRole('button', { name: 'Show canvas' }).click();
+    expect(visibility()).toBe('visible');
     expect(lostCapture).toHaveBeenCalledOnce();
     expect(activate).toHaveBeenCalledOnce();
+    await page.getByRole('button', { name: 'Outside PiP' }).hover();
+    await expect.poll(visibility).toBe('hidden');
   } finally {
     flushSync(() => root.unmount());
     container.remove();
+    outside.remove();
   }
 });

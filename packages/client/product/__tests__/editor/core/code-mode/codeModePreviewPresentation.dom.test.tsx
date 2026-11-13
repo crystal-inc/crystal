@@ -91,12 +91,12 @@ function setup(failStart = false, reference?: StoredWorkspaceRef) {
       </EditorContentPresentation>
     );
   }
-  const createContent = (paneId = 'presentation') =>
+  const createContent = (paneId = 'presentation', reference = project) =>
     createBrowserContent(
       host,
       (request) => <Content request={request} />,
       null,
-      { paneId, workspaceId: project.workspaceId, codeProject: project },
+      { paneId, workspaceId: reference.workspaceId, codeProject: reference },
     )!;
   function Harness() {
     const currentEditor = useEditorSpace()!;
@@ -124,7 +124,12 @@ function setup(failStart = false, reference?: StoredWorkspaceRef) {
   const view = render(
     <EditorTabsProvider
       ownerId={ownerId}
-      createBrowser={createContent}
+      createBrowser={(paneId, _url, workspaceId, codeProject) =>
+        createContent(
+          paneId,
+          codeProject ? { ...codeProject, workspaceId } : project,
+        )
+      }
       createCanvas={() => null}
     >
       <EditorSpaceProvider persistence={{ ownerId, content: {} }}>
@@ -198,6 +203,56 @@ it('keeps Page 2, tabs and persisted panes unchanged throughout preview open and
   expect(test.saved()).toEqual(persisted);
   expect(screen.queryByText('Project browser')).toBeNull();
   expect(window.location.href).toBe(route);
+});
+
+it('reuses a project-linked extra Code tab and preserves the main Project tab', () => {
+  const test = setup();
+  const extra = { ...project, id: 'docs', name: 'Documentation' };
+  const other = { ...project, id: 'admin', name: 'Admin' };
+  const openMain = vi.fn(async () => {});
+  act(() => {
+    test.lifecycle.open(project, false);
+    test
+      .getEditor()
+      .bindCodeProjectPreview(openMain, ({ id }) => id === project.id);
+  });
+  const main = test.getEditor().presentation?.content;
+
+  act(() => {
+    expect(test.getEditor().openCodeProjectPreview(extra, false)).toBe(true);
+  });
+  const docsTab = test.getEditor().selectedCodeBrowser;
+  expect(docsTab?.adapter.browser?.codeProject?.id).toBe(extra.id);
+  expect(test.getEditor().presentation?.content).toBe(main);
+
+  act(() => {
+    expect(test.getEditor().openCodeProjectPreview(other)).toBe(true);
+    expect(test.getEditor().openCodeProjectPreview(extra, false)).toBe(true);
+  });
+  expect(test.getEditor().codeBrowserTabs).toHaveLength(2);
+  expect(test.getEditor().selectedCodeBrowser).toBe(docsTab);
+  expect(openMain).not.toHaveBeenCalled();
+  expect(
+    test
+      .getEditor()
+      .openCodeProjectPreview({ ...extra, workspaceId: 'foreign' }, false),
+  ).toBe(false);
+
+  act(() => {
+    expect(test.getEditor().openCodeProjectPreview(project, true)).toBe(true);
+  });
+  expect(openMain).toHaveBeenCalledExactlyOnceWith(project);
+  expect(test.getEditor().selectedCodeBrowser).toBeUndefined();
+  expect(test.getEditor().presentation?.content).toBe(main);
+  expect(test.getEditor().codeBrowserTabs).toHaveLength(2);
+
+  act(() => test.getEditor().closeCodeProjectBrowser(extra));
+  expect(
+    test
+      .getEditor()
+      .codeBrowserTabs.map(({ adapter }) => adapter.browser?.codeProject?.id),
+  ).toEqual([other.id]);
+  expect(test.getEditor().presentation?.content).toBe(main);
 });
 
 it('borrows the visible browser without replacing an existing split or creating another guest', async () => {

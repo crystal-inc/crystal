@@ -395,25 +395,23 @@ function arrowFocusEnd(key: string): MenuItemFocusEnd | null {
 
 function Trigger({
   children,
-  className,
-  style,
-}: {
-  children: ReactNode;
-  className?: string;
-  style?: CSSProperties;
-}): JSX.Element {
+  ...props
+}: React.ComponentPropsWithoutRef<'div'>): JSX.Element {
   const level = useMenuLevel();
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    props.onKeyDown?.(event);
     const end = arrowFocusEnd(event.key);
-    if (!level.open || !end) return;
+    if (event.defaultPrevented || !level.open || !end) return;
     if (focusAvailableItem(level, end)) event.preventDefault();
   };
 
   return (
     <div
-      className={className}
-      style={style}
-      onContextMenu={level.openAt}
+      {...props}
+      onContextMenu={(event) => {
+        props.onContextMenu?.(event);
+        if (!event.defaultPrevented) level.openAt?.(event);
+      }}
       onKeyDown={handleKeyDown}
     >
       {children}

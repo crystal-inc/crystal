@@ -2,6 +2,8 @@ import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
 import { PanelLeft, PanelRight, X } from '@repo/ui-kit/icons';
 import type {
+  CodeDockTarget,
+  ClientRect,
   SpaceDockCard,
   SpaceDockTab,
 } from '@/features/editor/core/editor-space/panelSpaceDock';
@@ -18,13 +20,15 @@ export function SpaceDockPreview({
   tab,
   scale,
   tabRef,
+  pipHit,
 }: {
-  cards: readonly SpaceDockCard[];
+  cards: readonly SpaceDockCard<SpaceDockCard['target'] | CodeDockTarget>[];
+  pipHit?: ClientRect | null;
   tab: SpaceDockTab | null;
   scale: number;
   tabRef: RefObject<HTMLDivElement | null>;
 }) {
-  if (!cards.length && !tab) return null;
+  if (!cards.length && !tab && !pipHit) return null;
   const spaceTab = tab?.spaceTab;
   const box = tab?.slot ?? tab?.rect;
   return createPortal(
@@ -33,21 +37,29 @@ export function SpaceDockPreview({
       className='pointer-events-none fixed inset-0 z-[60]'
     >
       {cards.map(({ target, position, rect, hit }) => {
-        const id = target.kind === 'split' ? target.placement : target.paneId;
+        const id =
+          target.kind === 'split'
+            ? target.placement
+            : target.kind === 'pip'
+              ? 'pip'
+              : target.paneId;
         const below = position === 'below';
         const Icon = position === 'left' ? PanelLeft : PanelRight;
         const label =
-          target.kind === 'split'
-            ? {
-                left: 'Split left',
-                right: 'Split right',
-                below: 'Split below',
-              }[target.placement]
-            : {
-                left: 'Left panel',
-                right: 'Right panel',
-                below: 'Lower panel',
-              }[position];
+          target.kind === 'pip'
+            ? 'Open in PiP'
+            : target.kind === 'split'
+              ? {
+                  left: 'Split left',
+                  right: 'Split right',
+                  below: 'Split below',
+                }[target.placement]
+              : {
+                  left: 'Left panel',
+                  right: 'Right panel',
+                  below: 'Lower panel',
+                  center: 'Open in PiP',
+                }[position];
         return (
           <div
             key={id}
@@ -63,11 +75,29 @@ export function SpaceDockPreview({
               scale,
             }}
           >
-            <Icon size={24} style={below ? { rotate: '90deg' } : undefined} />
+            {target.kind === 'pip' ? (
+              <span className='relative block h-[17px] w-[24px] rounded-[3px] border-[1.5px] border-current'>
+                <span className='absolute right-[2px] bottom-[2px] h-[6px] w-[9px] rounded-[1px] border-[1.5px] border-current' />
+              </span>
+            ) : (
+              <Icon size={24} style={below ? { rotate: '90deg' } : undefined} />
+            )}
             {label}
           </div>
         );
       })}
+      {pipHit ? (
+        <div
+          data-code-pip-drop-hit=''
+          className='absolute rounded-[12px] ring-2 ring-[var(--selection)]'
+          style={{
+            left: pipHit.x,
+            top: pipHit.y,
+            width: pipHit.width,
+            height: pipHit.height,
+          }}
+        />
+      ) : null}
       {tab && box ? (
         <div
           ref={

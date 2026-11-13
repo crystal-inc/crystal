@@ -16,6 +16,12 @@ import {
 
 type Position = Pick<PipRect, 'x' | 'y'>;
 type Size = Pick<PipRect, 'width' | 'height'>;
+export interface SavedPipPlacement {
+  readonly anchor: PipAnchor | null;
+  readonly size: Size;
+  readonly offset: Position;
+  readonly tucked: TuckedPip | null;
+}
 export type PipAnimation = (update: (progress: number) => void) => () => void;
 
 /** Owns placement independently of the content displayed in the window. */
@@ -24,18 +30,21 @@ export function createPipPlacement({
   initialAnchor,
   notify,
   animate,
+  initial,
 }: {
   anchors: readonly PipAnchor[];
   initialAnchor: PipAnchor;
   notify: () => void;
   animate?: PipAnimation;
+  initial?: SavedPipPlacement;
 }) {
   let bounds: PipBounds = {
     application: EMPTY_PIP_RECT,
     preview: EMPTY_PIP_RECT,
   };
-  let size = { width: 300, height: 200 };
-  let anchor: PipAnchor | null = initialAnchor;
+  let pendingRestore = initial;
+  let size = initial?.size ?? { width: 300, height: 200 };
+  let anchor = initial ? initial.anchor : initialAnchor;
   let rect = EMPTY_PIP_RECT;
   // Keep a valid resting rect while the live opening crosses the window edge.
   let opening = rect;
@@ -110,6 +119,21 @@ export function createPipPlacement({
   };
 
   return {
+    capture(): SavedPipPlacement {
+      return (
+        pendingRestore ?? {
+          anchor,
+          size,
+          offset: {
+            x: rect.x - bounds.application.x,
+            y: rect.y - bounds.application.y,
+          },
+          tucked: tucked
+            ? { ...tucked, centerY: tucked.centerY - bounds.application.y }
+            : null,
+        }
+      );
+    },
     getBounds: () => bounds,
     getRect: () => rect,
     getOpeningRect: () => opening,
@@ -124,10 +148,26 @@ export function createPipPlacement({
         return;
       beforeChange?.();
       bounds = next;
+      const { application } = bounds;
+      const restored =
+        application.width > 0 && application.height > 0
+          ? pendingRestore
+          : undefined;
+      if (restored) {
+        pendingRestore = undefined;
+        rect = {
+          ...rect,
+          x: application.x + restored.offset.x,
+          y: application.y + restored.offset.y,
+        };
+      }
       rect = anchor
         ? resolvePipRect(anchor, bounds, size)
-        : clampPipRect({ ...rect, ...size }, bounds.application);
-      if (tucked) tucked = placeHandle(tucked.edge, tucked.centerY);
+        : clampPipRect({ ...rect, ...size }, application);
+      if (restored?.tucked) {
+        const { edge, centerY } = restored.tucked;
+        tucked = placeHandle(edge, application.y + centerY);
+      } else if (tucked) tucked = placeHandle(tucked.edge, tucked.centerY);
       settle();
       notify();
     },

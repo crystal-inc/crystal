@@ -38,3 +38,20 @@
     visibility: visible;
   }
 }
+
+.picture-in-picture-close {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 100ms ease;
+}
+
+[data-picture-in-picture-floating]:hover > .picture-in-picture-close {
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picture-in-picture-close {
+    transition: none;
+  }
+}

@@ -80,6 +80,7 @@ const actions: TabActions = {
   openSpacePage: vi.fn(),
   openRecentView: vi.fn(),
   openPage: vi.fn(),
+  openLastCanvasPage: vi.fn(),
   createPage: vi.fn(async () => {}),
   openBrowser: vi.fn(() => true),
   openCodeProject,

@@ -10,14 +10,10 @@ import { getClientHost } from '@/platform';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { invalidateCodeProjectOptions } from '../queries/codeProjectQueries';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
-import {
-  projectSourceName,
-  sourceKey,
-  type WorkspaceProjectSource,
-} from './workspaceProjectSource';
+import { type WorkspaceProjectFolder } from './workspaceProjectSource';
 
 type ImportRequest = {
-  source: WorkspaceProjectSource;
+  source: WorkspaceProjectFolder;
   signal: AbortSignal;
 };
 
@@ -39,29 +35,18 @@ export function useWorkspaceProjectImports(
       if (!ownerId || !workspaceId)
         throw new Error('Local projects are unavailable.');
       const local = getClientHost().localAi;
-      const project =
-        source.kind === 'folder'
-          ? await local
-              ?.codeProject?.(
-                workspaceId,
-                {
-                  action: 'connect_folder',
-                  directory: source.directory,
-                  add: true,
-                },
-                crypto.randomUUID(),
-                signal,
-              )
-              .then((result) =>
-                'project' in result ? result.project : undefined,
-              )
-          : await local?.repositories?.clone(
-              workspaceId,
-              source,
-              () => {},
-              signal,
-              true,
-            );
+      const project = await local
+        ?.codeProject?.(
+          workspaceId,
+          {
+            action: 'connect_folder',
+            directory: source.directory,
+            add: true,
+          },
+          crypto.randomUUID(),
+          signal,
+        )
+        .then((result) => ('project' in result ? result.project : undefined));
       if (project?.workspaceId !== workspaceId || project.status !== 'ready')
         throw new Error('The project could not be connected.');
       await invalidateCodeProjectOptions(client, ownerId);
@@ -72,7 +57,7 @@ export function useWorkspaceProjectImports(
     select: (mutation) => (mutation.state.variables as ImportRequest).source,
   });
 
-  function enqueue(sources: readonly WorkspaceProjectSource[]) {
+  function enqueue(sources: readonly WorkspaceProjectFolder[]) {
     if (!document || !ownerId || getCurrentDoc() !== document) return false;
     try {
       assertWorkspaceCanEdit(document);
@@ -97,12 +82,13 @@ export function useWorkspaceProjectImports(
       .getMutationCache()
       .findAll({ mutationKey, exact: true, status: 'pending' });
     const keys = new Set(
-      pending.map((mutation) =>
-        sourceKey((mutation.state.variables as ImportRequest).source),
+      pending.map(
+        (mutation) =>
+          (mutation.state.variables as ImportRequest).source.directory,
       ),
     );
     const batch = sources.filter((source) => {
-      const key = sourceKey(source);
+      const key = source.directory;
       if (keys.has(key)) return false;
       keys.add(key);
       return true;
@@ -117,9 +103,7 @@ export function useWorkspaceProjectImports(
       );
       if (!failed.length) return;
       const label =
-        failed.length === 1
-          ? projectSourceName(failed[0]!)
-          : `${failed.length} projects`;
+        failed.length === 1 ? failed[0]!.name : `${failed.length} projects`;
       notify(`Couldn’t connect ${label}.`, {
         severity: 'error',
         ...(getCurrentDoc() === document && {

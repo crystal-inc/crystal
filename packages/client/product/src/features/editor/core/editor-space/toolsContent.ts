@@ -1,6 +1,8 @@
 import type { EditorViewDescriptor } from './editorSpace';
 import type { EditorPaneContent } from '../workspace/EditorSpaceContext';
 
+export const NEW_TAB_TITLE = 'New tab';
+
 /** A new tab owns its identity before the user chooses its resource. */
 export function createToolsContent(
   paneId = 'side',
@@ -9,7 +11,7 @@ export function createToolsContent(
   const viewId = savedDescriptor?.viewId ?? crypto.randomUUID();
   const controller = new AbortController();
   return {
-    title: 'New tab',
+    title: NEW_TAB_TITLE,
     render: null,
     adapter: {
       descriptor: savedDescriptor ?? {

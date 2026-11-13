@@ -231,16 +231,36 @@ it('presents a connected project without reserving or returning it to the pool',
   expect(closePreview).not.toHaveBeenCalled();
 });
 
+it('opens the main project when a folder is added during another connection', async () => {
+  const { owner, execute, openPreview } = setup();
+  const { status: _status, ...summary } = project;
+  const main = {
+    ...summary,
+    id: 'main',
+    name: 'Main',
+    connected: true as const,
+  };
+  execute.mockResolvedValueOnce({ project });
+  execute.mockResolvedValueOnce({ projects: [main, summary] });
+
+  await owner.connectFolder('/projects/second');
+
+  expect(openPreview).toHaveBeenCalledExactlyOnceWith(
+    { id: main.id, name: main.name, workspaceId: 'workspace-1' },
+    false,
+  );
+});
+
 it('connects a chosen directory through code_project and retries the same operation', async () => {
   const { owner, execute, openPreview, current } = setup();
   execute.mockRejectedValueOnce(new Error('Directory unavailable'));
   await owner.connectFolder('/projects/my app');
   expect(owner.getSnapshot().phase).toBe('failed');
-  execute.mockResolvedValueOnce({ project });
+  execute.mockResolvedValueOnce({ project: { ...project, connected: true } });
   await owner.ensure();
   expect(execute.mock.calls.map((call) => call[1])).toEqual([
-    { action: 'connect_folder', directory: '/projects/my app' },
-    { action: 'connect_folder', directory: '/projects/my app' },
+    { action: 'connect_folder', directory: '/projects/my app', add: true },
+    { action: 'connect_folder', directory: '/projects/my app', add: true },
   ]);
   expect(owner.getSnapshot().phase).toBe('opened');
   expect(openPreview).toHaveBeenCalledWith(

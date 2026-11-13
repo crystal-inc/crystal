@@ -122,6 +122,36 @@ describe('code mode presentation', () => {
     },
   );
 
+  it('restores a tucked PiP against the new window and keeps Code preferred in a Space', () => {
+    const owner = createCodeModePresentation();
+    owner.setBounds(bounds);
+    owner.setMode('code');
+    owner.swapScreens();
+    owner.resize({ width: 240, height: 160 }, { x: 300, y: 170 });
+    owner.park('right');
+
+    let inSpace = true;
+    const restored = createCodeModePresentation(
+      undefined,
+      () => !inSpace,
+      owner.capture(),
+    );
+    restored.setBounds({
+      ...bounds,
+      application: { x: 30, y: 40, width: 800, height: 450 },
+    });
+    restored.refreshMode();
+    expect(restored.getMode()).toBe('design');
+    expect(restored.capture().mode).toBe('code');
+
+    inSpace = false;
+    restored.refreshMode();
+    expect(restored.getMode()).toBe('code');
+    expect(restored.getMainScreen()).toBe('canvas');
+    expect(restored.getTucked()).toEqual({ edge: 'right', centerY: 290 });
+    expect(restored.getRect()).toMatchObject({ width: 240, height: 160 });
+  });
+
   it('keeps oversized PiP inside a small window without losing its aspect ratio', () => {
     const rect = resolvePipRect(
       'application:bottom-right',

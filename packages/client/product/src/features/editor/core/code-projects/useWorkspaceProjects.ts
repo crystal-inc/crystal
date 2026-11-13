@@ -6,21 +6,15 @@ import {
 } from '@tanstack/react-query';
 import type { CodeProject } from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { getClientHost } from '@/platform';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { useCodeProjectOptions } from '../queries/useCodeProjectOptions';
 import { invalidateCodeProjectOptions } from '../queries/codeProjectQueries';
 import { useOptionalWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
-import { connectGithubRepository } from './connectGithubRepository';
 import { useCodeProjectOwnerId } from './useCodeProjectOwnerId';
 import { useWorkspaceProjectImports } from './useWorkspaceProjectImports';
-import {
-  repositoryKey,
-  sourceKey,
-  type WorkspaceProjectSource,
-} from './workspaceProjectSource';
+import { type WorkspaceProjectFolder } from './workspaceProjectSource';
 
 export type WorkspaceProject = Readonly<
   Pick<
@@ -34,8 +28,7 @@ type ProjectScope = {
   readonly document: WorkspaceDoc | null;
 };
 type ProjectAction =
-  | { action: 'connect_folder'; directory: string }
-  | { action: 'clone'; repositoryUrl: string }
+  | { action: 'connect_folder'; directory: string; add: true }
   | { action: 'detach' | 'set_main'; projectId: string }
   | { action: 'pick' };
 
@@ -47,19 +40,15 @@ export function useWorkspaceProjects(documentId: string): {
   pending: boolean;
   error: string | null;
   connectFolder(directory: string): Promise<WorkspaceProject | undefined>;
-  connectRepository?: (
-    repositoryUrl: string,
-  ) => Promise<WorkspaceProject | undefined>;
   pickProject(): Promise<void>;
-  importing: readonly WorkspaceProjectSource[];
-  enqueueImports(sources: readonly WorkspaceProjectSource[]): boolean;
+  importing: readonly WorkspaceProjectFolder[];
+  enqueueImports(sources: readonly WorkspaceProjectFolder[]): boolean;
   selectMain(projectId: string): Promise<void>;
   detach(projectId: string): Promise<void>;
   refresh(): Promise<void>;
 } {
   const ownerId = useCodeProjectOwnerId();
   const document = useOptionalWorkspaceDoc();
-  const authentication = useOptionalAuthServices()?.session;
   const host = getClientHost();
   const client = useQueryClient();
   const query = useCodeProjectOptions(documentId);
@@ -75,17 +64,12 @@ export function useWorkspaceProjects(documentId: string): {
     ownerId,
     scope.document,
   );
-  const currentScope = useRef<{
-    origin: ProjectScope;
-    signal: AbortSignal;
-  } | null>(null);
+  const currentScope = useRef<ProjectScope | null>(null);
   // Native picker callbacks must observe committed ownership before the next user event.
   useLayoutEffect(() => {
-    const lifetime = new AbortController();
-    currentScope.current = { origin: scope, signal: lifetime.signal };
+    currentScope.current = scope;
     return () => {
       currentScope.current = null;
-      lifetime.abort();
     };
   }, [scope]);
   const available = ownerId !== null && !!host.localAi?.codeProject;
@@ -103,33 +87,17 @@ export function useWorkspaceProjects(documentId: string): {
       input: ProjectAction;
       origin: ProjectScope;
     }) => {
-      const lifetime = currentScope.current;
       const isCurrent = () =>
-        currentScope.current === lifetime &&
+        currentScope.current === origin &&
         (!origin.document || getCurrentDoc() === origin.document);
-      if (lifetime?.origin !== origin || !isCurrent()) {
-        if (input.action === 'connect_folder' || input.action === 'clone')
+      if (!isCurrent()) {
+        if (input.action === 'connect_folder')
           throw new Error('The project connection was cancelled.');
         return;
       }
       if (!available || !host.localAi?.codeProject)
         throw new Error('Local projects are unavailable.');
-      if (input.action === 'clone') {
-        const repositories = host.localAi.repositories;
-        if (!origin.document || !authentication || !repositories)
-          throw new Error('GitHub repository import is unavailable.');
-        const project = await connectGithubRepository({
-          document: origin.document,
-          authentication,
-          client,
-          host: repositories,
-          repositoryUrl: input.repositoryUrl,
-          signal: lifetime.signal,
-        });
-        if (isCurrent()) await refresh();
-        return project;
-      }
-      let request: Exclude<ProjectAction, { action: 'pick' | 'clone' }>;
+      let request: Exclude<ProjectAction, { action: 'pick' }>;
       if (input.action === 'pick') {
         const result = await host.files.pickFiles({
           kind: 'directory',
@@ -144,6 +112,7 @@ export function useWorkspaceProjects(documentId: string): {
         request = {
           action: 'connect_folder',
           directory: folder.localReference.path,
+          add: true,
         };
       } else request = input;
       if (!isCurrent()) return;
@@ -182,28 +151,17 @@ export function useWorkspaceProjects(documentId: string): {
   const projects = available
     ? (query.data ?? []).filter((project) => project.workspaceId === documentId)
     : [];
-  const registered = new Set(
-    projects.flatMap(({ directory, repositoryUrl }) => [
-      `folder:${directory}`,
-      ...(repositoryUrl ? [repositoryKey(repositoryUrl)] : []),
-    ]),
-  );
+  const registered = new Set(projects.map(({ directory }) => directory));
   return {
     projects,
-    importing: imports.filter((source) => !registered.has(sourceKey(source))),
+    importing: imports.filter(({ directory }) => !registered.has(directory)),
     enqueueImports: enqueue,
     ownerId,
     available,
     pending: available && (query.isFetching || pendingActions > 0),
     error: (mutationError ?? query.error)?.message ?? null,
-    connectFolder: (directory) => run({ action: 'connect_folder', directory }),
-    connectRepository:
-      available &&
-      scope.document &&
-      authentication &&
-      host.localAi?.repositories
-        ? (repositoryUrl) => run({ action: 'clone', repositoryUrl })
-        : undefined,
+    connectFolder: (directory) =>
+      run({ action: 'connect_folder', directory, add: true }),
     pickProject: async () => {
       await run({ action: 'pick' });
     },

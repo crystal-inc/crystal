@@ -17,6 +17,7 @@ import { pageEditorSpaceAnchor } from '../workspace/usePageEditorSpaceAnchor';
 import {
   normalizeBrowserUrl,
   type BrowserSession,
+  type BrowserHost,
 } from '@/platform/BrowserHost';
 
 interface BrowserEditor {
@@ -46,6 +47,7 @@ export function createBrowserToolExecution(deps: {
   editor: BrowserEditor;
   create(url: string, viewId: string, paneId: string): EditorPaneContent | null;
   assertAccess(): void;
+  screenshotUrl?: BrowserHost['screenshotUrl'];
 }): BrowserExecute {
   const { editor, workspaceId } = deps;
   const workspaceKey = deps.workspaceKey ?? workspaceId;
@@ -127,6 +129,19 @@ export function createBrowserToolExecution(deps: {
     };
     guard();
     if (input.action === 'list') return { result: { views: tabs().map(page) } };
+    if (input.action === 'screenshot_url') {
+      if (!deps.screenshotUrl)
+        throw new Error(
+          'screenshot-unavailable: hidden browser capture is unavailable',
+        );
+      const url = normalizeBrowserUrl(input.url);
+      const image = await deps.screenshotUrl(url, input.viewport, bounded);
+      guard();
+      return BrowserExecutionSchema.parse({
+        result: { url, visible: false },
+        image,
+      });
+    }
     const url =
       input.action === 'open' ? normalizeBrowserUrl(input.url) : undefined;
     // A repeated durable invocation finds its original tab, rather than opening a duplicate.

@@ -103,23 +103,21 @@ function LiveBrowserView({
       )
         return;
       const openInCode = editor?.isCodePresentationActive() === true;
+      if (openInCode) {
+        void request.navigate(url);
+        return;
+      }
       const content = createBrowserContent(
         getClientHost().browser,
         (next) => <BrowserView request={next} />,
         url,
         {
           workspaceId: request.workspaceId,
-          paneId: openInCode
-            ? 'presentation'
-            : pane && isPanelSpacePane(pane.id)
-              ? pane.id
-              : undefined,
+          paneId: pane && isPanelSpacePane(pane.id) ? pane.id : undefined,
         },
       );
       if (!content) return;
-      if (openInCode) {
-        if (!editor?.openCodeBrowser(content)) content.close();
-      } else editor?.open(content);
+      editor?.open(content);
     });
     let focused = false;
     const nativeFocus = () => {

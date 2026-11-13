@@ -1,4 +1,5 @@
-import { ChevronLeft, ChevronRight } from '@repo/ui-kit/icons';
+import { ChevronLeft, ChevronRight, X } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { ComponentPropsWithoutRef, PointerEvent } from 'react';
 import { Rnd } from 'react-rnd';
 import {
@@ -31,6 +32,7 @@ export function PictureInPictureFrame({
   onMoveHandle,
   onDropHandle,
   onReveal,
+  onClose,
   style,
   children,
   ...attributes
@@ -53,6 +55,7 @@ export function PictureInPictureFrame({
   onMoveHandle(centerY: number, pull: number): void;
   onDropHandle(): void;
   onReveal(): void;
+  onClose?(): void;
 }) {
   const canMove = floating && !locked && !tucked && !sliding;
   const invisible = hidden || (!!tucked && !sliding);
@@ -125,6 +128,20 @@ export function PictureInPictureFrame({
         onResizeStop={() => onPark()}
       >
         {children}
+        {floating && !invisible && !locked && !sliding && onClose ? (
+          <Tooltip label='Return to tab'>
+            <button
+              type='button'
+              aria-label='Return picture-in-picture to tabs'
+              data-browser-overlay=''
+              className='picture-in-picture-close absolute right-1.5 top-1.5 z-[51] grid size-6 place-items-center rounded-full bg-app-surface text-foreground shadow-[var(--app-surface-shadow)] hover:bg-app-control-hover'
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={onClose}
+            >
+              <X size={13} aria-hidden='true' />
+            </button>
+          </Tooltip>
+        ) : null}
       </Rnd>
       {tucked ? (
         <button

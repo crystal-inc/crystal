@@ -10,7 +10,7 @@ import {
   codeModeCanvasVisibility,
 } from '@/features/editor/core/code-mode/codeModeCanvas';
 
-it('routes commands away from the editable canvas in Code and restores its camera on exit', async () => {
+it('routes commands to the full canvas in Code, blocks its miniature and restores the Design camera', async () => {
   const owner = createCodeModePresentation();
   owner.setBounds({
     application: { x: 0, y: 0, width: 1200, height: 800 },
@@ -41,6 +41,7 @@ it('routes commands away from the editable canvas in Code and restores its camer
     },
     release() {},
   });
+  const endTextEditing = vi.fn();
   const release = connectCodeModeCanvas(
     owner,
     {
@@ -51,6 +52,7 @@ it('routes commands away from the editable canvas in Code and restores its camer
     },
     space,
     () => true,
+    endTextEditing,
   );
   owner.setMode('code');
   expect(viewport.getState().scale).toBe(2);
@@ -59,6 +61,14 @@ it('routes commands away from the editable canvas in Code and restores its camer
   expect(edits).toBe(0);
   space.focus('main-canvas');
   expect(space.getFocusedViewId()).not.toBe('main-canvas');
+  owner.swapScreens();
+  expect(space.getFocusedViewId()).toBe('main-canvas');
+  await space.history.undo();
+  expect(edits).toBe(1);
+  owner.swapScreens();
+  await space.history.undo();
+  expect(edits).toBe(1);
+  expect(endTextEditing).toHaveBeenCalledTimes(2);
   viewport.getState().setViewport({ x: -99 });
   owner.setMode('design');
   expect(viewport.getState()).toMatchObject({ x: 100, y: 50, scale: 2 });

@@ -52,6 +52,16 @@ export const BrowserInputSchema = z.discriminatedUnion('action', [
     viewId,
     ...BrowserScreenshotOptionsSchema.shape,
   }),
+  z.strictObject({
+    action: z.literal('screenshot_url'),
+    url: z.string().min(1).max(8192),
+    viewport: z
+      .strictObject({
+        width: z.number().int().positive().max(4096),
+        height: z.number().int().positive().max(4096),
+      })
+      .optional(),
+  }),
   z.strictObject({ action: z.literal('reload'), viewId }),
 ]);
 export type BrowserInput = z.infer<typeof BrowserInputSchema>;
@@ -79,6 +89,7 @@ export type BrowserPage = z.infer<typeof BrowserPageSchema>;
 export const BrowserResultSchema = z.union([
   BrowserPageSchema,
   z.strictObject({ views: z.array(BrowserPageSchema) }),
+  z.strictObject({ url: z.string().url(), visible: z.literal(false) }),
 ]);
 export type BrowserResult = z.infer<typeof BrowserResultSchema>;
 /** Four MiB of image bytes fit the native eight-MiB frame and MCP body budgets. */
@@ -101,7 +112,7 @@ export type BrowserExecute = (
   signal?: AbortSignal,
 ) => Promise<BrowserExecution>;
 export const BROWSER_DESCRIPTION =
-  'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. A tab with visible=false is hidden from the user, including when the app preview is tucked away. You can still take a screenshot of a live hidden tab. Omit viewId only when opening a new tab. In Code mode, new tabs always open in the Code preview. MUST use code_project open_preview to display the project in Code mode. MUST NOT open the project preview in a separate browser tab unless the user explicitly asks for one. Use list and the preview’s viewId for screenshots or reloads. In Design mode, new tabs open in the right pane of the active Space, or in a new Space if none is active. Use placement in Design mode to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
+  'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. A tab with visible=false is hidden from the user, including when the app preview is tucked away. You can still take a screenshot of a live hidden tab. Omit viewId only when opening a new tab. In Code mode, new tabs always open in the Code preview. MUST use code_project open_preview to display the project in Code mode. MUST NOT open the project preview in a separate browser tab unless the user explicitly asks for one. To show a URL to the user, offer a show_in_chat action card. You may use browser open for standalone URLs when the user asks to open them or when testing requires a new tab. For visual checks, reuse an existing preview by viewId. If no view exists, use screenshot_url on the ready preview URL. It captures a hidden page without opening a tab. Use browser list, screenshot, and reload to inspect an existing preview. In Design mode, new tabs open in the right pane of the active Space, or in a new Space if none is active. Use placement in Design mode to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
   BrowserInputSchema,
   { target: 'draft-7' },

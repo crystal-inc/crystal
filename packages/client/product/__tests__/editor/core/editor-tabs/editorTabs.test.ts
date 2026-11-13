@@ -227,6 +227,33 @@ describe('captured intent', () => {
 });
 
 describe('move', () => {
+  it('returns to the last active surviving main tab before using a neighbor', () => {
+    const { controller, one, two, browser } = setup();
+    controller.activate(one.id);
+    controller.activate(browser.id);
+    controller.activate(two.id);
+    expect(controller.close([two.id, browser.id])?.id).toBe(one.id);
+  });
+
+  it('uses the last active tab even when another tab is closer', () => {
+    const { controller, one, two, browser } = setup();
+    controller.activate(one.id);
+    controller.activate(two.id);
+    expect(controller.close([two.id])?.id).toBe(one.id);
+    expect(controller.getSnapshot().tabs).toContainEqual(browser);
+  });
+
+  it('uses the existing neighbor rule for saved tabs without activation history', () => {
+    const { controller, one, two, browser } = setup();
+    const { contextWorkspaceId, tabs } = controller.getSnapshot();
+    const restored = createEditorTabs(
+      { contextWorkspaceId, tabs, activeTabId: two.id },
+      () => {},
+    );
+    expect(restored.close([two.id])?.id).toBe(browser.id);
+    expect(restored.close([browser.id])?.id).toBe(one.id);
+  });
+
   it('moves a tab before another, or after every tab with no target', () => {
     const { controller, one, two, browser } = setup();
     const ids = () => controller.getSnapshot().tabs.map((tab) => tab.id);

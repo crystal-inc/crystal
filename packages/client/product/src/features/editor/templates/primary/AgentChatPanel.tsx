@@ -115,13 +115,12 @@ export function AgentChatPanel({
   const [projectSource, setProjectSource] = useState<{
     document: WorkspaceDoc;
     ownerId: string | null;
-    add?: true;
   } | null>(null);
   const openProjectDialog =
     projects.available && document?.id === input.documentId
-      ? (add?: true) => {
+      ? () => {
           if (getCurrentDoc() === document)
-            setProjectSource({ document, ownerId: projects.ownerId, add });
+            setProjectSource({ document, ownerId: projects.ownerId });
         }
       : undefined;
   const service = useAgentSessionService();
@@ -202,23 +201,11 @@ export function AgentChatPanel({
       projectSource.document === document &&
       projectSource.ownerId === projects.ownerId ? (
         <ProjectConnection
-          placement='dialog'
           document={projectSource.document}
-          batch={
-            projectSource.add
-              ? {
-                  projects: projects.projects,
-                  importing: projects.importing,
-                  enqueue: projects.enqueueImports,
-                }
-              : undefined
-          }
+          projects={projects.projects}
+          importing={projects.importing}
+          enqueue={projects.enqueueImports}
           onClose={() => setProjectSource(null)}
-          onChooseLocal={() => {
-            setProjectSource(null);
-            if (getCurrentDoc() !== document) return;
-            void projects.pickProject().catch(() => undefined);
-          }}
         />
       ) : null}
       <AgentChat.Provider
@@ -228,9 +215,7 @@ export function AgentChatPanel({
           meta: {
             ...chat.meta,
             projects,
-            onConnectProject: openProjectDialog
-              ? () => openProjectDialog(true)
-              : undefined,
+            onConnectProject: openProjectDialog,
             resolveAttachmentPreview,
             renderComponent: (artifact) => (
               <AgentChatWorkspaceComponent
@@ -242,13 +227,17 @@ export function AgentChatPanel({
                 onConnectProject={
                   projects.available ? projects.connectFolder : undefined
                 }
-                onConnectRepository={projects.connectRepository}
-                onChooseProject={
-                  openProjectDialog ? () => openProjectDialog() : undefined
-                }
-                connectedProject={projects.projects.find(
-                  (project) => project.connected,
-                )}
+                onRepositoryLink={(url) => {
+                  const request = `Connect this repository: ${url}`;
+                  const { draft } = chat.state;
+                  if (!draft.split('\n').includes(request))
+                    chat.actions.setDraft(
+                      [draft, request].filter(Boolean).join('\n\n'),
+                    );
+                  composerRef.current?.focus('end');
+                }}
+                onChooseProject={openProjectDialog}
+                connectedProjects={projects.projects}
               />
             ),
             renderImageInspection: (sources, render) => (

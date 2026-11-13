@@ -9,6 +9,8 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 const mock = vi.hoisted(() => ({
   doc: null as WorkspaceDoc | null,
   principal: 'alice',
+  code: true,
+  existing: false,
   open: vi.fn(() => true),
   unregister: vi.fn(),
   opened: vi.fn(),
@@ -21,11 +23,25 @@ vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
     previews: { entry: () => ({ opened: mock.opened }) },
   }),
 }));
-vi.mock('@/features/editor/core/hooks/useEditorTabActions', () => ({
-  useEditorTabActions: () => ({ openCodeProject: mock.open }),
-}));
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
-  useEditorSpace: () => ({}),
+  useEditorSpace: () => ({
+    isCodePresentationActive: () => mock.code,
+    openCodeProjectPreview: mock.open,
+    getContents: () =>
+      mock.existing
+        ? [
+            {
+              adapter: {
+                signal: new AbortController().signal,
+                browser: {
+                  workspaceId: 'canvas',
+                  codeProject: { id: 'project' },
+                },
+              },
+            },
+          ]
+        : [],
+  }),
 }));
 vi.mock('@/features/editor/core/engine/currentDoc', () => ({
   getCurrentDoc: () => mock.doc,
@@ -53,6 +69,8 @@ afterEach(async () => {
   await mock.doc?.destroy();
   vi.clearAllMocks();
   mock.principal = 'alice';
+  mock.code = true;
+  mock.existing = false;
   mock.doc = null;
 });
 async function attach() {
@@ -77,7 +95,7 @@ const project: CodeProject = {
   directory: '/local/project',
   status: 'ready',
 };
-it('delegates preview openings to the canonical tab action and unregisters on unmount', async () => {
+it('opens the preview without activating it and unregisters on unmount', async () => {
   const f = await attach();
   expect(mock.register).toHaveBeenCalledOnce();
   expect(mock.register).toHaveBeenCalledWith(
@@ -89,23 +107,45 @@ it('delegates preview openings to the canonical tab action and unregisters on un
   expect(mock.opened).toHaveBeenCalledOnce();
   expect(mock.opened).toHaveBeenLastCalledWith(project);
   expect(mock.open).toHaveBeenCalledOnce();
-  expect(mock.open).toHaveBeenLastCalledWith({
-    id: 'project',
-    name: 'Storefront',
-    workspaceId: 'canvas',
-  });
+  expect(mock.open).toHaveBeenLastCalledWith(
+    {
+      id: 'project',
+      name: 'Storefront',
+      workspaceId: 'canvas',
+    },
+    false,
+    false,
+  );
   f.open(project, new AbortController().signal);
   expect(mock.opened).toHaveBeenCalledTimes(2);
   expect(mock.opened).toHaveBeenLastCalledWith(project);
   expect(mock.open).toHaveBeenCalledTimes(2);
-  expect(mock.open).toHaveBeenLastCalledWith({
-    id: 'project',
-    name: 'Storefront',
-    workspaceId: 'canvas',
-  });
+  expect(mock.open).toHaveBeenLastCalledWith(
+    {
+      id: 'project',
+      name: 'Storefront',
+      workspaceId: 'canvas',
+    },
+    false,
+    false,
+  );
   f.unmount();
   expect(mock.unregister).toHaveBeenCalledOnce();
 });
+it('updates only existing project views in Design without opening or focusing a tab', async () => {
+  mock.code = false;
+  const f = await attach();
+  const signal = new AbortController().signal;
+  f.open(project, signal);
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(mock.opened).not.toHaveBeenCalled();
+
+  mock.existing = true;
+  f.open(project, signal);
+  expect(mock.open).not.toHaveBeenCalled();
+  expect(mock.opened).toHaveBeenCalledExactlyOnceWith(project);
+});
+
 it('rejects cross-workspace results, cancelled callbacks and a changed account', async () => {
   const f = await attach();
   expect(() =>

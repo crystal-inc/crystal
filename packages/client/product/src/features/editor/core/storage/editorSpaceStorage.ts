@@ -39,6 +39,7 @@ const schema = z
         id,
         hidden: z.boolean(),
         activeViewId: id.nullable(),
+        tabActivationHistory: z.array(id).optional().catch(undefined),
         // Absent in spaces saved before panes were anchored to a page.
         anchor: id.nullable().optional(),
         tabs: z.array(tab),
@@ -52,6 +53,17 @@ const schema = z
         .optional(),
     }),
     mainViews: z.array(z.object({ key: id, viewState: z.unknown() })),
+    focusedSpacePanes: z.record(id, id).optional().catch(undefined),
+    codeBrowsers: z
+      .array(
+        z.object({
+          workspaceKey: id,
+          tabs: z.array(tab),
+          activeViewId: id.nullable(),
+        }),
+      )
+      .optional()
+      .catch(undefined),
   })
   .superRefine((value, context) => {
     const panes = new Set<string>();
