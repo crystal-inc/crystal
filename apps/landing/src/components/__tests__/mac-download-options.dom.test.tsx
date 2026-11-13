@@ -5,7 +5,6 @@ import { MacDownloadOptions } from '../mac-download-options';
 const release = {
   appleSilicon: '/arm.dmg',
   intel: '/intel.dmg',
-  version: '1.0.1',
 };
 const macUserAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
 
