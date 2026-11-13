@@ -11,20 +11,6 @@ import { pickedFilesFromFileList } from '@/platform/pickedFilesFromFileList';
 
 type ViewportPosition = Readonly<{ x: number; y: number }>;
 
-function containsPosition(
-  element: HTMLElement | null,
-  point: ViewportPosition,
-) {
-  if (!element) return false;
-  const bounds = element.getBoundingClientRect();
-  return (
-    point.x >= bounds.left &&
-    point.x <= bounds.right &&
-    point.y >= bounds.top &&
-    point.y <= bounds.bottom
-  );
-}
-
 function carriesFiles(event: DragEvent<HTMLElement>) {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
@@ -52,12 +38,19 @@ export function useChatFileDrop(
           setOver(false);
           return;
         }
-        const inside = containsPosition(panel.current, event.position);
+        const root = panel.current;
+        const { x, y } = event.position;
+        const inside = !!root && !root.closest('[inert]') &&
+          root.contains(root.ownerDocument.elementFromPoint(x, y));
         if (event.type === 'drop') {
           setOver(false);
-          if (inside && latest.current.enabled && event.picked?.length) {
-            latest.current.onFiles(event.picked, event.position);
-          }
+          if (!inside || !latest.current.enabled) return;
+          void event.pickFiles().then((files) => {
+            if (mounted && panel.current === root && !root.closest('[inert]') &&
+                latest.current.enabled && files.length) {
+              latest.current.onFiles(files, event.position);
+            }
+          });
         } else {
           setOver(inside);
         }

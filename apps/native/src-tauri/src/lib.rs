@@ -759,8 +759,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             platform::macos::file_drop::describe_dropped_file_entries,
             #[cfg(target_os = "macos")]
-            platform::macos::haptics::perform_haptic,
-            #[cfg(target_os = "macos")]
             platform::macos::cursor::restore_canvas_cursor,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::set_canvas_cursor,

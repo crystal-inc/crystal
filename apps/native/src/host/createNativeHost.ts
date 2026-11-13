@@ -38,7 +38,6 @@ import { createNativeLocalAgentHost } from './localAgent';
 import { createNativeBrowserHost } from './browserHost';
 import { createExternalBrowserHost } from './externalBrowserHost';
 import { createNativeColorSampler } from './colorSampler';
-import { createNativeHaptics } from './haptics';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -111,19 +110,12 @@ async function subscribeLocalFileDrag(
       const { x, y } = payload.position;
       const position = { x, y };
       if (payload.type === 'drop') {
-        void readNativeDroppedFiles(payload.paths)
-          .catch(() => [])
-          .then((picked) => {
-            if (!active) return;
-            listener({
-              type: 'drop',
-              position,
-              files: picked.flatMap(({ localReference }) =>
-                localReference ? [localReference] : [],
-              ),
-              picked,
-            });
-          });
+        listener({
+          type: 'drop',
+          position,
+          pickFiles: () =>
+            active ? readNativeDroppedFiles(payload.paths).catch(() => []) : Promise.resolve([]),
+        });
         return;
       }
 
@@ -187,8 +179,6 @@ interface CreateNativeHostOptions {
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
-  /** Force Touch trackpad feedback, played through AppKit. */
-  readonly enableHaptics?: boolean;
   readonly enableNativeDiagnostics?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
@@ -380,13 +370,6 @@ export function createNativeHost(
       options.documentLocation ?? window.location,
       options.providerSignInPorts,
     ),
-    ...(options.enableHaptics
-      ? {
-          haptics: createNativeHaptics((command, args) =>
-            invoke(command, args),
-          ),
-        }
-      : {}),
     ...(options.enableColorSampling
       ? {
           colorSampler: createNativeColorSampler(() =>

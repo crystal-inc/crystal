@@ -67,8 +67,6 @@ commands.allow = [
   "pick_file_entries",
   "read_clipboard_file_entries",
   "describe_dropped_file_entries",
-  "perform_haptic",
-  "perform_haptic",
   "restore_canvas_cursor",
   "set_canvas_cursor",
   "local_ai_bind_principal",

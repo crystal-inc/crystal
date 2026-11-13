@@ -58,7 +58,6 @@ async function startNativeApp(): Promise<void> {
     enableLocalLibrary: platform === 'macos',
     enableFileClipboard: platform === 'macos',
     enableColorSampling: platform === 'macos',
-    enableHaptics: platform === 'macos',
     enableNativeDiagnostics: platform === 'macos',
     enableLocalAi,
   });

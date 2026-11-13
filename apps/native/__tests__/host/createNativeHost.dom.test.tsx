@@ -451,14 +451,6 @@ describe('createNativeHost', () => {
         position: { x: 840, y: 140 },
       });
       await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
-      expect(invoke).toHaveBeenCalledWith('describe_dropped_file_entries', {
-        paths: [
-          '/Users/example/mockup.png',
-          '/Users/example/Project',
-          '/Users/example/missing',
-        ],
-      });
-
       expect(listener).toHaveBeenNthCalledWith(1, {
         type: 'enter',
         position: { x: 820, y: 120 },
@@ -466,18 +458,11 @@ describe('createNativeHost', () => {
       expect(listener).toHaveBeenNthCalledWith(2, {
         type: 'drop',
         position: { x: 840, y: 140 },
-        files: [
-          {
-            path: '/Users/example/mockup.png',
-            name: 'mockup.png',
-            previewUrl: 'asset:///Users/example/mockup.png',
-          },
-          {
-            path: '/Users/example/Project',
-            name: 'Project',
-          },
-        ],
-        picked: [
+        pickFiles: expect.any(Function),
+      });
+      expect(invoke).not.toHaveBeenCalledWith('describe_dropped_file_entries', expect.anything());
+      const drop = listener.mock.calls[1]![0];
+      await expect(drop.pickFiles()).resolves.toEqual([
           {
             name: 'mockup.png',
             localReference: {
@@ -497,8 +482,15 @@ describe('createNativeHost', () => {
             },
             toFile: expect.any(Function),
           },
+        ]);
+      expect(invoke).toHaveBeenCalledWith('describe_dropped_file_entries', {
+        paths: [
+          '/Users/example/mockup.png',
+          '/Users/example/Project',
+          '/Users/example/missing',
         ],
       });
+
       expect(readFile).not.toHaveBeenCalled();
       nativeDragDrop.emit({ type: 'leave' });
       expect(listener).toHaveBeenNthCalledWith(3, { type: 'leave' });
