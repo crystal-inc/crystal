@@ -20,6 +20,7 @@ import type {
 } from '@/features/editor/core/operations/export/video/encodeMp4';
 
 const report = createExportReportBuilder().build();
+const BACKGROUND = '#fafafa';
 
 /** A graph holding one frame of the given size, named `Launch`. */
 function sceneWith(width: number, height: number) {
@@ -113,6 +114,7 @@ describe('runVideoExport', () => {
     const { channel, calls } = fakeChannel(4, 4, 30);
     const encoder = fakeEncoder();
     const deps: VideoExportDeps = {
+      background: BACKGROUND,
       graph: sceneWith(4, 4),
       channel,
       createEncoder: encoder.createEncoder,
@@ -142,6 +144,7 @@ describe('runVideoExport', () => {
     const { channel, calls } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     await runVideoExport(input({ durationS: 0.5, fps: 24 }), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -153,6 +156,7 @@ describe('runVideoExport', () => {
     const { channel } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ scale: 2 }), {
+      background: BACKGROUND,
       graph: sceneWith(1, 1),
       channel,
       createEncoder: encoder.createEncoder,
@@ -165,6 +169,7 @@ describe('runVideoExport', () => {
     const { channel, calls } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     await runVideoExport(input({ scale: 2 }), {
+      background: BACKGROUND,
       graph: sceneWith(1, 1),
       channel,
       createEncoder: encoder.createEncoder,
@@ -209,6 +214,7 @@ describe('runVideoExport', () => {
     const encoder = fakeEncoder();
 
     const result = await runVideoExport(input({ durationS: 0.5, fps: 24 }), {
+      background: '#336699',
       graph,
       channel,
       createEncoder: encoder.createEncoder,
@@ -233,9 +239,46 @@ describe('runVideoExport', () => {
         255,
       ]);
     }
-    // The padding column and row are empty, not copies of the content.
-    expect(frame[(0 * 392 + 391) * 4 + 3]).toBe(0);
-    expect(frame[(845 * 392 + 0) * 4 + 3]).toBe(0);
+    // The padding column and row are the page background, not content copies.
+    for (const [x, y] of [
+      [391, 0],
+      [391, 845],
+      [0, 845],
+    ] as const) {
+      const o = (y * 392 + x) * 4;
+      expect([frame[o], frame[o + 1], frame[o + 2], frame[o + 3]]).toEqual([
+        0x33, 0x66, 0x99, 255,
+      ]);
+    }
+  });
+
+  it('composites every frame over the page background', async () => {
+    // One transparent pixel, one half-transparent red, one opaque blue.
+    const pixels = new Uint8Array([
+      200, 10, 10, 0, 255, 0, 0, 128, 0, 0, 255, 255, 0, 0, 0, 0,
+    ]);
+    const channel = {
+      exportNode: vi.fn(async () =>
+        exportOk(pixels, report, {
+          deviceLeft: 0,
+          deviceTop: 0,
+          deviceWidth: 2,
+          deviceHeight: 2,
+        }),
+      ),
+    };
+    const encoder = fakeEncoder();
+    const result = await runVideoExport(input({ durationS: 0.5 }), {
+      background: '#ffffff',
+      graph: sceneWith(2, 2),
+      channel,
+      createEncoder: encoder.createEncoder,
+    });
+    expect(result.ok).toBe(true);
+    expect([...encoder.frames[0]!.rgba]).toEqual([
+      255, 255, 255, 255, 255, 127, 127, 255, 0, 0, 255, 255, 255, 255, 255,
+      255,
+    ]);
   });
 
   it('exports a node with no live programs as a valid static video', async () => {
@@ -253,6 +296,7 @@ describe('runVideoExport', () => {
     };
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ durationS: 0.5, fps: 24 }), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -279,7 +323,12 @@ describe('runVideoExport', () => {
           if (done === 3) controller.abort();
         },
       }),
-      { graph: sceneWith(2, 2), channel, createEncoder: encoder.createEncoder },
+      {
+        background: BACKGROUND,
+        graph: sceneWith(2, 2),
+        channel,
+        createEncoder: encoder.createEncoder,
+      },
     );
 
     expect(result.ok).toBe(false);
@@ -310,6 +359,7 @@ describe('runVideoExport', () => {
     };
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ signal: controller.signal }), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -325,6 +375,7 @@ describe('runVideoExport', () => {
     const { channel, exportNode } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ signal: controller.signal }), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -351,6 +402,7 @@ describe('runVideoExport', () => {
     };
     const encoder = fakeEncoder();
     const result = await runVideoExport(input(), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -382,6 +434,7 @@ describe('runVideoExport', () => {
       };
     });
     const result = await runVideoExport(input(), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: throwing,
@@ -406,6 +459,7 @@ describe('runVideoExport', () => {
     };
     const encoder = fakeEncoder();
     const result = await runVideoExport(input(), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -419,6 +473,7 @@ describe('runVideoExport', () => {
     const { channel, exportNode } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ scale: 4 }), {
+      background: BACKGROUND,
       graph: sceneWith(1000, 500),
       channel,
       createEncoder: encoder.createEncoder,
@@ -426,7 +481,7 @@ describe('runVideoExport', () => {
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('video-too-large');
     expect(result.error?.message).toBe(
-      'Video is limited to 3840 px per side — lower the scale.',
+      'Video is limited to 4K (3840×2160) — lower the scale.',
     );
     expect(exportNode).not.toHaveBeenCalled();
     expect(encoder.createEncoder).not.toHaveBeenCalled();
@@ -437,6 +492,7 @@ describe('runVideoExport', () => {
     const { channel } = fakeChannel(3841, 2, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input(), {
+      background: BACKGROUND,
       graph: sceneWith(3839, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -445,10 +501,39 @@ describe('runVideoExport', () => {
     expect(encoder.createEncoder).not.toHaveBeenCalled();
   });
 
+  it('refuses a frame within 3840 px per side but past 3840×2160 pixels', async () => {
+    const { channel, exportNode } = fakeChannel(2, 2, 24);
+    const encoder = fakeEncoder();
+    const result = await runVideoExport(input(), {
+      background: BACKGROUND,
+      graph: sceneWith(2200, 3840),
+      channel,
+      createEncoder: encoder.createEncoder,
+    });
+    expect(result.error).toEqual({
+      code: 'video-too-large',
+      message: 'Video is limited to 4K (3840×2160) — lower the scale.',
+    });
+    expect(exportNode).not.toHaveBeenCalled();
+  });
+
+  it('accepts a portrait 2160×3840 frame', async () => {
+    const { channel } = fakeChannel(2160, 3840, 24);
+    const encoder = fakeEncoder();
+    const result = await runVideoExport(input({ durationS: 0.5 }), {
+      background: BACKGROUND,
+      graph: sceneWith(2160, 3840),
+      channel,
+      createEncoder: encoder.createEncoder,
+    });
+    expect(result.ok).toBe(true);
+  });
+
   it('accepts exactly 3840 px after even rounding (3839 → 3840)', async () => {
     const { channel } = fakeChannel(3839, 1, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ durationS: 0.5 }), {
+      background: BACKGROUND,
       graph: sceneWith(3839, 1),
       channel,
       createEncoder: encoder.createEncoder,
@@ -460,6 +545,7 @@ describe('runVideoExport', () => {
   it('reports an unsupported encoder with the unsupported-host copy', async () => {
     const { channel } = fakeChannel(2, 2, 24);
     const result = await runVideoExport(input(), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: async () => null,
@@ -479,7 +565,12 @@ describe('runVideoExport', () => {
         durationS: 0.5,
         onProgress: (done, total) => progress.push([done, total]),
       }),
-      { graph: sceneWith(2, 2), channel, createEncoder: encoder.createEncoder },
+      {
+        background: BACKGROUND,
+        graph: sceneWith(2, 2),
+        channel,
+        createEncoder: encoder.createEncoder,
+      },
     );
     expect(progress).toEqual(
       Array.from({ length: 12 }, (_, i) => [i + 1, 12] as [number, number]),
@@ -497,6 +588,7 @@ describe('runVideoExport', () => {
     const { channel, exportNode } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input(overrides), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,
@@ -508,6 +600,7 @@ describe('runVideoExport', () => {
   it('no channel → renderer-unavailable', async () => {
     const encoder = fakeEncoder();
     const result = await runVideoExport(input(), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel: null,
       createEncoder: encoder.createEncoder,
@@ -519,6 +612,7 @@ describe('runVideoExport', () => {
     const { channel, exportNode } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
     const result = await runVideoExport(input({ nodeId: 'gone' }), {
+      background: BACKGROUND,
       graph: sceneWith(2, 2),
       channel,
       createEncoder: encoder.createEncoder,

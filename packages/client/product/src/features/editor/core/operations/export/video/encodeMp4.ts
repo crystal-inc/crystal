@@ -2,9 +2,11 @@
  * MP4 (H.264, yuv420, constant frame rate, no audio) encoding of raw RGBA
  * frames, over WebCodecs' `VideoEncoder` and mediabunny's MP4 muxer.
  *
- * H.264 in yuv420 needs even dimensions. A frame is never scaled to get them:
- * `padRgbaToEven` copies its rows into an even-sized buffer whose extra column /
- * row stays transparent, so the content keeps its pixels exactly.
+ * An MP4 has no alpha (an encoder simply drops it and keeps the straight RGB),
+ * and H.264 in yuv420 needs even dimensions. `createOpaqueFrameWriter` does
+ * both before a frame reaches the encoder: it composites the straight-RGBA
+ * frame over an opaque background and pads it to even size with that same
+ * background — never scaling it — into one buffer reused for every frame.
  */
 
 /** H.264 configs tried in order: High, Main, Baseline (level 5.1/5.2). */
@@ -18,6 +20,9 @@ const MIN_BITRATE = 2_000_000;
 const MAX_BITRATE = 40_000_000;
 /** Encoder queue depth past which `addFrame` waits, so memory stays flat. */
 const MAX_ENCODE_QUEUE = 4;
+/** How often a waiting `addFrame` re-reads the queue, for hosts whose encoder
+ *  dispatches no `dequeue` event (older WebKit). */
+const QUEUE_POLL_MS = 16;
 
 export interface Mp4EncoderOptions {
   /** Even output width in pixels. */
@@ -45,31 +50,77 @@ export function evenVideoSize(
   return { width: width + (width % 2), height: height + (height % 2) };
 }
 
-/**
- * `rgba` (`width × height`) in an even-sized buffer: rows copied, the padding
- * column / row transparent. An already even frame is returned as is.
- */
-export function padRgbaToEven(
-  rgba: Uint8Array,
+/** An opaque background colour, 0–255 per channel. */
+export interface OpaqueColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface OpaqueFrameWriter {
+  /** Even output width. */
+  readonly width: number;
+  /** Even output height. */
+  readonly height: number;
+  /**
+   * `rgba` (straight RGBA8, `sourceWidth × sourceHeight`) composited over the
+   * background (`c·a + bg·(1 − a)`, alpha 255), padded to the even size with
+   * the background. Returns the writer's one buffer: valid until the next
+   * `write`.
+   */
+  write(rgba: Uint8Array): Uint8Array;
+}
+
+/** A writer turning `width × height` straight-RGBA frames into opaque,
+ *  even-sized frames over `background`, reusing one buffer. */
+export function createOpaqueFrameWriter(
   width: number,
   height: number,
-): Uint8Array {
-  if (rgba.length !== width * height * 4) {
-    throw new RangeError(
-      `RGBA frame is ${rgba.length} bytes, expected ${width * height * 4}`,
-    );
-  }
+  background: OpaqueColor,
+): OpaqueFrameWriter {
   const even = evenVideoSize(width, height);
-  if (even.width === width && even.height === height) return rgba;
   const out = new Uint8Array(even.width * even.height * 4);
-  const rowBytes = width * 4;
-  for (let y = 0; y < height; y++) {
-    out.set(
-      rgba.subarray(y * rowBytes, (y + 1) * rowBytes),
-      y * even.width * 4,
-    );
+  // The padding is never written by a frame, so it is filled once.
+  for (let o = 0; o < out.length; o += 4) {
+    out[o] = background.r;
+    out[o + 1] = background.g;
+    out[o + 2] = background.b;
+    out[o + 3] = 255;
   }
-  return out;
+  const outStride = even.width * 4;
+  return {
+    width: even.width,
+    height: even.height,
+    write(rgba) {
+      if (rgba.length !== width * height * 4) {
+        throw new RangeError(
+          `RGBA frame is ${rgba.length} bytes, expected ${width * height * 4}`,
+        );
+      }
+      for (let y = 0; y < height; y++) {
+        let i = y * width * 4;
+        let o = y * outStride;
+        for (let x = 0; x < width; x++, i += 4, o += 4) {
+          const a = rgba[i + 3]!;
+          if (a === 255) {
+            out[o] = rgba[i]!;
+            out[o + 1] = rgba[i + 1]!;
+            out[o + 2] = rgba[i + 2]!;
+          } else {
+            const rest = 255 - a;
+            out[o] = Math.round((rgba[i]! * a + background.r * rest) / 255);
+            out[o + 1] = Math.round(
+              (rgba[i + 1]! * a + background.g * rest) / 255,
+            );
+            out[o + 2] = Math.round(
+              (rgba[i + 2]! * a + background.b * rest) / 255,
+            );
+          }
+        }
+      }
+      return out;
+    },
+  };
 }
 
 /** `clamp(w·h·fps·0.12, 2 Mbps, 40 Mbps)`. */
@@ -185,19 +236,32 @@ export async function createMp4Encoder(
   };
 
   const waitForQueue = async (): Promise<void> => {
-    while (encoder.encodeQueueSize > MAX_ENCODE_QUEUE && failure === null) {
+    while (
+      encoder.encodeQueueSize > MAX_ENCODE_QUEUE &&
+      failure === null &&
+      !closed
+    ) {
       await new Promise<void>((resolve) => {
-        wakeQueueWaiter = resolve;
-        encoder.addEventListener('dequeue', () => resolve(), { once: true });
+        const timer = setTimeout(done, QUEUE_POLL_MS);
+        function done(): void {
+          clearTimeout(timer);
+          encoder.removeEventListener('dequeue', done);
+          wakeQueueWaiter = () => {};
+          resolve();
+        }
+        wakeQueueWaiter = done;
+        encoder.addEventListener('dequeue', done);
       });
     }
+    if (closed) throw new Error('MP4 encoder was closed');
   };
 
   const close = (): void => {
     if (closed) return;
     closed = true;
+    wakeQueueWaiter();
     if (encoder.state !== 'closed') encoder.close();
-    if (output.state === 'started' || output.state === 'pending') {
+    if (output.state !== 'finalized' && output.state !== 'canceled') {
       void output.cancel().catch(() => {});
     }
   };
@@ -233,7 +297,12 @@ export async function createMp4Encoder(
       await muxed;
       throwIfFailed();
       encoder.close();
-      await output.finalize();
+      try {
+        await output.finalize();
+      } catch (error) {
+        void output.cancel().catch(() => {});
+        throw error;
+      }
       closed = true;
       const buffer = target.buffer;
       if (!buffer) throw new Error('MP4 output produced no buffer');
