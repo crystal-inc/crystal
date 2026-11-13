@@ -29,6 +29,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/history     — store-agnostic history steps (property / lifecycle / text) + the
                             HistoryTarget port, and the Yjs recorder / target implementing them
+@repo/engine/programs    — the file-level program definition registry (ProgramRegistry,
+                            YjsProgramRegistry over the `programs` root, CompactProgramRegistry
+                            over `program` entities, programSourceHash, ProgramDefinitionError)
 @repo/engine/compact     — the compact store's client core (S4, behind a flag): CompactDocument
                             (committed + pending), CompactSceneGraph, native history, token mirror
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
@@ -151,6 +154,11 @@ src/
 │   ├── CompactTokenMirror.ts   — the unchanged TokenStore over the compact token entities
 │   ├── nodeCodec.ts            — compact property schema of a node; Y.Map → props (migration codec)
 │   └── nodeViews.ts            — Y.Map-shaped read / recording-write views for the engine's node codec
+├── programs/              — the file-level program definition registry
+│   ├── ProgramRegistry.ts      — ProgramRegistry port, ProgramDefinitionError, programSourceHash,
+│   │                             YjsProgramRegistry over the `programs` root (invalid records read as absent)
+│   ├── CompactProgramRegistry.ts — the same over compact `program` entities (remove = tombstone)
+│   └── index.ts                — the `@repo/engine/programs` subpath surface
 ├── serialization/         — portable, content-hashed projections of a scene
 │   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
 │   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
@@ -167,7 +175,7 @@ src/
 │   └── cornerKernel.ts    — the ONE rounded / smoothed corner construction,
 │                            at any interior angle, shared by rectangles and
 │                            radial shapes (see "The corner kernel" below)
-├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
+├── utils/                 — deepClone, shallowEqual, jsonEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createTestNode, createStandaloneSceneGraph, createStandaloneTokenStore
 └── index.ts               — barrel (re-exports the subpath exports)
 ```

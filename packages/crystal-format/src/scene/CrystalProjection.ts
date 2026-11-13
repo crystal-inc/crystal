@@ -1,8 +1,10 @@
 import type { SceneGraph } from '@repo/engine/scene';
+import type { ProgramDefinition } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode, CrystalPage, ParentKey } from '../model/types';
-import { fromSceneGraph } from './fromWorkspace';
+import { canonicalProgramDefinition } from '../model/programs';
+import { fromSceneGraph, programsFromRegistry } from './fromWorkspace';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
 
@@ -29,6 +31,8 @@ export class CrystalProjection {
   private readonly nodes = new Map<string, CrystalNode>();
   private readonly childOrder = new Map<ParentKey, string[]>();
   private pages: CrystalPage[] = [];
+  /** In id order; a change re-reads only the ids it touched. */
+  private programs: ReadonlyMap<string, ProgramDefinition>;
   private tokens: Pick<CrystalDocument, 'tokenSets' | 'themeGroups' | 'baseFontSize'>;
   private snapshot: CrystalDocument | null = null;
   private readonly pageSubscriptions = new Map<string, () => void>();
@@ -51,8 +55,10 @@ export class CrystalProjection {
   private constructor(workspace: WorkspaceDoc) {
     this.workspace = workspace;
     this.tokens = tokenSetsFromStore(workspace.tokenStore);
+    this.programs = programsFromRegistry(workspace.programs);
     this.syncPages(new Set());
     this.disposers.push(workspace.subscribePages(() => this.syncPages(new Set(), true)));
+    this.disposers.push(workspace.programs.subscribe((ids) => this.onProgramsChanged(ids)));
     this.disposers.push(
       workspace.tokenStore.subscribe(() => {
         this.tokens = tokenSetsFromStore(this.workspace.tokenStore);
@@ -76,6 +82,7 @@ export class CrystalProjection {
         baseFontSize: this.tokens.baseFontSize,
         tokenSets: this.tokens.tokenSets,
         themeGroups: this.tokens.themeGroups,
+        programs: this.programs,
         pages: this.pages,
         nodes: new Map(this.nodes),
         childOrder: new Map([...this.childOrder].map(([key, ids]) => [key, [...ids]])),
@@ -104,6 +111,22 @@ export class CrystalProjection {
     for (const listener of this.listeners) listener(doc, changed);
   }
 
+  /** Re-read the definitions a registry change touched; the rest keep their records. */
+  private onProgramsChanged(ids: readonly string[]): void {
+    const next = new Map(this.programs);
+    let added = false;
+    for (const id of ids) {
+      const def = this.workspace.programs.get(id);
+      if (def) {
+        added ||= !next.has(id);
+        next.set(id, canonicalProgramDefinition(def));
+      } else next.delete(id);
+    }
+    // Ids stay in id order: only a newly added id needs the map re-sorted.
+    this.programs = added ? new Map([...next].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : next;
+    this.commit(new Set());
+  }
+
   /** Reconcile the page list: subscribe new pages (loading their nodes), drop removed pages (and their nodes). */
   private syncPages(changed: Set<string>, notify = false): void {
     const live = this.workspace.getPages();
@@ -123,6 +146,7 @@ export class CrystalProjection {
         baseFontSize: 16,
         tokenSets: [],
         themeGroups: [],
+        programs: new Map(),
         pages: [],
         nodes: new Map(),
         childOrder: new Map(),

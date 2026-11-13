@@ -114,6 +114,8 @@ pub struct EvictionReport {
     /// untestable for pool order; now tallied like every other slot.
     pub leaves: u32,
     pub statics: u32,
+    /// Program state buffers released at the `Level2Layers` slot.
+    pub program_states: u32,
 }
 
 impl EvictionReport {
@@ -126,6 +128,7 @@ impl EvictionReport {
             + self.oversized_images
             + self.leaves
             + self.statics
+            + self.program_states
     }
 }
 
@@ -189,7 +192,8 @@ mod tests {
             oversized_images: 7,
             leaves: 6,
             statics: 1,
+            program_states: 2,
         };
-        assert_eq!(r.total(), 28);
+        assert_eq!(r.total(), 30);
     }
 }

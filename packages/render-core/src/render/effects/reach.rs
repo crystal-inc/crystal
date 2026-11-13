@@ -30,7 +30,9 @@
 use crate::render::arrows::ARROWHEAD_LENGTH;
 use crate::scene::paint_data::{EndpointKind, StrokePosition};
 
-use super::registry::{claims_bleed_margin, reach_contribution, wraps_subtree, ReachContribution};
+use super::registry::{
+    claims_bleed_margin, reach_contribution, reads_node_image, wraps_subtree, ReachContribution,
+};
 use crate::scene::shape::{Kind, Shape};
 
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
@@ -47,7 +49,7 @@ mod support_tests {
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
 
     fn effect(kind: EffectKind, radius: f32, offset: (f32, f32)) -> Effect {
-        Effect {
+        Effect { program: None,
             kind,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -175,12 +177,27 @@ pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
     painted_outset_per_side_where(shape, wraps_subtree, false)
 }
 
+/// The subtree effects that SAMPLE neighbouring tile pixels — what the tile
+/// scratch margin must hold. An effect drawn from a node-local image of the
+/// subtree samples its own image, so it reads no tile margin; it still widens
+/// where its descendants' output may land (`subtree_effect_outset_per_side`).
+pub fn subtree_sample_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, |e| wraps_subtree(e) && !reads_node_image(e), false)
+}
+
+/// What a node paints outside its box BEFORE its node-image effects: the
+/// extent of the image those effects read (its own strokes and canvas
+/// effects; descendants are added by the caller).
+pub fn content_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, |e| !reads_node_image(e), true)
+}
+
 /// Sample support for the node's filter chain, in local units. Subtree filters
 /// compose sequentially; backdrop filters select their widest radius and then
 /// feed that same subtree chain. The tile scratch covers output and input
 /// support (6σ), twice the Gaussian's write support.
 pub(crate) fn filter_sample_reach(shape: &Shape) -> f32 {
-    let subtree = 2.0 * subtree_effect_outset_per_side(shape)[0];
+    let subtree = 2.0 * subtree_sample_outset_per_side(shape)[0];
     let backdrop = shape
         .effects
         .iter()
@@ -218,6 +235,9 @@ fn painted_outset_per_side_where(
     // filters compose sequentially around that union, so their support adds.
     let mut fx = [0.0_f32; 4];
     let mut filter_reach = 0.0;
+    // A program effect's output covers what the node paints (box, strokes,
+    // canvas effects) grown by its declared bleed: it adds to every side.
+    let mut declared: f32 = 0.0;
     for effect in shape
         .effects
         .iter()
@@ -236,6 +256,12 @@ fn painted_outset_per_side_where(
             }
             ReachContribution::UniformBlurTail => {
                 filter_reach += blur_write_reach(effect.radius.max(0.0));
+            }
+            ReachContribution::DeclaredBleed => {
+                let bleed = effect.program.as_ref().map_or(0.0, |p| p.bleed);
+                if bleed.is_finite() {
+                    declared = declared.max(bleed.max(0.0));
+                }
             }
             // Confined to the silhouette: an inner shadow is clipped into it and
             // a backdrop filter draws only inside it. A backdrop filter READS
@@ -286,7 +312,7 @@ fn painted_outset_per_side_where(
         }
     }
 
-    reach.map(|side| side + filter_reach)
+    reach.map(|side| side + filter_reach + declared)
 }
 
 /// Scalar painted reach: the max over [`painted_outset_per_side`]'s four sides.

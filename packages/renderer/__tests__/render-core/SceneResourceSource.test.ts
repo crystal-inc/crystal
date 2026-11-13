@@ -368,6 +368,7 @@ describe('createFrozenSceneResourceSource', () => {
       'kind',
       'listFonts',
       'listImages',
+      'listPrograms',
     ]);
     expect(source.kind).toBe('frozen');
     expect('acquire' in source).toBe(false);
@@ -391,5 +392,37 @@ describe('createFrozenSceneResourceSource', () => {
     expectTypeOf<PublicFrozenSceneResourceSourceV1>().toMatchTypeOf<{
       readonly kind: 'frozen';
     }>();
+  });
+});
+
+describe('frozen scene resource source — program definitions', () => {
+  it('lists the bundle programs without their content hash, as private copies', () => {
+    const wave = {
+      id: 'wave',
+      name: 'Wave',
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [
+        { name: 'speed', label: 'Speed', type: 'number' as const, min: 0, max: 4, default: 1 },
+      ],
+    };
+    const source = createFrozenSceneResourceSource(
+      createNativeSceneResourceBundle({
+        schemaVersion: 2,
+        fonts: [],
+        images: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
+        programs: [wave],
+      }),
+    );
+
+    const first = source.listPrograms();
+    expect(first).toEqual([wave]);
+    (first[0]!.inputs as unknown as { name: string }[])[0]!.name = 'mutated';
+    expect(source.listPrograms()).toEqual([wave]);
+    expect(createFrozenSceneResourceSource(resourceBundle()).listPrograms()).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@ import type { SceneTarget } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PaintEditBinding } from '../inputs/PaintEditBinding';
 import { Eye, EyeOff, Minus, SlidersHorizontal } from '@repo/ui-kit/icons';
-import { BLACK, type Effect } from '@repo/paint';
+import { BLACK, type BuiltinEffect, type EffectType } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import { Properties } from '../index';
@@ -45,12 +45,12 @@ export function EffectRow({
   sourceNode?: BaseNode;
   sceneTarget?: SceneTarget;
   index: number;
-  effect: Effect;
-  onUpdate: (patch: Partial<Effect>) => void;
+  effect: BuiltinEffect;
+  onUpdate: (patch: Partial<BuiltinEffect>) => void;
   opacitySource?: string;
   colorEditBinding: PaintEditBinding;
   onOpacityChange: (source: string | undefined) => void;
-  onTypeChange: (type: Effect['type']) => void;
+  onTypeChange: (type: EffectType) => void;
   onRemove: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);

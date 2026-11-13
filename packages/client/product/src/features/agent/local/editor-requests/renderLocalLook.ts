@@ -1,4 +1,6 @@
+import { collectLookPrograms } from './collectLookPrograms';
 import {
+  LOCAL_AGENT_RENDER_RESULT_LIMITS,
   LocalAgentEditorRequestSchema,
   type LocalAgentEditorWorkObserver,
   type LocalAgentEditorRequest,
@@ -43,6 +45,13 @@ import {
   parseCandidateImageDimensions,
 } from '@repo/renderer/render-core/browserCandidateRuntime';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import {
+  PROGRAM_NO_DEFINITION_REASON,
+  parseProgramNotDrawn,
+  parseProgramRenderDiagnostic,
+  programNotDrawn,
+  type ProgramNotDrawn,
+} from '@repo/renderer/render-core/channels/scenePrograms';
 import { boundedDiagnostics, canvasNotReady } from './measureLocalGeometry';
 import {
   collectSceneFonts,
@@ -53,6 +62,8 @@ import {
 /** The server rasterizer's scene bound (`render-core-design-rasterizer`). */
 export const LOCAL_LOOK_MAX_NODES = 5000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+/** Why a defined program past the resource bundle's program limit draws nothing in a look. */
+const TOO_MANY_PROGRAMS_REASON = 'too many programs in one look';
 
 export interface LocalLookDeps {
   /** The canvas's canonical text metrics; `null` until the canvas is ready. */
@@ -144,7 +155,12 @@ export async function renderLocalLook(
       return failure('render-failed', 'request-owned image checksum mismatch');
     suppliedImages.set(resource.key, bytes);
   }
-  work.end('completed', { byteCount: [...suppliedImages.values()].reduce((total, bytes) => total + bytes.byteLength, 0) });
+  work.end('completed', {
+    byteCount: [...suppliedImages.values()].reduce(
+      (total, bytes) => total + bytes.byteLength,
+      0,
+    ),
+  });
   work.start('build', 'async');
   const built = await buildRasterScene(parsed.doc, {
     ...(request.pageId === undefined ? {} : { pageId: request.pageId }),
@@ -217,8 +233,20 @@ export async function renderLocalLook(
     ]);
     const snapshotRoots = withComponentSources(graph, layoutRoots);
     let materialization;
+    let usesPrograms = false;
+    // Programs this look draws nothing for before any renderer runs.
+    const unrendered: ProgramNotDrawn[] = [];
     try {
       const snapshot = encodeNativeSceneSnapshot(graph, snapshotRoots);
+      const programs = collectLookPrograms(snapshot, scene.workspace.programs);
+      if (programs.omittedIds.length > 0)
+        diagnostics.add(`programs-omitted:${programs.omittedIds.length}`);
+      for (const id of programs.undefinedIds)
+        unrendered.push(programNotDrawn(id, PROGRAM_NO_DEFINITION_REASON));
+      for (const id of programs.omittedIds)
+        unrendered.push(programNotDrawn(id, TOO_MANY_PROGRAMS_REASON));
+      usesPrograms =
+        programs.programs.length > 0 || programs.omittedIds.length > 0;
       materialization = {
         snapshot,
         resources: createNativeSceneResourceBundle({
@@ -229,6 +257,7 @@ export async function renderLocalLook(
           themes: [],
           themeGroups: [],
           activeThemes: [],
+          programs: programs.programs,
         }),
         snapshotHash: hashNativeSceneSnapshot(snapshot),
       };
@@ -270,7 +299,10 @@ export async function renderLocalLook(
         },
         ...(deps.signal ? { signal: deps.signal } : {}),
       };
+      // The canvas reports no program it refused, so a look that uses programs is drawn in an
+      // isolated session, which reports each one (`program-not-drawn:` diagnostics).
       const live =
+        !usesPrograms &&
         deps.liveCanvas?.document.id === request.documentId &&
         missingImages.length === 0 &&
         fonts.missing.length === 0 &&
@@ -340,10 +372,30 @@ export async function renderLocalLook(
       (id) =>
         !sameBox(stated.get(id)!, graph.getNode(id)!.components.transform),
     );
-    for (const entry of rendered.artifact.diagnostics)
-      diagnostics.add(
-        `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
-      );
+    // One entry per program, whatever the session reported more than once.
+    const programsNotDrawn = new Map<
+      string,
+      { programId: string; reason: string }
+    >(unrendered.map((entry) => [entry.programId, { ...entry }]));
+    for (const entry of rendered.artifact.diagnostics) {
+      // A program the session refused is answered as such, not as an opaque diagnostic.
+      const feature = (entry as { feature?: unknown }).feature;
+      const refused =
+        typeof feature === 'string' ? parseProgramNotDrawn(feature) : null;
+      const warning =
+        typeof feature === 'string'
+          ? parseProgramRenderDiagnostic(feature)
+          : null;
+      if (refused) {
+        if (!programsNotDrawn.has(refused.programId))
+          programsNotDrawn.set(refused.programId, { ...refused });
+      } else if (warning) {
+        diagnostics.add(`program ${warning.programId}: ${warning.reason}`);
+      } else
+        diagnostics.add(
+          `render:${(entry as { code?: string }).code ?? 'diagnostic'}`,
+        );
+    }
 
     work.end('completed', { itemCount: nodeIds.length });
     work.start('png', 'sync', { byteCount: rendered.artifact.pngBytes.length });
@@ -382,6 +434,14 @@ export async function renderLocalLook(
         reason: 'unknown-family' as const,
       })),
       missingImages,
+      ...(programsNotDrawn.size > 0
+        ? {
+            programsNotDrawn: [...programsNotDrawn.values()].slice(
+              0,
+              LOCAL_AGENT_RENDER_RESULT_LIMITS.programsNotDrawn,
+            ),
+          }
+        : {}),
       diagnostics: boundedDiagnostics(diagnostics),
     };
   } finally {
@@ -484,10 +544,12 @@ function fontResource(face: LocalEditorFontFace) {
     family: face.family,
     weight: face.weight,
     style: face.italic ? ('italic' as const) : ('normal' as const),
-    bytes: face.resourceBytes ?? createCanonicalByteArray(
-      face.bytes,
-      NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-    ),
+    bytes:
+      face.resourceBytes ??
+      createCanonicalByteArray(
+        face.bytes,
+        NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+      ),
     ...(face.subsetTag === undefined ? {} : { subsetTag: face.subsetTag }),
     ...(face.isFallback ? { isFallback: true } : {}),
   };

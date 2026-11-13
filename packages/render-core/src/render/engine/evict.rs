@@ -198,6 +198,9 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 freed += shrink_oversized_images(state, need - freed, &mut report);
             }
             EvictPool::Level2Layers => {
+                // P3: shed cold PROGRAM-EFFECT bakes (any not drawn this frame
+                // — `evict_lru` never takes one stamped this frame), oldest
+                // first; the pre-pass bakes them again when they come back.
                 // 8d.1: shed cold EFFECT-LEAF snapshots from the unified
                 // SnapshotPool (the variant snapshots shed at the ColdInstances /
                 // NearStatics slots above/below — keep them protected here so the
@@ -208,6 +211,35 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
                 // snapshot is protected without a per-id warm set. Cold leaves shed
                 // LRU-oldest first; they re-bake on next reference (safe). When
                 // 8d.2a adds level-2 layers they share this same pool + slot.
+                // On-demand occurrence bakes are rebuilt on the next paint
+                // that needs them: shed every one the last render did not use
+                // (never one it drew with, or a tile holding several large
+                // occurrences would never converge).
+                let occurrence_freed = state.program_effect_occurrences.get_mut().evict_unused();
+                if occurrence_freed > 0 {
+                    freed += occurrence_freed;
+                    crate::metrics::bump_evictions();
+                }
+                if freed >= need {
+                    continue;
+                }
+                // Program states not stepped in this logical frame or the one
+                // before: their node is off screen or too small to repaint.
+                // A released state starts again (`firstFrame`) when its node
+                // is next drawn.
+                let (state_freed, released) = state
+                    .programs
+                    .evict_states(state.program_frame_id.saturating_sub(1), need - freed);
+                if released > 0 {
+                    freed += state_freed;
+                    report.program_states += released;
+                    for _ in 0..released {
+                        crate::metrics::bump_evictions();
+                    }
+                }
+                if freed >= need {
+                    continue;
+                }
                 let frame = state.frame_counter;
                 let (snap_freed, dropped) = state.snapshot_pool.evict_lru(
                     need - freed,
@@ -340,6 +372,8 @@ fn evict_cold_instances(
             SnapshotKey::ResolvedInstance { variant_id, .. } => {
                 warm.warm_variants.contains(variant_id)
             }
+            // Program-effect bakes shed at the `Level2Layers` slot.
+            SnapshotKey::ProgramEffect { .. } => true,
         },
         frame,
     );

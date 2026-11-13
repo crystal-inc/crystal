@@ -48,6 +48,8 @@ struct AcceptedPdfExport {
     contents_only: bool,
     pin: ScenePin,
     modifiers: crate::scene::modifiers::Modifiers,
+    /// The program definitions registered when the export was accepted.
+    programs: crate::render::programs::ProgramStore,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +72,8 @@ struct PdfExportJob {
     outcome: Option<PdfJobOutcome>,
     pin: ScenePin,
     modifiers: crate::scene::modifiers::Modifiers,
+    /// The program definitions every island of this export draws with.
+    programs: crate::render::programs::ProgramStore,
     framing: Option<ExportFraming>,
     projection: Option<EffectSubtreeProjection<'static>>,
     projection_builder: Option<ProjectionBuildJob>,
@@ -115,6 +119,7 @@ impl PdfExportJob {
             outcome: None,
             pin: request.pin,
             modifiers: request.modifiers,
+            programs: request.programs,
             framing: None,
             projection: None,
             projection_builder: None,
@@ -176,6 +181,7 @@ impl PdfExportQueue {
         contents_only: bool,
         pin: ScenePin,
         modifiers: crate::scene::modifiers::Modifiers,
+        programs: crate::render::programs::ProgramStore,
     ) -> ExportRequestId {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
@@ -185,6 +191,7 @@ impl PdfExportQueue {
             contents_only,
             pin,
             modifiers,
+            programs,
         });
         self.start_next();
         id
@@ -532,8 +539,9 @@ impl RenderState {
         } else {
             self.modifiers.clone()
         };
+        let programs = self.programs.pinned();
         self.pdf_export_queue
-            .accept(id, contents_only, self.pool.pin(), modifiers)
+            .accept(id, contents_only, self.pool.pin(), modifiers, programs)
     }
 
     pub fn pdf_export_status(&self, id: ExportRequestId) -> ExportStatus {
@@ -920,8 +928,9 @@ impl RenderState {
             job.phase = PdfExportPhase::EmitBoundary;
             return;
         };
-        match bake_effect_island_target(
+        let baked = bake_effect_island_target(
             &mut self.ctx,
+            &mut job.programs,
             &job.assets,
             projection,
             job.island_bounds
@@ -931,7 +940,12 @@ impl RenderState {
             vectorize_instances,
             id,
             projected_id,
-        ) {
+        );
+        // What the pinned definitions diagnosed is the live store's to show.
+        for diagnostic in job.programs.take_diagnostics() {
+            self.programs.report(diagnostic.wire_id, diagnostic.message);
+        }
+        match baked {
             Ok(Some(island)) => {
                 job.effect_islands.insert(id, island);
                 job.island_cursor += 1;
@@ -1178,13 +1192,19 @@ impl RenderState {
         // BEFORE the walk — mirroring how images/text are pre-materialized. The
         // emitter then treats the map as a plain lookup, so no GPU work runs during
         // the emit and there's no borrow clash with `&self.pool`.
+        let mut pinned_programs = self.programs.pinned();
         let effect_islands = Self::bake_effect_islands(
             &mut self.ctx,
+            &mut pinned_programs,
             &self.assets,
             &projection,
             &mut image_budget,
             framing == ExportFraming::DocumentRegion,
-        )?;
+        );
+        for diagnostic in pinned_programs.take_diagnostics() {
+            self.programs.report(diagnostic.wire_id, diagnostic.message);
+        }
+        let effect_islands = effect_islands?;
 
         let (mut text_layouts, mut override_text_layouts) = projection.take_owned_text_layouts()?;
 
@@ -1276,6 +1296,7 @@ impl RenderState {
     /// bake can't capture the composited backdrop beneath it.
     fn bake_effect_islands(
         ctx: &mut skia_safe::gpu::DirectContext,
+        programs: &mut crate::render::programs::ProgramStore,
         assets: &crate::render::engine::AssetStore,
             projection: &EffectSubtreeProjection<'_>,
         budget: &mut PdfImageMemoryBudget,
@@ -1334,6 +1355,7 @@ impl RenderState {
         for (id, projected_id) in targets {
             if let Some(island) = bake_effect_island_target(
                 ctx,
+                programs,
                 assets,
                 projection,
                 &bounds,
@@ -1352,6 +1374,7 @@ impl RenderState {
 #[allow(clippy::too_many_arguments)]
 fn bake_effect_island_target(
     ctx: &mut skia_safe::gpu::DirectContext,
+    programs: &mut crate::render::programs::ProgramStore,
     assets: &crate::render::engine::AssetStore,
     projection: &EffectSubtreeProjection<'_>,
     bounds: &EffectSubtreeBoundsPlan,
@@ -1420,6 +1443,9 @@ fn bake_effect_island_target(
         let instance_images = std::collections::HashMap::new();
         let instance_hashes = std::collections::HashMap::new();
         let instances = RenderedInstances(&instance_images, &instance_hashes);
+        // The island draws programs at the export's frozen frame, like the
+        // raster export, so a PDF and a PNG of one scene agree.
+        let export_programs = crate::render::programs::ExportPrograms::new(programs);
         try_paint_export_subtree(
             surface.canvas(),
             paint_source,
@@ -1427,6 +1453,7 @@ fn bake_effect_island_target(
             &images,
             &instances,
             projection,
+            &export_programs,
             projected_id,
             &geo.base,
             EFFECT_ISLAND_SCALE,
@@ -1436,6 +1463,12 @@ fn bake_effect_island_target(
             crate::render::paint::PaintWalkError::Cycle => PdfExportError::SceneCycle,
             crate::render::paint::PaintWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
         })?;
+        // A program effect inside drew WITHOUT its effect (its content could
+        // not be baked): the island is not what the canvas shows, so it is not
+        // embedded and the emitter reports `effect-rasterization-failed`.
+        if !export_programs.take_omitted_effects().is_empty() {
+            return Ok(None);
+        }
         let Some((rgba, pw, ph)) = read_surface_rgba(&mut surface, geo.dev_w, geo.dev_h) else {
             return Ok(None);
         };

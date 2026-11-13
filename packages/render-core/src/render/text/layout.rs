@@ -149,6 +149,9 @@ impl TextLayoutWorkingBytesCursor {
                     let stops = match &fill.paint {
                         Paint::Linear { stops, .. } | Paint::Radial { stops, .. }
                         | Paint::Angular { stops, .. } | Paint::Diamond { stops, .. } => stops.len(),
+                        // Program knobs are not counted yet; a later P3 task
+                        // accounts for them with the program store.
+                        Paint::Program { .. } => 0,
                         _ => 0,
                     };
                     input = input.checked_add(std::mem::size_of::<crate::scene::paint_data::Fill>())?

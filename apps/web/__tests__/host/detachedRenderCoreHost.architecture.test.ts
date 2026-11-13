@@ -57,9 +57,8 @@ describe('detached render-core host architecture', () => {
       'cargo_build_args=(build --release',
     );
     expect(releaseArgs).toBeGreaterThan(-1);
-    const copyArtifacts = buildScript.indexOf(
-      'cp "$OUT"/render_core.js "$OUT"/render_core.wasm dist/',
-    );
+    const publishWasm = buildScript.indexOf('publish_artifact render_core.wasm');
+    const publishJs = buildScript.indexOf('publish_artifact render_core.js');
     const stampWrite = buildScript.indexOf(
       'printf \'%s\\n\' "$fingerprint" > "$stamp_tmp"',
     );
@@ -70,8 +69,11 @@ describe('detached render-core host architecture', () => {
     expect(buildId).toBeGreaterThan(fingerprint);
     expect(cargoBuild).toBeGreaterThan(buildId);
     // … and the stamp lands only after the artifacts of that build were copied.
-    expect(copyArtifacts).toBeGreaterThan(cargoBuild);
-    expect(stampWrite).toBeGreaterThan(copyArtifacts);
+    expect(buildScript).toContain('cp "$OUT/$name" "$tmp"');
+    expect(buildScript).toContain('mv "$tmp" "dist/$name"');
+    expect(publishWasm).toBeGreaterThan(cargoBuild);
+    expect(publishJs).toBeGreaterThan(publishWasm);
+    expect(stampWrite).toBeGreaterThan(publishJs);
     expect(
       buildScript.split(
         'fingerprint=$(bash scripts/wasm-input-fingerprint.sh)',
@@ -87,7 +89,7 @@ describe('detached render-core host architecture', () => {
       'if [ "${RENDER_CORE_WASM_INPUT_RUSTFLAGS+x}" = x ]; then',
     );
     const emscriptenFlag = buildScript.indexOf(
-      'export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no"',
+      'export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no -Cpanic=abort"',
     );
     expect(explicitCapture).toBeGreaterThan(-1);
     expect(capture).toBeGreaterThan(explicitCapture);

@@ -14,6 +14,8 @@ export type {
   EditingState,
   CanvasBackgroundState,
   TextEditingEntrySelection,
+  ProgramDefinitionLookup,
+  ProgramDefinitionSource,
 } from './types';
 export { createCreationPropertiesResolver } from './types';
 export {

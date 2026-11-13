@@ -1,10 +1,11 @@
 import { createAgentReferenceView, type AgentReferenceView } from './agentReferenceView';
 import { ATTR_BY_NAME, ATTR_SPECS } from '../model/attrs';
-import { childrenOf, parentKey } from '../model/document';
+import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { printRichText } from './richText';
 import { compactInlineReferences } from './inlineReferences';
+import { printPrograms } from './programsSection';
 import { printThemes, printTokenSets } from './tokensSection';
 import { inertJson, printAttrValue } from './values';
 
@@ -19,6 +20,11 @@ export interface PrintOptions {
   readonly pageIds?: readonly string[];
   /** Leave out the `<Tokens>` and `<Themes>` sections (a reader that already holds them). */
   readonly omitTokens?: boolean;
+  /**
+   * Print only these program definitions (in document order; an id the document does
+   * not hold is skipped). Default: every program — the full text a file round-trips.
+   */
+  readonly programIds?: readonly string[];
 }
 
 const ATTR_ORDER: ReadonlyMap<string, number> = new Map(ATTR_SPECS.map((spec, index) => [spec.attr, index]));
@@ -107,6 +113,11 @@ function printWithReferences(doc: CrystalDocument, options: PrintOptions): strin
     out += printTokenSets(doc.tokenSets, '  ');
     out += printThemes(doc.themeGroups, '  ');
   }
+  const programIds = options.programIds === undefined ? null : new Set(options.programIds);
+  out += printPrograms(
+    [...documentPrograms(doc).values()].filter((def) => programIds === null || programIds.has(def.id)),
+    '  ',
+  );
   const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;
   for (const page of pages) {
     const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;

@@ -15,6 +15,13 @@ function bufferWithRecordCount(count: number, bytes = 32): ArrayBuffer {
   return buf;
 }
 
+/** A registration payload: `encodeProgramDefinition` leads with the wire id as a u32. */
+function programPayload(wireId: number): Uint8Array {
+  const bytes = new Uint8Array(16);
+  new DataView(bytes.buffer).setUint32(0, wireId, true);
+  return bytes;
+}
+
 describe('recording host', () => {
   it('counts applies, distinguishes bulk, and sums bytes', () => {
     const { host, counts } = createRecordingHost();
@@ -60,6 +67,8 @@ describe('recording host', () => {
     host.setModifierBox(1, 0, 0, 10, 10, 0, 0, false);
     host.setModifierCorner(1, 1, 1, 1, 1);
     host.cleanModifiers();
+    host.registerProgram?.(programPayload(7));
+    host.unregisterProgram?.(7);
 
     expect(counts).toEqual({
       applyCalls: 2,
@@ -72,6 +81,9 @@ describe('recording host', () => {
       modifierPushes: 5,
       modifierIds: 7,
       modifierCleans: 1,
+      programRegistrations: 1,
+      programWireIdsRegistered: 1,
+      programUnregistrations: 1,
     });
 
     reset();
@@ -87,6 +99,27 @@ describe('recording host', () => {
       modifierPushes: 0,
       modifierIds: 0,
       modifierCleans: 0,
+      programRegistrations: 0,
+      programWireIdsRegistered: 0,
+      programUnregistrations: 0,
     });
+  });
+
+  it('counts program registrations, the distinct wire ids they carry, and unregistrations', () => {
+    const { host, counts, reset } = createRecordingHost();
+    host.registerProgram?.(programPayload(1));
+    host.registerProgram?.(programPayload(2));
+    // A re-registration replaces a definition: a second call, the same wire id.
+    host.registerProgram?.(programPayload(1));
+    host.unregisterProgram?.(2);
+
+    expect(counts.programRegistrations).toBe(3);
+    expect(counts.programWireIdsRegistered).toBe(2);
+    expect(counts.programUnregistrations).toBe(1);
+
+    // The distinct set restarts with the counters: wire id 1 counts again.
+    reset();
+    host.registerProgram?.(programPayload(1));
+    expect(counts.programWireIdsRegistered).toBe(1);
   });
 });

@@ -1,4 +1,7 @@
-import { rgbaToCss, IMAGE_PAINT_PLACEHOLDER, type Paint } from '@repo/paint';
+import { rgbaToCss, IMAGE_PAINT_PLACEHOLDER, isProgramPaint, type Paint } from '@repo/paint';
+
+/** Neutral swatch for a program paint, which has no CSS equivalent. */
+const PROGRAM_PAINT_PLACEHOLDER = '#888';
 
 export function paintToCss(paint: Paint): string {
   if (paint.type === 'solid') {
@@ -7,6 +10,7 @@ export function paintToCss(paint: Paint): string {
   if (paint.type === 'image') {
     return rgbaToCss(IMAGE_PAINT_PLACEHOLDER);
   }
+  if (isProgramPaint(paint)) return PROGRAM_PAINT_PLACEHOLDER;
   if (paint.stops.length === 1) return rgbaToCss(paint.stops[0]!.color);
   if (paint.type === 'linear-gradient') {
     const stops = paint.stops.map((s) => `${rgbaToCss(s.color)} ${s.position * 100}%`).join(', ');

@@ -8,6 +8,9 @@ import {
   FRAME_METRICS_PHANTOM_BYTES,
   FRAME_METRICS_PHANTOM_US_BYTES,
   FRAME_METRICS_PRE_RESIDUAL_BYTES,
+  FRAME_METRICS_RESIDUAL_BYTES,
+  FRAME_METRICS_PROGRAM_BYTES,
+  FRAME_METRICS_PROGRAM_DENSITY_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
   type PaintBreakdown,
@@ -21,7 +24,8 @@ import {
  * ghost / stale-tile counters + 2 u32 content-staleness counters + 2 u32
  * phantom-pixel + 1 u32 phantomUs, then the 20 u32 paint-breakdown counters,
  * 2 u32 text pre-pass counters, 1 u32 retainedTiles, the f64 vramRetainedEst
- * (unparsed) and finally the 6 u32 frame-timing residual-closure fields. Pins the
+ * (unparsed), the 6 u32 frame-timing residual-closure fields and finally the 3
+ * u32 program counters. Pins the
  * TS parser to the Rust encoder's byte layout — a field reorder / type change on
  * either side fails here.
  */
@@ -36,6 +40,7 @@ function buildBuffer(
   textInstrU32: readonly number[],
   retainedU32: readonly number[],
   residualU32: readonly number[],
+  programU32: readonly number[],
 ): ArrayBuffer {
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
@@ -51,6 +56,9 @@ function buildBuffer(
   // overrideTextUs / assetUpgradeUs / evictionUs / housekeepingUs / stalenessUs /
   // unattributedFrameUs.
   expect(residualU32.length).toBe(6);
+  // programLiveVisible / programCompiles / programEffectBakes /
+  // programEffectDensityReductions / programPointerLiveVisible.
+  expect(programU32.length).toBe(5);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -75,7 +83,7 @@ function buildBuffer(
     o += 4;
   }
   o += 8; // f64 vramRetainedEst — left zero in this worked fixture
-  for (const v of residualU32) {
+  for (const v of [...residualU32, ...programU32]) {
     view.setUint32(o, v, true);
     o += 4;
   }
@@ -124,6 +132,9 @@ describe('parseFrameMetrics', () => {
       // overrideTextUs / assetUpgradeUs / evictionUs / housekeepingUs / stalenessUs
       // / unattributedFrameUs — distinct so a transposed pair is caught.
       [601, 602, 603, 604, 605, 606],
+      // programLiveVisible / programCompiles / programEffectBakes /
+      // programEffectDensityReductions / programPointerLiveVisible.
+      [701, 702, 703, 704, 705],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -164,6 +175,11 @@ describe('parseFrameMetrics', () => {
       stalenessUs: 605,
       totalFrameUs: 310,
       unattributedFrameUs: 606,
+      programLiveVisible: 701,
+      programCompiles: 702,
+      programEffectBakes: 703,
+      programEffectDensityReductions: 704,
+      programPointerLiveVisible: 705,
       imageUploads: 13,
       blankVisibleTiles: 99,
       blitStretchMilli: 1400,
@@ -223,6 +239,7 @@ describe('parseFrameMetrics', () => {
       [0, 0],
       [0],
       [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });
@@ -332,6 +349,36 @@ describe('parseFrameMetrics', () => {
     // moved — spot-check the two ends of the older layout.
     expect(snap.frameType).toBe(0);
     expect(snap.retainedTiles).toBe(0);
+  });
+
+  it('tolerates a pre-program buffer (older wasm), defaulting the program counters to 0', () => {
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_RESIDUAL_BYTES));
+    view.setUint32(324, 66, true); // unattributedFrameUs — the older tail still reads
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.unattributedFrameUs).toBe(66);
+    expect(snap.programLiveVisible).toBe(0);
+    expect(snap.programCompiles).toBe(0);
+    expect(snap.programEffectBakes).toBe(0);
+    expect(snap.programEffectDensityReductions).toBe(0);
+    expect(snap.programPointerLiveVisible).toBe(0);
+  });
+
+  it('tolerates a buffer without the pointer counter (older wasm), defaulting it to 0', () => {
+    const view = new DataView(
+      new ArrayBuffer(FRAME_METRICS_PROGRAM_DENSITY_BYTES),
+    );
+    view.setUint32(340, 7, true); // programEffectDensityReductions still reads
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.programEffectDensityReductions).toBe(7);
+    expect(snap.programPointerLiveVisible).toBe(0);
+  });
+
+  it('tolerates a buffer without the density counter (older wasm), defaulting it to 0', () => {
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_PROGRAM_BYTES));
+    view.setUint32(336, 9, true); // programEffectBakes — the older tail still reads
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.programEffectBakes).toBe(9);
+    expect(snap.programEffectDensityReductions).toBe(0);
   });
 
   it('tolerates a pre-residual buffer (older wasm), defaulting the new timers to 0', () => {

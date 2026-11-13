@@ -1,6 +1,7 @@
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { focusedCanvasSession } from '../focusedCanvasSession';
 
 export interface AnimationPreviewTarget {
   readonly session: CanvasSession;
@@ -9,20 +10,8 @@ export interface AnimationPreviewTarget {
   readonly name: string;
 }
 
-/** Devtools live outside editor providers; borrow the focused view's published capability. */
-function focusedSession(): CanvasSession | null {
-  const owner = mainCanvasSession.read();
-  if (!owner) return null;
-  const viewId = owner.space.getFocusedViewId();
-  const session =
-    viewId === null
-      ? owner.session
-      : owner.space.getView(viewId)?.canvasSession?.();
-  return session && session.binding.isCurrent() ? session : null;
-}
-
 export function readAnimationPreviewTarget(): AnimationPreviewTarget | null {
-  const session = focusedSession();
+  const session = focusedCanvasSession();
   const graph = session?.binding.state.scene.getState().graph;
   if (!session || !graph) return null;
   const ids = [
@@ -67,7 +56,7 @@ export function subscribeAnimationPreviewTarget(
   let releaseView = () => {};
   let releaseSpace = () => {};
   const bindView = () => {
-    const session = focusedSession();
+    const session = focusedCanvasSession();
     if (session === boundSession) {
       listener();
       return;

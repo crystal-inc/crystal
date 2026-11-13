@@ -1712,6 +1712,7 @@ fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
             h: 110.0,
             corner_radius: [12.5; 4],
             effects: vec![Effect {
+                program: None,
                 kind: EffectKind::InnerShadow,
                 visible: true,
                 blend_mode: BlendMode::Normal,

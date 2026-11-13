@@ -1,6 +1,10 @@
 import type { RenderCoreHost } from '../RenderCoreHost';
+import type { ProgramPointerSample } from './ProgramPointerTracker';
 
-type ViewportCore = Pick<RenderCoreHost, 'setViewport' | 'setChrome' | 'setBackground'>;
+type ViewportCore = Pick<
+  RenderCoreHost,
+  'setViewport' | 'setChrome' | 'setBackground' | 'setProgramPointer'
+>;
 
 export interface RenderCoreViewportPublisherHost {
   getCore(): ViewportCore | null;
@@ -37,6 +41,7 @@ export class RenderCoreViewportPublisher {
   private lastCamera: CameraPush | null = null;
   private lastBackground: BackgroundPush | null = null;
   private lastChrome: Uint8Array | null = null;
+  private lastProgramPointer: ProgramPointerSample | null = null;
 
   constructor(host: RenderCoreViewportPublisherHost) {
     this.host = host;
@@ -97,9 +102,27 @@ export class RenderCoreViewportPublisher {
     core.setBackground(background, dot, pattern);
   }
 
+  /** Push the pointer programs read, when it differs from what the core has. */
+  publishProgramPointer(pointer: ProgramPointerSample): void {
+    const core = this.host.getCore();
+    if (!core?.setProgramPointer) return;
+    const last = this.lastProgramPointer;
+    if (
+      last &&
+      last.worldX === pointer.worldX &&
+      last.worldY === pointer.worldY &&
+      last.flags === pointer.flags
+    ) {
+      return;
+    }
+    this.lastProgramPointer = pointer;
+    core.setProgramPointer(pointer.worldX, pointer.worldY, pointer.flags);
+  }
+
   reset(): void {
     this.lastCamera = null;
     this.lastBackground = null;
     this.lastChrome = null;
+    this.lastProgramPointer = null;
   }
 }

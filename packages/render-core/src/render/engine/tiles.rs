@@ -215,7 +215,18 @@ fn project_subtrees_tiles(
     } else {
         &state.modifiers
     };
-    for node in PaintBoundsWalk::new(&state.pool, raster_modifiers, roots) {
+    // A change anywhere below a program-effect node changes everything that
+    // effect may draw (it samples the whole subtree), so the node itself is
+    // re-projected too: its whole output repaints and its bake goes stale.
+    state.projection_epoch = state.projection_epoch.wrapping_add(1);
+    let effect_ancestors = super::program_effects::program_effect_ancestors(state, roots);
+    let seeds: std::borrow::Cow<[u32]> = if effect_ancestors.is_empty() {
+        std::borrow::Cow::Borrowed(roots)
+    } else {
+        std::borrow::Cow::Owned(roots.iter().copied().chain(effect_ancestors).collect())
+    };
+    let mut projected_hosts = Vec::new();
+    for node in PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds) {
         let bounds = projected_paint_bounds(state, &node);
         state
             .grid
@@ -224,6 +235,12 @@ fn project_subtrees_tiles(
         if collect_regions {
             regions.push(bounds);
         }
+        if state.program_users.is_effect_host(node.id) {
+            projected_hosts.push(node.id);
+        }
+    }
+    for id in projected_hosts {
+        super::program_effects::note_projected(state, id);
     }
     regions
 }
@@ -232,7 +249,7 @@ fn project_subtrees_tiles(
 /// The index and invalidation use this exact projection, including cached text
 /// ink and rotation of displaced shadows. Ancestor clips are not subtracted:
 /// the spatial index is a conservative superset of the final painted output.
-fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
+pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
     let shape = state
         .pool
         .get(node.id)

@@ -9,6 +9,7 @@ import type {
 } from '@repo/engine/export';
 import {
   type CandidateRendererIdentityV1,
+  type CandidateRenderDiagnosticV1,
   type CandidateRenderGeometryResultV1,
   createRenderCoreExportChannel,
   type ExportChannel,
@@ -26,7 +27,18 @@ import {
 } from '@repo/renderer';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import {
+  DeltaSerializerV2,
+  type SerializerPrograms,
+} from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import {
+  createScenePrograms,
+  programNotDrawnDiagnostic,
+  programRenderDiagnostics,
+  type ProgramNotDrawn,
+  type ScenePrograms,
+  type SceneProgramRegistration,
+} from '@repo/renderer/render-core/channels/scenePrograms';
 import { sha256Bytes } from '@repo/shared';
 import {
   createCandidateResourceDecoder,
@@ -51,6 +63,8 @@ type DetachedCore = Pick<
   | 'registerFont'
   | 'registerAsset'
   | 'registerAssetRgba'
+  | 'registerProgram'
+  | 'takeProgramDiagnostics'
   | 'resizeSurface'
   | 'setViewport'
   | 'setBackground'
@@ -87,6 +101,7 @@ export interface DetachedRenderCoreHostDependencies {
     graph: SceneGraph,
     localScene: unknown,
     textLayoutMetrics: TextLayoutMetricsProvider,
+    programs: SerializerPrograms,
   ) => DetachedSerializer;
   readonly createExportChannel: (
     rasterExport: DetachedCore['rasterExport'],
@@ -105,7 +120,7 @@ const defaultDependencies: DetachedRenderCoreHostDependencies = {
   loadCore: (canvas, callbacks) => loadRenderCore(canvas, callbacks),
   createResourceDecoder: () => createCandidateResourceDecoder(),
   createLocalScene: (graph) => new LocalScene(graph),
-  createSerializer: (graph, localScene, textLayoutMetrics) =>
+  createSerializer: (graph, localScene, textLayoutMetrics, programs) =>
     new DeltaSerializerV2(
       graph,
       localScene as LocalScene,
@@ -114,6 +129,8 @@ const defaultDependencies: DetachedRenderCoreHostDependencies = {
       undefined,
       () => textLayoutMetrics,
       MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+      undefined,
+      programs,
     ),
   createExportChannel: (rasterExport, resolveId) =>
     createRenderCoreExportChannel(rasterExport, resolveId),
@@ -265,12 +282,110 @@ function viewportsMatch(
   );
 }
 
+/**
+ * Register program definitions with a core and answer one entry per
+ * definition it did not take: refused (with the store's reason), or every
+ * definition when the core has no program channel.
+ */
+function refusedPrograms(
+  core: Pick<DetachedCore, 'registerProgram' | 'takeProgramDiagnostics'>,
+  registrations: readonly SceneProgramRegistration[],
+): ProgramNotDrawn[] {
+  const refused: ProgramNotDrawn[] = [];
+  for (const { programId, payload } of registrations) {
+    if (!core.registerProgram) {
+      refused.push({ programId, reason: 'this renderer cannot draw programs' });
+      continue;
+    }
+    if (core.registerProgram(payload) === 0) continue;
+    const wireId = new DataView(
+      payload.buffer,
+      payload.byteOffset,
+      payload.byteLength,
+    ).getUint32(0, true);
+    const reason = core
+      .takeProgramDiagnostics?.()
+      .filter((entry) => entry.wireId === wireId)
+      .at(-1)?.message;
+    refused.push({
+      programId,
+      reason: reason ?? 'render-core refused the definition',
+    });
+  }
+  return refused;
+}
+
+/**
+ * Register a frozen scene's program definitions with its session core, and
+ * answer one diagnostic per definition the core did not take. Its usages draw
+ * nothing either way.
+ */
+function registerScenePrograms(
+  core: Pick<DetachedCore, 'registerProgram' | 'takeProgramDiagnostics'>,
+  registrations: readonly SceneProgramRegistration[],
+): readonly CandidateRenderDiagnosticV1[] {
+  return Object.freeze(
+    refusedPrograms(core, registrations).map(({ programId, reason }) =>
+      programNotDrawnDiagnostic(programId, reason),
+    ),
+  );
+}
+
+/**
+ * A compile check in a render-core of its own: one 1×1 canvas and core,
+ * registered with the definitions, read for refusals, and torn down. It never
+ * touches the editor's canvas or a candidate session.
+ */
+async function compileProgramsInFreshCore(
+  dependencies: DetachedRenderCoreHostDependencies,
+  registrations: readonly SceneProgramRegistration[],
+  signal: AbortSignal,
+): Promise<readonly ProgramNotDrawn[]> {
+  if (signal.aborted) throw abortError();
+  const canvas = dependencies.createCanvas();
+  canvas.width = 1;
+  canvas.height = 1;
+  let core: DetachedCore | undefined;
+  let torn = false;
+  const teardown = (target: DetachedCore): void => {
+    if (torn) return;
+    torn = true;
+    target.teardown();
+  };
+  try {
+    core = await awaitAbortable(
+      Promise.resolve(dependencies.loadCore(canvas, {})),
+      [signal],
+      abortError,
+      (late) => teardown(late),
+    );
+    if (signal.aborted) throw abortError();
+    if (!core.registerProgram)
+      throw new Error('This renderer cannot compile programs.');
+    // Diagnostics from loading are not this check's.
+    core.takeProgramDiagnostics?.();
+    return Object.freeze(refusedPrograms(core, registrations));
+  } finally {
+    let retained: unknown;
+    try {
+      if (core) teardown(core);
+    } catch (error) {
+      retained = error;
+    }
+    resetCanvas(canvas, retained);
+  }
+}
+
 export function createDetachedRenderCoreHost(
   overrides: Partial<DetachedRenderCoreHostDependencies> = {},
 ): SceneRasterizerHostFactoryV1 {
   const dependencies = { ...defaultDependencies, ...overrides };
 
   return Object.freeze({
+    compilePrograms: (
+      registrations: readonly SceneProgramRegistration[],
+      signal: AbortSignal,
+    ) => compileProgramsInFreshCore(dependencies, registrations, signal),
     async createSession(
       initialSignal: AbortSignal,
     ): Promise<SceneRasterizerHostSessionV1> {
@@ -292,6 +407,11 @@ export function createDetachedRenderCoreHost(
       let settleUsed = false;
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
+      /** The candidate scene's program definitions, registered with this session's core. */
+      let scenePrograms: ScenePrograms | null = null;
+      /** One diagnostic per definition the core refused, carried on the snapshot result. */
+      let programsNotDrawn: readonly CandidateRenderDiagnosticV1[] =
+        Object.freeze([]);
       let registeredGraph: SceneGraph | null = null;
       let candidateMetrics: TextLayoutMetricsProvider | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
@@ -475,10 +595,12 @@ export function createDetachedRenderCoreHost(
               serializer!.resolveFontId(family, weight, italic),
           );
           candidateMetrics = textLayoutMetrics;
+          scenePrograms = createScenePrograms(input.source.listPrograms());
           const nextSerializer = dependencies.createSerializer(
             input.graph,
             localScene,
             textLayoutMetrics,
+            scenePrograms.serializer,
           );
           serializer = nextSerializer;
           registeredGraph = input.graph;
@@ -512,6 +634,13 @@ export function createDetachedRenderCoreHost(
               image.height,
             );
           }
+          // Before any delta: the snapshot's program usages name these numbers.
+          assertCoreAvailable();
+          assertSignal(input.signal);
+          programsNotDrawn = registerScenePrograms(
+            sessionCore,
+            scenePrograms.registrations,
+          );
           stage = 'resources-ready';
           return resources.acknowledgements;
         } catch (error) {
@@ -621,7 +750,17 @@ export function createDetachedRenderCoreHost(
                 `Exact export geometry is unavailable for root ${rootId}.`,
               );
             }
-            retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, geometry, input.viewport.scale)));
+            retainedGeometry.set(
+              rootId,
+              Object.freeze(
+                resolveDetachedRasterPlacement(
+                  registeredGraph!,
+                  rootId,
+                  geometry,
+                  input.viewport.scale,
+                ),
+              ),
+            );
             return Object.freeze({
               rootId,
               bounds: Object.freeze({
@@ -635,7 +774,7 @@ export function createDetachedRenderCoreHost(
           stage = 'snapshot-applied';
           return Object.freeze({
             rootBounds: Object.freeze(rootBounds),
-            diagnostics: Object.freeze([]),
+            diagnostics: programsNotDrawn,
           });
         } catch (error) {
           terminal = asError(error);
@@ -823,7 +962,17 @@ export function createDetachedRenderCoreHost(
             throw new Error(
               'Detached node export is missing final artifact geometry.',
             );
-          retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, result.geometry, viewport.scale)));
+          retainedGeometry.set(
+            rootId,
+            Object.freeze(
+              resolveDetachedRasterPlacement(
+                registeredGraph!,
+                rootId,
+                result.geometry,
+                viewport.scale,
+              ),
+            ),
+          );
           const bytes = new Uint8Array(result.bytes);
           if (signal) assertSignal(signal);
           const digest = `sha256:${sha256Bytes(bytes)}`;
@@ -852,9 +1001,13 @@ export function createDetachedRenderCoreHost(
         assertCaptureReady();
         assertSignal(signal);
         if (composeUsed || exportFacts.size !== 0)
-          throw new Error('Detached selection capture is legal once, before individual exports.');
+          throw new Error(
+            'Detached selection capture is legal once, before individual exports.',
+          );
         if (!viewportsMatch(viewport, appliedViewport!))
-          throw new Error('Detached selection capture viewport does not match the applied viewport.');
+          throw new Error(
+            'Detached selection capture viewport does not match the applied viewport.',
+          );
         composeUsed = true;
         beginOperation();
         const linkedSignal = linkAbortSignals([signal, lifetime.signal]);
@@ -867,22 +1020,31 @@ export function createDetachedRenderCoreHost(
               return id === undefined ? undefined : { id, generation };
             },
           );
-          const result = await awaitOperation(capturePreparedScene({
-            kind: 'selection',
-            channel: typedExportChannel,
-            composer: pngComposer,
-            rootIds: selectedRootIds,
-            viewport,
-            signal: linkedSignal.signal,
-            remainingMs,
-          }), signal);
+          const result = await awaitOperation(
+            capturePreparedScene({
+              kind: 'selection',
+              channel: typedExportChannel,
+              composer: pngComposer,
+              rootIds: selectedRootIds,
+              viewport,
+              signal: linkedSignal.signal,
+              remainingMs,
+            }),
+            signal,
+          );
           assertCoreAvailable();
           assertSignal(signal);
           return {
             pngBytes: result.bytes,
             width: result.width,
             height: result.height,
-            diagnostics: result.diagnostics,
+            diagnostics: [
+              ...result.diagnostics,
+              ...programRenderDiagnostics(
+                scenePrograms?.registrations ?? [],
+                sessionCore.takeProgramDiagnostics?.() ?? [],
+              ),
+            ],
           };
         } finally {
           linkedSignal.dispose();
@@ -968,7 +1130,16 @@ export function createDetachedRenderCoreHost(
           );
           assertCoreAvailable();
           assertSignal(signal);
-          return result;
+          return {
+            ...result,
+            diagnostics: [
+              ...result.diagnostics,
+              ...programRenderDiagnostics(
+                scenePrograms?.registrations ?? [],
+                sessionCore.takeProgramDiagnostics?.() ?? [],
+              ),
+            ],
+          };
         } finally {
           linkedSignal.dispose();
           operationActive = false;
@@ -976,7 +1147,11 @@ export function createDetachedRenderCoreHost(
       };
 
       const exportChannel = Object.freeze({ exportNode });
-      const capture = Object.freeze({ exportChannel, composePng, exportSelectionPng });
+      const capture = Object.freeze({
+        exportChannel,
+        composePng,
+        exportSelectionPng,
+      });
 
       const dispose = (): void => {
         if (disposed) return;
@@ -987,6 +1162,7 @@ export function createDetachedRenderCoreHost(
         for (const cleanup of [
           disposeDecoder,
           () => serializer?.dispose(),
+          () => scenePrograms?.dispose(),
           teardownCore,
           () => {
             retainedGeometry.clear();

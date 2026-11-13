@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import {
@@ -88,7 +89,8 @@ function seed(doc: WorkspaceDoc, bound = true) {
 }
 
 const effect = (doc: WorkspaceDoc, id: string) =>
-  doc.getPages()[0]!.sceneGraph.getNode(id)!.components.effects!.effects[0]!;
+  doc.getPages()[0]!.sceneGraph.getNode(id)!.components.effects!
+    .effects[0]! as BuiltinEffect;
 const source = (doc: WorkspaceDoc, id: string) =>
   Object.values(
     doc.getPages()[0]!.sceneGraph.getNode(id)!.components.valueSources
@@ -415,7 +417,7 @@ describe('shadow opacity in Properties', () => {
           },
           resolve(instanceId),
           'effects',
-        )![0]!;
+        )![0]! as BuiltinEffect;
       await waitFor(() =>
         expect(resolvedEffect('instance').color?.a).toBe(0.2),
       );

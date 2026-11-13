@@ -16,7 +16,7 @@ use crate::delta::generated_layout_v2::{
     BLEND_COLOR_BURN, BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION,
     BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LINEAR_BURN, BLEND_LINEAR_DODGE, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
     BLEND_OVERLAY, BLEND_PASS_THROUGH, BLEND_SATURATION, BLEND_SCREEN, BLEND_SOFT_LIGHT,
-    EFFECT_BACKGROUND_BLUR, EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, FILL_RULE_EVENODD,
+    EFFECT_BACKGROUND_BLUR, EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, EFFECT_PROGRAM, FILL_RULE_EVENODD,
     FILL_RULE_NONZERO, IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_FILL,
     LETTER_SPACING_UNIT_PERCENT, LETTER_SPACING_UNIT_PX, LINE_HEIGHT_UNIT_AUTO, LINE_HEIGHT_UNIT_PERCENT,
     LINE_HEIGHT_UNIT_PX, LIST_STYLE_CIRCLE, LIST_STYLE_DASH, LIST_STYLE_DECIMAL, LIST_STYLE_DOT,
@@ -137,6 +137,12 @@ pub enum Paint {
     },
     Image {
         image: ImageRef,
+    },
+    /// A user-authored program paint (schema v16). `wire_id` names a program
+    /// registered through the resource channel; `knobs` are its input floats.
+    Program {
+        wire_id: u32,
+        knobs: Vec<f32>,
     },
     Linear {
         stops: Vec<GradientStop>,
@@ -269,6 +275,9 @@ pub enum EffectKind {
     InnerShadow,
     Blur,
     BackgroundBlur,
+    /// A user-authored program effect (schema v16); the payload rides on
+    /// `Effect::program`.
+    Program,
 }
 
 impl EffectKind {
@@ -280,11 +289,12 @@ impl EffectKind {
     /// array against an enum, so a list living anywhere else would compile
     /// happily while silently skipping a new kind in every pass that iterates
     /// it: exactly the failure the effects registry exists to rule out.
-    pub const ALL: [EffectKind; 4] = [
+    pub const ALL: [EffectKind; 5] = [
         EffectKind::DropShadow,
         EffectKind::InnerShadow,
         EffectKind::Blur,
         EffectKind::BackgroundBlur,
+        EffectKind::Program,
     ];
 
     pub fn from_byte(value: u8) -> Option<Self> {
@@ -293,6 +303,7 @@ impl EffectKind {
             EFFECT_INNER_SHADOW => Some(EffectKind::InnerShadow),
             EFFECT_BLUR => Some(EffectKind::Blur),
             EFFECT_BACKGROUND_BLUR => Some(EffectKind::BackgroundBlur),
+            EFFECT_PROGRAM => Some(EffectKind::Program),
             _ => None,
         }
     }
@@ -304,13 +315,26 @@ impl EffectKind {
             EffectKind::InnerShadow => EFFECT_INNER_SHADOW,
             EffectKind::Blur => EFFECT_BLUR,
             EffectKind::BackgroundBlur => EFFECT_BACKGROUND_BLUR,
+            EffectKind::Program => EFFECT_PROGRAM,
         }
     }
 }
 
+/// The program an effect runs and the knob values it was authored with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProgramUse {
+    pub wire_id: u32,
+    pub knobs: Box<[f32]>,
+    /// How far an EFFECT program's output may reach outside its node's box, in
+    /// layer units: the registered definition's declared bleed. Not on the
+    /// wire — the renderer resolves it from the definition (0 until one is
+    /// registered), so the node's painted reach can be read off the shape.
+    pub bleed: f32,
+}
+
 /// One visual effect. Shadow types use color/offset/spread; blur types only
 /// `radius` (the writer zeroes the rest).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Effect {
     pub kind: EffectKind,
     pub visible: bool,
@@ -323,6 +347,8 @@ pub struct Effect {
     pub offset: (f32, f32),
     pub radius: f32,
     pub spread: f32,
+    /// `Some` exactly when `kind == EffectKind::Program`.
+    pub program: Option<ProgramUse>,
 }
 
 /// Stroke termination at one end of a line/arrow.
@@ -867,7 +893,8 @@ mod tests {
         assert_eq!(StrokePosition::from_byte(2), Some(StrokePosition::Outside));
         assert_eq!(StrokePosition::from_byte(3), None);
         assert_eq!(EffectKind::from_byte(4), Some(EffectKind::BackgroundBlur));
-        assert_eq!(EffectKind::from_byte(5), None);
+        assert_eq!(EffectKind::from_byte(5), Some(EffectKind::Program));
+        assert_eq!(EffectKind::from_byte(6), None);
         assert_eq!(EndpointKind::from_byte(2), Some(EndpointKind::Circle));
         assert_eq!(EndpointKind::from_byte(3), Some(EndpointKind::Round));
         assert_eq!(EndpointKind::from_byte(4), None);

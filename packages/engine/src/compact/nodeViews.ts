@@ -25,7 +25,8 @@ import {
 } from '../scene/keys';
 import { externalTextBody, type ExternalTextBody } from '../scene/textBodyStore';
 import type { CompactDocument } from './CompactDocument';
-import { jsonEqual, PropertyCursor } from './CompactDocument';
+import { jsonEqual } from '../utils/equality';
+import { PropertyCursor } from './CompactDocument';
 import {
   COMPACT_COLLECTIONS,
   COMPACT_NESTED_MAPS,

@@ -38,6 +38,7 @@
     "./render-core/readback/FrameMetricsSnapshot": "./src/render-core/readback/FrameMetricsSnapshot.ts",
     "./render-core/instrumentation/renderInstrumentation": "./src/render-core/instrumentation/renderInstrumentation.ts",
     "./render-core/channels/registerFont": "./src/render-core/channels/registerFont.ts",
+    "./render-core/channels/scenePrograms": "./src/render-core/channels/scenePrograms.ts",
     "./render-core/gpu": "./src/render-core/gpu/index.ts",
     "./render-core/gpu/gpuFrameTiming": "./src/render-core/gpu/gpuFrameTiming.ts",
     "./render-core/latency": "./src/render-core/latency/index.ts",

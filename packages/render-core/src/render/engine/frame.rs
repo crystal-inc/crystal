@@ -4,6 +4,7 @@ use super::compose::{
     MetatilePaintKey, TileBatchPaint,
 };
 use super::evict::run_priority_eviction_if_over_target;
+use super::paint_bounds::{ContextMemo, ProjectedNode};
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::resource_needs::layout_resource_text;
 use super::snapshot_variants::snapshot_referenced_variants;
@@ -11,15 +12,17 @@ use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
-    retile_needed,
-    screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile, visible_interest_rects,
+    retile_needed, screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile,
+    visible_interest_rects,
 };
-use super::tiles::{drop_tile, start_settle_retile};
+use super::tiles::{drop_tile, projected_paint_bounds, start_settle_retile};
 use super::{
     RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
     SETTLE_FRAMES,
 };
 use crate::render::paint::reset_save_layer_count;
+use crate::render::programs::LivePrograms;
+use crate::render::programs::ProgramStore;
 use crate::render::{next_lod_flags, run_frame, Clock, FrameType, Viewport};
 use crate::tiles::grid::Tile;
 use crate::tiles::pending::{PendingTiles, TileBatch};
@@ -141,6 +144,268 @@ fn update_lod_flags(state: &mut RenderState) {
     // over-eviction — an extra re-bake storm on the next far-zoom frame).
 }
 
+/// The smallest a live program node may be drawn — its short side, in device
+/// pixels — and still be repainted every frame. Below it the node keeps the
+/// pixels its last repaint left and asks for no frames.
+const PROGRAM_LIVE_MIN_DEVICE_PX: f32 = 48.0;
+
+/// How many logical frames a program state may go unstepped before it is
+/// released regardless of memory pressure (about five seconds at 60 fps).
+const PROGRAM_STATE_IDLE_FRAMES: u64 = 300;
+
+/// How many program drawers a logical frame found on screen.
+#[derive(Clone, Copy, Debug, Default)]
+struct LiveProgramsShown {
+    /// Drawers of a program that changes every frame (clock or state pass).
+    animating: u32,
+    /// Drawers of a program that reads the pointer.
+    pointer: u32,
+}
+
+/// Repaint, for this logical frame, every live program on screen that changes
+/// in it: every animating one (it reads the clock or steps a state pass), and
+/// every pointer-reading one when `pointer_moved`. Counts both kinds shown.
+fn repaint_live_programs(
+    state: &mut RenderState,
+    visible: &crate::tiles::grid::TileRange,
+    bake_vp: &Viewport,
+    pointer_moved: bool,
+) -> LiveProgramsShown {
+    state.program_live_hosts.clear();
+    state.program_live_content.clear();
+    let animating = repaint_drawers(state, visible, bake_vp, ProgramStore::animates, true);
+    let pointer = repaint_drawers(
+        state,
+        visible,
+        bake_vp,
+        ProgramStore::reads_pointer,
+        pointer_moved,
+    );
+    LiveProgramsShown { animating, pointer }
+}
+
+impl RenderState {
+    /// Count the live programs on screen without repainting anything, and
+    /// settle `program_pointer_maybe_live`.
+    fn recount_live_programs(&mut self) {
+        let bake_vp = self.bake_viewport();
+        let (visible, _) = visible_interest_rects(&bake_vp);
+        self.program_live_visible =
+            repaint_drawers(self, &visible, &bake_vp, ProgramStore::animates, false);
+        self.program_pointer_live_visible =
+            repaint_drawers(self, &visible, &bake_vp, ProgramStore::reads_pointer, false);
+        self.program_pointer_unsettled = false;
+        let (animating, pointer) = (self.program_live_visible, self.program_pointer_live_visible);
+        crate::metrics::with_metrics(|m| {
+            m.program_live_visible = animating;
+            m.program_pointer_live_visible = pointer;
+        });
+    }
+}
+
+/// Count the drawers on screen of programs `is_live` accepts and, when
+/// `repaint`, repaint them for this logical frame.
+///
+/// A live program changes without an edit: it reads the clock or the pointer,
+/// or steps a state pass. It is drawn by the node that paints it and by every
+/// component instance whose rendered subtree contains it — through an override
+/// record (the instance itself uses the program) or because a variant it
+/// renders, directly or through nested instances, contains a node that does.
+/// Each such drawer that is shown, at least [`PROGRAM_LIVE_MIN_DEVICE_PX`] on
+/// its short side and on a VISIBLE tile:
+/// - has those visible tiles marked for an in-place re-bake (off-screen tiles
+///   cost nothing; the grid and its ownership are untouched);
+/// - if it is an instance, has its variant's cached snapshot dropped, so the
+///   snapshot pre-pass that follows bakes it again at the new `time`.
+///
+/// A gesture in flight needs nothing more: the direct paint plan never records
+/// a program fill's body (`paint::retained`), and the scene presentation
+/// bridging a release lives within one logical frame, so one `time`.
+///
+/// Runs before the snapshot pre-pass of the frame that opens the logical frame.
+fn repaint_drawers(
+    state: &mut RenderState,
+    visible: &crate::tiles::grid::TileRange,
+    bake_vp: &Viewport,
+    is_live: fn(&ProgramStore, u32) -> bool,
+    repaint: bool,
+) -> u32 {
+    let mut users: Vec<u32> = state
+        .program_users
+        .nodes()
+        .filter(|(_, programs)| programs.iter().any(|&w| is_live(&state.programs, w)))
+        .map(|(id, _)| id)
+        .collect();
+    if users.is_empty() {
+        return 0;
+    }
+    // A program effect samples its whole subtree, so a live program anywhere
+    // under it changes the effect's entire output: the effect's node is live
+    // too — its bake is redone this frame and all of its tiles repaint.
+    // A host's CONTENT is live only when a live program is drawn inside it — a
+    // descendant, the host's own fills, or an override record. A host live
+    // through its own effect alone re-runs that effect over its cached content
+    // (its tiles still repaint below) and is not baked again.
+    let mut live_hosts = std::collections::HashSet::new();
+    for &user in &users {
+        for host in super::program_effects::effect_hosts_at_or_above(state, user) {
+            if host != user
+                || super::program_effects::content_draws_live_program(state, host, |w| {
+                    is_live(&state.programs, w)
+                })
+            {
+                live_hosts.insert(host);
+            }
+        }
+    }
+    if repaint {
+        state
+            .program_live_content
+            .extend(live_hosts.iter().copied());
+    }
+    users.extend(live_hosts.iter().copied());
+    users.sort_unstable();
+    users.dedup();
+    let roots = super::delta::dependent_variant_roots(
+        &state.pool,
+        users.iter().copied(),
+        std::iter::empty(),
+        |_| false,
+    );
+    let mut drawers = users;
+    for &root in &roots {
+        drawers.extend(state.pool.instances_of(root));
+    }
+    drawers.sort_unstable();
+    drawers.dedup();
+    // The geometry the tiles were baked from: a composited translation is
+    // applied on top of canonical tiles, as in `project_subtrees_tiles`.
+    let committed = crate::scene::modifiers::Modifiers::default();
+    let modifiers = if state.compositor_translation.is_some() {
+        &committed
+    } else {
+        &state.modifiers
+    };
+    let device_factor = state.viewport.factor();
+    let bake_factor = bake_vp.factor();
+    let mut memo = ContextMemo::new(&state.pool, modifiers);
+    let mut tiles = Vec::new();
+    let mut shown = 0usize;
+    let mut variants = std::collections::HashSet::new();
+    for id in drawers {
+        if !shown_with_ancestors(&state.pool, id) {
+            continue;
+        }
+        let Some(shape) = state.pool.get(id) else {
+            continue;
+        };
+        let Some(context) = memo.context(id) else {
+            continue;
+        };
+        let local = modifiers.effective_local(shape);
+        let (xx, xy) = context.world.map_vector(1.0, 0.0);
+        let (yx, yy) = context.world.map_vector(0.0, 1.0);
+        let world_scale = (xx * yy - xy * yx).abs().sqrt();
+        let short_side_px = local.w.min(local.h) * world_scale * device_factor;
+        if short_side_px.is_nan() || short_side_px < PROGRAM_LIVE_MIN_DEVICE_PX {
+            continue;
+        }
+        let node = ProjectedNode {
+            id,
+            local,
+            world: context.world,
+            ancestor_filter_support: context.parent_bounds_support,
+        };
+        let bounds = projected_paint_bounds(state, &node);
+        let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr)
+            .intersection(visible);
+        if range.is_empty() {
+            continue;
+        }
+        if let Some(variant) = shape.instance_variant {
+            variants.insert(variant);
+        }
+        shown += 1;
+        // Only a live effect node actually repainted this frame is baked
+        // again for it; one off screen or too small keeps its last bake.
+        if repaint && live_hosts.contains(&id) {
+            state.program_live_hosts.insert(id);
+        }
+        tiles.extend(range.tiles());
+    }
+    // A visible drawer renders its variant AND every variant nested in it: an
+    // inline-drawn variant reaches a nested instance's own cached snapshot, so
+    // that one must follow `time` too, even when no instance of it is itself a
+    // visible drawer.
+    if repaint {
+        for variant in live_variant_closure(&state.pool, variants, &roots) {
+            state.snapshot_pool.invalidate_variant(variant);
+        }
+        for tile in tiles {
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
+        }
+    }
+    shown.min(u32::MAX as usize) as u32
+}
+
+/// `seeds` (always kept: an instance may draw a live program through its own
+/// override record whatever its variant holds) and every live variant
+/// (`live_roots`) a seed renders through nested instances, at any depth.
+///
+/// Walked over the variant graph rather than the seeds' subtrees: each live
+/// root's instances name the variants that contain them, so the walk visits
+/// live roots and their instances only — however many other nodes a variant
+/// holds — and the visited set bounds it.
+fn live_variant_closure(
+    pool: &crate::scene::shapes_pool::ShapesPool,
+    seeds: std::collections::HashSet<u32>,
+    live_roots: &std::collections::HashSet<u32>,
+) -> std::collections::HashSet<u32> {
+    // containing variant → the live roots it renders an instance of.
+    let mut contained: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for &root in live_roots {
+        for instance in pool.instances_of(root) {
+            for owner in pool.owning_variants_of(instance) {
+                if owner != root {
+                    contained.entry(owner).or_default().push(root);
+                }
+            }
+        }
+    }
+    let mut out = seeds;
+    let mut stack: Vec<u32> = out.iter().copied().collect();
+    while let Some(variant) = stack.pop() {
+        if let Some(roots) = contained.get(&variant) {
+            for &root in roots {
+                if out.insert(root) {
+                    stack.push(root);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether `id` and every ancestor are visible.
+pub(super) fn shown_with_ancestors(
+    pool: &crate::scene::shapes_pool::ShapesPool,
+    mut id: u32,
+) -> bool {
+    for _ in 0..10_000 {
+        let Some(shape) = pool.get(id) else {
+            return true;
+        };
+        if !shape.visible {
+            return false;
+        }
+        if shape.parent == crate::scene::shapes_pool::ROOT_PARENT {
+            return true;
+        }
+        id = shape.parent;
+    }
+    false
+}
+
 /// Cancelling private metatile pixels must return its consumed tile work to
 /// the canonical dirty grid, even when old current-factor textures still exist.
 pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
@@ -192,6 +457,50 @@ impl RenderState {
     /// monotonic clock (which advances DURING this synchronous call, making the
     /// timeslice budget check live); a native driver passes an `Instant`-based one.
     pub fn render(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
+        // A logical frame begins when the previous one finished; a `Partial`
+        // render continues it.
+        let opens_program_frame = !self.program_frame_open;
+        if opens_program_frame {
+            self.program_frame_id = self.program_frame_id.wrapping_add(1);
+            self.program_frame_open = true;
+            // Sampled once per logical frame: every tile of it, across its
+            // `Partial` renders, draws the same instant.
+            // The injected clock, not the wall clock, so a host (or a test)
+            // decides what time it is. A clock that runs back reads as 0.
+            let now_ms = clock.now_ms();
+            let epoch_ms = *self.program_clock_epoch_ms.get_or_insert(now_ms);
+            self.program_time_s = ((now_ms - epoch_ms).max(0.0) / 1000.0) as f32;
+        }
+        // The pointer too: sampled once per logical frame, the previous
+        // frame's becoming `prevPointer`.
+        let pointer_moved = opens_program_frame && {
+            let next = self.program_pointer_frame.next(self.program_pointer_input);
+            let moved = next != self.program_pointer_frame;
+            self.program_pointer_frame = next;
+            moved
+        };
+        let frame = self.render_pass(budget_ms, clock, opens_program_frame, pointer_moved);
+        if frame == FrameType::Full {
+            self.program_frame_open = false;
+            // Something applied while this logical frame was open may have
+            // changed what is on screen: count again now, at its completion,
+            // rather than switch generations mid-frame. Nothing repaints here;
+            // an animating program found brings the next logical frame, which
+            // repaints it, and a pointer program counted wakes on the pointer.
+            if self.program_pointer_unsettled {
+                self.recount_live_programs();
+            }
+        }
+        frame
+    }
+
+    fn render_pass(
+        &mut self,
+        budget_ms: f64,
+        clock: &impl Clock,
+        opens_program_frame: bool,
+        pointer_moved: bool,
+    ) -> FrameType {
         assert!(
             self.has_background(),
             "set_background must be called before RenderState::render"
@@ -300,6 +609,12 @@ impl RenderState {
         // exactly this frame's work. `delta_apply_us` is reset here too (its
         // accumulation is attributed to the frame that consumes the delta).
         crate::metrics::reset_frame_metrics();
+        let compiles = state.programs.compile_count();
+        let new_compiles = compiles.saturating_sub(state.program_compiles_reported);
+        state.program_compiles_reported = compiles;
+        crate::metrics::with_metrics(|m| {
+            m.program_compiles = new_compiles.min(u32::MAX as u64) as u32
+        });
 
         // PER-FRAME LOD UPDATE (8c.1). Recompute the held LOD flags from the live
         // scale WITH hysteresis; if a content-affecting flag flipped, drop the
@@ -387,6 +702,31 @@ impl RenderState {
         // gray placeholder this frame, and `upgrade_deferred_assets` dirties its
         // tiles so the next frame pops to the real image. Each upload re-applies the
         // gated-mipmap decision for this frame's footprint.
+        // A new logical frame repaints every live program on screen at its new
+        // `time`; the `Partial` renders that continue it reuse that decision.
+        // Before the snapshot pre-pass, which re-bakes the instances it frees.
+        if opens_program_frame {
+            // A state its node has not stepped for a while (off screen, or
+            // below the live threshold) is released without waiting for
+            // pressure; it starts again when its node is next drawn.
+            let idle_before = state
+                .program_frame_id
+                .saturating_sub(PROGRAM_STATE_IDLE_FRAMES);
+            state.programs.evict_states(idle_before, usize::MAX);
+            let bake_vp = state.bake_viewport();
+            let (visible, _) = visible_interest_rects(&bake_vp);
+            let shown = repaint_live_programs(state, &visible, &bake_vp, pointer_moved);
+            state.program_live_visible = shown.animating;
+            state.program_pointer_live_visible = shown.pointer;
+            state.program_pointer_unsettled = false;
+        }
+        let live_programs = state.program_live_visible;
+        let pointer_programs = state.program_pointer_live_visible;
+        crate::metrics::with_metrics(|m| {
+            m.program_live_visible = live_programs;
+            m.program_pointer_live_visible = pointer_programs;
+        });
+
         let decode_start = crate::metrics::now();
         // S1: time-gate the upload loop to a FRACTION of the frame budget so a heavy
         // batch can't starve paint — the rest is retried next frame (decode is
@@ -430,10 +770,23 @@ impl RenderState {
         // B.1a — the pre-pass returns the RESOLVED snapshots keyed
         // `(variant_id, props_hash)` PLUS the per-instance `props_hash` map the
         // walk reads back so its lookup key matches the bake key.
+        // On-demand effect bakes made from here on belong to this render, and
+        // share its one budget (variant snapshots, pre-pass, tiles, compose).
+        let projection_epoch = state.projection_epoch;
+        state
+            .program_effect_occurrences
+            .get_mut()
+            .begin_render(projection_epoch);
+        state.program_effect_compose_deferred = false;
         let (instance_images, instance_hashes) = snapshot_referenced_variants(state);
         crate::metrics::with_metrics(|m| {
             m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
         });
+        // Program effects: bake each visible program-effect node's subtree once
+        // (after the instance pre-pass, so nested instances blit their
+        // snapshots), for every tile below to sample.
+        let incomplete_effect_bakes =
+            super::program_effects::bake_program_effects(state, &instance_images, &instance_hashes);
 
         // The schedule + paint operate in BAKE tile space (the stable scale the
         // grid is indexed at), NOT the live continuous scale — so a scheduled tile's
@@ -692,7 +1045,8 @@ impl RenderState {
             && state.resource_needs.complete
             && !state.resource_needs.uploads_pending
             && !state.resource_needs.text.pending();
-        let frame_type = {
+        let program_frame = state.program_frame();
+        let (frame_type, deferred_effects) = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
             let pool = &state.pool;
@@ -726,6 +1080,12 @@ impl RenderState {
             // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
             // text node just above; paint only blits the cached paragraphs).
             let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
+            // The frame's programs: fills read their shaders (and step their
+            // state, once per frame) through this.
+            let programs = LivePrograms::new(&mut state.programs, program_frame)
+                .with_effect_content(&state.program_effect_frame_bakes)
+                .with_occurrence_bakes(&state.program_effect_occurrences)
+                .with_live_content(&state.program_live_content);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
             let lod = state.lod_flags;
@@ -761,6 +1121,7 @@ impl RenderState {
                         &images,
                         &instances,
                         &text_layouts,
+                        &programs,
                         bleed_scratches,
                         lod,
                         fast_mode,
@@ -828,6 +1189,7 @@ impl RenderState {
                             &images,
                             &instances,
                             &text_layouts,
+                            &programs,
                             bleed_scratches,
                             lod,
                             fast_mode,
@@ -901,6 +1263,7 @@ impl RenderState {
                     &images,
                     &instances,
                     &text_layouts,
+                    &programs,
                     lod,
                 );
                 crate::metrics::with_metrics(|m| {
@@ -909,7 +1272,31 @@ impl RenderState {
                     m.phantom_us = crate::metrics::elapsed_us(phantom_start);
                 });
             }
-            frame_type_result
+            (frame_type_result, programs.take_deferred_effect_regions())
+        };
+        // Occurrences drawn without their program effect for want of this
+        // render's on-demand bake budget: repaint their tiles in place on a
+        // later render, which bakes the next share of them.
+        let frame_type = if deferred_effects.is_empty() && incomplete_effect_bakes.is_empty() {
+            frame_type
+        } else {
+            let bake_factor = bake_vp.factor();
+            let regions = deferred_effects
+                .iter()
+                .map(|region| crate::tiles::grid::Bounds {
+                    x: region.left,
+                    y: region.top,
+                    w: region.width(),
+                    h: region.height(),
+                })
+                .chain(incomplete_effect_bakes.iter().copied());
+            for bounds in regions {
+                let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr);
+                for tile in range.tiles() {
+                    mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
+                }
+            }
+            FrameType::Partial
         };
 
         // METRICS (8a.1): tiles still scheduled but unpainted when the frame
@@ -1055,7 +1442,9 @@ impl RenderState {
                                 return true;
                             }
                             textures.contains(t)
-                                && bake_factors.get(&t).is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
+                                && bake_factors
+                                    .get(&t)
+                                    .is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
                         })
                 },
             );
@@ -1117,6 +1506,7 @@ impl RenderState {
         let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
         let effective_type = if handoff_bake_owed
+            || state.program_effect_compose_deferred
             || deferred_bakes
             || upgraded_assets
             || retile_owed

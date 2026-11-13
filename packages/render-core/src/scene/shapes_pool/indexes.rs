@@ -66,7 +66,8 @@ impl ShapesPool {
         self.instances_by_variant.contains_key(&id)
     }
 
-    /// The live instance ids that reference variant root `v` (owned — empty if
+    /// The live instance ids that may draw variant root `v` — through their
+    /// `instance_variant` or a swap / override-record target (owned — empty if
     /// none). Returned by value so the `&self` borrow is released before the caller
     /// re-dirties each instance's tiles via `&mut self` (collect-then-mutate).
     pub fn instances_of(&self, v: u32) -> Vec<u32> {
@@ -208,8 +209,11 @@ impl ShapesPool {
 
     /// Maintain the reverse `variant root → instances` index for one instance.
     /// Called at the SAME maintenance sites as `adjust_buckets`, but keyed on the
-    /// instance's `instance_variant` LINK (not its kind) — so a non-instance, or an
-    /// instance with no resolved variant (`None`), contributes nothing. `delta > 0`
+    /// variants the node may DRAW (`Shape::drawn_variants`: its `instance_variant`
+    /// link plus every swap / override-record target), not its kind — so a
+    /// node naming no variant contributes nothing. A swap target is drawn by
+    /// whoever selects it, so an edit inside it must reach them exactly as an
+    /// edit inside an `instance_variant` does. `delta > 0`
     /// links `instance_id` under `variant`; `delta < 0` unlinks it, pruning the key
     /// when its last instance leaves (so `is_variant_key` never reports a phantom).
     /// An in-place upsert whose `instance_variant` changed unlinks the OLD link
@@ -217,10 +221,15 @@ impl ShapesPool {
     pub(super) fn adjust_variant_index(
         &mut self,
         instance_id: u32,
-        variant: Option<u32>,
+        variants: &[u32],
         delta: isize,
     ) {
-        let Some(v) = variant else { return };
+        for &v in variants {
+            self.adjust_variant_link(instance_id, v, delta);
+        }
+    }
+
+    fn adjust_variant_link(&mut self, instance_id: u32, v: u32, delta: isize) {
         if delta > 0 {
             self.instances_by_variant
                 .entry(v)

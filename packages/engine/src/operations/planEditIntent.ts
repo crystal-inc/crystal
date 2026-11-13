@@ -6,7 +6,7 @@ import {
 } from '../tokens/binding/textFillSources';
 import { resolveTextRange } from '../nodes/text/textRange';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
-import { type Effect, type Fill, type Paint } from '@repo/paint';
+import { isProgramEffect, type BuiltinEffect, type Fill, type Paint } from '@repo/paint';
 import {
   getPropertyDefinition,
   cloneValueSource,
@@ -991,7 +991,7 @@ function readPropertyValue(
           );
           if (!fill) return [];
           if ('stopId' in property)
-            return fill.paint.type === 'solid' || fill.paint.type === 'image'
+            return fill.paint.type === 'solid' || fill.paint.type === 'image' || fill.paint.type === 'program'
               ? []
               : fill.paint.stops
                   .filter((stop) => stop.id === property.stopId)
@@ -1018,7 +1018,7 @@ function readPropertyValue(
       const value = Reflect.get(item, property.field);
       if ('stopId' in property) {
         const paint = value as import('@repo/paint').Paint;
-        return paint.type === 'solid' || paint.type === 'image'
+        return paint.type === 'solid' || paint.type === 'image' || paint.type === 'program'
           ? undefined
           : paint.stops.find((stop) => stop.id === property.stopId)?.color;
       }
@@ -1294,7 +1294,7 @@ function staleGradientStopBindings(
     const paint: Paint | undefined = items?.find(
       (item) => item.referenceId === key,
     )?.paint;
-    return paint && paint.type !== 'solid' && paint.type !== 'image'
+    return paint && paint.type !== 'solid' && paint.type !== 'image' && paint.type !== 'program'
       ? paint.stops.find((stop) => stop.id === binding.stopId)?.color
       : undefined;
   };
@@ -1338,10 +1338,12 @@ function detachedEffectBindings(
   const next = after.components.effects?.effects.find(
     (effect) => effect.referenceId === (previous?.referenceId ?? intent.itemId),
   );
-  if (!previous || !next) return [];
+  // A program effect has no built-in fields, so it has no built-in bindings.
+  if (!previous || !next || isProgramEffect(previous) || isProgramEffect(next))
+    return [];
   const kindChanged = previous.type !== next.type;
   const read = (
-    effect: Effect,
+    effect: BuiltinEffect,
     field: Extract<BindingTarget, { kind: 'effect' }>['field'],
   ): unknown =>
     field === 'offsetX'

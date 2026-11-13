@@ -9,12 +9,15 @@ import {
   measureInstanceOverrides,
 } from './instanceOverrideWire';
 
-export function measureNodeSections(sections: NodeSections): number {
+export function measureNodeSections(
+  sections: NodeSections,
+  registry: DeltaWireRegistry,
+): number {
   return (
-    measureBaseSections(sections) +
+    measureBaseSections(sections, registry) +
     (sections.instanceOverrides === undefined
       ? 0
-      : measureInstanceOverrides(sections.instanceOverrides))
+      : measureInstanceOverrides(sections.instanceOverrides, registry))
   );
 }
 

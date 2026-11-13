@@ -6,7 +6,7 @@ use super::providers::{DecodedAssets, TextLayouts};
 use super::tiles::update_subtree_tiles;
 use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME};
 use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
-use crate::render::effects::requires_live_backdrop;
+use crate::render::effects::bakes_into_snapshot;
 use crate::render::instances::{
     referenced_variant_ids, resolved_painted_outset, snapshot_bake_bounds, snapshot_blit_rect,
     snapshot_factor_stepped,
@@ -71,7 +71,8 @@ pub(super) struct VariantFacts {
 /// scan has not proven the subtree safe to isolate and the inline path is always
 /// correct — only slower.
 ///
-/// A nested INSTANCE contributes its own variant's effects but NOT its def-ids.
+/// A nested INSTANCE contributes its own variant's effects — and those of every
+/// variant a swap or override record may put in its place — but NOT its def-ids.
 /// The bake renders such a node through the walk's inline fallback (the snapshot
 /// pass hands it an `EmptyInstanceProvider`), so a backdrop effect one hop down
 /// lands on this isolated surface just the same. Its def-ids belong to that
@@ -104,14 +105,26 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
             }
             if s.effects
                 .iter()
-                .any(|e| e.visible && requires_live_backdrop(e))
+                .any(|e| e.visible && !bakes_into_snapshot(e))
+            {
+                needs_live_backdrop = true;
+            }
+            // A nested instance's own override records draw over its variant,
+            // so an effect they carry lands in this bake just the same.
+            if s.instance_overrides
+                .as_ref()
+                .is_some_and(|overrides| normalized_overrides_force_inline(&overrides.records))
             {
                 needs_live_backdrop = true;
             }
             if s.text.is_some() {
                 text_ids.push(id);
             }
-            if let Some(nested) = s.instance_variant {
+            // Every variant the walk may resolve this node (or an instance under
+            // it) to: its own, and each swap / override-record target. The pool
+            // indexes all of them as drawn by this node, so an edit inside any
+            // of them invalidates these facts.
+            for nested in s.drawn_variants() {
                 stack.push((nested, false));
             }
         }
@@ -130,13 +143,13 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
     }
 }
 
-fn normalized_overrides_need_live_backdrop(overrides: &[InstanceNodeOverride]) -> bool {
+fn normalized_overrides_force_inline(overrides: &[InstanceNodeOverride]) -> bool {
     overrides.iter().any(|override_| {
         override_.section_mask & SECTION_BIT_EFFECTS != 0
             && override_
                 .effects
                 .iter()
-                .any(|effect| effect.visible && requires_live_backdrop(effect))
+                .any(|effect| effect.visible && !bakes_into_snapshot(effect))
     })
 }
 
@@ -409,7 +422,15 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
     // subtree walks run ONCE after an edit and are skipped on every sweep frame.
     // Output is byte-identical either way — the cached values are exactly what the
     // per-frame rebuild produced.
-    ensure_variant_facts(state, referenced.iter().copied());
+    // An instance's own values and records may swap the instances nested in its
+    // variant: the variants they select are drawn by its group too.
+    let alternates: Vec<u32> = state
+        .pool
+        .instance_ids()
+        .filter_map(|iid| state.pool.get(iid))
+        .flat_map(|s| s.alternate_variants())
+        .collect();
+    ensure_variant_facts(state, referenced.iter().copied().chain(alternates));
     let variant_facts = &state.variant_facts;
     let mut instance_hashes = HashMap::new();
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
@@ -446,9 +467,17 @@ fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGr
             s.instance_appearance_overrides,
             normalized_hash,
         );
+        // A variant this instance swaps in that draws an effect a snapshot
+        // cannot hold keeps the group inline, as its own variant would. A
+        // variant without facts has not been scanned: not proof of safety.
         if s.instance_appearance_overrides != 0
-            || s.instance_overrides.as_ref().is_some_and(|overrides| {
-                normalized_overrides_need_live_backdrop(&overrides.records)
+            || s.instance_overrides
+                .as_ref()
+                .is_some_and(|overrides| normalized_overrides_force_inline(&overrides.records))
+            || s.alternate_variants().any(|alt| {
+                variant_facts
+                    .get(&alt)
+                    .is_none_or(|facts| facts.needs_live_backdrop)
             })
         {
             inline_only_groups.insert((vid, h));
@@ -664,6 +693,7 @@ pub(super) fn snapshot_referenced_variants(
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
         // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`.
+        let program_frame = state.program_frame();
         let RenderState {
             ctx,
             snapshot_pool,
@@ -672,8 +702,19 @@ pub(super) fn snapshot_referenced_variants(
             modifiers,
             text_layout,
             text_override_layout,
+            programs,
+            program_effect_occurrences,
+            program_live_content,
             ..
         } = state;
+        // Program fills inside the variant draw as they do on the canvas. A
+        // variant holding a program EFFECT is kept off this path (registry
+        // `RequiresLiveFrame`); should one reach it anyway, its occurrences
+        // bake within the render's shared budget, and a bake that had to leave
+        // one out is not kept (below).
+        let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
+            .with_occurrence_bakes(program_effect_occurrences)
+            .with_live_content(program_live_content);
         // The layouts this frame's text pre-pass produced — the same ones a tile
         // paint reads. The pre-pass runs FIRST for exactly this reason.
         let text = TextLayouts(text_layout, text_override_layout);
@@ -706,6 +747,7 @@ pub(super) fn snapshot_referenced_variants(
                     factor,
                     overrides.as_ref(),
                     &text,
+                    &programs,
                 );
                 let snapshot = surface.image_snapshot();
                 crate::metrics::bump_instance_rebakes();
@@ -713,6 +755,15 @@ pub(super) fn snapshot_referenced_variants(
                 Some((snapshot, bytes))
             })
             .cloned();
+        // An effect occurrence the bake could not include within budget:
+        // draw this snapshot now, but do not keep it — it bakes again on the
+        // next render (which the frame is kept `Partial` for).
+        let incomplete = !programs.take_deferred_effect_regions().is_empty();
+        drop(programs);
+        if incomplete {
+            snapshot_pool.invalidate(key);
+            state.program_effect_compose_deferred = true;
+        }
 
         if let Some(image) = image {
             out.insert((vid, h), (image, blit));
@@ -757,6 +808,7 @@ mod tests {
         kind: crate::scene::paint_data::EffectKind,
     ) -> crate::scene::paint_data::Effect {
         crate::scene::paint_data::Effect {
+            program: None,
             kind,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -869,6 +921,52 @@ mod tests {
     }
 
     #[test]
+    fn a_nested_instance_record_or_swap_target_with_a_live_effect_is_seen() {
+        use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, PropValue};
+        let live = || visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur);
+        // Variant 10 nests instance 11 of plain component 20. 11's own record
+        // gives 20's child 21 a live effect.
+        let mut pool = ShapesPool::new();
+        pool.upsert(node(10, 0));
+        pool.upsert(node(20, 0));
+        pool.upsert(node(21, 20));
+        let mut nested = node(11, 10);
+        nested.kind = Kind::Instance;
+        nested.instance_variant = Some(20);
+        nested.instance_overrides = Some(InstanceOverrides {
+            hash: 1,
+            records: vec![InstanceNodeOverride {
+                source_id: 21,
+                section_mask: crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS,
+                effects: vec![live()],
+                ..InstanceNodeOverride::default()
+            }],
+        });
+        pool.upsert(nested.clone());
+        assert!(
+            collect_variant_facts(&pool, 10).needs_live_backdrop,
+            "record"
+        );
+
+        // Without the record, but with a swap value naming component 30, whose
+        // root carries the live effect.
+        let mut target = node(30, 0);
+        target.effects = vec![live()];
+        pool.upsert(target);
+        nested.instance_overrides = None;
+        nested.component_props = Some(vec![(5, PropValue::Ref(30))]);
+        pool.upsert(nested.clone());
+        assert!(collect_variant_facts(&pool, 10).needs_live_backdrop, "swap");
+
+        nested.component_props = None;
+        pool.upsert(nested);
+        assert!(
+            !collect_variant_facts(&pool, 10).needs_live_backdrop,
+            "neither"
+        );
+    }
+
+    #[test]
     fn a_background_blur_override_requires_inline_painting() {
         let override_ = InstanceNodeOverride {
             section_mask: crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS,
@@ -878,7 +976,7 @@ mod tests {
             ..InstanceNodeOverride::default()
         };
 
-        assert!(normalized_overrides_need_live_backdrop(&[override_]));
+        assert!(normalized_overrides_force_inline(&[override_]));
     }
 
     #[test]

@@ -573,7 +573,7 @@ function perSideWriteReachMax(leaf: BaseNode): number {
   const strokeOutset = getNodeStrokeOutset(leaf);
   const fx = [0, 0, 0, 0]; // left, top, right, bottom
   for (const e of leaf.components.effects?.effects ?? []) {
-    if (!e.visible) continue;
+    if (!e.visible || e.type === 'program') continue;
     const grow = (e.spread ?? 0) + 1.5 * e.radius;
     const dx = e.offset?.x ?? 0;
     const dy = e.offset?.y ?? 0;
