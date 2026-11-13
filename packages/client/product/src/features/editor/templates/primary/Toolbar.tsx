@@ -4,6 +4,7 @@ import type {
 } from '@repo/api-contracts';
 import { useState } from 'react';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   useAiMode,
   useToolShortcuts,
@@ -112,9 +113,10 @@ export function PrimaryToolbar({
   const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
   const [introDismissed, setIntroDismissed] = useState(false);
   const [chosenModelId, setChosenModelId] = useState<string | null>(null);
+  const choices = modelPickerChoices(availableModels);
   const modelId =
-    availableModels.find((model) => model.id === chosenModelId)?.id ??
-    availableModels.find((model) => model.availability === 'available')?.id ??
+    choices.find((model) => model.id === chosenModelId)?.id ??
+    choices[0]?.id ??
     '';
   const aiOpen =
     aiAvailable &&

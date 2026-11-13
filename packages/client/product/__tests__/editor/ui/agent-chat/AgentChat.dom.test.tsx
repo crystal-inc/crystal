@@ -3727,7 +3727,7 @@ it.each([
 it.each([
   ['device:claude-code-cli:claude-sonnet-5-5', 'device:claude-code-cli:claude-opus-5-5', true],
   ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', true],
-  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-5.6-luna', false],
+  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-6.1-terra', false],
 ] as const)('handles confirmation for a model switch from %s to %s', async (from, to, confirmation) => {
   const user = userEvent.setup();
   const chat = value();

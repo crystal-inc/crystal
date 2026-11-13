@@ -5,6 +5,7 @@ import {
   agentTurnFailureNotice,
   GENERIC_DELIVERY_FAILURE,
 } from '@/features/ai-agent/domain/aiNotices';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import type { AgentSessionService } from './agentSessionService';
 import { captureAgentChatLaunch, startAgentChat } from './startAgentChat';
 import { waitForAgentTurnEnd } from './waitForAgentTurnEnd';
@@ -37,8 +38,8 @@ export type AgentTaskEnd =
 
 /**
  * The model a task runs on: the one the user last chose for this document (its
- * newest session's model) while it is still available, else the first
- * available model — what a new chat in the AI panel starts with.
+ * newest session's model) while it remains a picker choice, else the first
+ * available choice — what a new chat in the AI panel starts with.
  */
 export async function chooseAgentTaskModel(
   service: Pick<AgentSessionService, 'listModels' | 'listSessions'>,
@@ -48,9 +49,7 @@ export async function chooseAgentTaskModel(
     service.listModels(documentId),
     service.listSessions(documentId).catch(() => []),
   ]);
-  const available = catalog.models.filter(
-    (model) => model.availability === 'available',
-  );
+  const available = modelPickerChoices(catalog.models);
   const lastUsed = sessions[0]?.model.id;
   return (
     available.find((model) => model.id === lastUsed) ?? available[0] ?? null
