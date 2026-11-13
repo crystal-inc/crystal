@@ -236,3 +236,21 @@ Sprawdź IDs, ownership/grants, historię/bytes dokumentów i diagnostykę. Kod2
 Nieudany deploy przywraca poprzedni kod i kończy się błędem. Gdy poprzednie wydanie nie ma kontraktu deployment-health, helper może osobno zgłosić odzyskaną legacy liveness, lecz readiness Teams pozostaje niezweryfikowane. Manual `--rollback` wymaga sprawdzonego wydania contract2 i ponownego preflight konfiguracji; nie akceptuje starych, niekompatybilnych celów. Powrót kodu nie cofa SQL, markerów cutover, odwołanych grantów ani anulowanych zaproszeń. Wydanie powrotne musi umieć czytać aktualną authority V2. Odtworzenie danych to osobna zatwierdzona operacja przy zatrzymanym intake/API, z możliwą utratą zapisów po backupie — wcześniejsza sekcja backup/restore pozostaje obowiązująca.
 
 Operator dokumentuje odbiór na prawdziwej domenie i dwóch podpisanych aplikacjach macOS: rejestracja/confirm, faktyczny mail zaproszenia, Open Crystal zarówno cold jak warm, zachowany cel po logowaniu i osobny Accept; uprawnienia Edit/View i odmowa zapisu dla View; równoczesne zmiany dokumentu z obu Maców, restart/reconnect i trwałość; odebranie członkostwa/grantu ze skuteczną odmową po reconnect. Cloudflare Tunnel musi przekazywać WebSocket upgrade `/realtime/workspace` i obsługiwać długie połączenia; sprawdź realne wss, nie tylko curl. Monitoruj osobne notification/invitation/trash/preview workers i backlog. Zmierz reprezentatywne latency/storage/DB pool/reconnect; testy izolowane nie ustanawiają throughput produkcji. Zapisz dowody admin readiness bez ujawniania bearerów, migrowane zakresy i ID backupu wraz z próbą odtworzenia.
+
+## Zaproszenia Crystal Invites na iOS
+
+1. Wdróż API z migracją zaproszeń. W `/etc/crystal/api.env` ustaw `PRODUCT_INVITES_TOKEN_KEY` i `PRODUCT_INVITES_LANDING_KEY`. Wygeneruj każdy osobno przez `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`. Zachowaj klucz tokenów w kolejnych wdrożeniach. Ustaw `PRODUCT_INVITES_LANDING_ORIGIN`, jeśli landing działa poza `https://crystal.design`. API po włączeniu zaproszeń automatycznie dopuszcza origin natywnej aplikacji iOS.
+2. Ustaw ten sam `PRODUCT_INVITES_LANDING_KEY` jako sekret Workera, a publiczny adres API jako `PRODUCT_INVITES_API_ORIGIN`. Wdróż landing z `/invite` i `/download`. Aplikacja korzysta z istniejącego transportu SMTP Crystal.
+3. Przyznaj wybranym aktywnym, zweryfikowanym kontom role organizatorów. Przykład dla jednego adresu w konsoli `psql` z połączeniem operatora:
+
+   ```sql
+   INSERT INTO product_access_invite_organizers (user_id)
+   SELECT user_id FROM auth_users
+   WHERE normalized_email = 'organizer@example.com' AND account_state = 'active' AND email_verified
+   ON CONFLICT (user_id) DO NOTHING;
+   ```
+
+   Usunięcie wpisu odbiera danemu kontu dostęp do panelu organizatora. Uprawnienia przyznane odbiorcom są przypisane do ich kont.
+4. Zainstaluj lokalny build Release z repo [Crystal Invites](https://github.com/crystal-inc/crystal-invites-mobile) na urządzeniach organizatorów. Z konta z uprawnieniami sprawdź skan, wysyłkę wpisanego e-maila, historię i działanie linku do pobrania.
+
+Ustaw `PRODUCT_INVITES_EMISSIONS_ENABLED=false`, aby wstrzymać wystawianie kodów i zaproszenia wysyłane ręcznie. `PRODUCT_INVITES_RESERVATIONS_ENABLED=false` wstrzymuje nowe otwarcia. Przy obu przełącznikach API obsługuje rozpoczęte rezerwacje oraz kolejkę poczty.
