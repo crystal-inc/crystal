@@ -18,6 +18,7 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   captureAgentChatLaunch,
   startAgentChat,
@@ -213,9 +214,7 @@ export function useWorkSpaceValue({
       : catalogFailed
         ? 'error'
         : 'loading';
-    const available = models.filter(
-      (model) => model.availability === 'available',
-    );
+    const available = modelPickerChoices(models);
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       title: session.title
