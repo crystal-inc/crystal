@@ -24,3 +24,19 @@ Production is the `crystal-landing` Cloudflare Worker on the Custom Domain `crys
 6. Merge or push the deployment configuration to `main`. After validation passes, GitHub Actions applies D1 migrations, creates or updates the Worker, and Cloudflare attaches `crystal.design`, provisions its DNS record, and issues TLS.
 
 The D1 Database ID is a non-secret resource identifier and belongs in `wrangler.jsonc`. Do not store the Cloudflare token or account ID in repository files. Pull requests build and validate without any production credentials and do not publish preview Workers.
+
+## Crystal download attribution
+
+Set `PRODUCT_INVITES_API_ORIGIN` and `PRODUCT_INVITES_LANDING_KEY` on the
+Worker. Deploy the backend with `POST /auth/product-invites/public/download`
+and deploy the Worker together before sending invite emails with download
+receipts. The Worker sends an invite receipt to Crystal only after someone
+clicks an installer. Loading the page or previewing the email link leaves
+invite status unchanged. Installer links go directly to GitHub.
+
+To enable optional PostHog analytics, set `ANALYTICS_POSTHOG_HOST` to the
+project's ingestion host (for the EU project, `https://eu.i.posthog.com`) and
+`ANALYTICS_POSTHOG_TOKEN` to its project capture token. The Worker captures
+the first visible pageview and explicit download clicks using a random ID
+for that page. Clicks include installer architecture and an aggregate source.
+PostHog receives no invitation receipts, email addresses, notes, or URLs.
