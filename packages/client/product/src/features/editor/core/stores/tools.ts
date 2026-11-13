@@ -26,6 +26,7 @@ interface ToolState {
   setTool: (tool: ToolId) => void;
   setSubTool: (tool: ToolId, subTool: string) => void;
   setPendingDrop: (drop: PendingDrop | null) => void;
+  finishImagePlacement: () => void;
 }
 
 function exitActiveTextEditing(): void {
@@ -56,7 +57,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
       exitActiveTextEditing();
       if (tool !== 'move') {
         useSelectionStore.getState().setHovered(null);
-        observeFeature(`tool.${tool}`);
+        if (tool !== 'image') observeFeature(`tool.${tool}`);
       }
     }
     set({ activeTool: tool, pendingDrop: null });
@@ -71,7 +72,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
       exitActiveTextEditing();
       if (tool !== 'move') {
         useSelectionStore.getState().setHovered(null);
-        observeFeature(`tool.${tool}`);
+        if (tool !== 'image') observeFeature(`tool.${tool}`);
       }
     }
     set((state) => ({
@@ -81,5 +82,14 @@ export const useToolStore = create<ToolState>((set, get) => ({
     }));
   },
 
-  setPendingDrop: (drop) => set({ pendingDrop: drop }),
+  setPendingDrop: (drop) =>
+    set(
+      drop ? { pendingDrop: drop, activeTool: 'image' } : { pendingDrop: null },
+    ),
+
+  finishImagePlacement: () => {
+    const state = get();
+    if (state.activeTool === 'image' && state.pendingDrop === null)
+      state.setSubTool('move', 'move');
+  },
 }));

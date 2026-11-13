@@ -76,7 +76,7 @@ describe('Custom frame presets', () => {
   it('expands the collapsed Custom group when its + is clicked', async () => {
     const { user } = await renderPanel();
 
-    // The panel opens on Phone, so Custom is collapsed and `Section` renders no
+    // The panel opens on Desktop, so Custom is collapsed and `Section` renders no
     // body. One click has to do both jobs — expand the group AND start the
     // entry — or the form is mounted somewhere the user cannot see it.
     expect(

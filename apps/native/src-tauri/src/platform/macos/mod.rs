@@ -7,6 +7,8 @@ pub mod app_icon;
 pub mod app_updates;
 pub mod color_sampler;
 pub mod cursor;
+pub mod file_clipboard;
+pub mod file_drop;
 pub mod file_picker;
 pub mod sandbox;
 pub mod toolbar_glass;

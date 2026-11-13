@@ -9,6 +9,7 @@ import {
   useAiMode,
   useToolShortcuts,
   useActiveTool,
+  usePendingDrop,
 } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
@@ -107,6 +108,7 @@ export function PrimaryToolbar({
 }: PrimaryToolbarProps) {
   const samplingEditor = useToolShortcuts();
   const { activeTool } = useActiveTool();
+  const { pendingDrop } = usePendingDrop();
   const { aiActive, toggleAi, available: aiAvailable } = useAiMode();
   const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
   const [introDismissed, setIntroDismissed] = useState(false);
@@ -154,7 +156,18 @@ export function PrimaryToolbar({
         />
       )}
       <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
-        <div className='flex flex-col items-stretch gap-2'>
+        <div className='relative flex flex-col items-stretch gap-2'>
+          {pendingDrop ? (
+            <div
+              className='pointer-events-none absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg px-3 py-1.5 text-section-label text-foreground'
+              style={{
+                background: 'var(--panel-bg)',
+                border: '0.5px solid var(--panel-border)',
+              }}
+            >
+              Click where you want to place · Escape to cancel
+            </div>
+          ) : null}
           {aiOpen ? (
             <ToolbarAiChatInput
               autoFocus={shouldFocusAiInput}
