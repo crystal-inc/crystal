@@ -29,8 +29,6 @@ import {
   AppearanceInputs,
   BehaviorSection,
   ImageInputs,
-  PageSection,
-  PreferencesSection,
   PathEditSection,
   ComponentSection,
   AlignDistributeSection,
@@ -82,12 +80,7 @@ function PropertiesPanelContent() {
         </div>
       );
     case 'default':
-      return (
-        <Properties.Stack gap='0' className='pt-3'>
-          <PageSection />
-          <PreferencesSection />
-        </Properties.Stack>
-      );
+      return null;
   }
 }
 

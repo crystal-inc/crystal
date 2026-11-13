@@ -1,17 +1,17 @@
-import type { ReactNode, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { AgentFileMention } from '@repo/api-contracts';
 import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
 import { resolveAgentAttachmentPreview } from '@/features/agent/application/resolveAgentAttachmentPreview';
 import type { ResolveAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { useCanvasChatReferences } from '@/features/editor/ui/ai/composer/useCanvasChatReferences';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
-import { useCallback, useRef, useState } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import { useCallback, useRef } from 'react';
 import { AGENT_LOOK_IMAGE_ALT } from '@/features/ai-agent/domain/aiNotices';
 import { useAgentChat } from '@/features/agent/hooks/useAgentChat';
 import type { UseAgentChatInput } from '@/features/agent/hooks/useAgentChatCore';
 import { useAgentLookImage } from '@/features/agent/queries/useAgentLookImage';
 import { AgentChat } from '@/features/editor/ui/agent-chat/AgentChat';
+import { useChatFileDrop } from '@/features/editor/ui/agent-chat/useChatFileDrop';
 import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
@@ -22,21 +22,20 @@ import {
   useAgentLocalFile,
   type AgentFileReference,
 } from '@/features/agent/queries/useAgentLocalFile';
-import { getClientHost } from '@/platform';
+import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
+import {
+  WORK_SURFACE_CORNER_RADIUS,
+  WORK_SURFACE_PANE_INSET,
+} from '@/shared/app-shell/metrics';
+import { AGENTS_CHAT_ATTRIBUTE } from './useChatComposerShortcut';
 
-function containsViewportPosition(
-  element: HTMLElement | null,
-  position: Readonly<{ x: number; y: number }>,
-): boolean {
-  if (!element) return false;
-  const bounds = element.getBoundingClientRect();
-  return (
-    position.x >= bounds.left &&
-    position.x <= bounds.right &&
-    position.y >= bounds.top &&
-    position.y <= bounds.bottom
-  );
-}
+const CHAT_COLUMN_STYLE = {
+  background: PANE_TRAY_FILL,
+  '--chat-drop-radius': `${WORK_SURFACE_CORNER_RADIUS}px`,
+  '--chat-drop-inset': `${WORK_SURFACE_PANE_INSET}px`,
+  '--app-prompt-tray-bg': 'var(--app-shell-bg)',
+  '--app-prompt-card-shadow': 'var(--app-raised-shadow)',
+} as CSSProperties;
 
 function LookImage({
   sessionId,
@@ -97,9 +96,11 @@ function LocalFile({
 /** The editor panel owns the presentation; the session hook owns its server state. */
 export function AgentChatPanel({
   editorRef,
+  header,
   ...input
 }: UseAgentChatInput & {
   editorRef?: RefObject<AiPromptEditorHandle | null>;
+  header?: ReactNode;
 }) {
   const chat = useAgentChat(input);
   const projects = useWorkspaceProjects(input.documentId);
@@ -108,8 +109,14 @@ export function AgentChatPanel({
   const composerRef = editorRef ?? localComposerRef;
   useCanvasChatReferences(composerRef);
   const panelRef = useRef<HTMLElement>(null);
-  const [dropActive, setDropActive] = useState(false);
-  const addPickedFiles = chat.actions.addPickedFiles;
+  const drop = useChatFileDrop(
+    panelRef,
+    chat.state.attachmentsAvailable !== false,
+    (files, position) => {
+      const attached = chat.actions.addPickedFiles(files);
+      composerRef.current?.insertAttachments(attached, position);
+    },
+  );
 
   const resolveAttachmentPreview = useCallback<ResolveAttachmentPreview>(
     async (attachment) => {
@@ -125,53 +132,17 @@ export function AgentChatPanel({
     [service, input.documentId, input.sessionId],
   );
 
-  useMountEffect(() => {
-    const fileHost = getClientHost().files;
-    if (!fileHost.subscribeLocalFileDrag) return;
-    let active = true;
-    let unsubscribe: (() => void) | undefined;
-    void fileHost
-      .subscribeLocalFileDrag((event) => {
-        if (!active) return;
-        // The on-device agent takes no attachments, so a drop is not offered.
-        if (service.attachmentsAvailable?.(input.documentId) === false) return;
-        if (event.type === 'leave') {
-          setDropActive(false);
-          return;
-        }
-        const inside = containsViewportPosition(
-          panelRef.current,
-          event.position,
-        );
-        if (event.type === 'drop') {
-          setDropActive(false);
-          if (inside) {
-            const attached = addPickedFiles(event.picked ?? []);
-            if (attached)
-              composerRef.current?.insertAttachments(attached, event.position);
-          }
-          return;
-        }
-        setDropActive(inside);
-      })
-      .then(
-        (stop) => {
-          if (active) unsubscribe = stop;
-          else stop();
-        },
-        () => undefined,
-      );
-    return () => {
-      active = false;
-      unsubscribe?.();
-    };
-  });
   return (
     <section
       ref={panelRef}
       aria-label='AI conversation'
-      className='relative flex min-h-0 flex-1 flex-col'
+      {...{ [AGENTS_CHAT_ATTRIBUTE]: '' }}
+      data-chat-file-drop-active={drop.active ? '' : undefined}
+      className='relative flex min-h-0 min-w-0 flex-1 flex-col'
+      style={CHAT_COLUMN_STYLE}
+      {...drop.handlers}
     >
+      {header}
       <AgentChatProjectEvents
         key={input.documentId}
         documentId={input.documentId}
@@ -288,17 +259,6 @@ export function AgentChatPanel({
           <AgentChat.Composer />
         </div>
       </AgentChat.Provider>
-      {dropActive ? (
-        <div
-          role='status'
-          aria-label='Drop files to attach'
-          className='pointer-events-none absolute inset-2 z-[70] flex items-center justify-center rounded-xl border-2 border-dashed border-foreground bg-app-surface-bg'
-        >
-          <span className='rounded-[12px] bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
-            Drop files to attach
-          </span>
-        </div>
-      ) : null}
     </section>
   );
 }

@@ -5,12 +5,15 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
+import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
+import { getClientHost, type PickedFile } from '@/platform';
 
 const image: AiAttachmentRef = {
   id: 'photo',
@@ -20,6 +23,16 @@ const image: AiAttachmentRef = {
 };
 const reference = '[[attachment:photo]]';
 afterEach(cleanup);
+
+function stubClipboardFiles(read: () => Promise<readonly PickedFile[]>) {
+  const host = getClientHost().files;
+  Object.defineProperty(host, 'readClipboardFiles', {
+    value: read,
+    configurable: true,
+  });
+  return () => Reflect.deleteProperty(host, 'readClipboardFiles');
+}
+
 function Harness({
   initial = '',
   onSubmit = vi.fn(),
@@ -58,6 +71,116 @@ it('renders inline references from the controlled draft rather than inventing po
   render(<Harness initial='Please use the file' />);
   expect(within(screen.getByRole('textbox')).queryByRole('button')).toBeNull();
   expect(screen.getByText('photo.png')).toBeTruthy();
+});
+
+it('adds a video copied from Finder through the same attachment path as a picked file', async () => {
+  const video: PickedFile = {
+    name: 'Clip.mov',
+    localReference: {
+      path: '/tmp/Clip.mov',
+      name: 'Clip.mov',
+      previewUrl: 'asset:///tmp/Clip.mov',
+    },
+    toFile: vi.fn(),
+  };
+  const restore = stubClipboardFiles(async () => [video]);
+  try {
+    const onValueChange = vi.fn();
+    const onSubmit = vi.fn();
+    const attach = vi.fn((files: readonly PickedFile[]) =>
+      files.map(attachmentFromPickedFile),
+    );
+    render(
+      <AiChatInput
+        id='composer'
+        value=''
+        onValueChange={onValueChange}
+        onSubmit={onSubmit}
+        onAttachFiles={attach}
+      />,
+    );
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    fireEvent.paste(input, { clipboardData: { files: [], getData: () => '' } });
+    await waitFor(() => expect(attach).toHaveBeenCalledWith([video]));
+    expect(
+      within(input).getByRole('button', { name: 'Preview Clip.mov' }),
+    ).toBeTruthy();
+    expect(onValueChange).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[\[attachment:/),
+    );
+    expect(video.toFile).not.toHaveBeenCalled();
+  } finally {
+    restore();
+  }
+});
+
+it('keeps ordinary text pastes in order when the native clipboard reads finish out of order', async () => {
+  let finishFirst!: (files: readonly PickedFile[]) => void;
+  const first = new Promise<readonly PickedFile[]>((resolve) => {
+    finishFirst = resolve;
+  });
+  const restore = stubClipboardFiles(
+    vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockRejectedValueOnce(new Error('Clipboard unavailable')),
+  );
+  try {
+    render(<Harness attachments={[]} />);
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    fireEvent.paste(input, {
+      clipboardData: {
+        files: [],
+        getData: (type: string) => (type === 'text/plain' ? 'first ' : ''),
+      },
+    });
+    await act(async () => {
+      fireEvent.paste(input, {
+        clipboardData: {
+          files: [],
+          getData: (type: string) => (type === 'text/plain' ? 'second' : ''),
+        },
+      });
+    });
+    await act(async () => finishFirst([]));
+    expect(input.textContent).toBe('first second');
+  } finally {
+    restore();
+  }
+});
+
+it('replaces the original selection and preserves text inserted at its edge during the native read', async () => {
+  let finish!: (files: readonly PickedFile[]) => void;
+  const restore = stubClipboardFiles(
+    () => new Promise((resolve) => { finish = resolve; }),
+  );
+  const onValueChange = vi.fn();
+  const composer = (value: string) => (
+    <AiChatInput
+      id='composer'
+      value={value}
+      onValueChange={onValueChange}
+      onAttachFiles={() => []}
+    />
+  );
+  try {
+    const { rerender } = render(composer('abc'));
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    input.focus();
+    const text = input.querySelector('p')!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(text, 1, text, 2);
+    await act(async () => document.dispatchEvent(new Event('selectionchange')));
+    fireEvent.paste(input, {
+      clipboardData: { files: [], getData: () => 'P' },
+    });
+    input.blur();
+    rerender(composer('abXc'));
+    expect(input.textContent).toBe('abXc');
+    await act(async () => finish([]));
+    expect(onValueChange).toHaveBeenLastCalledWith('aPXc');
+  } finally {
+    restore();
+  }
 });
 it('appends files when the input is unfocused and clears references with the draft', async () => {
   const editorRef = createRef<AiPromptEditorHandle>();

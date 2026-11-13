@@ -11,8 +11,6 @@ export { EffectsInputs } from './EffectsInputs';
 export { AppearanceInputs } from './AppearanceInputs';
 export { CornerRadiusFields } from './CornerRadiusInputs';
 export { ImageInputs } from './ImageInputs';
-export { PageSection } from './PageSection';
-export { PreferencesSection } from './PreferencesSection';
 export { default as PathEditSection } from './PathEditSection';
 export { ComponentSection } from './ComponentSection';
 export { TokenThemeOverrideField } from './TokenThemeOverrideField';

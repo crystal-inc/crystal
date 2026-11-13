@@ -351,6 +351,33 @@ it('keeps open pages in Recent and deduplicates their multiple Space views', asy
   ).toEqual(['Sketches', doc.getPages()[0]!.name]);
 });
 
+it('uses compact tooltips in the Space tab strip', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  await user.click(await screen.findByRole('button', { name: 'Add new space' }));
+
+  const panel = within(pane(1));
+  const triggers = [
+    [panel.getByRole('tab', { name: 'New tab' }), 'New tab'],
+    [panel.getByRole('button', { name: 'Close New tab' }), 'Close New tab'],
+    [panel.getByRole('button', { name: 'Add tab' }), 'Add tab'],
+    [
+      screen.getByRole('button', { name: 'Split' }),
+      'Add panel below right',
+    ],
+  ] as const;
+  for (const [trigger, label] of triggers) {
+    await user.hover(trigger);
+    const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(tooltip.textContent).toBe(label);
+    expect(tooltip.classList.contains('text-caption')).toBe(true);
+    await user.unhover(trigger);
+  }
+});
+
 it('keeps the newest canvas featured and shows earlier canvas and web visits', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
   documents.push(doc);
@@ -397,6 +424,10 @@ it('keeps the newest canvas featured and shows earlier canvas and web visits', a
     recent.getByRole('button', { name: doc.getPages()[0]!.name }),
   ).toBeTruthy();
   expect(recent.getByRole('button', { name: 'example.com' })).toBeTruthy();
+  for (const tile of recent.getAllByRole('button')) {
+    expect(tile.hasAttribute('data-tooltip-trigger')).toBe(false);
+    expect(tile.hasAttribute('title')).toBe(false);
+  }
   fireEvent.click(
     within(pane(2)).getByRole('button', { name: 'Close Browser' }),
   );

@@ -7,7 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
-import { PageSection } from '@/features/editor/ui/properties/sections/PageSection';
+import { CanvasColorControl } from '@/features/editor/ui/values/color/CanvasColorControl';
 import {
   DEFAULT_CANVAS_PREFERENCES,
   useCanvasPreferencesStore,
@@ -23,7 +23,7 @@ afterEach(() => {
 
 /** The section edits the ACTIVE page, so one has to be active. */
 async function renderOnFirstPage() {
-  const result = await renderWithDoc(<PageSection />);
+  const result = await renderWithDoc(<CanvasColorControl />);
   act(() =>
     useActivePageStore.setState({
       activePageId: result.doc.getPages()[0]!.id,
@@ -35,21 +35,11 @@ async function renderOnFirstPage() {
 const pageBackground = (doc: WorkspaceDoc, index = 0) =>
   doc.getPages()[index]!.canvasBackground;
 
-describe('PageSection (empty-state canvas properties section)', () => {
-  it('renders collapsed by default — header present, body hidden', async () => {
-    await renderWithDoc(<PageSection />);
-    // The section header label is always rendered.
-    expect(screen.getByText('Canvas properties')).toBeTruthy();
-    expect(screen.queryByText('Canvas', { exact: true })).toBeNull();
-    // The body (pattern segmented control) is NOT rendered while collapsed.
-    expect(screen.queryByRole('button', { name: 'Dotted' })).toBeNull();
-  });
-
+describe('CanvasColorControl', () => {
   it("commits a typed canvas color to the active page, not the reader's default", async () => {
     const { user, doc } = await renderOnFirstPage();
 
-    await user.click(screen.getByRole('button', { name: 'Canvas properties' }));
-    await user.click(screen.getByRole('button', { name: /^#/ }));
+    await user.click(screen.getByRole('button', { name: /^Canvas color/ }));
     const hex = screen.getByRole('textbox', { name: 'Hex color' });
     await user.clear(hex);
     await user.type(hex, '#336699');
@@ -63,24 +53,26 @@ describe('PageSection (empty-state canvas properties section)', () => {
   });
 
   it('keeps each page its own background', async () => {
-    const { user, doc } = await renderWithDoc(<PageSection />, {
+    const { user, doc } = await renderWithDoc(<CanvasColorControl />, {
       setup: (workspace) => void workspace.addPage('Second'),
     });
     act(() =>
       useActivePageStore.setState({ activePageId: doc.getPages()[1]!.id }),
     );
-    await user.click(screen.getByRole('button', { name: 'Canvas properties' }));
-    await user.click(screen.getByRole('button', { name: 'Dotted' }));
+    await user.click(screen.getByRole('button', { name: /^Canvas color/ }));
+    const hex = screen.getByRole('textbox', { name: 'Hex color' });
+    await user.clear(hex);
+    await user.type(hex, '#336699');
+    await user.tab();
 
-    await waitFor(() => expect(pageBackground(doc, 1)?.pattern).toBe('dots'));
+    await waitFor(() => expect(pageBackground(doc, 1)?.color).toBe('#336699'));
     expect(pageBackground(doc, 0)).toBe(null);
   });
 
   it('commits a canvas color drag to the page when the pointer is released', async () => {
     const { user, doc } = await renderOnFirstPage();
 
-    await user.click(screen.getByRole('button', { name: 'Canvas properties' }));
-    await user.click(screen.getByRole('button', { name: /^#/ }));
+    await user.click(screen.getByRole('button', { name: /^Canvas color/ }));
     const area = screen.getByRole('application', {
       name: 'Color saturation and brightness',
     });
