@@ -7,6 +7,7 @@ import {
   useExportSettings,
 } from '../hooks/useExportSettings';
 import { ExportRow } from './ExportRow';
+import { VideoExportForNode } from './VideoExportControl';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /**
@@ -24,6 +25,9 @@ export function ExportSection({
     useExportSettings(selection.targets);
   const visibleSettings =
     settings.length > 0 ? settings : [makeDefaultExportSetting()];
+  // Video exports one node: with several selected there is no video control.
+  const only = selection.targets.length === 1 ? selection.targets[0] : null;
+  const videoNodeId = only?.target.kind === 'node' ? only.target.nodeId : null;
   const name = selection.nodes.length === 1 ? selection.nodes[0]!.name : null;
 
   return (
@@ -52,6 +56,9 @@ export function ExportSection({
             {name ? `Export ${name}` : 'Export selection'}
           </OverflowFadeText>
         </button>
+        {videoNodeId && (
+          <VideoExportForNode key={videoNodeId} targets={selection.targets} />
+        )}
       </Properties.Stack>
     </Properties.Section>
   );
