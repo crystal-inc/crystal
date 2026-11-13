@@ -43,8 +43,18 @@ export function useSharedLayers() {
     editor?.layout.maximizedPaneId === 'side' && editor.side !== null;
   const mainIsCanvas =
     editor?.mainContent?.adapter.descriptor.resource.kind !== 'browser';
+  const spaceViewId =
+    side?.descriptor.viewId === 'main-canvas'
+      ? editor?.borrowedMainId
+      : side?.descriptor.viewId;
+  const spacePane = editor?.panelSpace?.find(
+    (pane) => pane.activeViewId === spaceViewId,
+  );
   return {
     side,
+    canvasLayers: spacePane?.tabs.find(
+      ({ adapter }) => adapter.descriptor.viewId === spaceViewId,
+    )?.canvasLayers,
     maximized,
     /** Whether two canvases are on screen at once, Main beside the side one. */
     split:

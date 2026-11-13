@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 
@@ -20,12 +20,14 @@ const SECTION_HEADING_CLASS =
  */
 export function CardSectionHeading({
   id,
+  elementRef,
   open,
   fullWidth = false,
   onToggle,
   children,
 }: {
   id: string;
+  elementRef?: Ref<HTMLDivElement>;
   open: boolean;
   fullWidth?: boolean;
   onToggle(): void;
@@ -33,6 +35,7 @@ export function CardSectionHeading({
 }) {
   return (
     <div
+      ref={elementRef}
       id={id}
       role='heading'
       aria-level={2}
