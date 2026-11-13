@@ -240,6 +240,8 @@ Detached candidate rendering never borrows the ambient editor provider. Each hos
 - `renderInstrumentation` records lightweight development diagnostics.
 - `ssim`, `parityAttribution`, and `flipGateMetrics` compare render-core output with approved golden images and classify meaningful differences. They do not depend on another live renderer.
 
+`ExportChannel.exportNode` accepts two further options for frame-by-frame video export: `time` (seconds; programs in the node draw at that time) and `format: 'rgba'`, which returns raw straight RGBA8 bytes. The size of a raw frame is in `geometry.deviceWidth` / `deviceHeight`. Raw bytes count against `limits.maxBytes` like any encoded output. A render-core build without `_export_node_at` answers `failed`, as the selection and region exports do; callers check capability up front. Native passes the same time through `NodeExportRequest.time_s`.
+
 ## Public API and dependencies
 
 Consumers should prefer `@repo/renderer` exports. Explicit subpath exports exist only for narrow integration and test seams. When moving an exported module, update `package.json` and every consumer in the same change.

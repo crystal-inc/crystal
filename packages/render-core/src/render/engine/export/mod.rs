@@ -28,9 +28,13 @@ use crate::scene::shapes_pool::{
     local_affine, SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
 };
 
-/// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
+/// Format code as it crosses the FFI: `0` = PNG, `1` = JPEG, `2` = raw RGBA.
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
 pub(super) const EXPORT_FORMAT_JPEG: u32 = 1;
+/// No encoding: straight (unpremultiplied) RGBA8, row-major, top row first,
+/// `width · height · 4` bytes — the artifact's geometry gives the size. A video
+/// encoder's frame input.
+pub(super) const EXPORT_FORMAT_RGBA: u32 = 2;
 
 /// Encoder quality for the default opaque region (preview) bake. Dashboard
 /// cards are displayed at small sizes, so this trades a lossless
@@ -129,6 +133,11 @@ pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
         EXPORT_FORMAT_JPEG => Some(EncodedImageFormat::JPEG),
         _ => None,
     }
+}
+
+/// Whether a raster request may ask for `format`: an encoded image or raw RGBA.
+pub(super) fn raster_export_format_supported(format: u32) -> bool {
+    format == EXPORT_FORMAT_RGBA || export_encoded_format(format).is_some()
 }
 
 /// Node `id`'s WORLD VISUAL bounds `(origin_x, origin_y, w, h)` — its rotated

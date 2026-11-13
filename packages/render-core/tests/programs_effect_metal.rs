@@ -1058,6 +1058,7 @@ fn begin_png(
         format: PNG,
         quality: 100,
         contents_only: true,
+        time_s: 0.0,
     })
 }
 

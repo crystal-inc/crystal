@@ -154,6 +154,15 @@ including its declared bleed, and is reported `effect-rasterized`.
 - a PDF island holding such a node is not embedded, and is reported
   `effect-rasterization-failed`.
 
+**Export at a time.** A node export may carry a program time: the wasm host's
+`export_node_at` and the native `NodeExportRequest.time_s` (seconds, default 0;
+`export_node` is the time-0 call). Every program of that export draws at that time,
+with no pointer and nothing pressed. A stateful fill still draws its first state at
+the export time: nothing is stepped, so motion that depends on pointer or
+accumulated state is absent. Format code 2 returns raw straight RGBA8, row-major and
+unencoded, sized by the artifact's geometry. PDF, selection and region exports stay at
+time 0.
+
 ## Browser host
 
 `scripts/build-wasm.sh` builds `render_core.js` and `render_core.wasm` for `wasm32-unknown-emscripten`. JavaScript creates and registers the WebGL context; Rust wraps the active context in a Ganesh surface.

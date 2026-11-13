@@ -135,6 +135,7 @@
             format,
             quality,
             contents_only,
+            time_s: 0.0,
         });
         completed(drive_request(state, request_id, f64::INFINITY))
     }
@@ -286,6 +287,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
 
         assert_eq!(
@@ -393,7 +395,7 @@
         // before the frame pre-pass has populated any text layouts.
         assert!(!state.text_layout.contains_key(&TEXT_ID));
         let geometry = state.node_export_geometry(TEXT_ID, 1.0, true).expect("geometry");
-        let id = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let id = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
         let ExportOutcome::Completed(artifact) = drive_request(&mut state, id, f64::INFINITY) else { panic!("export must complete"); };
         let (_, width, height) = opaque_pixel_count(&artifact.bytes);
         assert_eq!((geometry.2, geometry.3), (50, 24), "frame cache is only an estimate before rendering");
@@ -416,7 +418,7 @@
                 if matches!(state.render(16.0, &clock), FrameType::Full) { break; }
             }
             assert!(!state.text_layout.contains_key(&TEXT_ID));
-            let id = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+            let id = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
             let ExportOutcome::Completed(artifact) = drive_request(&mut state, id, f64::INFINITY) else { panic!("export must complete"); };
             let (_, width, height) = opaque_pixel_count(&artifact.bytes);
             let geometry = artifact.node_geometry.expect("node export owns final geometry");
@@ -790,6 +792,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
         let mut changed = state.pool.get(inner_instance).expect("inner instance").clone();
         changed.component_props = Some(vec![(77, PropValue::Text("Live mutation".into()))]);
@@ -1033,7 +1036,7 @@
             (EXPORT_FORMAT_PNG, "PNG"),
             (EXPORT_FORMAT_JPEG, "JPG"),
         ] {
-            let ticket = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format, quality: 100, contents_only: true });
+            let ticket = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format, quality: 100, contents_only: true, time_s: 0.0 });
             let artifact = match drive_request(&mut state, ticket, f64::INFINITY) { ExportOutcome::Completed(artifact) => artifact, other => panic!("{other:?}") };
             assert_eq!(artifact.node_geometry, Some([0, 0, 20, 10]), "Slice framing is in its local crop axes");
             assert_eq!(state.node_export_geometry(2, 1.0, true), Some((0, 0, 20, 10)));
@@ -1091,6 +1094,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
         assert_eq!(
             crate::render::engine::render_target_allocation_count(),
@@ -1216,6 +1220,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
         assert_eq!(
             stepped.export_step(0.0, &clock),
@@ -1827,8 +1832,8 @@
             "the two requests must produce different bytes, or comparing them proves nothing",
         );
 
-        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
-        let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
+        let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
 
         let first = completed(drive_request(&mut state, first_id, f64::INFINITY));
         let second = completed(drive_request(&mut state, second_id, f64::INFINITY));
@@ -1862,12 +1867,12 @@
         let alone_1 = export_node_bytes(&mut state, 1, 1.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!alone_1.is_empty(), "the oracle export produced no bytes");
 
-        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
         // Leave it IN FLIGHT: a zero budget still advances once — every step makes
         // progress before it checks the clock — and then yields.
         assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
         // A non-positive scale is rejected before anything is allocated.
-        let rejected_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 0.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let rejected_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 0.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
 
         assert_eq!(
             completed(drive_request(&mut state, first_id, f64::INFINITY)),
@@ -1894,8 +1899,8 @@
         let alone_2 = export_node_bytes(&mut state, 2, 1.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!alone_2.is_empty(), "the oracle export produced no bytes");
 
-        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
-        let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true });
+        let first_id = state.begin_node_export(NodeExportRequest { node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
+        let second_id = state.begin_node_export(NodeExportRequest { node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true, time_s: 0.0 });
         assert_eq!(
             state.export_step(0.0, &clock),
             FrameType::Partial,
@@ -1933,6 +1938,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
         state
             .pool
@@ -1943,6 +1949,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
 
         assert_eq!(completed(drive_request(&mut state, old_id, 0.0)), expected);
@@ -1964,6 +1971,7 @@
         let mut state = two_rect_state().expect("second Metal state");
         let id = state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         state.pool.remove(1);
         assert_eq!(completed(drive_request(&mut state, id, 0.0)), expected);
@@ -1982,9 +1990,11 @@
         let mut state = two_rect_state().expect("second Metal state");
         let first = state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         let queued = state.begin_node_export(NodeExportRequest {
             node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         state.pool.remove(2);
         assert!(state.pool.get(2).is_none(), "fixture removal must change the live pool");
@@ -2007,6 +2017,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         };
         let active = state.begin_node_export(request(1));
         let cancelled_queued = state.begin_node_export(request(2));
@@ -2038,6 +2049,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
         assert_eq!(state.export_status(id), ExportStatus::Rejected);
         assert_eq!(state.take_export_outcome(id), Some(ExportOutcome::Rejected));
@@ -2062,6 +2074,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         };
         let first = state.begin_node_export(request(1));
         let over_cap = state.begin_node_export(request(3));
@@ -2113,6 +2126,7 @@
                 format: EXPORT_FORMAT_PNG,
                 quality: 100,
                 contents_only: true,
+                time_s: 0.0,
             });
             assert_eq!(
                 state.export_status(request),
@@ -2166,6 +2180,7 @@
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: true,
+            time_s: 0.0,
         });
         state.register_asset_rgba(7, [0, 255, 0, 255].repeat(4), 2, 2);
 
@@ -2215,9 +2230,11 @@
         let mut state = build().expect("third Metal state");
         let first = state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         let queued = state.begin_node_export(NodeExportRequest {
             node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         state.register_font(7, 7, replacement_bytes, 400, 0, 0);
 
@@ -2268,6 +2285,7 @@
         let completed_weak = retained_payloads(&mut completed_state);
         let completed_id = completed_state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         mutate_payloads(&mut completed_state);
         assert!(completed_weak.0.upgrade().is_some() && completed_weak.1.upgrade().is_some());
@@ -2278,9 +2296,11 @@
         let cancel_weak = retained_payloads(&mut cancel_state);
         let first = cancel_state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         let second = cancel_state.begin_node_export(NodeExportRequest {
             node_id: 2, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         mutate_payloads(&mut cancel_state);
         assert!(cancel_state.cancel_export(second));
@@ -2292,9 +2312,11 @@
         let rejected_weak = retained_payloads(&mut rejected_state);
         let active = rejected_state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         let rejected = rejected_state.begin_node_export(NodeExportRequest {
             node_id: 2, scale: 0.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         mutate_payloads(&mut rejected_state);
         assert!(matches!(drive_request(&mut rejected_state, active, f64::INFINITY), ExportOutcome::Completed(_)));
@@ -2305,6 +2327,7 @@
         let failed_weak = retained_payloads(&mut failed_state);
         let failed = failed_state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         mutate_payloads(&mut failed_state);
         let (id, mut job) = failed_state.export_queue.take_active().expect("active job");
@@ -2343,6 +2366,7 @@
         let mut state = build().expect("third Metal state");
         let first = state.begin_node_export(NodeExportRequest {
             node_id: 1, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: true,
+            time_s: 0.0,
         });
         let id = state.begin_region_export(request);
         assert!(state.pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
@@ -2531,7 +2555,7 @@
         state.pool.upsert(reference_parent);
         let reference = export_node_bytes(&mut state, 10, 1568.0 / 1896.6, EXPORT_FORMAT_PNG, 100, false);
         assert_eq!(artifact.bytes, reference, "fractional boundary pixels must match a single native scene bake");
-        let blocker = state.begin_node_export(NodeExportRequest { node_id: 11, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
+        let blocker = state.begin_node_export(NodeExportRequest { node_id: 11, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false, time_s: 0.0 });
         let retained = state.begin_selection_export(SelectionExportRequest { node_ids: vec![11, 12], scale: 1568.0 / 1896.6, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
         let mut changed = state.pool.get(11).unwrap().clone();
         changed.x = 300.0;
@@ -2585,7 +2609,7 @@
         register_lobster(&mut state);
         state.pool.upsert(lobster_overhang_text_shape(30.0, 0.0));
         state.pool.upsert(solid_rect_shape(2, 30.0, 150.0, 50.0, 20.0, 0xff0000ff));
-        let node = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
+        let node = state.begin_node_export(NodeExportRequest { node_id: TEXT_ID, scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false, time_s: 0.0 });
         let text_geometry = match drive_request(&mut state, node, f64::INFINITY) { ExportOutcome::Completed(artifact) => artifact.node_geometry.unwrap(), other => panic!("{other:?}") };
         assert!(text_geometry[2] > 50, "prepared ink must exceed the authored text box");
         let selection = state.begin_selection_export(SelectionExportRequest { node_ids: vec![TEXT_ID, 2], scale: 1.0, format: EXPORT_FORMAT_PNG, quality: 100, contents_only: false });
