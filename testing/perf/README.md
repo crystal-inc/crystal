@@ -140,10 +140,10 @@ and it fails with exactly that diff if `resetModuleGlobals()` is removed.
 What is reset, each through a seam owned by the module that owns the state
 (`@repo/product/editor-engine`'s `__resetForMeasurement`):
 
-1. **Eleven Zustand stores**, each a module-level `create(...)` — `scene`,
+1. **Nine Zustand stores**, each a module-level `create(...)` — `scene`,
    `selection`, `viewport`, `tools`, `theme`, `frameLock`, `activePage`,
-   `editing`, `canvasPreferences`, `focusMode`, `focusTwinReport`: exactly the
-   eleven `createStateProvider`'s `subscribe` fans out over, which makes them
+   `editing`, `canvasPreferences`: exactly the
+   nine `createStateProvider`'s `subscribe` fans out over, which makes them
    the complete set of product state the engine can observe. Restored via zustand's `getInitialState()`, so
    the reset cannot drift from any store's shape.
 2. **`creationPropertyMemory`** — the session-sticky creation-property
