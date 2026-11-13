@@ -70,6 +70,7 @@ export function VideoExportControl({
             aria-label='Frame rate'
             value={String(video.fps)}
             onChange={(v) => video.setFps(Number(v))}
+            disabled={video.running}
             options={FPS_OPTIONS}
             className='min-w-0 flex-1'
           />

@@ -9,9 +9,12 @@
  * background — never scaling it — into one buffer reused for every frame.
  */
 
-/** H.264 configs tried in order: High, Main, Baseline (level 5.1/5.2). */
+/** H.264 configs tried in order: High and Main at level 5.2 then 5.1 (4K60
+ *  needs 5.2), then Baseline at level 6.2. */
 export const MP4_CODEC_CANDIDATES = [
+  'avc1.640034',
   'avc1.640033',
+  'avc1.4d0034',
   'avc1.4d0033',
   'avc1.42003e',
 ] as const;
