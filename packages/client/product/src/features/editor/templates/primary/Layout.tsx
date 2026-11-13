@@ -67,6 +67,7 @@ import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { PendingPromptBridge } from './PendingPromptBridge';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
+import { WorkSpaceComponentsForFile } from './WorkSpaceComponents';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useChatComposerShortcut } from './useChatComposerShortcut';
 import {
@@ -78,7 +79,7 @@ import {
   AgentsList,
   AgentsListToggle,
 } from './AgentsSidePanel';
-import { Comment, SelectPoint3d } from '@repo/ui-kit/icons';
+import { Comment, Component, SelectPoint3d } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAgentPanelAvailable } from '@/features/product-access/useProductAccess';
@@ -372,7 +373,7 @@ function PrimaryEditorBody({
     agentsChatPanel.state.size,
   );
   const tokensReveal = usePanelRevealMotion(
-    workSpace.tokensOpen,
+    workSpace.leftOpen,
     workSpacePanel.state.size,
   );
   // The list and floating controls share one width throughout the reveal,
@@ -417,7 +418,7 @@ function PrimaryEditorBody({
   return (
     <AppShell.Provider
       state={{
-        leftCollapsed: !workSpace.tokensOpen,
+        leftCollapsed: !workSpace.leftOpen,
         rightCollapsed: inspectorDisclosure.collapsed,
       }}
       actions={{
@@ -478,8 +479,8 @@ function PrimaryEditorBody({
                     aria-label='Editor titlebar'
                   >
                     <motion.div
-                      aria-hidden={!workSpace.tokensOpen}
-                      inert={!workSpace.tokensOpen}
+                      aria-hidden={!workSpace.leftOpen}
+                      inert={!workSpace.leftOpen}
                       className='pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
                       data-editor-work-space-titlebar
                       style={{ width: tokensReveal.width }}
@@ -493,13 +494,16 @@ function PrimaryEditorBody({
                         }}
                       >
                         <h2 className='truncate text-title font-medium text-foreground'>
-                          Tokens
+                          {workSpace.leftView === 'components'
+                            ? 'Components'
+                            : 'Tokens'}
                         </h2>
                         <div className='flex-1' />
                         {/* Pinning the Tokens to the canvas closes this
                          *  panel and records the ask — the only thing
                          *  that puts the module on the canvas. */}
-                        {mainTokens.eligible ? (
+                        {mainTokens.eligible &&
+                        workSpace.leftView === 'tokens' ? (
                           <TokensTitlebarActions
                             onPinToCanvas={() => {
                               revealCanvasTokens();
@@ -510,7 +514,11 @@ function PrimaryEditorBody({
                         <AppShell.PanelToggle
                           side='left'
                           surface='raised'
-                          expandedLabel='Close Tokens'
+                          expandedLabel={
+                            workSpace.leftView === 'components'
+                              ? 'Close Components'
+                              : 'Close Tokens'
+                          }
                         />
                       </div>
                     </motion.div>
@@ -521,7 +529,7 @@ function PrimaryEditorBody({
                     >
                       <div className='flex h-full min-w-0 flex-1 items-center'>
                         <TopBarWorkspace
-                          panelCloseVisible={workSpace.tokensOpen}
+                          panelCloseVisible={workSpace.leftOpen}
                         />
                         {!inSpace || tokensAvailable ? (
                           <Tooltip label='Tokens'>
@@ -544,6 +552,30 @@ function PrimaryEditorBody({
                                 size={14}
                                 strokeWidth={1.5}
                                 className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/tokens:text-foreground group-aria-pressed/tokens:text-foreground'
+                              />
+                            </button>
+                          </Tooltip>
+                        ) : null}
+                        {/* Components: the Tokens button's sibling, opening
+                         *  every component of the document in the same
+                         *  left panel. */}
+                        {!inSpace || tokensAvailable ? (
+                          <Tooltip label='Components'>
+                            <button
+                              type='button'
+                              aria-pressed={workSpace.componentsOpen}
+                              data-editor-chrome-enter='top'
+                              className={cn(
+                                TOP_BAR_ICON_BUTTON_CLASS_NAME,
+                                'group/components pointer-events-auto ml-0.5 shrink-0 items-center aria-pressed:bg-app-control',
+                              )}
+                              onClick={workSpace.showComponents}
+                            >
+                              <Component
+                                aria-hidden='true'
+                                size={14}
+                                strokeWidth={1.5}
+                                className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/components:text-foreground group-aria-pressed/components:text-foreground'
                               />
                             </button>
                           </Tooltip>
@@ -626,11 +658,15 @@ function PrimaryEditorBody({
                       {...workSpacePanel}
                       state={{
                         ...workSpacePanel.state,
-                        collapsed: !workSpace.tokensOpen,
+                        collapsed: !workSpace.leftOpen,
                       }}
                     >
                       <AppShell.WorkSpace
-                        aria-label='Tokens'
+                        aria-label={
+                          workSpace.leftView === 'components'
+                            ? 'Components'
+                            : 'Tokens'
+                        }
                         variant='flush'
                         reveal={tokensReveal}
                         immediate={closingForSpace}
@@ -640,9 +676,13 @@ function PrimaryEditorBody({
                           data-workspace-panel='tokens'
                           className='flex min-h-0 min-w-0 flex-1 flex-col'
                         >
-                          <WorkSpaceTokens
-                            keepContentForExit={workSpaceEntering}
-                          />
+                          {workSpace.leftView === 'components' ? (
+                            <WorkSpaceComponentsForFile />
+                          ) : (
+                            <WorkSpaceTokens
+                              keepContentForExit={workSpaceEntering}
+                            />
+                          )}
                         </div>
                       </AppShell.WorkSpace>
                     </Panel.Provider>

@@ -65,8 +65,6 @@ commands.allow = [
   "native_crash_health",
   "sample_screen_color",
   "pick_file_entries",
-  "perform_haptic",
-  "perform_haptic",
   "restore_canvas_cursor",
   "set_canvas_cursor",
   "local_ai_bind_principal",
