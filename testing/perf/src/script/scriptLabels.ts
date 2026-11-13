@@ -21,6 +21,8 @@ export const SCRIPT_LABELS: Record<string, string> = {
   'draw-rect': 'drawing a new rectangle with the shape tool, cold and warm',
   hover: 'moving the pointer over the scene with no button held',
   idle: 'the frame loop at rest — cold, warm, and a long settled tail',
+  'live-programs':
+    'the frame loop at rest over 50 animating program fills and one program effect',
   marquee: 'a marquee drag selecting elements on the canvas',
   pan: 'settling after the camera lands at an exact position — the cost a landed pan WAKES, not the cost of routing a live drag/scroll pan gesture (see the package README\'s "Scenario scripts")',
   resize: 'resizing a selected element by dragging a handle',

@@ -31,7 +31,8 @@ import type { EntityKind, JsonValue } from '@repo/document-ops';
 import { SYS_TOMBSTONE } from '@repo/document-ops';
 import { TokenStore } from '../tokens/TokenStore';
 import { SET_TOKENS, SYS_ID, TOKENS_ROOT } from '../tokens/keys';
-import { jsonEqual, type CompactDocument, type DocumentChange } from './CompactDocument';
+import { jsonEqual } from '../utils/equality';
+import type { CompactDocument, DocumentChange } from './CompactDocument';
 import { entryKey } from './nodeCodec';
 
 /** The one document-settings entity. */

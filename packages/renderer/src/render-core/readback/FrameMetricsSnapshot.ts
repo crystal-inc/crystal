@@ -202,6 +202,29 @@ export interface FrameMetricsSnapshot {
    */
   unattributedFrameUs: number;
   /**
+   * Animating agent-written programs on screen this logical frame: nodes whose
+   * program reads the clock or steps a state pass, with a visible tile and a
+   * short side of at least 48 device px. Each keeps the render loop awake and
+   * repaints its visible tiles every frame; 0 means programs ask for no frames
+   * by themselves.
+   */
+  programLiveVisible: number;
+  /** Program sources compiled since the previous frame (compile-cache misses). */
+  programCompiles: number;
+  /** Program effect shaders built into tiles this frame. */
+  programEffectBakes: number;
+  /**
+   * Program-effect content bakes made below the pixel density they feed (the
+   * device's texture side or the per-bake pixel budget was hit).
+   */
+  programEffectDensityReductions: number;
+  /**
+   * Pointer-reading agent-written programs on screen this logical frame,
+   * counted as {@link programLiveVisible} is. They repaint only when the
+   * pointer changes; while 0 a pointer move needs no frame.
+   */
+  programPointerLiveVisible: number;
+  /**
    * Image GPU-texture (re)uploads this frame (8e.2). Distinct from
    * {@link imageDecodes}: a re-upload after eviction / a zoom-band crossing
    * uploads WITHOUT decoding. Capped per frame by the upload timeslice budget;
@@ -442,13 +465,36 @@ export interface NativePresentMetrics {
  * commit); the length-gate constants below guard a short buffer, they are NOT a
  * cross-version compatibility scheme.
  */
-export const FRAME_METRICS_BYTES = 328;
+export const FRAME_METRICS_BYTES = 348;
+
+/**
+ * Layout size through the first program counters (`programLiveVisible` …
+ * `programEffectBakes`). A buffer this long but shorter than
+ * {@link FRAME_METRICS_PROGRAM_DENSITY_BYTES} is an older wasm:
+ * `programEffectDensityReductions` reads 0.
+ */
+export const FRAME_METRICS_PROGRAM_BYTES = 340;
+
+/**
+ * Layout size through `programEffectDensityReductions`. A buffer this long but
+ * shorter than {@link FRAME_METRICS_BYTES} is an older wasm:
+ * `programPointerLiveVisible` reads 0.
+ */
+export const FRAME_METRICS_PROGRAM_DENSITY_BYTES = 344;
+
+/**
+ * Layout size through the frame-timing residual-closure block — everything that
+ * existed before the program counters (`programLiveVisible` … `programEffectBakes`).
+ * A buffer this long but shorter than {@link FRAME_METRICS_PROGRAM_BYTES} is an
+ * older wasm: the program counters read 0.
+ */
+export const FRAME_METRICS_RESIDUAL_BYTES = 328;
 
 /**
  * Layout size through the retained-VRAM f64 — everything that existed before the
  * frame-timing residual-closure block (`overrideTextUs` … `unattributedFrameUs`).
- * A buffer this long but shorter than {@link FRAME_METRICS_BYTES} is an older wasm:
- * the six residual fields read 0.
+ * A buffer this long but shorter than {@link FRAME_METRICS_RESIDUAL_BYTES} is an
+ * older wasm: the six residual fields read 0.
  */
 export const FRAME_METRICS_PRE_RESIDUAL_BYTES = 304;
 
@@ -570,7 +616,13 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   312  u32   evictionUs           (cross-pool eviction — GPU sync + whole-pool walk)
  *   316  u32   housekeepingUs       (post-frame cache sweeps)
  *   320  u32   stalenessUs          (count_content_staleness — the diagnostic's own cost)
- *   324  u32   unattributedFrameUs  (totalFrameUs − Σ passes; 328 = FRAME_METRICS_BYTES)
+ *   324  u32   unattributedFrameUs  (totalFrameUs − Σ passes)
+ *   ── agent-written programs ──
+ *   328  u32   programLiveVisible   (live program nodes on screen this logical frame)
+ *   332  u32   programCompiles      (program sources compiled since the last frame)
+ *   336  u32   programEffectBakes   (program effect shaders built into tiles)
+ *   340  u32   programEffectDensityReductions (bakes below their pixel density)
+ *   344  u32   programPointerLiveVisible (pointer-reading program nodes on screen; 348 = FRAME_METRICS_BYTES)
  *
  * Length-tolerant by design (append-only readback): a buffer at least
  * {@link FRAME_METRICS_BASE_BYTES} long is parsed; the bake-together snapshot
@@ -593,7 +645,10 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasPaint = buf.byteLength >= FRAME_METRICS_PAINT_BYTES;
   const hasTextInstr = buf.byteLength >= FRAME_METRICS_TEXT_BYTES;
   const hasRetain = buf.byteLength >= 296; // through retainedTiles (the final f64 is not parsed)
-  const hasResidual = buf.byteLength >= FRAME_METRICS_BYTES;
+  const hasResidual = buf.byteLength >= FRAME_METRICS_RESIDUAL_BYTES;
+  const hasPrograms = buf.byteLength >= FRAME_METRICS_PROGRAM_BYTES;
+  const hasProgramDensity = buf.byteLength >= FRAME_METRICS_PROGRAM_DENSITY_BYTES;
+  const hasProgramPointer = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
     tilesPainted: view.getUint32(4, true),
@@ -631,6 +686,11 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     stalenessUs: hasResidual ? view.getUint32(320, true) : 0,
     totalFrameUs: view.getUint32(140, true),
     unattributedFrameUs: hasResidual ? view.getUint32(324, true) : 0,
+    programLiveVisible: hasPrograms ? view.getUint32(328, true) : 0,
+    programCompiles: hasPrograms ? view.getUint32(332, true) : 0,
+    programEffectBakes: hasPrograms ? view.getUint32(336, true) : 0,
+    programEffectDensityReductions: hasProgramDensity ? view.getUint32(340, true) : 0,
+    programPointerLiveVisible: hasProgramPointer ? view.getUint32(344, true) : 0,
     imageUploads: view.getUint32(144, true),
     blankVisibleTiles: view.getUint32(148, true),
     blitStretchMilli: view.getUint32(152, true),

@@ -32,6 +32,8 @@ import {
   preserveReceiverRootOrder,
 } from './deltaWireRegistry';
 import type { WireFontIds } from './wireFontIds';
+import type { WireProgramIds } from './wireProgramIds';
+import type { ProgramDefinitionLookup } from '../../types';
 import { isSerializable } from './nodeWireIdentity';
 import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import {
@@ -62,6 +64,19 @@ import {
   type ReadyFont,
 } from '../../shapes/text/fontReadyInvalidation';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
+
+/** The program definitions a serializer encodes usages against. */
+export interface SerializerPrograms {
+  readonly definitions: ProgramDefinitionLookup;
+  /** The binding's numbering; omitted, the serializer numbers privately. */
+  readonly ids?: WireProgramIds;
+  /**
+   * Told, after a definition arrives, changes or goes, which emitted nodes use
+   * it and so owe a re-encode. The owner marks them dirty, so the next
+   * incremental includes them.
+   */
+  readonly onDefinitionsChange?: (nodeIds: readonly string[]) => void;
+}
 
 /** Call-local membership accompanies ordered dependency DFS. The array remains
  * authoritative: reconciliation/removal can replace it during nested visits. */
@@ -261,6 +276,7 @@ export class DeltaSerializerV2 {
   /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
   private readonly unsubscribeOverlay: () => void;
   private readonly unsubscribeComponents: () => void;
+  private readonly unsubscribePrograms: () => void;
 
   /**
    * `graph` is still required alongside the overlay: the dirty-pull drain and
@@ -276,6 +292,7 @@ export class DeltaSerializerV2 {
     getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
     maxInstanceTextMeasurementBytes?: number,
     fonts?: WireFontIds,
+    programs?: SerializerPrograms,
   ) {
     this.graph = graph;
     this.localScene = localScene;
@@ -287,7 +304,7 @@ export class DeltaSerializerV2 {
       // each one through the graph dirty pull. Their next interned wire ids
       // start at layout revision 1, so their serializer identities must too.
       this.textLayoutIdentity.delete(nodeId);
-    }, assets, fonts);
+    }, assets, fonts, programs?.definitions, programs?.ids);
     this.cacheScope.own(() => {
       this.registry.dispose();
       this.overlayPrev.clear();
@@ -322,6 +339,17 @@ export class DeltaSerializerV2 {
             }
           })
         : () => {};
+    this.unsubscribePrograms =
+      programs !== undefined
+        ? programs.definitions.subscribe((changedIds) => {
+            if (this.disposed) return;
+            const users = this.registry.programUserIds(changedIds);
+            if (users.length === 0) return;
+            const { active, foreign } = this.invalidateProgramUsers(users);
+            if (foreign) onForeignSourceChange?.();
+            if (active.length > 0) programs.onDefinitionsChange?.(active);
+          })
+        : () => {};
     devTrace('delta-serializer.created', () => ({
       serializerId: this.debugId,
       graph: devTraceObjectId(graph, 'graph'),
@@ -342,6 +370,7 @@ export class DeltaSerializerV2 {
     }));
     this.unsubscribeOverlay();
     this.unsubscribeComponents();
+    this.unsubscribePrograms();
     this.cacheScope.dispose();
   }
 
@@ -973,6 +1002,38 @@ export class DeltaSerializerV2 {
     });
     this.invalidatedDependencies.delete(key);
     active.delete(key);
+  }
+
+  /**
+   * Split the emitted users of a changed program definition by who owns them.
+   * Dirty only active-scene ids (the page graph or its overlay): a node of an
+   * installed foreign component source belongs to another Page, and marking it
+   * dirty here would read as its removal from this one. Its dependency is
+   * invalidated instead, so the next delta re-installs it.
+   */
+  private invalidateProgramUsers(userIds: readonly string[]): {
+    active: string[];
+    foreign: boolean;
+  } {
+    const active: string[] = [];
+    let anyForeign = false;
+    for (const id of userIds) {
+      let foreign = false;
+      for (const [key, dependency] of this.installedDependencies) {
+        if (!belongsToDependency(dependency.source, dependency.nodeIds, id))
+          continue;
+        this.invalidatedDependencies.add(key);
+        foreign = true;
+      }
+      anyForeign ||= foreign;
+      if (
+        !foreign ||
+        this.graph.getNode(id) !== undefined ||
+        this.localScene.hasGhost(id)
+      )
+        active.push(id);
+    }
+    return { active, foreign: anyForeign };
   }
 
   private invalidateComponentSources(change: ComponentIndexChange): boolean {

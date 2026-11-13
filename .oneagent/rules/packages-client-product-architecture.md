@@ -436,8 +436,11 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   A look is drawn by the detached rasterizer (`ClientHost.detachedRenderer`) from
   a scene that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
-  scale instead of refused. When the editor cannot answer (no canvas yet, the
-  file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  scale instead of refused. The scene carries the program definitions it uses,
+  drawn as an export draws them (time 0, no pointer); a definition the session
+  refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
+  so a look that uses programs is never taken from it. When the editor cannot
+  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the
@@ -824,6 +827,39 @@ selected subtrees or a component source they render.
   behaviors. W explicitly changes the layout viewport (including Auto Layout
   and Fill); H is editable in Fit viewport, automatic in the other modes.
   The wrapped document is charged against the same preview byte budget.
+
+## Program knobs
+
+A fill or effect that runs a program shows as one row in the Fill and Effects
+sections: the program's name, the usual eye and minus, and a chevron that
+expands its knobs, one control per input of the program definition in the
+definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
+
+- **Controls follow the input type.** `number` is a scrub field clamped to its
+  range, `point` is an X/Y pair, `color` opens the colour picker, `toggle` is
+  a toggle switch and `choice` is a segmented control (a select when it has
+  many options).
+- **One edit, one undo step.** A scrub previews through the live-edit overlay
+  and commits once on release, and dragging inside the colour picker does the
+  same (live preview, one undo entry on release); a toggle, choice or typed
+  value commits at once. A write starts from each layer's stored inputs, so inputs the
+  definition no longer lists keep their values.
+- **Mixed selections.** Across several layers the row is shown whenever each
+  has a program at that position (`programInputsAcross`). Layers running the
+  same program show its knobs: a knob whose values differ reads **Mixed**
+  until edited, and an edit writes that knob to every layer while leaving the
+  others' remaining knobs alone. A point is decided per axis: the shared axis
+  keeps its value, and editing one axis writes it into each layer's own point,
+  never the other axis. Different programs at a position read **Mixed** with
+  no knobs.
+- **Instances.** On an instance layer a knob edit is an ordinary collection
+  override (the whole Fill or Effects list), so it is reset from the instance
+  menu like any other override. Once overridden, later edits of the main
+  component's fills or effects do not reach that instance until it is reset.
+- **Missing program.** A row whose program has no definition in the document
+  shows a **Missing program** placeholder with no knobs; they appear as soon
+  as the definition arrives (it may sync later than the layer), and a
+  redefined program shows its new inputs live.
 
 ## The three layers, and the rule that keeps them apart
 

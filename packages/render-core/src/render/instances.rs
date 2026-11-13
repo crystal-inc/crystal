@@ -365,7 +365,7 @@ mod tests {
     /// A variant frame with one visible drop shadow pushed down-right.
     fn variant_with_drop_shadow() -> Shape {
         let mut s = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
-        s.effects = vec![crate::scene::paint_data::Effect {
+        s.effects = vec![crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -402,7 +402,7 @@ mod tests {
         // not just the margin, and only on displays where the fraction does not
         // land on a whole device pixel.
         let mut variant = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
-        variant.effects = vec![crate::scene::paint_data::Effect {
+        variant.effects = vec![crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -632,6 +632,7 @@ mod tests {
             factor,
             None, // no per-instance overrides
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
         let snap_image = snap_surface.image_snapshot();
         let mut map = std::collections::HashMap::new();
@@ -662,6 +663,7 @@ mod tests {
             &EmptyImageProvider,
             &instances,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
             crate::render::lod::lod_flags_for(vp.scale),
             false, // fast_mode off — full fidelity
@@ -701,6 +703,7 @@ mod tests {
             factor,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
 
         assert_close(
@@ -720,7 +723,7 @@ mod tests {
     /// A visible `backgroundBlur` effect — the one kind that reads the content
     /// already painted beneath the node rather than the node's own paint.
     fn background_blur(radius: f32) -> crate::scene::paint_data::Effect {
-        crate::scene::paint_data::Effect {
+        crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -759,6 +762,7 @@ mod tests {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             crate::render::lod::lod_flags_for(vp.scale),
             false,
             None,
@@ -837,7 +841,7 @@ mod tests {
         let mut pool = ShapesPool::new();
         let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
         variant.fills = solid_fill(0x33CC66FF);
-        variant.effects = vec![crate::scene::paint_data::Effect {
+        variant.effects = vec![crate::scene::paint_data::Effect { program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -948,6 +952,7 @@ mod tests {
             factor,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
 
         // Just past the box's right edge, vertically centred — inside the padded
@@ -993,6 +998,7 @@ mod tests {
             factor,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
 
         assert_close(
@@ -1035,6 +1041,7 @@ mod tests {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             // Full detail at scale 1.0 (no hysteresis on the test seed).
             crate::render::lod::lod_flags_for(vp.scale),
             false, // fast_mode off — full fidelity
@@ -1079,6 +1086,7 @@ mod tests {
             factor,
             None, // no per-instance overrides
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
         surf.image_snapshot()
     }

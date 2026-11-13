@@ -7,6 +7,7 @@
     "./ProductApp": "./src/ProductApp.tsx",
     "./bench": "./src/features/editor/bench/buildBenchScene.ts",
     "./bench/selection": "./src/features/editor/bench/buildSelectionBenchScene.ts",
+    "./bench/programs": "./src/features/editor/bench/buildProgramBenchScene.ts",
     "./composition": "./src/composition.ts",
     "./createProductServices": "./src/createProductServices.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",

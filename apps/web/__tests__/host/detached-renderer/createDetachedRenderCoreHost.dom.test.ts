@@ -1,4 +1,7 @@
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
 import {
   createExportReportBuilder,
@@ -20,7 +23,15 @@ import {
   createDetachedRenderCoreHost,
   type DetachedRenderCoreHostDependencies,
 } from '../../../src/host/detached-renderer/createDetachedRenderCoreHost.web';
-import type { DecodedCandidateResources, DetachedPngComposer } from '@repo/renderer/render-core/browserCandidateRuntime';
+import type {
+  DecodedCandidateResources,
+  DetachedPngComposer,
+} from '@repo/renderer/render-core/browserCandidateRuntime';
+import {
+  createScenePrograms,
+  parseProgramNotDrawn,
+  programNotDrawnDiagnostic,
+} from '@repo/renderer/render-core/channels/scenePrograms';
 
 const EMPTY_SOURCE = Object.freeze({
   kind: 'frozen',
@@ -29,6 +40,7 @@ const EMPTY_SOURCE = Object.freeze({
   getImage: () => undefined,
   listFonts: () => [],
   listImages: () => [],
+  listPrograms: () => [],
 }) as FrozenSceneResourceSourceV1;
 
 const REGISTER_INPUT: SceneRasterizerRegisterResourcesInputV1 = {
@@ -149,7 +161,14 @@ function setup(decoded: DecodedCandidateResources = EMPTY_DECODED) {
     ['second', new Uint8Array([4, 5, 6])],
   ]);
   const typedExportChannel: ExportChannel = {
-    exportSelection: vi.fn(() => exportOk(new Uint8Array([7, 8, 9]), EMPTY_REPORT, { deviceLeft: -3, deviceTop: -5, deviceWidth: 29, deviceHeight: 21 })),
+    exportSelection: vi.fn(() =>
+      exportOk(new Uint8Array([7, 8, 9]), EMPTY_REPORT, {
+        deviceLeft: -3,
+        deviceTop: -5,
+        deviceWidth: 29,
+        deviceHeight: 21,
+      }),
+    ),
     exportNode: vi.fn(
       (rootId: string): ExportResult =>
         exportOk(
@@ -227,7 +246,10 @@ async function readySession(fakes = setup()) {
     new AbortController().signal,
   );
   const scene = graph();
-  await session.readiness.registerResources({ ...REGISTER_INPUT, graph: scene });
+  await session.readiness.registerResources({
+    ...REGISTER_INPUT,
+    graph: scene,
+  });
   return { ...fakes, session, graph: scene };
 }
 
@@ -373,6 +395,145 @@ describe('detached render-core host through Full readiness', () => {
     expect(fakes.core.applyDeltas).not.toHaveBeenCalled();
   });
 
+  it('registers the scene program definitions with the session core before the bulk', async () => {
+    const wave = {
+      id: 'wave',
+      name: 'Wave',
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [],
+    };
+    const fakes = setup();
+    const registerProgram = vi.fn<(bytes: Uint8Array) => number>(() => {
+      fakes.order.push('register-program');
+      return 0;
+    });
+    Object.assign(fakes.core, { registerProgram });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...REGISTER_INPUT,
+      source: { ...EMPTY_SOURCE, listPrograms: () => [wave] },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    await session.readiness.applySnapshot({
+      selection: { rootIds: ['first', 'second'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+
+    expect(registerProgram).toHaveBeenCalledTimes(1);
+    expect(fakes.order.indexOf('register-program')).toBeLessThan(
+      fakes.order.indexOf('apply'),
+    );
+    // The serializer encodes usages against the same definitions and numbers.
+    const programs = vi.mocked(fakes.dependencies.createSerializer!).mock
+      .calls[0]![3];
+    expect(programs.definitions.get('wave')).toEqual(wave);
+    const payload = registerProgram.mock.calls[0]![0];
+    expect(
+      new DataView(payload.buffer, payload.byteOffset).getUint32(0, true),
+    ).toBe(programs.ids!.existingIdFor('wave'));
+    await session.dispose();
+  });
+
+  it('names every program the core refused, with the store reason, on the snapshot result', async () => {
+    const definition = (id: string) => ({
+      id,
+      name: id,
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [],
+    });
+    const fakes = setup();
+    const wireIds: number[] = [];
+    Object.assign(fakes.core, {
+      registerProgram: vi.fn((bytes: Uint8Array) => {
+        const wireId = new DataView(bytes.buffer, bytes.byteOffset).getUint32(
+          0,
+          true,
+        );
+        wireIds.push(wireId);
+        return wireIds.length === 1 ? 0 : 2;
+      }),
+      takeProgramDiagnostics: vi.fn(() => [
+        { wireId: 999, message: 'someone else' },
+        { wireId: wireIds.at(-1)!, message: "error: unknown identifier 'x'" },
+      ]),
+    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...REGISTER_INPUT,
+      source: {
+        ...EMPTY_SOURCE,
+        listPrograms: () => [definition('ok'), definition('bad')],
+      },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    const applied = await session.readiness.applySnapshot({
+      selection: { rootIds: ['first', 'second'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+
+    expect(applied.diagnostics).toEqual([
+      programNotDrawnDiagnostic('bad', "error: unknown identifier 'x'"),
+    ]);
+    expect(parseProgramNotDrawn(applied.diagnostics[0]!.feature)).toEqual({
+      programId: 'bad',
+      reason: "error: unknown identifier 'x'",
+    });
+    await session.dispose();
+  });
+
+  it('names every program as not drawn on a core without a program channel', async () => {
+    const fakes = setup();
+    Object.assign(fakes.core, { registerProgram: undefined });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...REGISTER_INPUT,
+      source: {
+        ...EMPTY_SOURCE,
+        listPrograms: () => [
+          {
+            id: 'wave',
+            name: 'Wave',
+            role: 'fill' as const,
+            source: 'half4 main(float2 p) { return half4(1); }',
+            inputs: [],
+          },
+        ],
+      },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    const applied = await session.readiness.applySnapshot({
+      selection: { rootIds: ['first', 'second'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    expect(applied.diagnostics).toEqual([
+      programNotDrawnDiagnostic('wave', 'this renderer cannot draw programs'),
+    ]);
+    await session.dispose();
+  });
+
   it('serializes, registers all ready resources, configures the surface, then pushes one bulk', async () => {
     const decoded: DecodedCandidateResources = Object.freeze({
       acknowledgements: Object.freeze([]),
@@ -454,7 +615,11 @@ describe('detached render-core host through Full readiness', () => {
       (fakes.dependencies.createLocalScene as ReturnType<typeof vi.fn>).mock
         .calls[0]![0],
       fakes.localScene,
-      expect.objectContaining({ internFont: expect.any(Function), measureText: expect.any(Function) }),
+      expect.objectContaining({
+        internFont: expect.any(Function),
+        measureText: expect.any(Function),
+      }),
+      expect.objectContaining({ definitions: expect.any(Object) }),
     );
     expect(fakes.canvases[0]).toMatchObject({ width: 21, height: 7 });
     expect(fakes.resizeObserved).toEqual([[21, 7]]);
@@ -1010,7 +1175,13 @@ describe('detached render-core host through Full readiness', () => {
       .build();
     (
       fakes.typedExportChannel.exportNode as ReturnType<typeof vi.fn>
-    ).mockReturnValueOnce(exportOk(new Uint8Array([1, 2, 3]), nonEmptyReport, fakes.geometry.get(11) ?? undefined));
+    ).mockReturnValueOnce(
+      exportOk(
+        new Uint8Array([1, 2, 3]),
+        nonEmptyReport,
+        fakes.geometry.get(11) ?? undefined,
+      ),
+    );
     const exports = await exportSelectedRoots(fakes);
     await expect(
       fakes.session.capture.composePng(
@@ -1332,16 +1503,30 @@ describe('detached render-core host through Full readiness', () => {
   });
 });
 
-
 it('composes using final export-owned framing rather than pre-render geometry', async () => {
   const fakes = await fullSession();
-  const finalGeometry = { deviceLeft: -7, deviceTop: -9, deviceWidth: 23, deviceHeight: 11 };
+  const finalGeometry = {
+    deviceLeft: -7,
+    deviceTop: -9,
+    deviceWidth: 23,
+    deviceHeight: 11,
+  };
   vi.mocked(fakes.typedExportChannel.exportNode).mockReturnValueOnce(
     exportOk(new Uint8Array([1, 2, 3]), EMPTY_REPORT, finalGeometry),
   );
   const roots = await exportSelectedRoots(fakes);
-  await fakes.session.capture.composePng(roots, VIEWPORT, new AbortController().signal);
-  expect(fakes.composer.compose).toHaveBeenCalledWith(expect.objectContaining({ roots: expect.arrayContaining([expect.objectContaining({ rootId: 'first', geometry: finalGeometry })]) }));
+  await fakes.session.capture.composePng(
+    roots,
+    VIEWPORT,
+    new AbortController().signal,
+  );
+  expect(fakes.composer.compose).toHaveBeenCalledWith(
+    expect.objectContaining({
+      roots: expect.arrayContaining([
+        expect.objectContaining({ rootId: 'first', geometry: finalGeometry }),
+      ]),
+    }),
+  );
   await fakes.session.dispose();
 });
 
@@ -1350,53 +1535,254 @@ it('rejects a node export that lost its final framing', async () => {
   vi.mocked(fakes.typedExportChannel.exportNode).mockReturnValueOnce(
     exportOk(new Uint8Array([1, 2, 3]), EMPTY_REPORT),
   );
-  await expect(exportSelectedRoots(fakes)).rejects.toThrow('missing final artifact geometry');
+  await expect(exportSelectedRoots(fakes)).rejects.toThrow(
+    'missing final artifact geometry',
+  );
   await fakes.session.dispose();
 });
-
 
 it('captures selected roots together and composes exactly one union bitmap', async () => {
   const fakes = await fullSession();
-  const result = await fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000);
+  const result = await fakes.session.capture.exportSelectionPng!(
+    VIEWPORT,
+    new AbortController().signal,
+    1_000,
+  );
   expect(result).toMatchObject({ width: 21, height: 7 });
-  expect(fakes.typedExportChannel.exportSelection).toHaveBeenCalledWith(['first', 'second'], expect.objectContaining({
-    format: 'png', scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly,
-    bounds: { width: VIEWPORT.width, height: VIEWPORT.height },
-  }));
+  expect(fakes.typedExportChannel.exportSelection).toHaveBeenCalledWith(
+    ['first', 'second'],
+    expect.objectContaining({
+      format: 'png',
+      scale: VIEWPORT.scale,
+      contentsOnly: VIEWPORT.contentsOnly,
+      bounds: { width: VIEWPORT.width, height: VIEWPORT.height },
+    }),
+  );
   expect(fakes.typedExportChannel.exportNode).not.toHaveBeenCalled();
-  expect(fakes.composer.compose).toHaveBeenCalledWith(expect.objectContaining({ roots: [{
-    rootId: 'selection', pngBytes: new Uint8Array([7, 8, 9]),
-    geometry: { deviceLeft: -3, deviceTop: -5, deviceWidth: 29, deviceHeight: 21 },
-  }] }));
-  await expect(fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000)).rejects.toThrow('once');
+  expect(fakes.composer.compose).toHaveBeenCalledWith(
+    expect.objectContaining({
+      roots: [
+        {
+          rootId: 'selection',
+          pngBytes: new Uint8Array([7, 8, 9]),
+          geometry: {
+            deviceLeft: -3,
+            deviceTop: -5,
+            deviceWidth: 29,
+            deviceHeight: 21,
+          },
+        },
+      ],
+    }),
+  );
+  await expect(
+    fakes.session.capture.exportSelectionPng!(
+      VIEWPORT,
+      new AbortController().signal,
+      1_000,
+    ),
+  ).rejects.toThrow('once');
   await fakes.session.dispose();
 });
 
+it('carries painter warnings with the captured PNG without calling them missing programs', async () => {
+  const fakes = setup();
+  const wave = {
+    id: 'wave',
+    name: 'Wave',
+    role: 'fill' as const,
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [],
+  };
+  const takeProgramDiagnostics = vi.fn(() => [
+    { wireId: 1, message: 'content baked at a lower density' },
+  ]);
+  Object.assign(fakes.core, {
+    registerProgram: () => 0,
+    takeProgramDiagnostics,
+  });
+  const session = await fakes.factory.createSession(
+    new AbortController().signal,
+  );
+  await session.readiness.registerResources({
+    ...REGISTER_INPUT,
+    source: { ...EMPTY_SOURCE, listPrograms: () => [wave] },
+  });
+  await session.readiness.prepareGeometry({
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
+  await session.readiness.applySnapshot({
+    selection: { rootIds: ['first'] },
+    viewport: VIEWPORT,
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
+  await session.readiness.settleRender({
+    budget: { maxFrames: 4, maxWallTimeMs: 100 },
+    signal: new AbortController().signal,
+  });
+  const captured = await session.capture.exportSelectionPng!(
+    VIEWPORT,
+    new AbortController().signal,
+    1_000,
+  );
+  expect(captured.diagnostics).toContainEqual({
+    kind: 'lossy-rendering',
+    feature:
+      'program-render:' +
+      JSON.stringify({
+        programId: 'wave',
+        reason: 'content baked at a lower density',
+      }),
+    nodeId: null,
+  });
+  expect(
+    captured.diagnostics.some((entry) => parseProgramNotDrawn(entry.feature)),
+  ).toBe(false);
+  await session.dispose();
+});
 
 it('places two Slice crop images at their prepared world anchors rather than both local origins', async () => {
   const fakes = setup();
-  fakes.geometry.set(11, { deviceLeft: 0, deviceTop: 0, deviceWidth: 21, deviceHeight: 9 });
-  fakes.geometry.set(12, { deviceLeft: 0, deviceTop: 0, deviceWidth: 21, deviceHeight: 9 });
+  fakes.geometry.set(11, {
+    deviceLeft: 0,
+    deviceTop: 0,
+    deviceWidth: 21,
+    deviceHeight: 9,
+  });
+  fakes.geometry.set(12, {
+    deviceLeft: 0,
+    deviceTop: 0,
+    deviceWidth: 21,
+    deviceHeight: 9,
+  });
   const scene = createStandaloneSceneGraph();
-  for (const [id, y] of [['first', 0], ['second', 10]] as const) {
-    const node = createTestNode('slice', { transform: { x: 0, y, width: 10, height: 5 } });
+  for (const [id, y] of [
+    ['first', 0],
+    ['second', 10],
+  ] as const) {
+    const node = createTestNode('slice', {
+      transform: { x: 0, y, width: 10, height: 5 },
+    });
     node.id = id;
     scene.addNode(node);
   }
-  const session = await fakes.factory.createSession(new AbortController().signal);
-  await session.readiness.registerResources({ ...REGISTER_INPUT, graph: scene });
-  await session.readiness.prepareGeometry({ signal: new AbortController().signal, remainingMs: 1_000 });
-  const applied = await session.readiness.applySnapshot({ selection: { rootIds: ['first', 'second'] }, viewport: VIEWPORT, signal: new AbortController().signal, remainingMs: 1_000 });
-  await session.readiness.settleRender({ budget: { maxFrames: 4, maxWallTimeMs: 100 }, signal: new AbortController().signal });
+  const session = await fakes.factory.createSession(
+    new AbortController().signal,
+  );
+  await session.readiness.registerResources({
+    ...REGISTER_INPUT,
+    graph: scene,
+  });
+  await session.readiness.prepareGeometry({
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
+  const applied = await session.readiness.applySnapshot({
+    selection: { rootIds: ['first', 'second'] },
+    viewport: VIEWPORT,
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
+  await session.readiness.settleRender({
+    budget: { maxFrames: 4, maxWallTimeMs: 100 },
+    signal: new AbortController().signal,
+  });
   const exports = [];
   for (const [index, rootId] of ['first', 'second'].entries()) {
-    const result = await session.capture.exportChannel.exportNode(rootId, { format: 'png', scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly, bounds: applied.rootBounds[index]!.bounds });
+    const result = await session.capture.exportChannel.exportNode(rootId, {
+      format: 'png',
+      scale: VIEWPORT.scale,
+      contentsOnly: VIEWPORT.contentsOnly,
+      bounds: applied.rootBounds[index]!.bounds,
+    });
     if (!result.ok) throw new Error('Expected successful crop export');
     exports.push({ rootId, pngBytes: result.bytes, report: result.report });
   }
-  await session.capture.composePng(exports, VIEWPORT, new AbortController().signal);
+  await session.capture.composePng(
+    exports,
+    VIEWPORT,
+    new AbortController().signal,
+  );
   const composed = fakes.composer.compose.mock.calls[0]![0];
-  expect(composed.roots.map(root => root.geometry.deviceTop)).toEqual([0, 20]);
+  expect(composed.roots.map((root) => root.geometry.deviceTop)).toEqual([
+    0, 20,
+  ]);
   await session.dispose();
   scene.destroy();
+});
+
+describe('detached render-core host compile check', () => {
+  const definition = (id: string) => ({
+    id,
+    name: id,
+    role: 'fill' as const,
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [],
+  });
+
+  it('compiles in a core of its own, answers each refusal with its reason, and tears the core down', async () => {
+    const fakes = setup();
+    const wireIds: number[] = [];
+    Object.assign(fakes.core, {
+      registerProgram: vi.fn((bytes: Uint8Array) => {
+        wireIds.push(
+          new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true),
+        );
+        return wireIds.length === 2 ? 2 : 0;
+      }),
+      takeProgramDiagnostics: vi.fn(() =>
+        wireIds.length === 2
+          ? [
+              {
+                wireId: wireIds[1]!,
+                message: "compile error: error: 2: unknown identifier 'oops'",
+              },
+            ]
+          : [],
+      ),
+    });
+    const programs = createScenePrograms([definition('ok'), definition('bad')]);
+    const refused = await fakes.factory.compilePrograms!(
+      programs.registrations,
+      new AbortController().signal,
+    );
+    programs.dispose();
+    expect(refused).toEqual([
+      {
+        programId: 'bad',
+        reason: "compile error: error: 2: unknown identifier 'oops'",
+      },
+    ]);
+    expect(fakes.core.teardown).toHaveBeenCalledTimes(1);
+    expect(fakes.canvases).toHaveLength(1);
+    expect([fakes.canvases[0]!.width, fakes.canvases[0]!.height]).toEqual([
+      0, 0,
+    ]);
+  });
+
+  it('rejects, rather than passing, on a core without a program channel', async () => {
+    const fakes = setup();
+    Object.assign(fakes.core, { registerProgram: undefined });
+    const programs = createScenePrograms([definition('ok')]);
+    await expect(
+      fakes.factory.compilePrograms!(
+        programs.registrations,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('cannot compile programs');
+    programs.dispose();
+    expect(fakes.core.teardown).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an aborted check without loading a core', async () => {
+    const fakes = setup();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      fakes.factory.compilePrograms!([], controller.signal),
+    ).rejects.toThrow();
+    expect(fakes.dependencies.loadCore).not.toHaveBeenCalled();
+  });
 });

@@ -100,15 +100,16 @@ pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;
 pub(crate) use inner_shadow::warm_inner_shadow_shaders;
 pub use reach::{
-    body_painted_outset_per_side, painted_outset, painted_outset_per_side,
-    subtree_effect_outset_per_side,
+    body_painted_outset_per_side, content_outset_per_side, painted_outset,
+    painted_outset_per_side, subtree_effect_outset_per_side, subtree_sample_outset_per_side,
 };
 pub(crate) use reach::filter_sample_reach;
 pub use registry::{
-    blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
-    hidden_without_shadows, reach_contribution, requires_live_backdrop, requires_pdf_raster,
-    shadows_text_glyphs, wraps_subtree, BleedContribution, EffectApplication, EffectDefinition,
-    EffectScope, LodGate, PdfEmission, ReachContribution, SnapshotFidelity,
+    bakes_into_snapshot, blocks_blur_fusion, claims_bleed_margin, definition_for_kind,
+    degrades_in_pdf, hidden_without_shadows, reach_contribution, reads_node_image,
+    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, wraps_subtree,
+    BleedContribution, EffectApplication, EffectDefinition, EffectInput, EffectScope, LodGate,
+    PdfEmission, ReachContribution, SnapshotFidelity,
 };
 
 /// Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —

@@ -143,6 +143,20 @@ export interface RenderCoreModule {
     h: number,
   ) => void;
   _unregister_asset: (id: number) => void;
+  // Program channel — a definition's registration payload (its wire id is in
+  // the payload); returns a `REGISTER_PROGRAM_*` status. Absent from a module
+  // built before programs: that host draws no program usage.
+  _register_program?: (ptr: number, len: number) => number;
+  _unregister_program?: (id: number) => void;
+  // Drains the program store's diagnostics as UTF-8 JSON
+  // (`[{"wireId":n,"message":"…"}]`); length read straight after.
+  _take_program_diagnostics?: () => number;
+  _program_diagnostics_len?: () => number;
+  // Program pointer — the WORLD-space pointer programs read (`flags` bit 0
+  // present, bit 1 pressed), and whether a pointer-reading program may be on
+  // screen. Absent from a module built before them.
+  _set_program_pointer?: (worldX: number, worldY: number, flags: number) => void;
+  _program_pointer_maybe_live?: () => number;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
   // decoded face on the alias `{id}-{weight}-{style}` (`font_alias`), the SAME
@@ -276,8 +290,21 @@ export interface NodeExportGeometry {
   readonly deviceHeight: number;
 }
 
+/** Why render-core's program store refused or failed a definition. */
+export interface ProgramDiagnostic {
+  readonly wireId: number;
+  readonly message: string;
+}
+
 export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   module: RenderCoreModule;
+  /** Register one program definition; answers a `REGISTER_PROGRAM_*` status (0 = registered). */
+  registerProgram?: (bytes: Uint8Array) => number;
+  /**
+   * Drain the program store's diagnostics, oldest first; absent from a module
+   * built before them. A malformed drain answers none.
+   */
+  takeProgramDiagnostics?: () => readonly ProgramDiagnostic[];
   /** SHA-256 identity embedded in this exact wasm module at compile time. */
   readonly rendererBuildId: string;
   /** Exact integer device placement shared with the Rust raster export. */
@@ -542,6 +569,88 @@ function readSessionStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The program-definition channel over `module`'s exports, or nothing when the
+ * module predates programs (its host then draws no program usage).
+ */
+function programChannel(
+  module: RenderCoreModule,
+): Pick<
+  LoadedRenderCore,
+  'registerProgram' | 'unregisterProgram' | 'takeProgramDiagnostics'
+> {
+  const register = module._register_program;
+  const unregister = module._unregister_program;
+  if (typeof register !== 'function' || typeof unregister !== 'function')
+    return {};
+  const take = module._take_program_diagnostics;
+  const takeLen = module._program_diagnostics_len;
+  return {
+    registerProgram: (bytes) => {
+      // Same heap dance as registerAsset: the core decodes and copies the
+      // definition before returning, so freeing here is safe.
+      const ptr = module._malloc(bytes.length);
+      try {
+        module.HEAPU8.set(bytes, ptr);
+        return register.call(module, ptr, bytes.length);
+      } finally {
+        module._free(ptr);
+      }
+    },
+    unregisterProgram: (wireId) => unregister.call(module, wireId),
+    ...(typeof take === 'function' && typeof takeLen === 'function'
+      ? {
+          takeProgramDiagnostics: () => {
+            const ptr = take.call(module);
+            if (ptr === 0) return [];
+            const len = takeLen.call(module);
+            return parseProgramDiagnostics(
+              new TextDecoder().decode(
+                module.HEAPU8.slice(ptr, ptr + len),
+              ),
+            );
+          },
+        }
+      : {}),
+  };
+}
+
+/** `[{"wireId":n,"message":"…"}]`, keeping only well-formed entries. */
+function parseProgramDiagnostics(json: string): readonly ProgramDiagnostic[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const { wireId, message } = entry as Record<string, unknown>;
+    return Number.isInteger(wireId) && typeof message === 'string'
+      ? [Object.freeze({ wireId: wireId as number, message })]
+      : [];
+  });
+}
+
+/**
+ * The program-pointer channel over `module`'s exports, or nothing when the
+ * module predates it (pointer-reading programs then see no pointer, and a
+ * pointer move never wakes the loop).
+ */
+function programPointerChannel(
+  module: RenderCoreModule,
+): Pick<LoadedRenderCore, 'setProgramPointer' | 'programPointerLive'> {
+  const set = module._set_program_pointer;
+  const live = module._program_pointer_maybe_live;
+  if (typeof set !== 'function' || typeof live !== 'function') return {};
+  return {
+    setProgramPointer: (worldX, worldY, flags) =>
+      set.call(module, worldX, worldY, flags),
+    programPointerLive: () => live.call(module) !== 0,
+  };
 }
 
 /**
@@ -1016,6 +1125,8 @@ export async function loadRenderCore(
       module._free(ptr);
     },
     unregisterAsset: (assetId) => module._unregister_asset(assetId),
+    ...programChannel(module),
+    ...programPointerChannel(module),
     registerFont: (familyId, faceId, bytes, opts) =>
       pushFont(module, familyId, faceId, bytes, opts),
     unregisterFont: (fontId, weight, italic) =>

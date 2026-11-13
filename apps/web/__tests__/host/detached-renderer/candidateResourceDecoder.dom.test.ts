@@ -229,6 +229,7 @@ function source(
     getImage: (id) => images.find((entry) => entry.id === id),
     listFonts: () => fonts,
     listImages: () => images,
+    listPrograms: () => [],
   });
 }
 

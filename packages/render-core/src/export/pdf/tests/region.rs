@@ -173,6 +173,7 @@ fn projected_region_keeps_instance_descendant_blends_at_authored_boundaries() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -234,7 +235,7 @@ fn region_walks_all_non_slice_roots_in_scene_order_and_keeps_limitations_reporte
 
     let mut effect = base_shape(2, Kind::Rect, 10.0, 10.0, 40.0, 30.0);
     effect.fills = vec![solid_fill(BLUE)];
-    effect.effects = vec![Effect {
+    effect.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,

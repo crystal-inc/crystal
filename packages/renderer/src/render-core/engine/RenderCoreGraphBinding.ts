@@ -13,10 +13,12 @@ import {
 } from '../channels/assetPushChannel';
 import { AssetRegistry } from '../channels/assetRegistry';
 import { createFontPushChannel } from '../channels/fontPushChannel';
+import { createProgramPushChannel } from '../channels/programPushChannel';
 import type { ContainerLabelSource } from '../../rendering/helpers/containerLabelPresentation';
 import { ChromeProducer } from '../chrome/ChromeProducer';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import { WireFontIds } from '../delta/wireFontIds';
+import { WireProgramIds } from '../delta/wireProgramIds';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
 import { DELTA_V2_VERSION, HEADER_SIZE } from '../generated/deltaLayoutV2';
@@ -77,6 +79,12 @@ export class RenderCoreGraphBinding {
    * keeps its font table for the life of its context (see `WireFontIds`).
    */
   private readonly fontIds = new WireFontIds();
+  /**
+   * The program numbering every page's serializer writes usages against. Like
+   * `fontIds` it outlives a page switch: render-core keeps the definitions
+   * registered under it for the life of its context (see `WireProgramIds`).
+   */
+  private readonly programIds = new WireProgramIds();
   /** The render-core the current `textLayoutMetrics` provider measures through. */
   private textLayoutMetricsCore: RenderCoreHost | null = null;
   private chromeProducer: ChromeProducer | null = null;
@@ -106,6 +114,7 @@ export class RenderCoreGraphBinding {
   private needsBulk = true;
   private disposeFontPush: (() => void) | null = null;
   private disposeAssetPush: (() => void) | null = null;
+  private disposeProgramPush: (() => void) | null = null;
   private readonly pendingDeltaApplications = new Set<Promise<void>>();
   private sourceGeneration: object = {};
   private resourceGeneration: object = {};
@@ -166,6 +175,20 @@ export class RenderCoreGraphBinding {
     onFontPushed: () => {
       const provider = this.textLayoutMetrics;
       if (provider) clearTextIntrinsicMetricsCache(provider);
+    },
+  });
+
+  /**
+   * The bound document's program definitions, registered under `programIds`.
+   * Like fonts, they outlive a page switch; a document switch re-syncs them.
+   */
+  private readonly programPushChannel = createProgramPushChannel({
+    getCore: () => this.host.getCore(),
+    getSource: () => this.context?.state.getProgramDefinitions?.() ?? null,
+    ids: this.programIds,
+    // Render-core repaints a re-registered definition's users itself.
+    onPushed: () => {
+      if (!this.host.isDestroyed()) this.host.requestRender();
     },
   });
 
@@ -286,6 +309,8 @@ export class RenderCoreGraphBinding {
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
     localScene.rebind(graph);
+    const programDefinitions =
+      this.context?.state.getProgramDefinitions?.() ?? null;
     const serializer = new DeltaSerializerV2(
       graph,
       localScene,
@@ -303,6 +328,18 @@ export class RenderCoreGraphBinding {
       () => this.textLayoutMetrics,
       undefined,
       this.fontIds,
+      programDefinitions
+        ? {
+            definitions: programDefinitions,
+            ids: this.programIds,
+            // A definition that arrived or changed re-encodes its users
+            // through the ordinary dirty path.
+            onDefinitionsChange: (nodeIds) => {
+              if (!this.host.isDestroyed())
+                this.host.markNodesDirty(nodeIds, 'resource-push');
+            },
+          }
+        : undefined,
     );
     serializer.setSceneStreamFocus(() => this.nodesNearView());
     this.serializer = serializer;
@@ -315,6 +352,10 @@ export class RenderCoreGraphBinding {
     this.disposeFontPush = this.fontPushChannel.install();
     this.disposeAssetPush?.();
     this.disposeAssetPush = this.assetPushChannel.install();
+    // Before this binding's first delta: every definition a usage names is
+    // registered by the time the bulk reaches render-core.
+    this.disposeProgramPush?.();
+    this.disposeProgramPush = this.programPushChannel.install();
     this.textLayoutSource = installTextLayoutSource(
       this.host.getCore(),
       serializer,
@@ -451,6 +492,14 @@ export class RenderCoreGraphBinding {
     return this.chromeProducer?.isAnimating() ?? false;
   }
 
+  /**
+   * Whether render-core holds any of the bound document's program
+   * definitions. Without one, no program can read the pointer.
+   */
+  hasRegisteredPrograms(): boolean {
+    return this.programPushChannel.hasRegistered();
+  }
+
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
     const reveals = this.reveals.flatMap((reveal) => {
       const id = this.serializer?.internedId(reveal.nodeId);
@@ -523,6 +572,7 @@ export class RenderCoreGraphBinding {
     this.needsBulk = true;
     this.fontPushChannel.pushAll();
     this.assetPushChannel.pushAll();
+    this.programPushChannel.pushAll();
     // Start clip readiness after pushAll invalidates the old resource generation.
     this.canvasAnimations.rebind();
   }
@@ -580,6 +630,8 @@ export class RenderCoreGraphBinding {
     this.disposeFontPush = null;
     this.disposeAssetPush?.();
     this.disposeAssetPush = null;
+    this.programPushChannel.dispose();
+    this.disposeProgramPush = null;
     if (this.host.publishLegacyTextSources?.() ?? true) {
       if (getActiveTextLayoutSource() === this.textLayoutSource)
         setActiveTextLayoutSource(null);
@@ -590,6 +642,7 @@ export class RenderCoreGraphBinding {
     this.textLayoutMetrics = null;
     this.textLayoutMetricsCore = null;
     this.fontIds.dispose();
+    this.programIds.dispose();
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge?.dispose();

@@ -7,7 +7,7 @@ import {
   getEffectPadding,
 } from '@repo/engine/geometry';
 import { type Stroke } from '@repo/paint';
-import type { Effect } from '@repo/paint';
+import type { BuiltinEffect } from '@repo/paint';
 
 const SOLID_BLACK = {
   type: 'solid' as const,
@@ -25,7 +25,7 @@ function makeStroke(partial: Partial<Stroke>): Stroke {
   };
 }
 
-function makeEffect(partial: Partial<Effect>): Effect {
+function makeEffect(partial: Partial<BuiltinEffect>): BuiltinEffect {
   return {
     type: 'dropShadow',
     visible: true,

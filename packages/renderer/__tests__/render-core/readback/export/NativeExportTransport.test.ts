@@ -388,3 +388,23 @@ it.each([{ geometry: [0, 0, 0, 1] }, { geometry: [0, 0, 1, -1] }, { geometry: [0
     await expect(transport.submit(NODE).result).resolves.toMatchObject({ kind: 'failed', detail: expect.stringContaining('Invalid raster export geometry') });
   },
 );
+
+it('decodes a V2 omitted-effects report without changing the raster payload', async () => {
+  const reportJson =
+    '[{"code":"effect-rasterization-failed","status":"omitted","node":8}]';
+  const report = new TextEncoder().encode(reportJson);
+  const frame = new Uint8Array(7 + report.length + 3);
+  frame.set([2, 3, 0]);
+  new DataView(frame.buffer).setUint32(3, report.length, true);
+  frame.set(report, 7);
+  frame.set([3, 1, 4], 7 + report.length);
+  const transport = new NativeExportTransport({
+    orderedInvoke: vi.fn().mockResolvedValue(17),
+    invoke: vi.fn().mockResolvedValue(frame),
+  });
+  expect(await transport.submit(NODE).result).toEqual({
+    kind: 'completed',
+    bytes: Uint8Array.of(3, 1, 4),
+    reportJson,
+  });
+});

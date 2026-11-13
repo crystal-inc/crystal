@@ -147,7 +147,7 @@ fn large_vector_pdf_is_rejected_before_exceeding_export_memory_budget() {
 fn hard_walk_failure_retains_degradations_observed_before_abort() {
     let mut pool = ShapesPool::new();
     let mut root = base_shape(1, Kind::Frame, 0.0, 0.0, 32.0, 32.0);
-    root.effects.push(Effect {
+    root.effects.push(Effect { program: None,
         kind: EffectKind::BackgroundBlur,
         visible: true,
         blend_mode: BlendMode::Normal,

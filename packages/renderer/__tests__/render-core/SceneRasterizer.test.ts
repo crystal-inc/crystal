@@ -81,6 +81,50 @@ function validRequest() {
 }
 
 describe('preflightSceneRasterizerRequest', () => {
+  it('admits the program definitions a scene uses and carries them to the session', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('rect');
+    root.id = 'root';
+    root.components.fills = {
+      fills: [
+        {
+          paint: { type: 'program', programId: 'wave', inputs: {} },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    graph.addNode(root);
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+    const result = preflightSceneRasterizerRequest({
+      ...validRequest(),
+      materialization: {
+        snapshot,
+        snapshotHash: hashNativeSceneSnapshot(snapshot),
+        resources: createNativeSceneResourceBundle({
+          schemaVersion: 2,
+          fonts: [],
+          images: [],
+          tokenSets: [],
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
+          programs: [
+            {
+              id: 'wave',
+              name: 'Wave',
+              role: 'fill',
+              source: 'half4 main(float2 p) { return half4(1); }',
+              inputs: [],
+            },
+          ],
+        }),
+      },
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    expect(result.value.selectedResources.programs?.map(({ id }) => id)).toEqual(['wave']);
+  });
+
   it('prepares and owns a valid materialization while defaulting to snapshot root order', () => {
     const request = validRequest();
 

@@ -1041,3 +1041,62 @@ it('retains exact canonical resource hashes with codec-owned binary leaves', () 
   expect(canonicalizeNativeSceneResourceBundle(resources)).toBe(canonicalizeNativeSceneResourceBundle(raw));
   expect(hashNativeSceneResourceBundle(resources)).toBe(hashNativeSceneResourceBundle(raw));
 });
+
+describe('program resources', () => {
+  const definition = {
+    id: 'prog-1',
+    name: 'Noise',
+    role: 'fill' as const,
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [
+      { name: 'speed', label: 'Speed', type: 'number' as const, min: 0, max: 4, default: 1 },
+    ],
+  };
+  const base = {
+    schemaVersion: 2 as const,
+    fonts: [],
+    images: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
+  };
+
+  it('program resource round-trips', () => {
+    const made = createNativeSceneResourceBundle({ ...base, programs: [definition] });
+    expect(made.programs).toHaveLength(1);
+    expect(made.programs![0]).toMatchObject(definition);
+    const again = decodeNativeSceneResourceBundle(JSON.parse(JSON.stringify(made)));
+    expect(again).toEqual(made);
+    expect(hashNativeSceneResourceBundle(again)).toBe(hashNativeSceneResourceBundle(made));
+  });
+
+  it('keeps bundles without programs byte-identical to before', () => {
+    const made = createNativeSceneResourceBundle(base);
+    expect('programs' in made).toBe(false);
+    const withEmpty = createNativeSceneResourceBundle({ ...base, programs: [] });
+    expect(canonicalizeNativeSceneResourceBundle(withEmpty)).toBe(
+      canonicalizeNativeSceneResourceBundle(made),
+    );
+  });
+
+  it('refuses an invalid program definition', () => {
+    expect(() =>
+      createNativeSceneResourceBundle({ ...base, programs: [{ ...definition, source: '' }] }),
+    ).toThrow(/not a valid program/);
+  });
+
+  it('refuses a tampered program hash and duplicate ids', () => {
+    const made = createNativeSceneResourceBundle({ ...base, programs: [definition] });
+    const tampered = JSON.parse(JSON.stringify(made));
+    tampered.programs[0].name = 'Other';
+    expect(() => decodeNativeSceneResourceBundle(tampered)).toThrow(/hash/i);
+    expect(() =>
+      createNativeSceneResourceBundle({ ...base, programs: [definition, definition] }),
+    ).toThrow(/Duplicate/);
+  });
+
+  it('hashes a program entry through the public entry hash', () => {
+    expect(hashNativeSceneResourceEntry('program', definition)).toMatch(/^sha256:/);
+  });
+});

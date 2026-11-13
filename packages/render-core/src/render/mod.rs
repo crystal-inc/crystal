@@ -40,6 +40,9 @@ pub mod lod;
 pub mod paint;
 pub mod paints;
 pub(crate) mod primitives;
+// Agent-written SkSL programs (fills and effects): compile cache, knob uniforms,
+// per-node ping-pong state, diagnostics. Owned by `RenderState::programs`.
+pub mod programs;
 // Unified snapshot pool (phase 8d.1): the ONE budgeted `makeImageSnapshot` cache
 // effect-leaf / level-2 / instance snapshots allocate from (decision 2). Its first
 // consumer is effect-leaf caching in the paint walk.

@@ -190,6 +190,22 @@ describe('applyOps', () => {
     );
   });
 
+  it('creates, sets and tombstones a program entity', () => {
+    const state = new CompactDocumentState();
+    const props = { name: 'Glow', role: 'effect', source: 'half4 main(float2 p){return half4(1);}', inputs: [] };
+    expect(apply(state, [{ op: 'create', id: 'prog', kind: 'program', props }]).status).toBe('accepted');
+    expect(apply(state, [{ op: 'set', kind: 'program', id: 'prog', key: 'pass', value: 'blur' }]).status).toBe('accepted');
+    expect(state.get('program', 'prog', 'pass')).toBe('blur');
+    expect(apply(state, [{ op: 'tombstone', kind: 'program', id: 'prog' }]).status).toBe('accepted');
+    expect(state.get('program', 'prog', 'sys:tombstone')).toBe(true);
+  });
+
+  it('rejects a program create without source', () => {
+    const state = new CompactDocumentState();
+    const result = apply(state, [{ op: 'create', id: 'prog', kind: 'program', props: { name: 'Glow', role: 'effect' } }]);
+    expect(rejection(result).code).toBe('schema');
+  });
+
   it('addresses entities by kind: one id may name a Token Set and a Theme, and a page parent is stated', () => {
     const state = seeded();
     expect(

@@ -244,6 +244,7 @@ pub(super) fn count_phantom_pixels(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layouts: &dyn TextLayoutProvider,
+    programs: &dyn crate::render::programs::ProgramProvider,
     lod: LodFlags,
 ) -> u32 {
     // Per-channel tolerance: ignore sub-pixel AA jitter at tile seams (a genuine
@@ -325,6 +326,7 @@ pub(super) fn count_phantom_pixels(
                 images,
                 instances,
                 text_layouts,
+                programs,
                 lod,
                 false, // full fidelity (at rest) — match the settled cached bake
                 Some(&relevant),

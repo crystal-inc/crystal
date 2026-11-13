@@ -642,3 +642,98 @@ it('sleeps animation demand while resource-inactive or context-lost', async () =
   expect(loaded.needsAnimationFrame()).toBe(false);
   loaded.teardown();
 });
+
+describe('loadRenderCore program-definition channel', () => {
+  it('copies a registration payload onto the heap, registers it, and frees it', async () => {
+    const fake = fakeModule();
+    const seen: number[][] = [];
+    const register = vi.fn((ptr: number, len: number) => {
+      seen.push([...fake.module.HEAPU8.slice(ptr, ptr + len)]);
+      return 0;
+    });
+    const unregister = vi.fn();
+    Object.assign(fake.module, {
+      _register_program: register,
+      _unregister_program: unregister,
+    });
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    expect(loaded.registerProgram!(new Uint8Array([7, 0, 0, 0, 1, 0]))).toBe(
+      0,
+    );
+    loaded.unregisterProgram!(7);
+
+    expect(register).toHaveBeenCalledWith(256, 6);
+    expect(seen).toEqual([[7, 0, 0, 0, 1, 0]]);
+    expect(fake.module._free).toHaveBeenCalledWith(256);
+    expect(unregister).toHaveBeenCalledWith(7);
+    loaded.teardown();
+  });
+
+  it('answers the status and drains the store diagnostics', async () => {
+    const fake = fakeModule();
+    const json = new TextEncoder().encode(
+      '[{"wireId":7,"message":"error: bad"},{"wireId":"x","message":1}]',
+    );
+    Object.assign(fake.module, {
+      _register_program: vi.fn(() => 2),
+      _unregister_program: vi.fn(),
+      _take_program_diagnostics: vi.fn(() => {
+        fake.module.HEAPU8.set(json, 512);
+        return 512;
+      }),
+      _program_diagnostics_len: vi.fn(() => json.length),
+    });
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    expect(loaded.registerProgram!(new Uint8Array([7, 0, 0, 0]))).toBe(2);
+    expect(loaded.takeProgramDiagnostics!()).toEqual([
+      { wireId: 7, message: 'error: bad' },
+    ]);
+    loaded.teardown();
+  });
+
+  it('offers no program channel on a module built before programs', async () => {
+    const fake = fakeModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    expect(loaded.registerProgram).toBeUndefined();
+    expect(loaded.unregisterProgram).toBeUndefined();
+    loaded.teardown();
+  });
+});
+
+describe('loadRenderCore program-pointer channel', () => {
+  it('forwards the world pointer and reads whether a pointer program may be live', async () => {
+    const fake = fakeModule();
+    const set = vi.fn();
+    let live = 0;
+    Object.assign(fake.module, {
+      _set_program_pointer: set,
+      // The same predicate the native reply carries: counted OR unsettled.
+      _program_pointer_maybe_live: () => live,
+    });
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    loaded.setProgramPointer!(12.5, -3, 3);
+    expect(set).toHaveBeenCalledWith(12.5, -3, 3);
+    expect(loaded.programPointerLive!()).toBe(false);
+    live = 1;
+    expect(loaded.programPointerLive!()).toBe(true);
+    loaded.teardown();
+  });
+
+  it('offers no program-pointer channel on a module built before it', async () => {
+    const fake = fakeModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    expect(loaded.setProgramPointer).toBeUndefined();
+    expect(loaded.programPointerLive).toBeUndefined();
+    loaded.teardown();
+  });
+});

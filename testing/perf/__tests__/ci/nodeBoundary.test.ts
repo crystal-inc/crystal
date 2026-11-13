@@ -3,6 +3,7 @@
 // in `@repo/product` (via `../index` -> `metrics/collect` -> `bootEditor`)
 // fails to even IMPORT under a plain node environment, before any assertion.
 import { describe, expect, it } from 'vitest';
+import { PERF_HARNESS_VERSION } from '../../src/version';
 
 import { baselinePath } from '../../src/ci/baselineStore';
 import { COMMENT_MARKER } from '../../src/ci/comment';
@@ -30,7 +31,7 @@ describe('ci modules import cleanly under a node environment (no DOM)', () => {
         listComments: async () => [],
         updateComment: async () => {},
       },
-      { sha: 'abc123', harnessVersion: 1, results: [] },
+      { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [] },
       () => {},
     );
     expect(outcomes).toEqual([]);

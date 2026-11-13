@@ -55,6 +55,7 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     presented_at_ms: 118.0,
                 }),
                 ticket: None,
+                program_pointer_live: false,
             },
         ),
         (
@@ -82,9 +83,14 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     presented_at_ms: 118.0,
                 }),
                 ticket: None,
+                program_pointer_live: false,
             },
         ),
         ("pending", FrameCommitReply::pending(0, 42)),
+        (
+            "pending-program-pointer-live",
+            FrameCommitReply::pending(0, 42).with_program_pointer_live(true),
+        ),
     ];
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/native/fixtures/frame-commit-reply-rust-pack.json");
@@ -113,6 +119,7 @@ fn presented_reply_preserves_zero_based_scene_and_viewport_revisions() {
                 presented_at_ms: 6.0,
             }),
             ticket: None,
+            program_pointer_live: false,
         };
         assert_eq!(decode_frame_commit_reply(&reply.pack()), Some(reply));
     }

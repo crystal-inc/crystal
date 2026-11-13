@@ -57,6 +57,8 @@ function verifiedScene(sceneId: string): Promise<GeneratedScene> {
  * scenario loading the same scene twice pays generation+hash once per process. This cannot go
  * stale: the cache holds no cross-process state, and source code cannot change mid-run.
  *
+ * Program definitions the scene wrote are upserted into `doc.programs` before any node.
+ *
  * Every node inserted goes through `doc`'s own `SceneGraph.addNode`, so it's created under
  * `doc.ydoc`'s OWN pinned client id — only PLAIN-DATA nodes cross from the generation document,
  * never its own Yjs items, so that document's uncontrolled client id has no path into anything
@@ -74,6 +76,10 @@ export async function loadScene(
   }
   const targetGraph = targetPage.sceneGraph;
   await doc.ephemeral(() => {
+    // Definitions first: a program usage names its definition by id, and the
+    // renderer's program channel registers whatever the document holds.
+    for (const definition of generated.doc.programs.list())
+      doc.programs.upsert(definition);
     // `ephemeral` excludes undo but does not group Yjs writes. One transaction
     // lets the sibling allocator append without re-sorting every prior root.
     targetGraph.batchUpdate(() => {

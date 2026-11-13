@@ -122,8 +122,9 @@ mod cull;
 mod entry;
 mod fills;
 mod group;
-mod occurrence;
 mod image_resources;
+mod occurrence;
+mod program_effect;
 pub(crate) use image_resources::ImageResourceCursor;
 mod slice;
 mod telemetry;
@@ -135,8 +136,8 @@ mod tests;
 
 pub use cull::relevant_ids_for_tile;
 pub use entry::{
-    paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile,
-    snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
+    bake_program_effect_content, paint_export_root_slice, paint_export_roots, paint_export_subtree,
+    paint_tile, snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
 pub(crate) use entry::{
@@ -148,6 +149,12 @@ pub(crate) use occurrence::{
     EffectiveOccurrence, EffectiveOccurrenceResources, NestedOccurrenceScope, NestedScopeCursor,
     NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
     OccurrenceScope,
+};
+pub(crate) use program_effect::{
+    bake_density as program_effect_bake_density,
+    density_reduction_message as program_effect_density_message,
+    effect_content_extent as program_effect_content_extent,
+    linear_scale as program_effect_linear_scale, program_effects as program_effects_of,
 };
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
@@ -181,10 +188,8 @@ impl<'a> OverridePolicyView<'a> {
     }
 
     pub(crate) fn resolve_swap(&self, definition: u32) -> Option<u32> {
-        self.values.iter().find_map(|(id, value)| match value {
-            PropValue::Ref(target) if *id == definition && *target != 0 => Some(*target),
-            _ => None,
-        })
+        crate::scene::shape::swap_values(self.values)
+            .find_map(|(id, target)| (id == definition).then_some(target))
     }
 }
 
@@ -506,6 +511,46 @@ struct BorrowedOverrideLayers<'context, 'scene> {
 }
 
 impl<'a> OverrideContext<'a> {
+    /// The program wire ids this lens's override records (and every enclosing
+    /// lens's) paint with — what makes an occurrence's content live beyond
+    /// its source.
+    pub(crate) fn program_wire_ids(&self) -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut current = Some(self);
+        while let Some(context) = current {
+            for record in context.normalized {
+                for fill in &record.fills {
+                    if let crate::scene::paint_data::Paint::Program { wire_id, .. } = &fill.paint {
+                        out.push(*wire_id);
+                    }
+                }
+                out.extend(
+                    record
+                        .effects
+                        .iter()
+                        .filter_map(|e| e.program.as_ref().map(|p| p.wire_id)),
+                );
+            }
+            current = context.parent;
+        }
+        out
+    }
+
+    /// Which occurrence this lens paints: its instance and every enclosing one,
+    /// hashed. Two occurrences of one source node differ here even when their
+    /// variant is the same.
+    pub(crate) fn occurrence_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut current = Some(self);
+        while let Some(context) = current {
+            context.owner.hash(&mut hasher);
+            current = context.parent;
+        }
+        // 0 is "no lens"; a real occurrence never answers it.
+        hasher.finish().max(1)
+    }
+
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
         Self::from_parts(0, values, &[])
@@ -1025,6 +1070,9 @@ struct PaintPass<'a> {
     /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER
     /// lays out, it only blits the cached paragraphs (the speed mechanism).
     text_layout: &'a dyn TextLayoutProvider,
+    /// Agent-written program fills (P3): a fill whose paint is a program asks
+    /// this for its node-local shader. `NoPrograms` draws none.
+    programs: &'a dyn crate::render::programs::ProgramProvider,
     /// PATH GEOMETRY LOD (8c.3): the held zoom-band doubled-area threshold for
     /// Visvalingam-Whyatt path simplification. A `Kind::Path` node's FILL
     /// silhouette drops every precomputed-weight vertex below this cutoff (pure
@@ -1050,6 +1098,11 @@ struct PaintPass<'a> {
     /// variant-child anywhere in the subtree resolves its `visible` ref against the
     /// instance's values. `None` for ordinary tile content (no instance in scope).
     overrides: Option<&'a OverrideContext<'a>>,
+    /// The node whose subtree this pass bakes for its program effects
+    /// (`program_effect`), or `None`. That node paints as the effects' input:
+    /// without its own opacity, blend and program effects, which apply to the
+    /// output instead.
+    program_content_root: Option<u32>,
 }
 
 mod filtered;

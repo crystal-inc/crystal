@@ -132,6 +132,13 @@ fn foreground(fill: Option<&Fill>, images: &dyn ImageProvider, w: f32, h: f32) -
             ));
             paint
         }
+        // A program paints a node-local box, which a glyph run does not have:
+        // a program fill on text draws nothing (the paint walk reports it).
+        PaintData::Program { .. } => {
+            let mut paint = Paint::default();
+            paint.set_color(skia_safe::Color::TRANSPARENT);
+            paint
+        }
         _ => skia_paint(&fill.paint, fill.opacity, w, h, false, true),
     };
     apply_user_blend(&mut paint, fill.blend_mode);

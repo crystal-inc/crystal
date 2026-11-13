@@ -195,7 +195,7 @@ describe('mutation boundary architecture invariant', () => {
 
   it('reaches the raw CRDT write primitive (`transact`) only from storage owners', () => {
     // The raw `transact(ydoc, origin, fn)` — the only thing that writes Yjs
-    // document maps directly — stays inside the scene / token / doc storage
+    // document maps directly — stays inside the scene / token / program / doc storage
     // implementation (+ each package's own public barrel). No UI, renderer,
     // plugin, or import call site touches it.
     const importsRawTransact = (code: string): boolean =>
@@ -207,6 +207,7 @@ describe('mutation boundary architecture invariant', () => {
       [
         'packages/engine/src/scene/',
         'packages/engine/src/tokens/',
+        'packages/engine/src/programs/',
         'packages/engine/src/crdt/',
         'packages/engine/src/index.ts',
         'packages/workspace/src/design-document/',

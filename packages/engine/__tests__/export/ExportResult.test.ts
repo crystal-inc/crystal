@@ -133,6 +133,7 @@ describe('EXPORT_DEGRADATION_CODES', () => {
       'instance-rasterized',
       'text-outlines-deferred',
       'unconverted-glyphs',
+      'program-unsupported',
       'unsupported-node',
     ];
     expect([...EXPORT_DEGRADATION_CODES].sort()).toEqual([...expected].sort());

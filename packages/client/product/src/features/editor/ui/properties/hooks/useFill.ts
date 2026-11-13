@@ -1,4 +1,9 @@
 import { EDIT_LABEL } from '@/features/editor/core/constants';
+import {
+  equalFillListsAcrossPrograms,
+  withProgramKnobEdit,
+  type ProgramKnobEdit,
+} from '@/features/editor/core/utils/programInputsAcross';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import {
@@ -6,11 +11,19 @@ import {
   reduceToMixed,
   isMixed,
 } from '@/features/editor/core/utils/mixed';
-import { type Fill, type Paint } from '@repo/paint';
+import {
+  isProgramPaint,
+  type Fill,
+  type Paint,
+  type ProgramInputSpec,
+  type ProgramPaint,
+} from '@repo/paint';
 import { generateId } from '@repo/shared';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
-import { equalFillLists } from '@/features/editor/core/text/readTextScopeFills';
-import { createSetPropertyIntent } from '@repo/engine/operations';
+import {
+  createSetPropertyIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
 import { readTextRangeFills, createDefaultShapeFill } from '@repo/engine/nodes';
 
 const EMPTY_FILLS: readonly Fill[] = [];
@@ -21,6 +34,9 @@ const EMPTY_FILLS: readonly Fill[] = [];
  * `fills` is the selection's COMMON fill list, or `[]` when the selection is
  * `mixed` (nodes carry different fill lists — the whole-section "Mixed" state).
  * A single selection is never mixed, so this collapses to "the node's fills".
+ * Program fills at one position count as common whatever their program and
+ * knobs: `programPaintsAt` gives every layer's paint for that row, which
+ * reconciles them (a common value, "Mixed", or no knobs across programs).
  *
  * All updates use semantic collection intents. Scrubs preview a whole effective
  * collection and commit once; discrete length changes use the same policy and
@@ -53,33 +69,42 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
   const fillsOrMixed = reduceToMixed(
     targets.map(effectiveFills),
     EMPTY_FILLS,
-    equalFillLists,
+    equalFillListsAcrossPrograms,
   );
   const mixed = isMixed(fillsOrMixed);
   const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
 
+  const updateIntent = (
+    resolved: ResolvedSceneTarget,
+    index: number,
+    patch: Partial<Fill>,
+  ): EditIntent | undefined => {
+    const { target, node } = resolved;
+    if (node.components.text)
+      return textIntent(resolved, (items) =>
+        items.map((item, position) =>
+          position === index ? { ...item, ...patch } : item,
+        ),
+      );
+    const itemId = getItemId(sceneTargetKey(target), index);
+    return itemId === undefined
+      ? undefined
+      : {
+          kind: 'update-collection-item',
+          target,
+          collection: 'fills',
+          itemId,
+          itemIndex: index,
+          changes: patch,
+        };
+  };
   const writeUpdate = (label: string, index: number, patch: Partial<Fill>) =>
-    edit(label, (resolved) => {
-      const { target, node } = resolved;
-      if (node.components.text)
-        return textIntent(resolved, (items) =>
-          items.map((item, position) =>
-            position === index ? { ...item, ...patch } : item,
-          ),
-        );
-      const key = sceneTargetKey(target);
-      const itemId = getItemId(key, index);
-      return itemId === undefined
-        ? undefined
-        : {
-            kind: 'update-collection-item',
-            target,
-            collection: 'fills',
-            itemId,
-            itemIndex: index,
-            changes: patch,
-          };
-    });
+    edit(label, (resolved) => updateIntent(resolved, index, patch));
+  const programPaintOf = (resolved: ResolvedSceneTarget, index: number) => {
+    const current = effectiveFills(resolved);
+    const paint = isMixed(current) ? undefined : current[index]?.paint;
+    return paint && isProgramPaint(paint) ? paint : undefined;
+  };
 
   const newFill: Fill = createDefaultShapeFill();
 
@@ -119,6 +144,31 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
     updateFill: (index: number, patch: Partial<Fill>) => {
       writeUpdate(EDIT_LABEL.fill, index, patch);
     },
+    /** Every selected layer's program paint at one row (a common list). */
+    programPaintsAt: (index: number): readonly ProgramPaint[] =>
+      targets.flatMap((resolved) => programPaintOf(resolved, index) ?? []),
+    /**
+     * Set one knob of the row's program on every selected layer, each from its
+     * OWN stored inputs, so the other knobs keep their per-layer values. One
+     * edit: a discrete change is one undo entry, a scrub previews and commits
+     * once.
+     */
+    setProgramInput: (
+      index: number,
+      programId: string,
+      spec: ProgramInputSpec,
+      value: ProgramKnobEdit,
+    ) =>
+      edit(EDIT_LABEL.fill, (resolved) => {
+        const paint = programPaintOf(resolved, index);
+        if (paint?.programId !== programId) return undefined;
+        return updateIntent(resolved, index, {
+          paint: {
+            ...paint,
+            inputs: withProgramKnobEdit(paint.inputs, spec, value),
+          },
+        });
+      }),
     toggleFillVisibility: (index: number) => {
       const current = fills[index];
       if (!current) return;

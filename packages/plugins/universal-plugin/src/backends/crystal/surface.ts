@@ -45,6 +45,9 @@ export interface CrystalColorStop {
 /** How a crystal image paint fits its node's box — mirrors `@repo/paint`'s `ImageScaleMode` 1:1. */
 export type CrystalImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 
+/** A program input value — mirrors `@repo/paint`'s `ProgramInputValue`. */
+export type CrystalProgramInputValue = number | boolean | readonly number[];
+
 /**
  * A crystal paint — mirrors `@repo/paint`'s `Paint` union by STRUCTURE (every
  * concrete kind, so an engine `Paint` is assignable straight across at the host
@@ -90,6 +93,12 @@ export type CrystalPaint =
       adjustments?: ImageAdjustments;
       cropTransform?: ImageCropTransform;
       tileScale?: number;
+    }
+  | {
+      /** A program paint (`@repo/paint`'s `ProgramPaint`). The neutral SDK has no equivalent. */
+      type: 'program';
+      programId: string;
+      inputs: Readonly<Record<string, CrystalProgramInputValue>>;
     };
 
 /** crystal's 2×3 row-major gradient transform (box → gradient-unit space), 1:1 with the engine's `GradientTransform`. */
@@ -142,6 +151,18 @@ export type CrystalCornerRadius =
   | { radius: number }
   | { topLeft: number; topRight: number; bottomRight: number; bottomLeft: number;
     };
+
+/**
+ * A crystal program effect — mirrors `@repo/paint`'s `ProgramEffect` by structure.
+ * The neutral SDK has no equivalent, so reading one degrades with a typed `Unavailable`.
+ */
+export interface CrystalProgramEffect {
+  type: 'program';
+  programId: string;
+  inputs: Readonly<Record<string, CrystalProgramInputValue>>;
+  visible: boolean;
+  referenceId?: string;
+}
 
 /**
  * A crystal layer effect — mirrors `@repo/paint`'s `Effect` by structure. `color` /
@@ -289,7 +310,7 @@ export interface CrystalRichNode {
   fills: CrystalFill[];
   strokes: CrystalStroke[];
   cornerRadius?: CrystalCornerRadius;
-  effects: CrystalEffect[];
+  effects: (CrystalEffect | CrystalProgramEffect)[];
   blendMode: string;
   parentId: string | null;
   childrenIds: readonly string[];
