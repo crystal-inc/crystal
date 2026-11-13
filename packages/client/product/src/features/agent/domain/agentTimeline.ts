@@ -107,6 +107,8 @@ export interface AgentTimelineTurn {
   readonly phase: AgentTurnPhase;
   readonly recovering?: boolean;
   readonly startedAtMs: number | null;
+  readonly pausedAtMs?: number | null;
+  readonly pausedDurationMs?: number;
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
   readonly failureMessage?: string;
@@ -640,16 +642,27 @@ function applyToTurn(
         startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
       };
     case 'turn.paused':
-      return isTerminalPhase(turn.phase) ? turn : {
+      return isTerminalPhase(turn.phase) || turn.phase === 'paused' ? turn : {
         ...turn,
         phase: 'paused',
+        pausedAtMs: eventTimeMs(createdAt),
         recovering: false,
         items: settleItems(turn.items),
       };
     case 'turn.resumed':
-      return turn.phase === 'paused'
-        ? { ...turn, phase: 'running', startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt) }
-        : turn;
+      if (turn.phase !== 'paused') return turn;
+      const resumedAtMs = eventTimeMs(createdAt);
+      const pauseDuration = turn.startedAtMs !== null &&
+        turn.pausedAtMs != null && resumedAtMs !== null
+        ? Math.max(0, resumedAtMs - turn.pausedAtMs)
+        : 0;
+      return {
+        ...turn,
+        phase: 'running',
+        startedAtMs: turn.startedAtMs ?? resumedAtMs,
+        pausedAtMs: null,
+        pausedDurationMs: (turn.pausedDurationMs ?? 0) + pauseDuration,
+      };
     case 'turn.completed':
       return {
         ...turn,

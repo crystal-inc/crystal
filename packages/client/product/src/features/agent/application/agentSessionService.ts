@@ -44,6 +44,7 @@ import {
   observeAgentTurnSent,
 } from '@/features/product-analytics/core/observe';
 import { activeAgentTurn } from '../domain/agentTimeline';
+import { waitForAgentTurnEnd } from './waitForAgentTurnEnd';
 import {
   AttachmentUploadError,
   uploadAgentAttachments,
@@ -96,6 +97,8 @@ export interface AgentSessionService {
       sessionId: string;
       text: string;
       model?: AgentSessionModelOption;
+      /** Finish this paused turn before sending a replacement in the same chat. */
+      replacePausedTurnId?: string;
       editorContext: AgentEditorContext;
       attachments?: readonly AiAttachmentRef[];
       attachmentIds?: readonly string[];
@@ -893,6 +896,7 @@ export function createAgentSessionService(
       sessionId,
       text,
       model,
+      replacePausedTurnId,
       editorContext,
       attachments = [],
       attachmentIds: existingAttachmentIds = [],
@@ -1068,6 +1072,31 @@ export function createAgentSessionService(
           : [...existingFileMentions];
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
+      if (replacePausedTurnId) {
+        const current = timelines.getSnapshot(sessionId);
+        if (current.connection === 'lost' || current.connection === 'closed')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        const paused = activeAgentTurn(current.timeline);
+        if (paused?.turnId !== replacePausedTurnId || paused.phase !== 'paused')
+          throw new Error('AGENT_TURN_ACTIVE');
+        const signal = request.signal
+          ? AbortSignal.any([request.signal, serviceLifetime.signal])
+          : serviceLifetime.signal;
+        const result = await request.api.agent.cancelTurn({
+          turnId: replacePausedTurnId,
+        });
+        assertMutation(request);
+        if (result.result !== 'requested') throw new Error('AGENT_TURN_ACTIVE');
+        const end = await waitForAgentTurnEnd(
+          timelines,
+          sessionId,
+          replacePausedTurnId,
+          { signal, stopOnConnectionLost: true },
+        );
+        if (end.kind !== 'ended') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        if (end.turn.phase !== 'cancelled') throw new Error('AGENT_TURN_ACTIVE');
+        assertMutation(request);
+      }
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,
