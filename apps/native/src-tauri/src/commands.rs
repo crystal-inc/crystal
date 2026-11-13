@@ -784,6 +784,7 @@ fn remember_export_ticket(
 
 /// Accept a node raster export and return its stable request id before the bake
 /// finishes. The short acceptance round-trip remains ordered with frame commits.
+/// `format` 2 is raw straight RGBA8; `time_s` draws programs at that time.
 #[tauri::command]
 pub async fn begin_export_node(
     request: Request<'_>,
@@ -793,6 +794,8 @@ pub async fn begin_export_node(
     format: u32,
     quality: u32,
     contents_only: bool,
+    // Program time in seconds; an older frontend omits it, which is time 0.
+    time_s: Option<f32>,
 ) -> Result<u32, String> {
     log_first_command("begin_export_node");
     let host = clone_output_host(state.inner(), &request)?;
@@ -803,7 +806,7 @@ pub async fn begin_export_node(
             format,
             quality,
             contents_only,
-            time_s: 0.0,
+            time_s: time_s.unwrap_or(0.0),
         })
         .map_err(|_| "host dead".to_string())
     })
