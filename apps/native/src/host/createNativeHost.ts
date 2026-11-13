@@ -1,8 +1,8 @@
 import { createNativeDiagnosticsHost } from './nativeDiagnosticsHost';
 import {
   createNativeFileHost,
-  localFileReference,
-  nativePickedFile,
+  readNativeClipboardFiles,
+  readNativeDroppedFiles,
 } from './nativeFileHost';
 import { registerLocalCloseBarrier } from './localCloseBarrier';
 import { createNativeLocalLibrary } from './local-library/nativeLocalLibrary';
@@ -94,36 +94,38 @@ function createToolbarGlassHost(): ToolbarGlassHost {
   };
 }
 
-function viewportPosition(position: Readonly<{ x: number; y: number }>) {
-  const scaleFactor = window.devicePixelRatio || 1;
-  return {
-    x: position.x / scaleFactor,
-    y: position.y / scaleFactor,
-  };
-}
-
 async function subscribeLocalFileDrag(
   listener: (event: LocalFileDragEvent) => void,
 ): Promise<() => void> {
-  return getCurrentWebview().onDragDropEvent(({ payload }) => {
-    if (payload.type === 'leave') {
-      listener({ type: 'leave' });
-      return;
-    }
+  let active = true;
+  const unsubscribe = await getCurrentWebview().onDragDropEvent(
+    ({ payload }) => {
+      if (payload.type === 'leave') {
+        listener({ type: 'leave' });
+        return;
+      }
 
-    const position = viewportPosition(payload.position);
-    if (payload.type === 'drop') {
-      listener({
-        type: 'drop',
-        position,
-        files: payload.paths.map(localFileReference),
-        picked: payload.paths.map(nativePickedFile),
-      });
-      return;
-    }
+      // Wry's macOS drag payload contains AppKit points. Tauri labels them as
+      // physical positions but forwards their values without scaling them.
+      const { x, y } = payload.position;
+      const position = { x, y };
+      if (payload.type === 'drop') {
+        listener({
+          type: 'drop',
+          position,
+          pickFiles: () =>
+            active ? readNativeDroppedFiles(payload.paths).catch(() => []) : Promise.resolve([]),
+        });
+        return;
+      }
 
-    listener({ type: payload.type, position });
-  });
+      listener({ type: payload.type, position });
+    },
+  );
+  return () => {
+    active = false;
+    unsubscribe();
+  };
 }
 
 const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
@@ -173,6 +175,7 @@ interface CreateNativeHostOptions {
   readonly enableBrowser?: boolean;
   readonly enableLocalLibrary?: boolean;
   readonly enableLocalAi?: boolean;
+  readonly enableFileClipboard?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
@@ -249,6 +252,9 @@ export function createNativeHost(
       publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
     files: {
       ...createNativeFileHost(),
+      ...(options.enableFileClipboard && {
+        readClipboardFiles: readNativeClipboardFiles,
+      }),
       exposesLocalFileReferences: true,
       subscribeLocalFileDrag,
     },
