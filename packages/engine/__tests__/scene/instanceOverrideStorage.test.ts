@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BuiltinEffect } from '@repo/paint';
 import type { InstancePropertyOverride } from '../../src/scene';
 import {
   componentLayerId,
@@ -182,7 +183,7 @@ describe('normalized instance override storage', () => {
         [],
         collectionFirst ? [collection, item] : [item, collection],
       );
-      expect(node.components.effects!.effects[0]!.color).toEqual({
+      expect((node.components.effects!.effects[0] as BuiltinEffect).color).toEqual({
         r: 1,
         g: 0,
         b: 0,

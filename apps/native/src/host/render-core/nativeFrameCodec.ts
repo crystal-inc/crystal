@@ -12,6 +12,12 @@ export const FRAME_HEADER_SIZE = 12;
 export const FRAME_RECORD_TAG_SIZE = 8;
 export const FRAME_REPLY_MAGIC = 0x3150464e; // ASCII `NFP1`, little-endian.
 export const FRAME_REPLY_SIZE = 52;
+/**
+ * Reply flags (byte 7): a pointer-reading program was on screen at the render
+ * thread's last render before the frame was applied. Mirrors the Rust
+ * `FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE`.
+ */
+export const FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE = 1;
 
 export const FRAME_RECORD = {
   APPLY_DELTAS: 1,
@@ -24,6 +30,7 @@ export const FRAME_RECORD = {
   CLEAN_MODIFIERS: 8,
   SET_MODIFIER_GROUP: 9,
   UPDATE_MODIFIER_GROUP: 10,
+  SET_PROGRAM_POINTER: 11,
 } as const;
 
 export const FRAME_ERROR = {
@@ -67,6 +74,11 @@ export interface DecodedFrameCommitReply {
   readonly presented?: PresentedVisualIdentity;
   /** On `pending`: the ticket `frame_presentation` resolves to the final reply. */
   readonly ticket?: number;
+  /**
+   * A pointer-reading program was on screen at the last render before the
+   * frame was applied (always false on a bare status reply).
+   */
+  readonly programPointerLive: boolean;
 }
 
 const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
@@ -83,7 +95,7 @@ export function decodeFrameCommitReply(
   reply: unknown,
 ): DecodedFrameCommitReply | null {
   if (typeof reply === 'number' && Number.isInteger(reply)) {
-    return { status: reply, outcome: 'status-only' };
+    return { status: reply, outcome: 'status-only', programPointerLive: false };
   }
   const bytes = decodeNativeBytes(reply);
   if (!bytes || bytes.byteLength !== FRAME_REPLY_SIZE) return null;
@@ -92,13 +104,16 @@ export function decodeFrameCommitReply(
   if (view.getUint16(4, true) !== 1) return null;
   const outcome = REPLY_OUTCOMES[view.getUint8(6)];
   if (outcome === undefined) return null;
+  const flags = view.getUint8(7);
+  if ((flags & ~FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0) return null;
+  const programPointerLive = (flags & FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0;
   const status = view.getInt32(8, true);
   if (outcome === 'pending') {
     const ticket = Number(view.getBigUint64(12, true));
     if (!Number.isSafeInteger(ticket) || ticket < 1) return null;
-    return { status, outcome, ticket };
+    return { status, outcome, ticket, programPointerLive };
   }
-  if (outcome !== 'presented') return { status, outcome };
+  if (outcome !== 'presented') return { status, outcome, programPointerLive };
   const values = [12, 20, 28, 36].map((offset) =>
     Number(view.getBigUint64(offset, true)),
   );
@@ -115,6 +130,7 @@ export function decodeFrameCommitReply(
   return {
     status,
     outcome,
+    programPointerLive,
     presented: {
       frameId: values[0]!,
       inputSeq: values[1]!,
@@ -156,6 +172,24 @@ export function idF32Body(id: number, values: readonly number[]): Uint8Array {
   const view = new DataView(out.buffer);
   view.setUint32(0, id >>> 0, true);
   values.forEach((value, index) => view.setFloat32(4 + index * 4, value, true));
+  return out;
+}
+
+/**
+ * `SET_PROGRAM_POINTER` body: `f32 worldX | f32 worldY | u32 flags` (bit 0 a
+ * pointer is over the canvas, bit 1 the primary button is held). The Rust
+ * decoder is `native_api/frame_commit.rs` (`TAG_SET_PROGRAM_POINTER`).
+ */
+export function programPointerBody(
+  worldX: number,
+  worldY: number,
+  flags: number,
+): Uint8Array {
+  const out = new Uint8Array(12);
+  const view = new DataView(out.buffer);
+  view.setFloat32(0, worldX, true);
+  view.setFloat32(4, worldY, true);
+  view.setUint32(8, flags >>> 0, true);
   return out;
 }
 
@@ -241,6 +275,7 @@ const STATE_RECORD_TAGS = new Set<number>([
   FRAME_RECORD.CLEAN_MODIFIERS,
   FRAME_RECORD.SET_MODIFIER_GROUP,
   FRAME_RECORD.UPDATE_MODIFIER_GROUP,
+  FRAME_RECORD.SET_PROGRAM_POINTER,
 ]);
 
 function decodeOwnedFrame(bytes: Uint8Array): DecodedNativeFrame {
@@ -442,6 +477,7 @@ export function mergeStateFrameCommits(
       case FRAME_RECORD.SET_VIEWPORT:
       case FRAME_RECORD.SET_CHROME:
       case FRAME_RECORD.SET_BACKGROUND:
+      case FRAME_RECORD.SET_PROGRAM_POINTER:
         globals.set(record.tag, record);
         break;
       case FRAME_RECORD.CLEAN_MODIFIERS:
@@ -462,6 +498,7 @@ export function mergeStateFrameCommits(
     FRAME_RECORD.SET_VIEWPORT,
     FRAME_RECORD.SET_CHROME,
     FRAME_RECORD.SET_BACKGROUND,
+    FRAME_RECORD.SET_PROGRAM_POINTER,
   ]) {
     const record = globals.get(tag);
     if (record) records.push(record);

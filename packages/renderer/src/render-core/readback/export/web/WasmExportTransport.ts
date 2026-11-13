@@ -271,11 +271,13 @@ export class WasmExportTransport implements ExportTransport {
         if (geometryPtr !== 0 && geometryBytes === null)
           throw new Error('render-core produced an invalid export geometry pointer');
         const geometry = geometryBytes ? decodeRasterExportGeometry(geometryBytes) : undefined;
+        // The legacy-named getters describe the immediately preceding raster or PDF take.
+        const reportJson = this.readReport();
         this.settle(
           id,
           pending,
           bytes
-            ? { kind: 'completed', bytes, ...(geometry ? { geometry } : {}) }
+            ? { kind: 'completed', bytes, ...(geometry ? { geometry } : {}), ...(reportJson && reportJson !== '[]' ? { reportJson } : {}) }
             : { kind: 'failed', detail: 'render-core produced an empty buffer or invalid pointer' },
         );
         return;

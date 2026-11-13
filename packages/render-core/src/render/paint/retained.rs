@@ -299,7 +299,12 @@ impl Program {
         // Instances carry occurrence lenses and variant scopes that are resolved
         // by the ordinary owner. A fallback is one ordered subtree operation,
         // never a threshold or a flattening of its backdrop.
-        let fallback = matches!(s.kind, Kind::Instance);
+        // A node drawn through its program effects is drawn from an image of
+        // its subtree the walk owns (`program_effect`), never recorded here.
+        let fallback = matches!(s.kind, Kind::Instance)
+            || s.effects
+                .iter()
+                .any(|e| e.visible && crate::render::effects::reads_node_image(e));
         let scope = if fallback {
             None
         } else {
@@ -402,6 +407,14 @@ impl Program {
         // backdrop. Retain its source and execute the shared intrinsic owner
         // under live CTM; group/child scope handling remains compiled.
         if !s.effects.is_empty() {
+            return Some(Body::Live);
+        }
+        // A program fill's pixels are the program's, evaluated now (its clock,
+        // pointer and state move without an edit): never record it.
+        if s.fills
+            .iter()
+            .any(|f| f.visible && matches!(f.paint, UserPaint::Program { .. }))
+        {
             return Some(Body::Live);
         }
         let simple = s.strokes.is_empty()
@@ -756,9 +769,11 @@ mod tests {
             instances: &crate::render::instances::EmptyInstanceProvider,
             relevant: None,
             text_layout: &crate::render::text::EmptyTextLayoutProvider,
+            programs: &crate::render::programs::NoPrograms,
             path_simplify_area: 0.0,
             fast_mode: false,
             overrides: None,
+            program_content_root: None,
         }
     }
 

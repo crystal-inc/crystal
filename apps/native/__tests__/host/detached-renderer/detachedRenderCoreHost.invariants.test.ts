@@ -36,6 +36,7 @@ const SOURCE = Object.freeze({
   getImage: () => undefined,
   listFonts: () => [],
   listImages: () => [],
+  listPrograms: () => [],
 }) as FrozenSceneResourceSourceV1;
 
 const EMPTY_REPORT = Object.freeze({ outcomes: Object.freeze([]) });

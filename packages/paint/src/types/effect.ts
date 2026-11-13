@@ -1,5 +1,6 @@
 import type { RGBA } from './rgba';
 import type { BlendMode } from './blend';
+import type { ProgramEffect } from './program';
 
 export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
 
@@ -33,7 +34,7 @@ type MissingEffectType = Exclude<EffectType, (typeof EFFECT_TYPES)[number]>;
 const EXHAUSTIVE_EFFECT_TYPES: [MissingEffectType] extends [never] ? true : never = true;
 void EXHAUSTIVE_EFFECT_TYPES;
 
-export interface Effect {
+export interface BuiltinEffect {
   /**
    * The item's stable identity within its node's collection — what edits,
    * Token bindings, instance overrides and concurrent peers address this
@@ -58,3 +59,6 @@ export interface Effect {
    */
   blendMode?: BlendMode;
 }
+
+/** A built-in effect or an agent-authored program effect; switch on `type`. */
+export type Effect = BuiltinEffect | ProgramEffect;

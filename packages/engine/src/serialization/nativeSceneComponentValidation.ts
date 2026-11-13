@@ -23,7 +23,12 @@ import {
   repairBehaviorEntry,
   type BehaviorEntry,
 } from '../nodes/behavior';
-import { BLEND_MODES, EFFECT_TYPES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
+import {
+  BLEND_MODES,
+  EFFECT_TYPES,
+  IMAGE_ADJUSTMENT_ORDER,
+  validateProgramUsage,
+} from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
@@ -355,12 +360,34 @@ function validateImageRasterOptions(
   }
 }
 
+/**
+ * A program usage (paint or effect) is checked by `@repo/paint`'s one usage validator, the
+ * same check `.crystal` parsing and the plugin write path run, so no boundary admits a usage
+ * another refuses. Which names exist belongs to the definition in the resource bundle.
+ */
+function assertProgramUsage(
+  value: Record<string, unknown>,
+  kind: 'paint' | 'effect',
+  label: string,
+): void {
+  const result =
+    kind === 'paint'
+      ? validateProgramUsage(value, 'paint')
+      : validateProgramUsage(value, 'effect');
+  if (!result.ok) throw new Error(`${label}.${result.errors[0]}`);
+}
+
 function validatePaint(value: unknown, label: string): void {
   assertPlainObject(value, label);
   assertString(value.type, `${label}.type`);
   if (value.type === 'solid') {
     assertExactKeys(value, new Set(['type', 'color']), label);
     validateRgba(value.color, `${label}.color`);
+    return;
+  }
+  if (value.type === 'program') {
+    assertExactKeys(value, new Set(['type', 'programId', 'inputs']), label);
+    assertProgramUsage(value, 'paint', label);
     return;
   }
   if (value.type === 'image') {
@@ -658,6 +685,18 @@ function validateStroke(value: unknown, label: string): void {
 
 function validateEffect(value: unknown, label: string): void {
   assertPlainObject(value, label);
+  if (value.type === 'program') {
+    assertExactKeys(
+      value,
+      new Set(['referenceId', 'type', 'programId', 'inputs', 'visible']),
+      label,
+    );
+    assertRequiredKeys(value, ['type', 'programId', 'inputs', 'visible'], label);
+    assertProgramUsage(value, 'effect', label);
+    if (value.referenceId !== undefined)
+      assertNonEmptyString(value.referenceId, `${label}.referenceId`);
+    return;
+  }
   assertExactKeys(
     value,
     new Set([

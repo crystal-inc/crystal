@@ -160,6 +160,7 @@ ydoc
 ├── themeGroups        Y.Map<themeGroupId, Y.Map> — Token Theme Groups with `themeIds`
 ├── activeThemes       Y.Map<themeGroupId, themeId> — shared Token Theme context
 ├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
+├── programs           Y.Map<programId, Y.Map> — program definitions (name, role, source, inputs, pass?, bleed?), `doc.programs`
 └── comments           Y.Map<threadId, Y.Map>  — comment threads (CommentStore), outside history
 ```
 
@@ -629,7 +630,10 @@ stores, resources, history, hydration and teardown. It is executable product cod
 transformations. `planMigration` validates the complete chain before any step;
 `migrateDocument` runs every required step in order and verifies each output
 version. Direct upgrades across skipped releases use exactly the same chain.
-Baseline schema 5 has no fabricated future steps.
+The shipped baseline is schema 5; the current schema is 6, reached by
+`yjs-006-programs` / `compact-006-programs` (document programs: only the
+version moves, so a released 1.0.0 client refuses schema 6 instead of
+dropping data it cannot read).
 
 Opening stored data upgrades the complete source before admitting the runtime:
 
@@ -648,6 +652,12 @@ Opening stored data upgrades the complete source before admitting the runtime:
   Incoming snapshot replacements use the same nondestructive admission boundary.
   Current opens reuse
   the same model without a second snapshot decode/replay.
+- **Authoritative server state (Yjs):** a document awaiting authority runs the
+  same chain on the server's head in `completeFreshHydration('authoritative')`,
+  before today's schema checks, under `WORKSPACE_SCHEMA_UPGRADE_ORIGIN`
+  (`/migrations`): untracked by history and skipped by the realtime outbox, so a
+  view-only client never publishes it. The server copy keeps its schema until
+  the server migrates it.
 - **Isolated snapshots:** the same transformations run in memory before today's
   root/schema validators. Server loaders supply all raw trailing rows before this
   admission. A writable server load durably checkpoints schema changes under the

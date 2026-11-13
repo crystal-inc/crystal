@@ -184,8 +184,22 @@ function writeHeaderV2(view: DataView, count: number, flags: number): void {
   view.setUint16(10, flags, true);
 }
 
-/** Two-pass encode: measure every record's body, then exact-size write. */
+/**
+ * Two-pass encode: measure every record's body, then exact-size write. Both
+ * passes read each program usage's knobs from one resolution, so the size a
+ * record was measured at is the size it is written at.
+ */
 export function encodeRecords(
+  records: readonly RecordV2[],
+  headerFlags: number,
+  ctx: EncodeContext,
+): ArrayBuffer {
+  return ctx.registry.withProgramResolutions(() =>
+    encodeMeasuredRecords(records, headerFlags, ctx),
+  );
+}
+
+function encodeMeasuredRecords(
   records: readonly RecordV2[],
   headerFlags: number,
   ctx: EncodeContext,
@@ -274,7 +288,7 @@ export function encodeRecords(
       return {
         record,
         sections,
-        bodyLen: UPSERT_CORE_SIZE + measureNodeSections(sections),
+        bodyLen: UPSERT_CORE_SIZE + measureNodeSections(sections, ctx.registry),
       };
     }
     if (record.op === OPS.POSITION)
@@ -320,7 +334,7 @@ export function encodeRecords(
         plan.record.sourcePageId,
       );
       const sections = plan.sections;
-      const end = ctx.registry.recordNodeAssets(plan.record.node.id, () =>
+      const end = ctx.registry.recordNodeResources(plan.record.node.id, () =>
         encodeNodeSections(
           view,
           bodyOff + UPSERT_CORE_SIZE,

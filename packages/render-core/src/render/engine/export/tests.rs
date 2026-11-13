@@ -89,7 +89,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     let first = queue.pop_queued().expect("first request");
     queue.activate(first.id, ());
     assert_eq!(queue.status(first_id), ExportStatus::Active);
-    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None }));
+    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new() }));
     assert_eq!(queue.status(first_id), ExportStatus::Completed);
 
     let second = queue.pop_queued().expect("second request");
@@ -103,7 +103,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     );
     assert_eq!(
         queue.take_outcome(first_id),
-        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None })),
+        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new() })),
     );
     assert_eq!(queue.take_outcome(first_id), None);
     assert_eq!(queue.take_outcome(second_id), None);
@@ -229,6 +229,7 @@ fn decoded_slice_asset(
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         pool.roots(),
         &base,
         1.0,
@@ -268,6 +269,7 @@ fn export_paint_produces_png_and_jpeg_of_the_right_size() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         1,
         &base,
         scale,
@@ -321,6 +323,7 @@ fn raster_export_paint_rejects_a_cycle_instead_of_encoding_partial_pixels() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         &[1],
         &Matrix::new_identity(),
         1.0,
@@ -346,6 +349,7 @@ fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         pool.roots(),
         &base,
         1.0,
@@ -368,6 +372,7 @@ fn empty_region_paints_and_encodes_its_requested_background() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::default(),
         1.0,
@@ -416,6 +421,7 @@ fn slice_region_composes_the_scene_then_crops_without_painting_its_guide() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         pool.roots(),
         &base,
         1.0,
@@ -581,7 +587,7 @@ fn decoded_slice_png_resolves_instances_inline_in_the_region() {
 fn decoded_slice_png_keeps_an_outside_sources_shadow_then_crops_its_exit() {
     let mut pool = ShapesPool::new();
     let mut outside = solid_rect(1, -20.0, 4.0, 10.0, 12.0, 0xFF0000FF);
-    outside.effects = vec![Effect {
+    outside.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -688,7 +694,7 @@ fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
 fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
     let mut pool = ShapesPool::new();
     let mut rect = solid_rect(1, 100.0, 100.0, 40.0, 40.0, 0xFF0000FF);
-    rect.effects = vec![Effect {
+    rect.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -717,6 +723,7 @@ fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         1,
         &geo.base,
         scale,
@@ -830,6 +837,7 @@ fn export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix() {
         // snapshot), exercising the inline base matrix — the export path.
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         20,
         &base,
         scale,
@@ -872,7 +880,7 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
         y: 40.0,
         w: 20.0,
         h: 20.0,
-        effects: vec![Effect {
+        effects: vec![Effect { program: None,
             kind: EffectKind::DropShadow,
             visible: true,
             blend_mode: BlendMode::Normal,

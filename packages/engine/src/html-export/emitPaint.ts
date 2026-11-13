@@ -2,7 +2,10 @@ import { expandCornerValue } from '@repo/shared';
 import {
   BLEND_MODES,
   imageAdjustmentsAreNeutral,
+  isProgramEffect,
+  isProgramPaint,
   type BlendMode,
+  type BuiltinEffect,
   type Fill,
   type ImagePaint,
 } from '@repo/paint';
@@ -64,6 +67,10 @@ export function effectsCss(node: BaseNode, warn: Warn): string {
     backdrops: string[] = [];
   for (const effect of node.components.effects?.effects ?? []) {
     if (!effect.visible) continue;
+    if (isProgramEffect(effect)) {
+      warn('program-unsupported', 'Program effect is omitted');
+      continue;
+    }
     if (
       (effect.type === 'innerShadow' || effect.type === 'dropShadow') &&
       effect.blendMode &&
@@ -250,6 +257,10 @@ export function emitHtmlPaint(
     });
   for (const [index, fill] of boxFills.entries()) {
     if (!fill.visible) continue;
+    if (isProgramPaint(fill.paint)) {
+      warn('program-unsupported', 'Program fill is omitted');
+      continue;
+    }
     if (fill.paint.type === 'image') {
       const src = image(fill.paint.imageHash);
       if (!src) continue;
@@ -299,7 +310,12 @@ export function emitHtmlPaint(
 /** Inset shadows composite over the filled body and descendants, like the canvas. */
 export function innerShadowMarkup(node: BaseNode): string {
   const shadows = (node.components.effects?.effects ?? [])
-    .filter((effect) => effect.visible && effect.type === 'innerShadow')
+    .filter(
+      (effect): effect is BuiltinEffect =>
+        !isProgramEffect(effect) &&
+        effect.visible &&
+        effect.type === 'innerShadow',
+    )
     .map(
       (effect) =>
         `inset ${number(effect.offset?.x ?? 0)}px ${number(effect.offset?.y ?? 0)}px ${number(effect.radius)}px ${number(effect.spread ?? 0)}px ${colorCss(effect.color ?? { r: 0, g: 0, b: 0, a: 0.25 })}`,

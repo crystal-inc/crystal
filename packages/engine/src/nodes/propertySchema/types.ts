@@ -1,5 +1,5 @@
 import type { XmlFragment } from 'yjs';
-import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import type { BuiltinEffect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 import type { TextRange } from '../text/textRange';
 import type { LetterSpacingValue, LineHeightValue } from '../text/schema';
 import type { ListKind } from '../text/markOps';
@@ -189,7 +189,7 @@ export type ComponentFieldTarget = {
 type StableCollectionItems = {
   readonly fills: Fill;
   readonly strokes: Stroke;
-  readonly effects: Effect;
+  readonly effects: BuiltinEffect;
 };
 
 type DirectCollectionItemFieldTarget = {
@@ -208,7 +208,7 @@ type NestedEffectFieldTarget = {
   readonly component: 'effects';
   readonly itemId: string;
   readonly field: 'offset';
-  readonly subField: keyof NonNullable<Effect['offset']>;
+  readonly subField: keyof NonNullable<BuiltinEffect['offset']>;
 };
 
 type GradientStopColorTarget = {
@@ -288,8 +288,8 @@ export type PropertyValue<Target extends PropertyTarget> =
               field: 'offset';
               subField: infer SubField;
             }
-          ? SubField extends keyof NonNullable<Effect['offset']>
-            ? NonNullable<Effect['offset']>[SubField]
+          ? SubField extends keyof NonNullable<BuiltinEffect['offset']>
+            ? NonNullable<BuiltinEffect['offset']>[SubField]
             : never
           : Target extends {
                 kind: 'collection-item-field';

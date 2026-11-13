@@ -1281,7 +1281,7 @@ pub enum EffectDisposition {
 /// same as the raster walk paints it. Both paths lose the frosted region and
 /// keep the node.
 pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
-    if text_requires_raster(shape) {
+    if text_requires_raster(shape) || paints_program_fill(shape) {
         return EffectDisposition::Rasterize;
     }
     // Read per-kind policy from the effect registry rather than re-deciding it
@@ -1300,6 +1300,15 @@ pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
     disposition
 }
 
+/// A program fill is a shader with no vector form: its node is raster-isolated
+/// exactly as a program effect is (the registry's `Rasterize` row), so the
+/// island draws the program and the report says it was rasterized.
+fn paints_program_fill(shape: &Shape) -> bool {
+    shape.fills.iter().any(|fill| {
+        fill.visible && matches!(fill.paint, crate::scene::paint_data::Paint::Program { .. })
+    })
+}
+
 /// Paint combinations without an exact embedded-glyph representation use the
 /// same raster-island owner as effects, preserving the composed appearance.
 pub(super) fn text_requires_raster(shape: &Shape) -> bool {
@@ -1313,7 +1322,8 @@ pub(super) fn text_requires_raster(shape: &Shape) -> bool {
                 || match &fill.paint {
                     Paint::Solid { .. } => false,
                     Paint::Linear { transform, .. } | Paint::Radial { transform, .. } => transform.is_some(),
-                    Paint::Angular { .. } | Paint::Diamond { .. } | Paint::Image { .. } => true,
+                    // A program paint has no vector form: the run is island-rasterized.
+                    Paint::Angular { .. } | Paint::Diamond { .. } | Paint::Image { .. } | Paint::Program { .. } => true,
                 }
         })
     }))
@@ -2024,7 +2034,7 @@ mod bounded_walk_tests {
             visible: true,
             w: 20.0,
             h: 20.0,
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind: EffectKind::BackgroundBlur,
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -2233,7 +2243,7 @@ mod bounded_walk_tests {
                 visible: true,
                 w: 10.0,
                 h: 10.0,
-                effects: vec![Effect {
+                effects: vec![Effect { program: None,
                     kind: EffectKind::BackgroundBlur,
                     visible: true,
                     blend_mode: BlendMode::Normal,

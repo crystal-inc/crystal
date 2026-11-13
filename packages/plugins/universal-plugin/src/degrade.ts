@@ -22,7 +22,8 @@ export interface DegradeDetail {
     | 'imageScaleMode'
     | 'textStructure'
     | 'perSideStrokeWidth'
-    | 'layoutStrokeParticipation';
+    | 'layoutStrokeParticipation'
+    | 'programItem';
   /** Human-readable reason, same voice as {@link import('./errors').Unavailable}'s `reason`. */
   reason: string;
   /** The lossy neutral input that couldn't cross faithfully. */

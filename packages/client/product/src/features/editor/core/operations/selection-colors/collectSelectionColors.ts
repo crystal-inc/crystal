@@ -66,7 +66,7 @@ export interface SelectionColor {
   readonly key: string;
   readonly kind: 'token' | 'style' | 'paint';
   readonly boundPath: string | null;
-  readonly paint: Exclude<Paint, { type: 'image' }>;
+  readonly paint: Exclude<Paint, { type: 'image' | 'program' }>;
   readonly opacity: number;
   readonly occurrences: readonly SelectionColorOccurrence[];
 }
@@ -164,7 +164,7 @@ function resolveScope(
 }
 
 /** Ignore occurrence-local gradient stop handles when identifying a paint. */
-function paintValue(paint: Exclude<Paint, { type: 'image' }>) {
+function paintValue(paint: Exclude<Paint, { type: 'image' | 'program' }>) {
   return paint.type === 'solid'
     ? paint
     : {
@@ -173,7 +173,7 @@ function paintValue(paint: Exclude<Paint, { type: 'image' }>) {
       };
 }
 
-type ColorPaint = Exclude<Paint, { type: 'image' }>;
+type ColorPaint = Exclude<Paint, { type: 'image' | 'program' }>;
 type StopSources = readonly (ValueSource | null)[] | null;
 type ColorGroup = SelectionColor & {
   occurrences: SelectionColorOccurrence[];
@@ -239,7 +239,7 @@ export function collectSelectionColors(
     occurrence: SelectionColorOccurrence,
     stopSources: StopSources = null,
   ) => {
-    if (paint.type === 'image') return;
+    if (paint.type === 'image' || paint.type === 'program') return;
     const source = found ?? null;
     const boundPath = source ? asPureReference(source.source) : null;
     const kind =
@@ -291,7 +291,7 @@ export function collectSelectionColors(
           ? node.components.fills?.fills
           : node.components.strokes?.strokes;
       items?.forEach((item, itemIndex) => {
-        if (!item.visible || item.paint.type === 'image') return;
+        if (!item.visible || item.paint.type === 'image' || item.paint.type === 'program') return;
         const itemId = item.referenceId ?? generateId();
         const paintBinding: BindingTarget =
           collection === 'fills'
@@ -354,7 +354,7 @@ export function collectSelectionColors(
           ? captureTextRange(sourceFragment, displayedRange)
           : displayedRange;
       run.fills.forEach((fill, itemIndex) => {
-        if (!fill.visible || fill.paint.type === 'image') return;
+        if (!fill.visible || fill.paint.type === 'image' || fill.paint.type === 'program') return;
         const itemId = fill.referenceId ?? generateId();
         const paintBinding: BindingTarget = {
           kind: 'fill',

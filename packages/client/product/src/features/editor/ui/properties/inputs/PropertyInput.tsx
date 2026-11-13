@@ -53,6 +53,8 @@ interface PropertyInputProps {
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
    * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
   ariaLabel?: string;
+  /** Id of the element describing this field; set on the input itself. */
+  ariaDescribedBy?: string;
   /** Visible field name, when it differs from the accessible name. */
   labelTooltip?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
@@ -83,6 +85,7 @@ export function PropertyInput({
   displayValueOverride,
   onSpecialTextCommit,
   ariaLabel,
+  ariaDescribedBy,
   labelTooltip,
   editBinding,
   invalidSourcePolicy,
@@ -204,11 +207,17 @@ export function PropertyInput({
             <Input.Value
               id={inputId}
               aria-label={plainInputAriaLabel}
+              aria-describedby={ariaDescribedBy}
               fadeText
             />
           </IdleValueCell>
         ) : (
-          <Input.Value id={inputId} aria-label={plainInputAriaLabel} fadeText />
+          <Input.Value
+            id={inputId}
+            aria-label={plainInputAriaLabel}
+            aria-describedby={ariaDescribedBy}
+            fadeText
+          />
         )}
         {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
       </Input.Root>
@@ -237,6 +246,7 @@ export function PropertyInput({
       variant={variant}
       inputId={inputId}
       ariaLabel={ariaLabel}
+      ariaDescribedBy={ariaDescribedBy}
       labelTooltip={fieldTooltip}
       valueLeading={valueLeading}
       beforeValue={beforeValue}

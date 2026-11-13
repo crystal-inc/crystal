@@ -9,6 +9,7 @@
 // runs every unsubscribe — so `destroy()` no longer re-lists the same six
 // listeners inline (the previous add-in-`init` / remove-in-`destroy` split, an
 // easy place for the two lists to drift, collapses into this one owner).
+import { screenToWorld } from '@repo/engine/geometry';
 import { selectedNodeIds } from '../selection/projectSceneSelection';
 import type { CanvasStateProvider } from '../types';
 import {
@@ -16,6 +17,7 @@ import {
   type PresenceProvider,
 } from '../core/PresenceProvider';
 import type { WakeSource } from './readback/renderCoreFrameMetrics';
+import type { ProgramPointerTracker } from './engine/ProgramPointerTracker';
 
 /**
  * What the engine hands the input/wake wiring. The four pointer handlers are the
@@ -39,6 +41,14 @@ export interface WireInputAndWakeSourcesDeps {
   onPointerUp: (e: PointerEvent) => void;
   /** Engine's `pointerleave` handler (clears hover). */
   onPointerLeave: (e: PointerEvent) => void;
+  /**
+   * Where the pointer is over the canvas: the one record the collaboration
+   * cursor and the pointer programs read. Updated here on every pointer
+   * move / press / release / leave, and cleared when the window loses focus.
+   */
+  pointer: ProgramPointerTracker;
+  /** The pointer programs read changed (moved, pressed, released, left). */
+  onProgramPointerChange: () => void;
   /**
    * Push a change signal (state-dirty latch + invalidate + wake), naming the
    * subscription it came from. Four sources subscribe here and they behave
@@ -69,20 +79,16 @@ export function wireInputAndWakeSources(
     onPointerMove,
     onPointerUp,
     onPointerLeave,
+    pointer,
+    onProgramPointerChange,
     wake,
   } = deps;
 
-  let pointer: { x: number; y: number } | null = null;
   let lastView = '';
   const publishView = () => {
     if (!presence.publishLocalViewState) return;
-    const viewport = state.getViewport();
-    const cursor = pointer
-      ? {
-          x: (pointer.x - viewport.x) / viewport.scale,
-          y: (pointer.y - viewport.y) / viewport.scale,
-        }
-      : null;
+    const screen = pointer.screenPosition();
+    const cursor = screen ? screenToWorld(screen.x, screen.y, state.getViewport()) : null;
     const view = {
       pageId: state.getActivePageId(),
       cursor,
@@ -95,17 +101,35 @@ export function wireInputAndWakeSources(
     presence.publishLocalViewState(view);
   };
   const trackPointer = (event: PointerEvent) => {
-    const bounds = canvas.getBoundingClientRect();
-    pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+    if (pointer.track(event, canvas)) onProgramPointerChange();
     publishView();
   };
+  // A release only changes what programs read (pressed); the cursor stays.
+  const releasePointer = (event: PointerEvent) => {
+    if (pointer.track(event, canvas)) onProgramPointerChange();
+  };
+  // A cancelled pointer releases the button but keeps its last real position:
+  // neither the program pointer nor the cursor jumps to the cancel's
+  // coordinates.
+  const cancelPointer = () => {
+    if (pointer.release()) onProgramPointerChange();
+  };
   const leavePointer = () => {
-    pointer = null;
+    if (pointer.leave()) onProgramPointerChange();
+    publishView();
+  };
+  // A window that loses focus stops reporting the pointer: programs and
+  // collaborators see it gone rather than frozen where it last was.
+  const blurWindow = () => {
+    if (pointer.leave()) onProgramPointerChange();
     publishView();
   };
   canvas.addEventListener('pointermove', trackPointer);
   canvas.addEventListener('pointerdown', trackPointer);
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', cancelPointer);
   canvas.addEventListener('pointerleave', leavePointer);
+  window.addEventListener('blur', blurWindow);
   publishView();
 
   // Pointer input → InteractionLayer, with pointer capture for off-canvas drag.
@@ -138,11 +162,14 @@ export function wireInputAndWakeSources(
 
   return (): void => {
     for (const unsub of unsubs) unsub();
-    pointer = null;
+    pointer.leave();
     publishView();
     canvas.removeEventListener('pointermove', trackPointer);
     canvas.removeEventListener('pointerdown', trackPointer);
+    canvas.removeEventListener('pointerup', releasePointer);
+    canvas.removeEventListener('pointercancel', cancelPointer);
     canvas.removeEventListener('pointerleave', leavePointer);
+    window.removeEventListener('blur', blurWindow);
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', onPointerUp);

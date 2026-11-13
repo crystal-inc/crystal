@@ -8,8 +8,8 @@ use crate::scene::paint_data::{Effect, EffectKind};
 
 use super::definitions::definition_of;
 use super::types::{
-    BleedContribution, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
-    SnapshotFidelity,
+    BleedContribution, EffectDefinition, EffectInput, EffectScope, LodGate, PdfEmission,
+    ReachContribution, SnapshotFidelity,
 };
 
 /// The definition for a kind, for callers holding no effect instance.
@@ -63,6 +63,23 @@ pub fn requires_live_backdrop(effect: &Effect) -> bool {
         definition_of(effect.kind).snapshot,
         SnapshotFidelity::RequiresLiveBackdrop
     )
+}
+
+/// Whether a variant carrying `effect` may be baked into an instance snapshot
+/// at all. An effect that reads the live backdrop, or that changes from frame
+/// to frame on its own, keeps its variant on the inline paint path.
+pub fn bakes_into_snapshot(effect: &Effect) -> bool {
+    matches!(
+        definition_of(effect.kind).snapshot,
+        SnapshotFidelity::Bakeable
+    )
+}
+
+/// Whether `effect` is drawn from an offscreen image of its node's subtree
+/// rather than from the canvas — the walk then draws the effect from that
+/// image instead of painting the subtree.
+pub fn reads_node_image(effect: &Effect) -> bool {
+    matches!(definition_of(effect.kind).input, EffectInput::NodeImage)
 }
 
 /// Whether a node carrying `effect` must be raster-isolated for vector PDF.

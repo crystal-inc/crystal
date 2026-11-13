@@ -1,5 +1,6 @@
 import { scanDocFonts, textFragmentToPmJson, nodeImageKeys } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
+import type { ProgramDefinition } from '@repo/paint';
 import {
   decodeNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
@@ -191,6 +192,17 @@ async function createWorkspaceFromValidatedSnapshot(
         workspace.tokenStore.setActiveTokenTheme(
           active.themeGroupId,
           active.themeId,
+        );
+      }
+      // The definitions the snapshot's program fills and effects name. The
+      // bundle validator already checked each; `contentHash` is the bundle's
+      // own wire field, not part of a definition. A candidate manifest carries
+      // no programs.
+      const programs =
+        resources.schemaVersion === 2 ? (resources.programs ?? []) : [];
+      for (const { contentHash: _hash, ...definition } of programs) {
+        workspace.programs.upsert(
+          structuredClone(definition) as ProgramDefinition,
         );
       }
     });

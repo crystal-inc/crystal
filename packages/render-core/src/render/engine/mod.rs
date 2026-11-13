@@ -75,6 +75,7 @@ mod resource_text;
 mod resource_walk;
 mod retained_text;
 mod retained_tiles;
+mod program_effects;
 mod snapshot_variants;
 mod text_nodes;
 mod text_overrides;
@@ -543,6 +544,77 @@ pub struct RenderState {
     export_queue: export::queue::ExportQueue<export::ExportJob>,
     /// Persistent vector-PDF work, driven by the same host pump as raster export.
     pdf_export_queue: export::PdfExportQueue,
+    /// Agent-written SkSL programs: compiled definitions, per-node state
+    /// buffers and diagnostics. Its GPU-backed state belongs to this context,
+    /// so it is dropped and rebuilt with the state on a context restore
+    /// (`reinit_gl` replaces the whole `RenderState`), after which the host
+    /// re-registers every definition.
+    programs: crate::render::programs::ProgramStore,
+    /// Program wire id → the nodes painting with it, following the scene
+    /// mirror, so a definition registered or replaced after its usages
+    /// repaints exactly those nodes.
+    program_users: crate::render::programs::ProgramUsers,
+    /// The LOGICAL frame programs see: it advances when a `render()` begins
+    /// after the previous one finished `Full`, and holds across `Partial`
+    /// continuations, so every tile of a node in one logical frame samples one
+    /// state generation (a stateful fill steps once per logical frame).
+    program_frame_id: u64,
+    /// Whether the logical frame `program_frame_id` is still being painted.
+    program_frame_open: bool,
+    /// The program frame clock's zero, in the injected `Clock`'s milliseconds:
+    /// taken at the first logical frame, so `time` is seconds since then.
+    program_clock_epoch_ms: Option<f64>,
+    /// `time` of the current logical frame (every tile of it reads this one).
+    program_time_s: f32,
+    /// Animating program nodes on screen at the start of the current logical
+    /// frame (see `program_live_visible` in `crate::metrics`). Non-zero keeps
+    /// `needs_animation_frame` true.
+    program_live_visible: u32,
+    /// Pointer-reading program nodes on screen at the start of the current
+    /// logical frame (see `program_pointer_live_visible` in `crate::metrics`).
+    /// Non-zero makes a pointer change ask for a frame.
+    program_pointer_live_visible: u32,
+    /// Something that can change what is on screen was applied after
+    /// `program_pointer_live_visible` was counted (see
+    /// `program_pointer_maybe_live`). Starts set: nothing has been counted.
+    program_pointer_unsettled: bool,
+    /// The pointer as the host last published it (`set_program_pointer`).
+    program_pointer_input: crate::render::programs::ProgramPointer,
+    /// The pointer the current logical frame samples, and the one the frame
+    /// before it sampled: every tile of a frame reads this one pair.
+    program_pointer_frame: crate::render::programs::ProgramPointerFrame,
+    /// `ProgramStore::compile_count` the last frame reported, so each frame
+    /// reports only the compiles since.
+    program_compiles_reported: u64,
+    /// Per program-effect node, the content stamp its bake was made against
+    /// is compared with (`program_effects`): bumped when anything in its
+    /// subtree is re-projected.
+    program_effect_stamps: std::collections::HashMap<u32, u64>,
+    /// The counter those stamps are drawn from.
+    program_effect_epoch: u64,
+    /// Program-effect nodes that are live this logical frame (their effect, or
+    /// a live program under them, changes on its own): baked every frame.
+    program_live_hosts: std::collections::HashSet<u32>,
+    /// Per program-effect node, the node-local extent it paints, measured at
+    /// the content stamp it was measured for.
+    program_effect_extents: std::collections::HashMap<u32, (u64, skia_safe::Rect)>,
+    /// Bumped on every scene re-projection: the validity of on-demand
+    /// occurrence bakes (`program_effect_occurrences`).
+    projection_epoch: u64,
+    /// On-demand program-effect bakes of occurrences the pre-pass does not
+    /// bake, kept across renders while `projection_epoch` and the logical
+    /// frame hold.
+    program_effect_occurrences: std::cell::RefCell<crate::render::programs::OccurrenceBakes>,
+    /// Program-effect nodes whose CONTENT draws a live program this logical
+    /// frame: on-demand bakes of their occurrences are keyed by the frame.
+    program_live_content: std::collections::HashSet<u32>,
+    /// The program-effect bakes of the current render's pre-pass, for every
+    /// paint of the render (tiles, direct scene, release raster).
+    program_effect_frame_bakes: std::collections::HashMap<u32, crate::render::programs::EffectContent>,
+    /// A paint outside the tile pass (a variant snapshot, the direct scene,
+    /// the release raster) left an effect occurrence for a later render: the
+    /// frame is `Partial`.
+    program_effect_compose_deferred: bool,
 }
 
 /// Add every active translated subtree to an indexed candidate set. Gesture
@@ -699,6 +771,27 @@ impl RenderState {
             variant_refs_dirty: true,
             export_queue: export::queue::ExportQueue::new(),
             pdf_export_queue: export::PdfExportQueue::new(),
+            programs: crate::render::programs::ProgramStore::default(),
+            program_users: crate::render::programs::ProgramUsers::default(),
+            program_frame_id: 0,
+            program_frame_open: false,
+            program_clock_epoch_ms: None,
+            program_time_s: 0.0,
+            program_live_visible: 0,
+            program_pointer_live_visible: 0,
+            program_pointer_unsettled: true,
+            program_pointer_input: crate::render::programs::ProgramPointer::default(),
+            program_pointer_frame: crate::render::programs::ProgramPointerFrame::default(),
+            program_compiles_reported: 0,
+            program_effect_stamps: std::collections::HashMap::new(),
+            program_effect_epoch: 0,
+            program_live_hosts: std::collections::HashSet::new(),
+            program_effect_extents: std::collections::HashMap::new(),
+            projection_epoch: 0,
+            program_effect_occurrences: Default::default(),
+            program_live_content: std::collections::HashSet::new(),
+            program_effect_frame_bakes: std::collections::HashMap::new(),
+            program_effect_compose_deferred: false,
         }
     }
 }
@@ -831,6 +924,15 @@ impl RenderState {
     #[cfg_attr(not(feature = "metal"), allow(dead_code))]
     pub(crate) fn effect_budget(&self) -> VramBudget {
         self.budget
+    }
+
+    /// The renderer's program store (definitions, state, diagnostics).
+    pub fn programs(&self) -> &crate::render::programs::ProgramStore {
+        &self.programs
+    }
+
+    pub fn programs_mut(&mut self) -> &mut crate::render::programs::ProgramStore {
+        &mut self.programs
     }
 
     /// Renderer-owned external GPU textures, including submitted uses that have

@@ -29,6 +29,7 @@ import { NativePresentPanel } from './components/NativePresentPanel';
 import { NativeQueuePanel } from './components/NativeQueuePanel';
 import { CountersStrip } from './components/CountersStrip';
 import { PaintBreakdownPanel } from './components/PaintBreakdownPanel';
+import { TestProgramPanel } from './components/TestProgramPanel';
 import { ModernBenchLauncher } from '@/features/editor/bench/ModernBenchLauncher';
 
 /** Sparkline canvas dims (CSS px). */
@@ -114,6 +115,7 @@ export function PerformanceTab({
   return (
     <div className='max-h-[80vh] overflow-y-auto overscroll-contain p-3'>
       <ModernBenchLauncher service={workspaceCatalogService} />
+      <TestProgramPanel />
       <section aria-label='Continuous profile recording' className='mb-3'>
         <div className='flex items-center justify-between gap-2'>
           <div>

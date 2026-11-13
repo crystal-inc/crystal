@@ -99,6 +99,7 @@ fn oracle(state: &mut RenderState) -> Vec<u8> {
         &super::providers::DecodedAssets(&state.assets),
         &EmptyInstanceProvider,
         &super::providers::TextLayouts(&state.text_layout, &state.text_override_layout),
+        &crate::render::programs::NoPrograms,
         state.lod_flags,
         false,
         &plan,

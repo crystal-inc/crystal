@@ -29,6 +29,8 @@ interface SegmentedControlProps<T extends string> {
   className?: string;
   /** Names the track as a `group` of related choices. */
   ariaLabel?: string;
+  /** Id of the element describing the track. */
+  ariaDescribedBy?: string;
 }
 
 const SEGMENT_CLASS =
@@ -57,11 +59,17 @@ export function SegmentedControl<T extends string>({
   trailingAction,
   className,
   ariaLabel,
+  ariaDescribedBy,
 }: SegmentedControlProps<T>) {
   return (
     <div
-      role={ariaLabel === undefined ? undefined : 'group'}
+      role={
+        ariaLabel === undefined && ariaDescribedBy === undefined
+          ? undefined
+          : 'group'
+      }
       aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
       className={cn('flex overflow-hidden rounded-md', className)}
       style={{ background: 'var(--panel-input-bg)' }}
     >

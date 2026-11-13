@@ -253,6 +253,7 @@ impl RenderState {
     ) -> ExportRequestId {
         let mut accepted = AcceptedExport::new(request, self.pool.pin(), modifiers);
         accepted.text_working_bytes = text_working_bytes;
+        accepted.programs = self.programs.pinned();
         let id = self.export_queue.accept(accepted);
         self.start_next_export();
         id
@@ -522,6 +523,8 @@ impl RenderState {
         let fonts = crate::text::fonts::FontStore::with_bundled();
         let mut job = ExportJob {
             pin: accepted.pin,
+            programs: accepted.programs,
+            effects_omitted: Vec::new(),
             assets,
             fonts,
             framing,
@@ -700,6 +703,7 @@ impl RenderState {
                     Some(bytes) => ExportOutcome::Completed(super::RasterExportArtifact {
                         bytes,
                         node_geometry: job.node_geometry,
+                        effects_omitted: std::mem::take(&mut job.effects_omitted),
                     }),
                     None => match job.failure {
                         Some(ExportJobFailure::ResourceLimit) => ExportOutcome::ResourceLimit,
@@ -1227,6 +1231,7 @@ impl RenderState {
             job.phase = ExportPhase::Done;
             return;
         };
+        let mut slice_failure = None;
         {
             let selection = match &job.framing {
                 ExportFramingPlan::Selection { contents_only, .. } => Some(*contents_only),
@@ -1246,6 +1251,8 @@ impl RenderState {
                 modifiers,
                 assets,
                 override_text,
+                programs: pinned_programs,
+                effects_omitted,
                 ..
             } = &mut *job;
             // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
@@ -1265,6 +1272,9 @@ impl RenderState {
             // Base and character-override text both come from export-local maps
             // created from this request's retained shapes and fonts.
             let text = TextLayouts(&*subtree_text, &*override_text);
+            // Programs draw at the export's frozen frame (time 0, no pointer,
+            // a stateful fill's first frame), never the canvas's live state.
+            let programs = crate::render::programs::ExportPrograms::new(pinned_programs);
             let canvas = surface.canvas();
 
             // THE ONE CLEAR. Split out of `paint_export_roots` precisely so a
@@ -1333,13 +1343,14 @@ impl RenderState {
                     &images,
                     &instances,
                     &text,
+                    &programs,
                     &roots[*painted_roots..end],
                     root_base,
                     *paint_scale,
                 );
                 canvas.restore();
                 if let Err(error) = paint_result {
-                    job.failure = Some(match error {
+                    slice_failure = Some(match error {
                         crate::render::paint::PaintWalkError::Cycle => ExportJobFailure::SceneCycle,
                         crate::render::paint::PaintWalkError::DepthLimit => {
                             ExportJobFailure::ResourceLimit
@@ -1352,6 +1363,15 @@ impl RenderState {
                     break;
                 }
             }
+            effects_omitted.extend(programs.take_omitted_effects());
+            drop(programs);
+            // What the pinned definitions diagnosed is the live store's to show.
+            for diagnostic in pinned_programs.take_diagnostics() {
+                self.programs.report(diagnostic.wire_id, diagnostic.message);
+            }
+        }
+        if slice_failure.is_some() {
+            job.failure = slice_failure;
         }
         job.surface = Some(surface);
         if job.failure.is_some() {

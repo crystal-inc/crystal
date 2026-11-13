@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::render::effects::subtree_effect_outset_per_side;
+use crate::render::effects::{subtree_effect_outset_per_side, subtree_sample_outset_per_side};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{local_affine, Affine, ShapeSource, ROOT_PARENT};
@@ -13,26 +13,42 @@ use crate::scene::shapes_pool::{local_affine, Affine, ShapeSource, ROOT_PARENT};
 #[derive(Clone, Copy)]
 struct Context {
     world: Affine,
+    /// What ancestor filters SAMPLE around this node's pixels — the tile
+    /// scratch margin a bake must hold.
     filter_support: [f32; 2],
+    /// How far ancestor effects may carry this node's pixels — its indexed
+    /// bounds. Includes a program effect's bleed, which samples its own
+    /// node image and so claims no margin.
+    bounds_support: [f32; 2],
 }
 
 impl Context {
     const ROOT: Self = Self {
         world: Affine::IDENTITY,
         filter_support: [0.0; 2],
+        bounds_support: [0.0; 2],
     };
 
     fn descend(self, shape: &Shape, local: &EffectiveLocal) -> Self {
         let world = self.world.concat(&local_affine(local));
-        let reach = subtree_effect_outset_per_side(shape)[0];
-        let x = world.map_vector(reach, 0.0);
-        let y = world.map_vector(0.0, reach);
+        let grow = |support: [f32; 2], reach: f32| {
+            let x = world.map_vector(reach, 0.0);
+            let y = world.map_vector(0.0, reach);
+            [
+                support[0] + x.0.abs() + y.0.abs(),
+                support[1] + x.1.abs() + y.1.abs(),
+            ]
+        };
         Self {
             world,
-            filter_support: [
-                self.filter_support[0] + x.0.abs() + y.0.abs(),
-                self.filter_support[1] + x.1.abs() + y.1.abs(),
-            ],
+            filter_support: grow(
+                self.filter_support,
+                subtree_sample_outset_per_side(shape)[0],
+            ),
+            bounds_support: grow(
+                self.bounds_support,
+                subtree_effect_outset_per_side(shape)[0],
+            ),
         }
     }
 }
@@ -165,7 +181,7 @@ impl Iterator for PaintBoundsWalk<'_> {
                 id,
                 local,
                 world: context.world,
-                ancestor_filter_support: parent.filter_support,
+                ancestor_filter_support: parent.bounds_support,
             });
         }
         None
@@ -178,6 +194,8 @@ pub(super) struct NodeContext {
     pub world: Affine,
     pub parent_filter_support: [f32; 2],
     pub filter_support: [f32; 2],
+    /// `ProjectedNode::ancestor_filter_support` for this node's bounds.
+    pub parent_bounds_support: [f32; 2],
 }
 
 /// Paint contexts for chosen nodes, composing each shared ancestor chain once.
@@ -215,6 +233,7 @@ impl<'a> ContextMemo<'a> {
             world: own.world,
             parent_filter_support: parent.filter_support,
             filter_support: own.filter_support,
+            parent_bounds_support: parent.bounds_support,
         })
     }
 
@@ -280,7 +299,7 @@ mod tests {
                 h: 128.0,
                 rotation: if index % 7 == 0 { 13.0 } else { 0.0 },
                 effects: if index % 3 == 0 {
-                    vec![Effect {
+                    vec![Effect { program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         radius: 12.0,

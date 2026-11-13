@@ -46,7 +46,7 @@ pub(super) fn invalidate_variants_and_repaint_instances(
 /// Close changed subtrees over reverse instance uses. A retained fact root is
 /// still a dependency even after its last external instance has been detached.
 /// Delta and font invalidation share this traversal; only their seeds differ.
-fn dependent_variant_roots(
+pub(super) fn dependent_variant_roots(
     pool: &crate::scene::shapes_pool::ShapesPool,
     changed: impl IntoIterator<Item = u32>,
     known_roots: impl IntoIterator<Item = u32>,
@@ -202,6 +202,7 @@ impl RenderState {
             Ok(changed) => {
                 if changed {
                     self.content_epoch = self.content_epoch.wrapping_add(1);
+                    self.note_program_visibility_change();
                 }
                 (0, changed)
             }
@@ -212,6 +213,7 @@ impl RenderState {
                 // the pool. Keep cache invalidation conservative, but never call
                 // the rejected frame identity-eligible.
                 self.content_epoch = self.content_epoch.wrapping_add(1);
+                self.note_program_visibility_change();
                 let code = err.code();
                 let occurrence = crate::metrics::bump_delta_error_count();
                 if occurrence == 1 {
@@ -261,7 +263,18 @@ impl RenderState {
             let _scope = crate::diagnostics::functions::Scope::enter(
                 crate::diagnostics::functions::Function::DeltaModel,
             );
-            apply_delta_v2(&mut self.pool, buf)?
+            match apply_delta_v2(&mut self.pool, buf) {
+                Ok(applied) => applied,
+                Err(error) => {
+                    // A body-level failure can leave earlier records written
+                    // with no list of which; re-read the program usages whole.
+                    self.program_users.rebuild(&self.pool);
+                    // Which nodes were written is unknown, so no state can be
+                    // trusted to belong to the node now under its id.
+                    self.programs.clear_states();
+                    return Err(error);
+                }
+            }
         };
 
         if applied.bulk {
@@ -308,8 +321,19 @@ impl RenderState {
             // (bounds the per-tile candidate set at extreme zoom-out; inert at
             // working zoom). The blit re-projects to the live scale.
             self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
+            // The usage index and the stamped bleeds first: the grid indexes
+            // each node by a reach that includes its program effects' bleed.
+            self.program_users.rebuild(&self.pool);
+            self.program_effect_stamps.clear();
+            self.program_effect_extents.clear();
+            let users: Vec<u32> = self.program_users.nodes().map(|(id, _)| id).collect();
+            for id in users {
+                super::program_effects::stamp_program_bleed(self, id);
+            }
             reindex_grid(self);
             self.baked_step = self.zoom_step;
+            // A new id space: no program state belongs to a node of it.
+            self.programs.clear_states();
             return Ok(true);
         }
 
@@ -339,10 +363,41 @@ impl RenderState {
                 self.tracked_ids.remove(id);
             }
         }
+        // Program state follows the usage index: a removed node, or one that
+        // no longer paints with a program, releases its state, so a later
+        // node under the same id never inherits it.
+        for &id in &applied.removed {
+            self.program_users.remove_node(id);
+            self.programs.drop_node_state(id);
+            self.program_effect_stamps.remove(&id);
+            self.program_effect_extents.remove(&id);
+        }
+        for &id in &applied.upserted {
+            super::program_effects::stamp_program_bleed(self, id);
+            if let Some(shape) = self.pool.get(id) {
+                self.program_users.index_node(shape);
+            }
+            self.programs
+                .retain_node_states(id, self.program_users.programs_of(id));
+        }
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
+        // A node that moved out of, or was removed from, under a program
+        // effect changed that effect's input: re-project the effect's node.
+        let left_hosts: Vec<u32> = applied
+            .previous_ancestors
+            .iter()
+            .chain(&applied.removed_ancestors)
+            .copied()
+            .filter(|&id| self.program_users.is_effect_host(id))
+            .collect::<std::collections::BTreeSet<u32>>()
+            .into_iter()
+            .collect();
+        if !left_hosts.is_empty() {
+            update_subtrees_tiles_and_invalidate(self, &left_hosts);
+        }
         // C.7 + #2/#3: a change inside a variant subtree drops the variant's shared
         // snapshot AND re-rasterizes every on-screen instance that blits it (the
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty

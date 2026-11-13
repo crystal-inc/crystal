@@ -1,0 +1,121 @@
+//! [`ExportPrograms`]: the programs of an export — one FROZEN frame.
+//!
+//! An export is a document, not a moment of the canvas: every program draws at
+//! time 0 with no pointer, and a stateful fill draws its FIRST frame, computed
+//! on its own buffers — never the state the live canvas has stepped to. Two
+//! exports of one scene are therefore the same pixels whenever they run.
+//!
+//! `pixelScale` is the raster density the shader lands at on the surface being
+//! drawn (the export, an island, an effect-content bake), read off the canvas
+//! itself: an export's world matrix already carries its scale, so the walk's
+//! `factor × world scale` would count it twice.
+//!
+//! Program effects are baked through the walk's node-local path like on the
+//! canvas, always on demand: there is no frame pre-pass to borrow from, no
+//! budget to defer past (a deferred effect would be missing from the file),
+//! and no bake is kept — each occurrence is drawn once.
+
+use std::cell::RefCell;
+
+use skia_safe::{Canvas, Shader};
+
+use super::provider::allocate_on_device;
+use super::{ProgramEffectUse, ProgramFillUse, ProgramFrame, ProgramProvider, ProgramStore, Role};
+use crate::scene::paint_data::ProgramUse;
+
+/// `store` is the export's PINNED store ([`ProgramStore::pinned`]), taken when
+/// the export was accepted, so a definition registered or removed while the
+/// export runs never reaches its pixels.
+pub struct ExportPrograms<'a> {
+    store: RefCell<&'a mut ProgramStore>,
+    /// Nodes drawn without their program effects (their content could not be
+    /// baked), in paint order.
+    omitted: RefCell<Vec<u32>>,
+}
+
+impl<'a> ExportPrograms<'a> {
+    pub fn new(store: &'a mut ProgramStore) -> Self {
+        Self {
+            store: RefCell::new(store),
+            omitted: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The nodes this paint drew without their program effects.
+    pub fn take_omitted_effects(&self) -> Vec<u32> {
+        std::mem::take(&mut self.omitted.borrow_mut())
+    }
+}
+
+/// The frame every export draws: time 0, no pointer, frame 0.
+const FROZEN: ProgramFrame = ProgramFrame {
+    time_s: 0.0,
+    pointer_world: None,
+    prev_pointer_world: None,
+    pressed: false,
+    frame: 0,
+};
+
+/// Device pixels per local unit of what `canvas` draws now.
+fn canvas_density(canvas: &Canvas) -> f32 {
+    crate::render::paint::program_effect_linear_scale(&canvas.local_to_device_as_3x3())
+}
+
+impl ProgramProvider for ExportPrograms<'_> {
+    fn fill_shader(&self, fill: &ProgramFillUse, canvas: &Canvas) -> Option<Shader> {
+        let mut inputs = FROZEN.builtins(fill.world, fill.size, 1.0);
+        inputs.pixel_scale = canvas_density(canvas);
+        let mut store = self.store.borrow_mut();
+        if !store.check_usage(fill.wire_id, Role::Fill, fill.knobs.len()) {
+            return None;
+        }
+        let state = if store.has_state_pass(fill.wire_id) {
+            let mut alloc = |w: i32, h: i32| allocate_on_device(canvas, w, h);
+            Some(store.first_state(fill.wire_id, fill.knobs, &inputs, &mut alloc)?)
+        } else {
+            None
+        };
+        store.fill_shader(fill.wire_id, fill.knobs, &inputs, state.as_ref())
+    }
+
+    fn refuse(&self, wire_id: u32, message: &str) {
+        self.store.borrow_mut().report(wire_id, message.to_owned());
+    }
+
+    fn effect_bleed(&self, uses: &[&ProgramUse]) -> Option<f32> {
+        self.store.borrow_mut().usable_effects_bleed(uses)
+    }
+
+    fn all_effects_usable(&self, uses: &[&ProgramUse]) -> bool {
+        let store = self.store.borrow();
+        uses.iter()
+            .all(|p| store.is_usable(p.wire_id, Role::Effect, p.knobs.len()))
+    }
+
+    fn effect_shader(&self, effect: &ProgramEffectUse, content: Shader) -> Option<Shader> {
+        let mut inputs = FROZEN.builtins(effect.world, effect.size, 1.0);
+        inputs.pixel_scale = effect.pixel_scale;
+        self.store
+            .borrow()
+            .compose_effects(effect.uses, &inputs, content)
+    }
+
+    fn effect_omitted(&self, node_id: u32) {
+        self.omitted.borrow_mut().push(node_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skia_safe::Matrix;
+
+    #[test]
+    fn the_frozen_frame_has_no_time_and_no_pointer() {
+        let inputs = FROZEN.builtins(&Matrix::new_identity(), [10.0, 10.0], 1.0);
+        assert_eq!(inputs.time_s, 0.0);
+        assert_eq!(inputs.pointer, None);
+        assert_eq!(inputs.prev_pointer, None);
+        assert!(!inputs.pressed);
+    }
+}

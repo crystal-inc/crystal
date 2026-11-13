@@ -125,7 +125,7 @@ export function createLocalAgentDocuments(
               return { op: request.op, head, revision, document: null };
             const projectionStarted = performance.now();
             note({ stage: 'snapshot', state: 'started', execution: 'sync', elapsedMs: 0 });
-            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder } = fromWorkspace(entry.doc);
+            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } = fromWorkspace(entry.doc);
             const snapshot: Extract<LocalAgentEditorResult, { op: 'hosted-snapshot' }> = {
               op: request.op,
               head,
@@ -138,6 +138,8 @@ export function createLocalAgentDocuments(
                 pages: pages.map((page) => ({ ...page })),
                 nodes: Array.from(nodes, ([id, node]) => [id, { ...node }]),
                 childOrder: Array.from(childOrder, ([id, ids]) => [id, [...ids]]),
+                // Only when present: a document without programs projects exactly as before.
+                ...(programs?.size ? { programs: Array.from(programs, ([id, definition]) => [id, structuredClone(definition) as unknown as Record<string, unknown>] as [string, Record<string, unknown>]) } : {}),
               },
             };
             note({ stage: 'snapshot', state: 'completed', execution: 'sync', elapsedMs: performance.now() - projectionStarted, itemCount: nodes.size });

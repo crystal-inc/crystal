@@ -39,6 +39,11 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // than separate Msg variants (native_api/frame_commit.rs).
     "set_modifier_group",
     "update_modifier_group",
+    // The program pointer travels in the FrameCommit too (TAG_SET_PROGRAM_POINTER),
+    // and the native host reads pointer-program visibility from the frame
+    // metrics readback (`program_pointer_live_visible`).
+    "set_program_pointer",
+    "program_pointer_live_visible",
     "selection_rects_len",
     "text_layout_snapshot_len",
     // The canonical text-metrics record is a FIXED-size buffer whose length the

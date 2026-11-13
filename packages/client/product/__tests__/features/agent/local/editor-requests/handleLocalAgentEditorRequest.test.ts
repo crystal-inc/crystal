@@ -215,3 +215,90 @@ it('renders supplied resources without persisting them into the open document', 
   expect(result).toMatchObject({ op: 'render', ok: true, missingImages: [] });
   expect(await doc.loadImage(key)).toBeNull();
 });
+
+describe('compile-programs', () => {
+  const definition = (id: string) => ({
+    id,
+    name: id,
+    role: 'fill' as const,
+    source: 'half4 main(float2 p) {\n  return half4(oops);\n}',
+    inputs: [],
+  });
+  const COMPILE = {
+    op: 'compile-programs' as const,
+    documentId: 'doc',
+    programs: [definition('ok'), definition('broken')],
+  };
+
+  it("answers each refusal of the host's compile check with its message", async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    const asked: string[][] = [];
+    const result = await handleLocalAgentEditorRequest(
+      COMPILE,
+      new AbortController().signal,
+      {
+        ...deps((id) => (id === 'doc' ? doc : undefined)),
+        compilePrograms: async (registrations) => {
+          asked.push(registrations.map((entry) => entry.programId));
+          return [
+            {
+              programId: 'broken',
+              reason: "compile error: error: 2: unknown identifier 'oops'",
+            },
+          ];
+        },
+      },
+    );
+    expect(asked).toEqual([['ok', 'broken']]);
+    expect(result).toEqual({
+      op: 'compile-programs',
+      failures: [
+        {
+          programId: 'broken',
+          message: "compile error: error: 2: unknown identifier 'oops'",
+        },
+      ],
+    });
+  });
+
+  it.each([
+    ['a host without a compile check', undefined],
+    [
+      'a check that fails to run',
+      async () => {
+        throw new Error('core lost');
+      },
+    ],
+  ])('answers unavailable for %s', async (_case, compilePrograms) => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    const pending = handleLocalAgentEditorRequest(
+      COMPILE,
+      new AbortController().signal,
+      {
+        ...deps((id) => (id === 'doc' ? doc : undefined)),
+        ...(compilePrograms ? { compilePrograms } : {}),
+      },
+    );
+    await expect(pending).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('bounds a long compiler message', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+    const result = await handleLocalAgentEditorRequest(
+      COMPILE,
+      new AbortController().signal,
+      {
+        ...deps((id) => (id === 'doc' ? doc : undefined)),
+        compilePrograms: async () => [
+          { programId: 'broken', reason: 'x'.repeat(10_000) },
+        ],
+      },
+    );
+    if (result.op !== 'compile-programs') throw new Error('expected compile');
+    expect(result.failures[0]!.message.length).toBeLessThanOrEqual(2_000);
+  });
+
+  it('has its own budget', () => {
+    expect(LOCAL_AGENT_EDITOR_TIMEOUTS.compileProgramsMs).toBe(15_000);
+  });
+});

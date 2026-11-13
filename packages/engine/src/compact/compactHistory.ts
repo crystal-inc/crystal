@@ -43,7 +43,8 @@ import {
 import { textBodyChangeOfUpdate, type TextBodyChange } from '../scene/textBodyStore';
 import { TEXT_BODY } from '../scene/keys';
 import { COMPACT_COLLECTIONS, nestedMemberOf, presentKey } from './nodeCodec';
-import { entityKey, jsonEqual, type CompactDocument, type DocumentChange, type EntityChange } from './CompactDocument';
+import { jsonEqual } from '../utils/equality';
+import { entityKey, type CompactDocument, type DocumentChange, type EntityChange } from './CompactDocument';
 
 interface CompactInstance extends EntityInstance {
   readonly kind: EntityKind;

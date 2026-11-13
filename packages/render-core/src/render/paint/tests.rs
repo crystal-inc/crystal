@@ -182,6 +182,7 @@ fn paint_to_surface(pool: &ShapesPool, modifiers: &Modifiers, vp: &Viewport) -> 
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         // Seed flags from the test viewport scale (no hysteresis) so the held
         // flags match the old raw `scale </>= threshold` checks exactly.
         crate::render::lod::lod_flags_for(vp.scale),
@@ -211,6 +212,7 @@ fn paint_to_surface_fast(
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(vp.scale),
         fast_mode,
         None,
@@ -266,6 +268,7 @@ fn paint_to_surface_with_images(
         images,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(vp.scale),
         false,
         None,
@@ -453,6 +456,7 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(low.scale),
         false, // fast_mode off — full fidelity
         None,
@@ -495,7 +499,7 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
     // world px → 200.6 × 0.05 ≈ 10 device px ≫ 1 → must NOT be skipped: the
     // shadow is visible even when the body is sub-pixel.
     let mut s = rect(1, 0, 10.0, 10.0, 0.6, 0.6, 0xFF0000FF);
-    s.effects = vec![Effect {
+    s.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -523,6 +527,7 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(low.scale),
         false, // fast_mode off — full fidelity
         None,
@@ -1095,7 +1100,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
     // fusion gate declines it (a fused solid leaf pushes NO layer by design;
     // the layered route remains for stroked/gradient/shadowed casters).
     let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
-    blurred.effects = vec![Effect {
+    blurred.effects = vec![Effect { program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -1120,7 +1125,7 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
     // (d) FUSED blur: a solid stroke-less leaf — the mask-filter fusion
     // handles it with ZERO save_layers (backlog 19).
     let mut fused = rect(7, 0, 450.0, 0.0, 80.0, 80.0, 0x00FF00FF);
-    fused.effects = vec![Effect {
+    fused.effects = vec![Effect { program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -2728,6 +2733,7 @@ fn pruned_walk_is_pixel_identical_to_full_walk_equivalence() {
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(vp.scale),
         false, // fast_mode off — full fidelity
         Some(&relevant),
@@ -2780,6 +2786,7 @@ fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(test_viewport().scale),
         false, // fast_mode off — full fidelity
         Some(&relevant),
@@ -2851,7 +2858,7 @@ fn build_composite_scene() -> ShapesPool {
         border_contour: None,
     }];
     f.effects = vec![
-        Effect {
+        Effect { program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -2860,7 +2867,7 @@ fn build_composite_scene() -> ShapesPool {
             radius: 0.0,
             spread: 0.0,
         },
-        Effect {
+        Effect { program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -2869,7 +2876,7 @@ fn build_composite_scene() -> ShapesPool {
             radius: 8.0,
             spread: 0.0,
         },
-        Effect {
+        Effect { program: None,
             kind: EffectKind::Blur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -3030,7 +3037,7 @@ fn fast_mode_bake_keeps_drop_shadow() {
     let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
     // Shadow offset (-20, 0), radius 0 (crisp): the shadow is a black band at
     // x ∈ [80, 100], outside the body's left edge (x = 100).
-    r.effects = vec![Effect {
+    r.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -3062,7 +3069,7 @@ fn fast_mode_bake_keeps_drop_shadow() {
 fn fast_mode_bake_keeps_layer_blur() {
     let mut pool = ShapesPool::new();
     let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
-    r.effects = vec![Effect {
+    r.effects = vec![Effect { program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -3216,6 +3223,7 @@ fn variant_snapshot_ignores_root_drag_but_keeps_child_edits_and_padding() {
             1.0,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
         let x = if move_child { 80 } else { 40 };
         assert_eq!(
@@ -3237,7 +3245,7 @@ fn variant_snapshot_cancels_root_rotation_at_scaled_padded_bake_origin() {
     let mut variant = frame(10, ROOT_PARENT, 31.0, 27.0, 100.0, 80.0, 0);
     variant.rotation = 37.0;
     variant.fills = solid_fills(0x0000FFFF);
-    variant.effects = vec![Effect {
+    variant.effects = vec![Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -3272,6 +3280,7 @@ fn variant_snapshot_cancels_root_rotation_at_scaled_padded_bake_origin() {
                 2.0,
                 None,
                 &crate::render::text::EmptyTextLayoutProvider,
+                &crate::render::programs::NoPrograms,
             );
             let x = if move_child { 170 } else { 110 };
             assert_eq!(
@@ -4179,6 +4188,7 @@ fn ordered_tile_tree_preserves_pixels_after_reorder_reparent_and_remove() {
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             crate::render::lod::lod_flags_for(vp.scale),
             false,
             Some(&relevant),
@@ -4219,7 +4229,7 @@ fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mut
         assert!(surface.read_pixels(&info, &mut bytes, 256 * 4, (0, 0)));
         bytes
     }
-    let effect = |kind, radius| Effect {kind, radius, visible: true,
+    let effect = |kind, radius| Effect { program: None,kind, radius, visible: true,
         blend_mode: BlendMode::Normal, rgba: 0x112233A0, offset: (2.0, 3.0),
         spread: 0.0};
     for (children, leaf) in [(1, false), (2, false), (10000, false), (0, true)] {
@@ -4256,9 +4266,11 @@ fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mut
         let modifiers = Modifiers::new();
         try_paint_export_root_slice(expected.canvas(), &control, &modifiers,
             &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             &[1], &Matrix::new_identity(), 1.0).unwrap();
         let composition = try_paint_layer_blur_source(source.canvas(), &pool, &modifiers,
             &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             1, &Matrix::new_identity(), 1.0).unwrap().unwrap();
         assert!((composition.alpha_f() - if leaf { 1.0 } else { 0.57 }).abs() < 0.0001);
         assert_eq!(composition.as_blend_mode(), Some(skia_safe::BlendMode::Multiply));
@@ -4292,7 +4304,7 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
             pool.upsert(rect(4, 3, 50.0, 32.0, 24.0, 64.0, 0xFF0000FF));
         }
         let mut pane = rect(5, 3, 40.0, 32.0, 48.0, 64.0, 0xFFFFFF33);
-        pane.effects.push(Effect {
+        pane.effects.push(Effect { program: None,
             kind: EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -4317,6 +4329,7 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             &[1, 2, 3],
             &Matrix::new_identity(),
             1.0,
@@ -4374,6 +4387,7 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
                 &EmptyImageProvider,
                 &EmptyInstanceProvider,
                 &EmptyTextLayoutProvider,
+                &crate::render::programs::NoPrograms,
                 crate::render::lod::lod_flags_for(1.),
                 false,
                 &plan,
@@ -4387,6 +4401,7 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
                 &EmptyImageProvider,
                 &EmptyInstanceProvider,
                 &EmptyTextLayoutProvider,
+                &crate::render::programs::NoPrograms,
                 crate::render::lod::lod_flags_for(1.),
                 false,
                 &plan,
@@ -4448,6 +4463,7 @@ fn frame_growth_keeps_hero_visible_and_expands_the_new_section_background() {
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
     paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &plan,
         &[
             ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
@@ -4491,6 +4507,7 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
     paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &plan,
         &[
             ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
@@ -4513,6 +4530,7 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
     paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &wrapped_plan,
         &[
             ChromeSceneReveal { id: 3, clip: 0., opacity: 1. },
@@ -4521,4 +4539,173 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     assert_eq!(read_px(&mut surface, 40, 40), [255, 0, 0, 255]);
     assert_eq!(pool.get(1).unwrap().h, 400.);
     assert_eq!(pool.get(3).unwrap().h, 200.);
+}
+
+/// A program fill on text (on the node or on a span) draws nothing and is
+/// reported once, however often the node is painted.
+#[test]
+fn program_fill_on_text_is_reported_once() {
+    use crate::render::programs::{LivePrograms, ProgramDef, ProgramFrame, ProgramStore, Role};
+    let program = Fill {
+        visible: true,
+        opacity: 1.0,
+        blend_mode: BlendMode::Normal,
+        paint: crate::scene::paint_data::Paint::Program {
+            wire_id: 3,
+            knobs: Vec::new(),
+        },
+    };
+    let mut store = ProgramStore::default();
+    store
+        .register(
+            3,
+            ProgramDef {
+                role: Role::Fill,
+                source: "half4 main(float2 p) { return half4(1, 0, 0, 1); }".into(),
+                inputs: Vec::new(),
+                pass: None,
+                bleed: 0.0,
+            },
+        )
+        .unwrap();
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    let span = crate::text::doc::TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: "x".to_string(),
+        font_size: 24.0,
+        font_weight: 400,
+        fills: vec![program.clone()],
+        letter_spacing: 0.0,
+        letter_spacing_unit: LetterSpacingUnit::default(),
+        line_height: 0.0,
+        line_height_unit: LineHeightUnit::default(),
+        italic: false,
+        text_case: TextCase::default(),
+        decoration: TextDecoration::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Text,
+        x: 10.0,
+        y: 10.0,
+        w: 100.0,
+        h: 40.0,
+        fills: vec![program],
+        text: Some(crate::text::doc::TextData {
+            paragraphs: vec![crate::text::doc::TextParagraph {
+                align: TextAlign::default(),
+                list_style: ListStyle::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                wrap_strategy: Default::default(),
+                spans: vec![span],
+            }],
+            ..Default::default()
+        }),
+        ..Shape::default()
+    });
+    let vp = test_viewport();
+    for _ in 0..3 {
+        let programs = LivePrograms::new(&mut store, ProgramFrame::default());
+        let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            0,
+            &pool,
+            &Modifiers::new(),
+            &vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::render::text::EmptyTextLayoutProvider,
+            &programs,
+            crate::render::lod::lod_flags_for(vp.scale),
+            false,
+            None,
+        );
+        assert_eq!(read_px(&mut surface, 50, 30)[3], 0, "nothing is drawn");
+    }
+    let reports: Vec<_> = store
+        .diagnostics()
+        .iter()
+        .map(|d| (d.wire_id, d.message.as_str()))
+        .collect();
+    assert_eq!(reports, vec![(3, "a program fill on text draws nothing")]);
+}
+
+/// Program state lives on the GPU the live tiles draw with: a canvas without a
+/// GPU context (a raster scratch, the phantom probe, a picture recording)
+/// never allocates or advances it, so its buffers can never be a raster
+/// allocation a GPU tile later reuses.
+#[test]
+fn a_raster_canvas_never_allocates_or_steps_program_state() {
+    use crate::render::programs::{
+        LivePrograms, PassDef, ProgramDef, ProgramFrame, ProgramStore, Role,
+    };
+    let mut store = ProgramStore::default();
+    store
+        .register(
+            3,
+            ProgramDef {
+                role: Role::Fill,
+                source: "half4 main(float2 p) { return state.eval(p * bufSize / size); }".into(),
+                inputs: Vec::new(),
+                pass: Some(PassDef {
+                    source: "half4 main(float2 p) { return half4(1, 0, 0, 1); }".into(),
+                    resolution_scale: 1.0,
+                }),
+                bleed: 0.0,
+            },
+        )
+        .unwrap();
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Rect,
+        x: 10.0,
+        y: 10.0,
+        w: 100.0,
+        h: 40.0,
+        fills: vec![Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Program {
+                wire_id: 3,
+                knobs: Vec::new(),
+            },
+        }],
+        ..Shape::default()
+    });
+    let vp = test_viewport();
+    let programs = LivePrograms::new(&mut store, ProgramFrame::default());
+    let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
+    paint_tile(
+        surface.canvas(),
+        (0, 0),
+        0,
+        &pool,
+        &Modifiers::new(),
+        &vp,
+        &crate::render::images::EmptyImageProvider,
+        &crate::render::instances::EmptyInstanceProvider,
+        &crate::render::text::EmptyTextLayoutProvider,
+        &programs,
+        crate::render::lod::lod_flags_for(vp.scale),
+        false,
+        None,
+    );
+    assert_eq!(read_px(&mut surface, 50, 30)[3], 0, "no state, nothing drawn");
+    assert_eq!(store.state_count(), 0);
+    assert_eq!(store.state_step_count(), 0);
 }

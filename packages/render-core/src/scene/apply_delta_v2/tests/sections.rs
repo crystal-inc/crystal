@@ -8,12 +8,12 @@ use crate::delta::generated_layout_v2::{
     CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE,
     FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE,
     KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
-    SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
+    EFFECT_PROGRAM, PAINT_PROGRAM, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
-use crate::scene::apply_delta_v2::apply_delta_v2;
+use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::paint_data::{
     EndpointKind, BlendMode, EffectKind, FillRule, GradientStop, ImageFit, ImageRef, Paint,
-    StrokePosition, VertexType,
+    ProgramUse, StrokePosition, VertexType,
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
@@ -372,4 +372,112 @@ fn image_section_round_trips() {
             ..Default::default()
         })
     );
+}
+
+/// Program payload: wireId u32 + floatCount u16 + pad u16 + floats.
+fn program_payload(wire_id: u32, declared_count: u16, floats: &[f32]) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(&wire_id.to_le_bytes());
+    b.extend_from_slice(&declared_count.to_le_bytes());
+    b.extend_from_slice(&[0u8; 2]); // pad
+    for f in floats {
+        b.extend_from_slice(&f.to_le_bytes());
+    }
+    b
+}
+
+fn fill_program_bytes(payload: &[u8]) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.push(1); // visible
+    b.push(BLEND_NORMAL);
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&1.0f32.to_le_bytes());
+    b.push(PAINT_PROGRAM);
+    b.extend_from_slice(payload);
+    b
+}
+
+fn upsert_with_fills(fills: &[Vec<u8>]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 1, true);
+    let mut spec = CoreSpec::new(1, 0, KIND_RECT);
+    spec.section_mask = SECTION_BIT_FILLS;
+    write_upsert(&mut buf, &spec, &fills_section(fills));
+    buf
+}
+
+#[test]
+fn parses_a_program_paint_with_3_knobs() {
+    let buf = upsert_with_fills(&[fill_program_bytes(&program_payload(
+        7,
+        3,
+        &[0.25, -1.5, 8.0],
+    ))]);
+    let mut pool = ShapesPool::new();
+    apply_delta_v2(&mut pool, &buf).unwrap();
+    assert_eq!(
+        pool.get(1).unwrap().fills[0].paint,
+        Paint::Program {
+            wire_id: 7,
+            knobs: vec![0.25, -1.5, 8.0],
+        },
+    );
+}
+
+#[test]
+fn rejects_a_program_paint_whose_float_count_overruns_the_section() {
+    // Declares 1000 floats, carries 2.
+    let buf = upsert_with_fills(&[fill_program_bytes(&program_payload(7, 1000, &[1.0, 2.0]))]);
+    let mut pool = ShapesPool::new();
+    assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::Truncated));
+}
+
+#[test]
+fn parses_a_program_effect_after_a_built_in_effect() {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 1, true);
+    let mut spec = CoreSpec::new(1, 0, KIND_RECT);
+    spec.section_mask = SECTION_BIT_EFFECTS;
+    // Section: count 2 = [drop shadow (24 B), program effect (24 B + payload)].
+    let mut sections = effects_section_one_shadow(0x000000FF, 1.0, 2.0, 3.0, 4.0, BLEND_NORMAL);
+    sections[0..2].copy_from_slice(&2u16.to_le_bytes());
+    sections.push(EFFECT_PROGRAM);
+    sections.push(1); // visible
+    sections.push(BLEND_NORMAL);
+    sections.push(0); // pad
+    sections.extend_from_slice(&[0u8; 20]); // rgba, offset, radius, spread: unused
+    sections.extend_from_slice(&program_payload(9, 2, &[0.5, 2.0]));
+    write_upsert(&mut buf, &spec, &sections);
+
+    let mut pool = ShapesPool::new();
+    apply_delta_v2(&mut pool, &buf).unwrap();
+    let effects = &pool.get(1).unwrap().effects;
+    assert_eq!(effects.len(), 2);
+    assert_eq!(effects[0].kind, EffectKind::DropShadow);
+    assert_eq!(effects[0].program, None);
+    assert_eq!(effects[0].spread, 4.0);
+    assert_eq!(effects[1].kind, EffectKind::Program);
+    assert_eq!(
+        effects[1].program,
+        Some(ProgramUse {
+            wire_id: 9,
+            knobs: vec![0.5, 2.0].into_boxed_slice(),
+            bleed: 0.0,
+        }),
+    );
+}
+
+#[test]
+fn rejects_a_program_effect_whose_payload_is_cut_short() {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 1, true);
+    let mut spec = CoreSpec::new(1, 0, KIND_RECT);
+    spec.section_mask = SECTION_BIT_EFFECTS;
+    let mut sections = 1u16.to_le_bytes().to_vec();
+    sections.extend_from_slice(&[EFFECT_PROGRAM, 1, BLEND_NORMAL, 0]);
+    sections.extend_from_slice(&[0u8; 20]);
+    sections.extend_from_slice(&program_payload(9, 500, &[0.5]));
+    write_upsert(&mut buf, &spec, &sections);
+    let mut pool = ShapesPool::new();
+    assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::Truncated));
 }

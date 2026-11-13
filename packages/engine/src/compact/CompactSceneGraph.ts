@@ -89,7 +89,8 @@ import { replaceTextBodyContent, TEXT_BODY_FRAGMENT } from '../scene/textBodySto
 import { safeCall } from '../crdt/observerDispatch';
 import { assertNever } from '../utils/assert';
 import { IS_DEV } from '../utils/env';
-import { CompactDocument, jsonEqual, TEXT_JOURNAL_KEY, type DocumentChange, type EntityChange } from './CompactDocument';
+import { jsonEqual } from '../utils/equality';
+import { CompactDocument, TEXT_JOURNAL_KEY, type DocumentChange, type EntityChange } from './CompactDocument';
 import { CompactNodeReadView, CompactNodeWriteView, CompactScratch, enginePlacement, type NodeStorage } from './nodeViews';
 import {
   COMPACT_NESTED_MAPS,

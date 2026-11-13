@@ -10,6 +10,7 @@ use crate::render::bleed::{
 use crate::render::chrome::paint_chrome_with_strokes;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
+use crate::render::programs::ProgramProvider;
 use crate::render::paint::{
     paint_region, paint_region_root_slice, relevant_ids_for_tile, RegionPaintPlan,
 };
@@ -187,6 +188,7 @@ pub(super) fn paint_one_tile(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     bleed: &mut BleedScratches,
     lod: LodFlags,
     fast_mode: bool,
@@ -202,6 +204,7 @@ pub(super) fn paint_one_tile(
         images,
         instances,
         text_layout,
+        programs,
         bleed,
         lod,
         fast_mode,
@@ -221,6 +224,7 @@ fn paint_one_tile_region(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     bleed: &mut BleedScratches,
     lod: LodFlags,
     fast_mode: bool,
@@ -266,6 +270,7 @@ fn paint_one_tile_region(
                 images,
                 instances,
                 text_layout,
+                programs,
                 lod,
                 fast_mode,
                 Some(&relevant),
@@ -304,6 +309,7 @@ pub(super) fn paint_tile_batch_with_effects(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     bleed: &mut BleedScratches,
     lod: LodFlags,
     fast_mode: bool,
@@ -335,6 +341,7 @@ pub(super) fn paint_tile_batch_with_effects(
                     images,
                     instances,
                     text_layout,
+                    programs,
                     lod,
                     fast_mode,
                     batch,
@@ -361,6 +368,7 @@ pub(super) fn paint_tile_batch_with_effects(
             images,
             instances,
             text_layout,
+            programs,
             bleed,
             lod,
             fast_mode,
@@ -394,6 +402,7 @@ pub(super) fn paint_tile_batch_with_effects(
                 images,
                 instances,
                 text_layout,
+                programs,
                 bleed,
                 lod,
                 fast_mode,
@@ -418,6 +427,7 @@ pub(super) fn paint_tile_batch_with_effects(
                 images,
                 instances,
                 text_layout,
+                programs,
                 bleed,
                 lod,
                 fast_mode,
@@ -454,6 +464,7 @@ pub(super) fn paint_tile_batch_with_effects(
                     images,
                     instances,
                     text_layout,
+                    programs,
                     lod,
                     fast_mode,
                     Some(&relevant),
@@ -483,6 +494,7 @@ pub(super) fn paint_tile_batch_with_effects(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         Some(&plan),
@@ -515,6 +527,7 @@ pub(super) fn continue_metatile_with_effects(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text_layout: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     bleed: &mut BleedScratches,
     lod: LodFlags,
     fast_mode: bool,
@@ -539,6 +552,7 @@ pub(super) fn continue_metatile_with_effects(
             images,
             instances,
             text_layout,
+            programs,
             lod,
             fast_mode,
             Some(&job.plan),
@@ -571,6 +585,7 @@ pub(super) fn continue_metatile_with_effects(
         images,
         instances,
         text_layout,
+        programs,
         lod,
         fast_mode,
         Some(&job.plan),
@@ -932,10 +947,15 @@ fn paint_release_raster_tiles(
         h: vp.surface_h / factor,
     };
     let range = crate::tiles::grid::world_to_tiles(&world, vp.scale, vp.dpr);
+    let program_frame = state.program_frame();
     let canvas = output.unwrap_or_else(|| state.screen.canvas());
     let images = super::providers::ExportAssets(&state.assets);
     let instances = crate::render::instances::EmptyInstanceProvider;
     let text = TextLayouts(&state.text_layout, &state.text_override_layout);
+    let programs = crate::render::programs::LivePrograms::new(&mut state.programs, program_frame)
+        .with_effect_content(&state.program_effect_frame_bakes)
+        .with_occurrence_bakes(&state.program_effect_occurrences)
+        .with_live_content(&state.program_live_content);
     let size = TILE_SIZE as i32;
     let info = skia_safe::ImageInfo::new(
         (size, size),
@@ -969,6 +989,7 @@ fn paint_release_raster_tiles(
             &images,
             &instances,
             &text,
+            &programs,
             state.lod_flags,
             fast_mode,
             Some(&relevant),
@@ -991,6 +1012,11 @@ fn paint_release_raster_tiles(
         );
         sampled_bytes = sampled_bytes.saturating_add(pixels.len());
     }
+    // An effect occurrence left for want of budget: this presentation is
+    // painted again on a later render.
+    let deferred = !programs.take_deferred_effect_regions().is_empty();
+    drop(programs);
+    state.program_effect_compose_deferred |= deferred;
     Some(sampled_bytes)
 }
 
@@ -1094,6 +1120,7 @@ fn paint_direct_scene(
         None
     };
     let lod = state.lod_flags;
+    let program_frame = state.program_frame();
     let RenderState {
         screen,
         pool,
@@ -1103,6 +1130,11 @@ fn paint_direct_scene(
         text_override_layout,
         direct_paint_plan,
         chrome,
+        programs,
+        program_effect_frame_bakes,
+        program_effect_occurrences,
+        program_live_content,
+        program_effect_compose_deferred,
         ..
     } = &mut *state;
     let target = output.unwrap_or_else(|| screen.canvas());
@@ -1117,6 +1149,10 @@ fn paint_direct_scene(
     let images = DecodedAssets(assets);
     let instances = RenderedInstances(instance_images, instance_hashes.as_ref());
     let text = TextLayouts(text_layout, text_override_layout);
+    let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
+        .with_effect_content(program_effect_frame_bakes)
+        .with_occurrence_bakes(program_effect_occurrences)
+        .with_live_content(program_live_content);
     let plan = &direct_paint_plan
         .as_ref()
         .expect("direct paint plan must exist")
@@ -1136,6 +1172,7 @@ fn paint_direct_scene(
             &images,
             &instances,
             &text,
+            &programs,
             lod,
             fast_mode,
             plan,
@@ -1143,16 +1180,21 @@ fn paint_direct_scene(
         );
     } else if isolate_scene {
         crate::render::paint::paint_viewport::<true>(
-            canvas, pool, modifiers, &vp, &images, &instances, &text, lod, fast_mode, plan,
+            canvas, pool, modifiers, &vp, &images, &instances, &text, &programs, lod, fast_mode,
+            plan,
         );
     } else {
         crate::render::paint::paint_viewport::<false>(
-            canvas, pool, modifiers, &vp, &images, &instances, &text, lod, fast_mode, plan,
+            canvas, pool, modifiers, &vp, &images, &instances, &text, &programs, lod, fast_mode,
+            plan,
         );
     }
     if isolate_scene && !has_scratch {
         canvas.restore();
     }
+    // An effect occurrence left for want of budget: present this scene again
+    // on a later render, where it bakes.
+    *program_effect_compose_deferred |= !programs.take_deferred_effect_regions().is_empty();
     let mut sampled_bytes = 0;
     if let Some(surface) = &mut scratch {
         sampled_bytes = (surface.width() as usize)
@@ -1421,7 +1463,7 @@ mod bleed_equivalence_tests {
     }
 
     fn effect(kind: EffectKind, radius: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind,
             visible: true,
             radius,
@@ -1509,7 +1551,7 @@ mod tests {
             kind: Kind::Rect,
             w: 100.0,
             h: 100.0,
-            effects: vec![Effect {
+            effects: vec![Effect { program: None,
                 kind,
                 blend_mode: BlendMode::Normal,
                 visible: true,
@@ -1828,6 +1870,7 @@ fn paint_filtered_batch(
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
     text: &dyn TextLayoutProvider,
+    programs: &dyn ProgramProvider,
     lod: LodFlags,
     fast_mode: bool,
     batch: TileBatch,
@@ -1857,6 +1900,7 @@ fn paint_filtered_batch(
         images,
         instances,
         text,
+        programs,
         lod,
         fast_mode,
         Some(&plan),

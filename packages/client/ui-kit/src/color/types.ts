@@ -1,6 +1,6 @@
 import type { Paint } from '@repo/paint';
 
-export type EditablePaintType = Exclude<Paint['type'], 'image'>;
+export type EditablePaintType = Exclude<Paint['type'], 'image' | 'program'>;
 export type SolidOpacityMode = 'paint-opacity' | 'color-alpha' | 'none';
 export type ColorPickerPlacement = 'inspector-sidecar' | 'anchor';
 

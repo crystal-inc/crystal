@@ -627,6 +627,35 @@ pub async fn register_animation_clip(
     .await
 }
 
+/// `register_program` — the raw program-definition registration payload (the
+/// programs contract's byte layout) → a `REGISTER_PROGRAM_*` status.
+#[tauri::command]
+pub async fn register_program(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<i32, String> {
+    log_first_command("register_program");
+    let bytes = raw_body(&request)?;
+    with_blocking_output(state.inner(), &request, move |host| {
+        host.register_program(bytes)
+    })
+    .await
+}
+
+/// `unregister_program` — `{ id }` → drops the definition behind that wire id.
+#[tauri::command]
+pub async fn unregister_program(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+    id: u32,
+) -> Result<(), String> {
+    log_first_command("unregister_program");
+    with_blocking_output(state.inner(), &request, move |host| {
+        host.unregister_program(id)
+    })
+    .await
+}
+
 /// `register_asset_rgba` — 12-byte header `[id, w, h]` ++ raw RGBA bytes.
 #[tauri::command]
 pub async fn register_asset_rgba(

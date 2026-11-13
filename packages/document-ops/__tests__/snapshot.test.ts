@@ -4,6 +4,7 @@ import {
   CompactDocumentState,
   CompactSnapshotError,
   decodeSnapshot,
+  ENTITY_KINDS,
   encodeSnapshot,
   openSnapshot,
   type DocumentOp,
@@ -35,6 +36,18 @@ function documentOf(ops: DocumentOp[]): CompactDocumentState {
 }
 
 describe('CDS2 snapshot', () => {
+  it('existing kinds keep their snapshot indices', () => {
+    // The kind is encoded as its index in ENTITY_KINDS: new kinds append only.
+    expect(ENTITY_KINDS.slice(0, 8)).toEqual(['node', 'page', 'pageGroup', 'tokenSet', 'token', 'theme', 'themeGroup', 'meta']);
+    expect(ENTITY_KINDS.indexOf('program')).toBe(8);
+  });
+
+  it('round-trips a program entity', () => {
+    const state = documentOf([{ op: 'create', id: 'g', kind: 'program', props: { name: 'Glow', role: 'effect', source: 'src', inputs: [] } }]);
+    const decoded = decodeSnapshot(encodeSnapshot(state));
+    expect(decoded.get('program', 'g', 'source')).toBe('src');
+  });
+
   it('implies a template default even when that default is null or false', () => {
     const ops: DocumentOp[] = [page('p', 'a0')];
     for (let i = 0; i < 5; i++)

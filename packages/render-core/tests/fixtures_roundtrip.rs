@@ -16,8 +16,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use render_core::scene::paint_data::{
-    AutoResize, BlendMode, FillRule, ImageFit, LetterSpacingUnit, LineHeightUnit, StrokeCap,
-    TextAlign, TextDecoration, VerticalAlign,
+    AutoResize, BlendMode, EffectKind, FillRule, ImageFit, LetterSpacingUnit, LineHeightUnit,
+    Paint, StrokeCap, TextAlign, TextDecoration, VerticalAlign,
 };
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeContourVertex, ChromeCornerHandles,
@@ -113,6 +113,56 @@ fn v2_radial_shapes() {
     let star_radial = star.radial.expect("star radial parameters");
     assert_eq!(star_radial.point_count, 6);
     assert_eq!(star_radial.inner_ratio, Some(0.45));
+}
+
+#[test]
+fn v2_programs() {
+    // Cross-language dump parity for program usages (schema v16): a program
+    // fill (paint type 7) whose knobs TS flattened in spec order, a program
+    // stroke at its defaults, a program effect (type 5) with its trailing
+    // payload between two built-in effects, and a program the document does
+    // not define, sent as invisible stand-ins that keep their slots.
+    assert_fixture_v2(&["v2-programs.bin"], "v2-programs");
+
+    let buf = std::fs::read(fixtures_dir().join("v2-programs.bin")).expect("read bin");
+    let mut pool = ShapesPool::new();
+    let applied = apply_delta_v2(&mut pool, &buf).expect("programs delta applies");
+
+    let rect = pool.get(applied.upserted[0]).expect("program rect");
+    match &rect.fills[0].paint {
+        Paint::Program { wire_id, knobs } => {
+            assert_eq!(*wire_id, 1);
+            assert_eq!(knobs, &vec![10.0, 0.0, 0.5, 1.0, 1.0, 0.5, 0.25, 0.0]);
+        }
+        other => panic!("expected a program fill, got {other:?}"),
+    }
+    let kinds: Vec<EffectKind> = rect.effects.iter().map(|e| e.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            EffectKind::Blur,
+            EffectKind::Program,
+            EffectKind::DropShadow
+        ]
+    );
+    let program = rect.effects[1].program.as_ref().expect("program payload");
+    assert_eq!(program.wire_id, 2);
+    assert_eq!(&*program.knobs, &[0.25]);
+
+    let stand_in = pool
+        .get(applied.upserted[1])
+        .expect("undefined-program rect");
+    assert_eq!(
+        stand_in.fills.len(),
+        2,
+        "the stand-in keeps the program's slot"
+    );
+    assert!(!stand_in.fills[0].visible);
+    assert!(stand_in.fills[1].visible);
+    assert!(stand_in
+        .effects
+        .iter()
+        .all(|e| !e.visible && e.program.is_none()));
 }
 
 #[test]

@@ -8,6 +8,7 @@ import {
 import { EditIntentRejectedError } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
+import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
   captureValueSourceResolutions,
@@ -104,6 +105,8 @@ function opSubjectId(op: CrystalPatchOp): string | undefined {
       return op.setId;
     case 'reorder':
       return op.parentId ?? undefined;
+    case 'program':
+      return op.id;
     default:
       return undefined;
   }
@@ -173,10 +176,13 @@ class Writer {
   }
 
   private tokenWriteScope(): TokenWriteScope | undefined {
-    if (this.authority.kind !== 'agent' || this.authority.scopeTokenSets === undefined) return undefined;
+    if (this.authority.kind !== 'agent') return undefined;
     const store = this.workspace.tokenStore;
+    const programs = this.workspace.programs;
     return {
-      grants: this.authority.scopeTokenSets,
+      // No Token Set grants means no token write is allowed; the scope still answers for programs.
+      grants: this.authority.scopeTokenSets ?? [],
+      hasProgram: id => programs.has(id),
       hasSet: id => store.getSet(id) !== undefined,
       // Ambiguous paths are existing content too; an additive grant must never overwrite them.
       hasToken: (setId, path) => store.getTokenAtPath(setId, path).kind !== 'Missing',
@@ -215,7 +221,30 @@ class Writer {
         return this.token(op);
       case 'themes':
         return this.themes(op);
+      case 'program':
+        return this.program(op);
     }
+  }
+
+  /**
+   * Writes one program definition into the file's registry, or removes one. A
+   * definition is validated before anything is written, so a refused one leaves the
+   * registry as it was (`invalid-attrs`); removing an absent program changes nothing.
+   */
+  program(op: Extract<CrystalPatchOp, { op: 'program' }>): void {
+    const registry = this.workspace.programs;
+    if (op.action === 'remove') {
+      registry.remove(op.id);
+      this.applied += 1;
+      return;
+    }
+    if (op.definition.id !== op.id) {
+      return this.reject(op, 'invalid-attrs', `program "${op.id}": the definition's id is "${op.definition.id}"`, op.id);
+    }
+    const valid = validateProgramDefinition(op.definition);
+    if (!valid.ok) return this.reject(op, 'invalid-attrs', `program "${op.id}": ${valid.errors.join('; ')}`, op.id);
+    registry.upsert(op.definition);
+    this.applied += 1;
   }
 
   add(op: Extract<CrystalPatchOp, { op: 'add' }>): void {

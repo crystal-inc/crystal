@@ -1,4 +1,4 @@
-import { BLEND_MODES, EFFECT_TYPES } from '@repo/paint';
+import { BLEND_MODES, EFFECT_TYPES, validateProgramUsage } from '@repo/paint';
 
 /**
  * A MINIMAL shape check for the JSON fills / strokes / effects a `.crystal` text can carry.
@@ -38,14 +38,21 @@ function pointError(v: Json, label: string): string | undefined {
 const GRADIENT_TYPES = ['linear-gradient', 'radial-gradient', 'angular-gradient', 'diamond-gradient'];
 const IMAGE_SCALE_MODES = ['fill', 'fit', 'crop', 'tile'];
 
+/** A program usage is checked by `@repo/paint`'s one validator, as every other boundary does. */
+function programUsageError(v: Json, kind: 'paint' | 'effect', label: string): string | undefined {
+  const result = kind === 'paint' ? validateProgramUsage(v, 'paint') : validateProgramUsage(v, 'effect');
+  return result.ok ? undefined : `${label}.${result.errors[0]}`;
+}
+
 export function paintError(v: Json, label: string): string | undefined {
   if (!isRecord(v)) return `${label} must be an object`;
   if (v.type === 'solid') return rgbaError(v.color, `${label}.color`);
+  if (v.type === 'program') return programUsageError(v, 'paint', label);
   if (v.type === 'image') {
     if (typeof v.imageHash !== 'string' || v.imageHash === '') return `${label}.imageHash must be a non-empty string`;
     return has(IMAGE_SCALE_MODES, v.scaleMode) ? undefined : `${label}.scaleMode must be one of ${IMAGE_SCALE_MODES.join(' | ')}`;
   }
-  if (!has(GRADIENT_TYPES, v.type)) return `${label}.type must be solid | image | ${GRADIENT_TYPES.join(' | ')}`;
+  if (!has(GRADIENT_TYPES, v.type)) return `${label}.type must be solid | image | program | ${GRADIENT_TYPES.join(' | ')}`;
   if (!Array.isArray(v.stops)) return `${label}.stops must be an array`;
   for (const [index, stop] of (v.stops as Json[]).entries()) {
     if (!isRecord(stop) || !isFiniteNumber(stop.position)) return `${label}.stops[${index}] must have a numeric position`;
@@ -89,6 +96,7 @@ export function strokeError(v: Json, label: string): string | undefined {
 
 export function effectError(v: Json, label: string): string | undefined {
   if (!isRecord(v)) return `${label} must be an object`;
+  if (v.type === 'program') return programUsageError(v, 'effect', label);
   if (!has(EFFECT_TYPES, v.type)) return `${label}.type must be one of ${EFFECT_TYPES.join(' | ')}`;
   if (typeof v.visible !== 'boolean') return `${label}.visible must be a boolean`;
   if (!isFiniteNumber(v.radius)) return `${label}.radius must be a number`;

@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 15;
+pub const DELTA_V2_VERSION: u16 = 16;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -86,11 +86,13 @@ pub const PAINT_RADIAL: u8 = 3;
 pub const PAINT_ANGULAR: u8 = 4;
 pub const PAINT_DIAMOND: u8 = 5;
 pub const PAINT_IMAGE: u8 = 6;
+pub const PAINT_PROGRAM: u8 = 7;
 
 pub const EFFECT_DROP_SHADOW: u8 = 1;
 pub const EFFECT_INNER_SHADOW: u8 = 2;
 pub const EFFECT_BLUR: u8 = 3;
 pub const EFFECT_BACKGROUND_BLUR: u8 = 4;
+pub const EFFECT_PROGRAM: u8 = 5;
 
 pub const BLEND_PASS_THROUGH: u8 = 0;
 pub const BLEND_NORMAL: u8 = 1;
@@ -519,7 +521,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 15);
+        assert_eq!(DELTA_V2_VERSION, 16);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer

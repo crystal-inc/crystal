@@ -8,66 +8,102 @@ import {
 import { migrateDocument } from '../../src/migrations/migrateDocument';
 import { WORKSPACE_COMPACT_MIGRATIONS } from '../../src/migrations/registry';
 
-it('chains compact captures without discarding pending work or resource bytes', async () => {
+const readVersion = (bytes: Uint8Array): number =>
+  Number(
+    decodeSnapshot(decodeCompactWorkspaceCapture(bytes).committed).get(
+      'meta',
+      'meta',
+      'storeVersion',
+    ),
+  );
+
+async function captureAt(version: number) {
   const doc = await WorkspaceTesting.openCompact({
     workspaceId: 'compact-migration',
   });
   const capture = decodeCompactWorkspaceCapture(doc.captureSnapshot().update);
   await doc.destroy();
-  const pending = [
-    {
-      opId: 'retained-operation',
-      baseSeq: 0,
-      ops: [
-        {
-          op: 'set' as const,
-          kind: 'meta' as const,
-          id: 'meta',
-          key: 'sys:name',
-          value: 'Pending',
-        },
-      ],
-    },
-  ];
+  const state = decodeSnapshot(capture.committed);
+  state.mergeSet(state.record('meta', 'meta'), 'storeVersion', version, {
+    seq: state.headSeq,
+    op: 0,
+  });
+  state.settle(state.headSeq);
+  return { ...capture, committed: encodeSnapshot(state) };
+}
+
+const pending = [
+  {
+    opId: 'retained-operation',
+    baseSeq: 0,
+    ops: [
+      {
+        op: 'set' as const,
+        kind: 'meta' as const,
+        id: 'meta',
+        key: 'sys:name',
+        value: 'Pending',
+      },
+    ],
+  },
+];
+
+it('chains compact captures through the registered steps without discarding pending work or resource bytes', async () => {
+  const capture = await captureAt(4);
   const source = encodeCompactWorkspaceCapture({ ...capture, pending });
-  const readVersion = (bytes: Uint8Array): number =>
-    Number(
-      decodeSnapshot(decodeCompactWorkspaceCapture(bytes).committed).get(
-        'meta',
-        'meta',
-        'storeVersion',
-      ),
-    );
   const result = migrateDocument(
     source,
     {
       ...WORKSPACE_COMPACT_MIGRATIONS,
-      currentVersion: 7,
-      steps: [5, 6].map((fromVersion) => ({
-        id: `capture-to-${fromVersion + 1}`,
-        fromVersion,
-        toVersion: fromVersion + 1,
-        migrate(bytes: Uint8Array) {
-          const current = decodeCompactWorkspaceCapture(bytes);
-          const state = decodeSnapshot(current.committed);
-          state.mergeSet(
-            state.record('meta', 'meta'),
-            'storeVersion',
-            fromVersion + 1,
-            { seq: state.headSeq + 1, op: 0 },
-          );
-          return encodeCompactWorkspaceCapture({
-            ...current,
-            committed: encodeSnapshot(state),
-          });
+      minimumVersion: 4,
+      steps: [
+        {
+          id: 'capture-to-5',
+          fromVersion: 4,
+          toVersion: 5,
+          migrate(bytes: Uint8Array) {
+            const current = decodeCompactWorkspaceCapture(bytes);
+            const state = decodeSnapshot(current.committed);
+            state.mergeSet(state.record('meta', 'meta'), 'storeVersion', 5, {
+              seq: state.headSeq,
+              op: 1,
+            });
+            return encodeCompactWorkspaceCapture({
+              ...current,
+              committed: encodeSnapshot(state),
+            });
+          },
         },
-      })),
+        ...WORKSPACE_COMPACT_MIGRATIONS.steps,
+      ],
     },
     { readVersion },
   );
-  expect(readVersion(result.bytes)).toBe(7);
+  expect(result.appliedMigrationIds).toEqual([
+    'capture-to-5',
+    'compact-006-programs',
+  ]);
+  expect(readVersion(result.bytes)).toBe(6);
   const upgraded = decodeCompactWorkspaceCapture(result.bytes);
   expect(upgraded.pending).toEqual(pending);
   expect(upgraded.resources).toEqual(capture.resources);
-  expect(readVersion(source)).toBe(5);
+  expect(readVersion(source)).toBe(4);
+});
+
+it('upgrades a schema-5 capture with exactly the programs step and leaves a current one alone', async () => {
+  const source = encodeCompactWorkspaceCapture({
+    ...(await captureAt(5)),
+    pending,
+  });
+  const result = migrateDocument(source, WORKSPACE_COMPACT_MIGRATIONS, {
+    readVersion,
+  });
+  expect(result.appliedMigrationIds).toEqual(['compact-006-programs']);
+  expect(readVersion(result.bytes)).toBe(6);
+  expect(decodeCompactWorkspaceCapture(result.bytes).pending).toEqual(pending);
+  const again = migrateDocument(result.bytes, WORKSPACE_COMPACT_MIGRATIONS, {
+    readVersion,
+  });
+  expect(again.appliedMigrationIds).toEqual([]);
+  expect(again.bytes).toBe(result.bytes);
 });
