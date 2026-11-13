@@ -1,5 +1,4 @@
 import { bindProductTracker } from '@/features/product-analytics/core/productAnalytics';
-import { effectiveSceneGraph } from '@repo/renderer';
 import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
 import { nodeImageKeys, type ExportSetting } from '@repo/engine/nodes';
@@ -11,15 +10,12 @@ import {
 } from '@repo/engine/export';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
-import { effectiveExportReader } from './effectiveExportReader';
 import { saveFile } from '@/platform/saveFile';
 import { exportFilename } from './exportFilename';
+import { resolveExportChannel, resolveExportSource } from './exportSource';
 
 export interface RunExportInput {
   nodeId: string;
@@ -133,11 +129,7 @@ async function runExportUnsafe(
   canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
   const { nodeId, setting } = input;
-  const doc = canvas?.document ?? getCurrentDoc();
-  const canonicalGraph = canvas?.binding.getGraph() ?? requireGraph();
-  const graph = canvas?.getLocalScene()
-    ? effectiveSceneGraph(canonicalGraph, canvas.getLocalScene()!)
-    : effectiveExportReader(doc, canonicalGraph);
+  const { doc, canonicalGraph, graph } = resolveExportSource(canvas);
   const node = graph.getNode(nodeId);
   if (!node) {
     return {
@@ -196,9 +188,7 @@ async function runExportUnsafe(
   // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
   // export channel — one typed, never-silent path. SVG is the only format that
   // stays pure-engine (handled above).
-  const channel = canvas
-    ? canvas.getExportChannel()
-    : readEditorExportChannel();
+  const channel = resolveExportChannel(canvas);
   if (!channel) {
     // No active channel — the engine is not up yet. Every render-core export
     // (raster + PDF/krilla) genuinely needs the
