@@ -17,15 +17,16 @@ export type SidebarModule = 'tasks' | 'layers' | 'tokens';
 
 export interface SidebarModuleHeight {
   /**
-   * The height the reader dragged this module to, or `null` while it still
-   * sizes itself. `null` is rendered as NO height at all — not as a computed
-   * one — which is what leaves the column's automatic rules in charge.
+   * The visible pinned height, capped by the content, or `null` when the
+   * column's automatic sizing rules apply.
    */
   readonly height: number | null;
   /** Panel state for the module's region and its handle. */
   readonly panel: PanelContextValue;
   /** Whether this module currently has content whose height can be chosen. */
   readonly resizable: boolean;
+  /** Intrinsic ceiling, including chrome, for the shared divider. */
+  readonly contentHeight: number | undefined;
   /**
    * Starts and ends this module's frozen resize range.
    *
@@ -67,6 +68,7 @@ interface SidebarModuleHeightOptions {
    */
   seedHeight: number;
   minHeight: number;
+  contentHeight?: number;
   /**
    * How much of the window BELOW this module's top edge is already spoken for:
    * the clearance the column keeps at its own bottom, plus the CLAIM and the
@@ -153,11 +155,13 @@ export function useSidebarModuleHeight({
   module,
   seedHeight,
   minHeight,
+  contentHeight,
   reservedBelow,
   columnLayoutVersion,
   reportColumnLayout,
   resizable = true,
 }: SidebarModuleHeightOptions): SidebarModuleHeight {
+  const minSize = Math.min(minHeight, contentHeight ?? Infinity);
   // Read once, like `pageGroupCollapse` before it: both assume the editor tree
   // is remounted for a different workspace, which is what navigating to one
   // does. Neither re-reads on the id changing under a mounted tree.
@@ -182,7 +186,7 @@ export function useSidebarModuleHeight({
     // inverse size to the module below.
     side: 'top',
     defaultSize: seedHeight,
-    minSize: minHeight,
+    minSize,
     // NO ceiling here, and that is the point rather than an omission. How tall
     // this module may be is `dragRange`'s measured answer, and it is applied
     // before this action is ever called; a number here could only be a SECOND
@@ -206,7 +210,12 @@ export function useSidebarModuleHeight({
    * offers no rule, so there is no gesture that could have meant that height
    * for the card it draws now. The stored number is left where it is.
    */
-  const pinnedHeight = resizable && pinned ? controller.state.size : null;
+  const requestedHeight = resizable && pinned ? controller.state.size : null;
+  // The reader's preferred height can outlive a temporary change in content.
+  const pinnedHeight =
+    requestedHeight === null
+      ? null
+      : Math.min(requestedHeight, contentHeight ?? Infinity);
   const automatic = pinnedHeight === null;
 
   /**
@@ -245,7 +254,7 @@ export function useSidebarModuleHeight({
    */
   const dragRange = useCallback((): SidebarModuleDragRange => {
     if (typeof window === 'undefined') {
-      return { min: minHeight, max: minHeight };
+      return { min: minSize, max: minSize };
     }
     // A module that has not reported a box yet is measured as though it sat at
     // the very top of the window — the most room any module in this column
@@ -259,8 +268,16 @@ export function useSidebarModuleHeight({
     // whole number, persisted, and — the reason it matters here — SPOKEN, and
     // "maximum 748.40625" is not a thing to say to anybody. Down rather than
     // up, so the number promised is one the column can actually give.
-    return { min: minHeight, max: Math.max(minHeight, Math.floor(reach)) };
-  }, [minHeight, reservedBelow]);
+    return { min: minSize, max: Math.max(minSize, Math.floor(reach)) };
+  }, [minSize, reservedBelow]);
+
+  const limitToContent = useCallback(
+    ({ min, max }: SidebarModuleDragRange): SidebarModuleDragRange => ({
+      min: Math.min(min, contentHeight ?? Infinity),
+      max: Math.min(max, contentHeight ?? Infinity),
+    }),
+    [contentHeight],
+  );
 
   // What the rule REPORTS, which has to be what the resize enforces. Held as
   // state rather than derived per render because deriving it would measure the
@@ -271,8 +288,8 @@ export function useSidebarModuleHeight({
   // has been measured — and never seen, because the first of those three
   // moments is a LAYOUT effect and so lands before the first paint.
   const [range, setRange] = useState<SidebarModuleDragRange>(() => ({
-    min: minHeight,
-    max: minHeight,
+    min: minSize,
+    max: minSize,
   }));
   // The gesture's own range, frozen at pointerdown. `null` between gestures.
   const gestureRange = useRef<SidebarModuleDragRange | null>(null);
@@ -311,9 +328,8 @@ export function useSidebarModuleHeight({
    *     module's TOP, and a module's own height cannot move its own top — what
    *     is above it did not change. So the re-run finds `pinnedHeight === max`,
    *     the strict `>` fails, and nothing is written.
-   *   - It only ever SHRINKS. A height never grows without a gesture, and it is
-   *     floored at `minHeight`, so a chain of corrections is monotone and
-   *     bounded.
+   *   - A viewport correction only shrinks the stored height, so a chain of
+   *     corrections is monotone and bounded.
    *   - It cannot start one below it. Shrinking this card RELEASES space, so a
    *     module further down sees its `max` GROW — and a grown `max` is never a
    *     trigger, because the condition is one-sided.
@@ -358,7 +374,7 @@ export function useSidebarModuleHeight({
    */
   useLayoutEffect(() => {
     latestEnforceRange.current();
-  }, [reservedBelow, resizable]);
+  }, [reservedBelow, resizable, contentHeight]);
   // A sibling reported a resize, so this module's top edge may have moved even
   // when its own box did not. Do not re-check the module producing the current
   // gesture: its range is frozen until release, while every neighbour remains
@@ -460,8 +476,11 @@ export function useSidebarModuleHeight({
   }, []);
 
   return useMemo<SidebarModuleHeight>(() => {
+    const visibleRange = limitToContent(range);
+    const visibleHeight =
+      pinnedHeight ?? Math.min(measured, contentHeight ?? Infinity);
     const beginResize = (): SidebarModuleDragRange => {
-      const next = refreshRange();
+      const next = limitToContent(refreshRange());
       gestureRange.current = next;
       return next;
     };
@@ -472,17 +491,20 @@ export function useSidebarModuleHeight({
     const resizeShared = (size: number): void => {
       if (!resizable) return;
       setPinned(true);
-      controller.actions.resize(Math.max(size, minHeight));
+      controller.actions.resize(
+        Math.min(Math.max(size, minSize), contentHeight ?? Infinity),
+      );
     };
 
     return {
       height: pinnedHeight,
       resizable,
+      contentHeight,
       resizeGesture: { begin: beginResize, end: endResize, resizeShared },
       panel: {
         state: {
           ...controller.state,
-          size: pinnedHeight ?? measured,
+          size: visibleHeight,
         },
         actions: {
           ...controller.actions,
@@ -501,20 +523,26 @@ export function useSidebarModuleHeight({
             // from. This is the ONLY bound: the controller behind it declares a
             // floor and no ceiling, so nothing downstream can quietly hold the
             // size somewhere else.
-            const { min, max } = gestureRange.current ?? refreshRange();
-            resizeShared(Math.min(Math.max(size, min), max));
+            const { min, max } = limitToContent(
+              gestureRange.current ?? refreshRange(),
+            );
+            const next = Math.min(Math.max(size, min), max);
+            if (next === visibleHeight) return;
+            resizeShared(next);
           },
         },
         // The range the drag ENFORCES, not the one taste declares — so the rule
         // reports the control the reader actually has.
-        meta: { minSize: range.min, maxSize: range.max },
+        meta: { minSize: visibleRange.min, maxSize: visibleRange.max },
       },
       regionRef,
     };
   }, [
     controller,
     measured,
-    minHeight,
+    contentHeight,
+    limitToContent,
+    minSize,
     pinnedHeight,
     range,
     refreshRange,

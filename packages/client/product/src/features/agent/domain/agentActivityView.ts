@@ -108,19 +108,23 @@ function hasRunningActivity(items: readonly AgentChatItemView[]): boolean {
 export function buildAgentActivityView(
   turn: AgentChatTurnView,
 ): AgentActivityView {
-  const lastMessage = turn.items.findLast(
+  const stopped = turn.phase === 'cancelled';
+  const items = stopped
+    ? turn.items.filter((item) => item.kind !== 'text' || item.text.trim())
+    : turn.items;
+  const lastMessage = items.findLast(
     (item) => item.kind === 'text' || item.kind === 'user-message',
   );
   const originalFinalMessage =
-    turn.phase === 'completed' && lastMessage?.kind === 'text'
+    (turn.phase === 'completed' || stopped) && lastMessage?.kind === 'text'
       ? lastMessage
       : null;
   const { components, finalMessage } = placeAgentComponents(
-    turn.items,
+    items,
     originalFinalMessage,
   );
   const work = buildAgentChatBlocks(
-    turn.items.filter(
+    items.filter(
       (item) => item !== originalFinalMessage && item.kind !== 'ui',
     ),
   );

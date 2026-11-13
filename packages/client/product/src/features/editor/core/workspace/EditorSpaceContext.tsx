@@ -54,11 +54,15 @@ import {
 import { storedWorkspaceRefKey } from '@/features/workspace-runtime/storedWorkspaceRef';
 import { mainCanvasSession } from './currentMainCanvasSession';
 import type { CanvasSession } from './canvasSession';
+import type { createWorkspaceCanvasViewState } from './workspaceCanvasViewState';
 
 export interface EditorPaneContent {
   readonly adapter: EditorContentAdapter;
   readonly render: ReactNode;
   readonly title?: string;
+  readonly canvasLayers?: ReturnType<
+    typeof createWorkspaceCanvasViewState
+  >['layers'];
   readonly bindCanvasSession?: (session: CanvasSession) => () => void;
   close(): void;
 }
@@ -447,6 +451,10 @@ function useOwnedEditorSpace(
         (resource.kind !== 'tools' || activeKind === 'tools'))
         ? active
         : undefined;
+    if (isPanelSpacePane(paneId)) {
+      const paneCount = currentPanelSpacePanes().length + (pane ? 0 : 1);
+      content.canvasLayers?.initialize(paneCount === 1);
+    }
     if (replaced) forget(replaced);
     owners.current.set(viewId, content);
     observeContent(content);
@@ -580,6 +588,13 @@ function useOwnedEditorSpace(
     if (primary?.kind !== 'canvas') return false;
     const views = build(primary);
     if (!views) return false;
+    // A Space opened as a split already has both destinations, even though
+    // its tabs are installed one at a time below.
+    const paneCount = new Set(
+      views.map(({ adapter }) => adapter.descriptor.paneId),
+    ).size;
+    for (const content of views)
+      content.canvasLayers?.initialize(paneCount === 1);
     const main = mainCanvasSession.read();
     const session = main?.space === space ? main.session : undefined;
     const primaryView =
