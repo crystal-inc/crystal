@@ -65,6 +65,7 @@ afterEach(() => {
   drag.addPickedFiles.mockClear();
   drag.native = true;
   drag.attachmentsAvailable = true;
+  Reflect.deleteProperty(document, 'elementFromPoint');
   vi.restoreAllMocks();
 });
 
@@ -118,13 +119,7 @@ it('highlights the entire chat and accepts file drops on its header', async () =
 });
 
 describe('AgentChatPanel native file drop', () => {
-  it('attaches only drops inside its viewport bounds and clears the highlight', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-      left: 700,
-      top: 0,
-      right: 1100,
-      bottom: 600,
-    } as DOMRect);
+  it('claims drops only when the visible chat owns the hit target', async () => {
     const picked: PickedFile = {
       name: 'reference.png',
       toFile: async () => new File([], 'reference.png'),
@@ -140,27 +135,39 @@ describe('AgentChatPanel native file drop', () => {
     );
     await waitFor(() => expect(drag.listener).not.toBeNull());
     const panel = screen.getByRole('region', { name: 'AI conversation' });
+    const hit = vi.fn((x: number) => x >= 700 ? panel : document.body);
+    Object.defineProperty(document, 'elementFromPoint', {
+      value: hit,
+      configurable: true,
+    });
     act(() => drag.listener?.({ type: 'over', position: { x: 820, y: 120 } }));
     expect(panel.hasAttribute('data-chat-file-drop-active')).toBe(true);
-    act(() =>
+    await act(async () =>
       drag.listener?.({
         type: 'drop',
         position: { x: 840, y: 140 },
-        files: [],
-        picked: [picked],
+        pickFiles: async () => [picked],
       }),
     );
     expect(drag.addPickedFiles).toHaveBeenCalledWith([picked]);
     expect(panel.hasAttribute('data-chat-file-drop-active')).toBe(false);
-    act(() =>
+    await act(async () =>
       drag.listener?.({
         type: 'drop',
         position: { x: 410, y: 60 },
-        files: [],
-        picked: [picked],
+        pickFiles: async () => [picked],
       }),
     );
+    panel.setAttribute('inert', '');
+    const pickFiles = vi.fn(async () => [picked]);
+    act(() => drag.listener?.({
+      type: 'drop',
+      position: { x: 840, y: 140 },
+      pickFiles,
+    }));
+    expect(pickFiles).not.toHaveBeenCalled();
     expect(drag.addPickedFiles).toHaveBeenCalledTimes(1);
+    panel.removeAttribute('inert');
     act(() => drag.listener?.({ type: 'over', position: { x: 820, y: 120 } }));
     act(() => drag.listener?.({ type: 'leave' }));
     expect(panel.hasAttribute('data-chat-file-drop-active')).toBe(false);

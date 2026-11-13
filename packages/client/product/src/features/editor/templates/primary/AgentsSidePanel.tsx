@@ -259,9 +259,9 @@ function AgentsChat({
               <X aria-hidden='true' size={16} strokeWidth={1.5} />
             </button>
           </Tooltip>
-          {/* -translate-y-px is optical: the lowercase that fills the line sits a
+          {/* is optical: the lowercase that fills the line sits a
               pixel below the icons' centre without it. */}
-          <h2 className='min-w-0 max-w-[280px] -translate-y-px text-label font-[420] text-app-label-muted'>
+          <h2 className='min-w-0 max-w-[280px] text-label font-[420] text-app-label-muted'>
             <OverflowFadeText title={title}>{title}</OverflowFadeText>
           </h2>
         </header>

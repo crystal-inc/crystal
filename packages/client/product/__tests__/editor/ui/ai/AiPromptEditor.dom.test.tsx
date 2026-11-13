@@ -14,6 +14,8 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import { attachmentFromPickedFile } from '@/features/agent/domain/agentAttachments';
 import { getClientHost, type PickedFile } from '@/platform';
+import { TextSelection } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
 
 const image: AiAttachmentRef = {
   id: 'photo',
@@ -144,6 +146,29 @@ it('keeps ordinary text pastes in order when the native clipboard reads finish o
     });
     await act(async () => finishFirst([]));
     expect(input.textContent).toBe('first second');
+  } finally {
+    restore();
+  }
+});
+
+it('replaces the original selection and preserves text typed at its edge during the native read', async () => {
+  let finish!: (files: readonly PickedFile[]) => void;
+  const restore = stubClipboardFiles(
+    () => new Promise((resolve) => { finish = resolve; }),
+  );
+  try {
+    render(<Harness initial='abc' attachments={[]} />);
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    const { view } = (input as HTMLElement & {
+      pmViewDesc: { view: EditorView };
+    }).pmViewDesc;
+    act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2, 3))));
+    fireEvent.paste(input, {
+      clipboardData: { files: [], getData: () => 'P' },
+    });
+    act(() => view.dispatch(view.state.tr.insertText('X', 3)));
+    await act(async () => finish([]));
+    expect(input.textContent).toBe('aPXc');
   } finally {
     restore();
   }

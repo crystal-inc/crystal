@@ -14,5 +14,4 @@ export { PenTool } from './PenTool';
 export { PencilTool } from './PencilTool';
 export { TextTool } from './TextTool';
 export { CommentTool } from './CommentTool';
-export { ComponentsTool } from './ComponentsTool';
 export { AiTool } from './AiTool';

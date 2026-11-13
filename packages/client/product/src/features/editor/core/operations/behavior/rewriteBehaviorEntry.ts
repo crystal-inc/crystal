@@ -1,16 +1,10 @@
 import type { AgentSessionModelOption } from '@repo/api-contracts';
-import {
-  AGENT_TURN_CANCELLED_NOTICE,
-  agentFailureMessage,
-  agentTurnFailureNotice,
-  GENERIC_DELIVERY_FAILURE,
-} from '@/features/ai-agent/domain/aiNotices';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import {
-  captureAgentChatLaunch,
-  startAgentChat,
-} from '@/features/agent/application/startAgentChat';
-import { waitForAgentTurnEnd } from '@/features/agent/application/waitForAgentTurnEnd';
+  awaitAgentTask,
+  chooseAgentTaskModel,
+  startAgentTask,
+} from '@/features/agent/application/agentTask';
 
 export interface BehaviorRewriteRequest {
   readonly documentId: string;
@@ -25,10 +19,6 @@ export interface BehaviorRewriteRequest {
 export type BehaviorRewriteOutcome =
   | { readonly kind: 'completed' }
   | { readonly kind: 'failed'; readonly message: string };
-
-export const NO_AGENT_MODEL_MESSAGE = 'No agent model is available right now.';
-export const AGENT_STREAM_LOST_MESSAGE =
-  'Lost the connection to the agent. Check the AI panel for the result.';
 
 /**
  * The first message of the rewrite task. It names the layer and the entry by
@@ -46,81 +36,37 @@ export function behaviorRewriteMessage(
   ].join('\n');
 }
 
-/**
- * The model the rewrite runs on: the one the user last chose for this
- * document (its newest session's model) while it is still available, else the
- * first available model — what a new chat in the AI panel starts with.
- */
-export async function chooseBehaviorRewriteModel(
+/** The model the rewrite runs on — see `chooseAgentTaskModel`. */
+export function chooseBehaviorRewriteModel(
   service: Pick<AgentSessionService, 'listModels' | 'listSessions'>,
   documentId: string,
 ): Promise<AgentSessionModelOption | null> {
-  const [catalog, sessions] = await Promise.all([
-    service.listModels(documentId),
-    service.listSessions(documentId).catch(() => []),
-  ]);
-  const available = catalog.models.filter(
-    (model) => model.availability === 'available',
-  );
-  const lastUsed = sessions[0]?.model.id;
-  return (
-    available.find((model) => model.id === lastUsed) ?? available[0] ?? null
-  );
+  return chooseAgentTaskModel(service, documentId);
 }
 
 /**
  * Start a NEW agent task that rewrites one behavior entry to match a new
  * description, and resolve when that turn ends. The agent writes the document
- * itself through its own commands; nothing is written here. The launch is
- * captured before the first await, so a document switch cannot redirect it.
+ * itself through its own commands; nothing is written here.
  */
 export async function rewriteBehaviorEntry(
   service: AgentSessionService,
   request: BehaviorRewriteRequest,
   options: { waitForReady?(documentId: string): Promise<void> } = {},
 ): Promise<BehaviorRewriteOutcome> {
-  let started: { sessionId: string; turnId: string };
-  try {
-    const launch = captureAgentChatLaunch(service, request.documentId);
-    await options.waitForReady?.(request.documentId);
-    const model = await chooseBehaviorRewriteModel(service, request.documentId);
-    if (!model) return { kind: 'failed', message: NO_AGENT_MODEL_MESSAGE };
-    started = await startAgentChat(
-      service,
-      {
-        documentId: request.documentId,
-        model,
-        text: behaviorRewriteMessage(request),
-        editorContext: {
-          pageId: request.pageId,
-          selectedIds: [request.nodeId],
-        },
-      },
-      launch,
-    );
-  } catch (error) {
-    return {
-      kind: 'failed',
-      message: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
-    };
-  }
-  const end = await waitForAgentTurnEnd(
-    service.timelines,
-    started.sessionId,
-    started.turnId,
+  const started = await startAgentTask(
+    service,
+    {
+      documentId: request.documentId,
+      pageId: request.pageId,
+      selectedIds: [request.nodeId],
+      text: behaviorRewriteMessage(request),
+    },
+    options,
   );
-  if (end.kind === 'stream-closed')
-    return { kind: 'failed', message: AGENT_STREAM_LOST_MESSAGE };
-  switch (end.turn.phase) {
-    case 'failed':
-      return {
-        kind: 'failed',
-        message: agentTurnFailureNotice(end.turn.failureCode ?? 'internal', end.turn.usageLimitResetsAt, end.turn.failureMessage)
-          .message,
-      };
-    case 'cancelled':
-      return { kind: 'failed', message: AGENT_TURN_CANCELLED_NOTICE.message };
-    default:
-      return { kind: 'completed' };
-  }
+  if (started.kind === 'failed') return started;
+  const end = await awaitAgentTask(service, started);
+  return end.kind === 'completed'
+    ? end
+    : { kind: 'failed', message: end.message };
 }

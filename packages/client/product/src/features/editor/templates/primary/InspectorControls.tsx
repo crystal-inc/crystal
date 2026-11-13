@@ -15,16 +15,10 @@ import {
   CONTROL_TILE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from '@/shared/app-shell';
-import {
-  TOOLBAR_EDGE_GAP,
-  TOOLBAR_SURFACE_VERTICAL_INSET,
-} from '@/features/editor/ui/toolbar/metrics';
+import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 
-/** The toolbar's height: its 40px controls plus the surface's inset. */
-const TOOLBAR_HEIGHT = 40 + 2 * TOOLBAR_SURFACE_VERTICAL_INSET;
-/** The zoom capsule's distance from the canvas's bottom, centred on the toolbar's row. */
-export const ZOOM_CAPSULE_BOTTOM =
-  TOOLBAR_EDGE_GAP + (TOOLBAR_HEIGHT - CONTROL_HEIGHT) / 2;
+/** The zoom capsule's distance from the canvas's bottom: the toolbar's, so both rest on one line. */
+export const ZOOM_CAPSULE_BOTTOM = TOOLBAR_EDGE_GAP;
 
 export function EditorZoomControl() {
   const editor = useEditorSpace();
@@ -104,7 +98,8 @@ export function ZoomCapsule({
       style={{ height: CONTROL_HEIGHT }}
       className={cn(
         CONTROL_TILE_CLASS,
-        'gap-2 px-2.5',
+        // A 30px capsule reads as a pill at the tiles' 12px; the toolbar's controls use 8px.
+        'gap-2 rounded-[8px] px-2.5',
         open ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
       )}
     >

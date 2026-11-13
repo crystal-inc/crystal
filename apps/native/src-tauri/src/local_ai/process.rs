@@ -123,6 +123,9 @@ pub(crate) fn verify_manifest(root: &Path) -> Result<(), String> {
             let kind = entry.file_type().map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
             if kind.is_dir() { stack.push(path); continue; }
             if !kind.is_file() { return Err("LOCAL_AI_ARTIFACT_INVALID".into()); }
+            // Finder writes its folder metadata wherever it looks, also into an installed
+            // bundle. The helper never reads it, so it is not an unlisted artifact.
+            if entry.file_name() == ".DS_Store" { continue; }
             let name = path.strip_prefix(root).map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?.to_str().ok_or("LOCAL_AI_ARTIFACT_INVALID")?;
             if name != "manifest.json" && !manifest.assets.contains_key(name) { return Err("LOCAL_AI_ARTIFACT_INVALID".into()); }
         }
@@ -602,6 +605,29 @@ mod tests {
         assert!(finished, "graceful retirement exceeded its bounded failure fallback");
         assert!(forced.exists(), "unresponsive helper did not receive group termination");
         assert_ne!(unsafe { libc::kill(pid as i32, 0) }, 0, "forced helper was not reaped");
+    }
+
+    #[test]
+    fn manifest_ignores_finder_metadata_but_no_other_stray_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("runtime");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("npm")).unwrap();
+        fs::write(root.join("executor.mjs"), "").unwrap();
+        fs::write(root.join("bin/node"), "node").unwrap();
+        let assets: HashMap<_, _> = ["bin/node", "executor.mjs"].into_iter().map(|name| {
+            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+        }).collect();
+        fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
+            "protocolVersion": 1, "runtimeVersion": "v24.21.0",
+            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+            "assets": assets,
+        })).unwrap()).unwrap();
+        fs::write(root.join(".DS_Store"), "finder").unwrap();
+        fs::write(root.join("npm/.DS_Store"), "finder").unwrap();
+        assert_eq!(verify_manifest(&root), Ok(()));
+        fs::write(root.join("npm/extra.js"), "planted").unwrap();
+        assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_INVALID".to_string()));
     }
 
     #[test]
