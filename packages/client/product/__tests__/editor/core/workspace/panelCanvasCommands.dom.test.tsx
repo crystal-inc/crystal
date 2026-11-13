@@ -31,9 +31,6 @@ vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
     <section aria-label='Page canvas'>{children}</section>
   ),
 }));
-vi.mock('@/features/editor/ui/editor/canvas/EditorDropOverlay', () => ({
-  EditorDropOverlay: () => null,
-}));
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
 }));

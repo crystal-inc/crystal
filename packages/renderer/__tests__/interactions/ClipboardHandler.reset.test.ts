@@ -47,6 +47,54 @@ describe('ClipboardHandler reset boundary', () => {
     setInternalClipboard([]);
   });
 
+  it('imports the readable images from a mixed drop in one edit', async () => {
+    const graph = createStandaloneSceneGraph();
+    const canvas = document.createElement('canvas');
+    const commits: string[] = [];
+    const stored: string[] = [];
+    const handler = new ClipboardHandler({
+      stageImage: async (file) => {
+        stored.push(file.name);
+        return file.name;
+      },
+    });
+    handlers.push(handler);
+    mockedGetImageDimensions.mockImplementation(async (file) => {
+      if (file.name === 'damaged.png') throw new Error('Cannot decode image');
+      return { width: 200, height: 100 };
+    });
+    handler.init({
+      canvas,
+      interactionTasks: new InteractionTaskScope(),
+      state: {
+        isEditable: () => true,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+        getGraph: () => graph,
+        select: () => undefined,
+        commit: async (label: string, write: () => void) => {
+          commits.push(label);
+          write();
+        },
+      },
+    } as unknown as SharedEngineContext);
+
+    const files = ['first.png', 'damaged.png', 'second.png'].map(
+      (name) => async () => new File(['image'], name, { type: 'image/png' }),
+    );
+    await handler.dropFiles(files, { clientX: 60, clientY: 80 });
+
+    expect(stored).toEqual(['first.png', 'second.png']);
+    expect(commits).toEqual(['Add images']);
+    const positions = graph.getRootIds().map((id) => {
+      const { x, y } = graph.getNode(id)!.components.transform;
+      return [x, y];
+    });
+    expect(positions).toEqual([
+      [60, 80],
+      [84, 104],
+    ]);
+  });
+
   it.each(['copy', 'cut', 'paste'] as const)(
     'does not take %s already handled by another surface',
     (type) => {

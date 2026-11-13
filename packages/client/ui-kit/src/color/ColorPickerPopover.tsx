@@ -466,35 +466,34 @@ export function ColorPickerPopover({
           zIndex: stacking?.surfaceZIndex,
         }}
       >
-        <div className='flex items-center gap-1'>
-          <div className='min-w-0 flex-1'>
-            <PaintCategoryControl
-              value={showExtra ? 'extra' : activeCategory}
-              capabilities={capabilities}
-              extra={
-                extraTab
-                  ? { title: extraTab.title, icon: extraTab.icon }
-                  : undefined
+        <div className='flex items-center gap-1 empty:hidden'>
+          <PaintCategoryControl
+            className='min-w-0 flex-1'
+            value={showExtra ? 'extra' : activeCategory}
+            capabilities={capabilities}
+            extra={
+              extraTab
+                ? { title: extraTab.title, icon: extraTab.icon }
+                : undefined
+            }
+            onChange={(next) => {
+              if (next === 'extra') {
+                setExtraActive(true);
+                return;
               }
-              onChange={(next) => {
-                if (next === 'extra') {
-                  setExtraActive(true);
-                  return;
-                }
-                setExtraActive(false);
-                // Leaving the extra tab for the category already shown changes
-                // nothing — emitting would rewrite (and unbind) an unchanged paint.
-                if (next !== activeCategory) handlePaintCategoryChange(next);
-              }}
-            />
-          </div>
+              setExtraActive(false);
+              // Leaving the extra tab for the category already shown changes
+              // nothing — emitting would rewrite (and unbind) an unchanged paint.
+              if (next !== activeCategory) handlePaintCategoryChange(next);
+            }}
+          />
           {requestColorSample && activeCategory !== 'image' && (
             <Tooltip label='Eyedropper' shortcut='I'>
               <button
                 type='button'
                 aria-pressed={sampling}
                 className={cn(
-                  'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md',
+                  'ml-auto flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md',
                   sampling
                     ? 'bg-black text-white'
                     : 'text-foreground-secondary hover:bg-surface-hover',

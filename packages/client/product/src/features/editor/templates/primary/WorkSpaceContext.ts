@@ -108,7 +108,6 @@ interface WorkSpacePanelControls {
   toggle(): void;
   readonly documentId: string;
   readonly initialSessionId?: string;
-  readonly tokensAvailable?: boolean;
 }
 
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
@@ -122,7 +121,6 @@ export function useWorkSpaceValue({
   toggle,
   documentId,
   initialSessionId,
-  tokensAvailable = true,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const documentKey = useAgentDocumentKey(documentId);
   const service = useOptionalAgentSessionService();
@@ -215,7 +213,7 @@ export function useWorkSpaceValue({
         ACTIVE_STATUSES.has(session.lastTurn.status),
     }));
     return {
-      tokensOpen: open && tokensAvailable,
+      tokensOpen: open,
       listOpen: listOpen && !!service,
       chatOpen: chatOpen && !!service,
       agentsOpen: (listOpen || chatOpen) && !!service,
@@ -351,7 +349,6 @@ export function useWorkSpaceValue({
         return true;
       },
       showTokens() {
-        if (!tokensAvailable) return;
         observeFeature('tokens.panel');
         toggle();
       },
@@ -368,7 +365,6 @@ export function useWorkSpaceValue({
     documentKey,
     open,
     toggle,
-    tokensAvailable,
     view,
     documentId,
     catalog,

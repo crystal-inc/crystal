@@ -112,6 +112,8 @@ export async function uploadAgentAttachments(
     }
     if (!attachment.file)
       throw new AttachmentUploadError('unreadable', attachment.name);
+    if ((attachment.file.size ?? 0) > AGENT_ATTACHMENT_MAX_BYTES)
+      throw new AttachmentUploadError('too-large', attachment.name);
     let file: File;
     try {
       file = await attachment.file.toFile();

@@ -5,13 +5,13 @@ import type { BaseNode } from '@repo/engine/nodes';
 import type { ImagePaint } from '@repo/paint';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { hasAutoLayout } from '@repo/engine/layout';
-import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { parseSvg } from '@repo/engine/svg-import';
 import {
   SVG_MIME,
   isInputOwnedEvent,
   isSvgFile,
-  isImageFile,
+  isImportableImageFile,
   isImageMime,
   looksLikeSvgMarkup,
   readFileAsDataURL,
@@ -43,6 +43,9 @@ type Payload =
   | { kind: 'text'; text: string }
   | { kind: 'svg-file'; file: File }
   | { kind: 'image-file'; file: File };
+
+type ExternalPayload = Exclude<Payload, { kind: 'internal' }>;
+type ExternalPlacement = { node: BaseNode; world: { x: number; y: number } };
 
 const COMMIT_LABEL: Record<Payload['kind'], string> = {
   internal: 'Paste',
@@ -121,9 +124,9 @@ async function detectPaste(
 }
 
 /** Detect a payload from a single dropped file. */
-function detectDrop(file: File): Exclude<Payload, { kind: 'internal' }> | null {
+function detectDrop(file: File): ExternalPayload | null {
   if (isSvgFile(file)) return { kind: 'svg-file', file };
-  if (isImageFile(file)) return { kind: 'image-file', file };
+  if (isImportableImageFile(file)) return { kind: 'image-file', file };
   return null;
 }
 
@@ -154,6 +157,7 @@ export interface ClipboardHandlerOptions {
    * key a new image node points at. Without it the node carries a data URL.
    */
   stageImage?: (file: File) => Promise<string>;
+  onDropError?: () => void;
 }
 
 export class ClipboardHandler extends BaseInputHandler {
@@ -320,35 +324,12 @@ export class ClipboardHandler extends BaseInputHandler {
     };
 
     this.onDrop = (e: DragEvent): Promise<void> => {
-      if (
-        !context.interactionTasks.canStart() ||
-        context.state.acceptsCommands?.() === false
-      )
-        return Promise.resolve();
       e.preventDefault();
-      const file = e.dataTransfer?.files[0];
-      if (!file) return Promise.resolve();
-      const payload = detectDrop(file);
-      if (!payload) return Promise.resolve();
-      const state = context.state.captureOperationState
-        ? context.state.captureOperationState({ snapshotSelection: true })
-        : context.state;
-      if (!state) return Promise.resolve();
-      const generation = context.interactionTasks.capture();
-      const world = this.worldAt(e, state);
-      return context.interactionTasks
-        .track(
-          submitCanvasCommand(context, state, async () => {
-            try {
-              const node = await this.payloadToNode(payload, state);
-              if (!context.interactionTasks.isCurrent(generation)) return;
-              await this.commitExternalNode(payload, node, world, state);
-            } catch (err) {
-              console.error('[clipboard] drop placePayload threw:', err);
-            }
-          }),
-        )
-        .then(() => undefined);
+      const files = Array.from(e.dataTransfer?.files ?? []).filter(detectDrop);
+      return this.dropFiles(
+        files.map((file) => async () => file),
+        e,
+      );
     };
 
     this.onDragOver = (e: DragEvent): void => {
@@ -360,6 +341,63 @@ export class ClipboardHandler extends BaseInputHandler {
     window.addEventListener('paste', this.onPaste);
     context.canvas.addEventListener('drop', this.onDrop);
     context.canvas.addEventListener('dragover', this.onDragOver);
+  }
+
+  /** Commit files from either the canvas's DOM drop or a platform file drop. */
+  async dropFiles(
+    files: readonly (() => Promise<File>)[],
+    point: Readonly<{ clientX: number; clientY: number }>,
+  ): Promise<void> {
+    const context = this.context;
+    if (
+      !files.length ||
+      !context.interactionTasks.canStart() ||
+      context.state.acceptsCommands?.() === false ||
+      !context.state.isEditable()
+    )
+      return;
+    const state = context.state.captureOperationState
+      ? context.state.captureOperationState({ snapshotSelection: true })
+      : context.state;
+    if (!state) return;
+    const generation = context.interactionTasks.capture();
+    const world = this.worldAt(point, state);
+    const viewport = state.getViewport();
+    const step = screenDistanceToWorld(24, viewport);
+    const imageSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
+    await context.interactionTasks.track(
+      submitCanvasCommand(context, state, async () => {
+        const placements: ExternalPlacement[] = [];
+        let label = 'Add images';
+        let failed = false;
+        for (const read of files) {
+          if (!context.interactionTasks.isCurrent(generation)) return;
+          try {
+            const payload = detectDrop(await read());
+            if (!payload) continue;
+            if (!context.interactionTasks.isCurrent(generation)) return;
+            const node = await this.payloadToNode(payload, state, imageSize);
+            const offset = placements.length * step;
+            placements.push({
+              node,
+              world: { x: world.x + offset, y: world.y + offset },
+            });
+            label = COMMIT_LABEL[payload.kind];
+          } catch (error) {
+            failed = true;
+            console.error('[clipboard] file drop failed:', error);
+          }
+        }
+        if (!context.interactionTasks.isCurrent(generation)) return;
+        if (placements.length > 0)
+          await this.commitExternalNodes(
+            placements.length === 1 ? label : 'Add images',
+            placements,
+            state,
+          );
+        if (failed) this.options.onDropError?.();
+      }),
+    );
   }
 
   private capture(state: CanvasStateProvider, ids: readonly string[]): boolean {
@@ -421,8 +459,9 @@ export class ClipboardHandler extends BaseInputHandler {
   }
 
   private async payloadToNode(
-    payload: Exclude<Payload, { kind: 'internal' }>,
+    payload: ExternalPayload,
     state: CanvasStateProvider,
+    imageSize?: number,
   ): Promise<BaseNode> {
     switch (payload.kind) {
       case 'svg-text': {
@@ -436,14 +475,13 @@ export class ClipboardHandler extends BaseInputHandler {
       }
       case 'image-file': {
         const stageImage = this.options.stageImage;
-        const [src, { width, height }] = await Promise.all([
-          stageImage
-            ? stageImage(payload.file)
-            : readFileAsDataURL(payload.file),
-          getImageDimensions(payload.file),
-        ]);
-        const viewport = state.getViewport();
-        const maxSize = screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, viewport);
+        const { width, height } = await getImageDimensions(payload.file);
+        const src = await (stageImage
+          ? stageImage(payload.file)
+          : readFileAsDataURL(payload.file));
+        const maxSize =
+          imageSize ??
+          screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, state.getViewport());
         // The 0,0 position is overwritten by insertAtWorldPoint; we just need
         // a correctly-sized image node here.
         return createImageNode(src, width, height, 0, 0, maxSize);
@@ -502,7 +540,11 @@ export class ClipboardHandler extends BaseInputHandler {
       return;
     }
     const node = await this.payloadToNode(payload, state);
-    await this.commitExternalNode(payload, node, world, state);
+    await this.commitExternalNodes(
+      COMMIT_LABEL[payload.kind],
+      [{ node, world }],
+      state,
+    );
   }
 
   private async pasteImageAsSelectedFill(
@@ -535,20 +577,21 @@ export class ClipboardHandler extends BaseInputHandler {
     return true;
   }
 
-  private async commitExternalNode(
-    payload: Exclude<Payload, { kind: 'internal' }>,
-    node: BaseNode,
-    world: { x: number; y: number },
+  private async commitExternalNodes(
+    label: string,
+    placements: readonly ExternalPlacement[],
     state: CanvasStateProvider,
   ): Promise<void> {
-    await state.commit(COMMIT_LABEL[payload.kind], () => {
+    await state.commit(label, () => {
       const graph = state.getGraph();
-      insertAtWorldPoint(graph, node, world.x, world.y);
-      const parent = graph.getParent(node.id);
-      if (parent && hasAutoLayout(parent)) {
-        materializeEngineGeometry(this.context, graph, [node.id]);
+      for (const { node, world } of placements) {
+        insertAtWorldPoint(graph, node, world.x, world.y);
+        const parent = graph.getParent(node.id);
+        if (parent && hasAutoLayout(parent)) {
+          materializeEngineGeometry(this.context, graph, [node.id]);
+        }
       }
-      state.select([nodeSceneTarget(node.id)]);
+      state.select(nodeSceneTargets(placements.map(({ node }) => node.id)));
     });
   }
 
