@@ -11,6 +11,7 @@ import { createSetPropertyIntent } from '@repo/engine/operations';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { openEditorDoc } from '../../../../_editorDoc';
 
 /**
@@ -53,6 +54,29 @@ async function componentWithInstance(containerName?: string) {
 }
 
 describe('createInstance', () => {
+  it('places an instance of a component that lives on another page', async () => {
+    const { doc, graph, setId } = await componentWithInstance('Remote');
+    const otherId = doc.addPage('Other');
+    const other = doc.getPage(otherId)!.sceneGraph;
+    cleanups.push(attachSceneGraph(other));
+
+    const result = await createInstance({
+      componentSetId: setId,
+      position: { x: 10, y: 20 },
+    });
+
+    expect(result.ok).toBe(true);
+    const placed = other.getNode(result.data!.instanceId)!;
+    expect(placed.components.instance?.componentSetId).toBe(setId);
+    expect(placed.components.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 240,
+      height: 140,
+    });
+    expect(graph.getNode(result.data!.instanceId)).toBeUndefined();
+  });
+
   it.each([false, true])(
     'copies the initial source rotation once, rotated target parent=%s',
     async (nested) => {

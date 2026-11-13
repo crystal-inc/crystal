@@ -20,7 +20,14 @@
     "hex": "0102030405060708",
     "decimal": "72623859790382856",
     "littleEndianHex": "0807060504030201",
-    "invalidDecimal": ["", "0", "01", "-1", "1.0", "18446744073709551616"]
+    "invalidDecimal": [
+      "",
+      "0",
+      "01",
+      "-1",
+      "1.0",
+      "18446744073709551616"
+    ]
   },
   "binary": {
     "registerFont": {
@@ -67,8 +74,12 @@
   "json": {
     "requests": {
       "createSession": {},
-      "destroySession": { "sessionId": "72623859790382856" },
-      "sealResources": { "sessionId": "72623859790382856" },
+      "destroySession": {
+        "sessionId": "72623859790382856"
+      },
+      "sealResources": {
+        "sessionId": "72623859790382856"
+      },
       "resizeSurface": {
         "sessionId": "72623859790382856",
         "width": 2,
@@ -110,7 +121,10 @@
       },
       "exportSelection": {
         "sessionId": "72623859790382856",
-        "nodeIds": [287454020, 7],
+        "nodeIds": [
+          287454020,
+          7
+        ],
         "scale": 1,
         "format": 0,
         "quality": 100,
@@ -118,7 +132,10 @@
       }
     },
     "responses": {
-      "programRegistered": { "status": "registered", "reason": null },
+      "programRegistered": {
+        "status": "registered",
+        "reason": null
+      },
       "programRefused": {
         "status": "refused",
         "reason": "error: unknown identifier 'undefinedName'"
@@ -132,7 +149,9 @@
           "colorProfile": "srgb"
         }
       },
-      "destroySession": { "destroyed": true },
+      "destroySession": {
+        "destroyed": true
+      },
       "unit": null,
       "applyDeltas": 0,
       "geometry": {
@@ -142,35 +161,108 @@
         "deviceHeight": 20
       },
       "geometryMissing": null,
-      "settleFull": { "status": "full", "frames": 2, "elapsedMs": 4.5 },
+      "settleFull": {
+        "status": "full",
+        "frames": 2,
+        "elapsedMs": 4.5
+      },
       "settleExhausted": {
         "status": "exhausted",
         "frames": 240,
         "elapsedMs": 30000.0
       },
-      "exportNodeHex": "fdffffff07000000150000000900000089504e47"
+      "exportNodeHex": "fdffffff07000000150000000900000089504e47",
+      "exportNodeWithDiagnosticsHex": "fdffffff070000001500000009000000504449413b0000005b7b22776972654964223a312c226d657373616765223a22636f6e74656e742062616b65642061742061206c6f7765722064656e73697479227d5d89504e47"
     }
   },
   "limits": {
-    "combinedResourceEntries": { "accepted": 512, "rejected": 513 },
-    "aggregateFontBytes": { "accepted": 67108864, "rejected": 67108865 },
-    "aggregateRgbaPixels": { "accepted": 64000000, "rejected": 64000001 },
-    "deltaRecords": { "accepted": [1, 10000], "rejected": [0, 10001] },
-    "maxFrames": { "accepted": [1, 240], "rejected": [0, 241] },
+    "combinedResourceEntries": {
+      "accepted": 512,
+      "rejected": 513
+    },
+    "aggregateFontBytes": {
+      "accepted": 67108864,
+      "rejected": 67108865
+    },
+    "aggregateRgbaPixels": {
+      "accepted": 64000000,
+      "rejected": 64000001
+    },
+    "deltaRecords": {
+      "accepted": [
+        1,
+        10000
+      ],
+      "rejected": [
+        0,
+        10001
+      ]
+    },
+    "maxFrames": {
+      "accepted": [
+        1,
+        240
+      ],
+      "rejected": [
+        0,
+        241
+      ]
+    },
     "maxWallTimeMs": {
-      "accepted": [0.000001, 30000],
-      "rejected": [-1, 0, 30000.000001]
+      "accepted": [
+        1e-06,
+        30000
+      ],
+      "rejected": [
+        -1,
+        0,
+        30000.000001
+      ]
     },
-    "surfaceDimension": { "accepted": [1, 8192], "rejected": [0, 8193] },
-    "surfacePixels": { "accepted": 64000000, "rejected": 64000001 },
+    "surfaceDimension": {
+      "accepted": [
+        1,
+        8192
+      ],
+      "rejected": [
+        0,
+        8193
+      ]
+    },
+    "surfacePixels": {
+      "accepted": 64000000,
+      "rejected": 64000001
+    },
     "viewportScale": {
-      "accepted": [0.000001, 8],
-      "rejected": [-1, 0, 8.000001]
+      "accepted": [
+        1e-06,
+        8
+      ],
+      "rejected": [
+        -1,
+        0,
+        8.000001
+      ]
     },
-    "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] },
+    "exportQuality": {
+      "accepted": [
+        1,
+        100
+      ],
+      "rejected": [
+        0,
+        101
+      ]
+    },
     "viewportWorldDimension": {
-      "accepted": [0.000001, 1048576],
-      "rejected": [0, 1048577]
+      "accepted": [
+        1e-06,
+        1048576
+      ],
+      "rejected": [
+        0,
+        1048577
+      ]
     }
   },
   "errors": {

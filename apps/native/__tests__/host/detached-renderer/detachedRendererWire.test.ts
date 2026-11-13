@@ -89,6 +89,7 @@ const fixture = JSON.parse(
       settleFull: unknown;
       settleExhausted: unknown;
       exportNodeHex: string;
+      exportNodeWithDiagnosticsHex: string;
     };
   };
   limits: {
@@ -408,6 +409,28 @@ describe('detached renderer wire v2', () => {
         deviceHeight: 9,
       },
     });
+  });
+
+  it('decodes optional painter warnings while preserving the PNG artifact and legacy framing', () => {
+    expect(
+      parseDetachedExportResponse(
+        bytes(fixture.json.responses.exportNodeWithDiagnosticsHex),
+      ),
+    ).toEqual({
+      bytes: bytes('89504e47'),
+      geometry: {
+        deviceLeft: -3,
+        deviceTop: 7,
+        deviceWidth: 21,
+        deviceHeight: 9,
+      },
+      programDiagnostics: [
+        { wireId: 1, message: 'content baked at a lower density' },
+      ],
+    });
+    const invalid = bytes(fixture.json.responses.exportNodeWithDiagnosticsHex);
+    new DataView(invalid.buffer).setUint32(20, 100_000, true);
+    expect(() => parseDetachedExportResponse(invalid)).toThrow();
   });
 
   it('pins every JSON-representable limit and stable error', () => {

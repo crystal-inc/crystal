@@ -14,8 +14,8 @@ import { generateId } from '@repo/shared';
  * DOES, never by its name):
  * - the target holds the same id with the same source → reuse it;
  * - the target holds the same source under another id → point the copy at it;
- * - the target holds the id with a DIFFERENT source → mint a new id, carry the
- *   definition under it, and rewrite every usage in the pasted forest;
+ * - the target holds the id with a DIFFERENT or unreadable source → mint a new
+ *   id, carry the definition under it, and rewrite every usage in the forest;
  * - the target lacks the id → carry the definition as it was copied.
  *
  * A definition missing from the copy, or one `validateProgramDefinition`
@@ -26,7 +26,7 @@ import { generateId } from '@repo/shared';
 export function materializeClipboardPrograms(
   nodes: readonly BaseNode[],
   captured: readonly ProgramDefinition[],
-  target: Pick<ProgramRegistry, 'get' | 'findBySourceHash'>,
+  target: Pick<ProgramRegistry, 'has' | 'get' | 'findBySourceHash'>,
 ): { nodes: readonly BaseNode[]; upserts: ProgramDefinition[] } {
   const capturedById = new Map(captured.map((def) => [def.id, def]));
   const upserts: ProgramDefinition[] = [];
@@ -44,7 +44,7 @@ export function materializeClipboardPrograms(
       continue;
     }
     const nextId =
-      existing || upserts.some((d) => d.id === id) ? generateId() : id;
+      target.has(id) || upserts.some((d) => d.id === id) ? generateId() : id;
     upserts.push(nextId === id ? def : { ...def, id: nextId });
     plannedByHash.set(hash, nextId);
     if (nextId !== id) renamed.set(id, nextId);

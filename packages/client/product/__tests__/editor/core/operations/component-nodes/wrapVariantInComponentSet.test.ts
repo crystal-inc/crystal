@@ -33,7 +33,14 @@ describe('wrapVariantInComponentSet', () => {
 
   it('re-seats the variant at its Set`s origin, keeping the rest of its placement', () => {
     const variant = createNode('frame', {
-      transform: { x: 40, y: 25, width: 120, height: 80, rotation: 30, skew: -22 },
+      transform: {
+        x: 40,
+        y: 25,
+        width: 120,
+        height: 80,
+        rotation: 30,
+        skew: -22,
+      },
     });
 
     wrapVariantInComponentSet(variant);

@@ -8,6 +8,7 @@ import {
   useSelectedScene,
 } from '@/features/editor/core/hooks';
 import { hasComponent } from '@repo/engine/nodes';
+import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import {
   nodeSceneTarget,
   resolveStyleTargetIds,
@@ -28,8 +29,6 @@ import {
   AppearanceInputs,
   BehaviorSection,
   ImageInputs,
-  PageSection,
-  PreferencesSection,
   PathEditSection,
   ComponentSection,
   AlignDistributeSection,
@@ -50,7 +49,9 @@ export function PrimaryPropertiesPanel() {
           {/* The breathing room below the last section scrolls with the content,
               so the panel itself runs to its bottom edge. */}
           <div data-properties-panel='' className='pb-12'>
-            <PropertiesPanelContent />
+            <TooltipSizeProvider size='compact'>
+              <PropertiesPanelContent />
+            </TooltipSizeProvider>
           </div>
         </Panel.Body>
       </Panel.Content>
@@ -79,12 +80,7 @@ function PropertiesPanelContent() {
         </div>
       );
     case 'default':
-      return (
-        <Properties.Stack gap='0' className='pt-3'>
-          <PageSection />
-          <PreferencesSection />
-        </Properties.Stack>
-      );
+      return null;
   }
 }
 

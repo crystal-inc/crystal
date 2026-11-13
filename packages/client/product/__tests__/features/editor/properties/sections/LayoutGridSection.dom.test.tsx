@@ -76,7 +76,9 @@ describe('LayoutGridSection', () => {
     await addColumnsGrid(user);
     await waitFor(() => expect(readGrids()).toHaveLength(1));
 
-    await user.click(screen.getByTitle('Hide grid'));
+    const toggle = screen.getByRole('button', { name: 'Hide grid' });
+    expect(toggle.hasAttribute('title')).toBe(false);
+    await user.click(toggle);
     await waitFor(() => expect(readGrids()[0]?.visible).toBe(false));
   });
 
@@ -85,7 +87,7 @@ describe('LayoutGridSection', () => {
     await addColumnsGrid(user);
     await waitFor(() => expect(readGrids()).toHaveLength(1));
 
-    await user.click(screen.getByTitle('Remove grid'));
+    await user.click(screen.getByRole('button', { name: 'Remove grid' }));
     await waitFor(() => expect(readGrids()).toHaveLength(0));
   });
 

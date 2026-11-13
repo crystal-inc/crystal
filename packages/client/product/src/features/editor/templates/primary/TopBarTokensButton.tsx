@@ -1,4 +1,5 @@
 import { SelectPoint3d } from '@repo/ui-kit/icons';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
 /**
@@ -13,15 +14,15 @@ export function TopBarTokensButton({
   readonly onClick: () => void;
 }) {
   return (
-    <button
-      type='button'
-      aria-label='Tokens'
-      title='Tokens'
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={`${TOP_BAR_ICON_BUTTON_CLASS_NAME} aria-pressed:bg-app-control-hover aria-pressed:text-foreground`}
-    >
-      <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.75} />
-    </button>
+    <Tooltip label='Tokens'>
+      <button
+        type='button'
+        aria-pressed={pressed}
+        onClick={onClick}
+        className={`${TOP_BAR_ICON_BUTTON_CLASS_NAME} aria-pressed:bg-app-control-hover aria-pressed:text-foreground`}
+      >
+        <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.75} />
+      </button>
+    </Tooltip>
   );
 }

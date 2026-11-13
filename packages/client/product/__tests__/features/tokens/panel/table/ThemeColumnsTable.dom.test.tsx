@@ -117,15 +117,17 @@ describe('ThemeColumnsTable', () => {
         .map((header) => header.textContent),
     ).toEqual(['Name', 'Light', 'Dark', 'Source sets']);
     expect(
-      table()
-        .getByRole('button', { name: 'Light value of bg' })
-        .getAttribute('title'),
-    ).toBe('#ffffff\nSet: light-colors');
+      table().getByRole('button', {
+        name: 'Light value of bg',
+        description: /^#ffffff\s+Set: light-colors$/,
+      }),
+    ).toBeTruthy();
     expect(
-      table()
-        .getByRole('button', { name: 'Dark value of bg' })
-        .getAttribute('title'),
-    ).toBe('#000000\nSet: dark-colors');
+      table().getByRole('button', {
+        name: 'Dark value of bg',
+        description: /^#000000\s+Set: dark-colors$/,
+      }),
+    ).toBeTruthy();
   });
 
   it('shows the actual shared value in both theme columns', async () => {
@@ -173,11 +175,14 @@ describe('ThemeColumnsTable', () => {
   });
 
   it('leaves a cell with no supplying Set read-only', async () => {
-    await renderWithDoc(<Harness />, { setup: seed });
+    const { user } = await renderWithDoc(<Harness />, { setup: seed });
     expect(
       table().queryByRole('button', { name: 'Dark value of only.light' }),
     ).toBeNull();
-    expect(table().getByTitle('Not defined under Dark').textContent).toBe('—');
+    await user.hover(table().getByText('—'));
+    expect(
+      (await screen.findByRole('tooltip', { hidden: true })).textContent,
+    ).toBe('Not defined under Dark');
   });
 
   it('searches the path and every Theme column’s value', async () => {

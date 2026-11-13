@@ -270,11 +270,11 @@ export function ValueSourceInput({
 
       {/* Resolved value hint */}
       {resolvedHint !== null && !showSuggestions && (
-        <div
-          className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-danger/70' : 'text-[var(--foreground-muted)]'}`}
+        <OverflowFadeText
+          className={`absolute -bottom-4 left-0 text-caption max-w-full ${resolvedHint.error ? 'text-danger/70' : 'text-[var(--foreground-muted)]'}`}
         >
           = {resolvedHint.text}
-        </div>
+        </OverflowFadeText>
       )}
 
       {/* Autocomplete suggestions */}
@@ -296,7 +296,9 @@ export function ValueSourceInput({
                   handleSelect(path);
                 }}
               >
-                <span className='font-mono flex-1 truncate'>{path}</span>
+                <OverflowFadeText className='font-mono flex-1'>
+                  {path}
+                </OverflowFadeText>
                 <span className='text-[var(--foreground-muted)] shrink-0'>
                   {setName}
                 </span>
@@ -308,3 +310,4 @@ export function ValueSourceInput({
     </div>
   );
 }
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';

@@ -1,13 +1,9 @@
-import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, type ReactNode } from 'react';
 import { usePageCanvasBackground } from '@/features/editor/core/hooks/usePageCanvasBackground';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
-import {
-  CanvasContext,
-  type CanvasContextValue,
-} from '../canvas/CanvasContext';
-import { useImageDragDetection } from '../hooks/useImageDragDetection';
+import { useCanvasFileDrop } from '../hooks/useCanvasFileDrop';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { getClientHost } from '@/platform';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
@@ -36,11 +32,10 @@ const CandidateRenderE2EBridge =
       )
     : null;
 
-/** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
+/** Render-core canvas container, engine lifecycle and file drop target. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const overlayDismiss = useOverlayDismissCapture();
-  const { isDraggingImage, handlers } = useImageDragDetection();
   const { background } = usePageCanvasBackground();
   const { theme } = useTheme();
   const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
@@ -64,18 +59,10 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         : session.descriptor.viewId,
     );
   useCanvasEngine(containerRef, session.signal, session);
-
-  const value: CanvasContextValue = useMemo(
-    () => ({
-      state: { isDraggingImage },
-      actions: {},
-      meta: {},
-    }),
-    [isDraggingImage],
-  );
+  const drop = useCanvasFileDrop(containerRef, session, focus);
 
   return (
-    <CanvasContext value={value}>
+    <>
       {E2EBridge && session.main ? (
         <Suspense fallback={null}>
           <E2EBridge />
@@ -93,7 +80,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
           overlayDismiss.onPointerDownCapture(event);
           if (!event.defaultPrevented) focus();
         }}
-        onDropCapture={focus}
+        onDropCapture={drop.onDropCapture}
         className='absolute inset-0'
         style={{
           // A canvas cannot scroll when PM asks to reveal a caret. Clip its
@@ -103,9 +90,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
             ? canvasColor
             : `var(--native-canvas-reveal, ${pendingColor})`,
         }}
-        onDragEnter={handlers.onDragEnter}
-        onDragLeave={handlers.onDragLeave}
-        onDrop={handlers.onDrop}
+        onDragOver={drop.onDragOver}
       >
         <ReactProfilerBoundary id='canvas'>{children}</ReactProfilerBoundary>
         {/* The render-core fatal state is NOT mounted here — this container sits
@@ -113,6 +98,6 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
             pin the message under the chrome drawn over it. It belongs to the
             shell layout; see RendererFatalOverlay. */}
       </div>
-    </CanvasContext>
+    </>
   );
 }

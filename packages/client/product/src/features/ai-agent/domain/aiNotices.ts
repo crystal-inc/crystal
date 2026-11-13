@@ -1,5 +1,6 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
+import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
@@ -101,7 +102,7 @@ export function localModelsNote(
   diagnostics: readonly AgentAvailabilityDiagnostic[],
 ): string | null {
   const local = models.filter((model) => model.executionLocation === 'device');
-  if (local.some((model) => model.availability === 'available')) return null;
+  if (modelPickerChoices(local).length > 0) return null;
   const code =
     diagnostics.find((diagnostic) => DEVICE_CODES.has(diagnostic.code))?.code ??
     local.find((model) => model.unavailableReason)?.unavailableReason;
@@ -159,7 +160,7 @@ export function modelCatalogNotice({
       action: 'reload-models',
     };
   if (status !== 'ready') return null;
-  if (models.some((model) => model.availability === 'available')) return null;
+  if (modelPickerChoices(models).length > 0) return null;
   const reason =
     diagnostics.find(
       (diagnostic) => diagnostic.code !== 'agent.device-required',
@@ -317,7 +318,12 @@ export function composerNotices({
         'Earlier on-device AI history is preserved on this Mac, but its library cannot be verified. This library starts separate AI history; earlier sessions, undo, and attachments have not been imported.',
     });
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
-  if (catalogNotice) notices.push(catalogNotice);
+  const canContinue = selectedModel?.models.some(
+    (model) =>
+      model.id === selectedModel.id && model.availability === 'available',
+  );
+  if (catalogNotice && (catalogNotice.id !== 'catalog:empty' || !canContinue))
+    notices.push(catalogNotice);
   else if (selectedModel && !runInProgress) {
     const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
     if (notice) notices.push(notice);
@@ -394,6 +400,10 @@ const IMAGE_SEARCH_LABELS: ActivityLabels = {
   running: `Searching images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
   completed: `Searched images on ${AGENT_IMAGE_SEARCH_PROVIDER.name}`,
 };
+const WAIT_AGENTS_LABELS: ActivityLabels = {
+  running: 'Subagents working',
+  completed: 'Waited for subagents',
+};
 
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
 const COMMAND_LABELS: ActivityLabels = {
@@ -426,14 +436,39 @@ export function agentToolCardLabel(
     status: AgentToolCardStatus;
   }>,
 ): string {
+  if (input.name === 'manage_agents') return agentManagementLabel(input);
   return activityLabelForStatus(
-    (input.name === 'search_images'
-      ? IMAGE_SEARCH_LABELS
-      : NATIVE_TOOL_LABELS[input.name]) ?? {
+    (input.name === 'wait_agents'
+      ? WAIT_AGENTS_LABELS
+      : input.name === 'search_images'
+        ? IMAGE_SEARCH_LABELS
+        : NATIVE_TOOL_LABELS[input.name]) ?? {
       running: agentToolRunningLabel(input),
     },
     input.status,
   );
+}
+
+/** Management receipts do not prove that a subagent processed the request. */
+function agentManagementLabel({
+  subject,
+  count,
+}: Readonly<{ subject: string | null; count: number }>): string {
+  const agent = count > 1 ? 'subagents' : 'subagent';
+  switch (subject) {
+    case 'send':
+      return `Sending message to ${agent}`;
+    case 'list':
+      return 'Checking subagents';
+    case 'cancel':
+      return `Stopping ${agent}`;
+    case 'add_frames':
+      return count > 1
+        ? 'Updating subagent assignments'
+        : 'Updating subagent assignment';
+    default:
+      return 'Managing subagents';
+  }
 }
 
 /** Consecutive calls use neutral or plural copy; each call retains its own title. */
@@ -476,6 +511,8 @@ function agentToolRunningLabel({
       return 'Reading attachment';
     case 'spawn_agents':
       return 'Subagents';
+    case 'ask_parent':
+      return 'Asking for clarification';
     default:
       return subject ? `${name}: ${subject}` : name;
   }
@@ -535,7 +572,11 @@ export function agentTurnFailureNotice(
 ): AiNotice {
   const detail = failureMessage?.trim();
   let message = detail || AGENT_TURN_FAILURE_MESSAGES[code];
-  if (!detail && code === 'model-usage-limit' && usageLimitResetsAt !== undefined) {
+  if (
+    !detail &&
+    code === 'model-usage-limit' &&
+    usageLimitResetsAt !== undefined
+  ) {
     const reset = new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium',
       timeStyle: 'short',

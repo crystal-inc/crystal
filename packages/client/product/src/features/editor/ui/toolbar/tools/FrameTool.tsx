@@ -11,7 +11,6 @@ export function FrameTool() {
     <Toolbar.Button
       active={isActive}
       onClick={() => setSubTool('frame', 'frame')}
-      title="Frame (F)"
       label="Frame"
       shortcut={SHORTCUT_KEYS['frame']}
     >

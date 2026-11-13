@@ -4,7 +4,7 @@ import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthServices } from '../core/authServices';
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import type { Profile } from '@repo/api-contracts';
-import { ContextMenu } from '@repo/ui-kit/overlays';
+import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
 import { ChevronDown, LogOut, Settings2 } from '@repo/ui-kit/icons';
 import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
@@ -136,12 +136,11 @@ function SignedInAccountMenu({
             <p className='truncate text-title font-medium text-foreground'>
               {name}
             </p>
-            <p
-              title={email}
-              className='mt-1 truncate text-label text-foreground-muted'
-            >
-              {email}
-            </p>
+            <Tooltip text={email}>
+              <p className='mt-1 truncate text-label text-foreground-muted'>
+                {email}
+              </p>
+            </Tooltip>
           </div>
         </div>
         <ContextMenu.Separator />

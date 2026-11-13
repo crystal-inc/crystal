@@ -241,8 +241,30 @@
 }
 
 [data-space-dock-hit] {
-  border-color: var(--selection);
-  background-color: color-mix(in srgb, var(--selection) 14%, white);
+  border-color: transparent;
+}
+
+[data-space-dock-hit]::after,
+[data-chat-file-drop-active]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--selection) 32%, transparent);
+  border-radius: inherit;
+  background-color: color-mix(in srgb, var(--selection) 6%, transparent);
+}
+
+[data-space-dock-hit]::after {
+  inset: -1px;
+  z-index: 1;
+}
+
+[data-chat-file-drop-active]::after {
+  /* The adjacent canvas already contributes the gap on the left. */
+  inset: var(--chat-drop-inset) var(--chat-drop-inset) var(--chat-drop-inset) 0;
+  z-index: 70;
+  border-radius: var(--chat-drop-radius);
 }
 
 @media (prefers-reduced-motion: no-preference) {

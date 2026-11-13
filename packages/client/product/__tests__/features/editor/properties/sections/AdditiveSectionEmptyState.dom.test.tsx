@@ -107,8 +107,12 @@ describe('additive property sections — empty state', () => {
     // Collapsed, the row states one value and offers the one control that acts
     // on it. Smoothing beside it would be a second question asked before the
     // first was answered.
-    expect(screen.queryByTitle('Corner smoothing')).toBeNull();
-    const modeButton = screen.getByTitle('Per-corner radius');
+    expect(
+      screen.queryByRole('button', { name: 'Corner smoothing' }),
+    ).toBeNull();
+    const modeButton = screen.getByRole('button', {
+      name: 'Per-corner radius',
+    });
     const actionGroup = modeButton.parentElement;
     expect(actionGroup?.hasAttribute('data-corner-radius-actions')).toBe(true);
     expect(actionGroup?.children).toHaveLength(1);
@@ -117,13 +121,15 @@ describe('additive property sections — empty state', () => {
 
   it('offers smoothing on a shape with no radius yet', async () => {
     const { user } = await renderForRect(<AppearanceCornerHarness />);
-    await user.click(screen.getByTitle('Per-corner radius'));
+    await user.click(screen.getByRole('button', { name: 'Per-corner radius' }));
 
     // Smoothing at radius zero changes no pixel — but hiding the control until
     // a radius exists makes it appear from nowhere the moment one is typed, and
     // leaves a reader who came to smooth a corner unable to find the setting
     // before they have made the corner.
-    expect(screen.getByTitle('Corner smoothing')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Corner smoothing' }),
+    ).toBeTruthy();
   });
 
   it('offers smoothing on a shape that cannot expand its corners', async () => {
@@ -143,13 +149,17 @@ describe('additive property sections — empty state', () => {
     });
     rendered.rerender(<AppearanceCornerHarness />);
 
-    expect(screen.queryByTitle('Per-corner radius')).toBeNull();
-    expect(screen.getByTitle('Corner smoothing')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Per-corner radius' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Corner smoothing' }),
+    ).toBeTruthy();
   });
 
   it('reveals smoothing beneath the corners once they are expanded', async () => {
     const { user, doc } = await renderForRect(<AppearanceCornerHarness />, 12);
-    await user.click(screen.getByTitle('Per-corner radius'));
+    await user.click(screen.getByRole('button', { name: 'Per-corner radius' }));
 
     // Expanding reveals what each corner is; it does not take away the ability
     // to say "all of them, this".
@@ -159,8 +169,8 @@ describe('additive property sections — empty state', () => {
 
     // And smoothing arrives at the FOOT of the same gutter the expand control
     // heads — one column, pinned at both ends.
-    const smoothing = screen.getByTitle('Corner smoothing');
-    const modeButton = screen.getByTitle('Uniform radius');
+    const smoothing = screen.getByRole('button', { name: 'Corner smoothing' });
+    const modeButton = screen.getByRole('button', { name: 'Uniform radius' });
     const actionGroup = modeButton.parentElement;
     expect(actionGroup).toBe(smoothing.parentElement);
     expect(actionGroup?.classList.contains('justify-between')).toBe(true);

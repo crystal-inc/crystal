@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import type { ProgramDefinition } from '@repo/paint';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { createWorkspaceClipboardTransfer } from '@/features/editor/core/clipboard/createWorkspaceClipboardTransfer';
@@ -95,7 +97,40 @@ const effectIds = (nodes: readonly BaseNode[]) =>
     ),
   );
 
+/** A peer's definition this client cannot read; return a raw reader to prove preservation. */
+function seedUnreadableProgram(doc: WorkspaceDoc, id: string): () => unknown {
+  const stored = { name: 'Future', role: 'future-role', source: 'future source', inputs: [], futureKey: { kept: true } };
+  const compact = doc.compactDocument;
+  if (compact) compact.transact('peer', () => compact.create('program', id, stored));
+  else doc.ydoc.transact(() => {
+    const record = new Y.Map<unknown>();
+    for (const [key, value] of Object.entries(stored)) record.set(key, value);
+    doc.ydoc.getMap<Y.Map<unknown>>('programs').set(id, record);
+  }, 'peer');
+  return () => {
+    if (!compact) return doc.ydoc.getMap<Y.Map<unknown>>('programs').get(id)?.toJSON();
+    const props: Record<string, unknown> = {};
+    compact.forEachProp('program', id, (key, value) => { props[key] = value; });
+    return props;
+  };
+}
+
 describe('materializeClipboardPrograms', () => {
+  it.each(['yjs', 'compact'] as const)('preserves an unreadable stored program when pasting a matching id (%s)', async (backend) => {
+    const target = await WorkspaceTesting.open({ workspaceId: `programs-unreadable-collision-${backend}`, backend });
+    documents.push(target);
+    const readStored = seedUnreadableProgram(target, 'p1');
+    const before = readStored();
+    const result = materializeClipboardPrograms([programNode('p1')], [fillProgram('p1')], target.programs);
+    expect(result.upserts).toHaveLength(1);
+    const minted = result.upserts[0]!;
+    expect(minted.id).not.toBe('p1');
+    expect(fillIds(result.nodes)).toEqual([minted.id]);
+    await target.atomic('Paste', () => { for (const definition of result.upserts) target.programs.upsert(definition); });
+    expect(readStored()).toEqual(before);
+    expect(target.programs.get(minted.id)).toEqual(minted);
+  });
+
   it('gives a pasted program whose id the target holds with a DIFFERENT source a new id, and points the copy at it', async () => {
     const target = await workspace('programs-collision-target');
     await target.doc.atomic('Fixture', () =>
@@ -299,6 +334,31 @@ describe('programs travel with copied layers', () => {
     );
     await paste(source, snapshot);
     expect(source.doc.programs.get('p1')).toEqual(fillProgram('p1'));
+  });
+
+  it('a paste into the same file follows an unreadable definition written since the copy', async () => {
+    const { source, snapshot } = await copyProgramLayer();
+    const readStored = seedUnreadableProgram(source.doc, 'p1');
+    const before = readStored();
+    const pasted = await paste(source, snapshot);
+    expect(fillIds(pasted)).toEqual(['p1', 'p1']);
+    expect(source.doc.programs.list()).toEqual([]);
+    expect(readStored()).toEqual(before);
+  });
+
+  it('refuses a paste if an unreadable definition occupies its id after preparation', async () => {
+    const { snapshot } = await copyProgramLayer();
+    const target = await workspace('programs-paste-late-unreadable');
+    const prepared = await target.clipboard.preparePaste(
+      target.state,
+      snapshot,
+    );
+    const readStored = seedUnreadableProgram(target.doc, 'p1');
+    const before = readStored();
+    await expect(
+      target.state.commit('Paste', () => prepared.stageResources()),
+    ).rejects.toThrow(/changed before paste/);
+    expect(readStored()).toEqual(before);
   });
 
   it('carries the definition into another file and lands it in the paste undo step', async () => {

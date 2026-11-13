@@ -113,7 +113,7 @@ describe('ExportSection', () => {
     await user.click(await screen.findByRole('option', { name: 'JPG' }));
     await waitFor(() => expect(readSettings()).toHaveLength(1));
 
-    await user.click(screen.getByTitle('Remove export'));
+    await user.click(screen.getByRole('button', { name: 'Remove export' }));
     await waitFor(() => expect(readSettings()).toHaveLength(0));
   });
 });

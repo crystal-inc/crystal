@@ -29,6 +29,52 @@ pub(crate) enum ProgramRegistration {
     Refused { reason: String },
 }
 
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ProgramRenderMessage {
+    pub wire_id: u32,
+    pub message: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct DetachedRasterExport {
+    pub artifact: render_core::render::engine::RasterExportArtifact,
+    pub program_diagnostics: Vec<ProgramRenderMessage>,
+}
+
+fn export_with_diagnostics(
+    artifact: render_core::render::engine::RasterExportArtifact,
+    bytes: &[u8],
+) -> Result<DetachedRasterExport, String> {
+    if bytes.len() > 64 * 1024 { return Err(INVALID_PAYLOAD.to_owned()); }
+    let mut messages: Vec<ProgramRenderMessage> = serde_json::from_slice(bytes)
+        .map_err(|_| INVALID_PAYLOAD.to_owned())?;
+    if messages.len() > 64 { return Err(INVALID_PAYLOAD.to_owned()); }
+    for entry in &mut messages {
+        entry.message = entry.message.chars().take(MAX_PROGRAM_REFUSAL_REASON_CHARS).collect();
+    }
+    Ok(DetachedRasterExport { artifact, program_diagnostics: messages })
+}
+
+#[cfg(test)]
+mod program_diagnostic_tests {
+    use super::*;
+
+    fn artifact() -> render_core::render::engine::RasterExportArtifact {
+        render_core::render::engine::RasterExportArtifact { bytes: vec![1], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new() }
+    }
+
+    #[test]
+    fn painter_messages_are_bounded_before_crossing_the_detached_wire() {
+        let payload = serde_json::to_vec(&vec![ProgramRenderMessage { wire_id: 7, message: "x".repeat(1_000) }]).unwrap();
+        let result = export_with_diagnostics(artifact(), &payload).unwrap();
+        assert_eq!(result.program_diagnostics[0].message.len(), 500);
+        let payload = serde_json::to_vec(&(0..65).map(|wire_id| ProgramRenderMessage { wire_id, message: "warning".to_owned() }).collect::<Vec<_>>()).unwrap();
+        assert!(export_with_diagnostics(artifact(), &payload).is_err());
+        assert!(export_with_diagnostics(artifact(), b"invalid JSON").is_err());
+    }
+}
+
 /// The reason render-core's store recorded for `wire_id`, from its diagnostics
 /// JSON (`[{"wireId":n,"message":"…"}]`): the latest entry for that wire id,
 /// bounded, or a generic reason when the store recorded none.
@@ -99,6 +145,7 @@ pub(crate) trait DetachedHost: Send + 'static {
     /// Register one program definition (already decoded by admission). A
     /// definition the store refuses is not an error: it answers `Refused`.
     fn register_program(&self, bytes: Vec<u8>) -> Result<ProgramRegistration, String>;
+    fn take_program_diagnostics(&self) -> Result<Vec<u8>, String>;
     fn resize_surface(&self, width: i32, height: i32) -> Result<i32, String>;
     #[allow(clippy::too_many_arguments)]
     fn set_viewport(
@@ -167,6 +214,10 @@ impl DetachedHost for RenderHost {
 
     fn cancellation_handle(&self) -> Self::Cancellation {
         RenderHost::cancellation_handle(self)
+    }
+
+    fn take_program_diagnostics(&self) -> Result<Vec<u8>, String> {
+        host_dead(RenderHost::take_program_diagnostics(self))
     }
 
     fn register_font(
@@ -1783,7 +1834,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         format: u32,
         quality: u32,
         contents_only: bool,
-    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
+    ) -> Result<DetachedRasterExport, String> {
         if !(scale.is_finite()
             && 0.0 < scale
             && scale <= 8.0
@@ -1803,7 +1854,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
             },
         )?;
         let result = Self::with_host(&session, |host| {
-            host.export_node(id, scale, format, quality, contents_only)
+            let artifact = host.export_node(id, scale, format, quality, contents_only)?;
+            export_with_diagnostics(artifact, &host.take_program_diagnostics()?)
         });
         match result {
             Ok(bytes) => {
@@ -1831,7 +1883,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         format: u32,
         quality: u32,
         contents_only: bool,
-    ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
+    ) -> Result<DetachedRasterExport, String> {
         if node_ids.is_empty()
             || node_ids.len() > render_core::render::engine::MAX_SELECTION_EXPORT_ROOTS
             || node_ids.iter().copied().collect::<HashSet<_>>().len() != node_ids.len()
@@ -1857,7 +1909,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
             },
         )?;
         let result = Self::with_host(&session, |host| {
-            host.export_selection(node_ids, scale, format, quality, contents_only)
+            let artifact = host.export_selection(node_ids, scale, format, quality, contents_only)?;
+            export_with_diagnostics(artifact, &host.take_program_diagnostics()?)
         });
         match result {
             Ok(bytes) => {

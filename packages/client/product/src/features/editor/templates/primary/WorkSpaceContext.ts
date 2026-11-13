@@ -18,6 +18,7 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   captureAgentChatLaunch,
   startAgentChat,
@@ -49,9 +50,17 @@ export interface WorkSpaceSessionItem {
   readonly running: boolean;
 }
 
+/** What the left work-space panel shows. */
+export type LeftWorkSpaceView = 'tokens' | 'components';
+
 export interface WorkSpaceValue {
+  /** The left work-space panel, whichever view it shows. */
+  readonly leftOpen: boolean;
   /** The Tokens panel, docked on the left. */
   readonly tokensOpen: boolean;
+  /** The Components panel, docked on the left in the Tokens panel's place. */
+  readonly componentsOpen: boolean;
+  readonly leftView: LeftWorkSpaceView;
   /** The Agents panel's chat list. */
   readonly listOpen: boolean;
   /** The Agents panel's chat column. Either column can be open without the other. */
@@ -75,6 +84,8 @@ export interface WorkSpaceValue {
   selectSession(sessionId: string): void;
   /** Publish a newly created session only while the captured chat view is still open. */
   openSession(sessionId: string): void;
+  /** Open the chat column on `sessionId`, listed yet or not (a task just started elsewhere). */
+  showSession(sessionId: string): void;
   /**
    * The canvas prompt's hand-off: a new session with this first message. `content` is composer
    * draft text and may reference `options.attachments` (`[[attachment:<id>]]`); attachments this
@@ -88,6 +99,8 @@ export interface WorkSpaceValue {
   ): boolean;
   /** Toggle the Tokens panel. */
   showTokens(): void;
+  /** Toggle the Components panel. */
+  showComponents(): void;
   reset(): void;
 }
 
@@ -108,7 +121,6 @@ interface WorkSpacePanelControls {
   toggle(): void;
   readonly documentId: string;
   readonly initialSessionId?: string;
-  readonly tokensAvailable?: boolean;
 }
 
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
@@ -122,7 +134,6 @@ export function useWorkSpaceValue({
   toggle,
   documentId,
   initialSessionId,
-  tokensAvailable = true,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const documentKey = useAgentDocumentKey(documentId);
   const service = useOptionalAgentSessionService();
@@ -193,6 +204,7 @@ export function useWorkSpaceValue({
   const catalogFailed = modelsQuery.isError;
   const refetchModels = modelsQuery.refetch;
   const listed = service ? sessionsQuery.data : undefined;
+  const [leftView, setLeftView] = useState<LeftWorkSpaceView>('tokens');
 
   return useMemo((): WorkSpaceValue => {
     const { listOpen, chatOpen } = presentation;
@@ -202,9 +214,7 @@ export function useWorkSpaceValue({
       : catalogFailed
         ? 'error'
         : 'loading';
-    const available = models.filter(
-      (model) => model.availability === 'available',
-    );
+    const available = modelPickerChoices(models);
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       title: session.title
@@ -215,7 +225,10 @@ export function useWorkSpaceValue({
         ACTIVE_STATUSES.has(session.lastTurn.status),
     }));
     return {
-      tokensOpen: open && tokensAvailable,
+      leftOpen: open,
+      tokensOpen: open && leftView === 'tokens',
+      componentsOpen: open && leftView === 'components',
+      leftView,
       listOpen: listOpen && !!service,
       chatOpen: chatOpen && !!service,
       agentsOpen: (listOpen || chatOpen) && !!service,
@@ -271,6 +284,10 @@ export function useWorkSpaceValue({
       openSession(sessionId) {
         if (!service) return;
         publishView(presentation, { kind: 'chat', sessionId });
+      },
+      showSession(sessionId) {
+        if (!service) return;
+        setView({ kind: 'chat', sessionId });
       },
       startChat(content, modelId, onSettled, options) {
         const model =
@@ -351,9 +368,17 @@ export function useWorkSpaceValue({
         return true;
       },
       showTokens() {
-        if (!tokensAvailable) return;
         observeFeature('tokens.panel');
-        toggle();
+        setLeftView('tokens');
+        // The other view open: switch to this one rather than close.
+        if (!open || leftView === 'tokens') toggle();
+      },
+      showComponents() {
+        // The key the retired Components tool reported, kept so a server
+        // on the current contract accepts it.
+        observeFeature('tool.components');
+        setLeftView('components');
+        if (!open || leftView === 'components') toggle();
       },
       reset() {
         setPresentation((current) => ({
@@ -368,7 +393,7 @@ export function useWorkSpaceValue({
     documentKey,
     open,
     toggle,
-    tokensAvailable,
+    leftView,
     view,
     documentId,
     catalog,

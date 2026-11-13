@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { DEV_TRACE_CHANNELS, type DevTraceChannel } from "@repo/shared";
 
 interface ChannelSelectorProps {
@@ -56,9 +57,11 @@ export function ChannelSelector({
                 onChannelChange(channel, event.target.checked)
               }
             />
-            <span className="truncate" title={channel}>
-              {channel}
-            </span>
+            <Tooltip text={channel}>
+              <span className="truncate">
+                {channel}
+              </span>
+            </Tooltip>
           </label>
         ))}
       </div>

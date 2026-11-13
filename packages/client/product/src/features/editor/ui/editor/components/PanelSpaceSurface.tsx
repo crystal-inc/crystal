@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useCallback, useId, useRef, type CSSProperties } from 'react';
 import { getClientHost } from '@/platform';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
@@ -252,39 +253,43 @@ function SpacePane({
         label={`Pane ${index + 1} tabs`}
         actions={
           <>
-            <button
-              type='button'
-              aria-label='Add tab'
-              title='Add tab'
-              className={paneTabActionClassName}
-              onClick={() => editor.addSpaceTab(paneId)}
-            >
-              <Plus size={13} aria-hidden='true' />
-            </button>
-            {canSplit ? (
+            <Tooltip label='Add tab'>
               <button
                 type='button'
-                aria-label='Split'
-                title={
+                aria-label='Add tab'
+                className={paneTabActionClassName}
+                onClick={() => editor.addSpaceTab(paneId)}
+              >
+                <Plus size={13} aria-hidden='true' />
+              </button>
+            </Tooltip>
+            {canSplit ? (
+              <Tooltip
+                description={
                   single ? 'Add panel on the right' : 'Add panel below right'
                 }
-                className={`ml-auto ${paneTabActionClassName} pr-2 text-label`}
-                onClick={editor.addSpacePane}
               >
-                <span
-                  aria-hidden='true'
-                  className='grid h-3 w-4 grid-cols-2 grid-rows-2 gap-0.5'
+                <button
+                  type='button'
+                  aria-label='Split'
+                  className={`ml-auto ${paneTabActionClassName} pr-2 text-label`}
+                  onClick={editor.addSpacePane}
                 >
-                  <span className='row-span-2 rounded-[2px] border border-current' />
                   <span
-                    className={`rounded-[2px] border border-current ${single ? 'row-span-2' : ''}`}
-                  />
-                  {single ? null : (
-                    <span className='rounded-[2px] border border-current' />
-                  )}
-                </span>
-                Split
-              </button>
+                    aria-hidden='true'
+                    className='grid h-3 w-4 grid-cols-2 grid-rows-2 gap-0.5'
+                  >
+                    <span className='row-span-2 rounded-[2px] border border-current' />
+                    <span
+                      className={`rounded-[2px] border border-current ${single ? 'row-span-2' : ''}`}
+                    />
+                    {single ? null : (
+                      <span className='rounded-[2px] border border-current' />
+                    )}
+                  </span>
+                  Split
+                </button>
+              </Tooltip>
             ) : null}
           </>
         }

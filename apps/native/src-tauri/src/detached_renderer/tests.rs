@@ -121,6 +121,10 @@ impl DetachedHost for FakeHost {
         self.cancellation.clone()
     }
 
+    fn take_program_diagnostics(&self) -> Result<Vec<u8>, String> {
+        Ok(b"[]".to_vec())
+    }
+
     fn register_font(
         &self,
         family_id: u32,
@@ -829,14 +833,14 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         INVALID_PAYLOAD
     );
     assert_eq!(
-        registry.export_node(id, 1, 2.0, 0, 100, true).unwrap().bytes,
+        registry.export_node(id, 1, 2.0, 0, 100, true).unwrap().artifact.bytes,
         vec![137, 80, 78, 71]
     );
     for node_ids in [vec![], vec![1, 1], (0..33).collect()] {
         assert_eq!(registry.export_selection(id, node_ids, 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
     }
     assert_eq!(registry.export_selection(id, vec![1, 2], 1.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
-    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap().bytes, vec![137, 80, 78, 71]);
+    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap().artifact.bytes, vec![137, 80, 78, 71]);
     assert_eq!(
         registry.resize_surface(id, 1, 1).unwrap_err(),
         INVALID_PAYLOAD
@@ -1526,8 +1530,8 @@ fn shared_fixture_drives_production_viewport_and_export_limit_validators() {
                     0,
                     quality.as_u64().unwrap() as u32,
                     true,
-                ),
-                Err(INVALID_PAYLOAD.to_owned())
+                ).unwrap_err(),
+                INVALID_PAYLOAD.to_owned()
             );
         }
     }
@@ -1667,8 +1671,8 @@ mod metal {
             let png = registry
                 .export_node(session_id, root_id, 1.0, 0, 100, true)
                 .unwrap();
-            assert!(png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
-            let (width, height, rgba) = render_core::testing::decode_png_rgba(&png);
+            assert!(png.artifact.bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
+            let (width, height, rgba) = render_core::testing::decode_png_rgba(&png.artifact.bytes);
             assert_eq!((width, height), (geometry[2] as u32, geometry[3] as u32));
             assert!(
                 rgba.chunks_exact(4).any(|pixel| {

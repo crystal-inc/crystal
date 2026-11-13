@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import type { ProgramDefinition } from '@repo/paint';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -105,6 +106,52 @@ for (const backend of ['yjs', 'compact'] as const) {
       } finally {
         projection.destroy();
       }
+    });
+
+    it('rejects a scoped add over an unreadable stored program without changing its data', async () => {
+      const ws = await open();
+      const stored = {
+        name: 'Future',
+        role: 'future-role',
+        source: 'future source',
+        inputs: [],
+        futureKey: { kept: true },
+      };
+      const readStored = () => {
+        if (backend === 'yjs')
+          return ws.ydoc
+            .getMap<Y.Map<unknown>>('programs')
+            .get('future')
+            ?.toJSON();
+        const props: Record<string, unknown> = {};
+        ws.compactDocument!.forEachProp('program', 'future', (key, value) => {
+          props[key] = value;
+        });
+        return props;
+      };
+      await ws.atomic('Seed future program', () => {
+        if (backend === 'compact')
+          ws.compactDocument!.transact('peer', () =>
+            ws.compactDocument!.create('program', 'future', stored),
+          );
+        else {
+          const record = new Y.Map<unknown>();
+          for (const [key, value] of Object.entries(stored))
+            record.set(key, value);
+          ws.ydoc.getMap<Y.Map<unknown>>('programs').set('future', record);
+        }
+      });
+      const before = readStored();
+      expect(ws.programs.get('future')).toBeUndefined();
+      const result = await applyPatch(ws, [add(program('future'))], {
+        label: 'Scoped add',
+        authority: { kind: 'agent', scopeTokenSets: [] },
+      });
+      expect(result.applied).toBe(0);
+      expect(result.rejected.map(({ reason, id }) => [reason, id])).toEqual([
+        ['outside-scope', 'future'],
+      ]);
+      expect(readStored()).toEqual(before);
     });
   });
 }

@@ -1,3 +1,4 @@
+import { Tooltip } from '@repo/ui-kit/overlays';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
@@ -22,7 +23,6 @@ import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
 
 /** Scrubbing a rotation clicks into every eighth of a turn: 0°, 45°, 90°, … */
-const ROTATION_HAPTICS = { detentEvery: 45 } as const;
 
 /**
  * One-shot transform action button. Intentionally has NO active/toggled state.
@@ -33,24 +33,25 @@ const ROTATION_HAPTICS = { detentEvery: 45 } as const;
  */
 function TransformActionButton({
   onClick,
-  title,
+  label,
   icon,
 }: {
   onClick: () => void;
-  title: string;
+  label: string;
   icon: ReactNode;
 }): ReactNode {
   return (
-    <button
-      type='button'
-      onClick={onClick}
-      onContextMenu={(e) => e.preventDefault()}
-      title={title}
-      aria-label={title}
-      className='flex h-control min-w-0 flex-1 cursor-pointer items-center justify-center text-foreground-muted transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]'
-    >
-      {icon}
-    </button>
+    <Tooltip label={label} size='compact'>
+      <button
+        type='button'
+        onClick={onClick}
+        onContextMenu={(e) => e.preventDefault()}
+        aria-label={label}
+        className='flex h-control min-w-0 flex-1 cursor-pointer items-center justify-center text-foreground-muted transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]'
+      >
+        {icon}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -116,7 +117,7 @@ export function TransformInputs({
       <PanelToggleButton
         active={isAbsolute}
         label='Toggle absolute position'
-        title='Ignore auto layout — keep this position'
+        description='Ignore auto layout — keep this position'
         icon={<AbsolutePositionIcon size={12} />}
         onClick={() => setIsAbsolute(isMixed(participation) || !isAbsolute)}
       />
@@ -202,6 +203,7 @@ export function TransformInputs({
                           : { kind: 'transform', field: 'x' }
                       }
                       label='X'
+                      labelTooltip='X position'
                       showUnboundTokenPicker={false}
                       invalidSourcePolicy='discard'
                       value={valueOrFallback<number>(x, 0)}
@@ -228,6 +230,7 @@ export function TransformInputs({
                             : { kind: 'transform', field: 'y' }
                         }
                         label='Y'
+                        labelTooltip='Y position'
                         showUnboundTokenPicker={false}
                         invalidSourcePolicy='discard'
                         value={valueOrFallback<number>(y, 0)}
@@ -272,7 +275,6 @@ export function TransformInputs({
                       value={valueOrFallback<number>(rotation, 0)}
                       onChange={setRotation}
                       suffix='°'
-                      haptics={ROTATION_HAPTICS}
                       mixed={isMixed(rotation)}
                       mixedDetails={rotationPopover}
                     />
@@ -292,7 +294,7 @@ export function TransformInputs({
                     >
                       <TransformActionButton
                         onClick={rotate90}
-                        title='Rotate 90°'
+                        label='Rotate 90°'
                         icon={<RotateCw size={14} />}
                       />
                     </PropertyDecisionBoundary>
@@ -303,12 +305,12 @@ export function TransformInputs({
                     >
                       <TransformActionButton
                         onClick={toggleFlipHorizontal}
-                        title='Flip horizontal'
+                        label='Flip horizontal'
                         icon={<FlipHorizontal2 size={14} />}
                       />
                       <TransformActionButton
                         onClick={toggleFlipVertical}
-                        title='Flip vertical'
+                        label='Flip vertical'
                         icon={<FlipVertical2 size={14} />}
                       />
                     </PropertyDecisionBoundary>

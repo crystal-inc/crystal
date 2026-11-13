@@ -34,6 +34,7 @@ import {
 import {
   createScenePrograms,
   programNotDrawnDiagnostic,
+  programRenderDiagnostics,
   type ProgramNotDrawn,
   type ScenePrograms,
   type SceneProgramRegistration,
@@ -749,7 +750,17 @@ export function createDetachedRenderCoreHost(
                 `Exact export geometry is unavailable for root ${rootId}.`,
               );
             }
-            retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, geometry, input.viewport.scale)));
+            retainedGeometry.set(
+              rootId,
+              Object.freeze(
+                resolveDetachedRasterPlacement(
+                  registeredGraph!,
+                  rootId,
+                  geometry,
+                  input.viewport.scale,
+                ),
+              ),
+            );
             return Object.freeze({
               rootId,
               bounds: Object.freeze({
@@ -951,7 +962,17 @@ export function createDetachedRenderCoreHost(
             throw new Error(
               'Detached node export is missing final artifact geometry.',
             );
-          retainedGeometry.set(rootId, Object.freeze(resolveDetachedRasterPlacement(registeredGraph!, rootId, result.geometry, viewport.scale)));
+          retainedGeometry.set(
+            rootId,
+            Object.freeze(
+              resolveDetachedRasterPlacement(
+                registeredGraph!,
+                rootId,
+                result.geometry,
+                viewport.scale,
+              ),
+            ),
+          );
           const bytes = new Uint8Array(result.bytes);
           if (signal) assertSignal(signal);
           const digest = `sha256:${sha256Bytes(bytes)}`;
@@ -980,9 +1001,13 @@ export function createDetachedRenderCoreHost(
         assertCaptureReady();
         assertSignal(signal);
         if (composeUsed || exportFacts.size !== 0)
-          throw new Error('Detached selection capture is legal once, before individual exports.');
+          throw new Error(
+            'Detached selection capture is legal once, before individual exports.',
+          );
         if (!viewportsMatch(viewport, appliedViewport!))
-          throw new Error('Detached selection capture viewport does not match the applied viewport.');
+          throw new Error(
+            'Detached selection capture viewport does not match the applied viewport.',
+          );
         composeUsed = true;
         beginOperation();
         const linkedSignal = linkAbortSignals([signal, lifetime.signal]);
@@ -995,22 +1020,31 @@ export function createDetachedRenderCoreHost(
               return id === undefined ? undefined : { id, generation };
             },
           );
-          const result = await awaitOperation(capturePreparedScene({
-            kind: 'selection',
-            channel: typedExportChannel,
-            composer: pngComposer,
-            rootIds: selectedRootIds,
-            viewport,
-            signal: linkedSignal.signal,
-            remainingMs,
-          }), signal);
+          const result = await awaitOperation(
+            capturePreparedScene({
+              kind: 'selection',
+              channel: typedExportChannel,
+              composer: pngComposer,
+              rootIds: selectedRootIds,
+              viewport,
+              signal: linkedSignal.signal,
+              remainingMs,
+            }),
+            signal,
+          );
           assertCoreAvailable();
           assertSignal(signal);
           return {
             pngBytes: result.bytes,
             width: result.width,
             height: result.height,
-            diagnostics: result.diagnostics,
+            diagnostics: [
+              ...result.diagnostics,
+              ...programRenderDiagnostics(
+                scenePrograms?.registrations ?? [],
+                sessionCore.takeProgramDiagnostics?.() ?? [],
+              ),
+            ],
           };
         } finally {
           linkedSignal.dispose();
@@ -1096,7 +1130,16 @@ export function createDetachedRenderCoreHost(
           );
           assertCoreAvailable();
           assertSignal(signal);
-          return result;
+          return {
+            ...result,
+            diagnostics: [
+              ...result.diagnostics,
+              ...programRenderDiagnostics(
+                scenePrograms?.registrations ?? [],
+                sessionCore.takeProgramDiagnostics?.() ?? [],
+              ),
+            ],
+          };
         } finally {
           linkedSignal.dispose();
           operationActive = false;
@@ -1104,7 +1147,11 @@ export function createDetachedRenderCoreHost(
       };
 
       const exportChannel = Object.freeze({ exportNode });
-      const capture = Object.freeze({ exportChannel, composePng, exportSelectionPng });
+      const capture = Object.freeze({
+        exportChannel,
+        composePng,
+        exportSelectionPng,
+      });
 
       const dispose = (): void => {
         if (disposed) return;

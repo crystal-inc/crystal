@@ -87,7 +87,6 @@ export function PanelSpaceRecent({
         <button
           type='button'
           aria-label={featured.title}
-          title={featured.title}
           onClick={() => onChoose(featured)}
           className={`group/recent-preview relative h-[103px] w-full overflow-hidden rounded-[10px] bg-app-surface [box-shadow:var(--app-surface-shadow)] ${FOCUS_CLASS}`}
         >
@@ -169,7 +168,6 @@ function RecentChips({
             <button
               key={recentViewKey(view)}
               type='button'
-              title={title}
               inert={index >= count}
               style={{ visibility: index >= count ? 'hidden' : undefined }}
               onClick={() => onChoose(view)}

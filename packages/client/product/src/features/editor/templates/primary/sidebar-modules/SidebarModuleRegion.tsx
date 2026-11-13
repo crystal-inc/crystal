@@ -37,6 +37,8 @@ interface SidebarModuleRegionProps {
   width: PanelContextValue;
   /** Accessible name of this card's own right-edge width control. */
   widthHandleLabel: string;
+  /** A collapsed card fits its heading and offers no resize handles. */
+  collapsed?: boolean;
   /** The card radius the hover affordance follows around either corner. */
   surfaceRadius: number;
   /** The next visible module, when this region's rule sits between two cards. */
@@ -112,6 +114,7 @@ export function SidebarModuleRegion({
   module,
   width,
   widthHandleLabel,
+  collapsed = false,
   surfaceRadius,
   below = null,
   children,
@@ -130,7 +133,8 @@ export function SidebarModuleRegion({
         className={className}
         style={{
           height: undefined,
-          width: width.state.size,
+          width: collapsed ? 'fit-content' : width.state.size,
+          maxWidth: collapsed ? width.state.size : undefined,
           flexShrink: shrink,
           // Three states, and the middle one is the whole of the fix: squeeze
           // freely (Layers), claim a stated floor while pinned (Tokens), or
@@ -141,13 +145,15 @@ export function SidebarModuleRegion({
       >
         <Panel.Provider {...width}>
           {children}
-          <Panel.ResizeHandle
-            label={widthHandleLabel}
-            surfaceRadius={surfaceRadius}
-          />
+          {!collapsed && (
+            <Panel.ResizeHandle
+              label={widthHandleLabel}
+              surfaceRadius={surfaceRadius}
+            />
+          )}
         </Panel.Provider>
 
-        {handle === null ? null : (
+        {collapsed || handle === null ? null : (
           /* The grip's own strip is a containing block, so the handle anchors
            * to this card's bottom border rather than to another positioned
            * ancestor. Its proximity target straddles that border invisibly.

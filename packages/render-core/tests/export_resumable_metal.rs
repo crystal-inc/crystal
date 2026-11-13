@@ -62,7 +62,7 @@ fn drive(state: &mut RenderState, id: u32, budget_ms: f64) -> (Vec<u8>, u32) {
         assert!(steps < 100_000, "export never completed");
         if frame == FrameType::Full {
             let bytes = match state.take_export_outcome(id) {
-                Some(ExportOutcome::Completed(bytes)) => bytes,
+                Some(ExportOutcome::Completed(artifact)) => artifact.bytes,
                 Some(ExportOutcome::Rejected) => panic!("request {id} was rejected"),
                 Some(ExportOutcome::Cancelled) => panic!("request {id} was cancelled"),
                 Some(ExportOutcome::Failed) => panic!("request {id} failed"),
@@ -153,7 +153,7 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
         assert!(steps < 100_000, "export never completed");
         if frame == FrameType::Full {
             break match stepped.take_export_outcome(stepped_id) {
-                Some(ExportOutcome::Completed(bytes)) => bytes,
+                Some(ExportOutcome::Completed(artifact)) => artifact.bytes,
                 other => panic!("unexpected outcome {other:?}"),
             };
         }

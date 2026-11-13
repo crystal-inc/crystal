@@ -244,7 +244,7 @@ class WorkspaceClipboardSnapshot {
       nodes,
       this.isForeign(doc)
         ? this.programs
-        : this.programs.filter((def) => !doc.programs.get(def.id)),
+        : this.programs.filter((def) => !doc.programs.has(def.id)),
       doc.programs,
     );
     if (result.nodes === nodes) return { items, upserts: result.upserts };
@@ -520,12 +520,12 @@ function stageProgramDefinitions(
   upserts: readonly ProgramDefinition[],
 ): void {
   for (const def of upserts) {
-    const existing = doc.programs.get(def.id);
-    if (!existing) {
+    if (!doc.programs.has(def.id)) {
       doc.programs.upsert(def);
       continue;
     }
-    if (programSourceHash(existing) !== programSourceHash(def))
+    const existing = doc.programs.get(def.id);
+    if (!existing || programSourceHash(existing) !== programSourceHash(def))
       throw new Error(`Program '${def.id}' changed before paste`);
   }
 }

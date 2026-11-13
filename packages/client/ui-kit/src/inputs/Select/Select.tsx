@@ -13,6 +13,7 @@ import {
 import { useMountEffect } from '@repo/shared/react';
 import { Check, ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
+import { OverflowFadeText } from '../../layout/OverflowFadeText';
 import { FloatingContainer } from '../../containers/FloatingContainer';
 import { menuItemClassName } from '../../overlays/menuItemClassName';
 import {
@@ -29,6 +30,7 @@ import {
   autoUpdate,
   overlayMiddleware,
   OverlayPortal,
+  Tooltip,
   useFloatingNodeId,
   useOverlayInteractions,
   FloatingFocusManager,
@@ -53,6 +55,10 @@ interface SelectBaseProps extends Pick<
   menuMinWidth?: number;
   /** Optional icon before the current selection. */
   leadingIcon?: ReactNode;
+  /** Compact hover and keyboard hint for the closed trigger. */
+  tooltip?: string;
+  /** Fade clipped labels in the trigger and the single-line menu rows. */
+  fadeText?: boolean;
   /** The trigger's disclosure chevron, in px. Defaults to the panel's compact 10. */
   chevronSize?: number;
   /**
@@ -140,6 +146,8 @@ export function Select(props: SelectProps): JSX.Element {
     menuSurface = 'panel',
     menuMinWidth = 0,
     leadingIcon,
+    tooltip,
+    fadeText = false,
     chevronSize = 10,
     selectionLabel = 'path',
     disabled = false,
@@ -376,69 +384,86 @@ export function Select(props: SelectProps): JSX.Element {
                   {isSelected && <Check size={12} />}
                 </span>
               )}
-              <span
-                className={
-                  menuSurface === 'floating'
-                    ? 'min-w-0 flex-1 break-words'
-                    : 'truncate'
-                }
-              >
-                {item.label}
-              </span>
+              {fadeText && menuSurface !== 'floating' ? (
+                <OverflowFadeText>{item.label}</OverflowFadeText>
+              ) : (
+                <span
+                  className={
+                    menuSurface === 'floating'
+                      ? 'min-w-0 flex-1 break-words'
+                      : 'truncate'
+                  }
+                >
+                  {item.label}
+                </span>
+              )}
             </button>
           );
         })
       : null;
 
-  return (
-    <>
-      <button
-        ref={refs.setReference}
-        type='button'
-        value={props.multiple ? undefined : props.value}
-        role='combobox'
-        data-has-leading-icon={leadingIcon ? '' : undefined}
-        aria-label={ariaLabel}
-        aria-haspopup='listbox'
-        aria-expanded={open}
-        aria-disabled={disabled || undefined}
-        // `aria-disabled` rather than `disabled`: the trigger keeps its place in
-        // the tab order and still reads its summary out, it just has nothing to
-        // open. Floating UI's reference props are withheld so no interaction
-        // reaches the open state at all.
-        {...(disabled ? {} : getReferenceProps())}
-        aria-invalid={props['aria-invalid']}
-        aria-describedby={props['aria-describedby']}
-        className={cn(
-          'relative flex h-control items-center text-left text-control transition-colors',
-          appearance === 'plain'
-            ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
-            : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground',
-          disabled ? 'cursor-default' : 'cursor-pointer',
-          className,
-        )}
-        style={{
-          background:
-            appearance === 'plain' ? 'transparent' : 'var(--panel-input-bg)',
-        }}
-      >
-        {leadingIcon ? (
-          <span className='mr-1 flex shrink-0 items-center'>{leadingIcon}</span>
-        ) : null}
+  const trigger = (
+    <button
+      ref={refs.setReference}
+      type='button'
+      value={props.multiple ? undefined : props.value}
+      role='combobox'
+      data-has-leading-icon={leadingIcon ? '' : undefined}
+      aria-label={ariaLabel}
+      aria-haspopup='listbox'
+      aria-expanded={open}
+      aria-disabled={disabled || undefined}
+      // `aria-disabled` rather than `disabled`: the trigger keeps its place in
+      // the tab order and still reads its summary out, it just has nothing to
+      // open. Floating UI's reference props are withheld so no interaction
+      // reaches the open state at all.
+      {...(disabled ? {} : getReferenceProps())}
+      aria-invalid={props['aria-invalid']}
+      aria-describedby={props['aria-describedby']}
+      className={cn(
+        'relative flex h-control items-center text-left text-control transition-colors',
+        appearance === 'plain'
+          ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
+          : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-foreground',
+        disabled ? 'cursor-default' : 'cursor-pointer',
+        className,
+      )}
+      style={{
+        background:
+          appearance === 'plain' ? 'transparent' : 'var(--panel-input-bg)',
+      }}
+    >
+      {leadingIcon ? (
+        <span className='mr-1 flex shrink-0 items-center'>{leadingIcon}</span>
+      ) : null}
+      {fadeText ? (
+        <OverflowFadeText data-select-value=''>
+          {selectedLabel ?? placeholder}
+        </OverflowFadeText>
+      ) : (
         <span data-select-value='' className='truncate'>
           {selectedLabel ?? placeholder}
         </span>
-        <ChevronDown
-          size={chevronSize}
-          className={cn(
-            'pointer-events-none absolute top-1/2 -translate-y-1/2',
-            appearance === 'plain'
-              ? 'right-0 text-app-label-muted'
-              : 'right-2 text-foreground-muted',
-          )}
-        />
-      </button>
+      )}
+      <ChevronDown
+        size={chevronSize}
+        className={cn(
+          'pointer-events-none absolute top-1/2 -translate-y-1/2',
+          appearance === 'plain'
+            ? 'right-0 text-app-label-muted'
+            : 'right-2 text-foreground-muted',
+        )}
+      />
+    </button>
+  );
 
+  return (
+    <>
+      {tooltip ? (
+        <Tooltip text={open ? '' : tooltip}>{trigger}</Tooltip>
+      ) : (
+        trigger
+      )}
       {open && !disabled && (
         <OverlayPortal nodeId={nodeId}>
           <FloatingFocusManager context={context} modal={false}>

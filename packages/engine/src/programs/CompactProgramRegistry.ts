@@ -44,6 +44,10 @@ export class CompactProgramRegistry implements ProgramRegistry {
     for (const listener of [...this.listeners]) listener(ids);
   };
 
+  has(id: string): boolean {
+    return this.compact.isLive(KIND, id);
+  }
+
   get(id: string): ProgramDefinition | undefined {
     if (!this.compact.isLive(KIND, id)) return undefined;
     return programFromFields(id, (field) => this.compact.get(KIND, id, field));

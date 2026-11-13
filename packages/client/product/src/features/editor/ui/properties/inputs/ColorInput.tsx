@@ -1,3 +1,5 @@
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
+import { Tooltip } from '@repo/ui-kit/overlays';
 import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useRef, useState } from 'react';
 import type { PaintEditBinding } from './PaintEditBinding';
@@ -28,6 +30,7 @@ import { setPropertySource } from '@repo/workspace';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { HexInput } from '@repo/ui-kit/inputs/HexInput';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -80,6 +83,8 @@ interface ColorInputProps {
   ariaLabel?: string;
   /** Id of the element describing the hex input. */
   ariaDescribedBy?: string;
+  /** Renders the control in a panel row with a hover label. */
+  rowTooltip?: string;
   /** The paint's opacity, bindable from inside the picker: its Token control
    *  sits at the end of the opacity slider, and opens the Tokens tab for it. */
   opacityBinding?: {
@@ -106,6 +111,7 @@ export function ColorInput({
   valueAlign = 'right',
   ariaLabel = 'Edit color',
   ariaDescribedBy,
+  rowTooltip,
   opacityBinding,
   editBinding,
 }: ColorInputProps) {
@@ -368,16 +374,17 @@ export function ColorInput({
       onDetach={opacityField.detach}
     />
   ) : (
-    <button
-      type='button'
-      aria-label={`Token binding: ${opacityBinding!.label}`}
-      value={opacityField.boundPath ?? 'unbound'}
-      title='Bind opacity token'
-      onClick={openOpacityTokens}
-      className={SECTION_HEADER_ACTION_CLASS}
-    >
-      <SelectPoint3d aria-hidden='true' size={14} strokeWidth={1.5} />
-    </button>
+    <Tooltip label='Bind opacity token' size='compact'>
+      <button
+        type='button'
+        aria-label={`Token binding: ${opacityBinding!.label}`}
+        value={opacityField.boundPath ?? 'unbound'}
+        onClick={openOpacityTokens}
+        className={SECTION_HEADER_ACTION_CLASS}
+      >
+        <SelectPoint3d aria-hidden='true' size={14} strokeWidth={1.5} />
+      </button>
+    </Tooltip>
   );
 
   const opacityTokensTab: ColorPickerExtraTab | undefined =
@@ -451,13 +458,12 @@ export function ColorInput({
       : undefined;
 
   const valueText = (
-    <span
-      className={`flex-1 truncate text-control tracking-wide text-foreground-secondary ${
-        valueAlign === 'left' ? 'text-left' : 'text-right'
-      }`}
+    <OverflowFadeText
+      align={valueAlign === 'right' ? 'end' : 'start'}
+      className='flex-1 text-control tracking-wide text-foreground-secondary'
     >
       {hexText}
-    </span>
+    </OverflowFadeText>
   );
 
   const pillPath =
@@ -538,28 +544,38 @@ export function ColorInput({
     </div>
   );
 
+  // Paint type changes can remount the token-menu subtree. Anchor to the
+  // persistent field so live positioning never measures a detached swatch.
+  const fieldControl = (
+    <div ref={rootRef} className='flex min-w-0 flex-1'>
+      {hasWholeColorBinding ? (
+        <FieldTokenMenu
+          className='flex min-w-0 flex-1'
+          onBind={openTokens}
+          onCreate={
+            field.createFromValue
+              ? () => field.createFromValue?.(fieldAnchor())
+              : null
+          }
+          copyText={paint.type === 'solid' ? hexText : null}
+        >
+          {swatchAndValue}
+        </FieldTokenMenu>
+      ) : (
+        swatchAndValue
+      )}
+    </div>
+  );
+
   return (
     <>
-      {/* Paint type changes can remount the token-menu subtree. Anchor to the
-          persistent field so live positioning never measures a detached swatch. */}
-      <div ref={rootRef} className='flex min-w-0 flex-1'>
-        {hasWholeColorBinding ? (
-          <FieldTokenMenu
-            className='flex min-w-0 flex-1'
-            onBind={openTokens}
-            onCreate={
-              field.createFromValue
-                ? () => field.createFromValue?.(fieldAnchor())
-                : null
-            }
-            copyText={paint.type === 'solid' ? hexText : null}
-          >
-            {swatchAndValue}
-          </FieldTokenMenu>
-        ) : (
-          swatchAndValue
-        )}
-      </div>
+      {rowTooltip ? (
+        <InputRow className='min-w-0 flex-1 gap-0' tooltip={rowTooltip}>
+          {fieldControl}
+        </InputRow>
+      ) : (
+        fieldControl
+      )}
       {colorPicker && (
         <EditorColorPickerPopover
           key={colorPicker.key}

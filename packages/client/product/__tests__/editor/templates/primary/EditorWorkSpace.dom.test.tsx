@@ -324,7 +324,7 @@ describe('editor work space', () => {
     );
     expect(toggleHistory.parentElement).toBe(controlRail);
     expect(document.activeElement).toBe(toggleHistory);
-    await user.click(screen.getByRole('button', { name: 'Close chat' }));
+    await user.click(screen.getByRole('button', { name: 'Hide chat' }));
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
 
@@ -352,7 +352,7 @@ describe('editor work space', () => {
   });
 
   it('toggles the chat on Cmd+E with its draft focused, leaving canvas text editing alone', async () => {
-    const { fake } = await renderEditor();
+    const { fake, user } = await renderEditor();
     act(() => {
       fake.service.drafts.get('workspace-1', null).setText('Unsent draft');
     });
@@ -374,6 +374,13 @@ describe('editor work space', () => {
     expect(input.textContent).toBe('Unsent draft');
     await waitFor(() => expect(document.activeElement).toBe(input));
 
+    await user.hover(
+      screen.getByRole('button', { name: 'Hide chat', description: '⌘E' }),
+    );
+    const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(tooltip.textContent).toBe('Hide chat ⌘E');
+    expect(tooltip.querySelector('kbd')?.textContent).toBe('⌘E');
+
     // ⌘E is a toggle: from inside the chat's own prompt it closes the chat.
     expect(fireEvent.keyDown(input, { key: 'e', metaKey: true })).toBe(false);
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
@@ -385,10 +392,11 @@ describe('editor work space', () => {
     await waitFor(() => expect(document.activeElement).toBe(reopened));
   });
 
-  it('closes Tokens on entering a Space and offers them only for a visible canvas from this file', async () => {
+  it('keeps the workspace Tokens panel and its trigger mounted across Space changes', async () => {
     const { user, rerender } = await renderEditor();
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+    const tokens = screen.getByRole('button', { name: 'Tokens' });
+    await user.click(tokens);
+    const panel = screen.getByText('Tokens panel');
     const canvasPane = (workspaceId: string): EditorPane => {
       const resource: CanvasResourceDescriptor = {
         kind: 'canvas',
@@ -419,36 +427,55 @@ describe('editor work space', () => {
       panes: [canvasPane('workspace-1')],
     };
     rerender(<TestEditor />);
-    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-    // Tokens open from the titlebar, beside the file's name.
-    const tokens = within(
-      screen.getByRole('banner', { name: 'Editor titlebar' }),
-    ).getByRole('button', { name: 'Tokens' });
-    await user.click(tokens);
-    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
+    expect(screen.getByText('Tokens panel')).toBe(panel);
 
     spaceView.current = {
       anchor: 'space-1',
       panes: [canvasPane('another-file')],
     };
     rerender(<TestEditor />);
-    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Tokens' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
+    expect(screen.getByText('Tokens panel')).toBe(panel);
 
+    await user.click(tokens);
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    await user.click(tokens);
+    expect(screen.getByText('Tokens panel')).toBeTruthy();
+    const reopened = screen.getByText('Tokens panel');
     spaceView.current = {
       anchor: 'space-1',
       panes: [canvasPane('workspace-1')],
     };
     rerender(<TestEditor />);
-    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+    expect(screen.getByText('Tokens panel')).toBe(reopened);
 
     await user.click(screen.getByRole('button', { name: 'Agents' }));
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+
+    spaceView.current = null;
+    rerender(<TestEditor />);
+    expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
+    expect(screen.getByText('Tokens panel')).toBe(reopened);
   });
 
-  it('sends the canvas prompt into a new server session', async () => {
-    const fake = createFakeAgentSessionService();
+  it('starts the canvas prompt on an offered model when an excluded family is listed first', async () => {
+    const argon = {
+      ...SCRIPTED_MODEL,
+      id: 'crystal:google-vertex:gemini-4-argon',
+      displayName: 'Gemini 4 Argon',
+    };
+    const fake = createFakeAgentSessionService({
+      models: [
+        {
+          ...argon,
+          id: 'crystal:google-vertex:gemini-3.5-flash-lite',
+          displayName: 'Gemini 3.5 Flash-Lite',
+        },
+        argon,
+      ],
+    });
     const { user } = await renderEditor(fake);
     await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
     await user.click(
@@ -461,6 +488,9 @@ describe('editor work space', () => {
     );
     expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
     expect(fake.service.createSession).toHaveBeenCalledOnce();
+    expect(fake.service.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ model: argon }),
+    );
   });
 
   it.each([

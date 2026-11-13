@@ -170,6 +170,7 @@ import { compactFromWorkspaceDoc } from '../compact/compactFromWorkspace';
 import { CURRENT_WORKSPACE_SCHEMA_VERSION } from './workspaceSchema';
 import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 import { initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
+import { CommentStore, COMMENTS_ORIGIN } from '../comments/CommentStore';
 import { assertHydratedWorkspaceSchema } from './hydratedWorkspaceSchema';
 import { assertCompactSchema } from './open/assertCompactSchema';
 import { LocalEditingSession } from './editingSessions';
@@ -423,6 +424,7 @@ export class WorkspaceDoc {
   private _tokenThemeStore: TokenThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
   private _programs: (ProgramRegistry & { destroy(): void }) | null = null;
+  private _comments: CommentStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
   get tokenStore(): TokenStore {
     if (!this._tokenStore) {
@@ -455,6 +457,14 @@ export class WorkspaceDoc {
         'WorkspaceDoc pluginData is unavailable before schema initialization',
       );
     return this._pluginData;
+  }
+  /** Comment threads pinned on this document's pages; never part of Undo. */
+  get comments(): CommentStore {
+    if (!this._comments)
+      throw new Error(
+        'WorkspaceDoc comments are unavailable before schema initialization',
+      );
+    return this._comments;
   }
 
   /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
@@ -612,6 +622,9 @@ export class WorkspaceDoc {
   }
   private get yPluginData(): Y.Map<unknown> {
     return this.requireRoots().pluginData;
+  }
+  private get yComments(): Y.Map<unknown> {
+    return this.requireRoots().comments;
   }
   private readonly workspaceId: string;
   readonly cacheKey: string | undefined;
@@ -2173,6 +2186,8 @@ export class WorkspaceDoc {
     await attempt(() => this._programs?.destroy());
     this._programs = null;
     this._pluginData = null;
+    this._comments?.dispose();
+    this._comments = null;
     this.preparedCandidateResources = null;
     for (const cleanup of this.compactCleanups.reverse())
       await attempt(cleanup);
@@ -2304,6 +2319,10 @@ export class WorkspaceDoc {
     // transact under this document's tracked origin, like scene writes.
     this._pluginData = new PluginDataStore(this.yPluginData, (fn) =>
       transact(this.ydoc, this, fn),
+    );
+    // Comments write under their own untracked origin: never on the undo stack.
+    this._comments = new CommentStore(this.yComments, (fn) =>
+      transact(this.ydoc, COMMENTS_ORIGIN, fn),
     );
 
     // Bootstrap every existing page + attach the registry-level page observer.
@@ -2610,6 +2629,11 @@ export class WorkspaceDoc {
     // transaction takes that transaction's origin.
     this._pluginData = new PluginDataStore(this.yPluginData, (fn) =>
       transact(this.ydoc, this.resourceWriteOrigin(), fn),
+    );
+    // Comments live in the resource Y.Doc here; the product does not offer
+    // them on this backend yet.
+    this._comments = new CommentStore(this.yComments, (fn) =>
+      transact(this.ydoc, COMMENTS_ORIGIN, fn),
     );
     this._pages.bootstrapInitial();
     this._pageGroups.bootstrapInitial();
