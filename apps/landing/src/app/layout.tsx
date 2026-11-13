@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
+import { UmamiAnalytics } from '../components/umami-analytics';
 import { SITE_URL } from '../lib/seo';
 import './globals.css';
 
@@ -39,6 +40,7 @@ export default function RootLayout({
     <html lang='en'>
       <body className={`${inter.variable} ${satoshi.variable}`}>
         {children}
+        <UmamiAnalytics />
       </body>
     </html>
   );
