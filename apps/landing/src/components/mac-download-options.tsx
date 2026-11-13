@@ -3,6 +3,7 @@
 import { useMountEffect } from '@repo/shared/react';
 import { useState, type MouseEvent } from 'react';
 import { celebrateDownload } from './download-confetti';
+import { useDownloadEvents } from './use-download-events';
 import styles from './waitlist-screen.module.css';
 import downloadStyles from './mac-download-options.module.css';
 
@@ -54,11 +55,14 @@ export function MacDownloadOptions({
   appleSilicon,
   intel,
 }: {
-  appleSilicon: string;
-  intel: string;
+  appleSilicon?: string;
+  intel?: string;
 }) {
+  const recordClick = useDownloadEvents();
   const [device, setDevice] = useState<Device | null>(null);
+  const hasInstallers = Boolean(appleSilicon && intel);
   useMountEffect(() => {
+    if (!hasInstallers) return;
     let mounted = true;
     void detectDevice(navigator).then((result) => {
       if (mounted) setDevice(result);
@@ -67,6 +71,34 @@ export function MacDownloadOptions({
       mounted = false;
     };
   });
+
+  if (!appleSilicon || !intel) {
+    return (
+      <>
+        <p className={styles.description}>
+          The Mac installers are temporarily unavailable.
+        </p>
+        <a
+          className={styles.submit}
+          href='/download'
+          onClick={(event) => {
+            if (
+              window.location.hash &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              window.location.reload();
+            }
+          }}
+        >
+          Try again
+        </a>
+      </>
+    );
+  }
 
   const installers = { appleSilicon, intel };
   const detected =
@@ -78,7 +110,8 @@ export function MacDownloadOptions({
         ? ['appleSilicon']
         : ['appleSilicon', 'intel'];
 
-  function handleDownload(event: MouseEvent<HTMLAnchorElement>) {
+  function handleDownload(event: MouseEvent<HTMLAnchorElement>, chip: Chip) {
+    recordClick(chip === 'appleSilicon' ? 'aarch64' : 'x86_64');
     celebrateDownload(event.currentTarget);
   }
 
@@ -94,9 +127,13 @@ export function MacDownloadOptions({
           <a
             className={styles.submit}
             href={installers[detected]}
-            onClick={handleDownload}
+            onClick={(event) => handleDownload(event, detected)}
+            onAuxClick={(event) => {
+              if (event.button === 1) handleDownload(event, detected);
+            }}
+            rel='noreferrer'
           >
-            Download for {chipNames[detected]}
+            Download Crystal
           </a>
         )}
         <details className={downloadStyles.versions}>
@@ -115,7 +152,11 @@ export function MacDownloadOptions({
                 key={chip}
                 className={downloadStyles.secondary}
                 href={installers[chip]}
-                onClick={handleDownload}
+                onClick={(event) => handleDownload(event, chip)}
+                onAuxClick={(event) => {
+                  if (event.button === 1) handleDownload(event, chip);
+                }}
+                rel='noreferrer'
               >
                 Download for {chipNames[chip]}
               </a>
