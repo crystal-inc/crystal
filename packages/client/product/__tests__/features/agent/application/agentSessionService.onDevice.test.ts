@@ -464,7 +464,15 @@ it('offers native CLIs and hosted models without contacting the server device br
 });
 
 it('pins new hosted-document CLI chats to the helper and existing CLI history to the server', async () => {
-  const h = setup(undefined, true);
+  const folder = {
+    deviceId: 'mac',
+    path: '/Users/test/Project',
+    name: 'Project',
+    mediaType: 'inode/directory',
+    byteLength: 0,
+    modifiedAt: 1000,
+  };
+  const h = setup(folder, true);
   const doc = await WorkspaceTesting.open({ workspaceId: 'hosted-doc' });
   const local = { ...localSummary, documentId: doc.id };
   const old = {
@@ -499,10 +507,36 @@ it('pins new hosted-document CLI chats to the helper and existing CLI history to
       documentId: doc.id,
       model: deviceModel,
     });
-    await launch.sendMessage({ ...prompt, sessionId: opened.sessionId });
+    await launch.sendMessage({
+      ...prompt,
+      sessionId: opened.sessionId,
+      attachments: [
+        { id: 'project', name: folder.name, kind: 'folder', path: folder.path },
+      ],
+    });
     await h.service.sendMessage({ ...prompt, sessionId: opened.sessionId });
     await h.service.cancelTurn('local-turn');
     expect(h.local.sendMessage).toHaveBeenCalledTimes(2);
+    expect(h.localFile).toHaveBeenCalledWith({
+      action: 'register',
+      path: folder.path,
+      kind: 'directory',
+    });
+    expect(h.local.sendMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        attachmentIds: [],
+        localFiles: [folder],
+        fileMentions: [
+          {
+            id: 'F1',
+            name: folder.name,
+            kind: 'folder',
+            source: { kind: 'local-file', path: folder.path },
+          },
+        ],
+      }),
+    );
     expect(h.local.cancelTurn).toHaveBeenCalledWith({ turnId: 'local-turn' });
     expect(h.hosted.sendMessage).not.toHaveBeenCalled();
 

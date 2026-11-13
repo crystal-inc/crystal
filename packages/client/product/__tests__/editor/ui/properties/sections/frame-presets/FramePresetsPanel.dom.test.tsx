@@ -38,11 +38,11 @@ function renderPanel() {
   });
 }
 
-/** The seven built-in group headers, in catalog order. */
+/** The seven built-in group headers, in inspector order. */
 const GROUP_LABELS = [
+  'Desktop',
   'Phone',
   'Tablet',
-  'Desktop',
   'Presentation',
   'Watch',
   'Paper',
@@ -85,15 +85,20 @@ function presetsInGroup(id: string) {
 }
 
 describe('FramePresetsPanel', () => {
-  it('lists every group header and expands Phone by default', async () => {
+  it('lists every group header and expands Desktop by default', async () => {
     await renderPanel();
 
     for (const label of GROUP_LABELS) {
-      expect(screen.getByRole('button', { name: label })).toBeTruthy();
+      expect(
+        screen.getByRole('button', {
+          name: label,
+          expanded: label === 'Desktop',
+        }),
+      ).toBeTruthy();
     }
 
     expect(
-      screen.getByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+      screen.getByRole('button', { name: /^Desktop 1440 × 900$/ }),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^iPad Pro 11" / })).toBeNull();
   });
@@ -108,16 +113,16 @@ describe('FramePresetsPanel', () => {
     await renderPanel();
 
     // Derived from the catalog, not a literal: the engine's own snapshot test
-    // guards what Phone contains, so a deliberate catalog change must not
+    // guards what Desktop contains, so a deliberate catalog change must not
     // surface here as a mystery failure. What this pins is that the panel
     // renders a group WHOLE — a truncated group would otherwise pass every
     // name-based assertion in this file.
-    expect(rowButtons()).toHaveLength(presetsInGroup('phone').length);
+    expect(rowButtons()).toHaveLength(presetsInGroup('desktop').length);
   });
 
   it('gives each row a proportion thumbnail', async () => {
-    await renderPanel();
-
+    const { user } = await renderPanel();
+    await user.click(screen.getByRole('button', { name: 'Phone' }));
     const row = screen.getByRole('button', { name: /^iPhone 16 393 × 852$/ });
 
     // The thumbnail is `aria-hidden` by design — the row already states the
@@ -132,11 +137,9 @@ describe('FramePresetsPanel', () => {
     expect(shape?.style.height).toBe('16px');
   });
 
-  it('renders the groups in catalog order', async () => {
+  it('renders Desktop first and Custom last', async () => {
     await renderPanel();
 
-    // Catalog order, with the local Custom group last — the user's own sizes sit
-    // below the built-in catalog rather than interleaved with it.
     expect(groupHeaderLabels()).toEqual(ALL_GROUP_LABELS);
   });
 
@@ -148,7 +151,7 @@ describe('FramePresetsPanel', () => {
         .getAllByRole('button', { expanded: true })
         .map((button) => button.textContent?.trim() ?? '');
 
-    expect(expandedLabels()).toEqual(['Phone']);
+    expect(expandedLabels()).toEqual(['Desktop']);
 
     await user.click(screen.getByRole('button', { name: 'Social' }));
 
@@ -164,17 +167,17 @@ describe('FramePresetsPanel', () => {
       screen.getByRole('button', { name: /^iPad Pro 11" 834 × 1194$/ }),
     ).toBeTruthy();
     expect(
-      screen.queryByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+      screen.queryByRole('button', { name: /^Desktop 1440 × 900$/ }),
     ).toBeNull();
   });
 
   it('collapses the open group when its own header is clicked', async () => {
     const { user } = await renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Phone' }));
+    await user.click(screen.getByRole('button', { name: 'Desktop' }));
 
     expect(
-      screen.queryByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+      screen.queryByRole('button', { name: /^Desktop 1440 × 900$/ }),
     ).toBeNull();
   });
 
@@ -183,7 +186,7 @@ describe('FramePresetsPanel', () => {
     useToolStore.setState({ activeTool: 'frame' });
 
     await user.click(
-      screen.getByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+      screen.getByRole('button', { name: /^Desktop 1440 × 900$/ }),
     );
 
     const frames = [
@@ -191,8 +194,8 @@ describe('FramePresetsPanel', () => {
     ].filter((node) => node.type === 'frame');
 
     expect(frames).toHaveLength(1);
-    expect(frames[0].components.transform.width).toBe(393);
-    expect(frames[0].components.transform.height).toBe(852);
+    expect(frames[0].components.transform.width).toBe(1440);
+    expect(frames[0].components.transform.height).toBe(900);
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual([frames[0].id]);
@@ -201,6 +204,7 @@ describe('FramePresetsPanel', () => {
 
   it('creates the clicked size, not another row in the same group', async () => {
     const { user, doc } = await renderPanel();
+    await user.click(screen.getByRole('button', { name: 'Phone' }));
 
     await user.click(
       screen.getByRole('button', { name: /^iPhone SE 320 × 568$/ }),
@@ -275,7 +279,7 @@ describe('FramePresetsPanel', () => {
     expect(groupHeaderLabels()).toEqual(ALL_GROUP_LABELS);
     expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(1);
     expect(
-      screen.getByRole('button', { name: /^iPhone 16 393 × 852$/ }),
+      screen.getByRole('button', { name: /^Desktop 1440 × 900$/ }),
     ).toBeTruthy();
     expect(screen.queryByText('No sizes match')).toBeNull();
   });

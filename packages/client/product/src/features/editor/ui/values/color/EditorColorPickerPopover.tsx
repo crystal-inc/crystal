@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import type { RGBA } from '@repo/paint';
 import {
   ColorPickerPopover,
@@ -71,10 +70,12 @@ interface EditorColorPickerPopoverProps extends Omit<
   | 'documentColors'
   | 'imagePreviewSrc'
   | 'onImagePick'
+  | 'requestColorSample'
   | 'sidecarBoundaryElement'
   | 'surface'
 > {
   advanced?: ReactNode;
+  eyedropper?: boolean;
   /** Shift sampling offers the existing canvas source before raw RGB. */
   onSampleSource?: (
     source: SampledColorSource,
@@ -92,12 +93,16 @@ export function EditorColorPickerPopover({
   paint,
   capabilities,
   advanced,
+  eyedropper = true,
   onSampleSource,
   onCreateSampledSource,
   ...props
 }: EditorColorPickerPopoverProps) {
   const doc = useWorkspaceDoc();
-  useMountEffect(registerColorSamplingShortcutScope);
+  useLayoutEffect(
+    () => (eyedropper ? registerColorSamplingShortcutScope() : undefined),
+    [eyedropper],
+  );
   const documentColors = useDocumentColors();
   const imagePreviewSrc = useImagePaintPreviewSrc(doc, paint);
   const sidecarBoundaryElement =
@@ -111,30 +116,33 @@ export function EditorColorPickerPopover({
     <ColorPickerPopover
       {...props}
       controlCSampling={isApplePlatform}
-      requestColorSample={(onPick, onCancel, context) =>
-        startColorSampling((color, sample) => {
-          if (
-            sample?.createToken &&
-            onCreateSampledSource &&
-            onCreateSampledSource(color, context) !== false
-          ) {
-            onCancel();
-            return;
-          }
-          const source =
-            sample?.shiftKey && !sample.createToken
-              ? sampledColorSource(sample)
-              : null;
-          if (
-            source &&
-            onSampleSource &&
-            onSampleSource(source, context) !== false
-          ) {
-            onCancel();
-            return;
-          }
-          onPick(color);
-        }, onCancel)
+      requestColorSample={
+        eyedropper
+          ? (onPick, onCancel, context) =>
+              startColorSampling((color, sample) => {
+                if (
+                  sample?.createToken &&
+                  onCreateSampledSource &&
+                  onCreateSampledSource(color, context) !== false
+                ) {
+                  onCancel();
+                  return;
+                }
+                const source =
+                  sample?.shiftKey && !sample.createToken
+                    ? sampledColorSource(sample)
+                    : null;
+                if (
+                  source &&
+                  onSampleSource &&
+                  onSampleSource(source, context) !== false
+                ) {
+                  onCancel();
+                  return;
+                }
+                onPick(color);
+              }, onCancel)
+          : undefined
       }
       anchorElement={anchorElement}
       sidecarBoundaryElement={sidecarBoundaryElement}

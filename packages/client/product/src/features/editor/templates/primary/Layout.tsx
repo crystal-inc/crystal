@@ -3,7 +3,7 @@ import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projec
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
-import { useReducer, type CSSProperties } from 'react';
+import { useReducer, useRef, type CSSProperties } from 'react';
 import { motion, useTransform } from 'framer-motion';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
@@ -24,13 +24,7 @@ import {
 import { SidebarHomeView } from './SidebarHomeView';
 import { PrimaryToolbar } from './Toolbar';
 import { InspectorContent } from './Inspector';
-import {
-  CanvasInspectorTrigger,
-  CANVAS_INSPECTOR_ID,
-  EditorZoomControl,
-  ZOOM_CAPSULE_BOTTOM,
-  useCanvasInspectorDisclosure,
-} from './InspectorControls';
+import { EditorZoomControl } from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import {
   WorkspaceDocProvider,
@@ -103,7 +97,6 @@ import { TopBarSyncStatus } from './TopBarSyncStatus';
 import { Collaborators } from '@/features/editor/core/workspace/collaboration/Collaborators';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
-import { useWorkSpaceExitOnSpaceEntry } from './shell/useWorkSpaceExitOnSpaceEntry';
 import {
   editorChromeEntranceProps,
   useEditorChromeEntrance,
@@ -151,8 +144,6 @@ const UNMEASURED_PANE_INSETS = {
   left: WORK_SURFACE_PANE_INSET,
 };
 const EMPTY_AGENT_DIAGNOSTICS = [] as const;
-
-const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_CONTROLS_TOP + CONTROL_HEIGHT + 8;
 
 export function PrimaryLayout({
   workspaceId,
@@ -321,10 +312,7 @@ function PrimaryEditorBody({
     visibility: canvasChromeHidden ? 'hidden' : undefined,
   };
 
-  const inspectorContent = useInspectorContent();
-  const inspectorDisclosure = useCanvasInspectorDisclosure({
-    content: inspectorContent,
-  });
+  const inspectorCollapsed = useInspectorContent() === 'default';
   const workSpacePanel = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
@@ -344,24 +332,11 @@ function PrimaryEditorBody({
     }),
   });
   const mainTokens = useMainTokensEligibility();
-  const {
-    entering: workSpaceEntering,
-    closingForSpace,
-    tokensAvailable,
-    panel: workSpacePanelRef,
-    chatTrigger,
-    tokensTrigger,
-  } = useWorkSpaceExitOnSpaceEntry(
-    editorSpace?.panelSpace ? editorSpace.anchor : null,
-    !workSpacePanel.state.collapsed,
-    workSpacePanel.actions.toggle,
-    mainTokens.availableInSpace,
-  );
+  const chatTrigger = useRef<HTMLButtonElement>(null);
   const workSpace = useWorkSpaceValue({
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
     documentId: doc.id,
-    tokensAvailable,
     ...(initialSessionId ? { initialSessionId } : {}),
   });
   const aiAvailable = useAgentPanelAvailable();
@@ -418,11 +393,11 @@ function PrimaryEditorBody({
     <AppShell.Provider
       state={{
         leftCollapsed: !workSpace.tokensOpen,
-        rightCollapsed: inspectorDisclosure.collapsed,
+        rightCollapsed: inspectorCollapsed,
       }}
       actions={{
         toggleLeft: workSpacePanel.actions.toggle,
-        toggleRight: inspectorDisclosure.toggleInspector,
+        toggleRight: () => {},
         back,
         forward,
       }}
@@ -499,14 +474,16 @@ function PrimaryEditorBody({
                         {/* Pinning the Tokens to the canvas closes this
                          *  panel and records the ask — the only thing
                          *  that puts the module on the canvas. */}
-                        {mainTokens.eligible ? (
-                          <TokensTitlebarActions
-                            onPinToCanvas={() => {
-                              revealCanvasTokens();
-                              workSpacePanel.actions.toggle();
-                            }}
-                          />
-                        ) : null}
+                        <TokensTitlebarActions
+                          onPinToCanvas={
+                            mainTokens.eligible
+                              ? () => {
+                                  revealCanvasTokens();
+                                  workSpacePanel.actions.toggle();
+                                }
+                              : undefined
+                          }
+                        />
                         <AppShell.PanelToggle
                           side='left'
                           surface='raised'
@@ -523,31 +500,25 @@ function PrimaryEditorBody({
                         <TopBarWorkspace
                           panelCloseVisible={workSpace.tokensOpen}
                         />
-                        {!inSpace || tokensAvailable ? (
-                          <Tooltip label='Tokens'>
-                            <button
-                              ref={tokensTrigger}
-                              type='button'
-                              aria-pressed={workSpace.tokensOpen}
-                              data-editor-chrome-enter='top'
-                              // The Agents button's twin, on the pages' side:
-                              // the icon alone, quiet like an inactive page tab,
-                              // full ink on hover or while the panel is open.
-                              className={cn(
-                                TOP_BAR_ICON_BUTTON_CLASS_NAME,
-                                'group/tokens pointer-events-auto ml-1.5 shrink-0 items-center aria-pressed:bg-app-control',
-                              )}
-                              onClick={workSpace.showTokens}
-                            >
-                              <SelectPoint3d
-                                aria-hidden='true'
-                                size={14}
-                                strokeWidth={1.5}
-                                className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/tokens:text-foreground group-aria-pressed/tokens:text-foreground'
-                              />
-                            </button>
-                          </Tooltip>
-                        ) : null}
+                        <Tooltip label='Tokens'>
+                          <button
+                            type='button'
+                            aria-pressed={workSpace.tokensOpen}
+                            data-editor-chrome-enter='top'
+                            className={cn(
+                              TOP_BAR_ICON_BUTTON_CLASS_NAME,
+                              'group/tokens pointer-events-auto ml-1.5 shrink-0 items-center aria-pressed:bg-app-control',
+                            )}
+                            onClick={workSpace.showTokens}
+                          >
+                            <SelectPoint3d
+                              aria-hidden='true'
+                              size={14}
+                              strokeWidth={1.5}
+                              className='text-[var(--page-tab-resource-icon)] transition-colors group-hover/tokens:text-foreground group-aria-pressed/tokens:text-foreground'
+                            />
+                          </button>
+                        </Tooltip>
                         <div
                           role='separator'
                           aria-orientation='vertical'
@@ -633,17 +604,8 @@ function PrimaryEditorBody({
                         aria-label='Tokens'
                         variant='flush'
                         reveal={tokensReveal}
-                        immediate={closingForSpace}
                       >
-                        <div
-                          ref={workSpacePanelRef}
-                          data-workspace-panel='tokens'
-                          className='flex min-h-0 min-w-0 flex-1 flex-col'
-                        >
-                          <WorkSpaceTokens
-                            keepContentForExit={workSpaceEntering}
-                          />
-                        </div>
+                        <WorkSpaceTokens />
                       </AppShell.WorkSpace>
                     </Panel.Provider>
                     <PageTabConnectedWorkSurfaceFrame
@@ -737,19 +699,6 @@ function PrimaryEditorBody({
                             />
                           </div>
                         </div>
-                        {/* Zoom keeps the canvas's bottom-right corner, out
-                            of the inspector's way: the inspector reserves a
-                            toolbar-height footer for exactly this row. */}
-                        <div
-                          className='pointer-events-auto absolute'
-                          data-editor-chrome-enter='bottom'
-                          style={{
-                            right: WORK_SURFACE_GUTTER,
-                            bottom: `calc(${ZOOM_CAPSULE_BOTTOM}px + var(--safe-bottom))`,
-                          }}
-                        >
-                          <EditorZoomControl />
-                        </div>
                       </div>
                     </PageTabConnectedWorkSurfaceFrame>
                     <AgentsList reveal={agentsListReveal} />
@@ -778,14 +727,10 @@ function PrimaryEditorBody({
               {...inspectorPanel}
               state={{
                 ...inspectorPanel.state,
-                topOffset:
-                  (inspectorDisclosure.showCanvasTrigger
-                    ? CANVAS_INSPECTOR_PANEL_TOP
-                    : RIGHT_CONTROLS_TOP) + controlsShift,
+                topOffset: RIGHT_CONTROLS_TOP + controlsShift,
               }}
             >
               <AppShell.RightPanel.Overlay
-                id={CANVAS_INSPECTOR_ID}
                 aria-label='Inspector'
                 className='pointer-events-auto'
               >
@@ -796,13 +741,13 @@ function PrimaryEditorBody({
               </AppShell.RightPanel.Overlay>
             </Panel.Provider>
 
-            <AppShell.RightPanel.Controls className='flex-col items-stretch gap-y-1.5'>
+            <AppShell.RightPanel.Controls
+              className='flex-col items-end gap-y-1.5'
+              data-editor-chrome-enter='right'
+            >
               <SplitPaneTile paneId={controlsPaneId} className='w-full' />
-              {inspectorDisclosure.showCanvasTrigger ? (
-                <CanvasInspectorTrigger
-                  expanded={!inspectorDisclosure.collapsed}
-                  onToggle={inspectorDisclosure.toggleCanvas}
-                />
+              {inspectorCollapsed ? (
+                <EditorZoomControl key={activePageId} />
               ) : null}
             </AppShell.RightPanel.Controls>
           </motion.div>

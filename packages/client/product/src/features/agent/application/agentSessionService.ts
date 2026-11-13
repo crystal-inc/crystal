@@ -44,7 +44,10 @@ import {
   observeAgentTurnSent,
 } from '@/features/product-analytics/core/observe';
 import { activeAgentTurn } from '../domain/agentTimeline';
-import { uploadAgentAttachments } from './uploadAgentAttachments';
+import {
+  AttachmentUploadError,
+  uploadAgentAttachments,
+} from './uploadAgentAttachments';
 import {
   createAgentCanvasActivityRegistry,
   type AgentCanvasActivityRegistry,
@@ -974,6 +977,8 @@ export function createAgentSessionService(
         ...existingLocalFiles,
       ];
       const remote: AiAttachmentRef[] = [];
+      const usesDeviceFiles =
+        request.onDevice || sessionLocations.get(sessionId) === 'device';
       const register = deviceId
         ? request.onDevice
           ? localDevice?.localFile?.bind(localDevice)
@@ -981,14 +986,29 @@ export function createAgentSessionService(
         : undefined;
       const localPaths = new Map<string, string>();
       for (const attachment of attachments) {
-        if (!register || !attachment.path || attachment.kind === 'link') {
+        // Without path registration, only the on-device helper can stage a file.
+        const canStageOnDevice =
+          request.onDevice && request.upload && attachment.kind !== 'folder';
+        if (
+          !usesDeviceFiles ||
+          !attachment.path ||
+          attachment.kind === 'link' ||
+          (!register && canStageOnDevice)
+        ) {
           remote.push(attachment);
           continue;
         }
+        if (!deviceId || !register)
+          throw new AttachmentUploadError('unreadable', attachment.name);
         const file = await register({
           action: 'register',
           path: attachment.path,
           kind: attachment.kind === 'folder' ? 'directory' : 'file',
+        }).catch((cause) => {
+          assertMutation(request);
+          throw new AttachmentUploadError('unreadable', attachment.name, {
+            cause,
+          });
         });
         assertMutation(request);
         if (
@@ -997,7 +1017,7 @@ export function createAgentSessionService(
           (attachment.kind === 'folder') !==
             (file.mediaType === 'inode/directory')
         )
-          throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
+          throw new AttachmentUploadError('unreadable', attachment.name);
         localPaths.set(attachment.id, file.path);
         localFiles.push({
           deviceId: file.deviceId,
