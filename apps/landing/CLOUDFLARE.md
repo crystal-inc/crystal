@@ -29,10 +29,10 @@ The D1 Database ID is a non-secret resource identifier and belongs in `wrangler.
 
 The public backend address (`API_PUBLIC_ORIGIN`) is set in `wrangler.jsonc`.
 In Cloudflare, open **Workers & Pages → crystal-landing → Settings → Variables and Secrets**
-and add `PRODUCT_INVITES_LANDING_KEY` as a Secret. Use the same value as in
+and add `LANDING_API_KEY` as a Secret. Use the same value as in
 `/etc/crystal/api.env` on OVH. The existing GitHub deployment credentials only
 authenticate the deploy. For local testing, override `API_PUBLIC_ORIGIN` and set
-a test `PRODUCT_INVITES_LANDING_KEY` in your local Worker bindings.
+a test `LANDING_API_KEY` in your local Worker bindings.
 
 Deploy the backend with `POST /auth/product-invites/public/download`
 and deploy the Worker together before sending invite emails with download
