@@ -106,6 +106,23 @@ for (const changes of [
     ])
       assert.ok(!result.stderr.includes(v));
   });
+test('landing API credentials are independent of optional product invites', () => {
+  const landingKey = 'A'.repeat(43);
+  const tokenKey = 'B'.repeat(42) + 'A';
+  assert.equal(check({ LANDING_API_KEY: landingKey }).status, 0);
+  assert.equal(check({ LANDING_API_KEY: landingKey, PRODUCT_INVITES_TOKEN_KEY: tokenKey }).status, 0);
+  for (const invalid of [
+    { LANDING_API_KEY: 'short' },
+    { PRODUCT_INVITES_TOKEN_KEY: tokenKey },
+    { LANDING_API_KEY: landingKey, PRODUCT_INVITES_TOKEN_KEY: 'short' },
+    { LANDING_API_KEY: landingKey, PRODUCT_INVITES_TOKEN_KEY: landingKey },
+  ]) {
+    const result = check(invalid);
+    assert.equal(result.status, 1);
+    assert.ok(!result.stderr.includes(landingKey));
+    assert.ok(!result.stderr.includes(tokenKey));
+  }
+});
 const providers = {
   AUTH_GOOGLE_CLIENT_ID: 'google-client',
   AUTH_GOOGLE_CLIENT_SECRET: 'google-secret-fixture',
