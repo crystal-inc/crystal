@@ -1796,9 +1796,8 @@ describe('AgentChat compounds', () => {
     view.rerender(content());
     act(() => vi.advanceTimersByTime(2_000));
     expect(screen.getByRole('status').textContent).toBe('Thinking…');
-    expect(
-      group.querySelector('summary .agent-chat-current-label')?.textContent,
-    ).toBe('Thinking…');
+    expect(screen.queryByRole('group', { name: 'Running command' })).toBeNull();
+    expect(screen.queryByText('Failed')).toBeNull();
     append({ kind: 'turn.completed' });
     view.rerender(content());
     expect(screen.queryByRole('status')).toBeNull();

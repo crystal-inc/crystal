@@ -3,6 +3,7 @@ import type {
   AgentSessionStreamItem,
 } from '@repo/api-contracts';
 import { devTrace } from '@repo/shared';
+import { AGENT_RECONNECT_DELAYS_MS, LOST_AGENT_RECONNECT_DELAY_MS } from '@/features/ai-agent/agentReconnectDelays';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { consumeStream } from './eventStreamIteration';
 import { normalizeAgentTimelineEvent } from '../compatibility/index';
@@ -42,9 +43,6 @@ export const EMPTY_AGENT_TIMELINE_SNAPSHOT: AgentTimelineSnapshot = {
   connection: 'connecting',
   pending: [],
 };
-export const AGENT_STREAM_RECONNECT_DELAYS_MS: readonly number[] = [
-  250, 1_000, 2_000, 5_000,
-];
 /** Answers that will not change by asking again: the session is gone or no longer ours. */
 const FINAL_CODES = new Set([
   'AGENT_NOT_FOUND',
@@ -168,7 +166,8 @@ function activeCanvasTargetsAfterEvent(
  * One session's event log, followed live: opens `events(sinceSeq)`, folds what arrives, and on a
  * dropped or ended stream retries from the last folded `seq` with bounded backoff (250 ms → 5 s).
  * Only new durable events reset retries; replay/control frames cannot hide a broken connection.
- * Re-delivered seqs are ignored. Exhaustion exposes Retry; final access failures close the stream.
+ * Re-delivered seqs are ignored. Exhaustion exposes Retry and probes at a lower rate.
+ * Final access failures close the stream.
  */
 export function createAgentTimelineStream(input: {
   open: OpenAgentEvents;
@@ -245,7 +244,7 @@ export function createAgentTimelineStream(input: {
       latestCommits.delete(latestCommits.keys().next().value!);
     while (current.size > 128) current.delete(current.keys().next().value!);
   };
-  const delays = input.reconnectDelaysMs ?? AGENT_STREAM_RECONNECT_DELAYS_MS;
+  const delays = input.reconnectDelaysMs ?? AGENT_RECONNECT_DELAYS_MS;
   const sleep = input.sleep ?? sleepUnlessAborted;
   const now = input.now ?? Date.now;
   let snapshot = EMPTY_AGENT_TIMELINE_SNAPSHOT;
@@ -329,20 +328,14 @@ export function createAgentTimelineStream(input: {
 
   let failures = 0;
   let retryWait: (() => void) | null = null;
-  const waitForReconnect = async (ms?: number): Promise<void> => {
+  const waitForReconnect = async (ms: number): Promise<void> => {
     if (controller.signal.aborted) return;
     const waiting = new AbortController();
     const wake = () => waiting.abort();
     retryWait = wake;
     controller.signal.addEventListener('abort', wake, { once: true });
     try {
-      if (ms === undefined)
-        await new Promise<void>((resolve) =>
-          waiting.signal.addEventListener('abort', () => resolve(), {
-            once: true,
-          }),
-        );
-      else await sleep(ms, waiting.signal);
+      await sleep(ms, waiting.signal);
     } finally {
       if (retryWait === wake) retryWait = null;
       controller.signal.removeEventListener('abort', wake);
@@ -356,7 +349,9 @@ export function createAgentTimelineStream(input: {
           snapshot.timeline.lastSeq,
           controller.signal,
         );
-        setConnection('live');
+        // A reader can open before the underlying request succeeds. Keep the
+        // warning during a background probe until replay or new progress arrives.
+        if (snapshot.connection !== 'lost') setConnection('live');
         await consumeStream(events, (event) => {
           if ('kind' in event) {
             // The `caught-up` control item; a `stream.ready` on this connection may already have certified it.
@@ -391,7 +386,7 @@ export function createAgentTimelineStream(input: {
       notify({ kind: 'disconnected' });
       if (failures >= delays.length) {
         setConnection('lost');
-        await waitForReconnect();
+        await waitForReconnect(LOST_AGENT_RECONNECT_DELAY_MS);
       } else {
         setConnection('reconnecting');
         const delay = delays[failures++]!;

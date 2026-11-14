@@ -582,7 +582,7 @@ it('preserves a running turn when reconnect retries run out and retries the same
   try {
     await vi.advanceTimersByTimeAsync(0);
     release();
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(8_250);
     expect(open).toHaveBeenCalledTimes(5);
     expect(stream.getSnapshot().connection).toBe('lost');
     expect(stream.getSnapshot().timeline.turns[0]?.phase).toBe('running');
@@ -594,6 +594,34 @@ it('preserves a running turn when reconnect retries run out and retries the same
     expect(open).toHaveBeenCalledTimes(6);
     expect(open).toHaveBeenLastCalledWith(1, expect.any(AbortSignal));
     expect(stream.getSnapshot().connection).toBe('live');
+  } finally {
+    stream.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it('catches up automatically after an outage outlasts the initial reconnect attempts', async () => {
+  vi.useFakeTimers();
+  let available = false;
+  const open = vi.fn<OpenAgentEvents>(async (since, signal) => {
+    if (since > 0 && !available) throw new TypeError('API restarting');
+    return (async function* () {
+      if (since === 0) yield event(1, { kind: 'turn.started', ordinal: 1 });
+      else yield event(2, { kind: 'turn.completed' });
+      yield { kind: 'caught-up' as const, seq: since === 0 ? 1 : 2 };
+      if (since > 0) yield* hangUntil(signal);
+    })();
+  });
+  const stream = createAgentTimelineStream({ open });
+  try {
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(stream.getSnapshot().connection).toBe('lost');
+    expect(open).toHaveBeenCalledTimes(5);
+    available = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(open).toHaveBeenLastCalledWith(1, expect.any(AbortSignal));
+    expect(stream.getSnapshot().connection).toBe('live');
+    expect(stream.getSnapshot().timeline.turns[0]?.phase).toBe('completed');
   } finally {
     stream.dispose();
     vi.useRealTimers();
