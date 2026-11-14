@@ -277,6 +277,34 @@
 .successAction {
   margin-top: 36px;
 }
+.accessScreen {
+  --access-inline-padding: clamp(28px, 6vw, 72px);
+  --access-top-padding: clamp(24px, 4vw, 48px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: var(--access-top-padding) var(--access-inline-padding) 22px;
+}
+.accessBrand {
+  position: absolute;
+  top: var(--access-top-padding);
+  left: var(--access-inline-padding);
+}
+.accessScreen .brand {
+  color: #17191f;
+}
+.accessScreen .content {
+  flex: 1;
+  padding: 0;
+}
+.accessScreen .description,
+.accessScreen .back,
+.accessScreen .footer,
+.accessScreen .email::placeholder {
+  color: #6d6e78;
+}
 .screen a:focus-visible,
 .submit:focus-visible,
 .consent input:focus-visible {

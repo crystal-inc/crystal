@@ -1,6 +1,7 @@
 name: Landing CI and deployment
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -23,11 +24,11 @@ on:
 permissions:
   contents: read
 
-# Temporarily paused to conserve GitHub Actions minutes.
-# To resume this workflow, change false to true in each job's if condition below.
+# Automatic runs remain paused to conserve GitHub Actions minutes.
+# A manual run from main validates and deploys the landing.
 jobs:
   validate:
-    if: false
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     name: Validate landing
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -76,7 +77,7 @@ jobs:
 
   deploy:
     name: Deploy landing to production
-    if: false && (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
