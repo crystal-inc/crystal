@@ -28,7 +28,7 @@ const at = (
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent chat view', () => {
-  it('hides replayed waits and failed guidance while keeping subagent management visible', () => {
+  it('hides failed tools while keeping successful and running tools visible', () => {
     const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
       at({ kind: 'turn.started', ordinal: 1 }),
       at({
@@ -102,9 +102,11 @@ describe('agent chat view', () => {
         label: 'Sending message to subagents',
         status: 'completed',
       },
-      { kind: 'tool', label: 'Stopping subagent', status: 'failed' },
       { kind: 'tool', label: 'Managing subagents', status: 'running' },
     ]);
+    expect(timeline.turns[0]?.items).toContainEqual(
+      expect.objectContaining({ kind: 'tool', toolCallId: 'cancel', status: 'failed' }),
+    );
   });
 
   it('shows accepted attachment counts before the initial turn event arrives', () => {

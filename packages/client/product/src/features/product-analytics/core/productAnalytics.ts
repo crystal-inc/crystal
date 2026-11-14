@@ -1,5 +1,6 @@
 import type { CollectionReceipt } from '@/features/analytics-privacy/collectionReceipt';
 import type { AnalyticsPrivacyPolicy } from '@repo/api-contracts';
+import { AgentAnalyticsOriginSchema } from '@repo/api-contracts';
 import type {
   AnalyticsData,
   ProductAnalyticsAck,
@@ -292,6 +293,17 @@ export function createProductAnalytics(input: {
     generation: () => lifetime,
     canCapture: () =>
       input.permitted?.() !== false && !!consent?.purposes.product,
+    async agentOrigin(accountId: string, storage: 'local' | 'hosted') {
+      const authority = fence?.authority;
+      const capturedLifetime = lifetime;
+      if (closed || input.mode !== 'remote' || account !== accountId || input.permitted?.() === false || !consent?.purposes.product || !authority)
+        return;
+      const installId = await input.store.installationId();
+      if (closed || lifetime !== capturedLifetime || account !== accountId || input.permitted?.() === false || !consent?.purposes.product || !sameAuthority(authority, fence?.authority ?? null))
+        return;
+      const origin = AgentAnalyticsOriginSchema.safeParse({ consent: authority, installId, launchId, platform: input.platform, build: input.build, storage });
+      return origin.success ? origin.data : undefined;
+    },
     capture(
       data: AnalyticsData,
       context: Partial<Context> = {},
@@ -467,4 +479,8 @@ export function bindAccountProductTracker(
 
 export function canCollectProduct(): boolean {
   return installed?.canCapture() ?? false;
+}
+
+export function captureAgentAnalyticsOrigin(accountId: string, storage: 'local' | 'hosted') {
+  return installed?.agentOrigin(accountId, storage).catch(() => undefined);
 }

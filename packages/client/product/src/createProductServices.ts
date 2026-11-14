@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { agentTurnIdFromModelInputId } from '@repo/api-contracts';
+import { AGENT_ANALYTICS_HEADER, agentTurnIdFromModelInputId } from '@repo/api-contracts';
+import { captureAgentAnalyticsOrigin } from './features/product-analytics/core/productAnalytics';
+import { syncLocalAgentAnalytics } from './features/agent/local/syncLocalAgentAnalytics';
 import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentBytes';
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
@@ -301,6 +303,10 @@ export function createProductServices(options: {
           if (!captured) throw new ProductCapabilityUnavailableError();
           next.headers.set('x-crystal-local-library', captured.libraryId);
         }
+        if (localAgentProcedure(request) === 'sendMessage') {
+          const analytics = await captureAgentAnalyticsOrigin(accountId, getWorkspaceOriginKind(documentId ?? '') === 'hosted' ? 'hosted' : 'local');
+          if (analytics) next.headers.set(AGENT_ANALYTICS_HEADER, JSON.stringify(analytics));
+        }
         return localAgent.fetch(next);
       },
     };
@@ -356,6 +362,21 @@ export function createProductServices(options: {
       : {}),
   });
   const nativeLibraries = new Set<string>();
+  const agentAnalyticsLibraries = new Set<string>();
+  if (full && localAgent) agentAnalyticsLibraries.add(hostedAgentLibraryId(env.VITE_API_URL));
+  const scheduleAgentAnalytics = localAgent && env.VITE_ANALYTICS_MODE === 'remote'
+    ? syncLocalAgentAnalytics({
+        accountId,
+        host: localAgent,
+        api: createAccountApiClient({ session, userId: accountId }).productAnalytics,
+        signal: lifetime.signal,
+        libraries: agentAnalyticsLibraries,
+        isAuthenticated() {
+          const snapshot = session.getSnapshot();
+          return snapshot.status === 'authenticated' && snapshot.principal.userId === accountId;
+        },
+      })
+    : undefined;
   const nativeCatalogClosers = new Set<() => Promise<void>>();
   const catalogRecovery = new Set<() => Promise<PendingRecoveryPart>>();
   const drainLocal = async () => {
@@ -421,6 +442,8 @@ export function createProductServices(options: {
       throw new Error('Local library selection does not match its owner');
     }
     nativeLibraries.add(library.libraryId);
+    agentAnalyticsLibraries.add(library.libraryId);
+    scheduleAgentAnalytics?.();
     let catalog: WorkspaceCatalog | undefined;
     try {
       signal?.throwIfAborted();
@@ -649,7 +672,10 @@ export function createProductServices(options: {
         })
       : undefined;
     return {
-      api: createHostedCatalogApi(scope, origin),
+      api: createHostedCatalogApi(scope, origin, undefined, async () => {
+        const analytics = await captureAgentAnalyticsOrigin(accountId, 'hosted');
+        return analytics && JSON.stringify(analytics);
+      }),
       // Share only identical captured access contexts; never log this in-memory key.
       eventScope: JSON.stringify([
         scope.endpoint,
@@ -698,9 +724,11 @@ export function createProductServices(options: {
         assertFull();
         if (documentId === undefined) return localAgentRequest;
         if (getWorkspaceOriginKind(documentId) !== 'hosted') return undefined;
+        const libraryId = hostedAgentLibraryId(env.VITE_API_URL);
+        agentAnalyticsLibraries.add(libraryId);
         return localAgentRequestFor(
           documentId,
-          hostedAgentLibraryId(env.VITE_API_URL),
+          libraryId,
           agentOrigin?.signal,
         );
       },
