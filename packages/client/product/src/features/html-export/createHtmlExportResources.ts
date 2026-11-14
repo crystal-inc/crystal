@@ -9,6 +9,7 @@ import {
 import { createRegisteredFontSources } from './createRegisteredFontSources';
 import { findDocumentFont } from '@repo/workspace/resources';
 import { fontTupleKey } from '@repo/engine/nodes';
+import { programFillKey } from './programFillKey';
 
 /** Export-call-owned buffers; exact document fonts take precedence over the catalog. */
 export function createHtmlExportResources(
@@ -22,6 +23,8 @@ export function createHtmlExportResources(
       { readonly width: number; readonly height: number }
     >;
     onImageSizeRequested?: (source: string) => void;
+    /** Program fills drawn ahead of serialization (`rasterizeProgramFills`). */
+    programFills?: ReadonlyMap<string, string>;
   } = {},
 ): HtmlExportResources {
   const max = options.maxResourceBytes ?? 24 * 1024 * 1024;
@@ -31,6 +34,7 @@ export function createHtmlExportResources(
     if (usedBytes > max) throw new HtmlExportLimitError('bytes');
   };
   const imageUrls = new Map<string, string | null>();
+  const chargedStills = new Set<string>();
   const fontSources = new Map<string, readonly HtmlFontSource[]>();
   let documentFonts: ReturnType<WorkspaceDoc['getFonts']> | undefined;
   const fontDataUrl = (bytes: Uint8Array): string => {
@@ -65,6 +69,16 @@ export function createHtmlExportResources(
         } else imageUrls.set(source, null);
       }
       return imageUrls.get(source) ?? null;
+    },
+    programFill(nodeId, fillIndex) {
+      const key = programFillKey(nodeId, fillIndex);
+      const still = options.programFills?.get(key) ?? null;
+      // Charged once, like an image read more than once.
+      if (still && !chargedStills.has(key)) {
+        chargedStills.add(key);
+        charge(still.length);
+      }
+      return still;
     },
     imageSize(source) {
       options.onImageSizeRequested?.(source);

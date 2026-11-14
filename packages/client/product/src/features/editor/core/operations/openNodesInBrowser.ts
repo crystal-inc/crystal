@@ -12,6 +12,7 @@ import { getCurrentDoc } from '../engine/currentDoc';
 import { svgExportSceneContext } from './svgExportSceneContext';
 import { nodeImageSources } from '@repo/engine/nodes';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
+import { rasterizeProgramFills } from '@/features/html-export/rasterizeProgramFills';
 import { loadHtmlImageSize } from '@/features/html-export/loadHtmlImageSize';
 import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
 import { createBrowserPreviewDocument } from '@/features/html-export/browserPreviewDocument';
@@ -56,6 +57,15 @@ export async function openNodesInBrowser(
         }),
       );
     }
+    // A browser cannot run a program: each program fill becomes a still of
+    // its first frame, drawn ahead because the serializer reads synchronously.
+    const additionalRoots = collectNavigateClosure(graph, input.nodeIds);
+    const programFills = doc
+      ? await rasterizeProgramFills(doc, graph, [
+          ...input.nodeIds,
+          ...additionalRoots,
+        ])
+      : new Map<string, string>();
     const sizeRequests = new Set<string>();
     const serialize = () =>
       serializeNodesToHtml(graph, input.nodeIds, {
@@ -66,12 +76,13 @@ export async function openNodesInBrowser(
           images,
           imageSizes,
           onImageSizeRequested: (source) => sizeRequests.add(source),
+          programFills,
         }),
         scene: svgExportSceneContext(doc, graph),
         maxBytes: input.maxBytes,
         behavior: {
           host: 'standalone',
-          additionalRoots: collectNavigateClosure(graph, input.nodeIds),
+          additionalRoots,
         },
       });
     let result = serialize();
