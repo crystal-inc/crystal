@@ -20,6 +20,7 @@ import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import { useEditorTabsBinding } from '@/features/editor/core/hooks/useEditorTabsBinding';
 import type { CanvasResourceDescriptor } from '@/features/editor/core/editor-space/editorSpace';
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { useRolloutFeature } from '@/features/rollouts/useRolloutFeature';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
@@ -37,6 +38,11 @@ vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
 vi.mock('@/shared/utils/keyboard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/utils/keyboard')>()),
   isApplePlatform: true,
+}));
+
+vi.mock('@/features/rollouts/useRolloutFeature', async (load) => ({
+  ...(await load<typeof import('@/features/rollouts/useRolloutFeature')>()),
+  useRolloutFeature: vi.fn(() => true),
 }));
 
 const pageView = vi.hoisted(() => ({
@@ -468,6 +474,50 @@ describe('editor work space', () => {
       expect(send).toHaveBeenCalledOnce();
     },
   );
+
+  it('keeps Design available and hides Code when the rollout is disabled', async () => {
+    vi.mocked(useRolloutFeature).mockReturnValue(false);
+    try {
+      const { user, fake } = await renderEditor();
+      expect(screen.queryByRole('button', { name: 'Code' })).toBeNull();
+      expect(screen.getByTestId('editor-canvas')).toBeTruthy();
+      expect(
+        screen.queryByRole('tablist', { name: 'Code preview tabs' }),
+      ).toBeNull();
+      await user.click(
+        screen.getByRole('button', { name: 'Send canvas prompt' }),
+      );
+      const send = vi.mocked(fake.service.sendMessage);
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      const [{ sessionId, text, editorContext }] = send.mock.lastCall!;
+      expect(editorContext).not.toHaveProperty('mode');
+      const { turnId } = await send.mock.results[0]!.value;
+      act(() =>
+        fake.emit(
+          sessionId,
+          turnId,
+          { kind: 'turn.queued', ordinal: 1, text, attachmentIds: [] },
+          {
+            kind: 'artifact.available',
+            toolCallId: 'old-code-card',
+            artifact: {
+              kind: 'ui',
+              component: 'action-card',
+              id: 'ui:old-code-card',
+              title: 'Open Code mode',
+              action: { type: 'open-code-mode' },
+              references: [],
+            },
+          },
+          { kind: 'turn.completed' },
+        ),
+      );
+      await screen.findByText(text);
+      expect(screen.queryByText('Open Code mode')).toBeNull();
+    } finally {
+      vi.mocked(useRolloutFeature).mockReturnValue(true);
+    }
+  });
 
   it('opens a chat browser card in the Code preview without creating a Space', async () => {
     const url = 'https://example.com/preview';

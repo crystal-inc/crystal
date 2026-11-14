@@ -9,6 +9,7 @@ import {
   createContext,
   use,
   useCallback,
+  useLayoutEffect,
   useState,
   useRef,
   useSyncExternalStore,
@@ -35,6 +36,7 @@ import {
 } from './codeModePresentation';
 
 const Context = createContext<CodeModePresentation | null>(null);
+const AvailableContext = createContext(false);
 const ProjectContext = createContext<ReturnType<
   typeof createCodeModeProject
 > | null>(null);
@@ -46,7 +48,13 @@ const design = () => 'design' as const;
 const app = () => 'app' as const;
 const noBounds = () => null;
 
-export function CodeModeProvider({ children }: { children: ReactNode }) {
+export function CodeModeProvider({
+  children,
+  enabled = import.meta.env.DEV,
+}: {
+  children: ReactNode;
+  enabled?: boolean;
+}) {
   const session = useCanvasSession();
   const editor = useEditorSpace();
   const tabs = useOptionalEditorTabsOwner();
@@ -55,7 +63,9 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
     session.document.id,
     binding?.ref ?? getWorkspaceDocumentRef(session.document),
   );
+  const available = useRef(enabled);
   const canEnterCode = () => {
+    if (!available.current) return false;
     const current = tabs?.controller.getSnapshot();
     const key = current?.contextWorkspaceKey ?? current?.contextWorkspaceId;
     if (key && key !== identity.key && key !== identity.legacyKey) return false;
@@ -101,6 +111,10 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
       assertCanEdit: () => assertWorkspaceCanEdit(session.document),
     });
   });
+  useLayoutEffect(() => {
+    available.current = enabled;
+    owner.refreshMode();
+  }, [enabled, owner]);
   const generation = useRef(0);
   useMountEffect(() => {
     const current = ++generation.current;
@@ -242,13 +256,20 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
     return disconnect ?? undefined;
   });
   return (
-    <Context value={owner}>
-      <ProjectContext value={project}>
-        {tabs && editor ? <ProjectPreviewConnection project={project} /> : null}
-        {children}
-      </ProjectContext>
-    </Context>
+    <AvailableContext value={enabled}>
+      <Context value={owner}>
+        <ProjectContext value={project}>
+          {enabled && tabs && editor ? (
+            <ProjectPreviewConnection project={project} />
+          ) : null}
+          {children}
+        </ProjectContext>
+      </Context>
+    </AvailableContext>
   );
+}
+export function useCodeModeAvailable() {
+  return use(AvailableContext);
 }
 export function useCodeModeOwner() {
   return use(Context);
