@@ -99,6 +99,7 @@ export default defineConfig({
             './__tests__/_setup/resizeObserver.ts',
             './__tests__/_setup/elementBox.ts',
             './__tests__/_setup/pointerEvents.ts',
+            './__tests__/_setup/scrubPixels.ts',
             // jsdom ships no canvas, so the in-thread caret/selection layout
             // has nothing to measure with. The deterministic stand-in lives in
             // test setup rather than in production source.

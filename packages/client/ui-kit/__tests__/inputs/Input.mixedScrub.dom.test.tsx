@@ -71,7 +71,8 @@ describe('<Input mixed> scrub', () => {
 
     // Same fixture, same gesture, one flag apart — so the case above is the
     // guard doing its work and not the harness failing to drive a scrub at all.
-    expect(commits).toEqual([20]);
+    // Three steps every four pixels: 20px is 15.
+    expect(commits).toEqual([15]);
     expect(HTMLElement.prototype.requestPointerLock).toHaveBeenCalledTimes(1);
     // The affordance is back with the gesture, which is what makes its absence
     // above a statement about `mixed` rather than about this component.
