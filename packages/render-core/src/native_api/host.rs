@@ -632,6 +632,11 @@ impl RenderHost {
         self.send(Msg::SetDebugTiles { on })
     }
 
+    /// Pause or resume program animation on the canvas.
+    pub fn set_programs_paused(&self, paused: bool) -> Result<(), HostDead> {
+        self.send(Msg::SetProgramsPaused { paused })
+    }
+
     pub fn set_phantom_check(&self, on: bool) -> Result<(), HostDead> {
         self.send(Msg::SetPhantomCheck { on })
     }

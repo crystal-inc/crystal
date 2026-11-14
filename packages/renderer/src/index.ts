@@ -276,6 +276,10 @@ export { LodSystem } from './systems/LodSystem';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
+export {
+  ProgramInteractionHandler,
+  PROGRAM_INTERACTION_KEY,
+} from './interactions/handlers/ProgramInteractionHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export {

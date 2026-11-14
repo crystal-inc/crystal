@@ -1405,6 +1405,10 @@ fn handle(
             state.set_debug_tiles(on);
             true
         }
+        Msg::SetProgramsPaused { paused } => {
+            state.set_programs_paused(paused);
+            true
+        }
         Msg::SetPhantomCheck { on } => {
             state.set_phantom_check(on);
             true

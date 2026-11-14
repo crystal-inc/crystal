@@ -247,6 +247,34 @@ fn time_comes_from_the_injected_clock() {
     assert!(red.abs_diff(153) <= 1, "time 0.2 s → red {red}");
 }
 
+#[test]
+fn paused_programs_hold_their_first_frame_and_ask_for_no_frames() {
+    let mut state = scene(&[node(1, (100.0, 100.0, 200.0, 200.0), LIVE)]);
+    let clock = TestClock::new();
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    assert!(red_at(&mut state, 200, 200) > 1, "animating before the pause");
+
+    state.set_programs_paused(true);
+    frame_at(&mut state, &clock);
+    assert!(red_at(&mut state, 200, 200) <= 1, "paused: drawn at time 0");
+    assert!(!state.needs_animation_frame(0.0), "paused: no frame asked for");
+    clock.advance_ms(500.0);
+    frame_at(&mut state, &clock);
+    assert!(red_at(&mut state, 200, 200) <= 1, "paused: time stays at 0");
+
+    // Resuming starts the clock over and animates again.
+    state.set_programs_paused(false);
+    frame_at(&mut state, &clock);
+    assert!(state.needs_animation_frame(0.0), "resumed: animating");
+    clock.advance_ms(200.0);
+    frame_at(&mut state, &clock);
+    let red = red_at(&mut state, 200, 200);
+    assert!(red.abs_diff(153) <= 1, "resumed at time 0.2 s → red {red}");
+}
+
 /// A variant (off screen at 5000,5000) whose child rect paints the time
 /// program, and `count` instances of it on screen.
 fn instanced_scene(count: u32, instance_origin: f32) -> RenderState {

@@ -20,6 +20,7 @@ import {
   TextTool,
   CommentTool,
   AiTool,
+  LiveModeTool,
 } from '@/features/editor/ui/toolbar/tools';
 import {
   FrameMenuTrigger,
@@ -117,8 +118,9 @@ export function EditorToolBars({
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
           <TextTool />
-          <Toolbar.Separator />
           <CommentTool />
+          <Toolbar.Separator />
+          <LiveModeTool />
         </Toolbar.Bar>
       </ReactProfilerBoundary>
       {aiAvailable ? (

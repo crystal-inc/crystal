@@ -117,6 +117,7 @@ import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
  *                       |                     |   → i32 resize status; 0 committed, nonzero retained old surface
  *                       |                     |   (RenderCoreCanvasEngine.applyDensity)
  *   setDebugTiles       | set_debug_tiles     | { on } — bool
+ *   setProgramsPaused   | set_programs_paused | { paused } — bool
  *   setPhantomCheck     | set_phantom_check   | { on } — bool
  *   registerFont        | register_font       | body: [u32 familyId, u32 faceId,
  *                       |                     |        u32 weight, u32 style(italic?1:0),
@@ -910,6 +911,9 @@ export function createTauriRenderCoreHost(
     },
     setDebugTiles(on): void {
       fireVoid('set_debug_tiles', { on });
+    },
+    setProgramsPaused(paused): void {
+      fireVoid('set_programs_paused', { paused });
     },
     setPhantomCheck(on): void {
       fireVoid('set_phantom_check', { on });
