@@ -25,6 +25,7 @@
 }
 
 :root {
+  --landing-preview-radius: 14px;
   /* The closing chapters share one vertical rhythm, independent of the tour. */
   --landing-chapter-height: max(760px, 100svh);
   --landing-chapter-padding: clamp(128px, 14svh, 200px);
@@ -271,7 +272,7 @@ body:has([data-invite-confirmation]) {
   flex: 1;
   min-height: 0;
   margin-top: clamp(40px, 6vh, 96px);
-  border-radius: 14px;
+  border-radius: var(--landing-preview-radius);
 }
 
 .tour-panel {
@@ -476,9 +477,12 @@ body:has([data-invite-confirmation]) {
     flex-wrap: wrap;
   }
 
+  :root {
+    --landing-preview-radius: 12px;
+  }
+
   .hero-preview {
     margin-top: 56px;
-    border-radius: 12px;
   }
 
   .hero-editor {
