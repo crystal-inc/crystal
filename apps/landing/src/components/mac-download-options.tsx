@@ -103,6 +103,8 @@ export function MacDownloadOptions({
   const installers = { appleSilicon, intel };
   const detected =
     device === 'appleSilicon' || device === 'intel' ? device : null;
+  const unsupported = device === 'other';
+  const showOtherVersion = Boolean(detected) || unsupported;
   const alternatives: Chip[] =
     detected === 'appleSilicon'
       ? ['intel']
@@ -116,59 +118,61 @@ export function MacDownloadOptions({
   }
 
   return (
-    <>
-      {device === 'other' && (
-        <p className={styles.description}>
-          Open this page on your Mac to install Crystal.
-        </p>
+    <div className={downloadStyles.options}>
+      {unsupported && (
+        <button
+          type='button'
+          className={`${styles.submit} ${downloadStyles.unsupported}`}
+          disabled
+        >
+          Only macOS is supported
+        </button>
       )}
-      <div className={downloadStyles.options}>
-        {detected && (
-          <a
-            className={styles.submit}
-            href={installers[detected]}
-            onClick={(event) => handleDownload(event, detected)}
-            onAuxClick={(event) => {
-              if (event.button === 1) handleDownload(event, detected);
-            }}
-            rel='noreferrer'
-          >
-            Download for {chipNames[detected]}
-          </a>
-        )}
-        <details className={downloadStyles.versions}>
-          <summary
-            className={
-              detected
-                ? downloadStyles.disclosure
-                : `${styles.submit} ${downloadStyles.choose}`
-            }
-          >
-            {detected ? 'Other version' : 'Choose your Mac version'}
-          </summary>
-          <div className={downloadStyles.alternatives}>
-            {alternatives.map((chip) => (
-              <a
-                key={chip}
-                className={downloadStyles.secondary}
-                href={installers[chip]}
-                onClick={(event) => handleDownload(event, chip)}
-                onAuxClick={(event) => {
-                  if (event.button === 1) handleDownload(event, chip);
-                }}
-                rel='noreferrer'
-              >
-                Download for {chipNames[chip]}
-              </a>
-            ))}
-            {!detected && (
-              <p className={downloadStyles.hint}>
-                To find your chip, choose Apple menu → About This Mac.
-              </p>
-            )}
-          </div>
-        </details>
-      </div>
-    </>
+      {detected && (
+        <a
+          className={styles.submit}
+          href={installers[detected]}
+          onClick={(event) => handleDownload(event, detected)}
+          onAuxClick={(event) => {
+            if (event.button === 1) handleDownload(event, detected);
+          }}
+          rel='noreferrer'
+        >
+          Download for {chipNames[detected]}
+        </a>
+      )}
+      <details className={downloadStyles.versions}>
+        <summary
+          className={
+            showOtherVersion
+              ? downloadStyles.disclosure
+              : `${styles.submit} ${downloadStyles.choose}`
+          }
+        >
+          {showOtherVersion ? 'Other version' : 'Choose your Mac version'}
+        </summary>
+        <div className={downloadStyles.alternatives}>
+          {alternatives.map((chip) => (
+            <a
+              key={chip}
+              className={downloadStyles.secondary}
+              href={installers[chip]}
+              onClick={(event) => handleDownload(event, chip)}
+              onAuxClick={(event) => {
+                if (event.button === 1) handleDownload(event, chip);
+              }}
+              rel='noreferrer'
+            >
+              Download for {chipNames[chip]}
+            </a>
+          ))}
+          {!detected && (
+            <p className={downloadStyles.hint}>
+              To find your chip, choose Apple menu → About This Mac.
+            </p>
+          )}
+        </div>
+      </details>
+    </div>
   );
 }
