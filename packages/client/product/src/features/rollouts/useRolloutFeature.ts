@@ -1,11 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { RolloutFeature } from '@repo/api-contracts/product-access';
 import { env } from '@/env';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
-
-export const rolloutFeatures = { codeMode: 'code-mode' } as const;
-type RolloutFeature = (typeof rolloutFeatures)[keyof typeof rolloutFeatures];
 
 const noSession = () => null;
 const noSubscribe = () => () => {};

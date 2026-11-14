@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+export const rolloutFeatures = { codeMode: 'code-mode' } as const;
+export type RolloutFeature = (typeof rolloutFeatures)[keyof typeof rolloutFeatures];
+
 export const productEditionSchema = z.enum(['free', 'pro']);
 export type ProductEdition = z.infer<typeof productEditionSchema>;
 
