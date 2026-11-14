@@ -35,7 +35,11 @@ function resetTilt(event: PointerEvent<HTMLDivElement>) {
   event.currentTarget.style.removeProperty('--pointer-y');
 }
 
-export function InviteConfirmation() {
+function focusHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus({ preventScroll: true });
+}
+
+export function InviteConfirmation({ email }: { email: string }) {
   const [hasWebGL, setHasWebGL] = useState(false);
   useMountEffect(() => {
     if (typeof WebGL2RenderingContext === 'undefined') return;
@@ -48,6 +52,7 @@ export function InviteConfirmation() {
   return (
     <div
       className={styles.stage}
+      data-invite-confirmation
       onPointerMove={tilt}
       onPointerDown={(event) => {
         if (event.pointerType === 'touch') {
@@ -82,15 +87,19 @@ export function InviteConfirmation() {
           )}
         </div>
         <CrystalMark className={styles.mark} solid />
-        <h1
-          className={styles.title}
-          ref={(heading) => {
-            heading?.focus();
-          }}
-          tabIndex={-1}
-        >
-          Check your email
-        </h1>
+        <div>
+          <h1
+            aria-describedby='invite-confirmation-email'
+            className={styles.title}
+            ref={focusHeading}
+            tabIndex={-1}
+          >
+            Check your email
+          </h1>
+          <p className={styles.email} id='invite-confirmation-email' dir='auto'>
+            {email}
+          </p>
+        </div>
       </div>
     </div>
   );
