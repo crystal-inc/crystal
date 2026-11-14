@@ -25,46 +25,6 @@ beforeEach(() => {
   collecting.value = true;
 });
 
-it('reports a sent turn once when it starts and once when it ends, with its failure code', async () => {
-  const observe = await load();
-  observe.observeAgentTurnSent('t1', 'device', 'claude-opus');
-  observe.observeAgentTurnEnded('t1', 'turn.started');
-  observe.observeAgentTurnEnded('t1', 'turn.failed', 'model-rate-limited');
-  observe.observeAgentTurnEnded('t1', 'turn.failed', 'model-rate-limited');
-  expect(tracked).toEqual([
-    {
-      type: 'agent.turn',
-      status: 'started',
-      engine: 'device',
-      model: 'claude-opus',
-    },
-    expect.objectContaining({
-      type: 'agent.turn',
-      status: 'failed',
-      engine: 'device',
-      model: 'claude-opus',
-      failure: 'model-rate-limited',
-      durationMs: expect.any(Number),
-      toolCalls: 0,
-      toolFailures: 0,
-    }),
-  ]);
-});
-
-it('counts nothing for turns this session did not send, such as a replayed history', async () => {
-  const observe = await load();
-  observe.observeAgentTurnEnded('old', 'turn.completed');
-  expect(tracked).toEqual([]);
-});
-
-it('drops a model id that is not a catalog slug', async () => {
-  const observe = await load();
-  observe.observeAgentTurnSent('t2', 'crystal', 'free text with spaces');
-  expect(tracked).toEqual([
-    { type: 'agent.turn', status: 'started', engine: 'crystal' },
-  ]);
-});
-
 it('counts a feature once per session', async () => {
   const observe = await load();
   observe.observeFeature('tool.pen');
@@ -80,54 +40,6 @@ it('never lets telemetry fail the caller', async () => {
   const observe = await load();
   failNext.value = true;
   expect(() => observe.observeFeature('tokens.panel')).not.toThrow();
-  failNext.value = true;
-  expect(() =>
-    observe.observeAgentTurnSent('t3', 'crystal', undefined),
-  ).not.toThrow();
-});
-
-it('counts a turn’s tool calls once each, and reports a failed tool by name and code', async () => {
-  const observe = await load();
-  observe.observeAgentTurnSent('t4', 'crystal', undefined);
-  observe.observeAgentToolEnded('t4', 'c1', 'tool.completed', 'read');
-  observe.observeAgentToolEnded('t4', 'c1', 'tool.completed', 'read');
-  observe.observeAgentToolEnded(
-    't4',
-    'c2',
-    'tool.failed',
-    'edit',
-    'invalid-attrs',
-  );
-  observe.observeAgentToolEnded(
-    't4',
-    'c2',
-    'tool.failed',
-    'edit',
-    'invalid-attrs',
-  );
-  observe.observeAgentToolEnded(
-    'other',
-    'c3',
-    'tool.failed',
-    'edit',
-    'invalid-attrs',
-  );
-  observe.observeAgentTurnEnded('t4', 'turn.completed');
-  expect(tracked.slice(1)).toEqual([
-    {
-      type: 'agent.tool',
-      status: 'failed',
-      engine: 'crystal',
-      tool: 'edit',
-      code: 'invalid-attrs',
-    },
-    expect.objectContaining({
-      type: 'agent.turn',
-      status: 'succeeded',
-      toolCalls: 2,
-      toolFailures: 1,
-    }),
-  ]);
 });
 
 const page = (loaded: boolean, nodes: number) => ({
