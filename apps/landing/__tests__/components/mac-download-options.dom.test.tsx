@@ -68,19 +68,43 @@ describe('MacDownloadOptions', () => {
     expect(
       screen.getAllByRole('link').map((link) => link.getAttribute('href')),
     ).toEqual(['/arm.dmg', '/intel.dmg']);
-    expect(screen.queryByText(/open this page on your Mac/i)).toBeNull();
+    expect(screen.queryByText('Only macOS is supported')).toBeNull();
   });
 
-  it('recognizes an iPad using a desktop user agent as a different device', async () => {
-    vi.stubGlobal('navigator', { userAgent: macUserAgent, maxTouchPoints: 5 });
-    render(<MacDownloadOptions {...release} />);
-    expect(await screen.findByText(/open this page on your Mac/i)).toBeTruthy();
-    expect(
-      screen
-        .getAllByRole('link')
-        .every((link) => link.closest('details:not([open])')),
-    ).toBe(true);
-  });
+  it.each([
+    [
+      'Windows',
+      {
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        userAgentData: { platform: 'Windows' },
+        maxTouchPoints: 0,
+      },
+    ],
+    [
+      'iPad with a desktop user agent',
+      { userAgent: macUserAgent, maxTouchPoints: 5 },
+    ],
+  ])(
+    'disables the primary action on %s and keeps both Mac installers available',
+    async (_, navigator) => {
+      vi.stubGlobal('navigator', navigator);
+      const user = userEvent.setup();
+      render(<MacDownloadOptions {...release} />);
+
+      const primary = await screen.findByRole('button', {
+        name: 'Only macOS is supported',
+      });
+      expect(primary).toHaveProperty('disabled', true);
+
+      const otherVersion = screen.getByText('Other version');
+      expect(otherVersion.closest('details')?.open).toBe(false);
+      await user.click(otherVersion);
+      expect(otherVersion.closest('details')?.open).toBe(true);
+      expect(
+        screen.getAllByRole('link').map((link) => link.getAttribute('href')),
+      ).toEqual(['/arm.dmg', '/intel.dmg']);
+    },
+  );
 
   it('captures one pageview and both deliberate installer clicks without changing either link', async () => {
     const receipt = 'a'.repeat(64);
