@@ -360,7 +360,7 @@ export function createCodeModePresentation(
       if (sameCodeTab(view, mainView())) {
         const floating = pipView();
         const next =
-          replacement(view, candidates, floating, true) ??
+          replacement(view, candidates, dock.detached, true) ??
           floating ??
           CODE_PROJECT_TAB;
         if (next)
@@ -491,42 +491,69 @@ export function createCodeModePresentation(
       active: string | null,
       browserIds: readonly string[],
     ) {
-      const invalid = (tab: CodeModeTab | null) =>
-        tab?.kind === 'design' && tab.id !== null && !designIds.has(tab.id);
-      const designTabs = dock.designTabs.filter((id) => designIds.has(id));
       const base = dock.canvasSourceId;
-      const canvasSourceId =
-        base && !designIds.has(base)
-          ? active && designIds.has(active)
-            ? active
-            : (designIds.values().next().value ?? null)
-          : base;
-      if (
-        designTabs.length === dock.designTabs.length &&
-        canvasSourceId === base &&
-        !invalid(viewOn('canvas')) &&
-        !invalid(viewOn('app'))
-      )
-        return;
+      const baseRemoved = base !== null && !designIds.has(base);
+      const canvasSourceId = baseRemoved
+        ? active && designIds.has(active)
+          ? active
+          : (designIds.values().next().value ?? null)
+        : base;
+      const invalid = (tab: CodeModeTab | null) =>
+        tab?.kind === 'design' &&
+        (tab.id === null ? baseRemoved : !designIds.has(tab.id));
+      const designTabs = dock.designTabs.filter(
+        (id) => designIds.has(id) && id !== canvasSourceId,
+      );
       const main = mainView();
       const floating = pipView();
-      if (invalid(main)) {
-        const candidates = codeModeTabs(dock, browserIds, designIds);
-        const next =
-          replacement(main, candidates, floating, true) ?? CODE_CANVAS_TAB;
-        dock = { ...dock, designTabs, canvasSourceId };
-        assign(
-          next,
-          invalid(floating) ? CODE_CANVAS_TAB : floating,
-          invalid(dock.detached) ? null : dock.detached,
-        );
+      if (
+        designTabs.length === dock.designTabs.length &&
+        !baseRemoved &&
+        !invalid(main) &&
+        !invalid(floating)
+      )
         return;
-      }
-      dock = { ...dock, designTabs, canvasSourceId };
+      const candidates = codeModeTabs(dock, browserIds, designIds);
+      const promoted =
+        baseRemoved && canvasSourceId !== null
+          ? { kind: 'design' as const, id: canvasSourceId }
+          : null;
+      const normalize = (tab: CodeModeTab) =>
+        sameCodeTab(tab, promoted) ? CODE_CANVAS_TAB : tab;
+      const nextMain = normalize(
+        invalid(main)
+          ? (replacement(main, candidates, dock.detached, true) ??
+              CODE_CANVAS_TAB)
+          : main,
+      );
+      const nextPiP = invalid(floating)
+        ? sameCodeTab(nextMain, CODE_CANVAS_TAB)
+          ? CODE_PROJECT_TAB
+          : CODE_CANVAS_TAB
+        : floating && normalize(floating);
+      const remaining = new Set(
+        candidates.filter((tab) => !invalid(tab)).map(codeTabKey),
+      );
+      let history: readonly string[] | undefined = dock.tabActivationHistory
+        ?.filter((key) => remaining.has(key))
+        .map((key) =>
+          promoted && key === codeTabKey(promoted)
+            ? codeTabKey(CODE_CANVAS_TAB)
+            : key,
+        );
+      if (invalid(main))
+        history = rememberActiveTab(history, codeTabKey(nextMain));
+      dock = {
+        ...dock,
+        designTabs,
+        canvasSourceId,
+        tabActivationHistory: history,
+      };
+      const detached = dock.detached;
       assign(
-        main,
-        invalid(floating) ? CODE_CANVAS_TAB : floating,
-        invalid(dock.detached) ? null : dock.detached,
+        nextMain,
+        nextPiP,
+        detached && !invalid(detached) ? normalize(detached) : null,
         false,
       );
     },

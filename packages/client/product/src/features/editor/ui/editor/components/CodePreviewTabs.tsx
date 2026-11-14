@@ -76,7 +76,7 @@ export function CodePreviewTabs({
   const visible = views.filter(({ view }) => !sameCodeTab(view, detached));
   const drag = useCodeModeTabDrag(
     new Map(visible.map(({ id, view }) => [id, view])),
-    actions.drop,
+    actions.openInPip,
   );
   if (!editor?.presentation || !owner) return null;
   return (
@@ -107,12 +107,6 @@ export function CodePreviewTabs({
             draggable: canDock,
             menu: {
               close: closeCanvas ?? closeProject,
-              split: canDock
-                ? {
-                    left: () => actions.openInSplit(view, 'left'),
-                    right: () => actions.openInSplit(view, 'right'),
-                  }
-                : {},
               pip: {
                 open: canDock ? () => actions.openInPip(view) : undefined,
               },

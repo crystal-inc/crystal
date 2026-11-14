@@ -17,7 +17,6 @@ import {
   type PanelSpacePaneId,
   type PanelSpaceSplitSide,
 } from '@/features/editor/core/editor-space/panelSpacePanes';
-import type { SplitSide } from '@/features/editor/core/editor-tabs/editorTabs';
 import type { PaneRect } from '@/features/editor/core/editor-space/workSurfacePanes';
 import type {
   EditorPane,
@@ -62,14 +61,6 @@ export function PanelSpaceSurface({
     panelSpaceContentRect(rects[index]!, inset),
   );
   const canSplit = !!nextPanelSpacePane(panes);
-  const dockTabOnSide = (id: string, side: SplitSide) => {
-    const target = panes[side === 'left' ? 0 : 1];
-    if (panes.length === 1) {
-      editor.dockSpaceTab(id, { kind: 'split', placement: side });
-    } else if (target && isPanelSpacePane(target.id)) {
-      editor.dockSpaceTab(id, { kind: 'pane', paneId: target.id }, true);
-    }
-  };
   const [left, right, bottom] = rects;
   const resize = (side: PanelSpaceSplitSide, share: number) => {
     if (editor.anchor !== null)
@@ -117,7 +108,6 @@ export function PanelSpaceSurface({
               index={index}
               rect={rects[index]!}
               single={panes.length === 1}
-              splitTab={dockTabOnSide}
               canSplit={canSplit && index === panes.length - 1}
               select={selectTab}
               close={closeSpaceTab}
@@ -213,7 +203,6 @@ function SpacePane({
   index,
   rect,
   single,
-  splitTab,
   canSplit,
   select,
   close,
@@ -224,7 +213,6 @@ function SpacePane({
   index: number;
   rect: PaneRect;
   single: boolean;
-  splitTab(id: string, side: SplitSide): void;
   canSplit: boolean;
   select(id: string): void;
   close(id: string): void;
@@ -270,15 +258,6 @@ function SpacePane({
             tab,
             panelId,
             active: id === pane.activeViewId,
-            menu: {
-              split: {
-                left:
-                  single || index !== 0
-                    ? () => splitTab(id, 'left')
-                    : undefined,
-                right: index !== 1 ? () => splitTab(id, 'right') : undefined,
-              },
-            },
             onSelect: () => select(id),
             onClose: () => close(id),
           };

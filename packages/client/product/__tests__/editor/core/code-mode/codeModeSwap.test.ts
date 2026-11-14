@@ -130,6 +130,22 @@ it.each([
   },
 );
 
+it('selects a tucked project preview as the main screen', () => {
+  const { owner, advance } = setup();
+  owner.selectView(CODE_CANVAS_TAB);
+  advance(1);
+  owner.park('right');
+  advance(1);
+  expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
+  expect(owner.isScreenVisible('app')).toBe(false);
+
+  owner.selectView(CODE_PROJECT_TAB);
+  expect(owner.getMainView()).toEqual(CODE_PROJECT_TAB);
+  expect(owner.isScreenVisible('app')).toBe(true);
+  expect(owner.getPipView()).toEqual(CODE_CANVAS_TAB);
+  expect(owner.getTuckedEdge()).toBe('right');
+});
+
 it('returns a closed canvas PiP to the Code tab strip and keeps it closed when selecting a tab', () => {
   const { owner } = setup();
   owner.closePip();
@@ -165,6 +181,36 @@ it('uses the existing browser fallback when a restored Code tab has no history',
   owner.closeView(browser, [project, canvas, browser]);
   expect(owner.getMainView()).toEqual(project);
   expect(owner.getPipView()).toEqual(canvas);
+});
+
+it('returns to the most recently active browser when its tab is also in PiP', () => {
+  const { owner } = setup();
+  const docs = { kind: 'browser', id: 'docs' } as const;
+  const preview = { kind: 'browser', id: 'preview' } as const;
+  const tabs = [CODE_PROJECT_TAB, CODE_CANVAS_TAB, docs, preview];
+  owner.selectView(docs);
+  owner.selectView(preview);
+  owner.placeViewInPip(docs, true, tabs);
+
+  owner.closeView(preview, tabs);
+  expect(owner.getMainView()).toEqual(docs);
+});
+
+it('keeps the surviving page selected when the base page in PiP is deleted', () => {
+  const { owner } = setup();
+  owner.setCanvasSource('first');
+  owner.openCanvasTab('second');
+  owner.placeViewInPip(CODE_CANVAS_TAB, true, [
+    CODE_PROJECT_TAB,
+    CODE_CANVAS_TAB,
+    { kind: 'design', id: 'second' },
+  ]);
+
+  owner.syncCanvasTabs(new Set(['second']), 'second', []);
+  expect(owner.getDockLayout().canvasSourceId).toBe('second');
+  expect(owner.getDockLayout().designTabs).toEqual([]);
+  expect(owner.getMainView()).toEqual(CODE_CANVAS_TAB);
+  expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
 });
 
 it('keeps the project in place when closing its canvas PiP and protects the final canvas', () => {

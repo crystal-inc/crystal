@@ -1,4 +1,8 @@
-import { ContextMenu, Tooltip, TooltipSizeProvider } from '@repo/ui-kit/overlays';
+import {
+  ContextMenu,
+  Tooltip,
+  TooltipSizeProvider,
+} from '@repo/ui-kit/overlays';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { Plus, X } from '@repo/ui-kit/icons';
@@ -6,11 +10,7 @@ import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/pane
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { CONTROL_ROW_INSET } from '@/shared/app-shell/metrics';
-import {
-  TabOptionsMenu,
-  type TabMenuItem,
-  type TabOption,
-} from './TabOptionsMenu';
+import { TabOptionsMenu, type TabOption } from './TabOptionsMenu';
 
 import {
   SpaceTabLabel as PaneTabLabel,
@@ -119,7 +119,6 @@ function PaneTabAddButton({
 }
 
 interface PaneTabMenuActions {
-  split?: { left?: () => void; right?: () => void };
   pip?: { open?: () => void };
   close?: () => void;
 }
@@ -136,37 +135,16 @@ interface PaneTabItem {
   onClose?(): void;
 }
 
-function paneTabMenuItems(
-  menu: PaneTabMenuActions | undefined,
-  onClose: (() => void) | undefined,
-): TabMenuItem[] {
-  const items: TabMenuItem[] = [];
-  const option = (label: string, onSelect?: () => void): TabOption => ({
-    label,
-    disabled: !onSelect,
-    onSelect: onSelect ?? noAction,
-  });
-  if (menu?.split)
+function paneTabMenuItems(menu: PaneTabMenuActions): TabOption[] {
+  const items: TabOption[] = [];
+  if (menu.pip)
     items.push({
-      label: 'Open in split',
-      disabled: !menu.split.left && !menu.split.right,
-      items: [
-        option('Left', menu.split.left),
-        option('Right', menu.split.right),
-      ],
+      label: 'Open in PiP',
+      disabled: !menu.pip.open,
+      onSelect: menu.pip.open ?? noAction,
     });
-  if (menu?.pip) items.push(option('Open in PiP', menu.pip.open));
-  const close = menu?.close ?? onClose;
-  if (close) items.push(option('Close tab', close));
+  if (menu.close) items.push({ label: 'Close tab', onSelect: menu.close });
   return items;
-}
-
-function ContextOption({ item }: { item: TabOption }) {
-  return (
-    <ContextMenu.Item onSelect={item.onSelect} disabled={item.disabled}>
-      {item.label}
-    </ContextMenu.Item>
-  );
 }
 
 function PaneTab({
@@ -182,85 +160,84 @@ function PaneTab({
 }: PaneTabItem) {
   const { ref } = useDraggable(id);
   const [menuOpen, setMenuOpen] = useState(false);
-  const items = paneTabMenuItems(menu, onClose);
+  const items = menu ? paneTabMenuItems(menu) : [];
   const title = useSyncExternalStore(
     tab?.adapter.subscribeMetadata ?? noMetadata,
     () => tab?.adapter.getMetadata?.().title || tab?.title || label || 'View',
   );
   const actionClassName = `${paneTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`;
-  return (
-    <ContextMenu>
-      <ContextMenu.Trigger
-        data-panel-space-tab={id}
-        onContextMenu={() => setMenuOpen(false)}
-        className={`${paneTabShellClassName(active)}
-        data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`}
-      >
-        <Tooltip text={title}>
+  const shell = {
+    'data-panel-space-tab': id,
+    className: `${paneTabShellClassName(active)}
+        data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`,
+  };
+  const content = (
+    <>
+      <Tooltip text={title}>
+        <button
+          id={id}
+          type='button'
+          role='tab'
+          aria-controls={panelId}
+          aria-selected={active}
+          ref={draggable ? ref : undefined}
+          onPointerDown={(event) => {
+            if (draggable && event.button === 0)
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onClick={onSelect}
+          className={`${paneTabLabelClassName} cursor-default touch-none select-none`}
+        >
+          <PaneTabLabel
+            browser={tab?.adapter.descriptor.resource.kind === 'browser'}
+            title={title}
+          />
+        </button>
+      </Tooltip>
+      {onClose ? (
+        <Tooltip label={`Close ${title}`}>
           <button
-            id={id}
             type='button'
-            role='tab'
-            aria-controls={panelId}
-            aria-selected={active}
-            ref={draggable ? ref : undefined}
-            onPointerDown={(event) => {
-              if (draggable && event.button === 0)
-                event.currentTarget.setPointerCapture?.(event.pointerId);
-            }}
-            onClick={onSelect}
-            className={`${paneTabLabelClassName} cursor-default touch-none select-none`}
+            aria-label={`Close ${title}`}
+            className={actionClassName}
+            onClick={onClose}
           >
-            <PaneTabLabel
-              browser={tab?.adapter.descriptor.resource.kind === 'browser'}
-              title={title}
+            <X
+              aria-hidden='true'
+              size={8}
+              viewBox='6 6 12 12'
+              strokeWidth={1.5}
             />
           </button>
         </Tooltip>
-        {onClose ? (
-          <Tooltip label={`Close ${title}`}>
-            <button
-              type='button'
-              aria-label={`Close ${title}`}
-              className={actionClassName}
-              onClick={onClose}
-            >
-              <X
-                aria-hidden='true'
-                size={8}
-                viewBox='6 6 12 12'
-                strokeWidth={1.5}
-              />
-            </button>
-          </Tooltip>
-        ) : menu ? (
-          <TabOptionsMenu
-            name={title}
-            items={items}
-            open={menuOpen}
-            onOpenChange={setMenuOpen}
-            triggerClassName={actionClassName}
-            zIndex={62}
-          />
-        ) : null}
+      ) : menu ? (
+        <TabOptionsMenu
+          name={title}
+          items={items}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          triggerClassName={actionClassName}
+          zIndex={62}
+        />
+      ) : null}
+    </>
+  );
+  if (!menu) return <div {...shell}>{content}</div>;
+  return (
+    <ContextMenu>
+      <ContextMenu.Trigger {...shell} onContextMenu={() => setMenuOpen(false)}>
+        {content}
       </ContextMenu.Trigger>
       <ContextMenu.Content>
-        {items.map((item) =>
-          'items' in item ? (
-            <ContextMenu.Sub key={item.label}>
-              <ContextMenu.SubTrigger disabled={item.disabled}>
-                {item.label}
-              </ContextMenu.SubTrigger>
-              <ContextMenu.SubContent>
-                {item.items.map((option) => (
-                  <ContextOption key={option.label} item={option} />
-                ))}
-              </ContextMenu.SubContent>
-            </ContextMenu.Sub>
-          ) : (
-            <ContextOption key={item.label} item={item} />
-          ),
-        )}
+        {items.map((item) => (
+          <ContextMenu.Item
+            key={item.label}
+            onSelect={item.onSelect}
+            disabled={item.disabled}
+          >
+            {item.label}
+          </ContextMenu.Item>
+        ))}
       </ContextMenu.Content>
     </ContextMenu>
   );

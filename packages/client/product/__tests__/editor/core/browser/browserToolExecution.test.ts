@@ -25,6 +25,7 @@ function fixture({
   let focusedViewId: string | null = null;
   let accessAllowed = true;
   const panes: EditorPane[] = [];
+  let codePip: EditorPaneContent | undefined;
   const screenshots: unknown[] = [];
   const guests: {
     state: BrowserState;
@@ -148,7 +149,9 @@ function fixture({
               !requestedWorkspaceKey ||
               paneWorkspaceKeys.get(pane.anchor) === requestedWorkspaceKey,
           )
-          .flatMap((pane) => pane.tabs),
+          .flatMap((pane) => pane.tabs)
+          .concat(codePip ? [codePip] : []),
+      isCodePipContent: (tab: EditorPaneContent) => tab === codePip,
       getVisibleContents: () =>
         panes.flatMap((pane) =>
           !pane.hidden &&
@@ -211,6 +214,10 @@ function fixture({
     requests,
     create,
     open,
+    tuckInCodePip(tab: EditorPaneContent) {
+      codePip = tab;
+      requests.get(tab.adapter.descriptor.viewId)!.start(() => {});
+    },
     setWorkspaceKey(value: string) {
       currentWorkspaceKey = value;
       paneWorkspaceKeys.set(anchor, value);
@@ -577,6 +584,32 @@ it('captures an existing hidden Space browser without revealing or focusing its 
   expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
     result: { views: [{ selected: false, visible: false, focused: false }] },
   });
+  expect(f.guests).toHaveLength(1);
+});
+
+it('reloads the live browser in a tucked Code PiP without selecting it', async () => {
+  const f = fixture({ managed: true });
+  const tab = f.create('http://localhost:5173/', 'project-preview')!;
+  f.tuckInCodePip(tab);
+  const work = f.execute(
+    { action: 'reload', viewId: 'project-preview' },
+    'reload-preview',
+  );
+  const result = expect(work).resolves.toMatchObject({
+    result: {
+      viewId: 'project-preview',
+      title: 'Reloaded',
+      visible: false,
+      focused: false,
+    },
+    image,
+  });
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  f.guests[0]!.finishReload!();
+  await result;
+  expect(f.panes).toHaveLength(0);
   expect(f.guests).toHaveLength(1);
 });
 

@@ -7,7 +7,10 @@ import {
   useEditorTabsOwner,
   useOptionalEditorTabsOwner,
 } from '../hooks/useEditorTabs';
-import { useEditorSpace } from '../workspace/EditorSpaceContext';
+import {
+  useEditorSpace,
+  type EditorPaneContent,
+} from '../workspace/EditorSpaceContext';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 
@@ -57,25 +60,18 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
           name: project.name,
           workspaceId: document.id,
         };
+        const matches = (content: EditorPaneContent | null) =>
+          content !== null &&
+          !content.adapter.signal.aborted &&
+          content.adapter.browser?.workspaceId === ref.workspaceId &&
+          content.adapter.browser.codeProject?.id === ref.id;
         if (editor.isCodePresentationActive()) {
           if (
-            !editor.openCodeProjectPreview(
-              ref,
-              project.connected === true,
-              false,
-            )
+            !matches(editor.getPresentedContent()) &&
+            !editor.openCodeProjectPreview(ref, project.connected === true)
           )
             throw new Error('The project preview could not be opened.');
-        } else if (
-          !editor
-            .getContents(identity.key)
-            .some(
-              ({ adapter }) =>
-                !adapter.signal.aborted &&
-                adapter.browser?.workspaceId === ref.workspaceId &&
-                adapter.browser.codeProject?.id === ref.id,
-            )
-        ) {
+        } else if (!editor.getContents(identity.key).some(matches)) {
           // An agent can repair a Design preview the user opened without navigating.
           return;
         }

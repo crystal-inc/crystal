@@ -301,27 +301,6 @@ function ownBrowserContent(
     adapter,
     title: initial.title,
     render: render(request),
-    copyBrowserToPane(paneId) {
-      if (controller.signal.aborted) return null;
-      const snapshot = getSnapshot();
-      const viewId = crypto.randomUUID();
-      const url = state.codeProject ? null : (snapshot.url ?? requestedUrl);
-      return ownBrowserContent(
-        {
-          descriptor: {
-            viewId,
-            paneId,
-            resource: { kind: 'browser', key: viewId },
-          },
-          title: metadata.current.title,
-          viewState: null,
-        },
-        host,
-        render,
-        { ...state, url, requestedUrl: url },
-        initialHtml,
-      );
-    },
     close() {
       if (controller.signal.aborted) return;
       controller.abort();
