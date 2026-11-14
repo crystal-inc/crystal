@@ -121,11 +121,7 @@ function renderBare(
       return (
         <Properties.Field>
           <PropertyInput
-            label={
-              <span className='max-w-28 truncate' title={spec.label}>
-                {spec.label}
-              </span>
-            }
+            label={<span className={KNOB_LABEL}>{spec.label}</span>}
             ariaLabel={spec.label}
             ariaDescribedBy={describedBy}
             value={typeof value === 'number' ? value : (spec.default as number)}
@@ -186,7 +182,7 @@ function renderBare(
         );
       };
       return (
-        <ProgramInputRow name={spec.label}>
+        <ProgramInputRow name={spec.label} bare>
           <div className='flex min-w-0 flex-1 gap-1.5'>
             {axis(0, 'X')}
             {axis(1, 'Y')}
@@ -202,22 +198,19 @@ function renderBare(
       );
       return (
         <ProgramInputRow name={spec.label}>
-          <InputRow>
-            <ColorInput
-              paint={{ type: 'solid', color: rgba }}
-              opacity={1}
-              ariaLabel={spec.label}
-              ariaDescribedBy={describedBy}
-              onPaintChange={(paint) => {
-                if (paint.type !== 'solid') return;
-                const { r, g, b, a } = paint.color;
-                emit([r, g, b, a]);
-              }}
-            />
-            {mixed ? (
-              <span className='text-foreground-muted'>Mixed</span>
-            ) : null}
-          </InputRow>
+          <ColorInput
+            paint={{ type: 'solid', color: rgba }}
+            opacity={1}
+            ariaLabel={spec.label}
+            ariaDescribedBy={describedBy}
+            onPaintChange={(paint) => {
+              if (paint.type !== 'solid') return;
+              const { r, g, b, a } = paint.color;
+              emit([r, g, b, a]);
+            }}
+            valueAlign='right'
+          />
+          {mixed ? <span className='text-foreground-muted'>Mixed</span> : null}
         </ProgramInputRow>
       );
     }
@@ -237,7 +230,7 @@ function renderBare(
     case 'choice': {
       const options = spec.options ?? [];
       return (
-        <ProgramInputRow name={spec.label}>
+        <ProgramInputRow name={spec.label} bare>
           {options.length <= SEGMENTED_CHOICE_MAX ? (
             <SegmentedControl
               value={typeof value === 'number' ? String(value) : null}
@@ -272,23 +265,39 @@ function renderBare(
   }
 }
 
+/** The quiet name every knob shows, in its pill or beside its control. */
+const KNOB_LABEL =
+  'block w-20 shrink-0 truncate text-left text-property-label text-app-label-muted';
+
+/**
+ * One knob row: the knob's name, then its control. A control that is a field
+ * on its own (`bare`: a point's two fields, a segmented choice) sits beside
+ * the name; anything else shares one pill with it, as a number knob does.
+ */
 function ProgramInputRow({
   name,
+  bare = false,
   children,
 }: {
   name: string;
+  bare?: boolean;
   children: ReactNode;
 }) {
+  const body = (
+    <>
+      <span className={KNOB_LABEL}>{name}</span>
+      <div className='flex min-w-0 flex-1 items-center justify-end gap-1.5'>
+        {children}
+      </div>
+    </>
+  );
   return (
     <Properties.Field>
-      <div className='flex min-w-0 items-center gap-1.5'>
-        <Properties.Label className='w-20 shrink-0 truncate'>
-          {name}
-        </Properties.Label>
-        <div className='flex min-w-0 flex-1 items-center justify-end'>
-          {children}
-        </div>
-      </div>
+      {bare ? (
+        <div className='flex min-w-0 items-center gap-1.5 pl-2'>{body}</div>
+      ) : (
+        <InputRow className='min-w-0'>{body}</InputRow>
+      )}
     </Properties.Field>
   );
 }

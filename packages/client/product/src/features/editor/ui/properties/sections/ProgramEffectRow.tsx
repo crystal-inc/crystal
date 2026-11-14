@@ -4,17 +4,12 @@ import type {
   ProgramItem,
   ProgramKnobEdit,
 } from '@/features/editor/core/utils/programInputsAcross';
-import {
-  ChevronDown,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Minus,
-} from '@repo/ui-kit/icons';
+import { Eye, EyeOff, Minus } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Properties } from '../index';
 import { ProgramInputs } from '../inputs/ProgramInputs';
 import { useProgramKnobs } from '../hooks/useProgramKnobs';
+import { ProgramRowHeader } from './ProgramRowHeader';
 
 const MISSING_PROGRAM_LABEL = 'Missing program';
 const MIXED_PROGRAM_LABEL = 'Mixed';
@@ -50,7 +45,6 @@ export function ProgramEffectRow({
   const label =
     programId === null ? MIXED_PROGRAM_LABEL : (name ?? MISSING_PROGRAM_LABEL);
   const canExpand = programId !== null && specs.length > 0;
-  const Chevron = expanded && canExpand ? ChevronDown : ChevronRight;
 
   return (
     <div role='group' aria-label={`Effect ${position}`}>
@@ -72,24 +66,12 @@ export function ProgramEffectRow({
           </>
         }
       >
-        {canExpand ? (
-          <button
-            type='button'
-            aria-expanded={expanded}
-            aria-label={`${label} knobs`}
-            onClick={() => setExpanded((open) => !open)}
-            className='text-foreground flex min-w-0 items-center gap-1 text-left'
-          >
-            <Chevron size={12} aria-hidden />
-            <span className='truncate'>{label}</span>
-          </button>
-        ) : (
-          <span
-            className={`truncate ${name === null ? 'text-foreground-muted' : 'text-foreground'}`}
-          >
-            {label}
-          </span>
-        )}
+        <ProgramRowHeader
+          label={label}
+          missing={name === null}
+          expanded={canExpand ? expanded : undefined}
+          onToggle={canExpand ? () => setExpanded((open) => !open) : undefined}
+        />
       </Properties.Field>
       {expanded && canExpand ? (
         <ProgramInputs

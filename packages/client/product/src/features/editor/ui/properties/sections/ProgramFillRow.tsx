@@ -4,18 +4,13 @@ import type {
   ProgramItem,
   ProgramKnobEdit,
 } from '@/features/editor/core/utils/programInputsAcross';
-import {
-  ChevronDown,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Minus,
-} from '@repo/ui-kit/icons';
+import { Eye, EyeOff, Minus } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { ProgramInputs } from '../inputs/ProgramInputs';
 import { useProgramKnobs } from '../hooks/useProgramKnobs';
+import { ProgramRowHeader } from './ProgramRowHeader';
 
 const MISSING_PROGRAM_LABEL = 'Missing program';
 const MIXED_PROGRAM_LABEL = 'Mixed';
@@ -53,7 +48,6 @@ export function ProgramFillRow({
     programId === null ? MIXED_PROGRAM_LABEL : (name ?? MISSING_PROGRAM_LABEL);
   const rowLabel = `Fill ${position}`;
   const canExpand = programId !== null && specs.length > 0;
-  const Chevron = expanded && canExpand ? ChevronDown : ChevronRight;
 
   return (
     <>
@@ -76,36 +70,24 @@ export function ProgramFillRow({
           </>
         }
       >
-        <div className='flex min-w-0 gap-1'>
-          {canExpand ? (
-            <button
-              type='button'
-              aria-expanded={expanded}
-              aria-label={`${label} knobs`}
-              onClick={() => setExpanded((open) => !open)}
-              className='text-foreground flex min-w-0 flex-1 items-center gap-1 text-left'
-            >
-              <Chevron size={12} aria-hidden />
-              <span className='truncate'>{label}</span>
-            </button>
-          ) : (
-            <span
-              className={`min-w-0 flex-1 truncate ${name === null ? 'text-foreground-muted' : 'text-foreground'}`}
-            >
-              {label}
-            </span>
-          )}
-          <PropertyInput
-            value={Math.round(fill.opacity * 100)}
-            onChange={(value) => onOpacityChange(value / 100)}
-            ariaLabel={`${rowLabel} opacity`}
-            suffix='%'
-            min={0}
-            max={100}
-            showUnboundTokenPicker={false}
-            className='w-[52px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
-          />
-        </div>
+        <ProgramRowHeader
+          label={label}
+          missing={name === null}
+          expanded={canExpand ? expanded : undefined}
+          onToggle={canExpand ? () => setExpanded((open) => !open) : undefined}
+          trailing={
+            <PropertyInput
+              value={Math.round(fill.opacity * 100)}
+              onChange={(value) => onOpacityChange(value / 100)}
+              ariaLabel={`${rowLabel} opacity`}
+              suffix='%'
+              min={0}
+              max={100}
+              showUnboundTokenPicker={false}
+              className='w-[52px] shrink-0 !gap-0.5 !px-2 [&_.min-w-8]:!min-w-0'
+            />
+          }
+        />
       </Properties.Field>
       {expanded && canExpand ? (
         <ProgramInputs
