@@ -33,7 +33,8 @@ export function AiInlineAttachment({
             size={12}
             className='self-center'
           />
-          <span>{number}</span>
+          {/* The same mark the tray's thumbnail carries. */}
+          <span>#{number}</span>
         </AiAttachmentTrigger>
       </ChatClipboardAttachment>
     </ChatInlineNode>
