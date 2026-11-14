@@ -2306,7 +2306,7 @@ it.each([true, false])(
 
     expect(browserTool).toBeDefined();
     expect(showProject).toBeDefined();
-    act(() => showProject!(project, new AbortController().signal));
+    await act(async () => showProject!(project, new AbortController().signal));
     expect(
       top.getByRole('tab', { name: 'Sketches' }).getAttribute('aria-selected'),
     ).toBe('true');
@@ -2337,7 +2337,7 @@ it.each([true, false])(
       ]),
     });
 
-    act(() => showProject!(project, new AbortController().signal));
+    await act(async () => showProject!(project, new AbortController().signal));
     const strip = screen.getByRole('tablist', {
       name: 'Code preview tabs',
     });
@@ -2389,7 +2389,9 @@ it.each([true, false])(
     expectCloseOption('App', false);
     const secondary = { ...project, id: 'secondary', name: 'Secondary' };
     delete secondary.connected;
-    act(() => showProject!(secondary, new AbortController().signal));
+    await act(async () =>
+      showProject!(secondary, new AbortController().signal),
+    );
     await within(strip).findByRole('tab', {
       name: 'Secondary',
       selected: true,
@@ -2501,7 +2503,13 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
     fireEvent.pointerDown(references, { button: 0, clientX: 150, clientY: 20 });
     fireEvent.pointerMove(window, { clientX: 150, clientY: 57 });
     fireEvent.pointerMove(window, { clientX: 150, clientY: 57 });
+    const slot = document.querySelector<HTMLElement>(
+      '[data-code-preview-strip] [data-panel-space-tab-slot]',
+    )!;
+    expect(slot.hidden).toBe(pass > 0);
+    if (pass === 0) expect(slot.textContent).toBe('References');
     fireEvent.pointerUp(window, { clientX: 150, clientY: 57 });
+    expect(slot.hidden).toBe(true);
   }
   const referencesTab = strip.getByRole('tab', {
     name: 'References',

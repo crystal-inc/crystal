@@ -1,6 +1,9 @@
-import type { AgentTimelineEvent } from '../domain/agentTimeline';
-import type { AgentCanvasActivity } from '@repo/api-contracts';
+import type {
+  AgentSessionEvent,
+  AgentCanvasActivity,
+} from '@repo/api-contracts';
 import type { Point } from '@repo/engine/geometry';
+import type { AgentTimelineEvent } from '../domain/agentTimeline';
 import { createCacheScope } from '@repo/shared';
 
 export interface CanvasCommitReceipt {
@@ -59,7 +62,7 @@ export interface AgentCanvasActivityStore {
   subscribe(listener: () => void): () => void;
   receive(
     sessionId: string,
-    event: AgentTimelineEvent,
+    event: AgentSessionEvent | AgentTimelineEvent,
     delivery: 'history' | 'live',
   ): void;
   ready(sessionId: string): void;
@@ -81,7 +84,7 @@ export interface AgentCanvasActivityStore {
 const receiptKey = (r: CanvasCommitReceipt) =>
   `${r.generation}:${r.serverSequence}:${r.stateHash}`;
 const LIMIT = 128;
-const CANVAS_LIFECYCLE_KINDS = new Set<AgentTimelineEvent['payload']['kind']>([
+const CANVAS_LIFECYCLE_KINDS = new Set<AgentSessionEvent['payload']['kind']>([
   'turn.queued',
   'turn.started',
   'turn.paused',
