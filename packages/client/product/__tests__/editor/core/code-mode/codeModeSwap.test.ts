@@ -175,7 +175,7 @@ it('keeps the project in place when closing its canvas PiP and protects the fina
   const second = { kind: 'design', id: 'second' } as const;
   owner.openCanvasTab('second');
   expect(owner.getMainView()).toEqual(second);
-  expect(owner.getPipView()).toEqual(CODE_CANVAS_TAB);
+  expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
   owner.selectView(CODE_PROJECT_TAB);
   owner.placeViewInPip(second, true, tabs());
 

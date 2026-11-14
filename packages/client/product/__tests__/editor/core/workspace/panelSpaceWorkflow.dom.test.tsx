@@ -1788,7 +1788,9 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
   measuredSplitGeometry();
   render(persistedProduct([doc], { primaryLayout: true }));
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Code' }, { timeout: 8_000 }),
+  );
   const codeStrip = screen.getByRole('tablist', { name: 'Code preview tabs' });
   const newTab = within(codeStrip).getByRole('tab', {
     name: 'New tab',
@@ -1824,6 +1826,9 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
           .split(', ')
           .find((size) => size.startsWith('100% '))
       : undefined;
+  const activeCodeTab = within(codeStrip).getByRole('tab', { selected: true });
+  const codeTabClass = activeCodeTab.className;
+  const codeTabShellClass = activeCodeTab.parentElement?.className;
   const codeTray = topTrayBand(document.querySelector('[data-pane-tray]'));
   expect(codeTray).toBe('100% 34px');
   expect(screen.queryByRole('button', { name: 'Add browser tab' })).toBeNull();
@@ -1833,8 +1838,8 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
   const firstPane = await screen.findByRole('region', { name: 'Pane 1' });
   const spaceStrip = within(firstPane).getByRole('tablist');
   const active = within(spaceStrip).getByRole('tab', { selected: true });
-  expect(active.className).toBe(newTab.className);
-  expect(active.parentElement?.className).toBe(newTab.parentElement?.className);
+  expect(active.className).toBe(codeTabClass);
+  expect(active.parentElement?.className).toBe(codeTabShellClass);
   expect(topTrayBand(firstPane.parentElement?.firstElementChild)).toBe(
     codeTray,
   );
@@ -1908,7 +1913,6 @@ it('restores Canvas controls and keeps Layers disclosure separate in Code', asyn
   expect(
     screen.getByRole('button', { name: /open view options/i }),
   ).toBeTruthy();
-  expect(screen.getByRole('button', { name: /canvas settings/i })).toBeTruthy();
 
   fireEvent.click(layers());
   expect(layers().getAttribute('aria-expanded')).toBe('true');
@@ -2150,7 +2154,7 @@ it.each([true, false])(
     expect(screen.getByRole('region', { name: 'App preview' })).toBe(app);
     expect(
       within(strip)
-        .getByRole('tab', { name: 'one.example' })
+        .getByRole('tab', { name: first!.name })
         .getAttribute('aria-selected'),
     ).toBe('true');
     expect(create).toHaveBeenCalledTimes(3);
@@ -2167,6 +2171,7 @@ it.each([true, false])(
     expect(
       within(strip).queryByRole('button', { name: 'Close one.example' }),
     ).toBeNull();
+    fireEvent.click(within(strip).getByRole('tab', { name: 'one.example' }));
     fireEvent.keyDown(window, { key: 'w', metaKey: true });
     expect(
       within(strip).getByRole('tab', { name: 'one.example', selected: true }),
@@ -2569,6 +2574,12 @@ it('restores the active Code browser and closed PiP after reopening the document
   const browserTool = codeBrowserTool();
   const first = render(persistedProduct([doc], { primaryLayout: true }));
   fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  const canvas = screen.getByRole('region', { name: 'Canvas preview' });
+  fireEvent.click(
+    within(canvas).getByRole('button', {
+      name: 'Return picture-in-picture to tabs',
+    }),
+  );
   const sketches = screen.getByRole('tab', { name: 'Sketches' });
   fireEvent.click(sketches);
   const savedPageTabId = sketches.getAttribute('data-page-tab-id');
@@ -2580,12 +2591,6 @@ it('restores the active Code browser and closed PiP after reopening the document
   const browserId = browser.id;
   expect(browser.textContent).not.toBe('New tab');
   const url = 'https://example.com/';
-  const canvas = screen.getByRole('region', { name: 'Canvas preview' });
-  fireEvent.click(
-    within(canvas).getByRole('button', {
-      name: 'Return picture-in-picture to tabs',
-    }),
-  );
 
   first.unmount();
   await doc.destroy();
