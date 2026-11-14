@@ -195,6 +195,13 @@ export function useEditorTabsBinding() {
         return;
       if (page) {
         rememberPage(page);
+        if (
+          current &&
+          isWorkspacePage(current, identity.key) &&
+          main?.kind === 'canvas' &&
+          main.pageId === page.id
+        )
+          return;
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
           page.name,

@@ -1,3 +1,4 @@
+import { useNavigateCodePage } from '../code-mode/useCodeModeDockActions';
 import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { nextPageName } from '../operations/pages/nextPageName';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -83,6 +84,7 @@ export function useEditorTabActions() {
   const navigation = useNavigation();
   const pages = usePageActions();
   const captureNavigation = useEditorNavigationIntent();
+  const navigateCodePage = useNavigateCodePage();
   const documents = useOptionalWorkspaceDocumentService();
   const catalog = useOptionalWorkspaceCatalog();
   const identity = useWorkspaceViewIdentity();
@@ -109,6 +111,12 @@ export function useEditorTabActions() {
         (content) => content.adapter.descriptor.resource.kind !== 'tools',
       );
   const activate = (tab: EditorTab) => {
+    if (
+      tab.resource.kind === 'canvas' &&
+      editorTabWorkspaceKey(tab.resource) === identity.key &&
+      navigateCodePage(tab.resource.pageId)
+    )
+      return;
     // A split activates as the view it shows in Main.
     const main = mainViewResource(tab);
     let destination;
@@ -387,8 +395,10 @@ export function useEditorTabActions() {
       pageId,
       reference: referenceFor(doc.id),
     };
-    if (target === 'main') activate(controller.open(resource, page.name));
-    else {
+    if (target === 'main') {
+      if (!navigateCodePage(page.id))
+        activate(controller.open(resource, page.name));
+    } else {
       const updated = controller.updateSplit(target.split.id, {
         primary: resource,
         title: page.name,
@@ -518,13 +528,18 @@ export function useEditorTabActions() {
       suppliedReference?: StoredWorkspaceRef,
     ) => {
       const reference = referenceFor(workspaceId, suppliedReference);
-      activate(
-        controller.open(
-          { kind: 'canvas', workspaceId, pageId, reference },
-          title,
-          workspaceName,
-        ),
-      );
+      const resource = {
+        kind: 'canvas' as const,
+        workspaceId,
+        pageId,
+        reference,
+      };
+      if (
+        editorTabWorkspaceKey(resource) === identity.key &&
+        navigateCodePage(pageId)
+      )
+        return;
+      activate(controller.open(resource, title, workspaceName));
     },
     openLastCanvasPage() {
       const page = lastCanvasPage();

@@ -27,6 +27,7 @@ interface BrowserEditor {
   getContents(workspaceKey?: string): readonly EditorPaneContent[];
   getVisibleContents(): readonly EditorPaneContent[];
   getPresentedContent?(): EditorPaneContent | null;
+  isCodePipContent?(content: EditorPaneContent): boolean;
   getAnchor(): string | null;
   getMainAnchor(): string | null;
   getFocusedViewId?(): string | null;
@@ -222,11 +223,13 @@ export function createBrowserToolExecution(deps: {
           }, maxWaitMs);
         done();
       });
-    const canCaptureInPlace =
-      input.action === 'screenshot' && browser.getSession() !== null;
+    const canOperateInPlace =
+      browser.getSession() !== null &&
+      (input.action === 'screenshot' ||
+        (input.action === 'reload' && editor.isCodePipContent?.(owned)));
     const reveal =
       (created && editor.tabsOwned) ||
-      (!canCaptureInPlace &&
+      (!canOperateInPlace &&
         editor.getPresentedContent?.() !== owned &&
         !editor.getVisibleContents().includes(owned));
     if (reveal && !editor.revealSpaceView(id)) {

@@ -2,10 +2,7 @@ import {
   useCodeModeCanvasVisible,
   useEditorMode,
 } from '@/features/editor/core/code-mode/CodeModeContext';
-import {
-  isCodeDesignTab,
-  useCodeModeDockActions,
-} from '@/features/editor/core/code-mode/useCodeModeDockActions';
+import { isCodeDesignTab } from '@/features/editor/core/code-mode/useCodeModeDockActions';
 import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell/metrics';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
@@ -56,17 +53,8 @@ export function TopBarPages() {
   const actions = useEditorTabActions();
   const code = useEditorMode() === 'code';
   const canvasVisible = useCodeModeCanvasVisible();
-  const dock = useCodeModeDockActions();
   const identity = useWorkspaceViewIdentity();
-  const activate = (tab: EditorTab) => {
-    if (
-      code &&
-      isCodeDesignTab(tab) &&
-      editorTabWorkspaceKey(tab.resource) === identity.key
-    )
-      dock.navigateDesign(tab);
-    else actions.activate(tab);
-  };
+  const { activate } = actions;
   const pageActions = usePageActions();
   const { pages: documentPages } = usePages();
   const editor = useEditorSpace();

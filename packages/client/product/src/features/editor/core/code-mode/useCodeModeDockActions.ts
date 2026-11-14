@@ -1,12 +1,14 @@
+import { useCallback } from 'react';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import {
+  isWorkspacePage,
   mainViewResource,
   sameViewResource,
   type EditorTab,
   type EditorViewResource,
-  type SplitSide,
 } from '../editor-tabs/editorTabs';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
+import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 import { useCodeModeOwner } from './CodeModeContext';
 import {
   CODE_CANVAS_TAB,
@@ -36,6 +38,35 @@ export function resolveCodeCanvasTab(
     return tabs.find(
       (tab) => isCodeDesignTab(tab) && sameViewResource(tab.resource, main),
     );
+}
+
+export function useNavigateCodePage() {
+  const owner = useCodeModeOwner();
+  const tabs = useOptionalEditorTabsOwner()?.controller;
+  const { key } = useWorkspaceViewIdentity();
+  return useCallback(
+    (pageId: string) => {
+      if (owner?.getMode() !== 'code' || !tabs) return false;
+      const snapshot = tabs.getSnapshot();
+      const tab = snapshot.tabs.find(
+        (tab) =>
+          isCodeDesignTab(tab) &&
+          isWorkspacePage(tab, key) &&
+          tab.resource.pageId === pageId,
+      );
+      if (!tab) return false;
+      // A click on the current Page still supersedes deferred navigation.
+      tabs.captureIntent();
+      if (!owner.getDockLayout().canvasSourceId)
+        owner.setCanvasSource(
+          resolveCodeCanvasTab(snapshot.tabs, snapshot.activeTabId, null)?.id ??
+            tab.id,
+        );
+      owner.openCanvasTab(tab.id);
+      return true;
+    },
+    [owner, tabs, key],
+  );
 }
 
 export function useCodeModeDockActions() {
@@ -109,12 +140,6 @@ export function useCodeModeDockActions() {
     closeCanvasTab(view: CodeModeTab) {
       owner?.closeCanvasTab(view, candidates());
     },
-    navigateDesign(tab: EditorTab) {
-      if (!owner) return;
-      if (!owner.getDockLayout().canvasSourceId)
-        owner.setCanvasSource(designTab(null)?.id ?? tab.id);
-      owner.openCanvasTab(tab.id);
-    },
     select(view: CodeModeTab) {
       if (!owner || !editor) return;
       if (view.kind === 'design') {
@@ -125,23 +150,6 @@ export function useCodeModeDockActions() {
       const id =
         view.id ?? editor.presentation?.content?.adapter.descriptor.viewId;
       if (id) editor.focus(id, { awaitRegistration: true });
-    },
-    openInSplit(view: CodeModeTab, side: SplitSide) {
-      if (!editor || owner?.getMode() !== 'code') return;
-      if (view.kind === 'design') {
-        const tab = designTab(view.id);
-        if (isCodeDesignTab(tab))
-          editor.openCanvasBeside(tab.resource, tab.title, side);
-        return;
-      }
-      const browser =
-        view.id === null
-          ? editor.presentation?.content
-          : editor.codeBrowserTabs.find(
-              ({ adapter }) => adapter.descriptor.viewId === view.id,
-            );
-      if (browser?.copyBrowserToPane)
-        editor.openViewBeside({ side, create: browser.copyBrowserToPane });
     },
     drop: (view: CodeModeTab) => placeInPip(view, false),
     openInPip: (view: CodeModeTab) => placeInPip(view, true),

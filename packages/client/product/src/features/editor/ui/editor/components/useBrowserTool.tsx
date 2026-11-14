@@ -30,10 +30,6 @@ export function useBrowserTool(document: WorkspaceDoc) {
       editor: {
         ...editor,
         getFocusedViewId: () => editor.space.getFocusedViewId(),
-        getBrowserOpenTarget: (placement) =>
-          editor.isCodePresentationActive()
-            ? { paneId: 'presentation', open: editor.openCodeBrowser }
-            : editor.getBrowserOpenTarget(placement),
         revealSpaceView: (viewId) =>
           editor.selectCodeBrowser(viewId) || editor.revealSpaceView(viewId),
       },

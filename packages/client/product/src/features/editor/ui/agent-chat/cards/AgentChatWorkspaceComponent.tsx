@@ -114,10 +114,13 @@ function WorkspaceAction({
         }
         return;
       }
-      case 'open-browser':
-        if (!tabs.openBrowser('main', action.url))
-          throw new Error('The browser is unavailable.');
+      case 'open-browser': {
+        const opened = editor?.isCodePresentationActive()
+          ? editor.openCodeBrowserAddress(action.url)
+          : tabs.openBrowser('main', action.url);
+        if (!opened) throw new Error('The browser is unavailable.');
         return;
+      }
     }
   };
   return (

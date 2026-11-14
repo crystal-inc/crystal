@@ -11,6 +11,7 @@ const mock = vi.hoisted(() => ({
   principal: 'alice',
   code: true,
   existing: false,
+  presented: false,
   open: vi.fn(() => true),
   unregister: vi.fn(),
   opened: vi.fn(),
@@ -23,24 +24,22 @@ vi.mock('@/features/editor/core/hooks/useEditorTabs', () => ({
     previews: { entry: () => ({ opened: mock.opened }) },
   }),
 }));
+const existingPreview = {
+  adapter: {
+    signal: new AbortController().signal,
+    browser: {
+      workspaceId: 'canvas',
+      codeProject: { id: 'project' },
+    },
+  },
+};
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
   useEditorSpace: () => ({
+    getVisibleContents: () => [existingPreview],
+    getPresentedContent: () => (mock.presented ? existingPreview : null),
     isCodePresentationActive: () => mock.code,
     openCodeProjectPreview: mock.open,
-    getContents: () =>
-      mock.existing
-        ? [
-            {
-              adapter: {
-                signal: new AbortController().signal,
-                browser: {
-                  workspaceId: 'canvas',
-                  codeProject: { id: 'project' },
-                },
-              },
-            },
-          ]
-        : [],
+    getContents: () => (mock.existing ? [existingPreview] : []),
   }),
 }));
 vi.mock('@/features/editor/core/engine/currentDoc', () => ({
@@ -71,6 +70,7 @@ afterEach(async () => {
   mock.principal = 'alice';
   mock.code = true;
   mock.existing = false;
+  mock.presented = false;
   mock.doc = null;
 });
 async function attach() {
@@ -95,7 +95,7 @@ const project: CodeProject = {
   directory: '/local/project',
   status: 'ready',
 };
-it('opens the preview without activating it and unregisters on unmount', async () => {
+it('activates a Code preview in PiP and skips reselecting the main preview', async () => {
   const f = await attach();
   expect(mock.register).toHaveBeenCalledOnce();
   expect(mock.register).toHaveBeenCalledWith(
@@ -114,21 +114,12 @@ it('opens the preview without activating it and unregisters on unmount', async (
       workspaceId: 'canvas',
     },
     false,
-    false,
   );
+  mock.presented = true;
   f.open(project, new AbortController().signal);
   expect(mock.opened).toHaveBeenCalledTimes(2);
   expect(mock.opened).toHaveBeenLastCalledWith(project);
-  expect(mock.open).toHaveBeenCalledTimes(2);
-  expect(mock.open).toHaveBeenLastCalledWith(
-    {
-      id: 'project',
-      name: 'Storefront',
-      workspaceId: 'canvas',
-    },
-    false,
-    false,
-  );
+  expect(mock.open).toHaveBeenCalledOnce();
   f.unmount();
   expect(mock.unregister).toHaveBeenCalledOnce();
 });

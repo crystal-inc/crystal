@@ -3,7 +3,10 @@ import {
   type CodeModePresentation,
   type CodeModeTab,
 } from '../code-mode/codeModePresentation';
-import { isSavedBrowserPreview } from '../browser/browserContent';
+import {
+  browserMatchesAddress,
+  isSavedBrowserPreview,
+} from '../browser/browserContent';
 import type { BrowserOpenPlacement } from '@repo/api-contracts';
 import type { CodeProjectReference } from '../code-projects/codeProjectPreviews';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
@@ -75,7 +78,6 @@ export interface EditorPaneContent {
     typeof createWorkspaceCanvasViewState
   >['layers'];
   readonly bindCanvasSession?: (session: CanvasSession) => () => void;
-  readonly copyBrowserToPane?: (paneId: string) => EditorPaneContent | null;
   close(): void;
 }
 interface CodeBrowserTabs {
@@ -557,6 +559,8 @@ function useOwnedEditorSpace(
     const shown = presentationRef.current;
     return shown?.workspaceKey === currentWorkspaceKey() ? shown : undefined;
   };
+  const isCodePresentationActive = () =>
+    !isPanelSpace(currentTab()?.resource) && !!currentPresentation();
   const activeCodeBrowser = (browsers: CodeBrowserTabs | null) =>
     browsers?.tabs.find(
       (item) => item.adapter.descriptor.viewId === browsers.activeViewId,
@@ -585,23 +589,24 @@ function useOwnedEditorSpace(
           .map((tab) => tab.id),
       ),
     );
-  const openCodeBrowser = (content: EditorPaneContent, activate = true) => {
+  const openCodeBrowser = (content: EditorPaneContent) => {
     const shown = currentPresentation();
-    if (!shown || !content.adapter.browser) return false;
+    if (!shown || !isCodePresentationActive() || !content.adapter.browser)
+      return false;
     const previous = currentCodeBrowsers();
     const viewId = content.adapter.descriptor.viewId;
     observeContent(content);
     publishCodeBrowsers({
       workspaceKey: shown.workspaceKey,
       tabs: [...(previous?.tabs ?? []), content],
-      activeViewId: activate ? viewId : (previous?.activeViewId ?? null),
+      activeViewId: viewId,
     });
-    if (activate) shown.codeMode?.selectView({ kind: 'browser', id: viewId });
+    shown.codeMode?.selectView({ kind: 'browser', id: viewId });
     return true;
   };
   const selectCodeBrowser = (viewId: string | null) => {
     const shown = currentPresentation();
-    if (!shown) return false;
+    if (!shown || !isCodePresentationActive()) return false;
     const selected =
       shown.content?.adapter.descriptor.viewId === viewId ? null : viewId;
     const browsers = currentCodeBrowsers();
@@ -972,6 +977,8 @@ function useOwnedEditorSpace(
   const openBrowserSpace = (content: EditorPaneContent) =>
     openSpaceViews(() => [content], content.title || 'Browser');
   const getBrowserOpenTarget = (placement: BrowserOpenPlacement = 'right') => {
+    if (isCodePresentationActive())
+      return { paneId: 'presentation', open: openCodeBrowser };
     if (placement === 'new-space' || !isPanelSpace(currentTab()?.resource))
       return { paneId: FIRST_PANEL_SPACE_PANE, open: openBrowserSpace };
 
@@ -1220,11 +1227,7 @@ function useOwnedEditorSpace(
       if (next) space.focus(next, { awaitRegistration: true });
     }
   };
-  const dockSpaceTab = (
-    viewId: string,
-    target: SpaceTabDrop,
-    keepSourcePane = false,
-  ) => {
+  const dockSpaceTab = (viewId: string, target: SpaceTabDrop) => {
     const here = currentPanelSpacePanes();
     const content = owners.current.get(viewId);
     if (!content) return;
@@ -1246,8 +1249,6 @@ function useOwnedEditorSpace(
       to && to !== from && page && findSpaceCanvasTab(to.tabs, page);
     if (existing) {
       const destination = existing.adapter.descriptor.viewId;
-      if (keepSourcePane && from.tabs.length === 1)
-        open(createToolsContent(from.id));
       close(viewId);
       select(destination);
       return destination;
@@ -1258,7 +1259,7 @@ function useOwnedEditorSpace(
     );
     tabs.splice(position < 0 ? tabs.length : position, 0, content);
     const remaining = from.tabs.filter((tab) => tab !== content);
-    if ((placement || (keepSourcePane && from !== to)) && !remaining.length) {
+    if (placement && !remaining.length) {
       const picker = createToolsContent(from.id);
       owners.current.set(picker.adapter.descriptor.viewId, picker);
       observeContent(picker);
@@ -1606,7 +1607,34 @@ function useOwnedEditorSpace(
     selectedCodeBrowser,
     codeAppBrowser,
     codeCanvasBrowser,
-    isCodePresentationActive: () => !!currentPresentation(),
+    isCodePresentationActive,
+    openCodeBrowserAddress(url: string) {
+      if (!isCodePresentationActive() || !tabsOwner) return false;
+      const existing = currentCodeBrowsers()?.tabs.find(
+        ({ adapter }) =>
+          !adapter.signal.aborted && browserMatchesAddress(adapter, url),
+      );
+      if (existing)
+        return selectCodeBrowser(existing.adapter.descriptor.viewId);
+      const workspaceId = tabController?.getSnapshot().contextWorkspaceId;
+      if (!workspaceId) return false;
+      const target = getBrowserOpenTarget();
+      const content = tabsOwner.createBrowser(target.paneId, url, workspaceId);
+      if (!content) return false;
+      if (target.open(content)) return true;
+      content.close();
+      return false;
+    },
+    isCodePipContent(content: EditorPaneContent) {
+      const shown = currentPresentation();
+      const pip = shown?.codeMode?.getPipView();
+      return (
+        !!shown &&
+        isCodePresentationActive() &&
+        pip?.kind === 'browser' &&
+        codeBrowserContent(shown, currentCodeBrowsers(), pip.id) === content
+      );
+    },
     selectExistingCodeProjectPreview(
       project: CodeProjectReference,
       main?: boolean,
@@ -1637,11 +1665,7 @@ function useOwnedEditorSpace(
           projectPreviewOpener.current = null;
       };
     },
-    openCodeProjectPreview(
-      project: CodeProjectReference,
-      main?: boolean,
-      activate = true,
-    ) {
+    openCodeProjectPreview(project: CodeProjectReference, main?: boolean) {
       const binding = projectPreviewOpener.current;
       const shown = currentPresentation();
       if (
@@ -1653,18 +1677,15 @@ function useOwnedEditorSpace(
           project.workspaceId
       )
         return false;
-      const show = (viewId: string | null) => {
-        if (!activate) return true;
-        return selectCodeBrowser(viewId);
-      };
       if (main ?? binding.isMain(project)) {
         closeCodeProjectBrowser(project);
-        if (!show(null)) return false;
+        if (!selectCodeBrowser(null)) return false;
         void binding.open(project);
         return true;
       }
       const existing = findCodeProjectBrowser(project);
-      if (existing) return show(existing.adapter.descriptor.viewId);
+      if (existing)
+        return selectCodeBrowser(existing.adapter.descriptor.viewId);
       const content = tabsOwner.createBrowser(
         'presentation',
         null,
@@ -1672,15 +1693,14 @@ function useOwnedEditorSpace(
         project,
       );
       if (!content) return false;
-      if (!openCodeBrowser(content, activate)) {
+      if (!openCodeBrowser(content)) {
         content.close();
         return false;
       }
       tabsOwner.previews.entry(project).open();
-      return show(content.adapter.descriptor.viewId);
+      return true;
     },
     closeCodeProjectBrowser,
-    openCodeBrowser,
     selectCodeBrowser,
     closeCodeBrowser,
     present,
