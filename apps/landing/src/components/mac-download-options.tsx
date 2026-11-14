@@ -133,7 +133,7 @@ export function MacDownloadOptions({
             }}
             rel='noreferrer'
           >
-            Download Crystal
+            Download for {chipNames[detected]}
           </a>
         )}
         <details className={downloadStyles.versions}>
