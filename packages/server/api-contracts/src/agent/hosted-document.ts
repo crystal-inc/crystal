@@ -1,5 +1,6 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
+import { validateProgramDefinition } from '@repo/paint';
 import {
   AGENT_MAX_UNDOABLE_TURNS,
   AgentTurnIdSchema,
@@ -31,6 +32,26 @@ export const HostedAgentDocumentHeadSchema = z
   })
   .strict();
 
+const hostedProgramEntry = z
+  .tuple([z.string(), jsonRecord])
+  .superRefine(([id, definition], context) => {
+    const result = validateProgramDefinition(definition);
+    if (!result.ok) {
+      for (const error of result.errors) context.addIssue({ code: 'custom', message: error, path: [1] });
+    } else if (result.value.id !== id) {
+      context.addIssue({ code: 'custom', message: 'program key must equal its definition id', path: [0] });
+    }
+  });
+
+/**
+ * The hosted document as the on-device agent receives it.
+ *
+ * `programs` (`[id, definition][]`, each checked by `validateProgramDefinition`)
+ * is emitted ONLY when the document has at least one program, so the projection
+ * of a document without programs is byte-identical to what shipped clients
+ * produce. A document with programs is schema 6 and already requires the new
+ * client (forced-update decision), so `version` stays 1.
+ */
 export const HostedAgentDocumentProjectionSchema = z
   .object({
     version: z.literal(1),
@@ -40,6 +61,7 @@ export const HostedAgentDocumentProjectionSchema = z
     pages: z.array(jsonRecord),
     nodes: z.array(z.tuple([z.string(), jsonRecord])),
     childOrder: z.array(z.tuple([z.string(), ids])),
+    programs: z.array(hostedProgramEntry).optional(),
   })
   .strict();
 

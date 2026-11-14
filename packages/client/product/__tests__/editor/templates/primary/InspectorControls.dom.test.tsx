@@ -2,18 +2,16 @@ import {
   act,
   cleanup,
   render,
-  renderHook,
   screen,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  CanvasInspectorTrigger,
-  EditorZoomControl,
-  useCanvasInspectorDisclosure,
-} from '@/features/editor/templates/primary/InspectorControls';
+import { afterEach, describe, expect, it } from 'vitest';
+import { EditorZoomControl } from '@/features/editor/templates/primary/InspectorControls';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { renderWithDoc } from '@test/_test-utils';
+import { OverlayProvider } from '@repo/ui-kit/overlays';
 import { AppShell } from '@/shared/app-shell';
 import { Panel } from '@/shared/panel';
 
@@ -96,6 +94,7 @@ describe('EditorZoomControl', () => {
   it('exposes and toggles the floating view menu', async () => {
     useViewportStore.getState().setViewport({ scale: 1.25 });
     const user = userEvent.setup();
+    useViewportStore.getState().setViewport({ scale: 1.25 });
     renderControls();
 
     const closedCapsule = screen.getByRole('button', {
@@ -106,13 +105,13 @@ describe('EditorZoomControl', () => {
 
     await user.click(closedCapsule);
 
+    const openCapsule = screen.getByRole('button', {
+      name: 'Close view options, 125%',
+    });
+    expect(openCapsule.getAttribute('aria-expanded')).toBe('true');
     expect(
-      screen
-        .getByRole('button', {
-          name: 'Close view options, 125%',
-        })
-        .getAttribute('aria-expanded'),
-    ).toBe('true');
+      openCapsule.classList.contains('aria-expanded:bg-app-control-hover'),
+    ).toBe(true);
     expect(
       screen.getByRole('region', { name: 'View and zoom options' }),
     ).not.toBeNull();
@@ -133,6 +132,34 @@ describe('EditorZoomControl', () => {
     expect(
       screen.queryByRole('region', { name: 'View and zoom options' }),
     ).toBeNull();
+  });
+
+  it('edits the active page color from the zoom menu and dismisses the nested picker first', async () => {
+    const { doc, user } = await renderWithDoc(
+      <OverlayProvider>
+        <EditorZoomControl />
+      </OverlayProvider>,
+    );
+    const page = doc.getPages()[0]!;
+    act(() => useActivePageStore.getState().setActivePageId(page.id));
+    try {
+      await user.click(screen.getByRole('button', { name: /Open view options/ }));
+      expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: /^Canvas color/ }));
+      const hex = screen.getByRole('textbox', { name: 'Hex color' });
+      await user.clear(hex);
+      await user.type(hex, '#336699');
+      await user.tab();
+      expect(doc.getPage(page.id)?.canvasBackground?.color).toBe('#336699');
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('textbox', { name: 'Hex color' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
+    } finally {
+      act(() => useActivePageStore.setState({ activePageId: null }));
+    }
   });
 
   it('stays mounted while the shared panel toggle hides and restores the inspector', async () => {
@@ -163,77 +190,5 @@ describe('EditorZoomControl', () => {
     expect(
       screen.getByRole('complementary', { name: 'Inspector' }),
     ).not.toBeNull();
-  });
-});
-
-describe('Canvas inspector control', () => {
-  afterEach(cleanup);
-
-  it('renders one compact Canvas pill with its disclosure state', async () => {
-    const user = userEvent.setup();
-    const onToggle = vi.fn();
-
-    render(<CanvasInspectorTrigger expanded={false} onToggle={onToggle} />);
-
-    const trigger = screen.getByRole('button', {
-      name: 'Show canvas settings',
-    });
-
-    expect(trigger.textContent).toContain('Canvas');
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    expect(trigger.getAttribute('aria-controls')).toBe('canvas-inspector');
-    expect(trigger.classList.contains('bg-app-surface')).toBe(true);
-    expect(trigger.classList.contains('rounded-[12px]')).toBe(true);
-    expect(trigger.classList.contains('rounded-[10px]')).toBe(false);
-
-    await user.click(trigger);
-    expect(onToggle).toHaveBeenCalledOnce();
-  });
-
-  it('keeps the default inspector hidden until the Canvas pill requests it', () => {
-    const { result } = renderHook(() =>
-      useCanvasInspectorDisclosure({ content: 'default' }),
-    );
-
-    expect(result.current.collapsed).toBe(true);
-    expect(result.current.showCanvasTrigger).toBe(true);
-
-    act(() => result.current.toggleCanvas());
-    expect(result.current.collapsed).toBe(false);
-
-    act(() => result.current.toggleInspector());
-    expect(result.current.collapsed).toBe(true);
-  });
-
-  it('always shows the inspector for inspectable content', () => {
-    const { result } = renderHook(() =>
-      useCanvasInspectorDisclosure({ content: 'selection' }),
-    );
-
-    expect(result.current.collapsed).toBe(false);
-    expect(result.current.showCanvasTrigger).toBe(false);
-
-    act(() => result.current.toggleInspector());
-    expect(result.current.collapsed).toBe(false);
-  });
-
-  it('resets the Canvas disclosure after inspectable content takes over', () => {
-    const { result, rerender } = renderHook(
-      ({ content }) => useCanvasInspectorDisclosure({ content }),
-      {
-        initialProps: {
-          content: 'default' as 'default' | 'selection',
-        },
-      },
-    );
-
-    act(() => result.current.toggleCanvas());
-    expect(result.current.collapsed).toBe(false);
-
-    rerender({ content: 'selection' });
-    expect(result.current.collapsed).toBe(false);
-
-    rerender({ content: 'default' });
-    expect(result.current.collapsed).toBe(true);
   });
 });

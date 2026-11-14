@@ -21,7 +21,7 @@ it.each([
   ['Chromium', openPage],
   ['WebKit', openWebKitPage],
 ] as const)(
-  'keeps negative sticky inset and release geometry in Focus (%s)',
+  'keeps negative sticky inset and release geometry in HTML preview (%s)',
   async (_engine, open) => {
     const page = await open(
       '<style>body{margin:0}h1{margin:0}.story{height:1800px}.stage{position:sticky;top:-10px;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector("h1");addEventListener("scroll",()=>label.textContent=scrollY===0?"Initial view":"Scene "+Math.floor(scrollY/600));</script>',

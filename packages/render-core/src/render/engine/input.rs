@@ -90,10 +90,61 @@ const MAX_SANE_DPR: f32 = 32.0;
 
 impl RenderState {
     /// Composition demand is independent of tile completion/explicit settles.
+    /// An animating program on screen (see `program_live_visible`) asks for a
+    /// frame every frame: its next logical frame repaints it at the next
+    /// `time`. A pointer-reading program on screen (see
+    /// `program_pointer_live_visible`) asks for one only while the pointer the
+    /// next logical frame would sample differs from the current one's.
     pub fn needs_animation_frame(&self, now_ms: f64) -> bool {
         self.animation_instances_pending
             || self.animation_player.needs_frame(now_ms)
             || self.resource_needs.animation_uploads_pending
+            || self.program_live_visible > 0
+            || self.program_pointer_pending()
+    }
+
+    /// Whether a pointer-reading program on screen would draw something new
+    /// at the next logical frame.
+    fn program_pointer_pending(&self) -> bool {
+        self.program_pointer_live_visible > 0
+            && self
+                .program_pointer_frame
+                .changes_with(self.program_pointer_input)
+    }
+
+    /// Publish the pointer programs read, in WORLD space (`flags`:
+    /// `PROGRAM_POINTER_PRESENT`, `PROGRAM_POINTER_PRESSED`). It is sampled
+    /// once, when the next logical frame opens. Changes nothing on screen by
+    /// itself: only a pointer-reading program on screen turns it into a frame
+    /// (`needs_animation_frame`). Returns whether it did.
+    pub fn set_program_pointer(&mut self, world_x: f32, world_y: f32, flags: u32) -> bool {
+        self.program_pointer_input =
+            crate::render::programs::ProgramPointer::from_wire(world_x, world_y, flags);
+        self.program_pointer_pending()
+    }
+
+    /// Pointer-reading program nodes on screen at the start of the current
+    /// logical frame: while 0, a pointer move asks for no frame, so a host may
+    /// skip waking its loop for one.
+    pub fn program_pointer_live_visible(&self) -> u32 {
+        self.program_pointer_live_visible
+    }
+
+    /// Whether a pointer-reading program MAY be on screen: one was counted at
+    /// the current logical frame, or something that can change what is on
+    /// screen was applied since that count was taken. Errs only toward "yes",
+    /// so a host that skips waking for a pointer move when this is false never
+    /// misses a program that came on screen.
+    pub fn program_pointer_maybe_live(&self) -> bool {
+        self.program_pointer_live_visible > 0 || self.program_pointer_unsettled
+    }
+
+    /// Something that can change which nodes are on screen was applied (the
+    /// scene, the camera, a gesture modifier, the surface, a definition):
+    /// [`program_pointer_maybe_live`](Self::program_pointer_maybe_live) answers
+    /// "yes" until the next logical frame counts the programs again.
+    pub fn note_program_visibility_change(&mut self) {
+        self.program_pointer_unsettled = true;
     }
 
     /// Recreate the ON-SCREEN surface at a new framebuffer size, reusing the live
@@ -127,6 +178,7 @@ impl RenderState {
             return false;
         };
         self.scene_presentation.invalidate();
+        self.note_program_visibility_change();
         self.coverage.clear();
         self.screen = screen;
         self.viewport.surface_w = width;
@@ -264,6 +316,7 @@ impl RenderState {
         }
 
         self.scene_presentation.invalidate();
+        self.note_program_visibility_change();
         self.viewport.tx = x;
         self.viewport.ty = y;
         self.viewport.scale = scale;
@@ -292,6 +345,87 @@ impl RenderState {
         // ONLY thing that invalidates `pending` is the settle reindex itself,
         // which clears it where it rebuilds the grid (in `render`).
         true
+    }
+
+    /// Register one program definition from its registration payload (the
+    /// shared contract's byte layout) and repaint every node already using its
+    /// wire id — a definition may arrive after its usages, or replace one they
+    /// paint with. Returns a `REGISTER_PROGRAM_*` status; a refusal is also a
+    /// diagnostic on the program store.
+    pub fn register_program(&mut self, bytes: &[u8]) -> i32 {
+        use crate::render::programs::{
+            decode_program_definition, program_definition_wire_id, REGISTER_PROGRAM_MALFORMED,
+            REGISTER_PROGRAM_OK, REGISTER_PROGRAM_REFUSED,
+        };
+        let (wire_id, def) = match decode_program_definition(bytes) {
+            Ok(decoded) => decoded,
+            Err(reason) => {
+                if let Some(wire_id) = program_definition_wire_id(bytes) {
+                    self.programs
+                        .report(wire_id, format!("malformed definition: {reason}"));
+                }
+                return REGISTER_PROGRAM_MALFORMED;
+            }
+        };
+        let status = match self.programs.register(wire_id, def) {
+            Ok(()) => REGISTER_PROGRAM_OK,
+            Err(_) => REGISTER_PROGRAM_REFUSED,
+        };
+        // A refusal may have detached the previous definition, so its users
+        // repaint either way.
+        self.repaint_program_users(wire_id);
+        status
+    }
+
+    /// Drain the program diagnostics recorded so far as bounded UTF-8 JSON
+    /// (`[{"wireId":n,"message":"…"}]`); a second call returns `[]`.
+    pub fn take_program_diagnostics(&mut self) -> Vec<u8> {
+        self.programs.take_diagnostics_json()
+    }
+
+    /// Drop the definition behind `wire_id`; its users repaint without it.
+    pub fn unregister_program(&mut self, wire_id: u32) {
+        self.programs.unregister(wire_id);
+        self.repaint_program_users(wire_id);
+    }
+
+    fn repaint_program_users(&mut self, wire_id: u32) {
+        // A definition decides whether its users read the clock or the pointer.
+        self.note_program_visibility_change();
+        let users = self.program_users.users_of(wire_id);
+        // An effect's declared bleed comes with its definition: restamp it
+        // before the users re-project, so their tiles follow the new reach.
+        for &id in &users {
+            super::program_effects::stamp_program_bleed(self, id);
+        }
+        super::resource_needs::invalidate_resource_roots(self, users);
+    }
+
+    /// What programs read this frame. `frame` is the LOGICAL frame (see
+    /// `program_frame_id`), so a stateful fill steps once however many tiles,
+    /// and however many `Partial` renders, draw it.
+    pub(crate) fn program_frame(&self) -> crate::render::programs::ProgramFrame {
+        let pointer = self.program_pointer_frame;
+        crate::render::programs::ProgramFrame {
+            frame: self.program_frame_id,
+            time_s: self.program_time_s,
+            pointer_world: pointer.current,
+            prev_pointer_world: pointer.prev,
+            pressed: pointer.pressed,
+        }
+    }
+
+    /// TEST PROBE: the density (image pixels per node-local unit) node
+    /// `node_id`'s program-effect content is currently baked at by the frame's
+    /// pre-pass, if it is.
+    pub fn program_effect_bake_density(&self, node_id: u32) -> Option<f32> {
+        self.snapshot_pool
+            .step_of(crate::render::snapshot_cache::SnapshotKey::ProgramEffect { node_id })
+    }
+
+    /// TEST PROBE: the nodes indexed as using program `wire_id`.
+    pub fn program_users_of(&self, wire_id: u32) -> Vec<u32> {
+        self.program_users.users_of(wire_id)
     }
 
     /// PRODUCTION chrome channel (7a.2): decode a per-frame chrome buffer and store
@@ -473,6 +607,7 @@ impl RenderState {
             return false;
         }
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -515,6 +650,7 @@ impl RenderState {
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         true
     }
@@ -526,6 +662,7 @@ impl RenderState {
         self.modifier_group_changed = true;
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         true
     }
@@ -562,6 +699,7 @@ impl RenderState {
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -584,6 +722,7 @@ impl RenderState {
         // channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
         self.scene_presentation.resume();
+        self.note_program_visibility_change();
         self.fast_presence_ended_this_frame = false;
         self.mark_modifier_changed(id);
         true
@@ -651,6 +790,7 @@ impl RenderState {
         if dirty_ids.is_empty() {
             return false;
         }
+        self.note_program_visibility_change();
         self.compositor_translation = None;
         self.direct_modifier_paint = false;
         self.direct_paint_plan = None;

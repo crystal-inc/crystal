@@ -228,6 +228,12 @@ mod metal_golden {
             .join("gradient_sheared.png")
     }
 
+    fn program_fill_solid_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("program_fill_solid.png")
+    }
+
     fn stroke_dash_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
@@ -1416,6 +1422,38 @@ mod metal_golden {
     /// OUTSIDE stroke on a sharp rect (the offscreen-layer route). Renders via
     /// the production per-stroke paint path (`draw_shape_strokes` reads the
     /// dash off the wire mirror) and compares against the committed golden.
+    /// P3 Task 4: a program fill paints through the node's silhouette — a red
+    /// program on a rounded rect leaves the corners white.
+    #[test]
+    fn golden_program_fill_solid() {
+        let Some(png) = render_offscreen(render_core::testing::draw_program_fill_solid) else {
+            eprintln!(
+                "golden_program_fill_solid: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = program_fill_solid_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_program_fill_solid: wrote baseline to {}",
+                path.display()
+            );
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
     #[test]
     fn golden_stroke_dash() {
         let Some(png) = render_offscreen(render_core::testing::draw_stroke_dash) else {

@@ -90,7 +90,7 @@ import {
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(15);
+    expect(DELTA_V2_VERSION).toBe(16);
     expect(OPS.POSITION).toBe(4);
     expect(POSITION_RECORD_SIZE).toBe(12);
     expect(POSITION_OFFSETS).toEqual({ id: 0, x: 4, y: 8 });
@@ -219,7 +219,7 @@ describe('delta layout v2', () => {
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(16);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
-    // Focus mode's clear region: a world box plus the wash alpha.
+    // Historical overlay framing remains fixed for compatibility.
     expect(CHROME_FOCUS_DIM_RECORD_SIZE).toBe(28);
     expect(CHROME_FOCUS_DIM_OFFSETS.rotation).toBe(16);
     expect(CHROME_FOCUS_DIM_OFFSETS.skew).toBe(20);

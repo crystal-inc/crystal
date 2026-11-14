@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { modKeySymbol } from '@/shared/utils/keyboard';
-import { useCanvasViewSelection } from '@/features/editor/core/hooks/useCanvasViewSelection';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
-import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { CanvasColorControl } from '@/features/editor/ui/values/color/CanvasColorControl';
 import {
   fitCanvas,
-  fitSelection,
   zoomIn,
   zoomOut,
   zoomTo100,
@@ -24,25 +22,26 @@ interface ZoomActionButtonProps {
   label: string;
   shortcut?: ReactNode;
   onClick: () => void;
-  disabled?: boolean;
 }
 
-function ZoomActionButton({
-  label,
-  shortcut,
-  onClick,
-  disabled = false,
-}: ZoomActionButtonProps) {
+const VIEW_OPTION_ROW =
+  'flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-section-label font-medium text-foreground transition-colors hover:bg-app-control-hover focus-visible:ring-2 focus-visible:ring-foreground/30';
+
+function ViewOptionSeparator() {
   return (
-    <button
-      type='button'
-      disabled={disabled}
-      onClick={onClick}
-      className='flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:active:bg-transparent'
-    >
+    <div
+      aria-hidden='true'
+      className='mx-2 my-1 h-px bg-[var(--panel-separator)]'
+    />
+  );
+}
+
+function ZoomActionButton({ label, shortcut, onClick }: ZoomActionButtonProps) {
+  return (
+    <button type='button' onClick={onClick} className={VIEW_OPTION_ROW}>
       <span>{label}</span>
       {shortcut !== undefined && (
-        <span aria-hidden='true' className='text-app-inverted-foreground/50'>
+        <span aria-hidden='true' className='text-foreground-subtle'>
           {shortcut}
         </span>
       )}
@@ -52,16 +51,13 @@ function ZoomActionButton({
 
 /** The view menu behind the zoom capsule. Actions route through the shared
  *  `zoomActions` module, so the menu and the keyboard shortcuts can't drift. */
-export function ZoomPanel({ session }: { session?: CanvasSession }) {
-  const local = useOptionalCanvasSession();
-  const canvas = session ?? local ?? undefined;
-  const hasSelection =
-    sceneSelectionNodeIds(useCanvasViewSelection(canvas)).size > 0;
+export function ZoomPanel() {
+  const doc = useOptionalWorkspaceDoc();
+  const canvas = useOptionalCanvasSession() ?? undefined;
 
   return (
     <FloatingContainer
       as='section'
-      tone='inverted'
       id='zoom-panel'
       aria-label='View and zoom options'
       className='w-[220px] p-1.5'
@@ -81,16 +77,14 @@ export function ZoomPanel({ session }: { session?: CanvasSession }) {
         shortcut={formatZoomShortcut('0')}
         onClick={() => zoomTo100(canvas?.binding)}
       />
-      <div
-        aria-hidden='true'
-        className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
-      />
+      <ViewOptionSeparator />
       <ZoomActionButton label='Fit canvas' onClick={() => fitCanvas(canvas)} />
-      <ZoomActionButton
-        label='Fit selection'
-        onClick={() => fitSelection(canvas)}
-        disabled={!hasSelection}
-      />
+      {doc ? (
+        <>
+          <ViewOptionSeparator />
+          <CanvasColorControl className={VIEW_OPTION_ROW} />
+        </>
+      ) : null}
     </FloatingContainer>
   );
 }

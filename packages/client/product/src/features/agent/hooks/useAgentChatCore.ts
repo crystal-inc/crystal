@@ -1,5 +1,6 @@
 import {
   AGENT_MAX_SELECTED_IDS,
+  AGENT_MESSAGE_MAX_CHARS,
   splitCanvasReferences,
   type AgentEditorContext,
 } from '@repo/api-contracts';
@@ -27,6 +28,7 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import {
   useSceneGraph,
   useSelectionActions,
@@ -138,9 +140,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     : modelsQuery.isError
       ? 'error'
       : 'loading';
-  const available = models.filter(
-    (model) => model.availability === 'available',
-  );
+  const available = modelPickerChoices(models);
   const session =
     sessionsQuery.data?.find(
       (candidate) => candidate.sessionId === input.sessionId,
@@ -161,9 +161,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       : (available[0]?.id ?? ''));
   const selectedModelId =
     modelSelection?.scope === pickerScope &&
-    modelSelection.from === savedModelId
+    modelSelection.from === savedModelId &&
+    available.some((model) => model.id === modelSelection.id)
       ? modelSelection.id
       : savedModelId;
+  const modelChanged = selectedModelId !== savedModelId;
   const executionLocation =
     session?.model.executionLocation ??
     models.find((model) => model.id === savedModelId)?.executionLocation;
@@ -182,6 +184,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     snapshot.connection === 'lost' || deviceConnection === 'lost';
   const running =
     !paused && (activeTurn !== null || (latest?.pending ?? false));
+  const modelLocked = running || stopping || sending;
   const retryableTurnId =
     !running &&
     !sending &&
@@ -243,7 +246,12 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     presentation?: import('@repo/api-contracts').AgentMessagePresentation,
   ): Promise<boolean> => {
     const trimmed = text.trim();
-    if (trimmed.length === 0 || sendingRef.current || paused) return false;
+    if (
+      trimmed.length === 0 ||
+      sendingRef.current ||
+      (paused && stopping)
+    )
+      return false;
     sendingRef.current = true;
     setSending(true);
     setSubmissionError(null);
@@ -281,7 +289,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         refreshSessions();
         input.onOpenSession(started.sessionId);
       } else {
-        const switching = selectedModelId !== savedModelId && !running;
+        const switching = modelChanged && !running;
         const model = switching
           ? available.find((option) => option.id === selectedModelId)
           : undefined;
@@ -292,6 +300,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           text: trimmed,
           ...(presentation ? { presentation } : {}),
           ...(model ? { model } : {}),
+          ...(paused && activeTurn
+            ? { replacePausedTurnId: activeTurn.turnId }
+            : {}),
           ...(fileMentions.length ? { fileMentions } : {}),
           ...(existingLocalFiles.length
             ? { localFiles: existingLocalFiles }
@@ -350,7 +361,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       models,
       diagnostics,
       selectedModelId,
-      modelLocked: running || paused || sending,
+      modelLocked,
       ...(input.sessionId !== null && executionLocation
         ? {
             allowedModelIds: models
@@ -465,17 +476,36 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       },
       resume() {
         if (
-          !activeTurnId ||
-          !paused ||
-          !service.resumeTurn ||
+          activeTurn?.phase !== 'paused' ||
+          stopping ||
           sendingRef.current
         )
           return;
+        if (modelChanged) {
+          const continuation =
+            'Continue the interrupted task from where you left off.';
+          const original = activeTurn.userText ?? '';
+          const prompt = original
+            ? `${continuation}\n\nOriginal request:\n${original}`
+            : continuation;
+          const text =
+            prompt.length > AGENT_MESSAGE_MAX_CHARS ? original : prompt;
+          void deliver(
+            text,
+            [],
+            activeTurn.attachmentIds,
+            activeTurn.localFiles,
+            activeTurn.fileMentions,
+            activeTurn.editorContext ?? editorContext(text),
+          );
+          return;
+        }
+        if (!service.resumeTurn) return;
         sendingRef.current = true;
         setSending(true);
         setSubmissionError(null);
         void service
-          .resumeTurn(activeTurnId)
+          .resumeTurn(activeTurn.turnId)
           .catch((error: unknown) =>
             setSubmissionError(agentFailureMessage(error)),
           )
@@ -512,19 +542,15 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         );
       },
       selectModel(modelId) {
-        if (
-          modelId === selectedModelId ||
-          running ||
-          paused ||
-          sendingRef.current
-        )
+        if (modelId === selectedModelId || modelLocked || sendingRef.current)
           return;
+        const target = available.find((model) => model.id === modelId);
+        if (!target) return;
         if (input.sessionId === null) {
           input.onNewChat(modelId);
           return;
         }
-        const target = available.find((model) => model.id === modelId);
-        if (target && target.executionLocation === executionLocation)
+        if (target.executionLocation === executionLocation)
           setModelSelection({
             scope: pickerScope,
             from: savedModelId,
@@ -545,6 +571,8 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     meta: {
       canvasReferenceState: composer.canvasReferenceState,
       sessionId: input.sessionId,
+      sessionModelId: savedModelId,
+      hasConversationHistory: turns.length > 0 || session?.lastTurn != null,
       retryableTurnId,
     },
   };

@@ -6,7 +6,7 @@ import { createNode } from '@repo/engine/nodes';
 import type { ColorModifier, PrimitiveTokenValue } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { PageSection } from '@/features/editor/ui/properties/sections/PageSection';
+import { CanvasColorControl } from '@/features/editor/ui/values/color/CanvasColorControl';
 import { LayoutGridSection } from '@/features/editor/ui/properties/sections/LayoutGridSection';
 import { ColorModifierEditor } from '@/features/editor/ui/values/color/ColorModifierEditor';
 import { ColorValueInput } from '@/features/tokens/shared/components/value-inputs/ColorValueInput';
@@ -85,15 +85,15 @@ function NestedModifierHarness() {
 }
 
 describe('contextual color picker capability matrix', () => {
-  it('Canvas exposes solid color only, without opacity or extension controls', async () => {
-    const { user } = await renderWithDoc(<PageSection />, {
+  it('Canvas exposes solid color only, without opacity or an eyedropper', async () => {
+    const { user } = await renderWithDoc(<CanvasColorControl />, {
       setup: seedDocumentColor,
     });
 
-    await user.click(screen.getByRole('button', { name: 'Canvas properties' }));
-    await user.click(screen.getByRole('button', { name: /^#/ }));
+    await user.click(screen.getByRole('button', { name: /^Canvas color/ }));
 
     expectSolidOnlyPicker({ opacity: false });
+    expect(screen.queryByRole('button', { name: 'Eyedropper' })).toBeNull();
   });
 
   it('Layout Grid exposes RGBA alpha but no unsupported paint controls', async () => {
@@ -129,6 +129,7 @@ describe('contextual color picker capability matrix', () => {
     );
 
     expectSolidOnlyPicker({ opacity: true });
+    expect(screen.getByRole('button', { name: 'Eyedropper' })).toBeTruthy();
   });
 
   it('Color token edits its modifier inside the picker, as any colour does', async () => {

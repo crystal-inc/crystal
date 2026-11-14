@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { MAX_PROGRAM_NOT_DRAWN_REASON } from '@repo/renderer/render-core/channels/scenePrograms';
 
 const root = resolve(process.cwd(), '../..');
 const read = (path: string): string =>
   readFileSync(resolve(root, path), 'utf8');
 
 describe('native detached render-core architecture', () => {
-  it('registers exactly the twelve detached commands and keeps them off the visible host', () => {
+  it('registers exactly the fourteen detached commands and keeps them off the visible host', () => {
     const fixture = JSON.parse(
       read('apps/native/fixtures/detached-renderer-wire-v2.json'),
     ) as { commands: string[] };
@@ -16,7 +17,7 @@ describe('native detached render-core architecture', () => {
       'apps/native/src-tauri/src/detached_renderer/commands.rs',
     );
 
-    expect(fixture.commands).toHaveLength(12);
+    expect(fixture.commands).toHaveLength(14);
     for (const command of fixture.commands) {
       expect(lib).toContain(`detached_renderer::${command}`);
       expect(commands).toContain(`fn ${command}(`);
@@ -35,6 +36,13 @@ describe('native detached render-core architecture', () => {
     expect(commands).not.toContain('.to_vec()');
     expect(commands).not.toContain('state.host');
     expect(commands).not.toContain('register_asset(');
+  });
+
+  it('bounds a refused program reason exactly as the TypeScript side does', () => {
+    const registry = read('apps/native/src-tauri/src/detached_renderer/registry.rs');
+    const declared = /pub\(crate\) const MAX_PROGRAM_REFUSAL_REASON_CHARS: usize = (\d+);/.exec(registry);
+    expect(declared, 'MAX_PROGRAM_REFUSAL_REASON_CHARS declaration').not.toBeNull();
+    expect(Number(declared![1])).toBe(MAX_PROGRAM_NOT_DRAWN_REASON);
   });
 
   it('owns offscreen construction in render-core and drains on window and process exit', () => {

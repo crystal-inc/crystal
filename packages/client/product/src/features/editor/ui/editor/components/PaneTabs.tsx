@@ -1,4 +1,4 @@
-import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
+import { ContextMenu, Tooltip, TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { Plus, X } from '@repo/ui-kit/icons';
@@ -59,39 +59,41 @@ export function PaneTabs({
   actions?: ReactNode;
 }) {
   return (
-    <div
-      data-panel-space-tab-strip={space ? '' : undefined}
-      className='flex shrink-0 items-center gap-1 px-0.5'
-      style={{
-        height: PANEL_SPACE_TAB_HEIGHT,
-        paddingBottom: CONTROL_ROW_INSET,
-      }}
-    >
+    <TooltipSizeProvider size='compact'>
       <div
-        ref={observeTabStrip}
-        role='tablist'
-        aria-label={label}
-        className='-m-2 min-w-0 overflow-x-auto [scrollbar-width:none]'
-        style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
-        onScroll={(event) => updateTabStripFade(event.currentTarget)}
+        data-panel-space-tab-strip={space ? '' : undefined}
+        className='flex shrink-0 items-center gap-1 px-0.5'
+        style={{
+          height: PANEL_SPACE_TAB_HEIGHT,
+          paddingBottom: CONTROL_ROW_INSET,
+        }}
       >
-        <div className='flex w-max items-center gap-0.5 p-2'>
-          {tabs.map((tab) => (
-            <PaneTab key={tab.id} {...tab} />
-          ))}
-          {space ? (
-            <span
-              data-panel-space-tab-slot
-              aria-hidden='true'
-              hidden
-              className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
-            />
-          ) : null}
+        <div
+          ref={observeTabStrip}
+          role='tablist'
+          aria-label={label}
+          className='-m-2 min-w-0 overflow-x-auto [scrollbar-width:none]'
+          style={{ maskImage: TAB_STRIP_MASK, WebkitMaskImage: TAB_STRIP_MASK }}
+          onScroll={(event) => updateTabStripFade(event.currentTarget)}
+        >
+          <div className='flex w-max items-center gap-0.5 p-2'>
+            {tabs.map((tab) => (
+              <PaneTab key={tab.id} {...tab} />
+            ))}
+            {space ? (
+              <span
+                data-panel-space-tab-slot
+                aria-hidden='true'
+                hidden
+                className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
+              />
+            ) : null}
+          </div>
         </div>
+        {add ? <PaneTabAddButton {...add} /> : null}
+        {actions}
       </div>
-      {add ? <PaneTabAddButton {...add} /> : null}
-      {actions}
-    </div>
+    </TooltipSizeProvider>
   );
 }
 
@@ -119,6 +121,7 @@ function PaneTabAddButton({
 interface PaneTabMenuActions {
   split?: { left?: () => void; right?: () => void };
   pip?: { open?: () => void };
+  close?: () => void;
 }
 
 interface PaneTabItem {
@@ -153,7 +156,8 @@ function paneTabMenuItems(
       ],
     });
   if (menu?.pip) items.push(option('Open in PiP', menu.pip.open));
-  if (onClose) items.push(option('Close tab', onClose));
+  const close = menu?.close ?? onClose;
+  if (close) items.push(option('Close tab', close));
   return items;
 }
 

@@ -15,11 +15,16 @@ import { createFakeAgentSessionService } from '@test/features/agent/_fakeAgentSe
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
 
 const local: AgentSessionModelOption = {
-  id: 'device:codex',
-  displayName: 'Codex',
+  id: 'device:codex-cli:gpt-6.1-sol',
+  displayName: 'GPT-6.1 Sol',
   executionLocation: 'device',
   availability: 'available',
   vision: false,
+};
+const hiddenModel: AgentSessionModelOption = {
+  ...local,
+  id: 'device:codex-cli:gpt-6-luna',
+  displayName: 'GPT-6 Luna',
 };
 const hosted: AgentSessionModelOption = {
   ...local,
@@ -28,11 +33,12 @@ const hosted: AgentSessionModelOption = {
 };
 const claude: AgentSessionModelOption = {
   ...local,
-  id: 'device:claude-code-cli:default',
+  id: 'device:claude-code-cli:claude-sonnet-5-5',
+  displayName: 'Claude Sonnet 5.5',
 };
 const codex: AgentSessionModelOption = {
   ...local,
-  id: 'device:codex-cli:gpt',
+  id: 'device:codex-cli:gpt-6.1-sol',
 };
 const ref = { id: 'project', name: 'Studio website', workspaceId: 'workspace' };
 const snapshot: CodePreviewSnapshot = {
@@ -110,7 +116,7 @@ async function fixture() {
     doc,
     editor,
     runTask,
-    models: [hosted, local],
+    models: [hosted, hiddenModel, local],
     presentCodePreview: () => {
       presented = true;
     },
@@ -133,7 +139,7 @@ it('submits the approved project-specific message to an available device model',
   expect(result).toBe(true);
   expect(deps.runTask).toHaveBeenCalledOnce();
   const [content, model] = deps.runTask.mock.calls[0]!;
-  expect(model).toBe(local);
+  expect(model).toMatchObject({ id: local.id });
   const [message, data] = content.split('\n\n');
   expect(message).toContain(
     'Start the preview for the project(s) the user just connected.',
@@ -150,10 +156,13 @@ it('submits the approved project-specific message to an available device model',
     },
   ]);
 });
-it('does not fall back to hosted execution when no local model is available', async () => {
+it('does not fall back to hosted execution when only hidden or unavailable local models exist', async () => {
   const deps = await fixture();
   const result = await startProjectPreviewRecovery(
-    { ...deps, models: [hosted, { ...local, availability: 'unavailable' }] },
+    {
+      ...deps,
+      models: [hosted, hiddenModel, { ...local, availability: 'unavailable' }],
+    },
     ref,
     snapshot,
     new AbortController().signal,
@@ -170,7 +179,7 @@ it('starts with the conversation model instead of the first device provider', as
     snapshot,
     new AbortController().signal,
   );
-  expect(deps.runTask.mock.calls[0]?.[1]).toBe(codex);
+  expect(deps.runTask.mock.calls[0]?.[1]).toMatchObject({ id: codex.id });
 });
 
 it('stops waiting for the conversation model when the preview is cancelled', async () => {
@@ -204,7 +213,7 @@ it('skips the unavailable conversation provider when another provider is availab
     snapshot,
     new AbortController().signal,
   );
-  expect(deps.runTask.mock.calls[0]?.[1]).toBe(codex);
+  expect(deps.runTask.mock.calls[0]?.[1]).toMatchObject({ id: codex.id });
 });
 
 it('continues a quota-limited preview with another provider in the same visible chat', async () => {

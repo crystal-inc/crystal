@@ -1,14 +1,16 @@
 import type {
-  AgentSessionEvent,
+  AgentSessionEvent as PersistedAgentSessionEvent,
   AgentSessionStreamItem,
 } from '@repo/api-contracts';
 import { devTrace } from '@repo/shared';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { consumeStream } from './eventStreamIteration';
+import { normalizeAgentTimelineEvent } from '../compatibility/index';
 import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvent,
   type AgentTimeline,
+  type AgentTimelineEvent,
 } from '../domain/agentTimeline';
 
 export type AgentStreamConnection =
@@ -33,7 +35,7 @@ export interface AgentTimelineSnapshot {
   /** Server clock at the explicit replay boundary; absent until this connection drains history. */
   readonly readyAtMs?: number;
   /** Bounded working scopes for a late canvas subscriber; contains no completed pulses. */
-  readonly activeCanvasTargets?: readonly AgentSessionEvent[];
+  readonly activeCanvasTargets?: readonly AgentTimelineEvent[];
 }
 
 export const EMPTY_AGENT_TIMELINE_SNAPSHOT: AgentTimelineSnapshot = {
@@ -61,7 +63,7 @@ export type OpenAgentEvents = (
 export type AgentStreamObservation =
   | {
       readonly kind: 'event';
-      readonly event: AgentSessionEvent;
+      readonly event: AgentTimelineEvent;
       readonly delivery: 'history' | 'live';
     }
   | { readonly kind: 'ready' }
@@ -72,7 +74,7 @@ export interface AgentTimelineStream {
   getSnapshot(): AgentTimelineSnapshot;
   subscribe(listener: () => void): () => void;
   /** Accepted events only; the timeline snapshot has advanced before each callback. */
-  subscribeEvents(listener: (event: AgentSessionEvent) => void): () => void;
+  subscribeEvents(listener: (event: AgentTimelineEvent) => void): () => void;
   retryConnection(): void;
   notePending(turn: AgentPendingTurn): void;
   dispose(): void;
@@ -96,7 +98,7 @@ const delivered = (turn: AgentPendingTurn, timeline: AgentTimeline): boolean =>
       candidate.turnId === turn.turnId && candidate.userText !== null,
   );
 
-const EMPTY_CANVAS_TARGETS: readonly AgentSessionEvent[] = [];
+const EMPTY_CANVAS_TARGETS: readonly AgentTimelineEvent[] = [];
 // The shared stream retains only working scopes for late subscribers. Keep reconnect
 // hydration bounded even when a turn fans out across many tools; trace any truncation.
 export const MAX_ACTIVE_CANVAS_SCOPES = 64;
@@ -108,9 +110,9 @@ const withinPath = (
 ): boolean => ancestor.every((id, index) => path[index] === id);
 
 function activeCanvasTargetsAfterEvent(
-  active: readonly AgentSessionEvent[],
-  event: AgentSessionEvent,
-): readonly AgentSessionEvent[] {
+  active: readonly AgentTimelineEvent[],
+  event: AgentTimelineEvent,
+): readonly AgentTimelineEvent[] {
   if (event.turnId === null) return active;
   const payload = event.payload;
   switch (payload.kind) {
@@ -177,12 +179,12 @@ export function createAgentTimelineStream(input: {
 }): AgentTimelineStream {
   const controller = new AbortController();
   const listeners = new Set<() => void>();
-  const eventListeners = new Set<(event: AgentSessionEvent) => void>();
+  const eventListeners = new Set<(event: AgentTimelineEvent) => void>();
   const observers = new Set<(observation: AgentStreamObservation) => void>();
   // Current lifecycle evidence for late document observers, never completed effects.
-  const current = new Map<string, AgentSessionEvent>();
-  const terminals = new Map<string, AgentSessionEvent>();
-  const latestCommits = new Map<string, AgentSessionEvent>();
+  const current = new Map<string, AgentTimelineEvent>();
+  const terminals = new Map<string, AgentTimelineEvent>();
+  const latestCommits = new Map<string, AgentTimelineEvent>();
   let caughtUp = false;
   const deliver = (
     observer: (observation: AgentStreamObservation) => void,
@@ -197,7 +199,7 @@ export function createAgentTimelineStream(input: {
   const notify = (observation: AgentStreamObservation) => {
     for (const observer of [...observers]) deliver(observer, observation);
   };
-  const track = (event: AgentSessionEvent) => {
+  const track = (event: AgentTimelineEvent) => {
     const p = event.payload;
     const owner = `${event.turnId}:`;
     if (p.kind === 'turn.started' || p.kind === 'turn.queued' || p.kind === 'turn.resumed')
@@ -281,7 +283,18 @@ export function createAgentTimelineStream(input: {
     caughtUp = true;
     notify({ kind: 'ready' });
   };
-  const apply = (event: AgentSessionEvent): void => {
+  const apply = (rawEvent: PersistedAgentSessionEvent): void => {
+    const event = normalizeAgentTimelineEvent(rawEvent);
+    if (!event) {
+      if (rawEvent.seq <= snapshot.timeline.lastSeq) return;
+      // A retired UI record still belongs to the durable log and advances replay.
+      publish({
+        ...snapshot,
+        timeline: { ...snapshot.timeline, lastSeq: rawEvent.seq },
+        connection: 'live',
+      });
+      return;
+    }
     if (event.payload.kind === 'stream.ready') {
       if (event.seq !== snapshot.timeline.lastSeq) {
         devTrace('design-agent.stream-ready-drift', () => ({

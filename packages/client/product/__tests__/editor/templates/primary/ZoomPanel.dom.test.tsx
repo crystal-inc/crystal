@@ -46,7 +46,7 @@ describe('ZoomPanel', () => {
     );
   });
 
-  it('renders a compact dark view menu with five consistently styled rows', () => {
+  it('uses the Properties surface for the compact view menu', () => {
     render(<ZoomPanel />);
 
     const panel = screen.getByRole('region', {
@@ -56,22 +56,20 @@ describe('ZoomPanel', () => {
     expect(panel.classList.contains('w-[220px]')).toBe(true);
     expect(panel.classList.contains('overflow-hidden')).toBe(true);
     expect(panel.classList.contains('p-1.5')).toBe(true);
-    // The surface itself is the shared floating container, inverted tone — the
-    // same card the inspector's modules use, so the two can't drift apart.
     expect(panel.dataset.floatingContainer).toBe('true');
-    expect(panel.dataset.tone).toBe('inverted');
-    expect(panel.style.background).toBe('var(--floating-inverted-bg)');
-    expect(panel.style.color).toBe('var(--floating-inverted-fg)');
+    expect(panel.dataset.tone).toBe('light');
+    expect(panel.style.background).toBe('var(--floating-bg)');
+    expect(panel.style.color).toBe('var(--floating-fg)');
     expect(panel.style.borderRadius).toBe('12px');
 
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(5);
+    expect(buttons).toHaveLength(4);
     for (const button of buttons) {
       expect(button.classList.contains('h-8')).toBe(true);
       expect(button.classList.contains('w-full')).toBe(true);
       expect(button.classList.contains('rounded-lg')).toBe(true);
       expect(
-        button.classList.contains('hover:bg-app-inverted-foreground/10'),
+        button.classList.contains('hover:bg-app-control-hover'),
       ).toBe(true);
     }
 
@@ -79,12 +77,12 @@ describe('ZoomPanel', () => {
       expect(
         screen
           .getByText(formatZoomShortcut(key))
-          .classList.contains('text-app-inverted-foreground/50'),
+          .classList.contains('text-foreground-subtle'),
       ).toBe(true);
     }
 
     const separator = panel.querySelector('div[aria-hidden="true"]');
-    expect(separator?.classList.contains('bg-app-inverted-foreground/10')).toBe(
+    expect(separator?.classList.contains('bg-[var(--panel-separator)]')).toBe(
       true,
     );
   });
@@ -120,32 +118,15 @@ describe('ZoomPanel', () => {
     },
   );
 
-  it('disables fit selection without selected IDs and enables it reactively', () => {
+  it('omits fit selection even if the selection changes while open', () => {
     render(<ZoomPanel />);
 
-    const fitSelectionButton = screen.getByRole('button', {
-      name: 'Fit selection',
-    }) as HTMLButtonElement;
-    expect(fitSelectionButton.disabled).toBe(true);
-    expect(
-      fitSelectionButton.classList.contains('disabled:cursor-not-allowed'),
-    ).toBe(true);
-    expect(fitSelectionButton.classList.contains('disabled:opacity-40')).toBe(
-      true,
-    );
-    expect(
-      fitSelectionButton.classList.contains('disabled:hover:bg-transparent'),
-    ).toBe(true);
-    expect(
-      fitSelectionButton.classList.contains('disabled:active:bg-transparent'),
-    ).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Fit selection' })).toBeNull();
 
     act(() => {
       useSelectionStore.getState().setSelection([nodeSceneTarget('node-1')]);
     });
 
-    expect(fitSelectionButton.disabled).toBe(false);
-    fireEvent.click(fitSelectionButton);
-    expect(fitSelection).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Fit selection' })).toBeNull();
   });
 });

@@ -313,3 +313,19 @@ describe('equalEffect', () => {
     expect(equalEffect(shadow, { ...shadow, color: undefined })).toBe(false);
   });
 });
+
+describe('program paint equality', () => {
+  const a = { type: 'program' as const, programId: 'p', inputs: { speed: 1, tint: [1, 0, 0, 1] } };
+  it('program paints equal by programId and inputs deep-equal', () => {
+    expect(equalPaint(a, { ...a, inputs: { speed: 1, tint: [1, 0, 0, 1] } })).toBe(true);
+  });
+  it('differ when one knob differs', () => {
+    expect(equalPaint(a, { ...a, inputs: { speed: 1, tint: [1, 0, 0, 0.5] } })).toBe(false);
+    expect(equalPaint(a, { ...a, programId: 'q' })).toBe(false);
+  });
+  it('program effects compare the same way', () => {
+    const e = { type: 'program' as const, programId: 'p', inputs: { speed: 1 }, visible: true };
+    expect(equalEffect(e, { ...e, referenceId: 'x' })).toBe(true);
+    expect(equalEffect(e, { ...e, inputs: { speed: 2 } })).toBe(false);
+  });
+});

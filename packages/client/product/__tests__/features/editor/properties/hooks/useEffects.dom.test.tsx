@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import {
   registerLiveTestScene,
   useResolvedNodeTargets,
@@ -168,7 +169,7 @@ describe('useEffects', () => {
       { referenceId: 'replacement-effect', radius: 14 },
     ]);
     expect(
-      graph.getNode('replacement-v')!.components.effects!.effects[0]!.radius,
+      (graph.getNode('replacement-v')!.components.effects!.effects[0]! as BuiltinEffect).radius,
     ).toBe(12);
     await act(async () => doc.undo.undoAsync());
     expect(result.current.effects).toMatchObject([{ radius: 12 }]);
@@ -278,10 +279,10 @@ describe('useEffects', () => {
     });
 
     expect(
-      page.sceneGraph.getNode('a')?.components.effects?.effects[0]?.radius,
+      (page.sceneGraph.getNode('a')?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius,
     ).toBe(12);
     expect(
-      page.sceneGraph.getNode('b')?.components.effects?.effects[0]?.radius,
+      (page.sceneGraph.getNode('b')?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius,
     ).toBe(12);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
@@ -289,10 +290,10 @@ describe('useEffects', () => {
       doc.undo.undo();
     });
     expect(
-      page.sceneGraph.getNode('a')?.components.effects?.effects[0]?.radius,
+      (page.sceneGraph.getNode('a')?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius,
     ).toBe(4);
     expect(
-      page.sceneGraph.getNode('b')?.components.effects?.effects[0]?.radius,
+      (page.sceneGraph.getNode('b')?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius,
     ).toBe(4);
   });
 });
@@ -331,8 +332,11 @@ async function setupGesture(): Promise<{
 }
 
 const radiusOf = (doc: WorkspaceDoc, id: string) =>
-  doc.getPages()[0].sceneGraph.getNode(id)?.components.effects?.effects[0]
-    ?.radius;
+  (
+    doc.getPages()[0].sceneGraph.getNode(id)?.components.effects?.effects[0] as
+      | BuiltinEffect
+      | undefined
+  )?.radius;
 
 const useEffectsHarness = (ids: readonly string[]) => ({
   effects: useEffects(useResolvedNodeTargets(ids)),
@@ -360,10 +364,10 @@ describe('useEffects — scrub (gesture preview batches on release)', () => {
     expect(graph.getVersion()).toBe(version);
     expect(doc.undo.undoStackLength).toBe(baseline);
     expect(
-      localScene.getEffectiveNode('a')!.components.effects!.effects[0]!.radius,
+      (localScene.getEffectiveNode('a')!.components.effects!.effects[0]! as BuiltinEffect).radius,
     ).toBe(16);
     expect(
-      localScene.getEffectiveNode('b')!.components.effects!.effects[0]!.radius,
+      (localScene.getEffectiveNode('b')!.components.effects!.effects[0]! as BuiltinEffect).radius,
     ).toBe(16);
 
     await act(async () => {

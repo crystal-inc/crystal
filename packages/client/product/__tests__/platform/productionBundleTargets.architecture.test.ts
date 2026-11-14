@@ -67,6 +67,7 @@ const expectedForbiddenMarkers = [
   'causalProfilerCanvasDiagnostic.bench.test.ts',
   'packages/renderer/src/render-core/trace/canvasTraceDiagnosticHarness.ts',
   'Continuous profile recording',
+  'Attach test program to selection',
   'continuous profile',
   'continuous recording unavailable in this host',
   'persistence degraded — retrying the last unacknowledged batch',

@@ -1,13 +1,33 @@
-import { agentArtifactUri, type AgentArtifact } from '@repo/api-contracts';
+import {
+  agentArtifactUri,
+  type AgentArtifact,
+  type AgentChatAction,
+} from '@repo/api-contracts';
+
+/** Current document-independent artifacts after persisted event admission. */
+type StoredChatComponentArtifact = Extract<AgentArtifact, { kind: 'ui' }>;
+
+export type CurrentChatComponentArtifact = Omit<
+  StoredChatComponentArtifact,
+  'action'
+> & {
+  action: Extract<
+    StoredChatComponentArtifact['action'],
+    { type: AgentChatAction['type'] }
+  >;
+};
+export type CurrentAgentArtifact =
+  | Exclude<AgentArtifact, { kind: 'ui' }>
+  | CurrentChatComponentArtifact;
 
 export interface AgentArtifactEntry {
   readonly seq: number;
-  readonly artifact: AgentArtifact;
+  readonly artifact: CurrentAgentArtifact;
 }
 export type AgentArtifactResolver = (
   reference: string,
   atSeq?: number,
-) => AgentArtifact | undefined;
+) => CurrentAgentArtifact | undefined;
 
 /** Index result references once per catalog change. */
 export function createAgentArtifactResolver(

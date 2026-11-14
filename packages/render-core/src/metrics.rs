@@ -275,6 +275,31 @@ pub struct FrameMetrics {
     pub direct_tree_us: u32,
     pub direct_draw_us: u32,
     pub direct_plan_builds: u32,
+    // ── AGENT-WRITTEN PROGRAMS ───────────────────────────────────────────────
+    /// Animating program nodes on screen this logical frame: nodes whose program
+    /// reads the clock or steps a state pass, and component instances that
+    /// render such a program, each with a visible tile and a short side of at
+    /// least `PROGRAM_LIVE_MIN_DEVICE_PX` device pixels. Each one keeps the loop
+    /// awake and repaints its visible tiles every logical frame; 0 means
+    /// programs ask for no frames by themselves. Carried over the `Partial`
+    /// renders that continue one logical frame.
+    pub program_live_visible: u32,
+    /// Program sources compiled since the previous frame (compile-cache misses at
+    /// registration). Registration happens between renders, so the frame that
+    /// first draws a definition reports its compiles.
+    pub program_compiles: u32,
+    /// Program EFFECT shaders built into tiles this frame (the effect equivalent of
+    /// `effect_rebakes`). Bumped by the program effect paint path.
+    pub program_effect_bakes: u32,
+    /// Program-effect bakes made at a LOWER density than the pixels they feed,
+    /// because the full density would pass the device's texture side or the
+    /// per-bake pixel budget (the output is softer than the canvas there).
+    /// Not on the packed wire yet.
+    pub program_effect_density_reductions: u32,
+    /// Pointer-reading program nodes on screen this logical frame, counted as
+    /// `program_live_visible` is. They repaint only when the pointer they
+    /// sample changes; while this is 0 a pointer move asks for no frame.
+    pub program_pointer_live_visible: u32,
 }
 
 impl FrameMetrics {
@@ -443,6 +468,11 @@ thread_local! {
         direct_tree_us: 0,
         direct_draw_us: 0,
         direct_plan_builds: 0,
+        program_live_visible: 0,
+        program_compiles: 0,
+        program_effect_bakes: 0,
+        program_effect_density_reductions: 0,
+        program_pointer_live_visible: 0,
     }) };
 }
 
@@ -597,6 +627,13 @@ pub struct VramReport {
     /// still SHARES the texture (Skia copy-on-write), so the true resident cost
     /// can be lower until the settle re-bake lands. Empty (0) at rest.
     pub retained_est: usize,
+    /// Attributed program-effect content bakes: the pre-pass bakes in the
+    /// `SnapshotPool` plus the on-demand occurrence bakes, `w × h × 4` each.
+    /// Not on the packed frame-metrics wire.
+    pub program_effect_est: usize,
+    /// Attributed program state buffers: two `w × h × 4` buffers per held
+    /// (node, program) state. Not on the packed frame-metrics wire.
+    pub program_state_est: usize,
     /// DIAGNOSTIC residual: `resource_bytes − (tile + instance + image)`,
     /// clamped at 0. A rough proxy for the text-atlas + Skia-internal share.
     /// MAY be 0 when the known pools over-estimate vs Skia's packing — never
@@ -654,6 +691,18 @@ pub fn bump_effect_rebakes(n: u32) {
 /// reach the bake closure, so it isn't counted).
 pub fn bump_instance_rebakes() {
     with_metrics(|m| m.instance_rebakes = m.instance_rebakes.saturating_add(1));
+}
+
+/// Count one program-effect bake made at a reduced density.
+pub fn bump_program_effect_density_reductions() {
+    with_metrics(|m| {
+        m.program_effect_density_reductions = m.program_effect_density_reductions.saturating_add(1)
+    });
+}
+
+/// Add one program effect shader built into a tile to `program_effect_bakes`.
+pub fn bump_program_effect_bakes() {
+    with_metrics(|m| m.program_effect_bakes = m.program_effect_bakes.saturating_add(1));
 }
 
 /// Add one eviction to `evictions` (called from `TexturePool::evict_farthest`).

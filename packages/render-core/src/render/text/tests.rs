@@ -2798,7 +2798,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
             )
         })
         .collect();
-    let shadow = Effect {
+    let shadow = Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -2808,7 +2808,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
         spread: 0.0,
     };
     let actual = fractional_raster(|canvas| {
-        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, &[shadow], 0.7)
+        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, &[shadow.clone()], 0.7)
     });
     let expected = fractional_raster(|canvas| {
         for (index, line) in lines.iter().enumerate() {
@@ -2818,7 +2818,7 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
                 4.0,
                 8.0 + index as f32 * height,
                 0.0,
-                &[shadow],
+                &[shadow.clone()],
                 0.7,
             );
         }
@@ -3424,4 +3424,36 @@ fn image_glyph_fill_reuses_fit_crop_tile_and_tone_in_node_space() {
         }
         assert!(compared>100);
     }
+}
+
+/// A program paints a node-local box, which a glyph run does not have: a
+/// program fill on text draws nothing, while the same text with a solid fill
+/// draws glyphs (the control).
+#[test]
+fn program_fill_on_text_draws_nothing() {
+    let fonts = FontStore::with_bundled();
+    let ink = |paint: Paint| {
+        let mut s = span("Program text", "inter-400-normal", 32.0, 0);
+        s.fills[0].paint = paint;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 400.0, f32::MAX, 1, None);
+        let mut surface = skia_safe::surfaces::raster_n32_premul((400, 80)).unwrap();
+        surface.canvas().clear(skia_safe::Color::WHITE);
+        paint_text(surface.canvas(), &cached, 0.0, 0.0, 0.0, 1.0);
+        let info = skia_safe::ImageInfo::new_n32_premul((400, 80), None);
+        let mut px = vec![0u8; 400 * 80 * 4];
+        assert!(surface.read_pixels(&info, &mut px, 400 * 4, (0, 0)));
+        px.iter().filter(|&&b| b != 255).count()
+    };
+    assert!(ink(Paint::Solid { rgba: 0x000000FF }) > 0, "control draws glyphs");
+    assert_eq!(
+        ink(Paint::Program {
+            wire_id: 9,
+            knobs: Vec::new()
+        }),
+        0
+    );
 }

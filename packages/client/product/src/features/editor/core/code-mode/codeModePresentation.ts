@@ -203,9 +203,6 @@ export function createCodeModePresentation(
       candidates.slice(at + 1).find(eligible) ??
       candidates.slice(0, Math.max(at, 0)).reverse().find(eligible);
     let fallback = neighbor(available);
-    if (closing && leaving.kind === 'design')
-      fallback =
-        remaining.find((tab) => sameCodeTab(tab, CODE_CANVAS_TAB)) ?? fallback;
     if (closing && leaving.kind === 'browser')
       fallback =
         neighbor((tab) => available(tab) && tab.kind === 'browser') ?? fallback;
@@ -422,22 +419,70 @@ export function createCodeModePresentation(
       };
       notify();
     },
-    showPageWithBaseCanvasInPiP(id: string) {
-      const base = dock.canvasSourceId;
+    openCanvasTab(id: string) {
+      if (mode !== 'code') return;
+      const view: CodeModeTab =
+        id === dock.canvasSourceId ? CODE_CANVAS_TAB : { kind: 'design', id };
+      const main = mainView();
       const floating = pipView();
-      if (!base || base === id || !sameCodeTab(floating, CODE_CANVAS_TAB))
+      if (sameCodeTab(view, main)) return;
+      dock = { ...dock, designTabs: withDesignTab(view.id) };
+      if (sameCodeTab(view, floating)) swapScreens();
+      else assign(view, floating, dock.detached);
+    },
+    closeCanvasTab(view: CodeModeTab, candidates: readonly CodeModeTab[]) {
+      if (mode !== 'code' || view.kind !== 'design') return;
+      const canvases = candidates.filter((tab) => tab.kind === 'design');
+      if (
+        canvases.length <= 1 ||
+        !canvases.some((tab) => sameCodeTab(tab, view))
+      )
         return;
-      const retained = { kind: 'design', id: base } as const;
-      const detached = sameCodeTab(dock.detached, floating) ? retained : null;
+      const main = mainView();
+      const floating = pipView();
+      const closesMain = sameCodeTab(view, main);
+      const closesPiP = sameCodeTab(view, floating);
+      const nextCanvas = replacement(view, canvases, null, true);
+      if (!nextCanvas) return;
+      const promote = view.id === null ? nextCanvas : null;
+      const normalize = (tab: CodeModeTab) =>
+        sameCodeTab(tab, promote) ? CODE_CANVAS_TAB : tab;
+      const nextMain = normalize(
+        closesMain
+          ? (replacement(view, candidates, floating) ?? floating ?? nextCanvas)
+          : main,
+      );
+      const nextPiP = closesPiP
+        ? main.kind === 'browser'
+          ? nextCanvas
+          : CODE_PROJECT_TAB
+        : floating;
+      const detachedNext =
+        dock.detached && !sameCodeTab(dock.detached, view)
+          ? normalize(dock.detached)
+          : null;
+      let history: readonly string[] | undefined = dock.tabActivationHistory
+        ?.filter((key) => key !== codeTabKey(view))
+        .map((key) =>
+          promote && key === codeTabKey(promote)
+            ? codeTabKey(CODE_CANVAS_TAB)
+            : key,
+        );
+      if (closesMain)
+        history = rememberActiveTab(history, codeTabKey(nextMain));
       dock = {
         ...dock,
-        canvasSourceId: id,
-        designTabs: withDesignTab(base).filter((tabId) => tabId !== id),
-        tabActivationHistory: dock.tabActivationHistory?.map((key) =>
-          key === codeTabKey(CODE_CANVAS_TAB) ? codeTabKey(retained) : key,
+        canvasSourceId: promote ? promote.id : dock.canvasSourceId,
+        designTabs: dock.designTabs.filter(
+          (id) => id !== view.id && id !== promote?.id,
         ),
+        tabActivationHistory: history,
       };
-      assign(CODE_CANVAS_TAB, retained, detached);
+      if (closesMain || closesPiP || promote) {
+        assign(nextMain, nextPiP && normalize(nextPiP), detachedNext, false);
+      } else {
+        notify();
+      }
     },
     syncCanvasTabs(
       designIds: ReadonlySet<string>,
@@ -498,18 +543,6 @@ export function createCodeModePresentation(
     closePip() {
       const floating = pipView();
       if (mode === 'code' && floating) assign(mainView(), null, null);
-    },
-    updateCanvasPiP() {
-      const floating = pipView();
-      if (
-        floating?.kind !== 'design' ||
-        sameCodeTab(mainView(), CODE_CANVAS_TAB)
-      )
-        return;
-      const detached = sameCodeTab(dock.detached, floating)
-        ? CODE_CANVAS_TAB
-        : null;
-      assign(mainView(), CODE_CANVAS_TAB, detached, false);
     },
     getCanvasRect: () => openingRect('canvas'),
     // Rendering stays at the full pane size; the opening only presents its pixels.

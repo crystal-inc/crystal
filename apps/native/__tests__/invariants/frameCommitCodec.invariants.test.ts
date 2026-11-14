@@ -37,6 +37,7 @@ const stateRecord: fc.Arbitrary<NativeFrameRecord> = fc.oneof(
     .uint8Array({ maxLength: 48 })
     .map((body) => ({ tag: FRAME_RECORD.SET_CHROME, body })),
   bytes(12).map((body) => ({ tag: FRAME_RECORD.SET_BACKGROUND, body })),
+  bytes(12).map((body) => ({ tag: FRAME_RECORD.SET_PROGRAM_POINTER, body })),
   modifierRecord(FRAME_RECORD.SET_MODIFIER, 12),
   modifierRecord(FRAME_RECORD.SET_MODIFIER_BOX, 32),
   modifierRecord(FRAME_RECORD.SET_MODIFIER_CORNER, 20),
@@ -81,6 +82,7 @@ function applyRecords(
       case FRAME_RECORD.SET_VIEWPORT:
       case FRAME_RECORD.SET_CHROME:
       case FRAME_RECORD.SET_BACKGROUND:
+      case FRAME_RECORD.SET_PROGRAM_POINTER:
         state.globals.set(record.tag, hex(record.body));
         break;
       case FRAME_RECORD.CLEAN_MODIFIERS:

@@ -1,3 +1,4 @@
+import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
 import type { Token } from '../tokens/types';
 import { collectReferencedPaths } from '../tokens/usage';
 import {
@@ -19,6 +20,7 @@ import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
 export const NATIVE_SCENE_RESOURCE_LIMITS = {
   maxFonts: 128,
   maxImages: 512,
+  maxPrograms: 256,
   maxTokenSets: 256,
   maxTokenThemes: 256,
   maxTokenThemeGroups: 128,
@@ -117,6 +119,14 @@ export interface NativeSceneActiveTokenThemeResourceV2 {
   readonly contentHash: string;
 }
 
+/**
+ * A program definition (SkSL source + input specs) a fill or effect refers to by
+ * id. Plain JSON, so unlike fonts and images it carries no byte payload.
+ */
+export type NativeSceneProgramResourceV1 = NativeSceneReadonly<ProgramDefinition> & {
+  readonly contentHash: string;
+};
+
 export interface NativeSceneResourceBundleV2 {
   readonly schemaVersion: 2;
   readonly fonts: readonly NativeSceneFontResourceV1[];
@@ -129,6 +139,12 @@ export interface NativeSceneResourceBundleV2 {
   readonly themes: readonly NativeSceneTokenThemeResourceV2[];
   readonly themeGroups: readonly NativeSceneTokenThemeGroupResourceV2[];
   readonly activeThemes: readonly NativeSceneActiveTokenThemeResourceV2[];
+  /**
+   * Absent (never an empty array) when no program is carried, so a bundle
+   * without programs is byte- and hash-identical to one written before programs
+   * existed. Present only when a fill or effect refers to a program.
+   */
+  readonly programs?: readonly NativeSceneProgramResourceV1[];
 }
 
 export type NativeSceneResourceMetadataV2 = Omit<
@@ -151,10 +167,11 @@ export interface NativeSceneResourceBundleInputV2 {
   readonly themes: readonly WithoutHash<NativeSceneTokenThemeResourceV2>[];
   readonly themeGroups: readonly WithoutHash<NativeSceneTokenThemeGroupResourceV2>[];
   readonly activeThemes: readonly WithoutHash<NativeSceneActiveTokenThemeResourceV2>[];
+  readonly programs?: readonly WithoutHash<NativeSceneProgramResourceV1>[];
 }
 
 const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/;
-const BUNDLE_KEYS = new Set([
+const REQUIRED_BUNDLE_KEYS = new Set([
   'schemaVersion',
   'fonts',
   'images',
@@ -165,6 +182,7 @@ const BUNDLE_KEYS = new Set([
   'themeGroups',
   'activeThemes',
 ]);
+const BUNDLE_KEYS = new Set([...REQUIRED_BUNDLE_KEYS, 'programs']);
 const RESOURCE_METADATA_KEYS = new Set([
   'tokenSets',
   'tokenSetOrder',
@@ -190,6 +208,8 @@ const MODE_PAYLOAD_KEYS = new Set([
 ]);
 const COLLECTION_PAYLOAD_KEYS = new Set(['id', 'name', 'themeIds']);
 const ACTIVE_PAYLOAD_KEYS = new Set(['themeGroupId', 'themeId']);
+const PROGRAM_PAYLOAD_KEYS = new Set(['id', 'name', 'role', 'source', 'inputs']);
+const PROGRAM_OPTIONAL_KEYS = ['pass', 'bleed'] as const;
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -310,7 +330,8 @@ export type NativeSceneResourceEntryKind =
   | 'token-set'
   | 'theme'
   | 'theme-group'
-  | 'active-theme';
+  | 'active-theme'
+  | 'program';
 
 function resourceEntryPayloadKeys(
   kind: NativeSceneResourceEntryKind,
@@ -328,6 +349,8 @@ function resourceEntryPayloadKeys(
       return COLLECTION_PAYLOAD_KEYS;
     case 'active-theme':
       return ACTIVE_PAYLOAD_KEYS;
+    case 'program':
+      return PROGRAM_PAYLOAD_KEYS;
     default:
       throw new Error(`Unknown native scene resource entry kind "${kind}"`);
   }
@@ -344,6 +367,7 @@ function validateResourceEntryShape(
     ...payloadKeys,
     'contentHash',
     ...(kind === 'font' ? ['subsetTag', 'isFallback'] : []),
+    ...(kind === 'program' ? PROGRAM_OPTIONAL_KEYS : []),
   ]);
   if (requireHash) {
     allowedKeys(entry, allowed, label);
@@ -459,6 +483,12 @@ function validateResourceEntryShape(
       string(entry.themeGroupId, `${label}.themeGroupId`);
       string(entry.themeId, `${label}.themeId`);
       break;
+    case 'program': {
+      const result = validateProgramDefinition(payloadWithoutHash(entry));
+      if (!result.ok)
+        throw new Error(`${label} is not a valid program: ${result.errors.join('; ')}`);
+      break;
+    }
   }
 }
 
@@ -562,7 +592,9 @@ export function createNativeSceneResourceBundle(
     'themes',
     'themeGroups',
     'activeThemes',
+    'programs',
   ] as const) {
+    if (key === 'programs' && input[key] === undefined) continue;
     if (!Array.isArray(input[key]))
       throw new Error(`resource bundle input.${key} must be an array`);
   }
@@ -588,6 +620,13 @@ export function createNativeSceneResourceBundle(
     activeThemes: input.activeThemes
       .map((entry) => withHash('active-theme', entry))
       .sort((a, b) => compareCanonicalStrings(a.themeGroupId, b.themeGroupId)),
+    ...(input.programs === undefined || input.programs.length === 0
+      ? {}
+      : {
+          programs: input.programs
+            .map((entry) => withHash('program', entry))
+            .sort(byId),
+        }),
   };
   return decodeNativeSceneResourceBundle(created);
 }
@@ -699,6 +738,7 @@ export function decodeNativeSceneResourceBundle(
       'resource bundle.activeThemes',
       NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes,
     ],
+    ['resource bundle.programs', NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms],
   ]);
   const input = cloneCanonicalJson(candidate, {
     label: 'resource bundle',
@@ -790,7 +830,9 @@ export function decodeNativeSceneResourceBundle(
     },
   });
   object(input, 'resource bundle');
-  exactKeys(input, BUNDLE_KEYS, 'resource bundle');
+  allowedKeys(input, BUNDLE_KEYS, 'resource bundle');
+  for (const key of REQUIRED_BUNDLE_KEYS)
+    if (!(key in input)) throw new Error(`resource bundle.${key} is required`);
   if (input.schemaVersion !== 2)
     throw new Error('Unsupported native scene resource bundle schemaVersion');
   const arrays = [
@@ -811,6 +853,13 @@ export function decodeNativeSceneResourceBundle(
   const themes = input.themes as unknown[];
   const themeGroups = input.themeGroups as unknown[];
   const activeThemes = input.activeThemes as unknown[];
+  if (input.programs !== undefined) {
+    if (!Array.isArray(input.programs))
+      throw new Error('resource bundle.programs must be an array');
+    if (input.programs.length === 0)
+      throw new Error('resource bundle.programs must be omitted when empty');
+  }
+  const programs = (input.programs ?? []) as unknown[];
 
   if (fonts.length > NATIVE_SCENE_RESOURCE_LIMITS.maxFonts)
     throw new Error('Too many font resources');
@@ -824,6 +873,8 @@ export function decodeNativeSceneResourceBundle(
     throw new Error('Too many Theme Groups');
   if (activeThemes.length > NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes)
     throw new Error('Too many active Themes');
+  if (programs.length > NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms)
+    throw new Error('Too many program resources');
 
   let totalBytes = 0;
   fonts.forEach((candidate, index) => {
@@ -871,6 +922,13 @@ export function decodeNativeSceneResourceBundle(
     validateResourceEntryHash('active-theme', candidate, label, true);
   });
 
+  programs.forEach((candidate, index) => {
+    const label = `resource bundle.programs[${index}]`;
+    object(candidate, label);
+    validateResourceEntryShape('program', candidate, label, true);
+    validateResourceEntryHash('program', candidate, label, true);
+  });
+
   const value = input as unknown as NativeSceneResourceBundleV2;
   const fallbackFamilies = new Set(
     value.fonts
@@ -884,6 +942,7 @@ export function decodeNativeSceneResourceBundle(
   }
   assertSortedUnique(value.fonts, ({ id }) => id, 'font');
   assertSortedUnique(value.images, ({ id }) => id, 'image');
+  assertSortedUnique(value.programs ?? [], ({ id }) => id, 'program');
   assertSortedUnique(value.tokenSets, ({ id }) => id, 'Token Set');
   assertSortedUnique(value.themes, ({ id }) => id, 'Theme');
   assertSortedUnique(value.themeGroups, ({ id }) => id, 'Theme Group');

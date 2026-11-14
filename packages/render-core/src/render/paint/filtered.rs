@@ -149,6 +149,15 @@ fn mapping(
     if !shape.visible || matches!(shape.kind, Kind::Instance | Kind::Slice) {
         return None;
     }
+    // A program effect wraps the subtree too, drawn from its own node image by
+    // the ordinary walk; the blur is part of that image.
+    if shape
+        .effects
+        .iter()
+        .any(|e| e.visible && crate::render::effects::reads_node_image(e))
+    {
+        return None;
+    }
     let container = !pass.pool.children_of(id).is_empty();
     if fused_leaf_blur_sigma(shape, container).is_some() {
         return None;

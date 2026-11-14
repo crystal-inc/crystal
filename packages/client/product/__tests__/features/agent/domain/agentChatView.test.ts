@@ -1,7 +1,7 @@
 import type {
-  AgentSessionEvent,
-  AgentSessionEventPayload,
-} from '@repo/api-contracts';
+  AgentTimelineEvent as AgentSessionEvent,
+  AgentTimelineEventPayload as AgentSessionEventPayload,
+} from '@/features/agent/domain/agentTimeline';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildAgentChatView } from '@/features/agent/domain/agentChatView';
 import {
@@ -197,6 +197,24 @@ describe('agent chat view', () => {
       startedAtMs: Date.parse(startedAt),
       endedAtMs: Date.parse(endedAt),
     });
+  });
+
+  it('counts active time across pause, resume and model replacement', () => {
+    const events = [
+      at({ kind: 'turn.started', ordinal: 1 }, 't1', [], '2026-10-01T10:00:00Z'),
+      at({ kind: 'turn.paused' }, 't1', [], '2026-10-01T10:00:05Z'),
+      at({ kind: 'turn.resumed' }, 't1', [], '2026-10-01T10:01:05Z'),
+      at({ kind: 'turn.paused' }, 't1', [], '2026-10-01T10:01:08Z'),
+      at({ kind: 'turn.cancelled' }, 't1', [], '2026-10-01T10:02:00Z'),
+    ];
+    const elapsed = (length: number) => {
+      const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, events.slice(0, length));
+      const { timing } = buildAgentChatView({ timeline, pending: [] })[0]!;
+      return timing!.endedAtMs! - timing!.startedAtMs;
+    };
+    expect(elapsed(2)).toBe(5_000);
+    expect(elapsed(4)).toBe(8_000);
+    expect(elapsed(5)).toBe(8_000);
   });
   it('groups spawned agents under their parent tool by task index with final scores', () => {
     const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
@@ -432,7 +450,7 @@ describe('agent chat view', () => {
     expect(turn).not.toHaveProperty('review');
   });
 
-  it('shows a failure or a stop as the turn outcome', () => {
+  it('shows a failure as the turn outcome and leaves Stop to the timer', () => {
     const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
       at(
         { kind: 'turn.queued', ordinal: 1, text: 'A', attachmentIds: [] },
@@ -451,10 +469,7 @@ describe('agent chat view', () => {
       severity: 'error',
       action: 'retry-turn',
     });
-    expect(cancelled!.outcome).toMatchObject({
-      id: 'agent-turn:cancelled',
-      severity: 'info',
-    });
+    expect(cancelled!.outcome).toBeNull();
     expect(failed).not.toHaveProperty('review');
   });
 

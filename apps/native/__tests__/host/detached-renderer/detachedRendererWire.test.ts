@@ -26,6 +26,8 @@ import {
   packApplyDeltas,
   packRegisterAssetRgba,
   packRegisterFont,
+  packRegisterProgram,
+  parseDetachedProgramRegistration,
   parseDetachedCreateResponse,
   parseDetachedExportResponse,
   parseDetachedGeometryResponse,
@@ -87,6 +89,7 @@ const fixture = JSON.parse(
       settleFull: unknown;
       settleExhausted: unknown;
       exportNodeHex: string;
+      exportNodeWithDiagnosticsHex: string;
     };
   };
   limits: {
@@ -177,6 +180,39 @@ describe('detached renderer wire v2', () => {
       expect(() => parseDetachedSessionId(invalid)).toThrow(
         fixture.errors.invalidPayload,
       );
+    }
+  });
+
+  it('packs an exact program-definition payload behind the session header', () => {
+    const program = fixture.binary.registerProgram;
+    expect(program.headerBytes).toBe(8);
+    expect(
+      hex(packRegisterProgram(fixture.session.decimal, bytes(program.bodyHex))),
+    ).toBe(program.payloadHex);
+    expect(() =>
+      packRegisterProgram(fixture.session.decimal, new Uint8Array(3)),
+    ).toThrow(fixture.errors.invalidPayload);
+  });
+
+  it('reads a program registration answer exactly', () => {
+    const responses = fixture.json.responses;
+    expect(
+      parseDetachedProgramRegistration(responses.programRegistered),
+    ).toEqual({ status: 'registered' });
+    expect(parseDetachedProgramRegistration(responses.programRefused)).toEqual({
+      status: 'refused',
+      reason: responses.programRefused.reason,
+    });
+    for (const invalid of [
+      undefined,
+      { status: 'registered' },
+      { status: 'registered', reason: 'x' },
+      { status: 'refused', reason: '' },
+      { status: 'refused', reason: null },
+      { status: 'ok', reason: null },
+      { status: 'refused', reason: 'x', extra: 1 },
+    ]) {
+      expect(() => parseDetachedProgramRegistration(invalid)).toThrow();
     }
   });
 
@@ -373,6 +409,28 @@ describe('detached renderer wire v2', () => {
         deviceHeight: 9,
       },
     });
+  });
+
+  it('decodes optional painter warnings while preserving the PNG artifact and legacy framing', () => {
+    expect(
+      parseDetachedExportResponse(
+        bytes(fixture.json.responses.exportNodeWithDiagnosticsHex),
+      ),
+    ).toEqual({
+      bytes: bytes('89504e47'),
+      geometry: {
+        deviceLeft: -3,
+        deviceTop: 7,
+        deviceWidth: 21,
+        deviceHeight: 9,
+      },
+      programDiagnostics: [
+        { wireId: 1, message: 'content baked at a lower density' },
+      ],
+    });
+    const invalid = bytes(fixture.json.responses.exportNodeWithDiagnosticsHex);
+    new DataView(invalid.buffer).setUint32(20, 100_000, true);
+    expect(() => parseDetachedExportResponse(invalid)).toThrow();
   });
 
   it('pins every JSON-representable limit and stable error', () => {

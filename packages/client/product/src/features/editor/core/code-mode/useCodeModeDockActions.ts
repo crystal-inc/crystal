@@ -38,9 +38,7 @@ export function resolveCodeCanvasTab(
     );
 }
 
-export function useCodeModeDockActions(
-  activateDesign?: (tab: EditorTab) => void,
-) {
+export function useCodeModeDockActions() {
   const owner = useCodeModeOwner();
   const editor = useEditorSpace();
   const tabs = useOptionalEditorTabsOwner()?.controller;
@@ -58,6 +56,20 @@ export function useCodeModeDockActions(
     if (isCodeDesignTab(tab)) return tab;
   };
 
+  const candidates = () =>
+    owner && editor
+      ? codeModeTabs(
+          owner.getDockLayout(),
+          editor.getCodeBrowserIds(),
+          new Set(
+            tabs
+              ?.getSnapshot()
+              .tabs.filter(isCodeDesignTab)
+              .map(({ id }) => id),
+          ),
+        )
+      : [];
+
   const placeInPip = (view: CodeModeTab, keepTab: boolean) => {
     if (!owner || !editor || owner.getMode() !== 'code') return;
     if (
@@ -73,73 +85,35 @@ export function useCodeModeDockActions(
       target && target.id === base?.id ? CODE_CANVAS_TAB : view;
     if (base && !owner.getDockLayout().canvasSourceId)
       owner.setCanvasSource(base.id);
-    const candidates = codeModeTabs(
-      owner.getDockLayout(),
-      editor.codeBrowserTabs.map(({ adapter }) => adapter.descriptor.viewId),
-      new Set(
-        tabs
-          ?.getSnapshot()
-          .tabs.filter(isCodeDesignTab)
-          .map(({ id }) => id),
-      ),
-    );
-    owner.placeViewInPip(normalized, keepTab, candidates);
+    owner.placeViewInPip(normalized, keepTab, candidates());
   };
 
   return {
     showCurrentCanvas() {
-      owner?.selectView(CODE_CANVAS_TAB);
+      if (!owner) return;
+      const floating = owner.getPipView();
+      const selected = tabs?.getSnapshot().activeTabId;
+      const available = candidates();
+      const current = available.find(
+        (tab) =>
+          tab.kind === 'design' &&
+          (tab.id ?? owner.getDockLayout().canvasSourceId) === selected,
+      );
+      owner.selectView(
+        floating?.kind === 'design' ? floating : (current ?? CODE_CANVAS_TAB),
+      );
     },
     closePip() {
       owner?.closePip();
     },
-    closeActiveTab() {
-      const tab = owner?.getMainView();
-      if (!tab || tab.id === null) return;
-      if (tab.kind === 'browser') editor?.closeCodeBrowser(tab.id);
-      else editor?.closeCodeDesignTab(tab.id);
-    },
-    closeDesignTab(id: string) {
-      editor?.closeCodeDesignTab(id);
+    closeCanvasTab(view: CodeModeTab) {
+      owner?.closeCanvasTab(view, candidates());
     },
     navigateDesign(tab: EditorTab) {
-      if (!owner || !activateDesign) return;
-      const main = owner.getMainView();
-      const pip = owner.getPipView();
-      const oldBase = owner.getDockLayout().canvasSourceId;
-      if (
-        main.kind === 'design' &&
-        pip?.kind === 'design' &&
-        (pip.id ?? oldBase) === tab.id
-      ) {
-        owner.selectView(pip);
-        return;
-      }
-      if (
-        oldBase === tab.id &&
-        (main.kind !== 'design' || main.id === null) &&
-        (pip?.kind !== 'design' || pip.id === null)
-      )
-        return;
-      const visibleCanvas = main.kind === 'design' ? main : pip;
-      if (visibleCanvas?.kind === 'design' && visibleCanvas.id === tab.id)
-        return;
-      if (
-        main.kind === 'design' &&
-        main.id !== null &&
-        pip?.kind === 'design' &&
-        pip.id === null &&
-        oldBase
-      ) {
-        owner.showPageWithBaseCanvasInPiP(tab.id);
-        return;
-      }
-      activateDesign(tab);
-      owner.setCanvasSource(tab.id);
-      if (main.kind === 'design' && main.id !== null)
-        owner.selectView(CODE_CANVAS_TAB);
-      else if (pip?.kind === 'design' && pip.id !== null)
-        owner.updateCanvasPiP();
+      if (!owner) return;
+      if (!owner.getDockLayout().canvasSourceId)
+        owner.setCanvasSource(designTab(null)?.id ?? tab.id);
+      owner.openCanvasTab(tab.id);
     },
     select(view: CodeModeTab) {
       if (!owner || !editor) return;

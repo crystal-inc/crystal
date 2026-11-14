@@ -1,4 +1,4 @@
-import { use, type ReactNode } from 'react';
+import { use, type ReactNode, type Ref } from 'react';
 import { LayersContext } from '../../ui/layers/context/LayersContext';
 import { Layers } from '../../ui/layers';
 import {
@@ -10,14 +10,25 @@ import { useSharedLayers } from '../../core/hooks/useSharedLayers';
 import { usePages } from '../../core/hooks/usePage';
 import type { CanvasSession } from '../../core/workspace/canvasSession';
 
-function CanvasLayers({ label, focus }: { label: string; focus: () => void }) {
+interface LayersContentProps {
+  contentRef?: Ref<HTMLDivElement>;
+}
+
+function CanvasLayers({
+  label,
+  focus,
+  contentRef,
+}: LayersContentProps & {
+  label: string;
+  focus: () => void;
+}) {
   return (
     <section
       className='flex min-h-0 flex-1 flex-col'
       onPointerDownCapture={focus}
       onFocusCapture={focus}
     >
-      <Layers.Tree label={`${label} layers`} />
+      <Layers.Tree label={`${label} layers`} contentRef={contentRef} />
     </section>
   );
 }
@@ -67,7 +78,7 @@ function MainLayersOwner({ children }: { children: ReactNode }) {
   return existing ? children : <Layers.Provider>{children}</Layers.Provider>;
 }
 /** One tree, for whichever canvas has the focus, reusing the same Layers compound. */
-export function SharedLayers() {
+export function SharedLayers({ contentRef }: LayersContentProps) {
   const main = useOptionalCanvasSession();
   const layers = useSharedLayers();
   return (
@@ -76,6 +87,7 @@ export function SharedLayers() {
         <ScopedLayers key={layers.side.descriptor.viewId} session={layers.side}>
           <Layers.Provider>
             <CanvasLayers
+              contentRef={contentRef}
               label='Side'
               focus={() => layers.focus(layers.side!.descriptor.viewId)}
             />
@@ -84,12 +96,13 @@ export function SharedLayers() {
       ) : main ? (
         <ScopedLayers session={main}>
           <CanvasLayers
+            contentRef={contentRef}
             label='Main'
             focus={() => layers.focus(main.descriptor.viewId)}
           />
         </ScopedLayers>
       ) : (
-        <Layers.Tree />
+        <Layers.Tree contentRef={contentRef} />
       )}
     </MainLayersOwner>
   );

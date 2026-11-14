@@ -188,6 +188,26 @@ pub extern "C" fn needs_animation_frame() -> u32 {
     })
 }
 
+/// The pointer programs read, in WORLD space; `flags` bit 0 present, bit 1
+/// primary button held. Sampled when the next logical frame opens.
+#[no_mangle]
+pub extern "C" fn set_program_pointer(world_x: f32, world_y: f32, flags: u32) {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.set_program_pointer(world_x, world_y, flags);
+        }
+    });
+}
+
+/// 1 when a pointer-reading program MAY be on screen — counted at the last
+/// logical frame, or something that can change what is visible was applied
+/// since — else 0, when the host need not wake its loop for a pointer move.
+/// The same predicate the native frame reply carries.
+#[no_mangle]
+pub extern "C" fn program_pointer_maybe_live() -> u32 {
+    with_state(|state| state.is_some_and(|state| state.program_pointer_maybe_live()) as u32)
+}
+
 #[no_mangle]
 pub extern "C" fn saved_layer_count() -> u32 {
     save_layer_count()

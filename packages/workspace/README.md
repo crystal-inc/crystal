@@ -159,7 +159,9 @@ ydoc
 ├── themes             Y.Map<themeId, Y.Map>    — Token Themes with `tokenSetStatuses`
 ├── themeGroups        Y.Map<themeGroupId, Y.Map> — Token Theme Groups with `themeIds`
 ├── activeThemes       Y.Map<themeGroupId, themeId> — shared Token Theme context
-└── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
+├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
+├── programs           Y.Map<programId, Y.Map> — program definitions (name, role, source, inputs, pass?, bleed?), `doc.programs`
+└── comments           Y.Map<threadId, Y.Map>  — comment threads (CommentStore), outside history
 ```
 
 This view's text-editing target is NOT in the Y.Doc. `doc.setLocalEditingNodeId(...)` inside `doc.atomic('Enter editing' / 'Exit editing', …)` records it as a local history effect (`Undo.recordLocalEffect`) on that action's undo entry — minting the entry when the action writes nothing else — so undo/redo restore it while the document stays untouched. Older documents may still carry a legacy `editingSessions` root; it stays in `KNOWN_ROOTS` (hydration and raw-update protection accept it) and is otherwise ignored.
@@ -375,15 +377,15 @@ for both dashboard and Insert imports. After assigning every node its final id,
 `applyCapturedBehaviors` resolves source identities into normal behavior entries:
 same-document anchors, conservative fixed/sticky header scroll behavior, and
 captured own-layer CSS hover/active/focus-visible endpoints. These travel with
-the document into the existing Focus Mode runtime. Measured text fragments do
+the document into the HTML preview runtime. Measured text fragments do
 not duplicate their source element's interaction, and text coalescing preserves
 interaction-bearing elements and referenced targets.
 
 Native scroll owners retain their measured content space, nonzero/RTL offset,
 loop endpoints and observed controls. Pinned stories lower to one placed instance
 and editable component variants beside the website; only the website is a
-placement root. Focus switches the active variant, preserves the document's
-normal continuation and releases listeners on patch/disposal. Control lookup is
+placement root. The HTML runtime switches the active variant, preserves the
+document's normal continuation and releases listeners on patch/disposal. Control lookup is
 scoped to the active occurrence, so inactive alternatives do not log missing
 controls and nested native arrows do not operate the containing story.
 
@@ -404,6 +406,26 @@ Activation scrolls the preview window to the document target. Imported scripts
 come from validated metadata; source handlers are never copied. Cross-page
 navigation, opaque controls, incomplete states and unsafe positioning retain
 located `Interaction` diagnostics.
+
+## Comments
+
+`doc.comments` is a `CommentStore` over the `comments` root: threads pinned to a
+page, each anchored to a node (`{ kind: 'node', pageId, nodeId, offsetX, offsetY,
+fallbackX, fallbackY }`, following the node; the fallback is where the pin was
+placed, used once the node is gone) or to a point of the page. A thread's
+messages are a keyed map ordered by `createdAt`, so concurrent replies merge. A
+body is trimmed and 1–4000 characters; only its author edits or deletes a
+message; deleting the first message deletes the thread, deleting a reply
+empties it. A message may record an agent hand-off
+(`{ sessionId, turnId, status }`).
+
+Comments are document content — they sync, persist and move the revision — but
+are never undone: writes use the untracked `COMMENTS_ORIGIN` and the root is not
+one of history's roots. They go through the document's write guard, so only
+someone who can edit the document can comment. Reads are snapshots, rebuilt
+once per change; a value a peer wrote in another shape is left out rather than
+thrown on. Older clients reject a document carrying this root
+(`WorkspaceSchemaVersionError`), so the server and clients must ship it together.
 
 ## Ephemeral documents and resource registries
 
@@ -608,7 +630,10 @@ stores, resources, history, hydration and teardown. It is executable product cod
 transformations. `planMigration` validates the complete chain before any step;
 `migrateDocument` runs every required step in order and verifies each output
 version. Direct upgrades across skipped releases use exactly the same chain.
-Baseline schema 5 has no fabricated future steps.
+The shipped baseline is schema 5; the current schema is 6, reached by
+`yjs-006-programs` / `compact-006-programs` (document programs: only the
+version moves, so a released 1.0.0 client refuses schema 6 instead of
+dropping data it cannot read).
 
 Opening stored data upgrades the complete source before admitting the runtime:
 
@@ -627,6 +652,12 @@ Opening stored data upgrades the complete source before admitting the runtime:
   Incoming snapshot replacements use the same nondestructive admission boundary.
   Current opens reuse
   the same model without a second snapshot decode/replay.
+- **Authoritative server state (Yjs):** a document awaiting authority runs the
+  same chain on the server's head in `completeFreshHydration('authoritative')`,
+  before today's schema checks, under `WORKSPACE_SCHEMA_UPGRADE_ORIGIN`
+  (`/migrations`): untracked by history and skipped by the realtime outbox, so a
+  view-only client never publishes it. The server copy keeps its schema until
+  the server migrates it.
 - **Isolated snapshots:** the same transformations run in memory before today's
   root/schema validators. Server loaders supply all raw trailing rows before this
   admission. A writable server load durably checkpoints schema changes under the

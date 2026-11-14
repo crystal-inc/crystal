@@ -56,16 +56,21 @@ export function TopBarPages() {
   const actions = useEditorTabActions();
   const code = useEditorMode() === 'code';
   const canvasVisible = useCodeModeCanvasVisible();
-  const dock = useCodeModeDockActions(actions.activate);
+  const dock = useCodeModeDockActions();
+  const identity = useWorkspaceViewIdentity();
   const activate = (tab: EditorTab) => {
-    if (code && isCodeDesignTab(tab)) dock.navigateDesign(tab);
+    if (
+      code &&
+      isCodeDesignTab(tab) &&
+      editorTabWorkspaceKey(tab.resource) === identity.key
+    )
+      dock.navigateDesign(tab);
     else actions.activate(tab);
   };
   const pageActions = usePageActions();
   const { pages: documentPages } = usePages();
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
-  const identity = useWorkspaceViewIdentity();
   const agentRuns = useAgentCanvasRuns(doc);
   const workingPageIds = new Set(agentRuns.flatMap((run) => run.pageIds));
   const {
@@ -98,10 +103,7 @@ export function TopBarPages() {
     // ⌘W closes a space — a browser or a split. A page stays: its tab is
     // the page itself, removed only by deleting it.
     () => {
-      if (code) {
-        dock.closeActiveTab();
-        return;
-      }
+      if (code) return;
       const active = spaces.find((tab) => tab.id === activeTabId);
       if (isPanelSpace(active?.resource)) actions.closeSpaceTab();
       else if (active) actions.close([active.id]);

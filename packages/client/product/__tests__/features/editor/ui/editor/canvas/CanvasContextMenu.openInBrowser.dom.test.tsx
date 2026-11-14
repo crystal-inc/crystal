@@ -17,7 +17,6 @@ import {
 } from '../../../../../_embeddedBrowserFixture';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { EditorCanvas } from '@/features/editor/ui/editor/components/Canvas';
-import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
 
 vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
   EditorCanvasRoot: ({ children }: { children: ReactNode }) => (
@@ -30,23 +29,19 @@ vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
 vi.mock('@/features/agent/ui/AgentCanvasOverlay', () => ({
   AgentCanvasOverlay: () => null,
 }));
-vi.mock('@/features/editor/ui/editor/canvas/EditorDropOverlay', () => ({
-  EditorDropOverlay: () => null,
-}));
 vi.mock('@/features/editor/ui/editor/canvas/EditorImagePlacer', () => ({
   EditorImagePlacer: () => null,
 }));
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
 }));
-vi.mock('@/features/focus-mode/ui/FocusOverlay', () => ({
-  FocusOverlay: () => null,
+vi.mock('@/features/comments/ui/CommentLayer', () => ({
+  CommentLayer: () => null,
 }));
 afterEach(() => {
   cleanup();
   useSelectionStore.setState({ selection: createSceneSelection() });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
-  useFocusModeStore.setState(useFocusModeStore.getInitialState());
 });
 
 it('opens a selected frame from its context menu without saving an export', async () => {
@@ -95,8 +90,8 @@ it('opens a selected frame from its context menu without saving an export', asyn
   browser.restore();
 });
 
-it('enters Focus from the context menu', async () => {
-  const { user } = await renderWithDoc(
+it('does not offer Focus or browser preview without an embedded browser', async () => {
+  await renderWithDoc(
     <EditorSpaceProvider>
       <EditorCanvas />
     </EditorSpaceProvider>,
@@ -113,6 +108,5 @@ it('enters Focus from the context menu', async () => {
   expect(
     screen.queryByRole('menuitem', { name: 'Open in browser' }),
   ).toBeNull();
-  await user.click(screen.getByRole('menuitem', { name: 'Focus' }));
-  expect(useFocusModeStore.getState().frameId).toBe('frame');
+  expect(screen.queryByRole('menuitem', { name: 'Focus' })).toBeNull();
 });

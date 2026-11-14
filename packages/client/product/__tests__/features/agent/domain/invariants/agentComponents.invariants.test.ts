@@ -1,6 +1,6 @@
 import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
-import type { AgentSessionEvent } from '@repo/api-contracts';
+import type { AgentTimelineEvent as AgentSessionEvent } from '@/features/agent/domain/agentTimeline';
 import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvents,

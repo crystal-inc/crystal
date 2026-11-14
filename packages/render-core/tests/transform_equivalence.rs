@@ -202,7 +202,7 @@ fn to_stroke(spec: &StrokeSpec) -> Stroke {
 }
 
 fn to_effect(spec: &EffectSpec) -> Effect {
-    Effect {
+    Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: spec.visible,

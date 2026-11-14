@@ -1,16 +1,32 @@
-import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
-  AgentArtifact,
+  AgentArtifactEntry,
+  CurrentAgentArtifact,
+  CurrentChatComponentArtifact,
+} from './agentArtifacts';
+import type {
   AgentEditorContext,
   AgentPhotoAttribution,
-  AgentSessionEvent,
-  AgentSessionEventPayload,
+  AgentSessionEvent as PersistedAgentSessionEvent,
+  AgentSessionEventPayload as PersistedAgentSessionEventPayload,
   AgentSessionNoticeCode,
   AgentTurnFailureCode,
 } from '@repo/api-contracts';
 import type { AgentToolCardStatus } from '@/features/ai-agent/domain/aiNotices';
 import { projectAgentActivity, type AgentActivityTrace } from './agentActivity';
 import type { AgentStandaloneActivity } from './agentStandaloneActivity';
+
+type PublishedArtifactPayload = Extract<
+  PersistedAgentSessionEventPayload,
+  { kind: 'artifact.available' }
+>;
+export type AgentTimelineEventPayload =
+  | Exclude<PersistedAgentSessionEventPayload, PublishedArtifactPayload>
+  | (Omit<PublishedArtifactPayload, 'artifact'> & {
+      readonly artifact: CurrentAgentArtifact;
+    });
+export type AgentTimelineEvent = Omit<PersistedAgentSessionEvent, 'payload'> & {
+  readonly payload: AgentTimelineEventPayload;
+};
 
 /** A pure projection of the ordered session log. `lastSeq` makes replay after reconnect idempotent. */
 export type AgentTurnPhase =
@@ -66,7 +82,7 @@ export interface AgentToolItem {
 export interface AgentComponentItem {
   readonly kind: 'ui';
   readonly seq: number;
-  readonly artifact: Extract<AgentArtifact, { kind: 'ui' }>;
+  readonly artifact: CurrentChatComponentArtifact;
 }
 export interface AgentNoticeItem {
   readonly kind: 'notice';
@@ -109,6 +125,8 @@ export interface AgentTimelineTurn {
   readonly phase: AgentTurnPhase;
   readonly recovering?: boolean;
   readonly startedAtMs: number | null;
+  readonly pausedAtMs?: number | null;
+  readonly pausedDurationMs?: number;
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
   readonly failureMessage?: string;
@@ -184,7 +202,7 @@ function hasMessageBoundary(
 }
 
 function userMessage(
-  payload: Extract<AgentSessionEventPayload, { kind: 'message.received' }>,
+  payload: Extract<AgentTimelineEventPayload, { kind: 'message.received' }>,
 ): AgentUserMessageItem {
   return {
     kind: 'user-message',
@@ -229,7 +247,7 @@ function upsertTool(
 
 function applyItem(
   items: readonly AgentTimelineItem[],
-  payload: AgentSessionEventPayload,
+  payload: AgentTimelineEventPayload,
   seq: number,
   artifactSeq?: number,
 ): readonly AgentTimelineItem[] {
@@ -514,7 +532,7 @@ function applyItem(
 function applyToChild(
   items: readonly AgentTimelineItem[],
   path: readonly string[],
-  payload: AgentSessionEventPayload,
+  payload: AgentTimelineEventPayload,
   seq: number,
   artifactSeq?: number,
 ): readonly AgentTimelineItem[] {
@@ -583,7 +601,7 @@ function eventTimeMs(createdAt: string): number | null {
 
 function applyToTurn(
   turn: AgentTimelineTurn,
-  payload: AgentSessionEventPayload,
+  payload: AgentTimelineEventPayload,
   seq: number,
   createdAt: string,
   artifactSeq?: number,
@@ -644,16 +662,27 @@ function applyToTurn(
         startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
       };
     case 'turn.paused':
-      return isTerminalPhase(turn.phase) ? turn : {
+      return isTerminalPhase(turn.phase) || turn.phase === 'paused' ? turn : {
         ...turn,
         phase: 'paused',
+        pausedAtMs: eventTimeMs(createdAt),
         recovering: false,
         items: settleItems(turn.items),
       };
     case 'turn.resumed':
-      return turn.phase === 'paused'
-        ? { ...turn, phase: 'running', startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt) }
-        : turn;
+      if (turn.phase !== 'paused') return turn;
+      const resumedAtMs = eventTimeMs(createdAt);
+      const pauseDuration = turn.startedAtMs !== null &&
+        turn.pausedAtMs != null && resumedAtMs !== null
+        ? Math.max(0, resumedAtMs - turn.pausedAtMs)
+        : 0;
+      return {
+        ...turn,
+        phase: 'running',
+        startedAtMs: turn.startedAtMs ?? resumedAtMs,
+        pausedAtMs: null,
+        pausedDurationMs: (turn.pausedDurationMs ?? 0) + pauseDuration,
+      };
     case 'turn.completed':
       return {
         ...turn,
@@ -720,7 +749,7 @@ function newTurn(turnId: string): AgentTimelineTurn {
 
 export function foldAgentEvent(
   timeline: AgentTimeline,
-  event: AgentSessionEvent,
+  event: AgentTimelineEvent,
 ): AgentTimeline {
   if (event.seq <= timeline.lastSeq) return timeline;
   if (event.turnId === null) return { ...timeline, lastSeq: event.seq };
@@ -801,7 +830,7 @@ function containsChild(
 
 export function foldAgentEvents(
   timeline: AgentTimeline,
-  events: readonly AgentSessionEvent[],
+  events: readonly AgentTimelineEvent[],
 ): AgentTimeline {
   return events.reduce(foldAgentEvent, timeline);
 }

@@ -47,7 +47,7 @@ export function useEditorTabDrag() {
   const actions = useEditorTabActions();
   const editor = useEditorSpace();
   const codeMode = useCodeModeOwner();
-  const codeDock = useCodeModeDockActions(actions.activate);
+  const codeDock = useCodeModeDockActions();
   const doc = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
   const pageActions = usePageActions();

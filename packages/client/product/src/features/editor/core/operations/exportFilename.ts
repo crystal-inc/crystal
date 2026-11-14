@@ -6,7 +6,7 @@ import type { ExportSetting } from '@repo/engine/nodes';
 export function exportFilename(
   name: string,
   setting: {
-    format: ExportSetting['format'] | 'html';
+    format: ExportSetting['format'] | 'html' | 'mp4';
     scale: number;
     suffix: string;
   },

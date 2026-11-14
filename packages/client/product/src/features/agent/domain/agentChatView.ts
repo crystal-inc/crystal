@@ -1,7 +1,9 @@
-import type { AgentArtifactEntry } from './agentArtifacts';
+import type {
+  AgentArtifactEntry,
+  CurrentChatComponentArtifact,
+} from './agentArtifacts';
 import type { CanvasReferenceDraftState } from './agentDraft';
 import type {
-  AgentArtifact,
   AgentAvailabilityDiagnostic,
   AgentPhotoAttribution,
   AgentSessionModelOption,
@@ -11,7 +13,6 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import {
   AGENT_TOOL_STATUS_LABELS,
   AGENT_SUBAGENT_STATUS_LABELS,
-  AGENT_TURN_CANCELLED_NOTICE,
   agentChildCardLabel,
   agentSessionNotice,
   agentToolCardDetail,
@@ -69,6 +70,7 @@ export type AgentChatItemView =
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
       name: string;
+      projectActivity?: 'check' | 'preview' | 'action';
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
       photoAttributions?: readonly Readonly<AgentPhotoAttribution>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
@@ -77,7 +79,7 @@ export type AgentChatItemView =
       kind: 'ui';
       key: string;
       seq: number;
-      artifact: Extract<AgentArtifact, { kind: 'ui' }>;
+      artifact: CurrentChatComponentArtifact;
     }>
   | Readonly<{ kind: 'notice'; key: string; notice: AiNotice }>
   | Readonly<{
@@ -157,6 +159,8 @@ export interface AgentChatActions {
 export interface AgentChatMeta {
   readonly canvasReferenceState?: CanvasReferenceDraftState;
   readonly sessionId: string | null;
+  readonly sessionModelId?: string;
+  readonly hasConversationHistory?: boolean;
   readonly undoableTurnIds: ReadonlySet<string>;
   readonly retryableTurnId: string | null;
 }
@@ -171,6 +175,45 @@ const HIDDEN_AGENT_CHAT_TOOLS: ReadonlySet<string> = new Set([
   'guide',
 ]);
 
+type TimelineTool = Extract<AgentTimelineItem, { kind: 'tool' }>;
+
+function projectPreviewOutcomes(items: readonly AgentTimelineItem[]) {
+  const outcomes = new Map<string, string>();
+  for (const item of items) {
+    if (
+      item.kind !== 'tool' ||
+      item.name !== 'code_project' ||
+      item.status !== 'completed'
+    )
+      continue;
+    const [action, outcome, attempt] = item.subject?.split(':') ?? [];
+    if (
+      action === 'get' &&
+      attempt &&
+      (outcome === 'ready' || outcome === 'failed' || outcome === 'stopped') &&
+      !outcomes.has(attempt)
+    )
+      outcomes.set(attempt, outcome);
+  }
+  return outcomes;
+}
+
+function codeProjectChatTool(
+  item: TimelineTool,
+  outcomes: ReadonlyMap<string, string>,
+) {
+  const [action, outcome, attempt] = item.subject?.split(':') ?? [];
+  if (action === 'get' || action === 'list')
+    return { projectActivity: 'check' as const };
+  if (action !== 'open_preview') return { projectActivity: 'action' as const };
+  const settled =
+    outcome === 'waiting' && attempt ? outcomes.get(attempt) : undefined;
+  return {
+    projectActivity: 'preview' as const,
+    ...(settled ? { subject: `open_preview:${settled}:${attempt}` } : {}),
+  };
+}
+
 function itemViews(
   items: readonly AgentTimelineItem[],
   turnId: string,
@@ -180,6 +223,7 @@ function itemViews(
   const visibleItems = items.filter(
     (item) => item.kind !== 'tool' || !HIDDEN_AGENT_CHAT_TOOLS.has(item.name),
   );
+  const previewOutcomes = projectPreviewOutcomes(visibleItems);
   const childPositions = new Map(
     visibleItems
       .filter((item) => item.kind === 'child')
@@ -273,11 +317,15 @@ function itemViews(
         ];
       case 'tool': {
         const detailSeverity = agentToolCardDetailSeverity(item);
+        const project =
+          item.name === 'code_project'
+            ? codeProjectChatTool(item, previewOutcomes)
+            : undefined;
         return [
           {
             kind: 'tool',
             key: `${prefix}${agentTimelineItemKey(item)}`,
-            label: agentToolCardLabel(item),
+            label: agentToolCardLabel(project ? { ...item, ...project } : item),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
             status: item.status,
             detail: agentToolCardDetail(item),
@@ -285,6 +333,7 @@ function itemViews(
             changedIds: item.changedIds,
             lookAssetRefs: item.lookAssetRefs,
             name: item.name,
+            ...(project ? { projectActivity: project.projectActivity } : {}),
             photoAttribution: item.photoAttribution,
             ...(item.photoAttributions.length
               ? { photoAttributions: item.photoAttributions }
@@ -324,7 +373,6 @@ function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.undone) return agentServerUndoNotice(turn.undone);
   if (turn.phase === 'failed')
     return agentTurnFailureNotice(turn.failureCode ?? 'internal', turn.usageLimitResetsAt, turn.failureMessage);
-  if (turn.phase === 'cancelled') return AGENT_TURN_CANCELLED_NOTICE;
   return null;
 }
 
@@ -373,6 +421,7 @@ export function buildAgentChatView(
       cached.localFiles === localFiles
     )
       return cached;
+    const stoppedAtMs = turn.pausedAtMs ?? turn.endedAtMs;
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
       userText,
@@ -384,8 +433,12 @@ export function buildAgentChatView(
       ...(turn.recovering ? { recovering: true } : {}),
       timing:
         turn.startedAtMs !== null &&
-        (turn.phase === 'running' || turn.endedAtMs !== null)
-          ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
+        (turn.phase === 'running' || stoppedAtMs !== null)
+          ? {
+              // Offset the clock by time already spent paused, including on replay.
+              startedAtMs: turn.startedAtMs + (turn.pausedDurationMs ?? 0),
+              endedAtMs: stoppedAtMs,
+            }
           : null,
       items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
       ...(turn.pendingMessages?.length

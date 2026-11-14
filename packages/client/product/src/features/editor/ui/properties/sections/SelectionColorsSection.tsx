@@ -240,7 +240,7 @@ function SelectionColorsContent({
             return !trigger || !rows.current?.contains(trigger);
           }}
           onChange={(paint, opacity) => {
-            if (paint.type === 'image') return;
+            if (paint.type === 'image' || paint.type === 'program') return;
             setOpen((current) =>
               current ? { ...current, paint, opacity } : null,
             );

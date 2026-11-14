@@ -63,7 +63,7 @@ const MODULE_MIN_HEIGHT = 68;
 function SidebarHarness() {
   return (
     <WorkSpaceHarness>
-      <SidebarHomeView mode='page' />
+      <SidebarHomeView />
     </WorkSpaceHarness>
   );
 }
@@ -85,12 +85,16 @@ function seedTokens(doc: WorkspaceDoc): void {
 }
 
 /** The view over a page holding a layer, so the Layers module is on screen. */
-function renderView(options?: { tokens?: boolean }) {
+function renderView(options?: { tokens?: boolean; layers?: number }) {
   return renderWithProductData(<SidebarHarness />, {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page!.sceneGraph);
-      page!.sceneGraph.addNode({ ...createTestNode('rect'), name: 'Rect A' });
+      for (let i = 0; i < (options?.layers ?? 1); i++)
+        page!.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          name: `Rect ${i + 1}`,
+        });
       if (options?.tokens) seedTokens(doc);
     },
   });
@@ -254,6 +258,32 @@ afterEach(() => {
 });
 
 describe('SidebarHomeView — module widths', () => {
+  it('shrinks collapsed Layers and restores its chosen size and handles on reopen', async () => {
+    const { user } = await renderView();
+    await dragModuleWidth(user, 'Layers', DRAG_DELTA);
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
+    const chosenHeight = card('Layers').style.height;
+    const toggle = screen.getByRole('button', { name: 'Layers' });
+    expect(toggle.classList.contains('w-full')).toBe(true);
+
+    await user.click(toggle);
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(regionOf('Layers').style.width).toBe('fit-content');
+    expect(card('Layers').style.height).toBe('');
+    expect(
+      screen.queryByRole('separator', { name: /^Resize Layers/ }),
+    ).toBeNull();
+
+    await user.click(toggle);
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(regionOf('Layers').style.width).toBe('280px');
+    expect(card('Layers').style.height).toBe(chosenHeight);
+    expect(rule('Resize Layers width')).toBeTruthy();
+    expect(rule('Resize Layers')).toBeTruthy();
+  });
+
   it('gives each card its own rounded right-edge handle', async () => {
     useCanvasTokensStore.setState({ requested: true });
     await renderView({ tokens: true });
@@ -322,6 +352,45 @@ describe('SidebarHomeView — module widths', () => {
 });
 
 describe('SidebarHomeView — module heights', () => {
+  it('caps Layers at its full tree height and shrinks a pinned card when rows disappear', async () => {
+    installResizeObserver();
+    const { user, doc } = await renderView({ layers: 20 });
+    const heading = screen.getByRole('heading', { name: 'Layers' });
+    const tree = screen.getByRole('tree');
+    const rows = tree.firstElementChild!;
+    report(heading, { height: 34 });
+    report(rows, { height: 600 });
+    report(regionOf('Layers'), { height: 638 });
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('638');
+    await dragRule(user, 'Resize Layers', 40);
+    expect(card('Layers').style.height).toBe('');
+    await dragRule(user, 'Resize Layers', -300);
+    expect(card('Layers').style.height).toBe('338px');
+    expect(storedHeights()[doc.id]?.layers).toBe(338);
+
+    const graph = doc.getPages()[0]!.sceneGraph;
+    act(() => {
+      for (const id of graph.getRootIds().slice(2)) graph.removeNode(id);
+    });
+    report(rows, { height: 60 });
+    expect(card('Layers').style.height).toBe('98px');
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('98');
+    await dragRule(user, 'Resize Layers', 100);
+    expect(card('Layers').style.height).toBe('98px');
+
+    act(() => graph.removeNode(graph.getRootIds()[1]!));
+    report(rows, { height: 30 });
+    expect(card('Layers').style.height).toBe('68px');
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe('68');
+    expect(storedHeights()[doc.id]?.layers).toBe(338);
+
+    act(() => {
+      for (let i = 0; i < 19; i++) graph.addNode(createTestNode('rect'));
+    });
+    report(rows, { height: 600 });
+    expect(card('Layers').style.height).toBe('338px');
+  });
+
   it('sizes every module itself until a rule is dragged', async () => {
     useCanvasTokensStore.setState({ requested: true });
     await renderView({ tokens: true });
@@ -581,8 +650,11 @@ describe('SidebarHomeView — module heights', () => {
     await dragRule(user, 'Resize Layers', 400);
 
     // This is now a shared divider. Tokens is already at its hard minimum, so
-    // it cannot give Layers another pixel and their common bottom stays fixed.
-    expect(card('Layers').style.height).toBe(`${LAYERS_SEED_HEIGHT}px`);
+    // it cannot give Layers another pixel. Layers stays automatic.
+    expect(card('Layers').style.height).toBe('');
+    expect(rule('Resize Layers').getAttribute('aria-valuenow')).toBe(
+      String(LAYERS_SEED_HEIGHT),
+    );
     expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe(
       String(LAYERS_SEED_HEIGHT),
     );

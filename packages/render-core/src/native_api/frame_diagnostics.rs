@@ -7,7 +7,7 @@ use crate::trace::NumericSample;
 
 pub const SITE_ID: u16 = 19;
 pub const SCOPE_ID: u16 = 20;
-const BASE_METRIC_COUNT: usize = 94;
+const BASE_METRIC_COUNT: usize = 99;
 // Wire IDs are stable identities, independent of compact sample positions.
 const FIRST_FUNCTION_METRIC_ID: u64 = 115;
 // Published ID 179 remains dropped_scopes; new function metrics append after it.
@@ -15,6 +15,16 @@ const DROPPED_SCOPES_INDEX: usize = BASE_METRIC_COUNT + 16 * 4;
 fn function_offset(index: usize) -> usize {
     BASE_METRIC_COUNT + index * 4 + usize::from(index >= 16)
 }
+/// The function metrics' wire ids: `FIRST_FUNCTION_METRIC_ID` up to this one
+/// (including the published `dropped_scopes` id 179 inside it). A function added
+/// later takes the next ids, so no other metric may sit right after the block.
+const LAST_FUNCTION_METRIC_ID: u64 =
+    FIRST_FUNCTION_METRIC_ID + (crate::diagnostics::functions::COUNT * 4) as u64;
+/// A block reserved for program metrics, far past the function block so that
+/// block can keep growing: ids from `FIRST_FUNCTION_METRIC_ID` up to this one
+/// belong to functions.
+const FIRST_PROGRAM_METRIC_ID: u64 = 1001;
+const _: () = assert!(LAST_FUNCTION_METRIC_ID < FIRST_PROGRAM_METRIC_ID);
 pub const METRIC_COUNT: usize = BASE_METRIC_COUNT + crate::diagnostics::functions::COUNT * 4 + 1;
 
 pub fn frame_diagnostic_samples(
@@ -118,6 +128,20 @@ pub fn frame_diagnostic_samples(
         sample(112, present.presented_frames as u64), // native.presented_frames (count)
         sample(113, present.missed_drawables as u64), // native.missed_drawables (count)
         sample(114, duration_us as u64),         // native.cycle_us (us)
+        sample(FIRST_PROGRAM_METRIC_ID, metrics.program_live_visible as u64), // program_live_visible (count)
+        sample(FIRST_PROGRAM_METRIC_ID + 1, metrics.program_compiles as u64), // program_compiles (count)
+        sample(
+            FIRST_PROGRAM_METRIC_ID + 2,
+            metrics.program_effect_bakes as u64,
+        ), // program_effect_bakes (count)
+        sample(
+            FIRST_PROGRAM_METRIC_ID + 3,
+            metrics.program_effect_density_reductions as u64,
+        ), // program_effect_density_reductions (count)
+        sample(
+            FIRST_PROGRAM_METRIC_ID + 4,
+            metrics.program_pointer_live_visible as u64,
+        ), // program_pointer_live_visible (count)
     ];
     let mut out = [sample(0, 0); METRIC_COUNT];
     out[..BASE_METRIC_COUNT].copy_from_slice(&base);
@@ -174,6 +198,32 @@ mod tests {
         );
         for id in [68, 71, 86, 97, 105, 107, 115, 178, 179, 180, 243] {
             assert!(samples.iter().any(|sample| sample.subject_id == id));
+        }
+    }
+
+    #[test]
+    fn base_and_function_metric_ids_are_disjoint() {
+        let samples = frame_diagnostic_samples(
+            &FrameMetrics::default(),
+            &TextDiagnosticsSnapshot::default(),
+            &NativePresentMetrics::default(),
+            0,
+        );
+        let ids: std::collections::HashSet<u64> =
+            samples.iter().map(|sample| sample.subject_id).collect();
+        assert_eq!(ids.len(), samples.len(), "every metric id is unique");
+        // The function block owns every id up to the program block, so it can
+        // grow without renumbering anything.
+        let functions = FIRST_FUNCTION_METRIC_ID..FIRST_PROGRAM_METRIC_ID;
+        for sample in &samples[..BASE_METRIC_COUNT] {
+            assert!(
+                !functions.contains(&sample.subject_id),
+                "base metric id {} sits in the function block",
+                sample.subject_id
+            );
+        }
+        for sample in &samples[BASE_METRIC_COUNT..] {
+            assert!(functions.contains(&sample.subject_id));
         }
     }
 

@@ -22,7 +22,6 @@
 //! cursors), `overlays` (layout grids + measure lines).
 
 mod consts;
-mod focus_dim;
 mod handles;
 mod labels;
 mod overlays;
@@ -59,7 +58,7 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
 /// Paint the full chrome over the already-composited content. Interaction sizes
 /// are in DEVICE px (`* dpr`) so they stay crisp and constant at any zoom. Draws
-/// in back-to-front order: focus dim → layout grids → snap lines → marquee → hover → selection
+/// in back-to-front order: layout grids → snap lines → marquee → hover → selection
 /// (+ handles) → snap contacts → remote selections → Auto Layout marks → labels → cursors. Layout-grid bands and
 /// persistent Component Set wrappers are world-scaled; interaction affordances
 /// are constant device px. A non-finite-or-zero `dpr` is clamped
@@ -101,15 +100,8 @@ pub(crate) fn paint_chrome_with_strokes(
     let selection_color = rgba_color(chrome.selection_color);
     let component_selection_color = rgba_color(chrome.component_selection_color);
 
-    // ── FOCUS DIM ───────────────────────────────────────────────────────
-    // Drawn before everything else: it washes the composed scene outside the
-    // focused frame, and every chrome element below lands on top, undimmed.
-    if let Some(dim) = &chrome.focus_dim {
-        focus_dim::draw_focus_dim(canvas, dim, viewport);
-    }
-
     // ── LAYOUT-GRID OVERLAY BANDS (L2b) ─────────────────────────────────
-    // Drawn first after the focus dim — the design-aid grid sits UNDER every other chrome element
+    // The design-aid grid sits UNDER every other chrome element
     // (snap lines, selection, handles) so it never obscures the interaction
     // chrome. World→device (scales with content), fills each band with the grid's
     // own low-alpha color.

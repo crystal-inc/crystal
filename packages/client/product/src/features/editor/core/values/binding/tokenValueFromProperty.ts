@@ -2,7 +2,7 @@ import {
   BLACK,
   rgbaToHex,
   rgbaToHex8,
-  type Effect,
+  type BuiltinEffect,
   type Paint,
   type RGBA,
 } from '@repo/paint';
@@ -97,7 +97,7 @@ export function typographyTokenValue(
 }
 
 /** One collection item as an Effect token; position and identity stay with the node. */
-export function effectTokenValue(effect: Effect): TokenValue {
+export function effectTokenValue(effect: BuiltinEffect): TokenValue {
   const radius = formatNumberLiteral(effect.radius);
   return {
     type: 'effect',

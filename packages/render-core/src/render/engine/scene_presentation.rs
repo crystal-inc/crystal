@@ -339,7 +339,7 @@ mod scene_presentation_tests {
                 let mut shape = target.pool.get(1).unwrap().clone();
                 shape.blend_mode = BlendMode::Multiply;
                 if backdrop {
-                    shape.effects = vec![Effect {
+                    shape.effects = vec![Effect { program: None,
                         kind: EffectKind::BackgroundBlur,
                         visible: true,
                         blend_mode: BlendMode::Normal,
@@ -454,7 +454,7 @@ mod scene_presentation_tests {
                     opacity: 0.2,
                     ..red
                 }],
-                effects: vec![Effect {
+                effects: vec![Effect { program: None,
                     kind: EffectKind::BackgroundBlur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -513,7 +513,7 @@ mod scene_presentation_tests {
                 let mut shape = target.pool.get(1).unwrap().clone();
                 shape.w = 400.;
                 shape.h = 400.;
-                shape.effects = vec![Effect {
+                shape.effects = vec![Effect { program: None,
                     kind,
                     visible: true,
                     blend_mode: BlendMode::Normal,

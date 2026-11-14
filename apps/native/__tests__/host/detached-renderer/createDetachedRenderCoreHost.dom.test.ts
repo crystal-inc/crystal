@@ -1,4 +1,5 @@
 import { installDevTrace } from '@repo/shared';
+import wireFixture from '../../../fixtures/detached-renderer-wire-v2.json';
 import {
   createStandaloneSceneGraph,
   createTestNode,
@@ -26,6 +27,12 @@ import type {
 } from '@repo/renderer/render-core/browserCandidateRuntime';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createScenePrograms,
+  parseProgramNotDrawn,
+  programNotDrawnDiagnostic,
+  type ScenePrograms,
+} from '@repo/renderer/render-core/channels/scenePrograms';
+import {
   createDetachedRenderCoreHostNative,
   createDetachedRenderCoreExportChannel,
   type DetachedRenderCoreHostNativeDependencies,
@@ -49,6 +56,14 @@ const identity = Object.freeze({
   colorProfile: 'srgb',
 });
 
+const WAVE = Object.freeze({
+  id: 'wave',
+  name: 'Wave',
+  role: 'fill' as const,
+  source: 'half4 main(float2 p) { return half4(1); }',
+  inputs: [],
+});
+
 const EMPTY_SOURCE = Object.freeze({
   kind: 'frozen',
   getFont: () => undefined,
@@ -56,6 +71,7 @@ const EMPTY_SOURCE = Object.freeze({
   getImage: () => undefined,
   listFonts: () => [],
   listImages: () => [],
+  listPrograms: () => [],
 }) as FrozenSceneResourceSourceV1;
 
 const VIEWPORT: SceneRasterizerViewportV1 = Object.freeze({
@@ -183,6 +199,9 @@ function setup(options: SetupOptions = {}) {
     whenReady: ReturnType<typeof vi.fn>;
     teardown: ReturnType<typeof vi.fn>;
   }> = [];
+  const scenePrograms: Array<
+    ScenePrograms & { readonly dispose: ReturnType<typeof vi.fn> }
+  > = [];
   const composer = {
     compose: vi.fn<DetachedPngComposer['compose']>(async () =>
       Object.freeze({
@@ -200,6 +219,8 @@ function setup(options: SetupOptions = {}) {
         return { sessionId: String(nextSession++), renderer: identity };
       case DETACHED_RENDERER_COMMANDS.destroySession:
         return { destroyed: true };
+      case DETACHED_RENDERER_COMMANDS.registerProgram:
+        return { status: 'registered', reason: null };
       case DETACHED_RENDERER_COMMANDS.registerFont:
       case DETACHED_RENDERER_COMMANDS.registerAssetRgba:
       case DETACHED_RENDERER_COMMANDS.sealResources:
@@ -251,13 +272,21 @@ function setup(options: SetupOptions = {}) {
         resolveFontId: vi.fn(() => 31),
         resolveFontFaceId: vi.fn(() => 32),
         resolveAssetId: vi.fn(() => 41),
-        internedId: vi.fn((id: string) => (id === 'first' ? 11 : id === 'second' ? 12 : undefined)),
+        internedId: vi.fn((id: string) =>
+          id === 'first' ? 11 : id === 'second' ? 12 : undefined,
+        ),
         dispose: vi.fn(),
       };
       serializers.push(serializer);
       return serializer;
     }),
     createExportChannel: createDetachedRenderCoreExportChannel,
+    createScenePrograms: vi.fn((definitions) => {
+      const programs = createScenePrograms(definitions);
+      const owned = { ...programs, dispose: vi.fn(() => programs.dispose()) };
+      scenePrograms.push(owned);
+      return owned;
+    }),
     createPngComposer: () => {
       if (options.composerError) throw options.composerError;
       if (options.composerUndefined)
@@ -291,6 +320,7 @@ function setup(options: SetupOptions = {}) {
     decoders,
     serializers,
     measurementCores,
+    scenePrograms,
     composer,
   };
 }
@@ -543,6 +573,131 @@ describe('createDetachedRenderCoreHostNative', () => {
       DETACHED_RENDERER_COMMANDS.applyDeltas,
       DETACHED_RENDERER_COMMANDS.nodeExportGeometry,
     ]);
+  });
+
+  it('registers the scene program definitions after images and before the seal', async () => {
+    const wave = {
+      id: 'wave',
+      name: 'Wave',
+      role: 'fill' as const,
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [],
+    };
+    const fakes = setup({ decoded: WITH_RESOURCES });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...registerInput(),
+      graph: graph(),
+      source: { ...EMPTY_SOURCE, listPrograms: () => [wave] },
+    });
+
+    const commands = fakes.calls
+      .map(([command]) => command)
+      .filter(
+        (command) => command !== DETACHED_RENDERER_COMMANDS.createSession,
+      );
+    expect(commands).toEqual([
+      DETACHED_RENDERER_COMMANDS.registerFont,
+      DETACHED_RENDERER_COMMANDS.registerAssetRgba,
+      DETACHED_RENDERER_COMMANDS.registerProgram,
+      DETACHED_RENDERER_COMMANDS.sealResources,
+    ]);
+    const payload = fakes.calls.find(
+      ([command]) => command === DETACHED_RENDERER_COMMANDS.registerProgram,
+    )![1] as Uint8Array;
+    const view = new DataView(payload.buffer, payload.byteOffset);
+    expect(view.getBigUint64(0, true)).toBe(1n);
+    // The serializer encodes usages against the same definitions and numbers.
+    const programs = vi.mocked(fakes.dependencies.createSerializer!).mock
+      .calls[0]![3];
+    expect(programs.definitions.get('wave')).toEqual(wave);
+    expect(view.getUint32(8, true)).toBe(programs.ids!.existingIdFor('wave'));
+    await session.dispose();
+  });
+
+  it('reports a program render-core refused on the snapshot result', async () => {
+    const fakes = setup({
+      invoke: async (command, _args, fallback) =>
+        command === DETACHED_RENDERER_COMMANDS.registerProgram
+          ? { status: 'refused', reason: "error: unknown identifier 'x'" }
+          : fallback(),
+    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...registerInput(),
+      source: { ...EMPTY_SOURCE, listPrograms: () => [WAVE] },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    const applied = await session.readiness.applySnapshot({
+      selection: { rootIds: ['first'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+
+    expect(applied.diagnostics).toEqual([
+      programNotDrawnDiagnostic('wave', "error: unknown identifier 'x'"),
+    ]);
+    expect(parseProgramNotDrawn(applied.diagnostics[0]!.feature)).toEqual({
+      programId: 'wave',
+      reason: "error: unknown identifier 'x'",
+    });
+    await session.dispose();
+  });
+
+  it('fails registerResources cleanly when program registration is rejected', async () => {
+    const fakes = setup({
+      invoke: async (command, _args, fallback) => {
+        if (command === DETACHED_RENDERER_COMMANDS.registerProgram) {
+          throw new Error('detached-renderer: host-dead');
+        }
+        return fallback();
+      },
+    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await expect(
+      session.readiness.registerResources({
+        ...registerInput(),
+        source: { ...EMPTY_SOURCE, listPrograms: () => [WAVE] },
+      }),
+    ).rejects.toThrow('detached-renderer: host-dead');
+
+    expect(fakes.scenePrograms).toHaveLength(1);
+    expect(fakes.scenePrograms[0]!.dispose).toHaveBeenCalledOnce();
+    expect(fakes.calls).toContainEqual([
+      DETACHED_RENDERER_COMMANDS.destroySession,
+      { sessionId: '1' },
+    ]);
+    expect(
+      fakes.calls.some(
+        ([command]) => command === DETACHED_RENDERER_COMMANDS.sealResources,
+      ),
+    ).toBe(false);
+    await session.dispose();
+    expect(fakes.scenePrograms[0]!.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a second registerResources without building programs again', async () => {
+    const ready = await readySession();
+    await expect(
+      ready.session.readiness.registerResources({
+        ...registerInput(),
+        source: { ...EMPTY_SOURCE, listPrograms: () => [WAVE] },
+      }),
+    ).rejects.toThrow('registerResources is only legal once');
+    expect(ready.scenePrograms).toHaveLength(1);
+    expect(ready.scenePrograms[0]!.dispose).not.toHaveBeenCalled();
+    await ready.session.dispose();
+    expect(ready.scenePrograms[0]!.dispose).toHaveBeenCalledOnce();
   });
 
   it('seals exactly once for a zero-resource scene before resize and BULK', async () => {
@@ -1327,6 +1482,7 @@ it('reports registration phase timings without font or image contents', async ()
       'serializer-create',
       'font-upload',
       'image-upload',
+      'program-upload',
       'resource-seal',
       'measurement-ready',
     ]);
@@ -1351,46 +1507,263 @@ it('reports registration phase timings without font or image contents', async ()
   }
 });
 
-
 it('exports the applied selection in one native job before composing its union image', async () => {
   const fakes = await fullSession();
-  const result = await fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000);
+  const result = await fakes.session.capture.exportSelectionPng!(
+    VIEWPORT,
+    new AbortController().signal,
+    1_000,
+  );
   expect(result).toMatchObject({ width: 20, height: 10 });
-  const selectionCalls = fakes.calls.filter(([command]) => command === DETACHED_RENDERER_COMMANDS.exportSelection);
+  const selectionCalls = fakes.calls.filter(
+    ([command]) => command === DETACHED_RENDERER_COMMANDS.exportSelection,
+  );
   expect(selectionCalls).toHaveLength(1);
-  expect(selectionCalls[0]![1]).toMatchObject({ nodeIds: [11], scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly });
-  expect(fakes.calls.some(([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode)).toBe(false);
-  expect(fakes.composer.compose).toHaveBeenCalledWith(expect.objectContaining({ roots: [{
-    rootId: 'selection', pngBytes: new Uint8Array([1, 2, 3, 4]),
-    geometry: { deviceLeft: 0, deviceTop: 0, deviceWidth: 20, deviceHeight: 10 },
-  }] }));
-  await expect(fakes.session.capture.exportSelectionPng!(VIEWPORT, new AbortController().signal, 1_000)).rejects.toThrow('once');
+  expect(selectionCalls[0]![1]).toMatchObject({
+    nodeIds: [11],
+    scale: VIEWPORT.scale,
+    contentsOnly: VIEWPORT.contentsOnly,
+  });
+  expect(
+    fakes.calls.some(
+      ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,
+    ),
+  ).toBe(false);
+  expect(fakes.composer.compose).toHaveBeenCalledWith(
+    expect.objectContaining({
+      roots: [
+        {
+          rootId: 'selection',
+          pngBytes: new Uint8Array([1, 2, 3, 4]),
+          geometry: {
+            deviceLeft: 0,
+            deviceTop: 0,
+            deviceWidth: 20,
+            deviceHeight: 10,
+          },
+        },
+      ],
+    }),
+  );
+  await expect(
+    fakes.session.capture.exportSelectionPng!(
+      VIEWPORT,
+      new AbortController().signal,
+      1_000,
+    ),
+  ).rejects.toThrow('once');
   await fakes.session.dispose();
 });
 
+it.each(['selection', 'ordered-roots'])(
+  'keeps native painter warnings on the %s PNG and clears them with the session',
+  async (mode) => {
+    const fakes = setup({
+      invoke: async (command, _args, fallback) =>
+        command === DETACHED_RENDERER_COMMANDS.exportNode ||
+        command === DETACHED_RENDERER_COMMANDS.exportSelection
+          ? new Uint8Array(
+              Buffer.from(
+                wireFixture.json.responses.exportNodeWithDiagnosticsHex,
+                'hex',
+              ),
+            )
+          : fallback(),
+    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    await session.readiness.registerResources({
+      ...registerInput(),
+      source: { ...EMPTY_SOURCE, listPrograms: () => [WAVE] },
+    });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    const applied = await session.readiness.applySnapshot({
+      selection: { rootIds: ['first'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    await session.readiness.settleRender({
+      budget: { maxFrames: 4, maxWallTimeMs: 100 },
+      signal: new AbortController().signal,
+    });
+    const result =
+      mode === 'selection'
+        ? await session.capture.exportSelectionPng!(
+            VIEWPORT,
+            new AbortController().signal,
+            1_000,
+          )
+        : await (async () => {
+            const exported = await session.capture.exportChannel.exportNode(
+              'first',
+              {
+                format: 'png',
+                scale: VIEWPORT.scale,
+                contentsOnly: VIEWPORT.contentsOnly,
+                bounds: applied.rootBounds[0]!.bounds,
+              },
+            );
+            if (!exported.ok) throw new Error('expected PNG');
+            return session.capture.composePng(
+              [
+                {
+                  rootId: 'first',
+                  pngBytes: exported.bytes,
+                  report: exported.report,
+                },
+              ],
+              VIEWPORT,
+              new AbortController().signal,
+            );
+          })();
+    expect(result.diagnostics).toContainEqual({
+      kind: 'lossy-rendering',
+      feature:
+        'program-render:' +
+        JSON.stringify({
+          programId: 'wave',
+          reason: 'content baked at a lower density',
+        }),
+      nodeId: null,
+    });
+    expect(
+      result.diagnostics.some((entry) => parseProgramNotDrawn(entry.feature)),
+    ).toBe(false);
+    await session.dispose();
+    const next = await fullSession(fakes);
+    const nextPng = await next.session.capture.exportSelectionPng!(
+      VIEWPORT,
+      new AbortController().signal,
+      1_000,
+    );
+    expect(nextPng.diagnostics).toEqual([]);
+    await next.session.dispose();
+  },
+);
 
 it('places two Slice crop images at their prepared world anchors rather than both local origins', async () => {
   const fakes = setup();
   const scene = createStandaloneSceneGraph();
-  for (const [id, y] of [['first', 0], ['second', 10]] as const) {
-    const node = createTestNode('slice', { transform: { x: 0, y, width: 10, height: 5 } });
+  for (const [id, y] of [
+    ['first', 0],
+    ['second', 10],
+  ] as const) {
+    const node = createTestNode('slice', {
+      transform: { x: 0, y, width: 10, height: 5 },
+    });
     node.id = id;
     scene.addNode(node);
   }
-  const session = await fakes.factory.createSession(new AbortController().signal);
-  await session.readiness.registerResources({ ...registerInput(), graph: scene });
-  await session.readiness.prepareGeometry({ signal: new AbortController().signal, remainingMs: 1_000 });
-  const applied = await session.readiness.applySnapshot({ selection: { rootIds: ['first', 'second'] }, viewport: VIEWPORT, signal: new AbortController().signal, remainingMs: 1_000 });
-  await session.readiness.settleRender({ budget: { maxFrames: 4, maxWallTimeMs: 100 }, signal: new AbortController().signal });
+  const session = await fakes.factory.createSession(
+    new AbortController().signal,
+  );
+  await session.readiness.registerResources({
+    ...registerInput(),
+    graph: scene,
+  });
+  await session.readiness.prepareGeometry({
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
+  const applied = await session.readiness.applySnapshot({
+    selection: { rootIds: ['first', 'second'] },
+    viewport: VIEWPORT,
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
+  await session.readiness.settleRender({
+    budget: { maxFrames: 4, maxWallTimeMs: 100 },
+    signal: new AbortController().signal,
+  });
   const exports = [];
   for (const [index, rootId] of ['first', 'second'].entries()) {
-    const result = await session.capture.exportChannel.exportNode(rootId, { format: 'png', scale: VIEWPORT.scale, contentsOnly: VIEWPORT.contentsOnly, bounds: applied.rootBounds[index]!.bounds });
+    const result = await session.capture.exportChannel.exportNode(rootId, {
+      format: 'png',
+      scale: VIEWPORT.scale,
+      contentsOnly: VIEWPORT.contentsOnly,
+      bounds: applied.rootBounds[index]!.bounds,
+    });
     if (!result.ok) throw new Error('Expected successful crop export');
     exports.push({ rootId, pngBytes: result.bytes, report: result.report });
   }
-  await session.capture.composePng(exports, VIEWPORT, new AbortController().signal);
+  await session.capture.composePng(
+    exports,
+    VIEWPORT,
+    new AbortController().signal,
+  );
   const composed = fakes.composer.compose.mock.calls[0]![0];
-  expect(composed.roots.map(root => root.geometry.deviceTop)).toEqual([0, 20]);
+  expect(composed.roots.map((root) => root.geometry.deviceTop)).toEqual([
+    0, 20,
+  ]);
   await session.dispose();
   scene.destroy();
+});
+
+describe('native detached host compile check', () => {
+  const BROKEN = Object.freeze({ ...WAVE, id: 'broken', name: 'Broken' });
+
+  it('compiles in a session of its own, answers each refusal, and destroys the session', async () => {
+    const fakes = setup({
+      invoke: async (command, args, fallback) => {
+        if (command === DETACHED_RENDERER_COMMANDS.registerProgram) {
+          const registered = fakes.calls.filter(
+            ([seen]) => seen === command,
+          ).length;
+          return registered === 2
+            ? {
+                status: 'refused',
+                reason: "compile error: error: 2: unknown identifier 'oops'",
+              }
+            : { status: 'registered', reason: null };
+        }
+        void args;
+        return fallback();
+      },
+    });
+    const programs = createScenePrograms([WAVE, BROKEN]);
+    const refused = await fakes.factory.compilePrograms!(
+      programs.registrations,
+      new AbortController().signal,
+    );
+    programs.dispose();
+    expect(refused).toEqual([
+      {
+        programId: 'broken',
+        reason: "compile error: error: 2: unknown identifier 'oops'",
+      },
+    ]);
+    expect(fakes.calls.map(([command]) => command)).toEqual([
+      DETACHED_RENDERER_COMMANDS.createSession,
+      DETACHED_RENDERER_COMMANDS.registerProgram,
+      DETACHED_RENDERER_COMMANDS.registerProgram,
+      DETACHED_RENDERER_COMMANDS.destroySession,
+    ]);
+  });
+
+  it('rejects, and still destroys its session, when the host cannot register', async () => {
+    const fakes = setup({
+      invoke: async (command, _args, fallback) => {
+        if (command === DETACHED_RENDERER_COMMANDS.registerProgram) {
+          throw new Error('detached-renderer: host-dead');
+        }
+        return fallback();
+      },
+    });
+    const programs = createScenePrograms([WAVE]);
+    await expect(
+      fakes.factory.compilePrograms!(
+        programs.registrations,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('host-dead');
+    programs.dispose();
+    expect(fakes.calls.at(-1)?.[0]).toBe(
+      DETACHED_RENDERER_COMMANDS.destroySession,
+    );
+  });
 });

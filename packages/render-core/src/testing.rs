@@ -1052,7 +1052,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let cached = layout_text(&fonts, &text, 320.0, f32::MAX, 1, Some(stroke));
 
     // A node-level drop shadow on the text node — soft, offset down-right.
-    let shadow = Effect {
+    let shadow = Effect { program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -1350,7 +1350,6 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         auto_layout_marks: vec![],
         scene_reveals: vec![],
         // A marquee in the lower-right quadrant.
-        focus_dim: None,
         marquee: Some(ChromeBox {
             x: 70.0,
             y: 8.0,
@@ -1421,7 +1420,6 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             SnapLine { axis: 0, value: 96.0, from: 0.0, to: 1000.0, contacts: vec![] },
             SnapLine { axis: 1, value: 70.0, from: 0.0, to: 1000.0, contacts: vec![] },
         ],
-        focus_dim: None,
         marquee: None,
         hover: vec![],
         hover_uses_component_accent: false,
@@ -1539,7 +1537,6 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         auto_layout_marks: vec![],
         scene_reveals: vec![],
         snap_lines: vec![],
-        focus_dim: None,
         marquee: None,
         hover: vec![],
         hover_uses_component_accent: false,
@@ -1601,7 +1598,6 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         animations: vec![],
         selection: vec![],
         snap_lines: vec![],
-        focus_dim: None,
         marquee: None,
         hover: hover_box_contour(16.0, 16.0, 64.0, 40.0, 0.0),
         hover_uses_component_accent: false,
@@ -1626,7 +1622,6 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         animations: vec![],
         selection: vec![],
         snap_lines: vec![],
-        focus_dim: None,
         marquee: None,
         hover: hover_box_contour(60.0, 70.0, 56.0, 34.0, 0.52),
         hover_uses_component_accent: false,
@@ -2502,6 +2497,69 @@ pub fn draw_background_pixel_grid(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     paint_pixel_grid_overlay(canvas, &bg, &viewport);
 }
 
+/// P3 Task 4: a program fill golden. One rounded rect whose only fill is a
+/// registered program returning opaque red, painted through the ordinary walk
+/// on white. EXPECT: a red rounded rect — the program's pixels are clipped by
+/// the node's silhouette, so the four corners stay white.
+pub fn draw_program_fill_solid(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    use crate::render::instances::EmptyInstanceProvider;
+    use crate::render::paint::paint_export_roots;
+    use crate::render::programs::{LivePrograms, ProgramDef, ProgramFrame, ProgramStore, Role};
+    use crate::render::{EmptyImageProvider, EmptyTextLayoutProvider};
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ShapesPool;
+
+    let mut store = ProgramStore::default();
+    store
+        .register(
+            1,
+            ProgramDef {
+                role: Role::Fill,
+                source: "half4 main(float2 p) { return half4(1, 0, 0, 1); }".into(),
+                inputs: Vec::new(),
+                pass: None,
+                bleed: 0.0,
+            },
+        )
+        .expect("the red program compiles");
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Rect,
+        x: w * 0.2,
+        y: h * 0.2,
+        w: w * 0.6,
+        h: h * 0.6,
+        corner_radius: [w * 0.15; 4],
+        fills: vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: PaintData::Program {
+                wire_id: 1,
+                knobs: Vec::new(),
+            },
+        }],
+        ..Shape::default()
+    });
+    let programs = LivePrograms::new(&mut store, ProgramFrame::default());
+    paint_export_roots(
+        canvas,
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
+        &programs,
+        &[1],
+        &skia_safe::Matrix::new_identity(),
+        1.0,
+        skia_safe::Color::WHITE,
+    );
+}
+
 /// C.6: the backgroundBlur (frosted glass) golden. The whole scene — a SHARP
 /// two-color backdrop (left half deep blue, right half orange) plus a single
 /// translucent frosted panel straddling the seam — goes through the ordinary
@@ -2550,7 +2608,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     let mut panel = solid(3, w * 0.2, h * 0.25, w * 0.6, h * 0.5, 0xFFFFFFFF);
     panel.corner_radius = [w * 0.06; 4];
     panel.fills[0].opacity = 0.35; // translucent — required for the frost to show
-    panel.effects = vec![Effect {
+    panel.effects = vec![Effect { program: None,
         kind: EffectKind::BackgroundBlur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -2568,6 +2626,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         &[1, 2, 3],
         &skia_safe::Matrix::new_identity(),
         1.0,

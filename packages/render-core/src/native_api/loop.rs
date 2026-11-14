@@ -140,6 +140,7 @@ impl PendingPresentations {
                 presented_at_ms,
             }),
             ticket: None,
+            program_pointer_live: false,
         });
     }
 
@@ -1260,7 +1261,10 @@ fn handle(
             } else {
                 presentations.accept(reply, status, context.as_ref(), applied.identity_eligible());
             }
-            let _ = ack.send(status);
+            let _ = ack.send(super::messages::FrameCommitAck {
+                status,
+                program_pointer_live: state.program_pointer_maybe_live(),
+            });
             applied.visual_changed
         }
         #[cfg(all(debug_assertions, feature = "test-seams"))]
@@ -1333,6 +1337,19 @@ fn handle(
         Msg::UnregisterAsset { id } => {
             state.unregister_asset(id);
             true
+        }
+        Msg::RegisterProgram { bytes, reply } => {
+            let status = state.register_program(&bytes);
+            let _ = reply.send(status);
+            status != crate::render::programs::REGISTER_PROGRAM_MALFORMED
+        }
+        Msg::UnregisterProgram { id } => {
+            state.unregister_program(id);
+            true
+        }
+        Msg::TakeProgramDiagnostics { reply } => {
+            let _ = reply.send(state.take_program_diagnostics());
+            false
         }
         Msg::RegisterFont {
             family_id,

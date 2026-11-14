@@ -1,7 +1,7 @@
 import type {
-  AgentSessionEvent,
-  AgentSessionEventPayload,
-} from '@repo/api-contracts';
+  AgentTimelineEvent as AgentSessionEvent,
+  AgentTimelineEventPayload as AgentSessionEventPayload,
+} from '@/features/agent/domain/agentTimeline';
 import { describe, expect, it } from 'vitest';
 import { buildAgentActivityView } from '@/features/agent/domain/agentActivityView';
 import {
@@ -382,13 +382,13 @@ describe('agent activity view', () => {
   });
 
   it.each(['turn.completed', 'turn.failed', 'turn.cancelled'] as const)(
-    'keeps partial output in finished work on %s',
+    'shows partial output inline for completion or Stop and archives it on failure (%s)',
     (kind) => {
       const payload: AgentSessionEventPayload =
         kind === 'turn.failed' ? { kind, code: 'internal' } : { kind };
       const done = view([started, writing, event(5, payload)]);
       expect(done.current).toBeNull();
-      if (kind === 'turn.completed') {
+      if (kind !== 'turn.failed') {
         expect(done.finalMessage?.text).toBe('Done');
         expect(done.work).toHaveLength(0);
       } else {
@@ -399,6 +399,32 @@ describe('agent activity view', () => {
       }
     },
   );
+
+  it('keeps tool work available when stopped before writing a reply', () => {
+    const stopped = view([
+      started,
+      editing,
+      edited,
+      event(4, { kind: 'message.delta', step: 1, attempt: 1, delta: '  ' }),
+      event(5, { kind: 'turn.cancelled' }),
+    ]);
+    expect(stopped.finalMessage).toBeNull();
+    expect(workItems(stopped)).toMatchObject([{ kind: 'tool', status: 'completed' }]);
+  });
+
+  it('does not present a response from before steering as a reply to the follow-up', () => {
+    const stopped = view([
+      started,
+      event(2, { kind: 'message.completed', step: 0, text: 'First response' }),
+      event(3, { kind: 'message.received', messageId: 'follow-up', text: 'Use green', attachmentIds: [] }),
+      event(4, { kind: 'turn.cancelled' }),
+    ]);
+    expect(stopped.finalMessage).toBeNull();
+    expect(workItems(stopped)).toMatchObject([
+      { kind: 'text', text: 'First response' },
+      { kind: 'user-message', text: 'Use green' },
+    ]);
+  });
 
   it('replays the same work groups without duplicates and excludes retracted drafts', () => {
     const events = [
@@ -928,3 +954,106 @@ describe('activity phase continuity', () => {
     ).toBeNull();
   });
 });
+
+function projectToolStarted(
+  seq: number,
+  toolCallId: string,
+  subject: string | null,
+) {
+  return event(seq, {
+    kind: 'tool.started',
+    step: seq,
+    toolCallId,
+    name: 'code_project',
+    subject,
+    count: 0,
+  });
+}
+
+function projectToolCompleted(
+  seq: number,
+  toolCallId: string,
+  subject: string | null,
+) {
+  return event(seq, {
+    kind: 'tool.completed',
+    toolCallId,
+    name: 'code_project',
+    subject,
+    count: 0,
+    changedIds: [],
+    lint: null,
+  });
+}
+
+it('keeps preview progress visible across status checks and only confirms the matching attempt', () => {
+  const opening = [started, projectToolStarted(2, 'preview', 'open_preview')];
+  expect(view(opening).current?.label).toBe('Opening preview');
+  const waiting = [
+    ...opening,
+    projectToolCompleted(3, 'preview', 'open_preview:waiting:attempt-a'),
+    projectToolStarted(4, 'other-project', 'get'),
+    projectToolCompleted(5, 'other-project', 'get:ready:attempt-b'),
+    projectToolStarted(6, 'project', 'get'),
+  ];
+  expect(view(waiting).current).toEqual({
+    key: 'tool:preview',
+    label: 'Waiting for preview',
+  });
+  const ready = view([
+    ...waiting,
+    projectToolCompleted(7, 'project', 'get:ready:attempt-a'),
+  ]);
+  expect(ready.current).toEqual({
+    key: 'tool:preview',
+    label: 'Preview ready',
+  });
+  expect(
+    workItems(ready).map((item) => ('label' in item ? item.label : null)),
+  ).toEqual(['Preview ready', 'Checked project', 'Checked project']);
+  expect(
+    view([started, projectToolStarted(2, 'legacy', null)]).current?.label,
+  ).toBe('Project activity');
+  expect(
+    view([started, projectToolStarted(2, 'projects', 'list')]).current?.label,
+  ).toBe('Thinking…');
+});
+
+it.each([
+  ['create', 'create', 'Creating project', 'Created project'],
+  ['create', 'create:preparing', 'Creating project', 'Project setup started'],
+  [
+    'set_preview_command',
+    'set_preview_command',
+    'Configuring preview',
+    'Saved preview settings',
+  ],
+  [
+    'register_preview_process',
+    'register_preview_process',
+    'Connecting to preview',
+    'Connected to preview',
+  ],
+  [
+    'refresh_repository',
+    'refresh_repository',
+    'Checking repository link',
+    'Checked repository link',
+  ],
+  [
+    'open_preview',
+    'open_preview:failed:attempt-a',
+    'Opening preview',
+    'Preview couldn’t start',
+  ],
+  ['open_preview', 'open_preview', 'Opening preview', 'Preview requested'],
+])(
+  'labels %s as %s in project activity',
+  (action, subject, running, completed) => {
+    const events = [started, projectToolStarted(2, 'project', action)];
+    expect(workItems(view(events))).toMatchObject([{ label: running }]);
+    expect(
+      workItems(view([...events, projectToolCompleted(3, 'project', subject)])),
+    ).toMatchObject([{ label: completed }]);
+  },
+);

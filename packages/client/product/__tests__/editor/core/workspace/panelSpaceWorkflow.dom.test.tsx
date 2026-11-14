@@ -34,6 +34,7 @@ import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorCont
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
 import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import type { WorkspaceRealtimeOpenDocument } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -65,6 +66,83 @@ const spaceTab = (name = 'New tab · New tab') =>
   within(screen.getByRole('group', { name: 'Spaces' })).getByRole('tab', {
     name,
   });
+
+it('defaults Layers by the number of Space panes when each canvas opens', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const first = doc.getPages()[0]!;
+  const second = doc.getPage(doc.addPage('Sketches'))!;
+  for (const page of [first, second]) {
+    page.sceneGraph.addNode({
+      ...createNode('frame'),
+      name: `${page.name} frame`,
+    });
+  }
+
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const measure = measuredSplitGeometry();
+  render(persistedProduct([doc], { primaryLayout: true }));
+  const openPage = (number: number, name: string) => {
+    fireEvent.click(
+      within(pane(number)).getByRole('button', { name: 'Open page' }),
+    );
+    fireEvent.click(within(pane(number)).getByRole('button', { name }));
+  };
+  const layers = () => within(screen.getByRole('region', { name: 'Layers' }));
+  const expectLayers = (open: boolean) =>
+    waitFor(() => {
+      expect(
+        layers().getByRole('button', { name: 'Layers', expanded: open }),
+      ).toBeTruthy();
+    });
+  const toggleLayers = () =>
+    fireEvent.click(layers().getByRole('button', { name: 'Layers' }));
+  const focusPage = (number: number, name: string) =>
+    fireEvent.click(within(pane(number)).getByRole('tab', { name }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  fireEvent.click(
+    within(pane(2)).getByRole('button', { name: 'Close New tab' }),
+  );
+  measure();
+  openPage(1, first.name);
+  await expectLayers(true);
+
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
+  openPage(1, second.name);
+  await expectLayers(true);
+  expect(within(pane(1)).getAllByRole('tab')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+  openPage(2, first.name);
+  await expectLayers(false);
+
+  focusPage(1, first.name);
+  await expectLayers(true);
+  focusPage(2, first.name);
+  await expectLayers(false);
+  toggleLayers();
+  await expectLayers(true);
+  focusPage(1, second.name);
+  await expectLayers(true);
+  toggleLayers();
+  await expectLayers(false);
+  focusPage(2, first.name);
+  await expectLayers(true);
+  focusPage(1, second.name);
+  await expectLayers(false);
+
+  const saved = createEditorSpaceStorage('test-user').read();
+  const savedLayers = (id: string) =>
+    saved?.panes.find((pane) => pane.id === id)?.tabs.map((tab) => tab.viewState);
+  expect(savedLayers('space-1')).toEqual([
+    expect.objectContaining({ pageId: first.id, layersOpen: true }),
+    expect.objectContaining({ pageId: second.id, layersOpen: false }),
+  ]);
+  expect(savedLayers('space-2')).toEqual([
+    expect.objectContaining({ pageId: first.id, layersOpen: true }),
+  ]);
+});
 
 function codeBrowserTool() {
   const host = getClientHost();
@@ -415,6 +493,33 @@ it('keeps open pages in Recent and deduplicates their multiple Space views', asy
   ).toEqual(['Sketches', doc.getPages()[0]!.name]);
 });
 
+it('uses compact tooltips in the Space tab strip', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc]));
+  await user.click(await screen.findByRole('button', { name: 'Add new space' }));
+
+  const panel = within(pane(1));
+  const triggers = [
+    [panel.getByRole('tab', { name: 'New tab' }), 'New tab'],
+    [panel.getByRole('button', { name: 'Close New tab' }), 'Close New tab'],
+    [panel.getByRole('button', { name: 'Add tab' }), 'Add tab'],
+    [
+      screen.getByRole('button', { name: 'Split' }),
+      'Add panel below right',
+    ],
+  ] as const;
+  for (const [trigger, label] of triggers) {
+    await user.hover(trigger);
+    const tooltip = await screen.findByRole('tooltip', { hidden: true });
+    expect(tooltip.textContent).toBe(label);
+    expect(tooltip.classList.contains('text-caption')).toBe(true);
+    await user.unhover(trigger);
+  }
+});
+
 it('keeps the newest canvas featured and shows earlier canvas and web visits', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
   documents.push(doc);
@@ -461,6 +566,10 @@ it('keeps the newest canvas featured and shows earlier canvas and web visits', a
     recent.getByRole('button', { name: doc.getPages()[0]!.name }),
   ).toBeTruthy();
   expect(recent.getByRole('button', { name: 'example.com' })).toBeTruthy();
+  for (const tile of recent.getAllByRole('button')) {
+    expect(tile.hasAttribute('data-tooltip-trigger')).toBe(false);
+    expect(tile.hasAttribute('title')).toBe(false);
+  }
   fireEvent.click(
     within(pane(2)).getByRole('button', { name: 'Close Browser' }),
   );
@@ -1689,9 +1798,24 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
   const pageTab = within(codeStrip).getByRole('tab', { name: page.name });
   const top = within(screen.getByRole('tablist', { name: 'Open views' }));
   fireEvent.click(top.getByRole('tab', { name: 'Draft' }));
-  expect(within(codeStrip).getByRole('tab', { name: 'Draft' })).toBe(pageTab);
+  const draftTab = within(codeStrip).getByRole('tab', {
+    name: 'Draft',
+    selected: true,
+  });
+  expect(within(codeStrip).getByRole('tab', { name: page.name })).toBe(pageTab);
+  expect(newTab.getAttribute('aria-selected')).toBe('false');
   act(() => doc.renamePage(secondPageId, 'Concept'));
-  expect(within(codeStrip).getByRole('tab', { name: 'Concept' })).toBe(pageTab);
+  expect(within(codeStrip).getByRole('tab', { name: 'Concept' })).toBe(draftTab);
+  fireEvent.click(top.getByRole('tab', { name: page.name }));
+  fireEvent.click(top.getByRole('tab', { name: 'Concept' }));
+  expect(within(codeStrip).getAllByRole('tab', { name: 'Concept' })).toEqual([
+    draftTab,
+  ]);
+  fireEvent.click(pageTab);
+  expect(pageTab.getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(draftTab);
+  expect(draftTab.getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(newTab);
   fireEvent.click(top.getByRole('tab', { name: page.name }));
 
   const topTrayBand = (tray: Element | null | undefined) =>
@@ -1958,7 +2082,6 @@ it.each([true, false])(
         ? within(surface).findByLabelText('Browser')
         : within(surface).findByText('Start a project');
     const projectView = await appContent(app);
-    const bounds = app.style.cssText;
     const top = within(screen.getByRole('tablist', { name: 'Open views' }));
     const select = (name: string) => {
       const tab = top.getByRole('tab', { name });
@@ -1968,11 +2091,8 @@ it.each([true, false])(
     };
 
     select('Sketches');
-    expect(screen.getByRole('region', { name: 'Canvas preview' })).toBeTruthy();
-    expect(await appContent(app)).toBe(projectView);
-    expect(app.style.cssText).toBe(bounds);
-    fireEvent.click(screen.getByRole('button', { name: 'Show canvas' }));
     expect(screen.getByRole('region', { name: 'App preview' })).toBe(app);
+    expect(await appContent(app)).toBe(projectView);
     select(first!.name);
     select('Sketches');
     expect(
@@ -2044,19 +2164,42 @@ it.each([true, false])(
       visible: false,
     });
 
-    fireEvent.click(
-      within(strip).getByRole('button', { name: 'Close one.example' }),
-    );
     expect(
-      within(strip)
-        .getByRole('tab', { name: 'two.example' })
-        .getAttribute('aria-selected'),
-    ).toBe('true');
+      within(strip).queryByRole('button', { name: 'Close one.example' }),
+    ).toBeNull();
+    fireEvent.keyDown(window, { key: 'w', metaKey: true });
+    expect(
+      within(strip).getByRole('tab', { name: 'one.example', selected: true }),
+    ).toBeTruthy();
+    const expectCloseOption = (name: string, enabled: boolean) => {
+      const options = within(strip).getByRole('button', {
+        name: `${name} options`,
+      });
+      fireEvent.click(options);
+      const closeTab = screen.queryByRole('menuitem', { name: 'Close tab' });
+      expect(!!closeTab).toBe(enabled);
+      fireEvent.click(closeTab ?? options);
+    };
+    expectCloseOption('one.example', false);
+    expectCloseOption('App', false);
+    const secondary = { ...project, id: 'secondary', name: 'Secondary' };
+    delete secondary.connected;
+    act(() => showProject!(secondary, new AbortController().signal));
+    fireEvent.click(await within(strip).findByRole('tab', { name: 'Secondary' }));
+    expect(
+      within(strip).queryByRole('button', { name: 'Close Secondary' }),
+    ).toBeNull();
+    expectCloseOption('Secondary', true);
+    expect(within(strip).queryByRole('tab', { name: 'Secondary' })).toBeNull();
+    expect(
+      within(strip).getByRole('tab', { name: 'one.example', selected: true }),
+    ).toBeTruthy();
+    expectCloseOption('App', false);
     const projectTab = within(strip).getByRole('tab', { name: 'App' });
     fireEvent.click(projectTab);
     expect(projectTab.getAttribute('aria-selected')).toBe('true');
     expect(close).toHaveBeenCalledOnce();
-    expect(create).toHaveBeenCalledTimes(3);
+    expect(create).toHaveBeenCalledTimes(4);
 
     let placed!: ReturnType<BrowserExecute>;
     act(() => {
@@ -2083,7 +2226,7 @@ it.each([true, false])(
     ).toBeTruthy();
     expect(
       within(strip).getAllByRole('tab', { name: /\.example$/ }),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(
       within(strip).getAllByRole('tab', { name: first!.name }),
     ).toHaveLength(1);
@@ -2098,7 +2241,7 @@ it.each([true, false])(
         .getAttribute('aria-selected'),
     ).toBe('false');
     expect(projectTab.getAttribute('aria-selected')).toBe('false');
-    expect(create).toHaveBeenCalledTimes(4);
+    expect(create).toHaveBeenCalledTimes(5);
     expect(close).toHaveBeenCalledOnce();
   },
 );
@@ -2194,7 +2337,7 @@ it('moves a Code tab into PiP, returns the displaced canvas, and restores the br
   const sketches = top.getByRole('tab', { name: 'Sketches' });
   fireEvent.click(sketches);
   const sketchesTab = strip.getByRole('tab', { name: 'Sketches' });
-  expect(sketchesTab.getAttribute('aria-selected')).toBe('false');
+  expect(sketchesTab.getAttribute('aria-selected')).toBe('true');
   expect(browserTab.isConnected).toBe(false);
   expect(screen.getByRole('region', { name: 'App preview' })).toBeTruthy();
   const appPip = screen.getByRole('region', { name: 'App preview' });
@@ -2204,6 +2347,7 @@ it('moves a Code tab into PiP, returns the displaced canvas, and restores the br
     clientY: y! + Number.parseFloat(appPip.style.height) / 2,
   };
   const pageTab = sketchesTab;
+  fireEvent.click(newTab);
   startDrag(pageTab);
   fireEvent.pointerMove(window, center);
   expect(document.querySelector('[data-code-pip-drop-hit]')).not.toBeNull();
@@ -2225,13 +2369,52 @@ it('moves a Code tab into PiP, returns the displaced canvas, and restores the br
   expect(restored.getAttribute('aria-selected')).toBe('true');
   expect(screen.queryByRole('button', { name: 'Split' })).toBeNull();
 
-  fireEvent.click(
-    strip.getByRole('button', { name: `Close ${restored.textContent}` }),
+  expect(
+    strip.queryByRole('button', { name: `Close ${restored.textContent}` }),
+  ).toBeNull();
+  expect(strip.getByRole('tab', { name: 'New tab' })).toBe(newTab);
+});
+
+it('closes Code canvases from their menus and keeps one available', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const first = doc.getPages()[0]!.name;
+  doc.addPage('Sketches');
+  doc.addPage('References');
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  measuredSplitGeometry();
+  render(persistedProduct([doc], { primaryLayout: true }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  const top = within(screen.getByRole('tablist', { name: 'Open views' }));
+  const strip = within(
+    screen.getByRole('tablist', { name: 'Code preview tabs' }),
   );
-  expect(strip.getByRole('tab', { name: 'New tab', selected: true })).toBe(
-    newTab,
-  );
-  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
+  const selectPage = (name: string) =>
+    fireEvent.click(top.getByRole('tab', { name }));
+  const options = (name: string) =>
+    strip.getByRole('button', { name: `${name} options` });
+  const close = (name: string) => {
+    fireEvent.click(options(name));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close tab' }));
+    expect(strip.queryByRole('tab', { name })).toBeNull();
+    expect(top.getByRole('tab', { name })).toBeTruthy();
+  };
+  selectPage('Sketches');
+  selectPage('References');
+  fireEvent.click(strip.getByRole('tab', { name: 'Sketches' }));
+  fireEvent.click(strip.getByRole('tab', { name: first }));
+  close(first);
+  expect(
+    strip.getByRole('tab', { name: 'Sketches', selected: true }),
+  ).toBeTruthy();
+  close('References');
+  fireEvent.click(options('Sketches'));
+  expect(screen.queryByRole('menuitem', { name: 'Close tab' })).toBeNull();
+  fireEvent.click(options('Sketches'));
+  selectPage(first);
+  expect(strip.getByRole('tab', { name: first, selected: true })).toBeTruthy();
+  expect(strip.getByRole('tab', { name: 'Sketches' })).toBeTruthy();
 });
 
 it.each([false, true])(
@@ -2291,6 +2474,7 @@ it.each([false, true])(
     expect(
       strip.getByRole('tab', { name: 'References', selected: true }),
     ).toBeTruthy();
+    expect(strip.getByRole('tab', { name: mainPage })).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Show canvas' }));
     expect(
       strip.getByRole('tab', { name: floatingPage, selected: true }),
@@ -2298,7 +2482,7 @@ it.each([false, true])(
   },
 );
 
-it('uses the last active tab for Code PiP moves and closes with PiP open or closed', async () => {
+it('uses the last active Code tab when moving views into PiP', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
   documents.push(doc);
   const { restore } = installEmbeddedBrowserFixture(getClientHost());
@@ -2345,13 +2529,7 @@ it('uses the last active tab for Code PiP moves and closes with PiP open or clos
   fireEvent.click(screen.getByRole('button', { name: 'Show app' }));
   expect(active()).toBe(c.id);
   await closePip();
-  fireEvent.click(a);
-  fireEvent.click(b);
-  const close = b
-    .closest('[data-panel-space-tab]')!
-    .querySelector<HTMLButtonElement>('button[aria-label^="Close"]')!;
-  fireEvent.click(close);
-  expect(active()).toBe(a.id);
+  expect(active()).toBe(c.id);
   expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
 });
 
@@ -2508,7 +2686,8 @@ it('opens the shared tab menu from dots and right-click, then docks on the chose
 
   await browserTool.open('docs');
   const browser = strip.getByRole('tab', { selected: true });
-  expect(strip.getByRole('button', { name: 'Close Browser' })).toBeTruthy();
+  expect(strip.getByRole('button', { name: 'Browser options' })).toBeTruthy();
+  expect(strip.queryByRole('button', { name: 'Close Browser' })).toBeNull();
   fireEvent.contextMenu(browser);
   fireEvent.click(screen.getByRole('menuitem', { name: 'Open in PiP' }));
   expect(strip.getByRole('tab', { name: 'Browser' })).toBe(browser);

@@ -149,7 +149,8 @@ async function main(): Promise<void> {
       : `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
   );
 
-  prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
+  if (process.argv.includes('--bench-workspaces'))
+    prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
 
   if (hosted) {
     start('pnpm', ['--filter', 'native', 'dev:macos'], stackEnv);

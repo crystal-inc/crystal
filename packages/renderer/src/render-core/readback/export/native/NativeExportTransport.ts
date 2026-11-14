@@ -150,6 +150,7 @@ export class NativeExportTransport implements ExportTransport {
               format: request.format,
               quality: request.quality,
               contentsOnly: request.contentsOnly,
+              ...(request.timeS !== undefined && { timeS: request.timeS }),
             })
           : request.kind === 'selection'
           ? await this.orderedInvoke('begin_export_selection', {

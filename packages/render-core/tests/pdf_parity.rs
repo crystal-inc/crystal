@@ -416,6 +416,7 @@ fn skia_reference_raster(scene: &Scene, dw: u32, dh: u32, images: &dyn ImageProv
         images,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         scene.root,
         &base,
         sx,
@@ -695,6 +696,7 @@ fn slice_region_pdf_matches_full_scene_raster_with_exact_crop_and_order() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &reference_base,
         3.0,
@@ -761,6 +763,7 @@ fn slice_region_pdf_keeps_a_clipping_frames_own_centered_stroke() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -833,6 +836,7 @@ fn slice_region_pdf_keeps_overflowing_children_of_an_effect_island() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -909,6 +913,7 @@ fn slice_region_pdf_keeps_overflowing_variant_descendants_in_an_instance_island(
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -990,6 +995,7 @@ fn slice_region_pdf_applies_instance_and_normalized_child_opacity_once() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -1076,6 +1082,7 @@ fn slice_region_pdf_composes_variant_root_and_physical_instance_opacity() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -1179,6 +1186,7 @@ fn slice_region_pdf_composes_active_variant_root_blend_against_document_backdrop
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &EmptyTextLayoutProvider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -1296,6 +1304,7 @@ fn instance_island_projection_keeps_revealed_and_swapped_overflow() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &text,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -1454,7 +1463,7 @@ fn scene_effect(effect: Effect) -> Scene {
 }
 
 fn drop_shadow_effect() -> Effect {
-    Effect {
+    Effect { program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1466,7 +1475,7 @@ fn drop_shadow_effect() -> Effect {
 }
 
 fn inner_shadow_effect() -> Effect {
-    Effect {
+    Effect { program: None,
         kind: EffectKind::InnerShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1478,7 +1487,7 @@ fn inner_shadow_effect() -> Effect {
 }
 
 fn layer_blur_effect() -> Effect {
-    Effect {
+    Effect { program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1523,6 +1532,7 @@ impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             self.paint_text,
+            &render_core::render::programs::NoPrograms,
             id,
             &geo.base,
             self.scale,
@@ -1658,6 +1668,7 @@ impl PdfEffectRasterizer for ProjectedRasterizeEffects<'_> {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &self.projection,
+            &render_core::render::programs::NoPrograms,
             projected_id,
             &geo.base,
             self.scale,
@@ -1699,6 +1710,7 @@ impl PdfEffectRasterizer for RasterizeEffects<'_> {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &EmptyTextLayoutProvider,
+            &render_core::render::programs::NoPrograms,
             id,
             &geo.base,
             self.scale,
@@ -1788,7 +1800,7 @@ fn layer_blur_effect_pdf_rasterizes_and_matches_raster() {
 /// the emit records the degradation and does not vector-emit the frost body.
 #[test]
 fn background_blur_node_reports_backdrop_unsupported() {
-    let effect = Effect {
+    let effect = Effect { program: None,
         kind: EffectKind::BackgroundBlur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -2230,6 +2242,7 @@ fn instance_island_projection_uses_override_text_extent() {
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &provider,
+        &render_core::render::programs::NoPrograms,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
         3.0,
@@ -2335,6 +2348,7 @@ fn text_reference_raster(
         &EmptyImageProvider,
         &EmptyInstanceProvider,
         &provider,
+        &render_core::render::programs::NoPrograms,
         scene.root,
         &base,
         sx,

@@ -20,7 +20,6 @@ export type {
   ClientHost,
   CloseBarrierHandlers,
   ColorSamplerHost,
-  HapticsHost,
   FilePickerFilter,
   FileHost,
   LocalFileDragEvent,

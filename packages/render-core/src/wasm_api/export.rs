@@ -12,7 +12,8 @@ const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_GEOMETRY: Option<[i32; 4]> = None;
 static mut EXPORT_NODE_PDF_BUF: Vec<u8> = Vec::new();
-static mut EXPORT_NODE_PDF_REPORT_BUF: Vec<u8> = Vec::new();
+// Shared immediate-take report buffer; the legacy PDF getter names remain ABI-compatible.
+static mut EXPORT_REPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_STATUS: i32 = 0;
 
 #[no_mangle]
@@ -23,6 +24,23 @@ pub extern "C" fn export_node(
     quality: u32,
     contents_only: u32,
     text_working_bytes: u32,
+) -> u32 {
+    export_node_at(id, scale, format, quality, contents_only, text_working_bytes, 0.0)
+}
+
+/// [`export_node`] with every program drawn at `time_s` seconds (a video
+/// frame). `format` 2 asks for raw straight RGBA8 (`w · h · 4` bytes, the
+/// size in `export_take_geometry`) instead of an encoded image. A non-finite or
+/// negative `time_s` is `Rejected`.
+#[no_mangle]
+pub extern "C" fn export_node_at(
+    id: u32,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: u32,
+    text_working_bytes: u32,
+    time_s: f32,
 ) -> u32 {
     // `text_working_bytes`: 0 = the default export text budget; see
     // `export_text_working_bytes` for the clamp.
@@ -35,6 +53,7 @@ pub extern "C" fn export_node(
                     format,
                     quality,
                     contents_only: contents_only != 0,
+                    time_s,
                 },
                 text_working_bytes as usize,
             )
@@ -161,8 +180,11 @@ pub extern "C" fn export_take(id: u32) -> *const u8 {
         Some(ExportOutcome::Completed(artifact)) => Some(artifact),
         _ => None,
     });
-    let (bytes, geometry) = artifact.map_or((Vec::new(), None), |artifact| (artifact.bytes, artifact.node_geometry));
-    unsafe { EXPORT_BUF = bytes; EXPORT_GEOMETRY = geometry; };
+    let (bytes, geometry, report) = artifact.map_or((Vec::new(), None, Vec::new()), |artifact| {
+        let report = artifact.report().to_json().into_bytes();
+        (artifact.bytes, artifact.node_geometry, report)
+    });
+    unsafe { EXPORT_BUF = bytes; EXPORT_GEOMETRY = geometry; EXPORT_REPORT_BUF = report; };
     unsafe { (*(&raw const EXPORT_BUF)).as_ptr() }
 }
 
@@ -204,7 +226,7 @@ pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
     // the emitter recorded and the host dropped is a silent export with extra
     // steps — the never-silent contract is only true if the record leaves here.
     unsafe { EXPORT_NODE_PDF_BUF = bytes };
-    unsafe { EXPORT_NODE_PDF_REPORT_BUF = report.into_bytes() };
+    unsafe { EXPORT_REPORT_BUF = report.into_bytes() };
     unsafe { EXPORT_NODE_PDF_STATUS = status };
     unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
 }
@@ -259,7 +281,7 @@ pub extern "C" fn export_node_pdf_take(id: u32) -> *const u8 {
         None => (Vec::new(), String::from("[]"), 0),
     };
     unsafe { EXPORT_NODE_PDF_BUF = bytes };
-    unsafe { EXPORT_NODE_PDF_REPORT_BUF = report.into_bytes() };
+    unsafe { EXPORT_REPORT_BUF = report.into_bytes() };
     unsafe { EXPORT_NODE_PDF_STATUS = status };
     unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
 }
@@ -282,15 +304,16 @@ pub extern "C" fn export_node_pdf_status() -> i32 {
     unsafe { EXPORT_NODE_PDF_STATUS }
 }
 
-/// The JSON degradation report for the PDF the LAST `export_node_pdf` produced.
+/// The JSON report for the immediately preceding raster/PDF take or synchronous PDF export.
+/// Legacy getter names are retained for the shipped WASM ABI.
 #[no_mangle]
 pub extern "C" fn export_node_pdf_report() -> *const u8 {
-    unsafe { (*(&raw const EXPORT_NODE_PDF_REPORT_BUF)).as_ptr() }
+    unsafe { (*(&raw const EXPORT_REPORT_BUF)).as_ptr() }
 }
 
 #[no_mangle]
 pub extern "C" fn export_node_pdf_report_len() -> usize {
-    unsafe { (*&raw const EXPORT_NODE_PDF_REPORT_BUF).len() }
+    unsafe { (*&raw const EXPORT_REPORT_BUF).len() }
 }
 
 #[no_mangle]

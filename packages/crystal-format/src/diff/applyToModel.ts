@@ -1,4 +1,6 @@
-import { parentKey } from '../model/document';
+import type { ProgramDefinition } from '@repo/paint';
+import { documentPrograms, parentKey } from '../model/document';
+import { programsById } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage, CrystalTokenSet, ParentKey } from '../model/types';
 import type { CrystalPatch } from './patch';
 import { reorderedSiblings } from './reorder';
@@ -10,6 +12,7 @@ class Draft {
   pages: CrystalPage[];
   tokenSets: CrystalTokenSet[];
   themeGroups: CrystalDocument['themeGroups'];
+  readonly programs: Map<string, ProgramDefinition>;
   baseFontSize: number;
 
   constructor(doc: CrystalDocument) {
@@ -18,6 +21,7 @@ class Draft {
     this.pages = [...doc.pages];
     this.tokenSets = doc.tokenSets.map((set) => ({ ...set, tokens: [...set.tokens] }));
     this.themeGroups = doc.themeGroups;
+    this.programs = new Map(documentPrograms(doc));
     this.baseFontSize = doc.baseFontSize;
   }
 
@@ -71,7 +75,7 @@ class Draft {
 
   freeze(): CrystalDocument {
     for (const [key, list] of this.childOrder) if (list.length === 0) this.childOrder.delete(key);
-    return { version: 1, baseFontSize: this.baseFontSize, tokenSets: this.tokenSets, themeGroups: this.themeGroups, pages: this.pages, nodes: this.nodes, childOrder: this.childOrder };
+    return { version: 1, baseFontSize: this.baseFontSize, tokenSets: this.tokenSets, themeGroups: this.themeGroups, programs: programsById(this.programs.values()), pages: this.pages, nodes: this.nodes, childOrder: this.childOrder };
   }
 }
 
@@ -166,6 +170,10 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
       }
       case 'themes':
         draft.themeGroups = op.groups;
+        break;
+      case 'program':
+        if (op.action === 'remove') draft.programs.delete(op.id);
+        else draft.programs.set(op.id, op.definition);
         break;
     }
   }

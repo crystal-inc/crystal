@@ -5,6 +5,8 @@ import {
   WorkspaceDoc,
 } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { WORKSPACE_SCHEMA_UPGRADE_ORIGIN } from '@repo/workspace/migrations';
+import { CURRENT_WORKSPACE_SCHEMA_VERSION } from '../../src/design-document/workspaceSchema';
 
 const docs: WorkspaceDoc[] = [];
 afterEach(async () => {
@@ -65,6 +67,42 @@ describe('WorkspaceDoc fresh hydration awaiting authority', () => {
     expect(doc.isAwaitingAuthority()).toBe(false);
     expect(doc.getPages().map((page) => page.id)).toEqual([creatorPage!.id]);
     expect(localOrigins).toEqual([]);
+  });
+
+  it('opens authoritative schema-5 state as the current schema, content unchanged', async () => {
+    const creator = await track(
+      WorkspaceTesting.open({ workspaceId: 'shared-v5' }),
+    );
+    const [creatorPage] = creator.getPages();
+    // The server still holds the document at the shipped baseline, 5.
+    const server = new Y.Doc();
+    Y.applyUpdate(server, creator.captureSnapshot().update);
+    server.getMap('meta').set('storeVersion', 5);
+    const doc = await track(
+      WorkspaceTesting.open({
+        workspaceId: 'shared-v5',
+        onFreshDocument: awaitAuthority,
+      }),
+    );
+    const localOrigins: unknown[] = [];
+    doc.ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
+      if (origin !== 'authority') localOrigins.push(origin);
+    });
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(server), 'authority');
+
+    await doc.completeFreshHydration('authoritative');
+    await doc.whenHydrated();
+
+    expect(doc.ydoc.getMap('meta').get('storeVersion')).toBe(
+      CURRENT_WORKSPACE_SCHEMA_VERSION,
+    );
+    expect(doc.getPages().map((page) => [page.id, page.name])).toEqual([
+      [creatorPage!.id, creatorPage!.name],
+    ]);
+    // The upgrade is the only local write, under the origin no outbox sends.
+    expect(localOrigins).toEqual([WORKSPACE_SCHEMA_UPGRADE_ORIGIN]);
+    expect(doc.undo.undoStackLength).toBe(0);
+    server.destroy();
   });
 
   it('seeds exactly one page when the server says the document is missing', async () => {

@@ -221,6 +221,45 @@ describe('readWindow', () => {
     });
   });
 
+  describe('programs used by collapsed lines', () => {
+    const big = {
+      id: 'big', name: 'Big', role: 'fill' as const,
+      source: `half4 main(float2 p) { ${'p.x += 1.0; '.repeat(400)}return half4(1); }`, inputs: [],
+    };
+    const programFill = [{ paint: { type: 'program', programId: 'big', inputs: {} }, opacity: 1, visible: true }];
+    const frame = (id: string, pageId: string, parentId: string | null, extra: Record<string, unknown> = {}): CrystalNode => ({
+      id, type: 'frame', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra }, text: null,
+    });
+    function doc(withDefinition: boolean): CrystalDocument {
+      let d: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'home', name: 'Home' }, { id: 'lib', name: 'Library' }], programs: new Map(withDefinition ? [['big', big]] : []) };
+      d = withNode(d, frame('root', 'home', null));
+      d = withNode(d, frame('focus', 'home', 'root'));
+      d = withNode(d, frame('sib', 'home', 'root'));
+      d = withNode(d, frame('sibInst', 'home', 'sib', { of: 'btnV', ofSet: 'btnSet' }));
+      d = withNode(d, { id: 'buttons', type: 'section', pageId: 'lib', parentId: null, attrs: { name: 'buttons', x: 0, y: 0, w: 500, h: 500 }, text: null });
+      d = withNode(d, frame('btnSet', 'lib', 'buttons', { axes: [], defaultVariant: 'btnV' }));
+      d = withNode(d, frame('btnV', 'lib', 'btnSet', { variant: {} }));
+      // A collapsed line the set's ancestor expansion prints, using a large program.
+      d = withNode(d, frame('unrelated', 'lib', 'buttons', { fill: programFill }));
+      d = withNode(d, frame('unrelatedChild', 'lib', 'unrelated'));
+      return d;
+    }
+
+    it('charges the programs of collapsed lines an admission prints', () => {
+      const withoutDefinition = readWindow(doc(false), { pageId: 'home', focusIds: ['focus'], maxChars: 100_000 });
+      expect(withoutDefinition.includedIds.has('sib')).toBe(true);
+      const budget = withoutDefinition.text.length;
+      const result = readWindow(doc(true), { pageId: 'home', focusIds: ['focus'], maxChars: budget });
+      expect(result.text.length).toBeLessThanOrEqual(budget);
+      expect(result.includedIds.has('sib')).toBe(false);
+      const wide = readWindow(doc(true), { pageId: 'home', focusIds: ['focus'], maxChars: 100_000 });
+      expect(wide.includedIds.has('sib')).toBe(true);
+      expect(wide.text).toContain('<Program id="big"');
+      // Exact admission arithmetic: the predicted text is the printed text.
+      expect(readWindow(doc(true), { pageId: 'home', focusIds: ['focus'], maxChars: wide.text.length }).includedIds.has('sib')).toBe(true);
+    });
+  });
+
   describe('behavior on collapsed lines', () => {
     const code = {
       id: 'e',

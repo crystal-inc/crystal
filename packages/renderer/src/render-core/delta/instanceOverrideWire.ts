@@ -492,6 +492,7 @@ export function collectInstanceOverrideWire(
 
 export function measureInstanceOverrides(
   overrides: FlatInstanceOverrides,
+  registry: DeltaWireRegistry,
 ): number {
   return (
     INSTANCE_OVERRIDE_HEADER_SIZE +
@@ -500,7 +501,7 @@ export function measureInstanceOverrides(
         size +
         INSTANCE_OVERRIDE_RECORD_SIZE +
         record.scope.length * 4 +
-        measureBaseSections(record.sections),
+        measureBaseSections(record.sections, registry),
       0,
     )
   );

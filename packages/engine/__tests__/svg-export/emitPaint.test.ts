@@ -151,3 +151,15 @@ describe('strokeToAttrs', () => {
     expect(attrs).toContain('stroke-dashoffset="1.5"');
   });
 });
+
+describe('fillToAttrs — program', () => {
+  it('program fill emits no paint and a program-unsupported diagnostic', () => {
+    const ctx = makeCtx();
+    const attrs = fillToAttrs(
+      { paint: { type: 'program', programId: 'p', inputs: {} }, opacity: 1, visible: true },
+      ctx,
+    );
+    expect(attrs).toBeNull();
+    expect(ctx.degradations.map((d) => d.code)).toEqual(['program-unsupported']);
+  });
+});

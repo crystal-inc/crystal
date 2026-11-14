@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { ProgramDefinition } from '@repo/paint';
+import { HostedAgentDocumentProjectionSchema } from '@repo/api-contracts';
 import type { LocalAgentHost } from '@/platform';
 import { createLocalAgentDocuments, hostedAgentLibraryId } from '@/features/agent/local/localAgentDocuments';
 import { bindWorkspaceEditAuthority, createWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
@@ -99,6 +101,60 @@ it('reads the open Hosted copy without a backend request, even when sync is offl
     unpublish();
     revoke();
   }
+});
+
+async function hostedSnapshot() {
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+  });
+  const host = fakeHost();
+  const endpoint = 'https://crystal.test';
+  bindWorkspaceDocumentRef(doc, {
+    workspaceId: doc.id,
+    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+  });
+  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
+    authorizationVersion: 'v1',
+    capabilities: { canView: true, canEdit: true },
+  }));
+  const head = createWorkspaceHeadController(doc.id);
+  head.publishApplied({ generation: 1, serverSequence: 2, stateHash: `sha256:${'a'.repeat(64)}` });
+  const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
+  retain(documents, doc);
+  const unregister = documents.register(doc, host, vi.fn());
+  try {
+    const [request] = host.handleEditorRequests.mock.calls[0]!;
+    const result = await request(
+      { op: 'hosted-snapshot', documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) },
+      new AbortController().signal,
+    );
+    if (result.op !== 'hosted-snapshot' || !result.document) throw new Error('Expected a Hosted snapshot');
+    return result.document;
+  } finally {
+    await unregister();
+    unpublish();
+    revoke();
+  }
+}
+
+it('projects no programs key for a document without programs', async () => {
+  const projection = await hostedSnapshot();
+  expect('programs' in projection).toBe(false);
+  expect(HostedAgentDocumentProjectionSchema.parse(projection)).toEqual(projection);
+});
+
+it('projects the document programs, and the projection passes the contract', async () => {
+  const definition: ProgramDefinition = {
+    id: 'glow',
+    name: 'Glow',
+    role: 'fill',
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [],
+  };
+  doc.programs.upsert(definition);
+  const projection = await hostedSnapshot();
+  expect(projection.programs).toEqual([['glow', expect.objectContaining({ id: 'glow', role: 'fill' })]]);
+  expect(HostedAgentDocumentProjectionSchema.parse(projection)).toEqual(projection);
 });
 
 it('the AI panel mirrors the document while it shows it, and stops after when nothing used the agent', async () => {

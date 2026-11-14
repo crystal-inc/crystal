@@ -1,5 +1,6 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { activityLabelForStatus, type ActivityLabels } from './activityLabels';
+import { modelPickerChoices } from './modelPickerChoices';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
@@ -101,7 +102,7 @@ export function localModelsNote(
   diagnostics: readonly AgentAvailabilityDiagnostic[],
 ): string | null {
   const local = models.filter((model) => model.executionLocation === 'device');
-  if (local.some((model) => model.availability === 'available')) return null;
+  if (modelPickerChoices(local).length > 0) return null;
   const code =
     diagnostics.find((diagnostic) => DEVICE_CODES.has(diagnostic.code))?.code ??
     local.find((model) => model.unavailableReason)?.unavailableReason;
@@ -159,7 +160,7 @@ export function modelCatalogNotice({
       action: 'reload-models',
     };
   if (status !== 'ready') return null;
-  if (models.some((model) => model.availability === 'available')) return null;
+  if (modelPickerChoices(models).length > 0) return null;
   const reason =
     diagnostics.find(
       (diagnostic) => diagnostic.code !== 'agent.device-required',
@@ -317,7 +318,12 @@ export function composerNotices({
         'Earlier on-device AI history is preserved on this Mac, but its library cannot be verified. This library starts separate AI history; earlier sessions, undo, and attachments have not been imported.',
     });
   const catalogNotice = catalog ? modelCatalogNotice(catalog) : null;
-  if (catalogNotice) notices.push(catalogNotice);
+  const canContinue = selectedModel?.models.some(
+    (model) =>
+      model.id === selectedModel.id && model.availability === 'available',
+  );
+  if (catalogNotice && (catalogNotice.id !== 'catalog:empty' || !canContinue))
+    notices.push(catalogNotice);
   else if (selectedModel && !runInProgress) {
     const notice = selectedModelNotice(selectedModel.models, selectedModel.id);
     if (notice) notices.push(notice);
@@ -421,6 +427,52 @@ const NATIVE_TOOL_LABELS: Readonly<Record<string, ActivityLabels>> = {
   'native:codex:web.run': { running: 'Searching web' },
 };
 
+const PROJECT_ACTIVITY_LABELS: ReadonlyMap<string, ActivityLabels> = new Map([
+  ['create', { running: 'Creating project', completed: 'Created project' }],
+  ['list', { running: 'Checking projects', completed: 'Checked projects' }],
+  ['get', { running: 'Checking project', completed: 'Checked project' }],
+  [
+    'set_preview_command',
+    { running: 'Configuring preview', completed: 'Saved preview settings' },
+  ],
+  [
+    'open_preview',
+    { running: 'Opening preview', completed: 'Preview requested' },
+  ],
+  [
+    'register_preview_process',
+    { running: 'Connecting to preview', completed: 'Connected to preview' },
+  ],
+  [
+    'refresh_repository',
+    {
+      running: 'Checking repository link',
+      completed: 'Checked repository link',
+    },
+  ],
+]);
+export const PROJECT_ACTIVITY_LABEL = 'Project activity';
+
+function codeProjectLabel(subject: string | null, status: AgentToolCardStatus) {
+  const [action, outcome] = subject?.split(':') ?? [];
+  if (status === 'completed') {
+    if (action === 'open_preview') {
+      if (outcome === 'ready') return 'Preview ready';
+      if (outcome === 'waiting') return 'Waiting for preview';
+      if (outcome === 'failed') return 'Preview couldn’t start';
+      if (outcome === 'stopped') return 'Preview stopped';
+    }
+    if (action === 'create') {
+      if (outcome === 'preparing') return 'Project setup started';
+      if (outcome === 'failed') return 'Project setup failed';
+    }
+  }
+  const labels = action ? PROJECT_ACTIVITY_LABELS.get(action) : undefined;
+  return labels
+    ? activityLabelForStatus(labels, status)
+    : PROJECT_ACTIVITY_LABEL;
+}
+
 /** A tool card's one-line title, from the event's structured facts. */
 export function agentToolCardLabel(
   input: Readonly<{
@@ -430,6 +482,8 @@ export function agentToolCardLabel(
     status: AgentToolCardStatus;
   }>,
 ): string {
+  if (input.name === 'code_project')
+    return codeProjectLabel(input.subject, input.status);
   if (input.name === 'manage_agents') return agentManagementLabel(input);
   return activityLabelForStatus(
     (input.name === 'wait_agents'

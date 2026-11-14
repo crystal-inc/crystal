@@ -33,7 +33,7 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createInstanceNode } from '@repo/engine/nodes';
 import { createTestNode as createNode } from '@repo/engine/testing';
-import { solidFill } from '@repo/paint';
+import { solidFill, type ProgramDefinition } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import {
@@ -905,6 +905,125 @@ function buildPerSideStroke(): Fixture {
 }
 
 /**
+ * `v2-programs` — program paints and effects (schema v16). A rect carries a
+ * program fill whose four kinds of knob (number clamped to its max, colour,
+ * point, toggle) flatten in spec order, a program stroke at its defaults and a
+ * program effect between two built-in ones; a second rect names a program the
+ * document does not define, in a fill and an effect, which go out as invisible
+ * stand-ins holding their slots. The dump pins the paint type 7 payload, the
+ * effect type 5 trailing payload and the interned program wire ids (`wave` 1,
+ * `glow` 2) on both sides of the boundary.
+ */
+function buildPrograms(): Fixture {
+  const g = createStandaloneSceneGraph();
+  const wave: ProgramDefinition = {
+    id: 'wave',
+    name: 'Wave',
+    role: 'fill',
+    source: 'half4 main(float2 p) { return half4(1); }',
+    inputs: [
+      { name: 'speed', label: 'Speed', type: 'number', min: 0, max: 10, default: 1 },
+      { name: 'tint', label: 'Tint', type: 'color', default: [1, 0, 0, 1] },
+      { name: 'origin', label: 'Origin', type: 'point', default: [0.5, 0.25] },
+      { name: 'on', label: 'On', type: 'toggle', default: true },
+    ],
+  };
+  const glow: ProgramDefinition = {
+    id: 'glow',
+    name: 'Glow',
+    role: 'effect',
+    source: 'uniform shader content; half4 main(float2 p) { return content.eval(p); }',
+    inputs: [
+      { name: 'amount', label: 'Amount', type: 'number', min: 0, max: 1, default: 0.5 },
+    ],
+    bleed: 8,
+  };
+  const definitions = new Map([wave, glow].map((def) => [def.id, def]));
+
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
+    fills: {
+      fills: [
+        {
+          paint: {
+            type: 'program',
+            programId: 'wave',
+            inputs: { speed: 20, tint: [0, 0.5, 1, 1], on: false },
+          },
+          opacity: 0.75,
+          visible: true,
+        },
+      ],
+    },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'program', programId: 'wave', inputs: {} },
+          weight: uniformValue(3),
+          opacity: 1,
+          position: 'inside',
+          visible: true,
+        },
+      ],
+    },
+    effects: {
+      effects: [
+        { type: 'blur', visible: true, radius: 2 },
+        { type: 'program', programId: 'glow', inputs: { amount: 0.25 }, visible: true },
+        {
+          type: 'dropShadow',
+          visible: true,
+          color: { r: 0, g: 0, b: 0, a: 0.5 },
+          offset: { x: 0, y: 4 },
+          radius: 6,
+        },
+      ],
+    },
+  });
+  g.addNode(rect, null);
+  const undefinedUser = createNode('rect', {
+    transform: { x: 160, y: 0, width: 60, height: 60, rotation: 0 },
+    fills: {
+      fills: [
+        {
+          paint: { type: 'program', programId: 'missing', inputs: {} },
+          opacity: 1,
+          visible: true,
+        },
+        solidFill({ r: 0, g: 0.5, b: 1, a: 1 }, { opacity: 1 }),
+      ],
+    },
+    effects: {
+      effects: [
+        { type: 'program', programId: 'missing', inputs: {}, visible: true },
+      ],
+    },
+  });
+  g.addNode(undefinedUser, null);
+
+  const buf = new DeltaSerializerV2(
+    g,
+    new LocalScene(g),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      definitions: {
+        get: (id) => definitions.get(id),
+        subscribe: () => () => {},
+      },
+    },
+  ).serializeBulk();
+  return {
+    bins: [{ file: 'v2-programs.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
+/**
  * `v2-autolayout-resolved` (EXT-2) — layout policy remains TypeScript-only.
  * The real geometry projection resolves a constrained wrapping row, including
  * wrapped lines, and ONLY those resulting
@@ -1117,17 +1236,6 @@ function buildChromeState(): FlatChromeState {
       { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
-    // Focus mode's clear region, between the marquee and the hover contour —
-    // turned, so a swapped rotation/skew pair cannot pass.
-    focusDim: {
-      x: 15,
-      y: 25,
-      w: 640,
-      h: 480,
-      rotation: 0.25,
-      skew: 0,
-      alpha: 0.55,
-    },
     // A populated hover CONTOUR — exercises the variable-length hover group
     // POPULATED across the wire. Two rings, so the ring boundary rides the wire
     // too: a curved outer one whose first vertex carries both handles, and a
@@ -1331,6 +1439,7 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     'v2-advanced-sections': buildAdvancedSections,
     'v2-radial-shapes': buildRadialShapes,
     'v2-perside-stroke': buildPerSideStroke,
+    'v2-programs': buildPrograms,
     'v2-autolayout-resolved': buildAutolayoutResolved,
     'v2-autolayout-transformed': buildAutolayoutTransformed,
   };

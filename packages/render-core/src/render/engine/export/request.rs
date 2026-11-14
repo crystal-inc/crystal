@@ -28,6 +28,10 @@ pub struct NodeExportRequest {
     pub format: u32,
     pub quality: u32,
     pub contents_only: bool,
+    /// The program time, in seconds, every program of the export draws at
+    /// (`0.0` = the ordinary still export; a video frame names its own). It
+    /// must be finite and non-negative, else the request is `Rejected`.
+    pub time_s: f32,
 }
 
 /// One raster job paints these non-nested subtrees in the supplied back-to-front order.
@@ -60,6 +64,9 @@ pub(super) struct AcceptedExport {
     pub modifiers: Modifiers,
     /// Text-layout working memory the job may admit (`export_text_working_bytes`).
     pub text_working_bytes: usize,
+    /// The program definitions registered when the export was accepted: what
+    /// it draws however long it waits or runs (`ProgramStore::pinned`).
+    pub programs: crate::render::programs::ProgramStore,
 }
 
 impl AcceptedExport {
@@ -70,6 +77,7 @@ impl AcceptedExport {
             pin,
             modifiers,
             text_working_bytes: DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+            programs: crate::render::programs::ProgramStore::default(),
         }
     }
 }

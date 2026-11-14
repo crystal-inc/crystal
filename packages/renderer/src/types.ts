@@ -19,7 +19,32 @@ import type {
   CollectionItem,
   SceneTarget,
 } from '@repo/engine/scene';
+import type { ProgramDefinition } from '@repo/paint';
 import type { RendererSceneSelection } from './selection/projectSceneSelection';
+
+/**
+ * The document's program definitions, as the renderer reads them: the
+ * shaders program fills and program effects name by `programId`. The
+ * product passes its document registry (`doc.programs`); a usage whose id
+ * this answers nothing for draws nothing. `subscribe` reports the ids each
+ * committed change touched, so the users of a definition that arrives or
+ * changes can be re-encoded.
+ */
+export interface ProgramDefinitionLookup {
+  get(id: string): ProgramDefinition | undefined;
+  subscribe(listener: (changedIds: readonly string[]) => void): () => void;
+}
+
+/**
+ * Every program definition of the open document, for the channel that keeps
+ * render-core's program table in step with it (`programPushChannel`). The
+ * product passes its document registry (`doc.programs`).
+ */
+export interface ProgramDefinitionSource {
+  /** Every valid definition, ordered by id. */
+  list(): readonly ProgramDefinition[];
+  subscribe(listener: (changedIds: readonly string[]) => void): () => void;
+}
 
 type StickyCreationPropertySources = {
   [Type in NodeType as CreationPropertiesFor<Type> extends null
@@ -120,6 +145,13 @@ export interface CanvasStateProvider {
   // Selection reads
   getSelection(): RendererSceneSelection;
   getComponentIndex(): ComponentIndexReader;
+  /**
+   * The open document's program definitions. Omitted (or `null`) by a host
+   * without any: every program usage then draws nothing.
+   */
+  getProgramDefinitions?():
+    | (ProgramDefinitionLookup & ProgramDefinitionSource)
+    | null;
 
   // Other reads
   getViewport(): ViewportState;
@@ -143,11 +175,6 @@ export interface CanvasStateProvider {
     canvasColor: string;
   };
   getEditingPathId(): string | null;
-  /**
-   * Focus mode's frame; the renderer dims everything else and keeps only its
-   * container label. Optional: absent = no focus.
-   */
-  getFocusFrameId?(): string | null;
   // Page reads
   getPages(): readonly { id: string; name: string }[];
   getActivePageId(): string;
@@ -375,10 +402,4 @@ export interface DirtyFlags {
   readonly editing: boolean;
   readonly tokens: boolean;
   readonly presence: boolean;
-  /**
-   * The focused frame id changed (entered, switched or exited Focus mode).
-   * Chrome-only: marks no scene nodes. Optional so existing literals compile;
-   * `DirtyTracker.flush()` always sets it — read `dirty.focus === true`.
-   */
-  readonly focus?: boolean;
 }

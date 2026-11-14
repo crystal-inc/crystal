@@ -9,6 +9,8 @@ export type ExportRequest =
       readonly format: number;
       readonly quality: number;
       readonly contentsOnly: boolean;
+      /** Program time in seconds; absent = 0. */
+      readonly timeS?: number;
     }
   | {
       readonly kind: 'selection';
@@ -41,9 +43,8 @@ export type TransportOutcome =
       readonly geometry?: RasterExportGeometry;
       readonly bytes: Uint8Array;
       /**
-       * render-core's degradation report as JSON, for the formats that produce
-       * one (vector PDF). Absent for the raster paths, which have nothing to
-       * lose in conversion.
+       * render-core's degradation report as JSON, including program effects
+       * omitted from a raster export. Absent when no loss was recorded.
        */
       readonly reportJson?: string;
     }

@@ -39,6 +39,7 @@ import {
   AGENT_ZOOM_FRAME_LABEL,
   AI_NOTICE_ACTION_LABELS,
   agentToolGroupLabel,
+  PROJECT_ACTIVITY_LABEL,
 } from '@/features/ai-agent/domain/aiNotices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import type {
@@ -62,10 +63,8 @@ import {
 } from './AgentChatToolRow';
 import { ExternalBrowserLink } from '@/shared/components/ExternalBrowserLink';
 import { AgentChatWork } from './AgentChatWork';
-import {
-  AgentModelSwitchDialog,
-  modelSwitchNeedsConfirmation,
-} from './AgentModelSwitchDialog';
+import { AgentModelSwitchDialog } from './AgentModelSwitchDialog';
+import { modelSwitchNeedsHandoff } from '@/features/agent/domain/modelSwitchNeedsHandoff';
 import { AgentChatActivity } from './AgentChatActivity';
 import { AgentChatToolGroup, ImageSearchLabel } from './AgentChatToolGroup';
 import {
@@ -325,7 +324,7 @@ function Turn({
             fileMentions={turn.fileMentions}
           />
         ) : null}
-        <div className='flex min-w-0 flex-col gap-1.5'>
+        <div className='flex min-w-0 flex-col gap-1.5 empty:hidden'>
           <AgentChatWork
             hasWork={activity.work.length > 0}
             phase={turn.phase}
@@ -548,7 +547,7 @@ function WorkBlock({
 }) {
   const grouped = groupConsecutiveAgentTools(block.items);
   const onlyItem = grouped.length === 1 ? grouped[0] : undefined;
-  if (onlyItem?.kind === 'tool') {
+  if (onlyItem?.kind === 'tool' && onlyItem.projectActivity !== 'check') {
     const isCurrent = heldLabel
       ? heldLabel === activityLabel(onlyItem)
       : current?.key === onlyItem.key && current.label === onlyItem.label;
@@ -587,9 +586,14 @@ function WorkBlock({
       </>
     );
   }
-  const last = block.items.at(-1)!;
-  const label =
-    last.kind === 'notice' ? last.notice.message : activityLabel(last);
+  const last = block.items.findLast(
+    (item) => item.kind !== 'tool' || item.projectActivity !== 'check',
+  );
+  const label = last
+    ? last.kind === 'notice'
+      ? last.notice.message
+      : activityLabel(last)
+    : PROJECT_ACTIVITY_LABEL;
   const liveLabel =
     heldLabel ??
     (current && findAgentChatItem(block.items, current.key)
@@ -1117,11 +1121,14 @@ function Composer() {
     sessionId: string;
     from: string;
     to: string;
+    previousSelection: string;
   } | null>(null);
+  const sessionModelId = meta.sessionModelId ?? state.selectedModelId;
   const modelChange =
     !state.modelLocked &&
     pendingModel?.sessionId === meta.sessionId &&
-    pendingModel.from === state.selectedModelId
+    pendingModel.from === sessionModelId &&
+    pendingModel.previousSelection === state.selectedModelId
       ? pendingModel
       : null;
   const attachable = state.attachmentsAvailable !== false;
@@ -1186,9 +1193,13 @@ function Composer() {
         onSubmit={(text) => void actions.send(text)}
         action={state.paused ? 'resume' : state.running ? 'stop' : 'send'}
         onStop={actions.stop}
-        onResume={state.sending ? undefined : actions.resume}
+        onResume={state.sending || state.modelLocked ? undefined : actions.resume}
         cancelOnDoubleEscape={state.running}
-        submitDisabled={state.sending || state.selectedModelId === ''}
+        submitDisabled={
+          state.sending ||
+          state.selectedModelId === '' ||
+          (state.paused && state.modelLocked)
+        }
         attachments={state.attachments}
         attachmentActions={
           <AgentChatAttachmentMenu
@@ -1202,11 +1213,24 @@ function Composer() {
             <AiModelSelect
               value={state.selectedModelId}
               onChange={(to) => {
-                const from = state.selectedModelId;
-                if (to === from) return;
-                if (meta.sessionId && modelSwitchNeedsConfirmation(from, to))
-                  setPendingModel({ sessionId: meta.sessionId, from, to });
-                else actions.selectModel(to);
+                if (to === state.selectedModelId) return;
+                const hasHistory =
+                  meta.hasConversationHistory ?? state.turns.length > 0;
+                if (
+                  meta.sessionId &&
+                  hasHistory &&
+                  modelSwitchNeedsHandoff(sessionModelId, to)
+                ) {
+                  setPendingModel({
+                    sessionId: meta.sessionId,
+                    from: sessionModelId,
+                    to,
+                    previousSelection: state.selectedModelId,
+                  });
+                } else {
+                  setPendingModel(null);
+                  actions.selectModel(to);
+                }
               }}
               models={state.models}
               allowedModelIds={state.allowedModelIds}

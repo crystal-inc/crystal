@@ -10,6 +10,7 @@ import {
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
 import { AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai/AiNotices';
 import { composerNotices } from '@/features/ai-agent/domain/aiNotices';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
@@ -160,11 +161,10 @@ function PromptInput() {
     create.isPending || create.error instanceof CommittedWorkspaceError;
   const catalog = modelsQuery.data;
   const models = catalog?.models ?? [];
-  const modelId =
-    models.find((model) => model.id === chosenModelId)?.id ??
-    models.find((model) => model.availability === 'available')?.id ??
-    '';
-  const selectedModel = models.find((model) => model.id === modelId);
+  const choices = modelPickerChoices(models);
+  const selectedModel =
+    choices.find((model) => model.id === chosenModelId) ?? choices[0];
+  const modelId = selectedModel?.id ?? '';
   const submitDisabled = blocked || selectedModel?.availability !== 'available';
   const notices = composerNotices({
     catalog: {

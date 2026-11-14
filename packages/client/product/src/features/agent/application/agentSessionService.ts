@@ -44,7 +44,11 @@ import {
   observeAgentTurnSent,
 } from '@/features/product-analytics/core/observe';
 import { activeAgentTurn } from '../domain/agentTimeline';
-import { uploadAgentAttachments } from './uploadAgentAttachments';
+import { waitForAgentTurnEnd } from './waitForAgentTurnEnd';
+import {
+  AttachmentUploadError,
+  uploadAgentAttachments,
+} from './uploadAgentAttachments';
 import {
   createAgentCanvasActivityRegistry,
   type AgentCanvasActivityRegistry,
@@ -98,6 +102,8 @@ export interface AgentSessionService {
       text: string;
       presentation?: import('@repo/api-contracts').AgentMessagePresentation;
       model?: AgentSessionModelOption;
+      /** Finish this paused turn before sending a replacement in the same chat. */
+      replacePausedTurnId?: string;
       editorContext: AgentEditorContext;
       attachments?: readonly AiAttachmentRef[];
       attachmentIds?: readonly string[];
@@ -908,6 +914,7 @@ export function createAgentSessionService(
       text,
       presentation,
       model,
+      replacePausedTurnId,
       editorContext,
       attachments = [],
       attachmentIds: existingAttachmentIds = [],
@@ -992,6 +999,8 @@ export function createAgentSessionService(
         ...existingLocalFiles,
       ];
       const remote: AiAttachmentRef[] = [];
+      const usesDeviceFiles =
+        request.onDevice || sessionLocations.get(sessionId) === 'device';
       const register = deviceId
         ? request.onDevice
           ? localDevice?.localFile?.bind(localDevice)
@@ -999,14 +1008,29 @@ export function createAgentSessionService(
         : undefined;
       const localPaths = new Map<string, string>();
       for (const attachment of attachments) {
-        if (!register || !attachment.path || attachment.kind === 'link') {
+        // Without path registration, only the on-device helper can stage a file.
+        const canStageOnDevice =
+          request.onDevice && request.upload && attachment.kind !== 'folder';
+        if (
+          !usesDeviceFiles ||
+          !attachment.path ||
+          attachment.kind === 'link' ||
+          (!register && canStageOnDevice)
+        ) {
           remote.push(attachment);
           continue;
         }
+        if (!deviceId || !register)
+          throw new AttachmentUploadError('unreadable', attachment.name);
         const file = await register({
           action: 'register',
           path: attachment.path,
           kind: attachment.kind === 'folder' ? 'directory' : 'file',
+        }).catch((cause) => {
+          assertMutation(request);
+          throw new AttachmentUploadError('unreadable', attachment.name, {
+            cause,
+          });
         });
         assertMutation(request);
         if (
@@ -1015,7 +1039,7 @@ export function createAgentSessionService(
           (attachment.kind === 'folder') !==
             (file.mediaType === 'inode/directory')
         )
-          throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
+          throw new AttachmentUploadError('unreadable', attachment.name);
         localPaths.set(attachment.id, file.path);
         localFiles.push({
           deviceId: file.deviceId,
@@ -1066,6 +1090,31 @@ export function createAgentSessionService(
           : [...existingFileMentions];
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
+      if (replacePausedTurnId) {
+        const current = timelines.getSnapshot(sessionId);
+        if (current.connection === 'lost' || current.connection === 'closed')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        const paused = activeAgentTurn(current.timeline);
+        if (paused?.turnId !== replacePausedTurnId || paused.phase !== 'paused')
+          throw new Error('AGENT_TURN_ACTIVE');
+        const signal = request.signal
+          ? AbortSignal.any([request.signal, serviceLifetime.signal])
+          : serviceLifetime.signal;
+        const result = await request.api.agent.cancelTurn({
+          turnId: replacePausedTurnId,
+        });
+        assertMutation(request);
+        if (result.result !== 'requested') throw new Error('AGENT_TURN_ACTIVE');
+        const end = await waitForAgentTurnEnd(
+          timelines,
+          sessionId,
+          replacePausedTurnId,
+          { signal, stopOnConnectionLost: true },
+        );
+        if (end.kind !== 'ended') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        if (end.turn.phase !== 'cancelled') throw new Error('AGENT_TURN_ACTIVE');
+        assertMutation(request);
+      }
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,

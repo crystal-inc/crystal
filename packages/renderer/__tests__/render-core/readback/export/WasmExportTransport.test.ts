@@ -159,6 +159,33 @@ describe('WasmExportTransport', () => {
     expect(frees).toEqual([80]);
   });
 
+  it('exports at a time through _export_node_at and keeps _export_node for plain requests', () => {
+    const host = wasmModule();
+    const timed: number[][] = [];
+    const plain: number[][] = [];
+    const base = host.mod._export_node;
+    host.mod._export_node = (...args) => { plain.push(args); return base(...args); };
+    host.mod._export_node_at = (...args) => { timed.push(args); return base(args[0], args[1], args[2], args[3], args[4], args[5]); };
+    const transport = new WasmExportTransport(host.mod, { schedule() {}, dispose() {} });
+
+    transport.submit(NODE);
+    expect(plain).toEqual([[8, 2, 0, 90, 1, 0]]);
+    expect(timed).toEqual([]);
+
+    transport.submit({ ...NODE, timeS: 1.5 });
+    transport.submit({ ...NODE, format: 2 });
+    expect(timed).toEqual([[8, 2, 0, 90, 1, 0, 1.5], [8, 2, 2, 90, 1, 0, 0]]);
+    expect(plain).toHaveLength(1);
+  });
+
+  it('fails explicitly, not by crashing, when an older module lacks _export_node_at', () => {
+    const host = wasmModule();
+    const transport = new WasmExportTransport(host.mod, { schedule() {}, dispose() {} });
+    expect(() => transport.submit({ ...NODE, timeS: 1 })).toThrow('timed export is unavailable');
+    expect(() => transport.submit({ ...NODE, format: 2 })).toThrow('timed export is unavailable');
+    expect(() => transport.submit(NODE)).not.toThrow();
+  });
+
   it('drives and takes each completed request by its returned id', async () => {
     const host = wasmModule();
     const scheduled: (() => void)[] = [];
@@ -352,4 +379,31 @@ it('takes signed final geometry from the same addressed WASM artifact as the byt
   transport.dispose();
 });
 
+});
+
+it('keeps omitted program effects beside the addressed raster bytes', async () => {
+  const host = wasmModule();
+  const reportJson =
+    '[{"code":"effect-rasterization-failed","status":"omitted","node":8}]';
+  const report = new TextEncoder().encode(reportJson);
+  const heap = new Uint8Array(256);
+  heap.set(BYTES, PTR);
+  heap.set(report, 128);
+  host.mod.HEAPU8 = heap;
+  host.mod._export_node_pdf_report = () => 128;
+  host.mod._export_node_pdf_report_len = () => report.length;
+  const transport = new WasmExportTransport(host.mod, {
+    schedule(step) {
+      queueMicrotask(step);
+    },
+    dispose() {},
+  });
+  expect(await transport.submit(NODE).result).toMatchObject({
+    kind: 'completed',
+    bytes: Uint8Array.from(BYTES),
+    reportJson,
+  });
+  host.mod._export_node_pdf_report_len = () => 0;
+  expect(await transport.submit(NODE).result).not.toHaveProperty('reportJson');
+  transport.dispose();
 });

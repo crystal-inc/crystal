@@ -144,6 +144,33 @@ describe('uploadAgentAttachments', () => {
     expect(g.calls).toEqual([]);
   });
 
+  it('rejects a known oversized attachment before loading its bytes', async () => {
+    const g = gateway();
+    const toFile = vi.fn(
+      async () => new File(['bytes'], 'huge.png', { type: 'image/png' }),
+    );
+    await expect(
+      uploadAgentAttachments({
+        sessionId: 's-1',
+        attachments: [
+          {
+            id: 'huge',
+            name: 'huge.png',
+            kind: 'image',
+            path: '/tmp/huge.png',
+            file: { name: 'huge.png', size: 10 * 1024 * 1024 + 1, toFile },
+          },
+        ],
+        gateway: g,
+        baseUrl: 'https://api.crystal.design',
+        getAuthorization,
+        upload: vi.fn(),
+      }),
+    ).rejects.toMatchObject({ code: 'too-large' });
+    expect(toFile).not.toHaveBeenCalled();
+    expect(g.calls).toEqual([]);
+  });
+
   it('derives supported media types from declaration or extension', () => {
     expect(attachmentMediaType('photo.JPG')).toBe('image/jpeg');
     expect(attachmentMediaType('logo.svg')).toBe('image/svg+xml');

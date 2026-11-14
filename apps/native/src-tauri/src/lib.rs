@@ -729,6 +729,8 @@ pub fn run() {
             commands::register_asset,
             commands::register_animation_clip,
             commands::register_asset_rgba,
+            commands::register_program,
+            commands::unregister_program,
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,
@@ -756,7 +758,9 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             platform::macos::file_picker::pick_file_entries,
             #[cfg(target_os = "macos")]
-            platform::macos::haptics::perform_haptic,
+            platform::macos::file_clipboard::read_clipboard_file_entries,
+            #[cfg(target_os = "macos")]
+            platform::macos::file_drop::describe_dropped_file_entries,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::restore_canvas_cursor,
             #[cfg(target_os = "macos")]
@@ -837,6 +841,7 @@ pub fn run() {
             detached_renderer::detached_renderer_destroy_session,
             detached_renderer::detached_renderer_register_font,
             detached_renderer::detached_renderer_register_asset_rgba,
+            detached_renderer::detached_renderer_register_program,
             detached_renderer::detached_renderer_seal_resources,
             detached_renderer::detached_renderer_resize_surface,
             detached_renderer::detached_renderer_set_viewport,

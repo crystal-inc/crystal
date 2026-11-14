@@ -5,7 +5,6 @@ import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
-import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import {
@@ -35,7 +34,6 @@ export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
 export const DUPLICATE_SHORTCUT_ID = 'duplicate';
 export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
 export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
-export const FOCUS_SHORTCUT_ID = 'focus';
 
 export const LAYER_ORDER_SHORTCUT_IDS = {
   front: 'bring-to-front',
@@ -43,22 +41,6 @@ export const LAYER_ORDER_SHORTCUT_IDS = {
   backward: 'send-backward',
   back: 'send-to-back',
 } as const;
-
-/**
- * Alt+F (Option+F on macOS) opens the selection's top-level frame in Focus.
- * Inside Focus the same key leaves it — `useFocusKeyboardGuard` reads this
- * entry, and the twin forwards the same key. `F` alone is the Frame tool;
- * `matchesShortcut` requires an exact modifier match, and matches by key code
- * when Option turns the key into a symbol (`ƒ`).
- */
-export const FOCUS_SHORTCUT: Shortcut = {
-  key: 'f',
-  modifiers: ['alt'],
-  tool: 'move',
-  subTool: FOCUS_SHORTCUT_ID,
-  onSelect: openSelectionInFocus,
-  action: true,
-};
 
 export const SHORTCUTS: Shortcut[] = [
   {
@@ -123,7 +105,6 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'document',
   },
   { key: 's', modifiers: ['shift'], tool: 'frame', subTool: 'section' },
-  FOCUS_SHORTCUT,
   // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children) —
   // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
   // mirroring the existing Cmd/Ctrl+Backspace ungroup.
