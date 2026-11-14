@@ -394,17 +394,26 @@ export function AiChatInput({
             <Plus aria-hidden='true' size={16} strokeWidth={1.75} />
           </button>
         ) : (
-          <div className='flex h-9 min-w-0 items-center gap-2 px-2'>
+          <div
+            className={cn(
+              'flex min-w-0 gap-2 px-2',
+              attachments.length > 0
+                ? 'items-center py-1.5'
+                : 'h-9 items-center',
+            )}
+          >
             <div className='flex shrink-0'>{attachControls}</div>
             {attachments.length > 0 ? (
               <ul
                 aria-label='Attached files'
-                className='ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]'
+                // Room above and to the right for each tile's remove control.
+                className='ml-auto flex min-w-0 items-center gap-2 overflow-x-auto pt-1.5 pr-1.5 [scrollbar-width:none]'
               >
-                {attachments.map((attachment) => (
+                {attachments.map((attachment, index) => (
                   <AiAttachmentChip
                     key={attachment.id}
                     attachment={attachment}
+                    number={index + 1}
                     resolvePreview={resolveAttachmentPreview}
                     {...(onRemoveAttachment
                       ? {

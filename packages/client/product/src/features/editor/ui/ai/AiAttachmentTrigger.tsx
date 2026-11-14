@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { Tooltip, OverlayPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { File, Folder, ImageIcon, VideoIcon } from '@repo/ui-kit/icons';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
@@ -36,6 +37,45 @@ export function AiAttachmentIcon({
   if (/\.(?:mp4|mov|m4v|webm|mkv)$/i.test(attachment.name))
     return <VideoIcon {...props} />;
   return <File {...props} />;
+}
+
+/**
+ * A still picture of `attachment` to show at rest: its own picked preview
+ * when it is an image, else the image or video poster the host resolves for
+ * it. `null` while unknown, for a document, or once the picture fails to load
+ * (`onError`).
+ */
+export function useAttachmentThumbnail(
+  attachment: AiAttachmentRef,
+  resolvePreview?: ResolveAttachmentPreview,
+): { src: string | null; onError(): void } {
+  const own =
+    attachment.kind === 'image' && attachment.previewUrl
+      ? attachment.previewUrl
+      : null;
+  const [resolved, setResolved] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useMountEffect(() => {
+    if (own || !resolvePreview || attachment.kind === 'folder') return;
+    let live = true;
+    resolvePreview(attachment).then(
+      (source) => {
+        if (!live || !source || source.kind === 'external') return;
+        setResolved(
+          source.kind === 'image' ? source.src : (source.posterUrl ?? null),
+        );
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  });
+  const src = own ?? resolved;
+  return {
+    src: src !== null && src !== failed ? src : null,
+    onError: () => setFailed(src),
+  };
 }
 
 /** Folders are context references, never previewable media. */
