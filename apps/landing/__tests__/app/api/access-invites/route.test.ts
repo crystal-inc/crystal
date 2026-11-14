@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as redeem } from '../../../../src/app/api/access-invites/redeem/route';
 import { POST as reserve } from '../../../../src/app/api/access-invites/reserve/route';
 
-vi.mock('../../../../src/server/access-invites/invite-api-runtime', () => ({
-  upstreamSettings: () => ({
+vi.mock('../../../../src/server/http/landing-api-runtime', () => ({
+  landingApiSettings: () => ({
     origin: 'https://api.crystal.design',
     key: 'worker-secret',
   }),
@@ -53,6 +53,8 @@ describe('public invite proxy', () => {
           cookie: `${cookie}; crystal_session=account-secret`,
           authorization: 'Bearer account-secret',
           'cf-connecting-ip': '192.0.2.5',
+          'x-crystal-landing-key': 'untrusted-key',
+          'x-crystal-landing-client-ip': '198.51.100.7',
         },
       ),
     );
@@ -63,8 +65,8 @@ describe('public invite proxy', () => {
         redirect: 'manual',
         headers: {
           'content-type': 'application/json',
-          'x-product-invites-key': 'worker-secret',
-          'x-product-invites-client-ip': '192.0.2.5',
+          'x-crystal-landing-key': 'worker-secret',
+          'x-crystal-landing-client-ip': '192.0.2.5',
         },
         body: JSON.stringify({ token, browserSession }),
       }),

@@ -11,8 +11,8 @@ vi.mock('../../../../src/server/downloads/download-events-runtime', () => ({
   downloadAnalyticsSettings: settings,
   finishDownloadEvents: waitUntil,
 }));
-vi.mock('../../../../src/server/access-invites/invite-api-runtime', () => ({
-  upstreamSettings: inviteSettings,
+vi.mock('../../../../src/server/http/landing-api-runtime', () => ({
+  landingApiSettings: inviteSettings,
 }));
 
 const posthogUrl = 'https://eu.i.posthog.com/i/v0/e/';
@@ -102,8 +102,8 @@ describe('POST /api/download-events', () => {
         redirect: 'manual',
         headers: {
           'content-type': 'application/json',
-          'x-product-invites-key': 'worker-secret',
-          'x-product-invites-client-ip': '192.0.2.5',
+          'x-crystal-landing-key': 'worker-secret',
+          'x-crystal-landing-client-ip': '192.0.2.5',
         },
         body: JSON.stringify({ receipt }),
       }),

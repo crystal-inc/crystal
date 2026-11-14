@@ -225,6 +225,20 @@ if (api.get('TEAMS_CATALOG_V2') === 'true' || invitationKey !== undefined)
   );
 if (invitationKey && invitationKey === api.get('AUTH_OIDC_STATE_SIGNING_KEY'))
   failures.push('Invitation and OIDC signing keys must be independent');
+const landingApiKey = api.get('LANDING_API_KEY');
+const productInvitesTokenKey = api.get('PRODUCT_INVITES_TOKEN_KEY');
+if (landingApiKey !== undefined)
+  requireApi('LANDING_API_KEY', /^[A-Za-z0-9_-]{32,256}$/, '32–256 URL-safe characters');
+if (productInvitesTokenKey !== undefined) {
+  requireApi(
+    'PRODUCT_INVITES_TOKEN_KEY',
+    /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/,
+    '32 random bytes encoded as base64url',
+  );
+  if (!landingApiKey) failures.push('PRODUCT_INVITES_TOKEN_KEY requires LANDING_API_KEY');
+  if (productInvitesTokenKey === landingApiKey)
+    failures.push('LANDING_API_KEY and PRODUCT_INVITES_TOKEN_KEY must be distinct');
+}
 if (failures.length) {
   for (const message of failures) process.stderr.write(`${message}\n`);
   process.exitCode = 1;
