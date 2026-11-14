@@ -69,8 +69,10 @@ export function AgentCanvasOverlay() {
             : '',
         getFrameIds: (ids) => readAgentCanvasFrameIds(session, ids),
         getRootIds: () => readAgentCanvasRootIds(session),
-        getFrameLabel: (id) =>
-          session.getEngine()?.containerLabels?.read(id) ?? null,
+        getWorkingIndicator: (id) =>
+          session.getEngine()?.containerLabels?.readWorkingIndicator(id) ?? null,
+        setWorkingFrames: (ids) =>
+          session.getEngine()?.containerLabels?.setWorkingFrames(ids),
         subscribeFrameLabels(listener) {
           let off = () => {};
           const bind = () => {

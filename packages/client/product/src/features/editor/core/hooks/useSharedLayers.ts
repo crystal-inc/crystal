@@ -24,8 +24,8 @@ export function useSharedLayers() {
       return session?.binding.isCurrent() ? session : null;
     }, [editor, sideId]),
   );
-  // How many top-level layers the side canvas has, followed live, so the
-  // panel can leave as it does on a page with nothing on it.
+  // Follow the side canvas's top-level layers so its panel can grow from
+  // the compact heading when the first layer appears.
   const sideScene = side?.binding.state.scene;
   const sideGraph = useSyncExternalStore(
     sideScene?.subscribe ?? noop,

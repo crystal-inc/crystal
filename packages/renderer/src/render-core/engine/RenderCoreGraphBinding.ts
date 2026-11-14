@@ -103,6 +103,11 @@ export class RenderCoreGraphBinding {
   private readonly labelListeners = new Set<() => void>();
   readonly containerLabels: ContainerLabelSource = {
     read: (id) => this.chromeProducer?.readContainerLabel(id) ?? null,
+    readWorkingIndicator: (id) =>
+      this.chromeProducer?.readWorkingIndicator(id) ?? null,
+    setWorkingFrames: (ids) => {
+      if (this.chromeProducer?.setWorkingFrames(ids)) this.requestComposition();
+    },
     subscribe: (listener) => {
       this.labelListeners.add(listener);
       return () => {
@@ -527,6 +532,10 @@ export class RenderCoreGraphBinding {
 
   hitTestLabel(x: number, y: number): string | null {
     return this.chromeProducer?.hitTestLabel(x, y) ?? null;
+  }
+
+  hitTestWorkingIndicator(x: number, y: number): string | null {
+    return this.chromeProducer?.hitTestWorkingIndicator(x, y) ?? null;
   }
 
   hitTestLabelDistance(x: number, y: number): number | null {
