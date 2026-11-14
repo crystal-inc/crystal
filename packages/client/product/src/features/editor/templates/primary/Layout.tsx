@@ -17,10 +17,8 @@ import {
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
 import { EditorModeSwitch } from './EditorModeSwitch';
-import {
-  rolloutFeatures,
-  useRolloutFeature,
-} from '@/features/rollouts/useRolloutFeature';
+import { rolloutFeatures } from '@repo/api-contracts/product-access';
+import { useRolloutFeature } from '@/features/rollouts/useRolloutFeature';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
 import { Panel, usePanelRevealMotion } from '@/shared/panel';

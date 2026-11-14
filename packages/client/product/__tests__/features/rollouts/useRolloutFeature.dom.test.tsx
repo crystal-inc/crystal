@@ -1,11 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { rolloutFeatures } from '@repo/api-contracts/product-access';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
-import {
-  rolloutFeatures,
-  useRolloutFeature,
-} from '@/features/rollouts/useRolloutFeature';
+import { useRolloutFeature } from '@/features/rollouts/useRolloutFeature';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 
 const client = new QueryClient();
