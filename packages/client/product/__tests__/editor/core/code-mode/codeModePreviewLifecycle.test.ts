@@ -211,3 +211,11 @@ it('closes the Code-owned browser when a legacy project is disconnected', async 
   expect(getPresentation()).toBeNull();
   expect(execute).not.toHaveBeenCalled();
 });
+
+it('presents a tool-started project without starting it again', () => {
+  const { lifecycle, getPresentation } = setup(false, true);
+  expect(lifecycle.open(project, false, true)).toBe(true);
+  expect(getPresentation()?.adapter.browser?.codeProject).toMatchObject({
+    id: project.id,
+  });
+});

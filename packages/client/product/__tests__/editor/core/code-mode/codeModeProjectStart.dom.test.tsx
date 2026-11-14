@@ -18,7 +18,7 @@ import type {
   CodeProjectLocalResult,
 } from '@repo/api-contracts';
 import * as platform from '@/platform';
-import type { FileHost, PickDirectoryResult } from '@/platform/ClientHost';
+import type { FileHost, PickFilesResult } from '@/platform/ClientHost';
 import {
   CodeModeProvider,
   useCodeModeOwner,
@@ -73,7 +73,7 @@ const project = {
 };
 async function setup(
   hasDesign = false,
-  repositories?: platform.RepositoryHost,
+  withFolderChooser = false,
   focusChat = vi.fn(),
 ) {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
@@ -91,7 +91,7 @@ async function setup(
     () => true,
   );
   dispose.push(async () => {
-    if (repositories) setCurrentDoc(null);
+    if (withFolderChooser) setCurrentDoc(null);
     view.close();
     await doc.destroy();
   });
@@ -103,20 +103,22 @@ async function setup(
       if (input.action === 'reserve')
         return { reservation: { project, leaseId: input.leaseId } };
       if (input.action === 'connect_folder')
-        return { project: { ...project, connected: true } };
+        return {
+          project: { ...project, workspaceId: doc.id, connected: true },
+        };
       if (input.action === 'list') return { projects: [] };
       if (input.action === 'release')
         return { released: true, retained: false };
       throw Error('Unexpected project action');
     },
   );
-  const pickDirectory = vi.fn<NonNullable<FileHost['pickDirectory']>>(
-    async () => ({ status: 'cancelled' }),
-  );
+  const pickFiles = vi.fn<FileHost['pickFiles']>(async () => ({
+    status: 'cancelled',
+  }));
   const host = platform.getClientHost();
   vi.spyOn(platform, 'getClientHost').mockReturnValue({
     ...host,
-    files: { ...host.files, pickDirectory },
+    files: { ...host.files, pickFiles },
     localAi: {
       bindPrincipal: async () => {},
       deviceId: async () => 'device',
@@ -132,7 +134,6 @@ async function setup(
       status: async () => null,
       dispose: async () => {},
       codeProject: execute,
-      ...(repositories ? { repositories } : {}),
     },
   });
   const captured: { project?: ReturnType<typeof createCodeModeProject> } = {};
@@ -171,7 +172,7 @@ async function setup(
       </CanvasSessionProvider>
     </WorkspaceDocProvider>
   );
-  if (repositories) {
+  if (withFolderChooser) {
     setCurrentDoc(doc);
     const client = new QueryClient();
     dispose.push(async () => {
@@ -187,7 +188,23 @@ async function setup(
   } else render(editor);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Code' }));
-  return { user, execute, pickDirectory, captured, view, doc, focusChat };
+  return { user, execute, pickFiles, captured, view, doc, focusChat };
+}
+function pickedFolder(path: string): PickFilesResult {
+  const name = path.split('/').at(-1)!;
+  return {
+    status: 'selected',
+    files: [
+      {
+        kind: 'directory',
+        name,
+        localReference: { path, name },
+        toFile: async () => {
+          throw new Error('Directory has no file bytes');
+        },
+      },
+    ],
+  };
 }
 it('enters and reenters Code idle, allocating only after explicit start and showing actual startup', async () => {
   const { user, execute, captured } = await setup();
@@ -245,24 +262,13 @@ it('offers the source chooser when the connected folder can no longer be opened'
   expect(screen.getByRole('button', { name: 'Choose folder' })).toBeTruthy();
   expect(execute.mock.calls.map((call) => call[1].action)).toEqual(['get']);
 });
-it('routes repository setup to chat without loading the GitHub catalogue', async () => {
-  const host = {
-    status: vi.fn<platform.RepositoryHost['status']>(),
-    repositories: vi.fn<platform.RepositoryHost['repositories']>(),
-    connect: vi.fn<platform.RepositoryHost['connect']>(),
-    clone: vi.fn<platform.RepositoryHost['clone']>(),
-  } satisfies platform.RepositoryHost;
-  const { user, focusChat, execute } = await setup(false, host);
+it('routes repository setup to chat', async () => {
+  const { user, focusChat, execute } = await setup();
   await user.click(
     screen.getByRole('button', { name: 'Paste a repository link in chat.' }),
   );
   expect(focusChat).toHaveBeenCalledOnce();
-  expect(host.status).not.toHaveBeenCalled();
-  expect(host.repositories).not.toHaveBeenCalled();
-  expect(host.clone).not.toHaveBeenCalled();
-  expect(execute.mock.calls.every(([, input]) => input.action === 'list')).toBe(
-    true,
-  );
+  expect(execute).not.toHaveBeenCalled();
 });
 
 it('uses the existing canvas instead of a scratch tile and switches without starting a project', async () => {
@@ -280,38 +286,67 @@ it('uses the existing canvas instead of a scratch tile and switches without star
   expect(execute).not.toHaveBeenCalled();
 });
 
-it('does not start on folder cancellation, then connects the directory the user chooses', async () => {
-  const { user, execute, pickDirectory, captured } = await setup();
+it('uses the shared folder chooser and connects only after confirmation', async () => {
+  const { user, execute, pickFiles, focusChat } = await setup(false, true);
   await user.click(screen.getByRole('button', { name: 'Choose folder' }));
-  expect(execute).not.toHaveBeenCalled();
-  expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
-  pickDirectory.mockResolvedValueOnce({
-    status: 'selected',
-    directory: '/projects/my app',
-  });
-  await user.click(screen.getByRole('button', { name: 'Choose folder' }));
+  expect(screen.getByRole('dialog', { name: 'Connect project' })).toBeTruthy();
+  const add = screen.getByRole('button', { name: 'Add folder' });
+  await user.click(add);
+  expect(execute.mock.calls.every(([, input]) => input.action === 'list')).toBe(
+    true,
+  );
+  pickFiles.mockResolvedValueOnce(pickedFolder('/projects/my app'));
+  await user.click(add);
+  await screen.findByText('/projects/my app');
+  expect(execute.mock.calls.every(([, input]) => input.action === 'list')).toBe(
+    true,
+  );
+  await user.click(screen.getByRole('button', { name: 'Connect project' }));
   await vi.waitFor(() =>
-    expect(captured.project!.getSnapshot().phase).toBe('opened'),
+    expect(execute.mock.calls.map(([, input]) => input)).toContainEqual({
+      action: 'connect_folder',
+      directory: '/projects/my app',
+      add: true,
+    }),
   );
-  expect(execute.mock.calls.map((call) => call[1])).toEqual([
-    { action: 'connect_folder', directory: '/projects/my app', add: true },
-  ]);
+  expect(focusChat).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog', { name: 'Connect project' })).toBeNull();
 });
-it('ignores folder selection completed after leaving Code', async () => {
-  const { user, execute, pickDirectory } = await setup();
-  let resolve!: (value: PickDirectoryResult) => void;
-  pickDirectory.mockImplementationOnce(
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
+
+it('promotes the replacement folder after a missing main project', async () => {
+  const { user, execute, pickFiles, captured, doc } = await setup(false, true);
+  const oldMain = { ...project, workspaceId: doc.id, connected: true as const };
+  const replacement = {
+    ...project,
+    id: 'replacement',
+    directory: '/projects/new',
+    workspaceId: doc.id,
+  };
+  const run = execute.getMockImplementation()!;
+  execute.mockImplementation(async (workspace, input) => {
+    if (input.action === 'list') return { projects: [oldMain] };
+    if (input.action === 'get')
+      throw new Error('directory-unavailable: folder moved');
+    if (input.action === 'connect_folder') return { project: replacement };
+    if (input.action === 'set_main')
+      return { project: { ...replacement, connected: true } };
+    return run(workspace, input);
+  });
+  await act(async () => captured.project!.syncConnected(oldMain));
+  await user.click(
+    screen.getByRole('button', { name: 'Choose another source' }),
   );
   await user.click(screen.getByRole('button', { name: 'Choose folder' }));
-  await user.click(screen.getByRole('button', { name: 'Design' }));
-  await act(async () =>
-    resolve({ status: 'selected', directory: '/projects/late' }),
+  pickFiles.mockResolvedValueOnce(pickedFolder(replacement.directory));
+  await user.click(screen.getByRole('button', { name: 'Add folder' }));
+  await screen.findByText(replacement.directory);
+  await user.click(screen.getByRole('button', { name: 'Connect project' }));
+  await vi.waitFor(() =>
+    expect(execute.mock.calls.map(([, input]) => input)).toContainEqual({
+      action: 'set_main',
+      projectId: replacement.id,
+    }),
   );
-  expect(execute).not.toHaveBeenCalled();
 });
 
 it('accepts native button activation on the idle PiP without a pointer sequence or project', async () => {
@@ -368,31 +403,22 @@ it('offers Build from canvas on an empty page, without a scratch action or alloc
 });
 
 it('retains one workspace project when moving from an empty page to another page', async () => {
-  const { user, execute, pickDirectory, captured, view, doc } =
-    await setup(false);
+  const { execute, captured, view, doc } = await setup();
   const shared = captured.project!;
-  pickDirectory.mockResolvedValueOnce({
-    status: 'selected',
-    directory: '/projects/shared',
+  execute.mockResolvedValueOnce({
+    project: { ...project, workspaceId: doc.id, connected: true },
   });
-  await user.click(screen.getByRole('button', { name: 'Choose folder' }));
-  await vi.waitFor(() => expect(shared.getSnapshot().phase).toBe('opened'));
+  await act(async () =>
+    shared.syncConnected({ ...project, workspaceId: doc.id }),
+  );
+  expect(shared.getSnapshot().phase).toBe('opened');
   const page2 = doc.getPage(doc.addPage('Page 2'))!;
   act(() => {
     view.session.binding.state.page.getState().setActivePageId(page2.id);
   });
   expect(captured.project).toBe(shared);
   expect(shared.getSnapshot().phase).toBe('opened');
-  expect(
-    execute.mock.calls.map(([workspace, input]) => ({ workspace, input })),
-  ).toEqual([
-    {
-      workspace: doc.id,
-      input: {
-        action: 'connect_folder',
-        directory: '/projects/shared',
-        add: true,
-      },
-    },
+  expect(execute.mock.calls.map(([, input]) => input)).toEqual([
+    { action: 'get', projectId: project.id },
   ]);
 });

@@ -30,7 +30,11 @@ export function createCodeModePreviewLifecycle(ports: PreviewPorts) {
     prepare() {
       ports.present(null);
     },
-    open(project: CodeProjectReference, ephemeral: boolean) {
+    open(
+      project: CodeProjectReference,
+      ephemeral: boolean,
+      alreadyStarted?: true,
+    ) {
       const key = keyOf(project);
       const existing = ports
         .getVisibleContents()
@@ -44,7 +48,7 @@ export function createCodeModePreviewLifecycle(ports: PreviewPorts) {
       }
       shown = content;
       ports.present(content);
-      ports.start(project);
+      if (!alreadyStarted) ports.start(project);
       return true;
     },
     hide,

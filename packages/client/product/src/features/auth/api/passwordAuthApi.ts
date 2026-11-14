@@ -1,9 +1,9 @@
 import { env } from '@/env';
-import { parseAuthProviders, type BrowserAuthProvider } from '../authSession';
 import {
-  authorizeInSystemBrowser,
-  SYSTEM_BROWSER_AUTHORIZATION_WINDOW_MS,
-} from '../core/systemBrowserAuthorization';
+  parseAuthProviders,
+  type BrowserAuthProvider,
+} from '../authSession';
+import { createPkcePair } from '../pkce';
 import type { SessionCarrier } from '@/platform';
 import {
   carrierRequestCredentials,
@@ -37,24 +37,12 @@ export type ProviderListResult =
 
 export interface PasswordAuthApi {
   /** No password: the owner of the mailbox chooses it on the confirmation page. */
-  register(input: {
-    email: string;
-    displayName: string;
-  }): Promise<PasswordAuthResult>;
+  register(input: { email: string; displayName: string }): Promise<PasswordAuthResult>;
   /** Spends the mailed token, sets the password and issues a session. */
-  confirm(input: {
-    token: string;
-    password: string;
-  }): Promise<SessionIssuingResult>;
-  signIn(input: {
-    email: string;
-    password: string;
-  }): Promise<SessionIssuingResult>;
+  confirm(input: { token: string; password: string }): Promise<SessionIssuingResult>;
+  signIn(input: { email: string; password: string }): Promise<SessionIssuingResult>;
   forgotPassword(email: string): Promise<PasswordAuthResult>;
-  resetPassword(input: {
-    token: string;
-    newPassword: string;
-  }): Promise<PasswordAuthResult>;
+  resetPassword(input: { token: string; newPassword: string }): Promise<PasswordAuthResult>;
   resendVerification(email: string): Promise<PasswordAuthResult>;
   listProviders(): Promise<ProviderListResult>;
   /**
@@ -63,9 +51,7 @@ export interface PasswordAuthApi {
    * Given a provider's `startUrl`, it runs the provider in the system browser and redeems the
    * code that comes back, bound by PKCE to a verifier held only for this attempt.
    */
-  providerSignIn():
-    | ((startUrl: string) => Promise<SessionIssuingResult>)
-    | null;
+  providerSignIn(): ((startUrl: string) => Promise<SessionIssuingResult>) | null;
 }
 
 /**
@@ -73,13 +59,19 @@ export interface PasswordAuthApi {
  * from the provider's callback, but the user may spend minutes at the provider first; past this,
  * an unfinished attempt is dropped with its verifier rather than kept around indefinitely.
  */
-export const PROVIDER_SIGN_IN_WINDOW_MS =
-  SYSTEM_BROWSER_AUTHORIZATION_WINDOW_MS;
+export const PROVIDER_SIGN_IN_WINDOW_MS = 5 * 60_000;
 
 const PROVIDER_SIGN_IN_ABANDONED = Object.freeze({
   ok: false,
   code: 'AUTH_PROVIDER_SIGN_IN_ABANDONED',
 }) satisfies SessionIssuingResult;
+
+function whenAborted(signal: AbortSignal): Promise<null> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener('abort', () => resolve(null), { once: true });
+  });
+}
 
 type BrowserFetch = (
   input: RequestInfo | URL,
@@ -185,32 +177,43 @@ export function createPasswordAuthApi(
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
     startUrl: string,
   ): Promise<SessionIssuingResult> => {
-    const returned = await authorizeInSystemBrowser({
-      start: async (challenge) => {
-        const url = new URL(startUrl, input.baseUrl);
-        url.searchParams.set('client', 'native');
-        url.searchParams.set('code_challenge', challenge);
-        return url.toString();
-      },
-      open: (url, signal) => bearer.openProviderSignIn(url, signal),
-    });
+    // The verifier lives in this frame only: it is gone when the attempt returns, whether it was
+    // redeemed, refused, abandoned or timed out.
+    const pkce = await createPkcePair();
+    // A server-published start URL may be relative to the API; the app document is not the API.
+    const url = new URL(startUrl, input.baseUrl);
+    url.searchParams.set('client', 'native');
+    url.searchParams.set('code_challenge', pkce.challenge);
+    const attempt = new AbortController();
+    const window = setTimeout(() => attempt.abort(), PROVIDER_SIGN_IN_WINDOW_MS);
+    let returned: Readonly<{ code: string }> | null;
+    try {
+      // Raced here too, so the verifier is dropped on time even if a host ignores the signal.
+      returned = await Promise.race([
+        bearer.openProviderSignIn(url.toString(), attempt.signal),
+        whenAborted(attempt.signal),
+      ]);
+    } catch {
+      returned = null;
+    } finally {
+      clearTimeout(window);
+      attempt.abort();
+    }
     if (returned === null) return PROVIDER_SIGN_IN_ABANDONED;
     return issue('/auth/native/exchange', {
       code: returned.code,
-      codeVerifier: returned.codeVerifier,
+      codeVerifier: pkce.verifier,
     });
   };
 
   const api: PasswordAuthApi = {
-    register: ({ email, displayName }) =>
-      post('register', { email, displayName }),
+    register: ({ email, displayName }) => post('register', { email, displayName }),
     confirm: ({ token, password }) =>
       issue('/auth/password/confirm', { token, password }),
     signIn: ({ email, password }) =>
       issue('/auth/password/sign-in', { email, password }),
     forgotPassword: (email) => post('forgot', { email }),
-    resetPassword: ({ token, newPassword }) =>
-      post('reset', { token, newPassword }),
+    resetPassword: ({ token, newPassword }) => post('reset', { token, newPassword }),
     resendVerification: (email) => post('resend-verification', { email }),
     providerSignIn() {
       const current = carrier();

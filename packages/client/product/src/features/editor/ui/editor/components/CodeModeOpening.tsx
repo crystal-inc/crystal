@@ -162,7 +162,6 @@ function OpeningInput({
       const connection = connectPipNavigation(
         element,
         session.binding.state.viewport,
-        undefined,
         {
           pan: content === 'canvas' && !space && !switching,
           transform:

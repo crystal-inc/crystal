@@ -283,25 +283,6 @@
   outline-offset: 3px;
 }
 
-.project-preview-status__recovery {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 16px 0 0;
-  padding: 11px 12px;
-  border: 1px solid var(--panel-border);
-  border-radius: 9px;
-  color: var(--foreground-subtle);
-  font-size: var(--text-label);
-  line-height: 1.5;
-  text-align: left;
-}
-
-.project-preview-status__recovery svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
 .project-preview-status__details {
   width: 100%;
   margin-top: 17px;

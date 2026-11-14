@@ -6,7 +6,12 @@ import {
 } from '@repo/paint';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
-import { HostedAgentDocumentHeadSchema, HostedAgentDocumentProjectionSchema, HostedDocumentRequestSchema, HostedAgentDocumentResultSchema } from '../agent/hosted-document';
+import {
+  HostedAgentDocumentHeadSchema,
+  HostedAgentDocumentProjectionSchema,
+  HostedDocumentRequestSchema,
+  HostedAgentDocumentResultSchema,
+} from '../agent/hosted-document';
 import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
@@ -19,15 +24,6 @@ import {
   type CodeProjectLocalInput,
 } from './code-project';
 import { ManagedProviderSchema } from './providers/identity';
-import {
-  RepositoryConnectionRequestSchema,
-  RepositoryConnectionResultSchema,
-  RepositoryErrorCodeSchema,
-  RepositoryRuntimeSchema,
-  type RepositoryConnectionRequest,
-  type RepositoryConnectionResult,
-  type RepositoryRuntime,
-} from './repositories';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
 import {
@@ -90,10 +86,13 @@ const UpdatePartSchema = z
   .strict()
   .refine((part) => part.index < part.count, 'Part index out of range');
 // Present on the last frame of a live commit, absent for catch-up deltas.
-export const LocalAgentDocumentCommitSchema = AgentCanvasCommitReceiptSchema.extend({
-  author: RealtimeAuthorSchema,
-});
-export type LocalAgentDocumentCommit = z.infer<typeof LocalAgentDocumentCommitSchema>;
+export const LocalAgentDocumentCommitSchema =
+  AgentCanvasCommitReceiptSchema.extend({
+    author: RealtimeAuthorSchema,
+  });
+export type LocalAgentDocumentCommit = z.infer<
+  typeof LocalAgentDocumentCommitSchema
+>;
 
 export type LocalAgentUpdatePart = z.infer<typeof UpdatePartSchema>;
 
@@ -352,29 +351,37 @@ const RenderImagesSchema = z
 
 /** What the helper asks of the editor on the `document-subscribe` stream. */
 export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
-  z.object({
-    op: z.literal('hosted-snapshot'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-    knownRevision: z.string().max(128).optional(),
-  }).strict(),
-  z.object({
-    op: z.literal('hosted-document'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-    request: HostedDocumentRequestSchema,
-  }).strict(),
-  z.object({
-    op: z.literal('hosted-access'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-  }).strict(),
-  z.object({
-    op: z.literal('hosted-image'),
-    documentId: LocalAiIdSchema,
-    libraryId: LocalAiIdSchema.optional(),
-    hash: z.string().min(1).max(512),
-  }).strict(),
+  z
+    .object({
+      op: z.literal('hosted-snapshot'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+      knownRevision: z.string().max(128).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-document'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+      request: HostedDocumentRequestSchema,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-access'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-image'),
+      documentId: LocalAiIdSchema,
+      libraryId: LocalAiIdSchema.optional(),
+      hash: z.string().min(1).max(512),
+    })
+    .strict(),
   z
     .object({
       op: z.literal('image-search'),
@@ -422,7 +429,11 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
         .max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.programs)
         .superRefine((programs, context) => {
           const ids = programs.map((program) => program.id);
-          if (new Set(ids).size !== ids.length) context.addIssue({ code: 'custom', message: 'program ids must be unique' });
+          if (new Set(ids).size !== ids.length)
+            context.addIssue({
+              code: 'custom',
+              message: 'program ids must be unique',
+            });
         }),
     })
     .strict(),
@@ -643,7 +654,10 @@ export const LocalAgentCompileProgramsResultSchema = z
         z
           .object({
             programId: EditorIdSchema,
-            message: z.string().min(1).max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.messageChars),
+            message: z
+              .string()
+              .min(1)
+              .max(LOCAL_AGENT_COMPILE_PROGRAMS_LIMITS.messageChars),
           })
           .strict(),
       )
@@ -655,18 +669,32 @@ export type LocalAgentCompileProgramsResult = z.infer<
 >;
 
 export const LocalAgentEditorResultSchema = z.union([
-  z.object({
-    op: z.literal('hosted-snapshot'),
-    revision: z.string().max(128),
-    head: HostedAgentDocumentHeadSchema.nullable(),
-    document: HostedAgentDocumentProjectionSchema.nullable(),
-  }).strict(),
-  z.object({ op: z.literal('hosted-document'), result: HostedAgentDocumentResultSchema }).strict(),
-  z.object({ op: z.literal('hosted-access'), role: z.enum(['viewer', 'editor']).nullable() }).strict(),
-  z.object({
-    op: z.literal('hosted-image'),
-    bytesBase64: base64(LOCAL_AGENT_LIMITS.editorResponseBytes).nullable(),
-  }).strict(),
+  z
+    .object({
+      op: z.literal('hosted-snapshot'),
+      revision: z.string().max(128),
+      head: HostedAgentDocumentHeadSchema.nullable(),
+      document: HostedAgentDocumentProjectionSchema.nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-document'),
+      result: HostedAgentDocumentResultSchema,
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-access'),
+      role: z.enum(['viewer', 'editor']).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('hosted-image'),
+      bytesBase64: base64(LOCAL_AGENT_LIMITS.editorResponseBytes).nullable(),
+    })
+    .strict(),
   LocalAgentImageSearchResultSchema,
   LocalAgentBrowserResultSchema,
   LocalAgentProjectPreviewResultSchema,
@@ -742,40 +770,6 @@ const ProviderControlEnvelopeSchema = z
           operationId: LocalAiIdSchema,
           input: z.custom<CodeProjectLocalInput>(
             (value) => CodeProjectLocalInputSchema.safeParse(value).success,
-          ),
-          runtime: z
-            .custom<RepositoryRuntime>(
-              (value) => RepositoryRuntimeSchema.safeParse(value).success,
-            )
-            .optional(),
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('repository-connection'),
-          request: z.custom<RepositoryConnectionRequest>(
-            (value) =>
-              RepositoryConnectionRequestSchema.safeParse(value).success,
-          ),
-          runtime: z.custom<RepositoryRuntime>(
-            (value) => RepositoryRuntimeSchema.safeParse(value).success,
-          ),
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('repository-connection-result'),
-          result: z.custom<RepositoryConnectionResult>(
-            (value) =>
-              RepositoryConnectionResultSchema.safeParse(value).success,
-          ),
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('repository-connection-error'),
-          code: z.custom<string>(
-            (value) => RepositoryErrorCodeSchema.safeParse(value).success,
           ),
         })
         .strict(),
@@ -980,7 +974,8 @@ const ProviderControlEnvelopeSchema = z
     'At least one verified provider binding is required',
   )
   .refine(
-    ({ payload }) => payload.kind !== 'document-open' ||
+    ({ payload }) =>
+      payload.kind !== 'document-open' ||
       (payload.hosted ? payload.snapshot === '' : payload.snapshot.length > 0),
     'Local documents need a snapshot and Hosted documents use the live authority.',
   )
@@ -1005,9 +1000,21 @@ export type LocalAiHelperEnvelope = z.infer<typeof LocalAiHelperEnvelopeSchema>;
 
 /** Payload-free observations scoped to one editor request; never change its lifetime. */
 export type LocalAgentEditorWorkStage =
-  | 'geometry' | 'parse' | 'build' | 'fonts' | 'images' | 'snapshot'
-  | 'live-capture' | 'resources' | 'export' | 'png' | 'disposal'
-  | 'preflight' | 'session' | 'apply' | 'settle';
+  | 'geometry'
+  | 'parse'
+  | 'build'
+  | 'fonts'
+  | 'images'
+  | 'snapshot'
+  | 'live-capture'
+  | 'resources'
+  | 'export'
+  | 'png'
+  | 'disposal'
+  | 'preflight'
+  | 'session'
+  | 'apply'
+  | 'settle';
 export type LocalAgentEditorWorkObservation = {
   stage: LocalAgentEditorWorkStage;
   state: 'started' | 'progress' | 'completed' | 'failed' | 'cancelled';
@@ -1023,4 +1030,6 @@ export type LocalAgentEditorWorkObservation = {
   invocationMs?: number;
   awaitedMs?: number;
 };
-export type LocalAgentEditorWorkObserver = (event: LocalAgentEditorWorkObservation) => void;
+export type LocalAgentEditorWorkObserver = (
+  event: LocalAgentEditorWorkObservation,
+) => void;

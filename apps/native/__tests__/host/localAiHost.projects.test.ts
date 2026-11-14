@@ -534,53 +534,6 @@ it('passes reservation and release controls through without opening a tool previ
   }
 });
 
-it.each(['signal', 'account'] as const)(
-  'forwards %s cancellation independently while repository clone is pending',
-  async (reason) => {
-    let finish!: (result: unknown) => void;
-    const calls: { input: unknown; operationId: unknown }[] = [];
-    const host = createNativeLocalAiHost(
-      async (command, args) => {
-        if (command !== 'local_code_project') return null;
-        calls.push({ input: args?.input, operationId: args?.operationId });
-        if ((args?.input as { action: string }).action === 'cancel_operation')
-          return { cancelled: true };
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
-      },
-      (onmessage) => ({ onmessage }),
-    );
-    await host.bindPrincipal('user-1');
-    const controller = new AbortController();
-    const work = host.codeProject!(
-      'workspace',
-      {
-        action: 'clone_source',
-        source: {
-          kind: 'github',
-          accountId: 1,
-          repositoryId: 123,
-          owner: 'crystal-inc',
-          name: 'private',
-        },
-      },
-      'clone-operation',
-      controller.signal,
-    );
-    const rejected = expect(work).rejects.toThrow();
-    if (reason === 'signal') controller.abort();
-    else await host.bindPrincipal('user-2');
-    expect(calls[1]?.input).toEqual({
-      action: 'cancel_operation',
-      operationId: 'clone-operation',
-    });
-    expect(calls[1]?.operationId).not.toBe('clone-operation');
-    finish({ project });
-    await rejected;
-  },
-);
-
 it('publishes account catalogue changes for project mutations, excluding reads and preview polling', async () => {
   const host = createNativeLocalAiHost(
     async (command, args) => {
@@ -625,16 +578,12 @@ it('publishes account catalogue changes for project mutations, excluding reads a
     { action: 'set_main', projectId: project.id },
     { action: 'refresh_repository', projectId: project.id },
     { action: 'detach', projectId: project.id },
-    {
-      action: 'clone_source',
-      source: { kind: 'url', url: 'https://github.com/crystal-inc/app.git' },
-    },
     { action: 'reserve', leaseId: crypto.randomUUID() },
     { action: 'release', leaseId: crypto.randomUUID(), projectId: project.id },
   ] satisfies CodeProjectLocalInput[])
     await host.codeProject!('workspace', input, crypto.randomUUID());
   expect(listener.mock.calls).toEqual(
-    Array.from({ length: 9 }, () => ['user-1']),
+    Array.from({ length: 8 }, () => ['user-1']),
   );
   stop();
   await host.codeProject!(
@@ -642,7 +591,7 @@ it('publishes account catalogue changes for project mutations, excluding reads a
     { action: 'attach', directory: project.directory },
     'after-unsubscribe',
   );
-  expect(listener).toHaveBeenCalledTimes(9);
+  expect(listener).toHaveBeenCalledTimes(8);
   host.onCodeProjectsChanged!(listener);
   await host.dispose();
   expect(() => host.onCodeProjectsChanged!(listener)).toThrow('DISPOSED');

@@ -104,6 +104,7 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0);
   useMountEffect(() => {
     const current = ++generation.current;
+    const pageStore = session.binding.state.page;
     let mode = owner.getMode();
     let shownCanvasId: string | null = null;
     const unsubscribe = owner.subscribe(() => {
@@ -148,7 +149,7 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
       if (!session.document.getPage(tab.resource.pageId)) return;
       shownCanvasId = id;
       if (snapshot.activeTabId !== id) tabs.controller.activate(tab.id);
-      const page = session.binding.state.page.getState();
+      const page = pageStore.getState();
       if (page.activePageId !== tab.resource.pageId)
         page.setActivePageId(tab.resource.pageId);
     });
@@ -174,10 +175,30 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
         editor?.getCodeBrowserIds() ?? [],
       );
     });
+    const stopPageChanges = pageStore.subscribe((next, previous) => {
+      if (
+        owner.getMode() !== 'code' ||
+        !tabs ||
+        !session.binding.isCurrent() ||
+        !next.activePageId ||
+        next.activePageId === previous.activePageId
+      )
+        return;
+      const tab = tabs.controller
+        .getSnapshot()
+        .tabs.find(
+          (tab) =>
+            tab.resource.kind === 'canvas' &&
+            editorTabWorkspaceKey(tab.resource) === identity.key &&
+            tab.resource.pageId === next.activePageId,
+        );
+      if (tab) owner.followCanvasPage(tab.id);
+    });
     window.addEventListener('pagehide', flush);
     return () => {
       window.removeEventListener('pagehide', flush);
       flush();
+      stopPageChanges();
       stopTabChanges?.();
       unsubscribe();
       queueMicrotask(() => {

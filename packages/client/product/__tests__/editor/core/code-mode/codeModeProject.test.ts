@@ -231,68 +231,27 @@ it('presents a connected project without reserving or returning it to the pool',
   expect(closePreview).not.toHaveBeenCalled();
 });
 
-it('opens the main project when a folder is added during another connection', async () => {
+it('keeps a tool-started preview from requesting a second start after a pending catalogue lookup', async () => {
   const { owner, execute, openPreview } = setup();
-  const { status: _status, ...summary } = project;
-  const main = {
-    ...summary,
-    id: 'main',
-    name: 'Main',
-    connected: true as const,
+  const ref = {
+    id: project.id,
+    name: project.name,
+    workspaceId: 'workspace-1',
   };
-  execute.mockResolvedValueOnce({ project });
-  execute.mockResolvedValueOnce({ projects: [main, summary] });
-
-  await owner.connectFolder('/projects/second');
-
-  expect(openPreview).toHaveBeenCalledExactlyOnceWith(
-    { id: main.id, name: main.name, workspaceId: 'workspace-1' },
-    false,
-  );
-});
-
-it('connects a chosen directory through code_project and retries the same operation', async () => {
-  const { owner, execute, openPreview, current } = setup();
-  execute.mockRejectedValueOnce(new Error('Directory unavailable'));
-  await owner.connectFolder('/projects/my app');
-  expect(owner.getSnapshot().phase).toBe('failed');
-  execute.mockResolvedValueOnce({ project: { ...project, connected: true } });
-  await owner.ensure();
-  expect(execute.mock.calls.map((call) => call[1])).toEqual([
-    { action: 'connect_folder', directory: '/projects/my app', add: true },
-    { action: 'connect_folder', directory: '/projects/my app', add: true },
-  ]);
-  expect(owner.getSnapshot().phase).toBe('opened');
-  expect(openPreview).toHaveBeenCalledWith(
-    { id: project.id, name: project.name, workspaceId: 'workspace-1' },
-    false,
-  );
-  current.visible = false;
-  await owner.leave();
-  current.visible = true;
-  await owner.resumeExisting();
-  expect(owner.getSnapshot().phase).toBe('opened');
-  expect(execute).toHaveBeenCalledTimes(2);
-});
-
-it('does not open a connected directory after leaving Code', async () => {
-  const { owner, execute, current, openPreview } = setup();
-  let resolve!: (value: CodeProjectLocalResult) => void;
+  let finish!: (value: CodeProjectLocalResult) => void;
   execute.mockImplementationOnce(
     () =>
-      new Promise((done) => {
-        resolve = done;
+      new Promise((resolve) => {
+        finish = resolve;
       }),
   );
-  const pending = owner.connectFolder('/projects/existing');
-  await vi.waitFor(() => expect(resolve).toBeDefined());
-  current.visible = false;
-  const left = owner.leave();
-  resolve({ project });
-  await Promise.all([pending, left]);
-  expect(openPreview).not.toHaveBeenCalled();
-  expect(owner.getSnapshot().phase).toBe('idle');
-  expect(execute).toHaveBeenCalledOnce();
+  const initial = owner.syncConnected(ref);
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  const toolOpen = owner.openExisting(ref, true);
+  finish({ project });
+  await Promise.all([initial, toolOpen]);
+  expect(openPreview).toHaveBeenCalledExactlyOnceWith(ref, false, true);
+  expect(owner.getSnapshot().phase).toBe('opened');
 });
 
 it('resumes a connected project after Design return without a new reservation', async () => {

@@ -469,7 +469,7 @@ describe('editor work space', () => {
     },
   );
 
-  it('opens a chat browser card in a Design Space from Code', async () => {
+  it('opens a chat browser card in the Code preview without creating a Space', async () => {
     const url = 'https://example.com/preview';
     const host = platform.getClientHost();
     const browser: platform.BrowserHost = {
@@ -549,18 +549,15 @@ describe('editor work space', () => {
       await user.click(await screen.findByRole('button', { name: 'Open' }));
 
       await waitFor(() => {
-        const pane = canvasSpace.current!.panelSpace?.find(({ tabs }) =>
-          tabs.some(
-            ({ adapter }) => adapter.descriptor.resource.kind === 'browser',
-          ),
-        );
-        const active = pane?.tabs.find(
-          ({ adapter }) => adapter.descriptor.viewId === pane.activeViewId,
-        );
-        expect(active?.adapter.captureViewState?.()).toMatchObject({
+        const editor = canvasSpace.current!;
+        expect(
+          editor.selectedCodeBrowser?.adapter.captureViewState?.(),
+        ).toMatchObject({
           url,
           workspaceId: 'workspace-1',
         });
+        expect(editor.codeBrowserTabs).toHaveLength(1);
+        expect(editor.panelSpace).toBeNull();
       });
     } finally {
       getHost.mockRestore();
@@ -583,7 +580,6 @@ describe('editor work space', () => {
       directory: '/projects/canonical',
     };
     let catalogue: import('@repo/api-contracts').CodeProject[] = [];
-    const account = { id: 1, login: 'alex' };
     const pickFiles = vi.fn<platform.FileHost['pickFiles']>(async () => ({
       status: 'selected',
       files: [
@@ -640,8 +636,6 @@ describe('editor work space', () => {
         };
       },
     );
-    const readRepositories = vi.fn<platform.RepositoryHost['repositories']>();
-    const clone = vi.fn<platform.RepositoryHost['clone']>();
     const host = platform.getClientHost();
     const getHost = vi.spyOn(platform, 'getClientHost').mockReturnValue({
       ...host,
@@ -657,18 +651,6 @@ describe('editor work space', () => {
         status: async () => null,
         dispose: async () => {},
         codeProject,
-        repositories: {
-          status: async () => ({
-            tools: {
-              git: { available: true, source: 'system' },
-              github: { available: true, source: 'system' },
-            },
-            account,
-          }),
-          connect: async () => account,
-          repositories: readRepositories,
-          clone,
-        },
       },
     });
     const previewHost: platform.BrowserHost = {
@@ -728,7 +710,6 @@ describe('editor work space', () => {
         within(sources).queryByRole('button', { name: 'Cancel' }),
       ).toBeNull();
       expect(pickFiles).not.toHaveBeenCalled();
-      expect(readRepositories).not.toHaveBeenCalled();
       expect(
         within(sources).queryByRole('button', { name: 'Add repository' }),
       ).toBeNull();
@@ -826,8 +807,6 @@ describe('editor work space', () => {
           'Connect this repository: https://github.com/Acme/website.git',
         ),
       ).toBeTruthy();
-      expect(clone).not.toHaveBeenCalled();
-      expect(readRepositories).not.toHaveBeenCalled();
 
       const selector = await screen.findByRole('button', {
         name: 'Main project: Site',

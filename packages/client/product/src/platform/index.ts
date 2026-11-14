@@ -15,7 +15,6 @@ export {
   type BrowserState,
   type BrowserViewRect,
 } from './BrowserHost';
-export type { RepositoryHost } from './RepositoryHost';
 export type {
   ClientHost,
   CloseBarrierHandlers,

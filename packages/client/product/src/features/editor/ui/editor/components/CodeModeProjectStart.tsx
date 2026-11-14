@@ -1,6 +1,11 @@
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Folder, Frame } from '@repo/ui-kit/icons';
-import { useCodeModeProjectStart } from '@/features/editor/core/code-mode/useCodeModeProjectStart';
+import { useState } from 'react';
+import { getClientHost } from '@/platform';
+import { useCodeModeDockActions } from '@/features/editor/core/code-mode/useCodeModeDockActions';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import { ProjectConnection } from '@/features/editor/ui/code-projects/ProjectConnection';
 import { useCodeModeSourcePreview } from '@/features/editor/core/code-mode/useCodeModeSourcePreview';
 import { CodeModeSourceStack } from './CodeModeSourceStack';
 import './codeModeProjectStart.css';
@@ -8,10 +13,14 @@ import './codeModeProjectStart.css';
 /** The source chooser fills the app opening until the user actually starts a project. */
 export function CodeModeProjectStart({
   onFocusChat,
+  replaceMain,
 }: {
   onFocusChat?: () => void;
+  replaceMain: boolean;
 }) {
-  const start = useCodeModeProjectStart();
+  const { showCurrentCanvas } = useCodeModeDockActions();
+  const [connecting, setConnecting] = useState(false);
+  const available = !!getClientHost().localAi?.codeProject;
   const canvasUrl = useCodeModeSourcePreview();
   return (
     <div className='code-mode-project-start pointer-events-auto absolute inset-0 flex flex-col overflow-auto rounded-xl p-6 pb-56'>
@@ -24,19 +33,19 @@ export function CodeModeProjectStart({
           <Button
             variant='primary'
             icon={<Frame size={14} aria-hidden='true' />}
-            onClick={start.openCanvas}
+            onClick={showCurrentCanvas}
           >
             Open canvas
           </Button>
           <Button
             icon={<Folder size={14} aria-hidden='true' />}
-            disabled={!start.canPickDirectory || start.picking}
-            onClick={() => void start.chooseFolder()}
+            disabled={!available}
+            onClick={() => setConnecting(true)}
           >
-            {start.picking ? 'Choosing folder…' : 'Choose folder'}
+            Choose folder
           </Button>
         </div>
-        {start.available && onFocusChat && (
+        {available && onFocusChat && (
           <button
             type='button'
             className='mt-3 min-h-7 cursor-pointer text-caption text-app-label-muted underline-offset-3 hover:text-foreground hover:underline'
@@ -45,17 +54,38 @@ export function CodeModeProjectStart({
             Paste a repository link in chat.
           </button>
         )}
-        {start.error && (
-          <p className='mt-4 text-label text-danger' role='alert'>
-            {start.error}
-          </p>
-        )}
-        {!start.available && (
+        {!available && (
           <p className='mt-4 text-label text-app-label-muted'>
             Project previews are available in the desktop app.
           </p>
         )}
       </div>
+      {connecting && (
+        <CodeProjectConnection
+          replaceMain={replaceMain}
+          onClose={() => setConnecting(false)}
+        />
+      )}
     </div>
+  );
+}
+
+function CodeProjectConnection({
+  replaceMain,
+  onClose,
+}: {
+  replaceMain: boolean;
+  onClose(): void;
+}) {
+  const document = useWorkspaceDoc();
+  const projects = useWorkspaceProjects(document.id);
+  return (
+    <ProjectConnection
+      document={document}
+      projects={projects.projects}
+      importing={projects.importing}
+      enqueue={(folders) => projects.enqueueImports(folders, replaceMain)}
+      onClose={onClose}
+    />
   );
 }

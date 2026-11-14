@@ -15,6 +15,7 @@ import { type WorkspaceProjectFolder } from './workspaceProjectSource';
 type ImportRequest = {
   source: WorkspaceProjectFolder;
   signal: AbortSignal;
+  promote: boolean;
 };
 
 /** Mutations outlive both the chooser and the chat displaying their names. */
@@ -30,7 +31,7 @@ export function useWorkspaceProjectImports(
     mutationKey,
     scope: { id: JSON.stringify(mutationKey) },
     retry: false,
-    mutationFn: async ({ source, signal }: ImportRequest) => {
+    mutationFn: async ({ source, signal, promote }: ImportRequest) => {
       signal.throwIfAborted();
       if (!ownerId || !workspaceId)
         throw new Error('Local projects are unavailable.');
@@ -49,7 +50,24 @@ export function useWorkspaceProjectImports(
         .then((result) => ('project' in result ? result.project : undefined));
       if (project?.workspaceId !== workspaceId || project.status !== 'ready')
         throw new Error('The project could not be connected.');
-      await invalidateCodeProjectOptions(client, ownerId);
+      try {
+        if (promote && !project.connected) {
+          const selected = await local?.codeProject?.(
+            workspaceId,
+            { action: 'set_main', projectId: project.id },
+            crypto.randomUUID(),
+            signal,
+          );
+          if (
+            !selected ||
+            !('project' in selected) ||
+            !selected.project.connected
+          )
+            throw new Error('The main project could not be changed.');
+        }
+      } finally {
+        await invalidateCodeProjectOptions(client, ownerId);
+      }
     },
   });
   const imports = useMutationState({
@@ -57,7 +75,10 @@ export function useWorkspaceProjectImports(
     select: (mutation) => (mutation.state.variables as ImportRequest).source,
   });
 
-  function enqueue(sources: readonly WorkspaceProjectFolder[]) {
+  function enqueue(
+    sources: readonly WorkspaceProjectFolder[],
+    replaceMain = false,
+  ) {
     if (!document || !ownerId || getCurrentDoc() !== document) return false;
     try {
       assertWorkspaceCanEdit(document);
@@ -94,7 +115,13 @@ export function useWorkspaceProjectImports(
       return true;
     });
     void Promise.allSettled(
-      batch.map((source) => mutateAsync({ source, signal: controller.signal })),
+      batch.map((source, index) =>
+        mutateAsync({
+          source,
+          signal: controller.signal,
+          promote: replaceMain && index === 0,
+        }),
+      ),
     ).then((results) => {
       stop?.();
       if (controller.signal.aborted) return;
@@ -110,7 +137,8 @@ export function useWorkspaceProjectImports(
           button: {
             text: 'Retry',
             action: () => {
-              if (isCurrentAccount()) enqueue(failed);
+              if (isCurrentAccount())
+                enqueue(failed, replaceMain && failed[0] === batch[0]);
             },
           },
         }),

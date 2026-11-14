@@ -42,7 +42,10 @@ export function useWorkspaceProjects(documentId: string): {
   connectFolder(directory: string): Promise<WorkspaceProject | undefined>;
   pickProject(): Promise<void>;
   importing: readonly WorkspaceProjectFolder[];
-  enqueueImports(sources: readonly WorkspaceProjectFolder[]): boolean;
+  enqueueImports(
+    sources: readonly WorkspaceProjectFolder[],
+    replaceMain?: boolean,
+  ): boolean;
   selectMain(projectId: string): Promise<void>;
   detach(projectId: string): Promise<void>;
   refresh(): Promise<void>;

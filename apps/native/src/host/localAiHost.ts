@@ -27,8 +27,6 @@ import type {
   ProviderPreparationProgress,
 } from '@repo/product/platform';
 
-import { createNativeRepositoryHost } from './repositoryHost';
-
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isProviderAuthUrl } from './connectors/browser/isProviderAuthUrl';
 
@@ -192,18 +190,6 @@ export function createNativeLocalAiHost(
   };
 
   const host: LocalAiHost = {
-    repositories: createNativeRepositoryHost({
-      invoke,
-      channel,
-      openAuthUrl,
-      lifetime() {
-        available();
-        if (principal === null) throw new Error('REPOSITORY_UNAVAILABLE');
-        return identityLifetime.signal;
-      },
-      codeProject: (workspaceId, input, operationId, signal) =>
-        host.codeProject!(workspaceId, input, operationId, signal),
-    }),
     executeBrowserWorkspace,
     async openCodeProjectPreview(workspaceId, principalId, project, signal) {
       await openProjectPreview(
@@ -400,41 +386,21 @@ export function createNativeLocalAiHost(
       const identitySignal = identityLifetime.signal;
       const entry = projectWorkspaces.get(workspaceId);
       const request = CodeProjectLocalInputSchema.parse(input);
-      const cancel = () => {
-        if (
-          request.action !== 'clone_source' ||
-          principal !== ownerId
-        )
-          return;
-        void invoke('local_code_project', {
+      const result = CodeProjectLocalResultSchema.parse(
+        await invoke('local_code_project', {
           workspaceId,
-          input: { action: 'cancel_operation', operationId },
-          operationId: crypto.randomUUID(),
-        }).catch(() => undefined);
-      };
-      signal?.addEventListener('abort', cancel, { once: true });
-      identitySignal.addEventListener('abort', cancel, { once: true });
-      let result: ReturnType<typeof CodeProjectLocalResultSchema.parse>;
-      try {
-        result = CodeProjectLocalResultSchema.parse(
-          await invoke('local_code_project', {
-            workspaceId,
-            input: request,
-            operationId,
-          }).catch((error: unknown) => {
-            throw error instanceof Error
-              ? error
-              : new Error(
-                  typeof error === 'string'
-                    ? error
-                    : 'storage-failed: local project request failed',
-                );
-          }),
-        );
-      } finally {
-        signal?.removeEventListener('abort', cancel);
-        identitySignal.removeEventListener('abort', cancel);
-      }
+          input: request,
+          operationId,
+        }).catch((error: unknown) => {
+          throw error instanceof Error
+            ? error
+            : new Error(
+                typeof error === 'string'
+                  ? error
+                  : 'storage-failed: local project request failed',
+              );
+        }),
+      );
       identitySignal.throwIfAborted();
       available();
       // A successful mutation may have committed even if its caller stopped waiting.
@@ -444,8 +410,7 @@ export function createNativeLocalAiHost(
           request.action === 'attach' ||
           request.action === 'connect_folder' ||
           request.action === 'set_main' ||
-          request.action === 'refresh_repository' ||
-          request.action === 'clone_source') &&
+          request.action === 'refresh_repository') &&
           'project' in result) ||
         (request.action === 'detach' && 'projects' in result) ||
         (request.action === 'reserve' &&

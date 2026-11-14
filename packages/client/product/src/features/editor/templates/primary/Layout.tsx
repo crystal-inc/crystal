@@ -1,6 +1,5 @@
 import { useEditorAgentsPanels } from '@/features/editor/core/hooks/useEditorAgentsPanels';
 import { useEditorLinkNavigation } from '@/features/editor/core/hooks/useEditorLinkNavigation';
-import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -427,11 +426,6 @@ function PrimaryEditorBody({
       meta={{}}
     >
       <WorkSpaceContext value={workSpace}>
-        <ProjectPreviewRecoveryBridge
-          key={doc.id}
-          startTask={workSpace.startTask}
-          getTaskModelId={workSpace.getTaskModelId}
-        />
         <PendingPromptBridge />
         <DocumentPagesDialog />
         <AppShell.Frame

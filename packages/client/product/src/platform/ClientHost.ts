@@ -7,7 +7,6 @@ import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { LocalLibraryHost } from './localLibrary';
 export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
 import type { BrowserHost } from './BrowserHost';
-import type { RepositoryHost } from './RepositoryHost';
 import type {
   FrameMetricsSnapshot,
   RenderCoreHost,
@@ -43,7 +42,6 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
-  repositories?: RepositoryHost;
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
   localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
     | (import('@repo/api-contracts').AgentLocalFile & {

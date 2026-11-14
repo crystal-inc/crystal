@@ -21,7 +21,6 @@ const schema = z.object({
     designTabs: z.array(id),
     canvasSourceId: id.nullable(),
     activeDesignTabId: id.nullable(),
-    detached: view.nullable(),
     alternateBrowser: browser.nullable(),
     views: z.object({ app: view, canvas: view }).optional().catch(undefined),
     tabActivationHistory: z.array(id).optional().catch(undefined),

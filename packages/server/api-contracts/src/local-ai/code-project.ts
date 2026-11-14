@@ -1,5 +1,4 @@
 import { z } from 'zod/v4';
-import { RepositorySourceSchema } from './repositories';
 import type { CanonicalJsonValue } from '@repo/shared';
 import {
   CodeProjectPreviewConfigSchema,
@@ -73,20 +72,11 @@ export type CodeProjectInput = z.infer<typeof CodeProjectInputSchema>;
 /** Native app/helper controls; these are not exposed as agent tools. */
 export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({ action: z.literal('list'), allWorkspaces: z.literal(true) }),
-  z.strictObject({
-    action: z.literal('clone_source'),
-    source: RepositorySourceSchema,
-    add: z.literal(true).optional(),
-  }),
   CodeProjectInputSchema,
   z.strictObject({
     action: z.literal('connect_folder'),
     directory,
     add: z.literal(true).optional(),
-  }),
-  z.strictObject({
-    action: z.literal('cancel_operation'),
-    operationId: z.string().min(1).max(512),
   }),
   z.strictObject({ action: z.literal('reserve'), leaseId: z.string().uuid() }),
   z.strictObject({
@@ -155,7 +145,6 @@ export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
 /** Reservation controls stay local; agent tool results retain their public schema. */
 export const CodeProjectLocalResultSchema = z.union([
   CodeProjectResultSchema,
-  z.strictObject({ cancelled: z.boolean() }),
   z.strictObject({
     reservation: z.strictObject({
       project: CodeProjectSchema.nullable(),

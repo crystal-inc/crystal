@@ -375,9 +375,7 @@ impl LocalAiProcessState {
     async fn request_with(&self, payload: Value, raw: bool) -> Result<Value, String> {
         self.ensure().await?;
         if payload["kind"] == "document-close" { observe_editor(&self.inner, |diagnostics| diagnostics.document_closed(&payload)); }
-        let project_creation = payload["kind"] == "local-project-create"
-            || (payload["kind"] == "code-project" && payload["input"]["action"] == "clone_source")
-            || (payload["kind"] == "repository-connection" && payload["request"]["action"] == "repositories");
+        let project_creation = payload["kind"] == "local-project-create";
         let editor_token = (payload["kind"] == "editor-response").then(|| payload["requestToken"].as_str().map(str::to_owned)).flatten();
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();
@@ -390,8 +388,8 @@ impl LocalAiProcessState {
             if let Some(token) = editor_token { observe_editor(&self.inner, |diagnostics| diagnostics.finish(&token, "write-failed")); }
             return Err(error);
         }
-        // Project preparation and repository clones own cancellation at the helper.
-        // A second timeout here could report failure before a later attachment.
+        // Project preparation owns its bounded subprocess deadlines. A second
+        // timeout here could report failure while queued creation later succeeds.
         let result = tauri::async_runtime::spawn_blocking(move || {
             if project_creation { receiver.recv().map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned()) }
             else { receiver.recv_timeout(Duration::from_secs(120)).map_err(|_| "LOCAL_AI_TIMEOUT".to_owned()) }
