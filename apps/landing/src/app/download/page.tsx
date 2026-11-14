@@ -20,7 +20,11 @@ export default async function DownloadPage() {
   return (
     <LandingFormScreen label='Crystal downloads'>
       <div className={styles.formContent}>
-        <h1 className={styles.title}>Download Crystal</h1>
+        <h1 className={styles.title}>Help shape Crystal</h1>
+        <p className={styles.description}>
+          You’re among the first to try it. Tell us what would make Crystal
+          better for the way you work
+        </p>
         <MacDownloadOptions
           appleSilicon={release?.appleSilicon}
           intel={release?.intel}
