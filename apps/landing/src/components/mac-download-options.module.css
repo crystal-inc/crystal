@@ -2,6 +2,14 @@
   margin-top: 26px;
 }
 
+.options .unsupported:disabled {
+  border-color: #e6e6eb;
+  background: #f5f4f8;
+  color: #62636f;
+  cursor: default;
+  opacity: 1;
+}
+
 .disclosure,
 .choose {
   cursor: pointer;
