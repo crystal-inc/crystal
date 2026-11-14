@@ -258,7 +258,8 @@ it.each([
     const dispose = mountAgentCanvasPresentation(root, {
       getAnimationPort: () => animationPort,
       getTints: () => [0x123456ff, 0xdcecffff, 0xf3f7ffff],
-      getFrameLabel: () => null,
+      getWorkingIndicator: () => null,
+      setWorkingFrames: () => {},
       store,
       getGeometry: (id) => readAgentCanvasGeometry(view.session, id),
       captureGeometry: () => captureAgentCanvasGeometry(view.session),

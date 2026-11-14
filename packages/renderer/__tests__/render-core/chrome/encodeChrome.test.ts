@@ -120,6 +120,7 @@ function fullState(): FlatChromeState {
         color: 0xffffffff,
         align: 'start',
         text: 'Frame 1',
+        fitBasedVisibility: true,
       },
       {
         anchorX: 5,
@@ -395,6 +396,9 @@ describe('encodeChrome', () => {
       );
       expect(view.getUint8(off + CHROME_LABEL_OFFSETS.align)).toBe(
         CHROME_LABEL_ALIGNS[label.align],
+      );
+      expect(view.getUint8(off + CHROME_LABEL_OFFSETS.fitBasedVisibility)).toBe(
+        label.fitBasedVisibility ? 1 : 0,
       );
       off += CHROME_LABEL_RECORD_SIZE;
     }
