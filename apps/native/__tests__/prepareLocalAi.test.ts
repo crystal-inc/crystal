@@ -348,6 +348,9 @@ it('leaves Finder metadata out of the packaged helper and its manifest', async (
   const destination = join(root, 'bundle');
   await mkdir(join(artifactDirectory, 'assets', 'icons'), { recursive: true });
   await writeFile(join(artifactDirectory, 'executor.mjs'), '');
+  // The helper is refused without its turn shim, as every other fixture here
+  // provides it.
+  await writeFile(join(artifactDirectory, 'mcp-shim.mjs'), '');
   await writeFile(join(artifactDirectory, 'assets', 'prompt.txt'), 'prompt');
   await writeFile(join(artifactDirectory, '.DS_Store'), 'finder');
   await writeFile(join(artifactDirectory, 'assets', '.DS_Store'), 'finder');
