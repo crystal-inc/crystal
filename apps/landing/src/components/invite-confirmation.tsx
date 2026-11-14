@@ -10,6 +10,8 @@ const MeshGradient = lazy(() =>
     default: MeshGradient,
   })),
 );
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
+const pearlSpeed = 0.2;
 const pearlColors = [
   '#fcf9ff',
   '#dcccff',
@@ -21,7 +23,7 @@ const pearlColors = [
 
 function tilt(event: PointerEvent<HTMLDivElement>) {
   if (event.pointerType === 'touch' && event.buttons === 0) return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (window.matchMedia(reducedMotionQuery).matches) return;
   const { left, top, width, height } =
     event.currentTarget.getBoundingClientRect();
   const x = Math.max(-1, Math.min(1, ((event.clientX - left) / width) * 2 - 1));
@@ -40,13 +42,17 @@ function focusHeading(heading: HTMLHeadingElement | null) {
 }
 
 export function InviteConfirmation({ email }: { email: string }) {
-  const [hasWebGL, setHasWebGL] = useState(false);
+  const [shaderSpeed, setShaderSpeed] = useState<number | null>(null);
   useMountEffect(() => {
     if (typeof WebGL2RenderingContext === 'undefined') return;
     const context = document.createElement('canvas').getContext('webgl2');
     if (!context) return;
     context.getExtension('WEBGL_lose_context')?.loseContext();
-    setHasWebGL(true);
+    const motion = window.matchMedia(reducedMotionQuery);
+    const syncSpeed = () => setShaderSpeed(motion.matches ? 0 : pearlSpeed);
+    syncSpeed();
+    motion.addEventListener('change', syncSpeed);
+    return () => motion.removeEventListener('change', syncSpeed);
   });
 
   return (
@@ -69,7 +75,7 @@ export function InviteConfirmation({ email }: { email: string }) {
       <div className={styles.card}>
         <div aria-hidden='true' className={styles.surface}>
           <div className={styles.art}>
-            {hasWebGL && (
+            {shaderSpeed !== null && (
               <Suspense fallback={null}>
                 <MeshGradient
                   colors={pearlColors}
@@ -80,7 +86,7 @@ export function InviteConfirmation({ email }: { email: string }) {
                   height='100%'
                   maxPixelCount={300_000}
                   minPixelRatio={1}
-                  speed={0}
+                  speed={shaderSpeed}
                   swirl={0.21}
                   width='100%'
                 />
