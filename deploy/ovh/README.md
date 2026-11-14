@@ -239,8 +239,8 @@ Operator dokumentuje odbiór na prawdziwej domenie i dwóch podpisanych aplikacj
 
 ## Zaproszenia Crystal Invites na iOS
 
-1. W `/etc/crystal/api.env` ustaw `PRODUCT_INVITES_TOKEN_KEY` i `PRODUCT_INVITES_LANDING_KEY`. Jeśli klucze zaproszeń są już skonfigurowane dla tego środowiska, zachowaj ich wartości. W nowych środowiskach wygeneruj każdy osobno przez `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`. Zachowaj klucz tokenów w kolejnych wdrożeniach. `LANDING_PUBLIC_ORIGIN` ustaw tylko wtedy, gdy landing działa poza `https://crystal.design`. Wdróż API z migracją zaproszeń. API po włączeniu zaproszeń automatycznie dopuszcza origin natywnej aplikacji iOS.
-2. Ustaw ten sam `PRODUCT_INVITES_LANDING_KEY` jako sekret Workera `crystal-landing` w Cloudflare. Adres API (`API_PUBLIC_ORIGIN`) jest już w konfiguracji Workera. Wdróż landing z `/invite` i `/download`. Aplikacja korzysta z istniejącego transportu SMTP Crystal.
+1. W `/etc/crystal/api.env` ustaw `PRODUCT_INVITES_TOKEN_KEY` i `LANDING_API_KEY`. Jeśli klucze są już skonfigurowane dla tego środowiska, zachowaj ich wartości. Jeśli współdzielony klucz zapisałeś pod poprzednią nazwą `PRODUCT_INVITES_LANDING_KEY`, przenieś go do `LANDING_API_KEY` na OVH i w Cloudflare. W nowych środowiskach wygeneruj każdy osobno przez `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`. Zachowaj klucz tokenów w kolejnych wdrożeniach. `LANDING_PUBLIC_ORIGIN` ustaw tylko wtedy, gdy landing działa poza `https://crystal.design`. Wdróż API z migracją zaproszeń. API po włączeniu zaproszeń automatycznie dopuszcza origin natywnej aplikacji iOS.
+2. Ustaw ten sam `LANDING_API_KEY` jako sekret Workera `crystal-landing` w Cloudflare. Adres API (`API_PUBLIC_ORIGIN`) jest już w konfiguracji Workera. Wdróż landing z `/invite` i `/download`. Aplikacja korzysta z istniejącego transportu SMTP Crystal.
 3. Przyznaj wybranym aktywnym, zweryfikowanym kontom role organizatorów. Przykład dla jednego adresu w konsoli `psql` z połączeniem operatora:
 
    ```sql
