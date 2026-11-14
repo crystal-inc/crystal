@@ -583,6 +583,22 @@ export interface CloseBarrierHandlers {
   failed?(error: unknown): void;
 }
 
+/**
+ * Updates the shell installs on its own. The shell only reports a completed
+ * update and restarts into it; when and how the reader is told is the
+ * product's.
+ */
+export interface AppUpdatesHost {
+  /**
+   * Call `listener` with the version of every completed update, including one
+   * that completed before subscribing. Resolves to the unsubscribe; rejects
+   * when the shell cannot report updates.
+   */
+  subscribeReady(listener: (version: string) => void): Promise<() => void>;
+  /** Restart into the installed update. */
+  restart(): Promise<void>;
+}
+
 export interface ClientHost {
   /** Raw native envelopes remain in the shell; the shared product sees metadata only. */
   nativeDiagnostics?: {
@@ -608,6 +624,8 @@ export interface ClientHost {
   };
 
   runtimeInfo?: { platform: 'web' | 'macos' | 'ios'; build: string };
+  /** Present only when the shell installs its own updates. */
+  appUpdates?: AppUpdatesHost;
   registerCloseBarrier?(handlers: CloseBarrierHandlers): Promise<() => void>;
   /** Acquire native device integrations after product access is verified. */
   startDeviceServices?(

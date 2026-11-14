@@ -24,7 +24,6 @@ import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { nativeProductComposition } from './productComposition';
-import { subscribeAppUpdateNotice } from './host/appUpdateNotice';
 import { env } from '@repo/product/env';
 import { startNativeMcpHost } from './host/localMcpHost';
 
@@ -59,6 +58,12 @@ async function startNativeApp(): Promise<void> {
     enableFileClipboard: platform === 'macos',
     enableColorSampling: platform === 'macos',
     enableNativeDiagnostics: platform === 'macos',
+    // A packaged macOS release installs its own updates; the product tells
+    // the reader once sign-in and onboarding are behind them.
+    enableAppUpdates:
+      platform === 'macos' &&
+      import.meta.env.PROD &&
+      import.meta.env.MODE !== 'e2e',
     enableLocalAi,
   });
   host.runtimeInfo = {
@@ -106,18 +111,6 @@ async function startNativeApp(): Promise<void> {
   // Subscribe first and resolve the cold invitation before the router/auth bootstrap reads history.
   await invitationReceiver.ready;
   if (disposed) return;
-
-  if (
-    platform === 'macos' &&
-    import.meta.env.PROD &&
-    import.meta.env.MODE !== 'e2e'
-  ) {
-    void subscribeAppUpdateNotice()
-      .then((cleanup) => import.meta.hot?.dispose(cleanup))
-      .catch((error: unknown) =>
-        console.warn('[crystal-native] update notice unavailable', error),
-      );
-  }
 
   product.root = createRoot(document.getElementById('root')!, {
     onCaughtError: reportReactError,
