@@ -2,6 +2,41 @@ import { expect, it, vi } from 'vitest';
 import { AnalyticsOutbox } from '@/features/product-analytics/core/analyticsOutbox';
 import { createProductAnalytics } from '@/features/product-analytics/core/productAnalytics';
 
+it('attaches the consented desktop origin only to turns owned by the active account', async () => {
+  const store = new AnalyticsOutbox({ name: crypto.randomUUID() });
+  const analytics = createProductAnalytics({
+    store,
+    endpoint: 'test',
+    platform: 'macos',
+    build: 'test',
+    mode: 'remote',
+    authorizedAccount: () => 'a',
+    online: () => false,
+    send: vi.fn(),
+  });
+  try {
+    await analytics.bindAccount('a');
+    expect(await analytics.agentOrigin('a', 'local')).toBeUndefined();
+    const authority = { accountGeneration: 1, deviceGeneration: 1, deviceId: crypto.randomUUID() };
+    await analytics.setConsent({
+      ...authority,
+      purposes: { product: true, replay: false, diagnostics: false },
+    });
+    expect(await analytics.agentOrigin('a', 'local')).toMatchObject({
+      consent: authority,
+      platform: 'macos',
+      build: 'test',
+      storage: 'local',
+      installId: await store.installationId(),
+    });
+    expect(await analytics.agentOrigin('b', 'local')).toBeUndefined();
+    await analytics.bindAccount('b');
+    expect(await analytics.agentOrigin('a', 'local')).toBeUndefined();
+  } finally {
+    await analytics.close();
+  }
+});
+
 it('never claims pre-consent anonymous work on sign in', async () => {
   const store = new AnalyticsOutbox({ name: crypto.randomUUID() });
   const send = vi.fn();
