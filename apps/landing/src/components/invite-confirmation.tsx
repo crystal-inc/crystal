@@ -67,24 +67,26 @@ export function InviteConfirmation({ email }: { email: string }) {
       }}
     >
       <div className={styles.card}>
-        <div aria-hidden='true' className={styles.art}>
-          {hasWebGL && (
-            <Suspense fallback={null}>
-              <MeshGradient
-                colors={pearlColors}
-                distortion={0.68}
-                frame={2400}
-                grainMixer={0.08}
-                grainOverlay={0.1}
-                height='100%'
-                maxPixelCount={300_000}
-                minPixelRatio={1}
-                speed={0}
-                swirl={0.21}
-                width='100%'
-              />
-            </Suspense>
-          )}
+        <div aria-hidden='true' className={styles.surface}>
+          <div className={styles.art}>
+            {hasWebGL && (
+              <Suspense fallback={null}>
+                <MeshGradient
+                  colors={pearlColors}
+                  distortion={0.68}
+                  frame={2400}
+                  grainMixer={0.08}
+                  grainOverlay={0.1}
+                  height='100%'
+                  maxPixelCount={300_000}
+                  minPixelRatio={1}
+                  speed={0}
+                  swirl={0.21}
+                  width='100%'
+                />
+              </Suspense>
+            )}
+          </div>
         </div>
         <CrystalMark className={styles.mark} solid />
         <div>

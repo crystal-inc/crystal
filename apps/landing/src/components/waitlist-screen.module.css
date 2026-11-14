@@ -305,6 +305,8 @@
   height: 100dvh;
   min-height: 0;
   --access-top-padding: clamp(10px, 3dvh, 32px);
+  --access-inline-padding: clamp(18px, 6vw, 32px);
+  padding-inline: var(--access-inline-padding);
   padding-bottom: clamp(10px, 3dvh, 22px);
 }
 .accessScreen:has([data-invite-confirmation]) .content,
