@@ -16,7 +16,8 @@ type Reservation =
   | { phase: 'reserved'; expiresAt: number };
 
 type Submission =
-  | { phase: 'idle' | 'submitting' | 'accepted' }
+  | { phase: 'idle' | 'submitting' }
+  | { phase: 'accepted'; email: string }
   | { phase: 'invalid' | 'retry'; message: string };
 
 const RETRY_MESSAGE = 'Please try again in a moment.';
@@ -124,7 +125,7 @@ function ReservationForm({ token }: { token: string }) {
     redeemPending.current = false;
     if (ok && isInviteAcceptance(value)) {
       expiry.current = null;
-      setSubmission({ phase: 'accepted' });
+      setSubmission({ phase: 'accepted', email: email.trim() });
       return;
     }
     const code = inviteErrorCode(value);
@@ -144,7 +145,7 @@ function ReservationForm({ token }: { token: string }) {
   }
 
   if (submission.phase === 'accepted') {
-    return <InviteConfirmation />;
+    return <InviteConfirmation email={submission.email} />;
   }
   if (reservation.phase === 'unavailable') return <UnavailableInvite />;
   if (reservation.phase === 'retry') {
