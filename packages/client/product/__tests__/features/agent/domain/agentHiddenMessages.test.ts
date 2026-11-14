@@ -1,23 +1,23 @@
-import {
-  AgentSessionEventPayloadSchema,
-  type AgentSessionEvent,
-} from '@repo/api-contracts';
+import { normalizeAgentTimelineEvent } from '@/features/agent/compatibility';
+import { AgentSessionEventPayloadSchema } from '@repo/api-contracts';
 import { expect, it } from 'vitest';
 import { buildAgentChatView } from '@/features/agent/domain/agentChatView';
 import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvents,
+  type AgentTimelineEvent,
 } from '@/features/agent/domain/agentTimeline';
 
 const text = 'Technical preview setup instruction';
 const presentation = 'hidden' as const;
-const event = (seq: number, payload: unknown): AgentSessionEvent => ({
-  seq,
-  turnId: 'setup',
-  sessionPath: [],
-  createdAt: '2026-11-07T12:00:00.000Z',
-  payload: AgentSessionEventPayloadSchema.parse(payload),
-});
+const event = (seq: number, payload: unknown): AgentTimelineEvent =>
+  normalizeAgentTimelineEvent({
+    seq,
+    turnId: 'setup',
+    sessionPath: [],
+    createdAt: '2026-11-07T12:00:00.000Z',
+    payload: AgentSessionEventPayloadSchema.parse(payload),
+  })!;
 
 it('hides the accepted startup message before its durable event arrives', () => {
   const pending = [{ turnId: 'setup', text, presentation }];

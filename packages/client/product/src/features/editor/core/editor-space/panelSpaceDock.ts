@@ -145,7 +145,7 @@ export function codeDockTarget(
   return cards.find((card) => card.hit)?.target;
 }
 
-function pointInRect(rect: ClientRect, x: number, y: number) {
+export function pointInRect(rect: ClientRect, x: number, y: number) {
   return (
     x >= rect.x &&
     x <= rect.x + rect.width &&

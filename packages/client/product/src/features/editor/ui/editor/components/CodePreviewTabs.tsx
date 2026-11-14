@@ -39,7 +39,6 @@ export function CodePreviewTabs({
     dock?.canvasSourceId ?? null,
   );
   const project = editor?.presentation?.content;
-  const detached = dock?.detached ?? null;
   const designTabs = (dock?.designTabs ?? []).flatMap((id) => {
     const tab = tabs.find((item) => item.id === id);
     return isCodeDesignTab(tab) && tab.id !== canvasTab?.id ? [tab] : [];
@@ -73,9 +72,8 @@ export function CodePreviewTabs({
   const projectPreviewCount = views.filter(
     ({ tab }) => tab?.adapter.browser?.codeProject,
   ).length;
-  const visible = views.filter(({ view }) => !sameCodeTab(view, detached));
   const drag = useCodeModeTabDrag(
-    new Map(visible.map(({ id, view }) => [id, view])),
+    new Map(views.map(({ id, view }) => [id, view])),
     actions.openInPip,
   );
   if (!editor?.presentation || !owner) return null;
@@ -86,7 +84,7 @@ export function CodePreviewTabs({
       ) : null}
       <PaneTabs
         label='Code preview tabs'
-        tabs={visible.map(({ id, view, tab, label }) => {
+        tabs={views.map(({ id, view, tab, label }) => {
           const viewId = view.id;
           const canDock = view.kind === 'design' || !!tab;
           const canCloseProject =

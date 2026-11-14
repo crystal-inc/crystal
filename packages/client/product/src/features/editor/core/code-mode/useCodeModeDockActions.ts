@@ -101,7 +101,7 @@ export function useCodeModeDockActions() {
         )
       : [];
 
-  const placeInPip = (view: CodeModeTab, keepTab: boolean) => {
+  const openInPip = (view: CodeModeTab) => {
     if (!owner || !editor || owner.getMode() !== 'code') return;
     if (
       view.kind === 'browser' &&
@@ -116,7 +116,7 @@ export function useCodeModeDockActions() {
       target && target.id === base?.id ? CODE_CANVAS_TAB : view;
     if (base && !owner.getDockLayout().canvasSourceId)
       owner.setCanvasSource(base.id);
-    owner.placeViewInPip(normalized, keepTab, candidates());
+    owner.placeViewInPip(normalized, candidates());
   };
 
   return {
@@ -151,7 +151,6 @@ export function useCodeModeDockActions() {
         view.id ?? editor.presentation?.content?.adapter.descriptor.viewId;
       if (id) editor.focus(id, { awaitRegistration: true });
     },
-    drop: (view: CodeModeTab) => placeInPip(view, false),
-    openInPip: (view: CodeModeTab) => placeInPip(view, true),
+    openInPip,
   };
 }

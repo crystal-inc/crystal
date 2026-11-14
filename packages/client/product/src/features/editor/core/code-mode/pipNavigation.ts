@@ -3,26 +3,17 @@ import { isInputOwnedEvent } from '@repo/shared';
 import { wheelToViewport } from '@repo/renderer';
 
 interface PipViewport {
-  subscribe(listener: () => void): () => void;
   getState(): ViewportState & {
     setViewport(patch: Partial<ViewportState>): void;
   };
 }
 
-interface PipSelectionInput {
-  select(point: Point, additive: boolean, primary?: boolean): void;
-  hover?(point: Point | null, primary?: boolean): void;
-  clear(): void;
-  cancelClick?(): void;
-}
-
 const CLICK_TOLERANCE = 4;
 
-/** Plain left drags belong to the floating window; only a completed click selects. */
+/** A completed click swaps screens. Dragging the window and panning never swap. */
 export function connectPipNavigation(
   element: HTMLElement,
   viewport: PipViewport,
-  selection?: PipSelectionInput,
   {
     pan: canPan = true,
     transform,
@@ -40,27 +31,9 @@ export function connectPipNavigation(
     return { x: (point.x - offsetX) / scale, y: (point.y - offsetY) / scale };
   };
   let space = false;
-  let moving = false;
   let activationBlocked = false;
   let windowDragOrigin: Point | null = null;
-  let pointer: { x: number; y: number; primary: boolean } | null = null;
-  const clearHover = () => selection?.hover?.(null);
-  const hover = () => {
-    if (!pointer || space || moving || pan || click) return;
-    const box = element.getBoundingClientRect();
-    selection?.hover?.(
-      toViewport({ x: pointer.x - box.left, y: pointer.y - box.top }),
-      pointer.primary,
-    );
-  };
-  let click: {
-    id: number;
-    x: number;
-    y: number;
-    point: Point;
-    additive: boolean;
-    primary: boolean;
-  } | null = null;
+  let press: (Point & { id: number }) | null = null;
   let pan: {
     id: number;
     button: number;
@@ -71,11 +44,7 @@ export function connectPipNavigation(
   } | null = null;
   const setSpace = (value: boolean) => {
     space = value;
-    if (value) {
-      activationBlocked = true;
-      clearHover();
-      selection?.cancelClick?.();
-    }
+    if (value) activationBlocked = true;
     element.style.cursor = value && canPan ? 'grab' : 'default';
   };
   const release = (cancel = false) => {
@@ -90,29 +59,13 @@ export function connectPipNavigation(
     if (pan) return;
     element.focus({ preventScroll: true });
     activationBlocked = false;
-    click = null;
-    moving = false;
-    // Like the native canvas, a plain press keeps hover until a drag or pan begins.
+    press = null;
     if (!(event.button === 1 || (event.button === 0 && space))) {
-      if (event.button === 0) {
-        const box = element.getBoundingClientRect();
-        click = {
-          id: event.pointerId,
-          x: event.clientX,
-          y: event.clientY,
-          point: toViewport({
-            x: event.clientX - box.left,
-            y: event.clientY - box.top,
-          }),
-          additive: event.shiftKey,
-          primary: event.metaKey || event.ctrlKey,
-        };
-      }
+      if (event.button === 0)
+        press = { id: event.pointerId, x: event.clientX, y: event.clientY };
       return;
     }
-    clearHover();
     activationBlocked = true;
-    selection?.cancelClick?.();
     if (!canPan) {
       event.preventDefault();
       event.stopPropagation();
@@ -134,23 +87,12 @@ export function connectPipNavigation(
   };
   const move = (event: PointerEvent) => {
     if (
-      click?.id === event.pointerId &&
-      Math.hypot(event.clientX - click.x, event.clientY - click.y) >
+      press?.id === event.pointerId &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) >
         CLICK_TOLERANCE
     ) {
-      click = null;
+      press = null;
       activationBlocked = true;
-      selection?.cancelClick?.();
-      moving = true;
-      clearHover();
-    }
-    if (element.contains(event.target instanceof Node ? event.target : null)) {
-      pointer = {
-        x: event.clientX,
-        y: event.clientY,
-        primary: event.metaKey || event.ctrlKey,
-      };
-      hover();
     }
     if (!pan || event.pointerId !== pan.id) return;
     viewport.getState().setViewport({
@@ -162,50 +104,29 @@ export function connectPipNavigation(
   };
   const up = (event: PointerEvent) => {
     if (event.pointerId === pan?.id) release();
-    const completed = click;
-    if (moving) {
-      moving = false;
-      pointer = null;
-    }
-    if (completed?.id !== event.pointerId) return;
-    click = null;
+    if (!press || press.id !== event.pointerId) return;
     if (
-      Math.hypot(event.clientX - completed.x, event.clientY - completed.y) <=
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) >
       CLICK_TOLERANCE
-    ) {
-      selection?.select(completed.point, completed.additive, completed.primary);
-      hover();
-    } else {
+    )
       activationBlocked = true;
-      selection?.cancelClick?.();
-    }
+    press = null;
   };
   const cancel = () => {
     activationBlocked = true;
     windowDragOrigin = null;
-    selection?.cancelClick?.();
-    click = null;
-    moving = false;
-    pointer = null;
-    clearHover();
+    press = null;
     release(true);
   };
   const lostCapture = () => {
     // Pointerup releases capture before click; only an unfinished gesture cancels.
-    if (click || pan || moving) cancel();
+    if (press || pan) cancel();
   };
   const reset = () => {
     setSpace(false);
     cancel();
   };
-  const refreshKeyboardHover = (event: KeyboardEvent) => {
-    if (!pointer || event.isComposing || isInputOwnedEvent(event)) return;
-    pointer.primary = event.metaKey || event.ctrlKey;
-    hover();
-  };
   const keydown = (event: KeyboardEvent) => {
-    if (event.key === 'Meta' || event.key === 'Control')
-      refreshKeyboardHover(event);
     if (
       event.code === 'Space' &&
       !event.isComposing &&
@@ -216,7 +137,6 @@ export function connectPipNavigation(
     }
     if (event.key === 'Escape' && element.contains(document.activeElement)) {
       reset();
-      selection?.clear();
       event.preventDefault();
     }
   };
@@ -227,19 +147,9 @@ export function connectPipNavigation(
       setSpace(false);
       if (pan) element.style.cursor = 'grabbing';
     }
-    if (
-      event.key === 'Meta' ||
-      event.key === 'Control' ||
-      event.code === 'Space'
-    )
-      refreshKeyboardHover(event);
   };
   const hidden = () => {
     if (document.hidden) reset();
-  };
-  const leave = () => {
-    pointer = null;
-    clearHover();
   };
   const focusout = () => {
     setSpace(false);
@@ -256,8 +166,7 @@ export function connectPipNavigation(
   const wheel = (event: WheelEvent) => {
     activationBlocked = true;
     windowDragOrigin = null;
-    selection?.cancelClick?.();
-    click = null;
+    press = null;
     if (pan) return;
     event.preventDefault();
     event.stopPropagation();
@@ -280,13 +189,11 @@ export function connectPipNavigation(
     );
   };
   setSpace(false);
-  const stopViewport = viewport.subscribe(hover);
   element.addEventListener('pointerdown', down);
   element.addEventListener('mousedown', mouse, true);
   element.addEventListener('auxclick', mouse);
   element.addEventListener('wheel', wheel, { passive: false });
   element.addEventListener('focusout', focusout);
-  element.addEventListener('pointerleave', leave);
   element.addEventListener('lostpointercapture', lostCapture);
   window.addEventListener('pointermove', move, true);
   window.addEventListener('pointerup', up, true);
@@ -320,13 +227,11 @@ export function connectPipNavigation(
       event.button !== 1 && !space && !pan,
     dispose() {
       reset();
-      stopViewport();
       element.removeEventListener('pointerdown', down);
       element.removeEventListener('mousedown', mouse, true);
       element.removeEventListener('auxclick', mouse);
       element.removeEventListener('wheel', wheel);
       element.removeEventListener('focusout', focusout);
-      element.removeEventListener('pointerleave', leave);
       element.removeEventListener('lostpointercapture', lostCapture);
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', up, true);

@@ -1,13 +1,13 @@
 mod admission;
 mod catalog;
-pub(super) mod download;
+mod download;
 mod manager;
 mod providers;
 mod registry;
 mod releases;
 mod retention;
 pub(crate) mod shared_store;
-pub(super) mod storage;
+mod storage;
 pub(crate) mod update;
 mod verified;
 

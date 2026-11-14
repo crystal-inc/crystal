@@ -15,6 +15,7 @@ import {
   codeDockCards,
   codeDockTarget,
   findSpaceCanvasTab,
+  pointInRect,
   type ClientRect,
   type CodeDockTarget,
   type SpaceDockCard,
@@ -35,6 +36,7 @@ import { useCodeModeOwner } from '../code-mode/CodeModeContext';
 import {
   isCodeDesignTab,
   useCodeModeDockActions,
+  useNavigateCodePage,
 } from '../code-mode/useCodeModeDockActions';
 import { useSpaceDockFlight } from './useSpaceDockFlight';
 
@@ -42,12 +44,20 @@ import { useSpaceDockFlight } from './useSpaceDockFlight';
 export const EDITOR_TAB_SLOT_CLASS_NAME = 'editor-tab-slot';
 const NO_DOCK_CARDS: ReturnType<typeof spaceDockCards> = [];
 
+function overCodeTabStrip(x: number, y: number) {
+  const rect = document
+    .querySelector('[data-code-preview-strip]')
+    ?.getBoundingClientRect();
+  return !!rect && rect.width > 0 && rect.height > 0 && pointInRect(rect, x, y);
+}
+
 export function useEditorTabDrag() {
   const { controller } = useEditorTabsOwner();
   const actions = useEditorTabActions();
   const editor = useEditorSpace();
   const codeMode = useCodeModeOwner();
   const codeDock = useCodeModeDockActions();
+  const navigateCodePage = useNavigateCodePage();
   const doc = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
   const pageActions = usePageActions();
@@ -151,8 +161,9 @@ export function useEditorTabDrag() {
         : undefined;
     current.state = current.session.move(current.x, current.y);
     const tab = tabOf(current.id);
-    const torn = current.state?.detached ?? false;
     const code = usesCodeDock(tab);
+    const inCodeStrip = code && overCodeTabStrip(current.x, current.y);
+    const torn = current.state.detached || inCodeStrip;
     const strip =
       torn && tab && !code
         ? targetStripAt(current.strip, tab, current.x, current.y)
@@ -175,12 +186,17 @@ export function useEditorTabDrag() {
           }
         : null,
     );
-    const pip = code && torn ? (codeMode?.getPipDropRect() ?? null) : null;
+    const pip =
+      code && torn && !inCodeStrip
+        ? (codeMode?.getPipDropRect() ?? null)
+        : null;
     const directHit = codeDockTarget([], pip, current.x, current.y)
       ? pip
       : null;
     setPipHit(directHit);
-    if (code && codeMode && (torn || current.state?.pulling)) {
+    if (inCodeStrip) {
+      setDockCards(NO_DOCK_CARDS);
+    } else if (code && codeMode && (torn || current.state.pulling)) {
       const cards = codeDockCards(
         codeMode.getBounds().preview,
         current.x,
@@ -298,6 +314,16 @@ export function useEditorTabDrag() {
         flight.land({ source: current.source });
         return;
       }
+      if (
+        usesCodeDock(tab) &&
+        isCodeDesignTab(tab) &&
+        overCodeTabStrip(current.x, current.y)
+      ) {
+        current.strip.clear();
+        session.reset();
+        navigateCodePage(tab.resource.pageId);
+        return;
+      }
       if (state?.detached) {
         release();
         if (usesCodeDock(tab) && codeMode) {
@@ -314,7 +340,7 @@ export function useEditorTabDrag() {
             current.x,
             current.y,
           );
-          if (target) codeDock.drop({ kind: 'design', id: tab.id });
+          if (target) codeDock.openInPip({ kind: 'design', id: tab.id });
           else flight.land({ source: current.source });
           return;
         }

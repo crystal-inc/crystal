@@ -471,7 +471,6 @@ pub fn run() {
                     provider_cache,
                 );
                 app.manage(provider_tools.clone());
-                app.manage(local_ai::repository_tools::RepositoryTools::new(app_data_dir.join("repository-tools")));
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
@@ -806,14 +805,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::local_code_project,
             #[cfg(target_os = "macos")]
-            local_ai::local_repository_connection,
-            #[cfg(target_os = "macos")]
-            local_ai::repository_tools::repository_tools_status,
-            #[cfg(target_os = "macos")]
-            local_ai::repository_tools::repository_tools_prepare,
-            #[cfg(target_os = "macos")]
-            local_ai::repository_tools::repository_tools_cancel,
-            #[cfg(target_os = "macos")]
             local_ai::local_ai_file,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_dispose,
@@ -898,8 +889,6 @@ pub fn run() {
                 app_handle.state::<local_mcp::LocalMcpState>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
-                #[cfg(target_os = "macos")]
-                app_handle.state::<local_ai::repository_tools::RepositoryTools>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();

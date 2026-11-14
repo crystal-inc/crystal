@@ -518,16 +518,14 @@ export function EditorCanvases({
           designRect={mainRect}
           onClose={closePip}
         >
-          {(floating, opening, concealed) =>
+          {(floating, opening) =>
             appView?.kind === 'design' ? (
-              !concealed ? (
-                <CodeCanvasPage
-                  tabId={appView.id ?? dock?.canvasSourceId ?? null}
-                  opening={opening}
-                  viewport={codeViewport}
-                  onSession={setPreviewCanvasSession}
-                />
-              ) : null
+              <CodeCanvasPage
+                tabId={appView.id ?? dock?.canvasSourceId ?? null}
+                opening={opening}
+                viewport={codeViewport}
+                onSession={setPreviewCanvasSession}
+              />
             ) : (
               <CodeBrowserPanel
                 cutout={browserCutout}

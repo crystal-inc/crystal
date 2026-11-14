@@ -92,7 +92,6 @@ export interface AgentSessionService {
     input: Readonly<{
       documentId: string;
       model: AgentSessionModelOption;
-      purpose?: import('@repo/api-contracts').AgentSessionPurpose;
     }>,
   ): Promise<AgentSessionSummary>;
   sendMessage(
@@ -239,7 +238,6 @@ export function createAgentSessionService(
     mutationGuards.get(request)?.();
   };
   const sessionRequests = new Map<string, AgentRequestCapture>();
-  const backgroundSessions = new Set<string>();
   const pendingSends = new Map<string, Set<Promise<boolean>>>();
   const unresolvedSessions = new Set<string>();
   const turnRecoveries = new Map<
@@ -343,7 +341,6 @@ export function createAgentSessionService(
   let activeSignal: AbortSignal | undefined;
   const clearCaptured = () => {
     sessionRequests.clear();
-    backgroundSessions.clear();
     readerRequests.clear();
     pendingSends.clear();
     unresolvedSessions.clear();
@@ -881,11 +878,7 @@ export function createAgentSessionService(
     return connectedModelChoice(model, request);
   };
   const createSession = async (
-    {
-      documentId,
-      model,
-      purpose,
-    }: Parameters<AgentSessionService['createSession']>[0],
+    { documentId, model }: Parameters<AgentSessionService['createSession']>[0],
     request: AgentRequestCapture,
   ): Promise<AgentSessionSummary> => {
     assertMutation(request);
@@ -893,17 +886,11 @@ export function createAgentSessionService(
     const created = await request.api.agent.createSession({
       documentId,
       model: choice instanceof Promise ? await choice : choice,
-      ...(purpose ? { purpose } : {}),
     });
     assertMutation(request);
     sessionRequests.set(created.sessionId, request);
     sessionLocations.set(created.sessionId, created.model.executionLocation);
-    if (purpose) backgroundSessions.add(created.sessionId);
-    else
-      void queries.invalidateSessions(
-        documentId,
-        requestLibraries.get(request),
-      );
+    void queries.invalidateSessions(documentId, requestLibraries.get(request));
     return created;
   };
 
@@ -1111,8 +1098,10 @@ export function createAgentSessionService(
           replacePausedTurnId,
           { signal, stopOnConnectionLost: true },
         );
-        if (end.kind !== 'ended') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-        if (end.turn.phase !== 'cancelled') throw new Error('AGENT_TURN_ACTIVE');
+        if (end.kind !== 'ended')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        if (end.turn.phase !== 'cancelled')
+          throw new Error('AGENT_TURN_ACTIVE');
         assertMutation(request);
       }
       const { turnId } = await request.api.agent.sendMessage({
@@ -1152,20 +1141,18 @@ export function createAgentSessionService(
           ...(localFiles.length ? { localFiles } : {}),
           ...(attachmentIds.length ? { attachmentIds } : {}),
         });
-        if (!backgroundSessions.has(sessionId))
-          canvas.notePending(
-            documentId,
-            sessionId,
-            turnId,
-            editorContext.selectedIds,
-            editorContext.pageId,
-          );
-      }
-      if (!backgroundSessions.has(sessionId))
-        void queries.invalidateSessions(
+        canvas.notePending(
           documentId,
-          requestLibraries.get(request),
+          sessionId,
+          turnId,
+          editorContext.selectedIds,
+          editorContext.pageId,
         );
+      }
+      void queries.invalidateSessions(
+        documentId,
+        requestLibraries.get(request),
+      );
       return { turnId };
     } finally {
       if (!successful && !request.signal?.aborted)

@@ -3,13 +3,11 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   AlertCircle,
   Check,
-  Comment,
   Globe,
   RotateCw,
   Square,
 } from '@repo/ui-kit/icons';
 import { CrystalMark } from '@/shared/components/CrystalMark';
-import type { CodePreviewSnapshot } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import './projectPreviewStatus.css';
 
 export interface ProjectPreviewStatusProps {
@@ -18,7 +16,6 @@ export interface ProjectPreviewStatusProps {
   /** A short, user-facing description, never a shell command. */
   readonly step?: string | null;
   readonly error?: string | null;
-  readonly recovery?: CodePreviewSnapshot['recovery'];
   readonly onCancel?: () => void;
   readonly onRetry: () => void;
 }
@@ -39,11 +36,6 @@ const PHASE_DESCRIPTIONS = {
   stopped: 'You can start the preview again whenever you’re ready.',
 } satisfies Record<ProjectPreviewStatusProps['phase'], string>;
 
-const RECOVERY_DESCRIPTIONS = {
-  unavailable: 'Try again, or ask the agent for help.',
-  failed: 'The agent couldn’t resolve the startup problem. You can try again.',
-};
-
 const STAGES = ['Start project', 'Open preview'] as const;
 
 /** A view of startup state; the runtime and its lifetime belong to the caller. */
@@ -52,27 +44,15 @@ export function ProjectPreviewStatus({
   phase,
   step,
   error,
-  recovery,
   onCancel,
   onRetry,
 }: ProjectPreviewStatusProps) {
-  const agentWorking =
-    phase === 'failed' && (recovery === 'pending' || recovery === 'running');
-  const agentWaiting = phase === 'failed' && recovery === 'waiting';
-  const isTerminal =
-    !agentWorking && (phase === 'failed' || phase === 'stopped');
+  const isTerminal = phase === 'failed' || phase === 'stopped';
   const activeStage = phase === 'waiting' ? 1 : 0;
-  const StateIcon = agentWaiting
-    ? Comment
-    : phase === 'failed'
-      ? AlertCircle
-      : Square;
+  const StateIcon = phase === 'failed' ? AlertCircle : Square;
 
   return (
-    <div
-      className='project-preview-status'
-      data-phase={agentWorking ? 'starting' : agentWaiting ? 'idle' : phase}
-    >
+    <div className='project-preview-status' data-phase={phase}>
       <div className='project-preview-status__content'>
         <div className='project-preview-status__window' aria-hidden='true'>
           <div className='project-preview-status__window-bar'>
@@ -108,25 +88,11 @@ export function ProjectPreviewStatus({
           </Tooltip>
           <div role='status' aria-live='polite' aria-atomic='true'>
             <h2 className='project-preview-status__title'>
-              {agentWaiting
-                ? 'Continue setup in chat'
-                : agentWorking
-                  ? 'Getting your preview ready'
-                  : PHASE_TITLES[phase]}
+              {PHASE_TITLES[phase]}
             </h2>
             <p className='project-preview-status__description'>
-              {agentWaiting
-                ? 'Your agent has shared the next step in the conversation.'
-                : agentWorking
-                  ? 'The agent is setting up your preview in chat.'
-                  : (!isTerminal && step) || PHASE_DESCRIPTIONS[phase]}
+              {(!isTerminal && step) || PHASE_DESCRIPTIONS[phase]}
             </p>
-            {phase === 'failed' &&
-              (recovery === 'failed' || recovery === 'unavailable') && (
-                <p className='project-preview-status__recovery'>
-                  {RECOVERY_DESCRIPTIONS[recovery]}
-                </p>
-              )}
           </div>
         </div>
 
@@ -188,7 +154,7 @@ export function ProjectPreviewStatus({
           )}
         </div>
 
-        {phase === 'failed' && !agentWorking && error && (
+        {phase === 'failed' && error && (
           <details className='project-preview-status__details'>
             <summary>Error details</summary>
             <pre>{error}</pre>

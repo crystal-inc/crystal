@@ -10,32 +10,9 @@ export interface CodeProjectReference {
   readonly name: string;
   readonly workspaceId: string;
 }
-/** Explicit user cancellation stops setup; leaving a preview only stops observing it. */
-export class PreviewTaskCancellation extends Error {
-  constructor() {
-    super('Project preview startup was cancelled.');
-    this.name = 'PreviewTaskCancellation';
-  }
-}
-export interface CodePreviewSnapshot {
-  readonly project: CodeProject | null;
+interface CodePreviewSnapshot {
   readonly runtime: CodeProjectPreviewState;
-  readonly recovery:
-    | 'pending'
-    | 'running'
-    | 'waiting'
-    | 'unavailable'
-    | 'failed'
-    | undefined;
-}
-export type PreviewRecoveryStart = (
-  project: CodeProjectReference,
-  snapshot: CodePreviewSnapshot,
-  signal: AbortSignal,
-  onStarted: () => void,
-) => Promise<boolean>;
-export interface PreviewRecovery {
-  start: PreviewRecoveryStart;
+  readonly refreshRevision: number;
 }
 const idle = (): CodeProjectPreviewState => ({
   phase: 'idle',
@@ -49,7 +26,7 @@ const idle = (): CodeProjectPreviewState => ({
   logFile: null,
 });
 
-/** Account-owned live preview observations. Leased tabs and active setup tasks retain entries; processes live in the helper. */
+/** Account-owned live preview observations. Leased tabs retain entries; processes live in the helper. */
 export function createCodeProjectPreviews(
   execute?: (
     workspaceId: string,
@@ -60,15 +37,13 @@ export function createCodeProjectPreviews(
 ) {
   const lifetime = new AbortController();
   const entries = new Map<string, ReturnType<typeof createEntry>>();
-  const recoveries = new Map<string, PreviewRecovery>();
   function createEntry(ref: CodeProjectReference) {
     const controller = new AbortController();
     const signal = AbortSignal.any([lifetime.signal, controller.signal]);
     const listeners = new Set<() => void>();
     let state: CodePreviewSnapshot = {
-      project: null,
       runtime: idle(),
-      recovery: undefined,
+      refreshRevision: 0,
     };
     let leases = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -98,20 +73,10 @@ export function createCodeProjectPreviews(
       work?.controller.abort();
       work = undefined;
     };
-    let recovery: AbortController | undefined;
-    let recoveryStarted = false;
-    const cancelRecovery = (reason?: Error) => {
-      const pending = recovery;
-      recovery = undefined;
-      recoveryStarted = false;
-      pending?.abort(reason);
-    };
-    let recoveryClaimed = false;
     let initialStart = true;
     let cancelled = false;
     const releaseIfUnused = () => {
-      if (signal.aborted || leases > 0 || recoveryStarted) return;
-      cancelRecovery();
+      if (signal.aborted || leases > 0) return;
       fenceWork();
       controller.abort();
       listeners.clear();
@@ -119,18 +84,12 @@ export function createCodeProjectPreviews(
     };
     const publish = (next: CodePreviewSnapshot) => {
       if (signal.aborted) return;
-      if (next.runtime.phase !== 'failed') {
-        if (!recoveryStarted) cancelRecovery();
-        next = { ...next, recovery: undefined };
-      } else if (recoveryStarted && next.recovery === undefined) {
-        next = { ...next, recovery: 'running' };
-      }
       state = next;
       for (const listener of listeners) listener();
     };
     const request = async (
       input: CodeProjectLocalInput,
-      active: AbortSignal = signal,
+      active: AbortSignal,
     ) => {
       active.throwIfAborted();
       if (!execute) throw new Error('Local project previews are unavailable.');
@@ -145,70 +104,14 @@ export function createCodeProjectPreviews(
         throw new Error('Project response is unavailable.');
       return result.project;
     };
-    const recover = async () => {
-      const handler = recoveries.get(ref.workspaceId);
-      if (
-        recovery ||
-        recoveryClaimed ||
-        cancelled ||
-        !handler ||
-        leases === 0 ||
-        signal.aborted ||
-        state.runtime.phase !== 'failed'
-      )
-        return;
-      const current = new AbortController();
-      const active = AbortSignal.any([signal, current.signal]);
-      recovery = current;
-      const isCurrentRecovery = () => recovery === current && !active.aborted;
-      if (state.recovery === undefined)
-        publish({ ...state, recovery: 'pending' });
-      try {
-        active.throwIfAborted();
-        const ran = await handler.start(ref, state, active, () => {
-          if (!isCurrentRecovery()) return;
-          recoveryStarted = true;
-          if (state.runtime.phase === 'failed')
-            publish({ ...state, recovery: 'running' });
-        });
-        if (!isCurrentRecovery()) return;
-        if (ran) {
-          recoveryClaimed = true;
-          // The turn can finish between polls. Read its preview result before reporting a failure.
-          const project = await request(
-            { action: 'get', projectId: ref.id },
-            active,
-          );
-          if (!isCurrentRecovery()) return;
-          if (
-            project.runtime &&
-            ['starting', 'waiting', 'ready'].includes(project.runtime.phase)
-          ) {
-            publish({ ...state, project, runtime: project.runtime });
-            return;
-          }
-        }
-        if (state.runtime.phase === 'failed')
-          publish({ ...state, recovery: ran ? 'waiting' : 'unavailable' });
-      } catch {
-        if (!isCurrentRecovery()) return;
-        recoveryClaimed = true;
-        if (state.runtime.phase === 'failed')
-          publish({ ...state, recovery: 'failed' });
-      } finally {
-        if (recovery === current) {
-          recovery = undefined;
-          recoveryStarted = false;
-          releaseIfUnused();
-        }
-      }
-    };
     const refresh = async (active: AbortSignal) => {
-      let project: CodeProject | null = null;
       try {
-        project = await request({ action: 'get', projectId: ref.id }, active);
+        let project = await request(
+          { action: 'get', projectId: ref.id },
+          active,
+        );
+        active.throwIfAborted();
         let runtime = project.runtime ?? idle();
-        publish({ ...state, project });
         if (initialStart && project.status !== 'preparing' && !cancelled) {
           initialStart = false;
           if (!['starting', 'waiting', 'ready'].includes(runtime.phase)) {
@@ -223,6 +126,7 @@ export function createCodeProjectPreviews(
               },
               active,
             );
+            active.throwIfAborted();
             runtime = project.runtime ?? idle();
           }
         }
@@ -234,7 +138,6 @@ export function createCodeProjectPreviews(
           runtime = state.runtime;
         publish({
           ...state,
-          project,
           runtime:
             project.status === 'preparing'
               ? {
@@ -248,7 +151,6 @@ export function createCodeProjectPreviews(
         if (!active.aborted && !cancelled)
           publish({
             ...state,
-            project,
             runtime: {
               ...state.runtime,
               phase: 'failed',
@@ -260,7 +162,6 @@ export function createCodeProjectPreviews(
             },
           });
       }
-      if (!active.aborted) void recover();
     };
     const poll = () => {
       if (work || signal.aborted || leases === 0) return;
@@ -286,11 +187,10 @@ export function createCodeProjectPreviews(
       },
       /** Explicit opening may start a stopped project; background observations never do. */
       open() {
-        if (signal.aborted || recovery) return;
+        if (signal.aborted) return;
         fenceWork();
         initialStart = true;
         cancelled = false;
-        recoveryClaimed = false;
         poll();
       },
       /** The public tool already launched this attempt before asking the UI to open it. */
@@ -299,9 +199,10 @@ export function createCodeProjectPreviews(
         fenceWork();
         initialStart = false;
         cancelled = false;
-        // The tool's existing agent task owns both startup and its errors.
-        recoveryClaimed = true;
-        publish({ ...state, project, runtime: project.runtime });
+        publish({
+          runtime: project.runtime,
+          refreshRevision: state.refreshRevision + 1,
+        });
         poll();
       },
       acquire() {
@@ -319,13 +220,10 @@ export function createCodeProjectPreviews(
           }
         };
       },
-      recover,
       async retry() {
         if (signal.aborted) return;
         cancelled = false;
         initialStart = true;
-        cancelRecovery(new PreviewTaskCancellation());
-        recoveryClaimed = false;
         fenceWork();
         publish({ ...state, runtime: { ...idle(), phase: 'starting' } });
         poll();
@@ -334,8 +232,6 @@ export function createCodeProjectPreviews(
         if (signal.aborted) return;
         cancelled = true;
         initialStart = false;
-        cancelRecovery(new PreviewTaskCancellation());
-        recoveryClaimed = false;
         fenceWork();
         const current = beginWork();
         publish({
@@ -355,9 +251,9 @@ export function createCodeProjectPreviews(
             },
             current.signal,
           );
+          if (!isCurrent(current)) return;
           publish({
             ...state,
-            project,
             runtime: project.runtime ?? { ...state.runtime, phase: 'stopped' },
           });
         } catch (error) {
@@ -397,24 +293,10 @@ export function createCodeProjectPreviews(
       }
       return entry;
     },
-    bindRecovery(workspaceId: string, handler: PreviewRecovery) {
-      recoveries.set(workspaceId, handler);
-      for (const entry of entries.values())
-        if (entry.ref.workspaceId === workspaceId) void entry.recover();
-      return () => {
-        if (recoveries.get(workspaceId) === handler)
-          recoveries.delete(workspaceId);
-      };
-    },
-    retryRecovery(workspaceId: string) {
-      for (const entry of entries.values())
-        if (entry.ref.workspaceId === workspaceId) void entry.recover();
-    },
     dispose() {
       lifetime.abort();
       for (const entry of entries.values()) entry.dispose();
       entries.clear();
-      recoveries.clear();
     },
   };
 }

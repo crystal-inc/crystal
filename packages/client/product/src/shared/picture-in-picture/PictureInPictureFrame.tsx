@@ -132,7 +132,7 @@ export function PictureInPictureFrame({
           <Tooltip label='Return to tab'>
             <button
               type='button'
-              aria-label='Return picture-in-picture to tabs'
+              aria-label='Close picture-in-picture'
               data-browser-overlay=''
               className='picture-in-picture-close absolute right-1.5 top-1.5 z-[51] grid size-6 place-items-center rounded-full bg-app-surface text-foreground shadow-[var(--app-surface-shadow)] hover:bg-app-control-hover'
               onPointerDown={(event) => event.stopPropagation()}

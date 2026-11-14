@@ -24,7 +24,6 @@ import {
   startAgentChat,
 } from '@/features/agent/application/startAgentChat';
 import type { EditorMode } from '@/features/editor/core/code-mode/codeModePresentation';
-import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   createWorkSpacePresentation,
   restoreWorkSpaceView,
@@ -75,7 +74,6 @@ export interface WorkSpaceValue {
   readonly canCreateChat: boolean;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
-  getTaskModelId(): Promise<string | null>;
   /** Show the chat column on the chat it last showed. */
   openChat(): void;
   /** The titlebar's Agents: close whatever of the panel is open, else show the list. */
@@ -99,13 +97,6 @@ export interface WorkSpaceValue {
     onSettled?: (sessionId: string | null) => void,
     options?: StartChatOptions,
   ): boolean;
-  /** Start a separate, visible task through the same launch and recovery path as the composer. */
-  startTask(
-    content: string,
-    modelId?: string,
-    signal?: AbortSignal,
-    presentation?: import('@repo/api-contracts').AgentMessagePresentation,
-  ): Promise<Readonly<{ sessionId: string; turnId: string }>>;
   /** Toggle the Tokens panel. */
   showTokens(): void;
   /** Toggle the Components panel. */
@@ -147,12 +138,6 @@ export function useWorkSpaceValue({
   mode = 'design',
 }: WorkSpacePanelControls): WorkSpaceValue {
   const documentKey = useAgentDocumentKey(documentId);
-  const binding = useOptionalWorkspaceDocumentBinding();
-  const libraryId =
-    binding?.ref.workspaceId === documentId &&
-    binding.ref.origin.kind === 'local'
-      ? binding.ref.origin.libraryId
-      : undefined;
   const service = useOptionalAgentSessionService();
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
@@ -265,8 +250,6 @@ export function useWorkSpaceValue({
     const launchChat = (
       content: string,
       modelId?: string,
-      signal?: AbortSignal,
-      messagePresentation?: import('@repo/api-contracts').AgentMessagePresentation,
       options?: StartChatOptions,
     ) => {
       const model =
@@ -298,11 +281,9 @@ export function useWorkSpaceValue({
       setPresentation(admission);
       const editorContext = captureEditorContext();
       return (async () => {
-        signal?.throwIfAborted();
         const doc = getCurrentDoc();
         const launch = captureAgentChatLaunch(service, documentId);
         await documentSync?.waitForReady(documentId);
-        signal?.throwIfAborted();
         if (getCurrentDoc() !== doc) throw new WorkspaceEditDeniedError();
         return startAgentChat(
           service,
@@ -310,12 +291,8 @@ export function useWorkSpaceValue({
             documentId,
             model,
             text,
-            ...(messagePresentation
-              ? { presentation: messagePresentation }
-              : {}),
             editorContext,
             ...(attachments.length ? { attachments } : {}),
-            ...(signal ? { signal } : {}),
           },
           launch,
         );
@@ -338,12 +315,7 @@ export function useWorkSpaceValue({
           publishView(admission, {
             kind: 'new-chat',
             modelId: model.id,
-            draft:
-              messagePresentation === 'hidden'
-                ? ''
-                : attachments.length < picked.length
-                  ? text
-                  : content,
+            draft: attachments.length < picked.length ? text : content,
             error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
           });
           throw error;
@@ -371,20 +343,6 @@ export function useWorkSpaceValue({
         : null,
       reloadModels() {
         if (service) void refetchModels();
-      },
-      async getTaskModelId() {
-        if (view.kind === 'new-chat' && view.modelId) return view.modelId;
-        const current = service
-          ? await service.listSessions(documentId, libraryId)
-          : listed;
-        if (view.kind === 'chat')
-          return (
-            current?.find((session) => session.sessionId === view.sessionId)
-              ?.model.id ??
-            queryCache.openedSessionModel(documentId, view.sessionId) ??
-            null
-          );
-        return current?.[0]?.model.id ?? null;
       },
       openChat() {
         if (!service) return;
@@ -430,13 +388,7 @@ export function useWorkSpaceValue({
         setView({ kind: 'chat', sessionId });
       },
       startChat(content, modelId, onSettled, options) {
-        const started = launchChat(
-          content,
-          modelId,
-          undefined,
-          undefined,
-          options,
-        );
+        const started = launchChat(content, modelId, options);
         if (!started) {
           onSettled?.(null);
           return false;
@@ -446,12 +398,6 @@ export function useWorkSpaceValue({
           () => onSettled?.(null),
         );
         return true;
-      },
-      startTask(content, modelId, signal, presentation) {
-        return (
-          launchChat(content, modelId, signal, presentation) ??
-          Promise.reject(new Error('No available AI model for this task.'))
-        );
       },
       showTokens() {
         observeFeature('tokens.panel');
@@ -477,7 +423,6 @@ export function useWorkSpaceValue({
     };
   }, [
     documentKey,
-    libraryId,
     mode,
     open,
     toggle,

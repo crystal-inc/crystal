@@ -17,6 +17,7 @@ type ProjectSnapshot = {
 type OpenPreview = (
   project: CodeProjectReference,
   ephemeral: boolean,
+  alreadyStarted?: true,
 ) => boolean;
 type ClosePreview = (project: CodeProjectReference) => Promise<void>;
 interface ProjectPorts {
@@ -34,7 +35,7 @@ interface ProjectPorts {
   closePreview?: ClosePreview;
 }
 type Entry = {
-  directory?: string;
+  alreadyStarted?: true;
   leaseId: string;
   ephemeral: boolean;
   selected: CodeProjectReference | null;
@@ -139,39 +140,10 @@ export function createCodeModeProject(ports: ProjectPorts) {
           for (const previous of retiring) await retire(previous);
           if (!active(current)) return;
           ports.assertCanEdit();
-          const result = await request(
-            current.directory
-              ? {
-                  action: 'connect_folder',
-                  directory: current.directory,
-                  add: true,
-                }
-              : { action: 'reserve', leaseId: current.leaseId },
-          );
-          if (current.directory) {
-            if (!('project' in result) || result.project.status !== 'ready')
-              throw new Error('Project folder could not be connected.');
-            let main: Pick<CodeProjectReference, 'id' | 'name'> =
-              result.project;
-            if (!result.project.connected) {
-              if (!active(current)) return;
-              const catalogue = await request({ action: 'list' });
-              if (!('projects' in catalogue))
-                throw new Error('Project list is unavailable.');
-              const connectedProject = catalogue.projects.find(
-                ({ connected }) => connected,
-              );
-              if (!connectedProject)
-                throw new Error('The main project is no longer connected.');
-              main = connectedProject;
-            }
-            current.selected = {
-              id: main.id,
-              name: main.name,
-              workspaceId: ports.workspaceId,
-            };
-            return;
-          }
+          const result = await request({
+            action: 'reserve',
+            leaseId: current.leaseId,
+          });
           if (!('reservation' in result))
             throw new Error('Project reservation is unavailable.');
           const reservation = result.reservation;
@@ -192,7 +164,10 @@ export function createCodeModeProject(ports: ProjectPorts) {
       }
       if (!active(current) || !current.selected) return;
       ports.assertCanEdit();
-      if (catalogueProject?.id === current.selected.id) {
+      if (
+        !current.alreadyStarted &&
+        catalogueProject?.id === current.selected.id
+      ) {
         await request({ action: 'get', projectId: current.selected.id });
         if (!active(current)) return;
         ports.assertCanEdit();
@@ -200,8 +175,10 @@ export function createCodeModeProject(ports: ProjectPorts) {
       if (!current.ephemeral) connected = current.selected;
       current.close = preview.close;
       current.previewAttempted = true;
-      if (!preview.open?.(current.selected, current.ephemeral))
-        throw new Error('Project preview could not be opened.');
+      const opened = current.alreadyStarted
+        ? preview.open?.(current.selected, current.ephemeral, true)
+        : preview.open?.(current.selected, current.ephemeral);
+      if (!opened) throw new Error('Project preview could not be opened.');
       current.opened = true;
       publish({ phase: 'opened', error: null });
     } catch (error) {
@@ -230,12 +207,12 @@ export function createCodeModeProject(ports: ProjectPorts) {
     !disposed && !!ports.execute && ports.isCurrent() && ports.isVisible();
   const createEntry = (
     selected: CodeProjectReference | null,
-    directory?: string,
+    alreadyStarted?: true,
   ): Entry => ({
     leaseId: crypto.randomUUID(),
-    ephemeral: !selected && !directory,
+    ephemeral: !selected,
     selected,
-    directory,
+    alreadyStarted,
     opened: false,
     previewAttempted: false,
     cancelled: false,
@@ -252,11 +229,15 @@ export function createCodeModeProject(ports: ProjectPorts) {
     });
     return current.pending;
   };
-  const openExisting = (project: CodeProjectReference) => {
+  const openExisting = (
+    project: CodeProjectReference,
+    alreadyStarted?: true,
+  ) => {
     if (project.workspaceId !== ports.workspaceId || !canStart())
       return Promise.resolve();
     if (entry && entry.selected?.id !== project.id) void leave(true);
-    entry ??= createEntry(project);
+    entry ??= createEntry(project, alreadyStarted);
+    if (alreadyStarted) entry.alreadyStarted = true;
     return ensure();
   };
   const discardProject = (project: CodeProjectReference) => {
@@ -306,10 +287,6 @@ export function createCodeModeProject(ports: ProjectPorts) {
         entry = createEntry(connected);
         return ensure();
       }
-    },
-    connectFolder(directory: string) {
-      if (!entry && canStart()) entry = createEntry(null, directory);
-      return ensure();
     },
     chooseSource() {
       if (!canStart()) return Promise.resolve();

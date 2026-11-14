@@ -156,19 +156,18 @@ it('returns a closed canvas PiP to the Code tab strip and keeps it closed when s
   expect(owner.isOpeningHidden('app')).toBe(true);
 });
 
-it('returns the displaced tab and hides only the new PiP tab on a drop', () => {
+it('keeps the displaced and current PiP views as Code tabs', () => {
   const { owner } = setup();
   const project = { kind: 'browser', id: null } as const;
   const docs = { kind: 'browser', id: 'docs' } as const;
   const page = { kind: 'design', id: 'page-1' } as const;
   const tabs = [project, docs, page];
-  owner.placeViewInPip(docs, false, tabs);
-  expect(owner.getDockLayout().detached).toEqual(docs);
-  owner.placeViewInPip(page, false, tabs);
-  expect(owner.getDockLayout().detached).toEqual(page);
+  owner.placeViewInPip(docs, tabs);
+  expect(owner.getPipView()).toEqual(docs);
+  owner.placeViewInPip(page, tabs);
+  expect(owner.getPipView()).toEqual(page);
   expect(owner.getMainView()).toEqual(project);
   owner.closePip();
-  expect(owner.getDockLayout().detached).toBeNull();
   expect(owner.getDockLayout().designTabs).toEqual(['page-1']);
 });
 
@@ -190,7 +189,7 @@ it('returns to the most recently active browser when its tab is also in PiP', ()
   const tabs = [CODE_PROJECT_TAB, CODE_CANVAS_TAB, docs, preview];
   owner.selectView(docs);
   owner.selectView(preview);
-  owner.placeViewInPip(docs, true, tabs);
+  owner.placeViewInPip(docs, tabs);
 
   owner.closeView(preview, tabs);
   expect(owner.getMainView()).toEqual(docs);
@@ -200,7 +199,7 @@ it('keeps the surviving page selected when the base page in PiP is deleted', () 
   const { owner } = setup();
   owner.setCanvasSource('first');
   owner.openCanvasTab('second');
-  owner.placeViewInPip(CODE_CANVAS_TAB, true, [
+  owner.placeViewInPip(CODE_CANVAS_TAB, [
     CODE_PROJECT_TAB,
     CODE_CANVAS_TAB,
     { kind: 'design', id: 'second' },
@@ -213,6 +212,29 @@ it('keeps the surviving page selected when the base page in PiP is deleted', () 
   expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
 });
 
+it('reconciles a removed base page when restoring a saved Code session', () => {
+  const { owner } = setup();
+  owner.setCanvasSource('first');
+  owner.openCanvasTab('second');
+  owner.placeViewInPip(CODE_CANVAS_TAB, [
+    CODE_PROJECT_TAB,
+    CODE_CANVAS_TAB,
+    { kind: 'design', id: 'second' },
+  ]);
+
+  const restored = createCodeModePresentation(
+    undefined,
+    undefined,
+    owner.capture(),
+  );
+  restored.restoreDockTabs(new Set(), new Set(['second']), null, 'second');
+  restored.refreshMode();
+  expect(restored.getDockLayout().canvasSourceId).toBe('second');
+  expect(restored.getDockLayout().designTabs).toEqual([]);
+  expect(restored.getMainView()).toEqual(CODE_CANVAS_TAB);
+  expect(restored.getPipView()).toEqual(CODE_PROJECT_TAB);
+});
+
 it('keeps the project in place when closing its canvas PiP and protects the final canvas', () => {
   const { owner } = setup();
   const pageIds = new Set(['first', 'second']);
@@ -223,7 +245,7 @@ it('keeps the project in place when closing its canvas PiP and protects the fina
   expect(owner.getMainView()).toEqual(second);
   expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
   owner.selectView(CODE_PROJECT_TAB);
-  owner.placeViewInPip(second, true, tabs());
+  owner.placeViewInPip(second, tabs());
 
   owner.closeCanvasTab(second, tabs());
   expect(owner.getMainView()).toEqual(CODE_PROJECT_TAB);
@@ -240,7 +262,7 @@ it('promotes the canvas already in PiP when closing the base canvas without chan
   owner.setCanvasSource('first');
   owner.openCanvasTab('second');
   owner.selectView(CODE_PROJECT_TAB);
-  owner.placeViewInPip({ kind: 'design', id: 'second' }, true, tabs());
+  owner.placeViewInPip({ kind: 'design', id: 'second' }, tabs());
   owner.closeCanvasTab(CODE_CANVAS_TAB, tabs());
 
   expect(owner.getMainView()).toEqual(CODE_PROJECT_TAB);
@@ -249,15 +271,26 @@ it('promotes the canvas already in PiP when closing the base canvas without chan
   expect(owner.getDockLayout().designTabs).toEqual([]);
 });
 
-it('returns a detached canvas to the Code tab strip when its page is opened again', () => {
+it('promotes a canvas from PiP when its page is opened again', () => {
   const { owner } = setup();
   const page = { kind: 'design', id: 'second' } as const;
   owner.setCanvasSource('first');
-  owner.placeViewInPip(page, false, [CODE_PROJECT_TAB, CODE_CANVAS_TAB, page]);
-  expect(owner.getDockLayout().detached).toEqual(page);
+  owner.placeViewInPip(page, [CODE_PROJECT_TAB, CODE_CANVAS_TAB, page]);
+  expect(owner.getPipView()).toEqual(page);
 
   owner.openCanvasTab('second');
-  expect(owner.getDockLayout().detached).toBeNull();
   expect(owner.getMainView()).toEqual(page);
+  expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
+});
+
+it('follows an external canvas page change without replacing the main project preview', () => {
+  const { owner } = setup();
+  owner.setCanvasSource('first');
+  const second = { kind: 'design', id: 'second' } as const;
+  owner.followCanvasPage('second');
+  expect(owner.getMainView()).toEqual(CODE_PROJECT_TAB);
+  expect(owner.getPipView()).toEqual(second);
+  owner.openCanvasTab('first');
+  expect(owner.getMainView()).toEqual(CODE_CANVAS_TAB);
   expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
 });

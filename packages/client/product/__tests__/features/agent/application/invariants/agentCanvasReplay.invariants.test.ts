@@ -1,6 +1,9 @@
 import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
-import type { AgentSessionEvent } from '@repo/api-contracts';
+import {
+  AgentSessionEventSchema,
+  type AgentSessionEvent,
+} from '@repo/api-contracts';
 import { createAgentTimelineStream } from '@/features/agent/application/agentTimelineStream';
 import { logArbitrary } from '../../domain/invariants/_agentEventArbitraries';
 
@@ -9,9 +12,10 @@ describe('canvas stream replay invariants', () => {
     'replaying any suffix preserves working canvas scopes and never adds a completed pulse',
     async (generated, cut) => {
       // Ready belongs to a connection, not to its replayable durable log.
-      const log = generated.filter(
-        (event) => event.payload.kind !== 'stream.ready',
-      );
+      const log = generated.flatMap((event) => {
+        const parsed = AgentSessionEventSchema.parse(event);
+        return parsed.payload.kind === 'stream.ready' ? [] : [parsed];
+      });
       const cursor = log.at(-1)?.seq ?? 0;
       const ready: AgentSessionEvent = {
         seq: cursor,

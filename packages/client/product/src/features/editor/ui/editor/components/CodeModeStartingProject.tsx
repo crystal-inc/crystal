@@ -26,7 +26,12 @@ function ProjectStartup({
     state.phase === 'choosing-source' ||
     state.phase === 'unavailable'
   )
-    return <CodeModeProjectStart onFocusChat={onFocusChat} />;
+    return (
+      <CodeModeProjectStart
+        onFocusChat={onFocusChat}
+        replaceMain={state.phase === 'choosing-source'}
+      />
+    );
   if (state.phase === 'opened') return null;
   return (
     <div

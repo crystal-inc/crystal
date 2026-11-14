@@ -2,6 +2,7 @@ import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { getClientHost } from '@/platform';
+import { browserMatchesAddress } from '../browser/browserContent';
 import { getCurrentDoc } from '../engine/currentDoc';
 import {
   useEditorTabsOwner,
@@ -41,7 +42,7 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
     return getClientHost().localAi?.registerCodeProjectWorkspace?.(
       document.id,
       principalId,
-      (project, signal) => {
+      async (project, signal) => {
         signal.throwIfAborted();
         const current = auth?.session.getSnapshot();
         const workspace = owner.controller.getSnapshot();
@@ -65,13 +66,39 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
           !content.adapter.signal.aborted &&
           content.adapter.browser?.workspaceId === ref.workspaceId &&
           content.adapter.browser.codeProject?.id === ref.id;
-        if (editor.isCodePresentationActive()) {
+        const code = editor.isCodePresentationActive();
+        const contents = editor.getContents(identity.key);
+        const hasProjectPreview = contents.some(matches);
+        const url =
+          project.runtime?.phase === 'ready' ? project.runtime.url : null;
+        if (url && !hasProjectPreview) {
+          const existing = contents.find(
+            ({ adapter }) =>
+              !adapter.signal.aborted &&
+              adapter.browser?.workspaceId === ref.workspaceId &&
+              (!code || adapter.descriptor.paneId === 'presentation') &&
+              browserMatchesAddress(adapter, url),
+          );
+          if (
+            existing &&
+            (!code ||
+              editor.selectCodeBrowser(existing.adapter.descriptor.viewId))
+          ) {
+            await existing.adapter.browser?.getSession()?.reload();
+            return;
+          }
+        }
+        if (code) {
           if (
             !matches(editor.getPresentedContent()) &&
-            !editor.openCodeProjectPreview(ref, project.connected === true)
+            !editor.openCodeProjectPreview(
+              ref,
+              project.connected === true,
+              true,
+            )
           )
             throw new Error('The project preview could not be opened.');
-        } else if (!editor.getContents(identity.key).some(matches)) {
+        } else if (!hasProjectPreview) {
           // An agent can repair a Design preview the user opened without navigating.
           return;
         }

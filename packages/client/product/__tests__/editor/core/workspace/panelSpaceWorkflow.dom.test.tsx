@@ -32,6 +32,7 @@ import {
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
@@ -2138,6 +2139,31 @@ it('keeps a newer Code page choice while an added page is still saving', async (
   ).toBeTruthy();
 });
 
+it('keeps Code tabs in sync when another editor action switches the canvas page', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const first = doc.getPages()[0]!;
+  const second = doc.addPage('Sketches');
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  measuredSplitGeometry();
+  render(persistedProduct([doc], { primaryLayout: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  const code = within(
+    screen.getByRole('tablist', { name: 'Code preview tabs' }),
+  );
+
+  fireEvent.click(code.getByRole('tab', { name: first.name }));
+  expect(
+    code.getByRole('tab', { name: first.name, selected: true }),
+  ).toBeTruthy();
+  act(() => useActivePageStore.getState().setActivePageId(second));
+  expect(
+    code.getByRole('tab', { name: 'Sketches', selected: true }),
+  ).toBeTruthy();
+  fireEvent.click(code.getByRole('tab', { name: first.name }));
+  expect(useActivePageStore.getState().activePageId).toBe(first.id);
+});
+
 it.each([true, false])(
   'changes the Design surface while keeping the app side (connected=%s)',
   async (connected) => {
@@ -2470,13 +2496,23 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
   expect(strip.getAllByRole('tab', { name: pageName })).toEqual([canvasTab]);
 
   const references = top.getByRole('tab', { name: 'References' });
+  expect(strip.queryByRole('tab', { name: 'References' })).toBeNull();
   for (let pass = 0; pass < 2; pass++) {
     fireEvent.pointerDown(references, { button: 0, clientX: 150, clientY: 20 });
-    fireEvent.pointerMove(window, { clientX: 240, clientY: 62 });
-    fireEvent.pointerMove(window, { clientX: 240, clientY: 62 });
-    fireEvent.pointerUp(window, { clientX: 240, clientY: 62 });
+    fireEvent.pointerMove(window, { clientX: 150, clientY: 57 });
+    fireEvent.pointerMove(window, { clientX: 150, clientY: 57 });
+    fireEvent.pointerUp(window, { clientX: 150, clientY: 57 });
   }
-  expect(strip.queryByRole('tab', { name: 'References' })).toBeNull();
+  const referencesTab = strip.getByRole('tab', {
+    name: 'References',
+    selected: true,
+  });
+  expect(strip.getAllByRole('tab', { name: 'References' })).toEqual([
+    referencesTab,
+  ]);
+  expect(top.getByRole('tab', { name: 'References' })).toBe(references);
+  expect(strip.getByRole('tab', { name: pageName })).toBe(canvasTab);
+  fireEvent.click(newTab);
   expect(strip.getByRole('tab', { name: 'New tab', selected: true })).toBe(
     newTab,
   );
@@ -2506,6 +2542,25 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
   startDrag(newTab);
   expect(document.querySelector('[data-space-dock-target="pip"]')).toBeNull();
   fireEvent.pointerUp(window, { clientX: 500, clientY: 200 });
+
+  fireEvent.pointerDown(references, { button: 0, clientX: 150, clientY: 20 });
+  fireEvent.pointerMove(window, { clientX: 500, clientY: 200 });
+  fireEvent.pointerMove(window, { clientX: 500, clientY: 200 });
+  const pipTarget = document.querySelector<HTMLElement>(
+    '[data-space-dock-target="pip"]',
+  )!;
+  const pipCenter = {
+    clientX:
+      parseFloat(pipTarget.style.left) + parseFloat(pipTarget.style.width) / 2,
+    clientY:
+      parseFloat(pipTarget.style.top) + parseFloat(pipTarget.style.height) / 2,
+  };
+  fireEvent.pointerMove(window, pipCenter);
+  fireEvent.pointerUp(window, pipCenter);
+  expect(strip.getByRole('tab', { name: 'References' })).toBe(referencesTab);
+  expect(strip.getByRole('tab', { name: 'New tab', selected: true })).toBe(
+    newTab,
+  );
 
   dragTo(browserTab, 'pip');
   expect(strip.getByRole('tab', { name: 'Browser' })).toBe(browserTab);
@@ -2538,9 +2593,7 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
   expect(strip.getByRole('tab', { name: 'Browser' })).toBe(browserTab);
   const canvasPip = screen.getByRole('region', { name: 'Canvas preview' });
   fireEvent.click(
-    canvasPip.querySelector(
-      '[aria-label="Return picture-in-picture to tabs"]',
-    )!,
+    canvasPip.querySelector('[aria-label="Close picture-in-picture"]')!,
   );
   expect(strip.getByRole('tab', { name: 'Sketches' })).toBe(pageTab);
   fireEvent.click(browserTab);
@@ -2609,9 +2662,11 @@ it.each([false, true])(
     const bounds = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
     const measureElement = bounds.getMockImplementation()!;
     bounds.mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains('editor-tab-slot')
-        ? new DOMRect(100, 0, 100, 42)
-        : measureElement.call(this);
+      if (this.hasAttribute('data-code-preview-strip'))
+        return new DOMRect(100, 50, 800, 28);
+      if (this.classList.contains('editor-tab-slot'))
+        return new DOMRect(100, 0, 100, 42);
+      return measureElement.call(this);
     });
     render(persistedProduct([doc], { primaryLayout: true }));
     fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
@@ -2690,7 +2745,7 @@ it('uses the last active Code tab when moving views into PiP', async () => {
   const closePip = async () =>
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Return picture-in-picture to tabs',
+        name: 'Close picture-in-picture',
       }),
     );
   fireEvent.click(a);
@@ -2751,7 +2806,7 @@ it('restores the active Code browser and closed PiP after reopening the document
   const canvas = screen.getByRole('region', { name: 'Canvas preview' });
   fireEvent.click(
     within(canvas).getByRole('button', {
-      name: 'Return picture-in-picture to tabs',
+      name: 'Close picture-in-picture',
     }),
   );
   const sketches = screen.getByRole('tab', { name: 'Sketches' });
@@ -2847,7 +2902,7 @@ it('shows PiP in Code tab menus and only a close button on Space tabs', async ()
   fireEvent.click(
     await within(
       screen.getByRole('region', { name: 'Canvas preview' }),
-    ).findByRole('button', { name: 'Return picture-in-picture to tabs' }),
+    ).findByRole('button', { name: 'Close picture-in-picture' }),
   );
 
   await browserTool.open('docs');

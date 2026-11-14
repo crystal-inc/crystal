@@ -437,7 +437,7 @@ function useOwnedEditorSpace(
   const presentationRef = useRef<Presentation>(undefined);
   const projectPreviewOpener = useRef<{
     workspaceKey: string | undefined;
-    open(project: CodeProjectReference): Promise<void>;
+    open(project: CodeProjectReference, alreadyStarted?: true): Promise<void>;
     isMain(project: CodeProjectReference): boolean;
   } | null>(null);
   const [codeBrowsers, setCodeBrowsers] = useState<CodeBrowserTabs | null>(
@@ -528,6 +528,7 @@ function useOwnedEditorSpace(
             .map((tab) => tab.id),
         ),
         codeBrowsersRef.current?.activeViewId,
+        snapshot?.activeTabId,
       );
     }
   };
@@ -1655,7 +1656,10 @@ function useOwnedEditorSpace(
       return true;
     },
     bindCodeProjectPreview(
-      open: (project: CodeProjectReference) => Promise<void>,
+      open: (
+        project: CodeProjectReference,
+        alreadyStarted?: true,
+      ) => Promise<void>,
       isMain: (project: CodeProjectReference) => boolean,
     ) {
       const binding = { workspaceKey: currentWorkspaceKey(), open, isMain };
@@ -1665,7 +1669,11 @@ function useOwnedEditorSpace(
           projectPreviewOpener.current = null;
       };
     },
-    openCodeProjectPreview(project: CodeProjectReference, main?: boolean) {
+    openCodeProjectPreview(
+      project: CodeProjectReference,
+      main?: boolean,
+      alreadyStarted?: true,
+    ) {
       const binding = projectPreviewOpener.current;
       const shown = currentPresentation();
       if (
@@ -1680,7 +1688,8 @@ function useOwnedEditorSpace(
       if (main ?? binding.isMain(project)) {
         closeCodeProjectBrowser(project);
         if (!selectCodeBrowser(null)) return false;
-        void binding.open(project);
+        if (alreadyStarted) void binding.open(project, true);
+        else void binding.open(project);
         return true;
       }
       const existing = findCodeProjectBrowser(project);
@@ -1697,7 +1706,7 @@ function useOwnedEditorSpace(
         content.close();
         return false;
       }
-      tabsOwner.previews.entry(project).open();
+      if (!alreadyStarted) tabsOwner.previews.entry(project).open();
       return true;
     },
     closeCodeProjectBrowser,
