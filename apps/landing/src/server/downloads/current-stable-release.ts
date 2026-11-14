@@ -19,9 +19,16 @@ const releaseSchema = z.object({
 });
 
 type StableRelease = {
-  version: string;
-  appleSilicon: string;
-  intel: string;
+  readonly version: string;
+  readonly appleSilicon: string;
+  readonly intel: string;
+};
+
+// Pin both chips to one published release so API failures still allow installs.
+const FALLBACK_RELEASE: StableRelease = {
+  version: '2.0.0',
+  appleSilicon: `https://github.com/${REPOSITORY}/releases/download/stable-43615095565/Crystal_2.0.0_darwin-aarch64.dmg`,
+  intel: `https://github.com/${REPOSITORY}/releases/download/stable-43615095565/Crystal_2.0.0_darwin-x86_64.dmg`,
 };
 
 function getInstallers(value: unknown): StableRelease | null {
@@ -55,7 +62,7 @@ function getInstallers(value: unknown): StableRelease | null {
   };
 }
 
-export async function currentStableRelease(): Promise<StableRelease | null> {
+export async function currentStableRelease(): Promise<StableRelease> {
   const options = {
     headers: {
       accept: 'application/vnd.github+json',
@@ -69,8 +76,31 @@ export async function currentStableRelease(): Promise<StableRelease | null> {
   };
   try {
     const response = await fetch(LATEST_RELEASE_URL, options);
-    return response.ok ? getInstallers(await response.json()) : null;
-  } catch {
-    return null;
+    const release = response.ok ? getInstallers(await response.json()) : null;
+    if (release) return release;
+
+    console.error({
+      event: 'downloads.release-fallback',
+      reason: response.ok ? 'invalid-release' : 'http-error',
+      fallbackVersion: FALLBACK_RELEASE.version,
+      status: response.status,
+      githubRequestId:
+        response.headers.get('x-github-request-id')?.slice(0, 128) ?? null,
+      rateLimitRemaining:
+        response.headers.get('x-ratelimit-remaining')?.slice(0, 32) ?? null,
+      rateLimitReset:
+        response.headers.get('x-ratelimit-reset')?.slice(0, 32) ?? null,
+    });
+  } catch (error) {
+    console.error({
+      event: 'downloads.release-fallback',
+      reason: 'request-failed',
+      fallbackVersion: FALLBACK_RELEASE.version,
+      errorName:
+        error instanceof Error || error instanceof DOMException
+          ? error.name.slice(0, 80)
+          : 'UnknownError',
+    });
   }
+  return FALLBACK_RELEASE;
 }
