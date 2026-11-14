@@ -82,9 +82,13 @@ describe('AccessInviteForm', () => {
     await user.clear(input);
     await user.type(input, 'other@example.com');
     await user.click(screen.getByRole('button', { name: 'Get access' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Check your email' }),
-    ).toBeTruthy();
+    const heading = await screen.findByRole('heading', {
+      name: 'Check your email',
+      description: 'other@example.com',
+    });
+    const card = heading.closest('[data-invite-confirmation]');
+    expect(card?.contains(screen.getByText('other@example.com'))).toBe(true);
+    expect(document.activeElement).toBe(heading);
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('form')).toBeNull();
     expect(fetchMock).toHaveBeenLastCalledWith(

@@ -53,6 +53,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Let the confirmation follow Safari’s visible viewport instead of the full-height body. */
+body:has([data-invite-confirmation]) {
+  min-height: 0;
+}
+
 ::selection {
   background: var(--color-ink);
   color: #ffffff;
