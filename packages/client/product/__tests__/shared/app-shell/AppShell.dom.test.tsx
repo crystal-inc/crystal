@@ -239,6 +239,24 @@ describe('AppShell geometry', () => {
     expect(panel.style.width).toBe(`${NAVIGATION_PANEL_DEFAULT_WIDTH}px`);
   });
 
+  it('isolates its layers so overlays portaled to the page draw above it', () => {
+    render(
+      <ShellProvider>
+        <AppShell.Frame aria-label='Isolated shell'>
+          <AppShell.Main>Workspace</AppShell.Main>
+        </AppShell.Frame>
+      </ShellProvider>,
+    );
+
+    // The titlebar's tab strip sits above z-50 inside the shell; only an
+    // isolated frame keeps it under a dialog portaled to <body>.
+    expect(
+      screen
+        .getByRole('region', { name: 'Isolated shell' })
+        .classList.contains('isolate'),
+    ).toBe(true);
+  });
+
   it('removes collapsed panel content and landmarks from the accessibility tree', () => {
     render(
       <ShellProvider leftCollapsed rightCollapsed>
