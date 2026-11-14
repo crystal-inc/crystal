@@ -632,11 +632,14 @@ export class RenderCoreCanvasEngine {
     const labelHitProvider: EnginePlugin & {
       hitTestLabel(x: number, y: number): string | null;
       hitTestLabelDistance(x: number, y: number): number | null;
+      hitTestWorkingIndicator(x: number, y: number): string | null;
     } = {
       name: 'containerLabels',
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
+      hitTestWorkingIndicator: (x, y) =>
+        this.graphBinding.hitTestWorkingIndicator(x, y),
       hitTestLabelDistance: (x, y) =>
         this.graphBinding.hitTestLabelDistance(x, y),
     };

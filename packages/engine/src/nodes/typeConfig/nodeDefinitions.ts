@@ -122,7 +122,10 @@ export const NODE_TYPE_DEFINITIONS = {
         removesDefaultFillsWhenWrappingExistingNodes: true,
       },
       selection: { prefersWholeMarqueeSelection: true },
-      display: { hidesChildContainerLabels: true },
+      display: {
+        containerLabelFontSizePx: 10,
+        hidesChildContainerLabels: true,
+      },
     },
   ),
   group: defineNodeTypeWithoutCreationProperties(GROUP_DEFAULTS, null, {

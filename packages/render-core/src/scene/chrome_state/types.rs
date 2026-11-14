@@ -130,6 +130,8 @@ pub struct ChromeLabel {
     pub color: u32,
     pub align: ChromeLabelAlign,
     pub text: String,
+    /// The producer has already checked the available edge width.
+    pub fit_based_visibility: bool,
     /// Draw the glyphs inside a bordered tag (a section's name). `None`: plain
     /// glyphs. The producer sizes the tag, so the click quad it hit-tests and
     /// the tag painted here are one size.

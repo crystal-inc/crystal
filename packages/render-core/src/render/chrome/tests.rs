@@ -1285,6 +1285,7 @@ fn label_at(anchor: (f32, f32), gap_px: f32, font_size: f32, color: u32, text: &
         color,
         align: ChromeLabelAlign::Start,
         text: text.to_string(),
+        fit_based_visibility: false,
         pill: None,
     }
 }
@@ -1306,6 +1307,26 @@ fn paint_label(label: ChromeLabel, size: (i32, i32), viewport: &Viewport) -> ski
         true,
     );
     surface.image_snapshot()
+}
+
+#[test]
+fn fit_based_labels_paint_when_only_ordinary_labels_are_gated() {
+    let mut surface = skia_safe::surfaces::raster_n32_premul((160, 120)).unwrap();
+    surface.canvas().clear(Color::WHITE);
+    let label = ChromeLabel {
+        fit_based_visibility: true,
+        ..label_at((30.0, 50.0), 6.0, 11.0, 0x000000FF, "Frame")
+    };
+    let gated = label_at((30.0, 90.0), 6.0, 11.0, 0x000000FF, "Size");
+    paint_chrome(
+        surface.canvas(),
+        &ChromeState { labels: vec![label, gated], ..ChromeState::default() },
+        &vp(1.0, 1.0),
+        &FontStore::with_bundled(),
+        false,
+    );
+    let (_, top, _, bottom) = painted_bounds(&surface.image_snapshot());
+    assert!(top < bottom && bottom < 50);
 }
 
 /// The one pixel read in this module: `(r, g, b, a)` unpremultiplied at

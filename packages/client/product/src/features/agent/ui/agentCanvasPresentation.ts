@@ -1,8 +1,8 @@
 import { createAgentScenePresentation } from './scene-presentation/AgentScenePresentation';
 import type { ScenePresentationReader } from './scene-presentation/captureScenePresentation';
 import {
-  containerLabelAccessoryPlacement,
-  type ContainerLabelPresentation,
+  CONTAINER_WORKING_INDICATOR_SIZE_PX,
+  type ContainerWorkingIndicator,
   type SceneReveal,
   type CanvasAnimationPort,
   type CanvasAnimationInstance,
@@ -42,7 +42,8 @@ export interface AgentCanvasPresentationSource extends AgentImageRevealSource {
   getAncestorIds?(id: string): readonly string[];
   setReveals?(reveals: readonly SceneReveal[]): void;
   getRootIds(): readonly string[];
-  getFrameLabel(id: string): ContainerLabelPresentation | null;
+  getWorkingIndicator(id: string): ContainerWorkingIndicator | null;
+  setWorkingFrames(ids: readonly string[]): void;
   subscribeFrameLabels?(listener: () => void): () => void;
   getFrameIds(ids: readonly string[]): readonly string[];
   subscribeGeometry(listener: () => void): () => void;
@@ -334,7 +335,6 @@ export function mountAgentCanvasPresentation(
             clipId: 'loader',
             elapsedMs: now - loader.start,
             placement: loader.placement,
-            visibility: 'labels',
             tints: tints.map((tint) =>
               agentCanvasTintAlpha(tint, loader.opacity),
             ),
@@ -349,11 +349,10 @@ export function mountAgentCanvasPresentation(
       publish();
       return;
     }
-    // The renderer owns eligibility/collision and resolves this accessory in
-    // the same chrome frame. Both anchors come from its original world placement.
+    // Use the same resolved indicator that the renderer uses for hover.
     for (const [id, frame] of workingFrames) {
-      const label = source.getFrameLabel(id);
-      if (!label) {
+      const indicator = source.getWorkingIndicator(id);
+      if (!indicator) {
         if (frame.loader) frame.loader.placement = undefined;
         continue;
       }
@@ -361,24 +360,27 @@ export function mountAgentCanvasPresentation(
         start: performance.now(),
         generation: ++loaderGeneration,
         placement: undefined,
-        opacity: label.opacity,
+        opacity: indicator.opacity,
       });
-      const { worldAnchor, offsetCssPx, angleRad } =
-        containerLabelAccessoryPlacement(label, 8);
+      const { worldAnchor, offsetCssPx, angleRad } = indicator;
       loader.placement = {
         kind: 'screen',
         worldAnchor: [worldAnchor.x, worldAnchor.y],
         offsetCssPx: [offsetCssPx.x, offsetCssPx.y],
-        sizeCssPx: [8, 8],
+        sizeCssPx: [
+          CONTAINER_WORKING_INDICATOR_SIZE_PX,
+          CONTAINER_WORKING_INDICATOR_SIZE_PX,
+        ],
         rotation: angleRad,
       };
-      loader.opacity = label.opacity;
+      loader.opacity = indicator.opacity;
     }
     publish();
   };
   const updateChrome = () => {
     rebindPage();
     updateWorkingFrames();
+    source.setWorkingFrames(hidden ? [] : [...workingFrames.keys()]);
     updateLoader();
   };
   const tick = (now: number) => {
@@ -749,6 +751,7 @@ export function mountAgentCanvasPresentation(
   const onVisibility = () => {
     hidden = documentIsHidden();
     if (hidden) {
+      source.setWorkingFrames([]);
       imageReveal.clear();
       clearSceneMotion();
       pendingEffects.clear();
@@ -801,6 +804,7 @@ export function mountAgentCanvasPresentation(
     cache.dispose();
     effects.clear();
     workingFrames.clear();
+    source.setWorkingFrames([]);
     animations.dispose();
   };
 }
