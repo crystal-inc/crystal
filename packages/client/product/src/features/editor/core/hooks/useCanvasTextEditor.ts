@@ -3,7 +3,13 @@ import { getCurrentPresence } from '../engine/presenceProvider';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { withCanvasHistoryOwner } from '../workspace/useUndo';
 import { captureActiveTextCreationProperties } from '../text-creation-properties/captureCurrentTextCreationProperties';
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import { effectiveSceneGraph } from '@repo/renderer';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '../engine/currentLocalScene';
 import type { XmlFragment } from 'yjs';
 import { useStore } from 'zustand';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
@@ -32,6 +38,61 @@ export function useCanvasTextNode(nodeId: string) {
     (listener) => graph?.subscribeNode(nodeId, listener) ?? (() => {}),
     () => graph?.getNode(nodeId),
   );
+}
+
+/**
+ * The scene the canvas DRAWS for the editing view: the document plus this
+ * view's LocalScene projections, auto layout settled privately included. A
+ * text editor placed from the document alone sits where the node was last
+ * written, not where its layout draws it. Re-renders on any change to either,
+ * since a layout can move an ancestor without touching the text node.
+ */
+export function useCanvasEffectiveGraph(): SceneGraphLike | null {
+  const { session, ports } = useTextEditingOwner();
+  const graph = useStore(ports.scene, (state) => state.graph);
+  const store = useMemo(() => {
+    const localScene = () =>
+      session ? session.getLocalScene() : getCurrentLocalScene();
+    const subscribeRebind = (listener: () => void) =>
+      session
+        ? session.subscribeRenderer(listener)
+        : subscribeCurrentLocalScene(listener);
+    const state = { revision: 0 };
+    return {
+      localScene,
+      getSnapshot: () => state.revision,
+      subscribe(notify: () => void) {
+        const invalidate = () => {
+          state.revision += 1;
+          notify();
+        };
+        let releaseScene: (() => void) | undefined;
+        const bind = () => {
+          releaseScene?.();
+          releaseScene = localScene()?.subscribe(invalidate);
+        };
+        const releaseRebind = subscribeRebind(() => {
+          bind();
+          invalidate();
+        });
+        const releaseGraph = graph?.subscribeAll(invalidate);
+        bind();
+        return () => {
+          releaseRebind();
+          releaseScene?.();
+          releaseGraph?.();
+        };
+      },
+    };
+  }, [session, graph]);
+  const revision = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  return useMemo(() => {
+    void revision;
+    const local = store.localScene();
+    return graph && local?.isBasedOn(graph)
+      ? effectiveSceneGraph(graph, local)
+      : graph;
+  }, [graph, store, revision]);
 }
 
 /** Semantic editing actions read their owned state at invocation, never a UI store handle. */

@@ -1,5 +1,6 @@
 import {
   useCanvasEditingNodeId,
+  useCanvasEffectiveGraph,
   useCanvasTextEditingActions,
   useCanvasTextEditorState,
   useCanvasTextNode,
@@ -11,7 +12,7 @@ import {
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   LocalMutationDeniedError,
-  type SceneGraph,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
 import { useMountEffect } from '@repo/shared/react';
 import { getWorldTransform } from '@repo/engine/geometry';
@@ -53,7 +54,7 @@ interface ScreenRect {
 function computeNodeScreenRect(
   nodeId: string,
   viewport: ViewportState,
-  graph: SceneGraph | null,
+  graph: SceneGraphLike | null,
   origin: { x: number; y: number },
 ): ScreenRect | null {
   try {
@@ -169,12 +170,10 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // re-renders when nodeId, the subscribed node (via useSceneNode above), or
   // viewport (x/y/scale) changes; computing rect inline produces the same
   // result without the extra render cycle the useState path forces.
-  const rect = computeNodeScreenRect(
-    nodeId,
-    viewport,
-    actions.getGraph(),
-    origin,
-  );
+  // Placed where the canvas DRAWS the node — the effective scene, auto
+  // layout included — not where the document last stored it.
+  const effectiveGraph = useCanvasEffectiveGraph();
+  const rect = computeNodeScreenRect(nodeId, viewport, effectiveGraph, origin);
 
   // The host div must always be rendered (even if position is unknown) so
   // the ref is set before the mount effect runs. We hide it until positioned.
