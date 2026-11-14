@@ -164,6 +164,10 @@ export function buildHtmlDocument(
       );
     return url;
   };
+  const programFill = (nodeId: string, fillIndex: number): string | null => {
+    const url = options.resources?.programFill?.(nodeId, fillIndex) ?? null;
+    return url && inlineImage(url) ? url : null;
+  };
   const useFont = (nodeId: string, tuple: HtmlFontTuple): void => {
     const key = JSON.stringify(tuple);
     if (usedFonts.has(key)) return;
@@ -607,6 +611,7 @@ export function buildHtmlDocument(
             nextId,
             (src) => image(node.id, src),
             warnNode,
+            (fillIndex) => programFill(node.id, fillIndex),
           ),
           tokens,
         );
