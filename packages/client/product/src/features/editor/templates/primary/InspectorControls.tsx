@@ -14,11 +14,6 @@ import {
   CONTROL_TILE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from '@/shared/app-shell';
-import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
-
-/** The zoom capsule's distance from the canvas's bottom: the toolbar's, so both rest on one line. */
-export const ZOOM_CAPSULE_BOTTOM = TOOLBAR_EDGE_GAP;
-
 export function EditorZoomControl() {
   const editor = useEditorSpace();
   const session = useSharedInspectorSession();

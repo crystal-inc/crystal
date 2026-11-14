@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Check } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -17,7 +16,6 @@ import { onboardingStepLabel } from '../core/onboardingFlow';
  */
 export function OnboardingTasks() {
   const session = useOnboardingSession();
-  const [open, setOpen] = useState(true);
   if (!session) return null;
   const currentIndex = session.steps.indexOf(session.current);
   return (
@@ -28,44 +26,38 @@ export function OnboardingTasks() {
       className='pointer-events-auto flex flex-col p-1'
       style={{ width: CANVAS_SIDEBAR_DEFAULT_WIDTH }}
     >
-      <div className={cn('flex flex-col', open && 'pb-1')}>
-        <CardSectionHeading
-          id='onboarding-tasks-heading'
-          open={open}
-          onToggle={() => setOpen((value) => !value)}
-        >
+      <div className='flex flex-col pb-1'>
+        <CardSectionHeading id='onboarding-tasks-heading'>
           Tasks
         </CardSectionHeading>
-        {open ? (
-          <ol className='flex flex-col gap-0.5 px-1'>
-            {session.steps.map((step, index) => {
-              const current = index === currentIndex;
-              const done = index < currentIndex || index < session.reached;
-              const reachable = index <= session.reached && !current;
-              return (
-                <li key={step}>
-                  <AppShell.Menu.Button
-                    emphasis='content'
-                    pressed={current}
-                    aria-current={current ? 'step' : undefined}
-                    aria-description={done && !current ? 'Done' : undefined}
-                    disabled={!reachable || session.saving}
-                    onClick={() => session.goTo(step)}
-                  >
-                    <span className='flex min-w-0 flex-1 items-center gap-1.5'>
-                      <StepMark
-                        state={current ? 'current' : done ? 'done' : 'todo'}
-                      />
-                      <span className='truncate'>
-                        {onboardingStepLabel(step)}
-                      </span>
+        <ol className='flex flex-col gap-0.5 px-1'>
+          {session.steps.map((step, index) => {
+            const current = index === currentIndex;
+            const done = index < currentIndex || index < session.reached;
+            const reachable = index <= session.reached && !current;
+            return (
+              <li key={step}>
+                <AppShell.Menu.Button
+                  emphasis='content'
+                  pressed={current}
+                  aria-current={current ? 'step' : undefined}
+                  aria-description={done && !current ? 'Done' : undefined}
+                  disabled={!reachable || session.saving}
+                  onClick={() => session.goTo(step)}
+                >
+                  <span className='flex min-w-0 flex-1 items-center gap-1.5'>
+                    <StepMark
+                      state={current ? 'current' : done ? 'done' : 'todo'}
+                    />
+                    <span className='truncate'>
+                      {onboardingStepLabel(step)}
                     </span>
-                  </AppShell.Menu.Button>
-                </li>
-              );
-            })}
-          </ol>
-        ) : null}
+                  </span>
+                </AppShell.Menu.Button>
+              </li>
+            );
+          })}
+        </ol>
       </div>
     </FloatingContainer>
   );
