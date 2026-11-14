@@ -21,7 +21,7 @@ Production is the `crystal-landing` Cloudflare Worker on the Custom Domain `crys
 3. In D1, create a database named `crystal-waitlist` in Western Europe and copy its Database ID into `wrangler.jsonc`.
 4. Create a Cloudflare API token with Workers Scripts, Workers Routes, and D1 edit access, restricted to the account and the `crystal.design` zone.
 5. In GitHub, create the `production` environment and add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as environment secrets.
-6. Merge or push the deployment configuration to `main`. After validation passes, GitHub Actions applies D1 migrations, creates or updates the Worker, and Cloudflare attaches `crystal.design`, provisions its DNS record, and issues TLS.
+6. Merge the deployment configuration to `main`, then run **Landing CI and deployment** from `main` in GitHub Actions. After validation passes, the workflow applies D1 migrations and creates or updates the Worker. Cloudflare attaches `crystal.design`, provisions its DNS record, and issues TLS.
 
 The D1 Database ID is a non-secret resource identifier and belongs in `wrangler.jsonc`. Do not store the Cloudflare token or account ID in repository files. Pull requests build and validate without any production credentials and do not publish preview Workers.
 
