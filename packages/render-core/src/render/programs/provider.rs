@@ -20,6 +20,9 @@ pub struct ProgramFrame {
     pub pressed: bool,
     /// Advances once per rendered frame; a stateful fill steps once per value.
     pub frame: u64,
+    /// The frame is held still: a stateful fill draws its FIRST frame on its
+    /// own buffers (as an export does) instead of stepping a live state.
+    pub frozen: bool,
 }
 
 impl ProgramFrame {
@@ -429,6 +432,11 @@ impl ProgramProvider for LivePrograms<'_> {
         }
         let state = if !store.has_state_pass(fill.wire_id) {
             None
+        } else if self.frame.frozen {
+            // Held still: the first frame, computed on fresh buffers, never a
+            // live state (which would keep whatever step it had reached).
+            let mut alloc = |w: i32, h: i32| allocate_on_device(canvas, w, h);
+            Some(store.first_state(fill.wire_id, fill.knobs, &inputs, &mut alloc)?)
         } else if canvas.recording_context().is_some() {
             // The live tiles draw on the GPU: only a GPU canvas allocates and
             // advances state, on its own device.

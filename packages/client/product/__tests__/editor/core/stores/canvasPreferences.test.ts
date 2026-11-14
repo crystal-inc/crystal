@@ -60,6 +60,22 @@ describe('canvas preferences', () => {
     });
   });
 
+  it('plays program animation unless a stored preference turned it off', async () => {
+    // Stored before the setting existed: programs animate.
+    window.localStorage.setItem(
+      `editor:${EDITOR_STORAGE_KEYS.canvasPreferences}`,
+      JSON.stringify({ background: { pattern: 'plain', color: '#112233' } }),
+    );
+    vi.resetModules();
+    const before = await import('@/features/editor/core/stores/canvasPreferences');
+    expect(before.useCanvasPreferencesStore.getState().programAnimation).toBe(true);
+
+    before.useCanvasPreferencesStore.getState().setProgramAnimation(false);
+    vi.resetModules();
+    const after = await import('@/features/editor/core/stores/canvasPreferences');
+    expect(after.useCanvasPreferencesStore.getState().programAnimation).toBe(false);
+  });
+
   it('persists locally without writing Yjs, undo, or a peer-visible root', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'local-canvas-preferences' });
     const updateListener = vi.fn();
@@ -87,6 +103,7 @@ describe('canvas preferences', () => {
       background: { pattern: 'plain', color: '#112233' },
       autocomplete: 'off',
       autocompletePropagation: true,
+      programAnimation: true,
       propagationChoiceVersion: 2,
     });
 

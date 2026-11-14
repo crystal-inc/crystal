@@ -128,7 +128,10 @@ import {
   AppWindow as IconoirAppWindow,
   SkipNext as IconoirSkipNext,
 } from 'iconoir-react';
-import { Play as IconoirPlaySolid } from 'iconoir-react/solid';
+import {
+  Pause as IconoirPauseSolid,
+  Play as IconoirPlaySolid,
+} from 'iconoir-react/solid';
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, 'strokeWidth'> & {
   size?: string | number;
@@ -359,6 +362,7 @@ export const Pin = createIcon(IconoirPin, 'Pin');
 export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
 export const Play = createIcon(IconoirPlay, 'Play');
 export const PlaySolid = createIcon(IconoirPlaySolid, 'PlaySolid');
+export const PauseSolid = createIcon(IconoirPauseSolid, 'PauseSolid');
 export const Pause = createIcon(IconoirPause, 'Pause');
 export const Volume = createIcon(IconoirSoundHigh, 'Volume');
 export const VolumeOff = createIcon(IconoirSoundOff, 'VolumeOff');

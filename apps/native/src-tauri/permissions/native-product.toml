@@ -41,6 +41,7 @@ commands.allow = [
   "read_canvas_output_geometry",
   "capture_canvas_window",
   "set_debug_tiles",
+  "set_programs_paused",
   "set_phantom_check",
   "register_font",
   "register_asset",

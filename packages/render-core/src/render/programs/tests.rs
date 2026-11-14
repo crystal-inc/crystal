@@ -499,6 +499,7 @@ fn frame_builtins_map_the_pointer_into_node_space_and_scale_pixels() {
         prev_pointer_world: None,
         pressed: true,
         frame: 7,
+        frozen: false,
     };
     // A node at (100, 50), drawn at twice its size by its ancestors.
     let world = Matrix::translate((100.0, 50.0)) * Matrix::scale((2.0, 2.0));

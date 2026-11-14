@@ -5,6 +5,7 @@ import {
   CursorManager,
   SnapGuideStore,
   NavigationHandler,
+  ProgramInteractionHandler,
   CreationHandler,
   ClipboardHandler,
   SelectionHandler,
@@ -73,6 +74,7 @@ export function createRenderCoreEngine(
   engine.systems.register(new SnapGuideStore());
 
   // Interaction handlers — the eyedropper reads the Skia surface.
+  engine.interactions.register(new ProgramInteractionHandler());
   engine.interactions.register(new NavigationHandler());
   engine.interactions.register(new CreationHandler());
   engine.interactions.register(new PenCreationHandler());
@@ -99,7 +101,8 @@ export function createRenderCoreEngine(
         }
         return stageImage(doc, file);
       },
-      onDropError: () => notify('Could not add one or more images.', { severity: 'error' }),
+      onDropError: () =>
+        notify('Could not add one or more images.', { severity: 'error' }),
     }),
   );
   engine.interactions.register(

@@ -62,6 +62,16 @@ pub extern "C" fn set_debug_tiles(on: u32) {
     });
 }
 
+/// Pause (1) or resume (0) program animation on the canvas.
+#[no_mangle]
+pub extern "C" fn set_programs_paused(paused: u32) {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.set_programs_paused(paused != 0);
+        }
+    });
+}
+
 #[no_mangle]
 pub extern "C" fn set_phantom_check(on: u32) {
     with_state_mut(|state| {
