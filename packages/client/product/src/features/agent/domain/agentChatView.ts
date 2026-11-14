@@ -221,7 +221,9 @@ function itemViews(
   fileDeviceId?: string,
 ): readonly AgentChatItemView[] {
   const visibleItems = items.filter(
-    (item) => item.kind !== 'tool' || !HIDDEN_AGENT_CHAT_TOOLS.has(item.name),
+    (item) =>
+      item.kind !== 'tool' ||
+      (item.status !== 'failed' && !HIDDEN_AGENT_CHAT_TOOLS.has(item.name)),
   );
   const previewOutcomes = projectPreviewOutcomes(visibleItems);
   const childPositions = new Map(

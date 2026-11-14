@@ -3,7 +3,14 @@ import {
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -19,6 +26,7 @@ import {
 } from '@/features/onboarding/dev/onboardingReplay';
 import { act } from '@testing-library/react';
 import type { LocalAiHost } from '@/platform';
+import { CONTROL_ROW_INSET, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), complete: vi.fn() }));
 const analytics = vi.hoisted(() => ({ track: vi.fn(), complete: vi.fn() }));
@@ -101,6 +109,33 @@ function setup(userId = 'first', client?: QueryClient, blocking = true) {
 }
 
 describe('in-editor onboarding', () => {
+  it('keeps Tasks expanded with a static heading', async () => {
+    transport.get.mockResolvedValue(pending());
+    const { user } = setup();
+    const tasks = within(await screen.findByRole('region', { name: 'Tasks' }));
+    const heading = tasks.getByRole('heading', { name: 'Tasks' });
+    expect(within(heading).queryByRole('button')).toBeNull();
+    await user.click(heading);
+    expect(tasks.getAllByRole('listitem').length).toBeGreaterThan(0);
+  });
+
+  it('places zoom at the top-right of the canvas and resets it to 100%', async () => {
+    transport.get.mockResolvedValue(pending());
+    const { user } = setup();
+    const zoom = await screen.findByRole('button', {
+      name: 'Reset zoom, 100%',
+    });
+    expect(zoom.parentElement?.style.top).toBe(`${CONTROL_ROW_INSET}px`);
+    expect(zoom.parentElement?.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
+
+    fireEvent.keyDown(window, { key: '+', metaKey: true });
+    await waitFor(() =>
+      expect(zoom.getAttribute('aria-label')).not.toBe('Reset zoom, 100%'),
+    );
+    await user.click(zoom);
+    expect(zoom.getAttribute('aria-label')).toBe('Reset zoom, 100%');
+  });
+
   it('does not restore cached answers while the fresh read is paused offline', async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },

@@ -4,6 +4,9 @@ import { ContextCompactionActivitySchema } from './context-compaction';
 import { DeviceRecoveryActivitySchema } from './device-recovery';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
+import { AgentTurnFailureCodeSchema } from './turn-failure';
+export * from './turn-failure';
+import { ProductAnalyticsEventSchema } from '../product-analytics/contract';
 import { StockImageWireSchema } from '../image-search/contract';
 import { AgentLocalFileSchema } from '../local-ai/files';
 import { LocalAiIdSchema } from '../local-ai/id';
@@ -302,32 +305,6 @@ export const AgentSendMessageInputSchema = z
   })
   .strict();
 export type AgentSendMessageInput = z.input<typeof AgentSendMessageInputSchema>;
-
-/** Why a turn ended `failed`. Closed: the client's catalogue owns the words. */
-export const AGENT_TURN_FAILURE_CODES = [
-  'model-unavailable',
-  'device-not-bound',
-  'device-unreachable',
-  'device-recovery-unavailable',
-  'model-usage-limit',
-  'model-rate-limited',
-  'model-overloaded',
-  'model-refused',
-  'model-context-too-long',
-  'model-output-truncated',
-  'model-failed',
-  'deadline-exceeded',
-  'step-limit',
-  'token-budget',
-  'history-limit',
-  'no-progress',
-  'document-unavailable',
-  'retries-exhausted',
-  'interrupted',
-  'internal',
-] as const;
-export const AgentTurnFailureCodeSchema = z.enum(AGENT_TURN_FAILURE_CODES);
-export type AgentTurnFailureCode = (typeof AGENT_TURN_FAILURE_CODES)[number];
 
 /** Non-fatal facts the chat may show where they happened (a review step skipped, …). */
 export const AGENT_SESSION_NOTICE_CODES = [
@@ -734,6 +711,11 @@ export const agentContract = {
   sendMessage: oc
     .input(AgentSendMessageInputSchema)
     .output(z.object({ turnId: AgentTurnIdSchema }).strict()),
+  pendingAnalytics: oc.input(z.object({}).strict()).output(z.object({
+    events: z.array(ProductAnalyticsEventSchema).max(20),
+  }).strict()),
+  acknowledgeAnalytics: oc.input(z.object({ eventIds: z.array(z.string().uuid()).max(20) }).strict())
+    .output(z.object({ acknowledged: z.literal(true) }).strict()),
   /** Every event after `sinceSeq`, then live ones until the caller aborts; resume with the last `seq` seen. */
   events: oc
     .input(

@@ -300,6 +300,22 @@
   flex: 1;
   padding: 0;
 }
+.accessScreen:has([data-invite-confirmation]) {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  --access-top-padding: clamp(10px, 3dvh, 32px);
+  --access-inline-padding: clamp(18px, 6vw, 32px);
+  padding-inline: var(--access-inline-padding);
+  padding-bottom: clamp(10px, 3dvh, 22px);
+}
+.accessScreen:has([data-invite-confirmation]) .content,
+.accessScreen:has([data-invite-confirmation]) .formArea {
+  min-height: 0;
+}
+.accessScreen:has([data-invite-confirmation]) .formArea {
+  padding: 12px 0;
+}
 .accessScreen .description,
 .accessScreen .back,
 .accessScreen .footer,

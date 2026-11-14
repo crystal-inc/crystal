@@ -38,11 +38,6 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { inspectStream } from './eventStreamIteration';
-import {
-  observeAgentToolEnded,
-  observeAgentTurnEnded,
-  observeAgentTurnSent,
-} from '@/features/product-analytics/core/observe';
 import { activeAgentTurn } from '../domain/agentTimeline';
 import { waitForAgentTurnEnd } from './waitForAgentTurnEnd';
 import {
@@ -772,35 +767,6 @@ export function createAgentSessionService(
             !('kind' in event) &&
             event.turnId &&
             event.sessionPath.length === 0 &&
-            (event.payload.kind === 'tool.completed' ||
-              event.payload.kind === 'tool.failed')
-          )
-            observeAgentToolEnded(
-              event.turnId,
-              event.payload.toolCallId,
-              event.payload.kind,
-              event.payload.name,
-              event.payload.kind === 'tool.failed'
-                ? event.payload.code
-                : undefined,
-            );
-          if (
-            !('kind' in event) &&
-            event.turnId &&
-            event.sessionPath.length === 0 &&
-            event.payload.kind.startsWith('turn.')
-          )
-            observeAgentTurnEnded(
-              event.turnId,
-              event.payload.kind,
-              event.payload.kind === 'turn.failed'
-                ? event.payload.code
-                : undefined,
-            );
-          if (
-            !('kind' in event) &&
-            event.turnId &&
-            event.sessionPath.length === 0 &&
             [
               'turn.completed',
               'turn.failed',
@@ -1125,11 +1091,6 @@ export function createAgentSessionService(
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
       turnSessions.set(turnId, sessionId);
       successful = true;
-      observeAgentTurnSent(
-        turnId,
-        model?.executionLocation ?? (request.onDevice ? 'device' : 'crystal'),
-        model?.id,
-      );
       // Steering returns the active turn. Its ordered message event owns the new
       // bubble; replaying optimistic turn setup would overwrite the active scope.
       if (!knownTurn) {
