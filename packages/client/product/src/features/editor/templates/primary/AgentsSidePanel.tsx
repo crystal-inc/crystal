@@ -197,8 +197,8 @@ export function AgentsChatColumn({
   onOpenDesignMode,
   reveal,
 }: {
-  onOpenCodeMode(): void;
-  onOpenDesignMode(): void;
+  onOpenCodeMode?(): void;
+  onOpenDesignMode?(): void;
   chatPanel: PanelContextValue;
   editorRef: RefObject<AiPromptEditorHandle | null>;
   reveal: PanelRevealMotion;
@@ -228,8 +228,8 @@ function AgentsChat({
   onOpenCodeMode,
   onOpenDesignMode,
 }: {
-  onOpenCodeMode(): void;
-  onOpenDesignMode(): void;
+  onOpenCodeMode?(): void;
+  onOpenDesignMode?(): void;
   editorRef: RefObject<AiPromptEditorHandle | null>;
 }) {
   const workSpace = useWorkSpace();

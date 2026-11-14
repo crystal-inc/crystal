@@ -188,29 +188,34 @@ export function AgentChatPanel({
             projects,
             onConnectProject: openProjectDialog,
             resolveAttachmentPreview,
-            renderComponent: (artifact) => (
-              <AgentChatWorkspaceComponent
-                key={artifact.id}
-                artifact={artifact}
-                documentId={input.documentId}
-                onOpenCodeMode={onOpenCodeMode}
-                onOpenDesignMode={onOpenDesignMode}
-                onConnectProject={
-                  projects.available ? projects.connectFolder : undefined
-                }
-                onRepositoryLink={(url) => {
-                  const request = `Connect this repository: ${url}`;
-                  const { draft } = chat.state;
-                  if (!draft.split('\n').includes(request))
-                    chat.actions.setDraft(
-                      [draft, request].filter(Boolean).join('\n\n'),
-                    );
-                  composerRef.current?.focus('end');
-                }}
-                onChooseProject={openProjectDialog}
-                connectedProjects={projects.projects}
-              />
-            ),
+            renderComponent: (artifact) =>
+              (artifact.action.type === 'open-code-mode' && !onOpenCodeMode) ||
+              (artifact.action.type === 'open-design-mode' &&
+                !onOpenDesignMode) ? (
+                false
+              ) : (
+                <AgentChatWorkspaceComponent
+                  key={artifact.id}
+                  artifact={artifact}
+                  documentId={input.documentId}
+                  onOpenCodeMode={onOpenCodeMode}
+                  onOpenDesignMode={onOpenDesignMode}
+                  onConnectProject={
+                    projects.available ? projects.connectFolder : undefined
+                  }
+                  onRepositoryLink={(url) => {
+                    const request = `Connect this repository: ${url}`;
+                    const { draft } = chat.state;
+                    if (!draft.split('\n').includes(request))
+                      chat.actions.setDraft(
+                        [draft, request].filter(Boolean).join('\n\n'),
+                      );
+                    composerRef.current?.focus('end');
+                  }}
+                  onChooseProject={openProjectDialog}
+                  connectedProjects={projects.projects}
+                />
+              ),
             renderImageInspection: (sources, render) => (
               <AgentChatImageInspection
                 scope={`${input.documentId}:${input.sessionId ?? 'draft'}`}

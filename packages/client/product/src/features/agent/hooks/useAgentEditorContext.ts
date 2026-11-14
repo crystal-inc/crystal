@@ -6,6 +6,7 @@ import {
 import { screenToWorld } from '@repo/engine/geometry';
 import { getCanvasViewPresentation } from '@/features/editor/core/engine/canvasViewPresentation';
 import { useCallback } from 'react';
+import { useCodeModeAvailable } from '@/features/editor/core/code-mode/CodeModeContext';
 import { usePages, useSelectedIds } from '@/features/editor/core/hooks';
 import { canvasPageResource } from '@/features/editor/core/editor-space/editorSpace';
 import { panelSpacePanePositions } from '@/features/editor/core/editor-space/panelSpacePanes';
@@ -84,13 +85,14 @@ export function useAgentEditorContext(): () => AgentEditorContext {
   const editor = useEditorSpace();
   const { activePageId } = usePages();
   const selectedIds = useSelectedIds();
+  const codeModeAvailable = useCodeModeAvailable();
   return useCallback(() => {
     const mode = editor?.isCodePresentationActive() ? 'code' : 'design';
     if (!editor?.panelSpace || editor.anchor === null)
       return {
         pageId: activePageId ?? null,
         selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
-        mode,
+        ...(codeModeAvailable ? { mode } : {}),
       };
 
     const panes = editor.panelSpace;
@@ -99,7 +101,7 @@ export function useAgentEditorContext(): () => AgentEditorContext {
     return {
       pageId: null,
       selectedIds: [],
-      mode,
+      ...(codeModeAvailable ? { mode } : {}),
       space: {
         id: editor.anchor,
         panes: panes.flatMap((pane, index) =>
@@ -116,5 +118,5 @@ export function useAgentEditorContext(): () => AgentEditorContext {
         ),
       },
     };
-  }, [activePageId, editor, selectedIds]);
+  }, [activePageId, codeModeAvailable, editor, selectedIds]);
 }
