@@ -261,6 +261,7 @@ function setup(
   initialSelection: string[] = [],
   opts: {
     hitTestLabel?: (x: number, y: number) => string | null;
+    hitTestWorkingIndicator?: (x: number, y: number) => string | null;
     hitTestLabelDistance?: (x: number, y: number) => number | null;
     editingPath?: boolean;
     initializeHandler?: boolean;
@@ -413,10 +414,12 @@ function setup(
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
-      name === 'containerLabels' && opts.hitTestLabel
+      name === 'containerLabels' &&
+      (opts.hitTestLabel || opts.hitTestWorkingIndicator)
         ? {
-            hitTestLabel: opts.hitTestLabel,
+            hitTestLabel: opts.hitTestLabel ?? (() => null),
             hitTestLabelDistance: opts.hitTestLabelDistance,
+            hitTestWorkingIndicator: opts.hitTestWorkingIndicator,
           }
         : undefined,
     requestRender: vi.fn(),
@@ -1424,6 +1427,17 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
 });
 
 describe('SelectionHandler — container label is a grab surface', () => {
+  it('highlights the indicator frame without selecting it', () => {
+    const point = { clientX: 410, clientY: 385 };
+    const { handler, state, canvas } = setup([], {
+      hitTestWorkingIndicator: (x, y) => (x === 410 && y === 385 ? 'f' : null),
+    });
+    handler.onPointerMove(pointerEvent('pointermove', point), canvas);
+    expect(state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('f'));
+    expect(state.select).not.toHaveBeenCalled();
+    handler.destroy();
+  });
+
   // Frame 'f' lives at (400,400)-(500,500). Its name label is painted ABOVE the
   // body; the mock reports a label hit for points just above/around the frame
   // top (y < 400), where the body hit-test itself returns null.

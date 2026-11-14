@@ -239,6 +239,8 @@ export interface FlatChromeLabel {
   /** Where the label sits along the readable tangent. */
   align: EdgeAlign;
   text: string;
+  /** The producer has already checked the available edge width. */
+  fitBasedVisibility?: boolean;
   /**
    * Draw the glyphs inside a bordered tag (a section's name). Absent: plain
    * glyphs — a frame's name, a selection's dimensions, a measurement. The gap
@@ -777,11 +779,10 @@ export function encodeChrome(
       true,
     );
     view.setUint32(off + CHROME_LABEL_OFFSETS.color, label.color >>> 0, true);
-    // _pad0 u8 @36 stays zero. It was a flags byte carrying `selected` and
-    // `hovered`, which render-core decoded and never read: the only thing they
-    // would have decided — a hovered name's dimmed alpha — is already resolved
-    // into `color` by the producer, so the wire was carrying both an answer and
-    // the inputs to it.
+    view.setUint8(
+      off + CHROME_LABEL_OFFSETS.fitBasedVisibility,
+      label.fitBasedVisibility ? 1 : 0,
+    );
     view.setUint8(
       off + CHROME_LABEL_OFFSETS.align,
       CHROME_LABEL_ALIGNS[label.align],

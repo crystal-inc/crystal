@@ -15,9 +15,8 @@ use skia_safe::{
     Canvas, Color, Font, Matrix, Paint, PaintStyle, PathBuilder, RRect, Rect, TextBlob,
 };
 
-/// Draw the labels hanging off their edges. Caller applies the LOD gate
-/// (`show_labels` + non-empty) before calling — this draws whatever labels it's
-/// handed.
+/// Draw the labels hanging off their edges. Fit-based labels already have a
+/// screen-space visibility decision. Other labels follow the held LOD flag.
 ///
 /// Each label arrives as a RESOLVED PLACEMENT (see `ChromeLabel`), so this pass
 /// chooses no edge, corner or side: it projects the anchor, builds the label's
@@ -31,13 +30,14 @@ pub(super) fn draw_labels(
     viewport: &Viewport,
     fonts: &FontStore,
     dpr: f32,
+    show_labels: bool,
 ) {
     let Some(typeface) = fonts.inter_typeface() else {
         return;
     };
 
     for label in &chrome.labels {
-        if label.text.is_empty() {
+        if label.text.is_empty() || (!show_labels && !label.fit_based_visibility) {
             continue;
         }
 
