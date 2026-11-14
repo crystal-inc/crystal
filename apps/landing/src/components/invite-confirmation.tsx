@@ -1,0 +1,97 @@
+'use client';
+
+import { useMountEffect } from '@repo/shared/react';
+import { lazy, Suspense, useState, type PointerEvent } from 'react';
+import { CrystalMark } from './crystal-mark';
+import styles from './invite-confirmation.module.css';
+
+const MeshGradient = lazy(() =>
+  import('@paper-design/shaders-react').then(({ MeshGradient }) => ({
+    default: MeshGradient,
+  })),
+);
+const pearlColors = [
+  '#fcf9ff',
+  '#dcccff',
+  '#ffcadf',
+  '#ffbca9',
+  '#c6cfff',
+  '#f7e9fa',
+];
+
+function tilt(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType === 'touch' && event.buttons === 0) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const { left, top, width, height } =
+    event.currentTarget.getBoundingClientRect();
+  const x = Math.max(-1, Math.min(1, ((event.clientX - left) / width) * 2 - 1));
+  const y = Math.max(-1, Math.min(1, ((event.clientY - top) / height) * 2 - 1));
+  event.currentTarget.style.setProperty('--pointer-x', String(x));
+  event.currentTarget.style.setProperty('--pointer-y', String(y));
+}
+
+function resetTilt(event: PointerEvent<HTMLDivElement>) {
+  event.currentTarget.style.removeProperty('--pointer-x');
+  event.currentTarget.style.removeProperty('--pointer-y');
+}
+
+export function InviteConfirmation() {
+  const [hasWebGL, setHasWebGL] = useState(false);
+  useMountEffect(() => {
+    if (typeof WebGL2RenderingContext === 'undefined') return;
+    const context = document.createElement('canvas').getContext('webgl2');
+    if (!context) return;
+    context.getExtension('WEBGL_lose_context')?.loseContext();
+    setHasWebGL(true);
+  });
+
+  return (
+    <div
+      className={styles.stage}
+      onPointerMove={tilt}
+      onPointerDown={(event) => {
+        if (event.pointerType === 'touch') {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        tilt(event);
+      }}
+      onPointerLeave={resetTilt}
+      onPointerCancel={resetTilt}
+      onPointerUp={(event) => {
+        if (event.pointerType !== 'mouse') resetTilt(event);
+      }}
+    >
+      <div className={styles.card}>
+        <div aria-hidden='true' className={styles.art}>
+          {hasWebGL && (
+            <Suspense fallback={null}>
+              <MeshGradient
+                colors={pearlColors}
+                distortion={0.68}
+                frame={2400}
+                grainMixer={0.08}
+                grainOverlay={0.1}
+                height='100%'
+                maxPixelCount={300_000}
+                minPixelRatio={1}
+                speed={0}
+                swirl={0.21}
+                width='100%'
+              />
+            </Suspense>
+          )}
+        </div>
+        <CrystalMark className={styles.mark} solid />
+        <h1
+          className={styles.title}
+          ref={(heading) => {
+            heading?.focus();
+          }}
+          tabIndex={-1}
+        >
+          Check your email
+        </h1>
+      </div>
+    </div>
+  );
+}
