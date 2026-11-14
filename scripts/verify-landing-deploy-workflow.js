@@ -39,6 +39,7 @@ for (const unrelatedPath of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.y
   );
 }
 
+assert.match(source, /workflow_dispatch:/);
 assert.match(source, /pull_request:/);
 assert.match(source, /push:/);
 assert.match(source, /branches:\s*\[main\]/);
@@ -58,8 +59,9 @@ assert.doesNotMatch(validateBlock, /secrets\./);
 assert.doesNotMatch(validateBlock, /wrangler-action/);
 
 assert.match(deployBlock, /needs:\s+validate/);
-assert.match(deployBlock, /github\.event_name == 'push'/);
-assert.match(deployBlock, /github\.ref == 'refs\/heads\/main'/);
+const manualMain = /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/;
+assert.match(validateBlock, manualMain);
+assert.match(deployBlock, manualMain);
 assert.match(deployBlock, /environment:\s*\n\s+name:\s+production/);
 assert.match(deployBlock, /group:\s+landing-production/);
 assert.match(deployBlock, /cancel-in-progress:\s+true/);
