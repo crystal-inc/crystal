@@ -15,8 +15,7 @@ import { cn } from '@repo/ui-kit/utils/cn';
 const SECTION_HEADING_CLASS =
   'flex shrink-0 items-center text-section-label leading-4 font-medium text-foreground-secondary';
 /**
- * A section's header in the card, the inspector's (`@repo/ui-kit` `Section`):
- * the label, then a chevron that folds the section to this row.
+ * A section's header in the card. Collapsible sections supply a toggle.
  */
 export function CardSectionHeading({
   id,
@@ -28,11 +27,12 @@ export function CardSectionHeading({
 }: {
   id: string;
   elementRef?: Ref<HTMLDivElement>;
-  open: boolean;
   fullWidth?: boolean;
-  onToggle(): void;
   children: ReactNode;
-}) {
+} & (
+  | { open: boolean; onToggle(): void }
+  | { open?: never; onToggle?: never }
+)) {
   return (
     <div
       ref={elementRef}
@@ -44,22 +44,26 @@ export function CardSectionHeading({
         fullWidth ? 'relative z-[51]' : 'px-3 pt-1 pb-1.5',
       )}
     >
-      <button
-        type='button'
-        aria-expanded={open}
-        onClick={onToggle}
-        className={cn(
-          'flex min-w-0 cursor-pointer items-center gap-1 text-left',
-          fullWidth && 'w-full px-4 pt-2 pb-2.5',
-        )}
-      >
+      {onToggle ? (
+        <button
+          type='button'
+          aria-expanded={open}
+          onClick={onToggle}
+          className={cn(
+            'flex min-w-0 cursor-pointer items-center gap-1 text-left',
+            fullWidth && 'w-full px-4 pt-2 pb-2.5',
+          )}
+        >
+          <span className='truncate'>{children}</span>
+          <ChevronDown
+            aria-hidden='true'
+            size={10}
+            className={`shrink-0 text-app-label-muted transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
+          />
+        </button>
+      ) : (
         <span className='truncate'>{children}</span>
-        <ChevronDown
-          aria-hidden='true'
-          size={10}
-          className={`shrink-0 text-app-label-muted transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
-        />
-      </button>
+      )}
     </div>
   );
 }
