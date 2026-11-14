@@ -21,11 +21,8 @@ import {
   type PanZoomLimits,
 } from '@/shared/pan-zoom/useCanvasPanZoom';
 import type { PanZoom } from '@/shared/pan-zoom/boundedPanZoom';
-import { CONTROL_ROW_INSET } from '@/shared/app-shell';
-import {
-  ZOOM_CAPSULE_BOTTOM,
-  ZoomCapsule,
-} from '@/features/editor/templates/primary/InspectorControls';
+import { AppShell } from '@/shared/app-shell';
+import { ZoomCapsule } from '@/features/editor/templates/primary/InspectorControls';
 
 /**
  * The onboarding's canvas: the running step, which the reader can pan and zoom like any canvas —
@@ -127,21 +124,14 @@ export function OnboardingCanvas() {
           style={marquee}
         />
       ) : null}
-      {/* Where the editor keeps its zoom; here it only says the zoom and resets it. */}
-      <div
-        className='absolute z-20'
-        style={{
-          right: CONTROL_ROW_INSET,
-          bottom: `calc(${ZOOM_CAPSULE_BOTTOM}px + var(--safe-bottom))`,
-        }}
-      >
+      <AppShell.RightPanel.TrackControls>
         <ZoomCapsule
           label={`Reset zoom, ${zoomPercent}`}
           onClick={() => zoomTo(1)}
         >
           {zoomPercent}
         </ZoomCapsule>
-      </div>
+      </AppShell.RightPanel.TrackControls>
       <section
         aria-label='Get started with Crystal'
         className='flex w-[360px] max-w-[calc(100%-32px)] flex-col items-center gap-8'

@@ -25,6 +25,7 @@
 }
 
 :root {
+  --landing-preview-radius: 14px;
   /* The closing chapters share one vertical rhythm, independent of the tour. */
   --landing-chapter-height: max(760px, 100svh);
   --landing-chapter-padding: clamp(128px, 14svh, 200px);
@@ -51,6 +52,11 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Let the confirmation follow Safari’s visible viewport instead of the full-height body. */
+body:has([data-invite-confirmation]) {
+  min-height: 0;
 }
 
 ::selection {
@@ -266,7 +272,7 @@ body {
   flex: 1;
   min-height: 0;
   margin-top: clamp(40px, 6vh, 96px);
-  border-radius: 14px;
+  border-radius: var(--landing-preview-radius);
 }
 
 .tour-panel {
@@ -471,9 +477,12 @@ body {
     flex-wrap: wrap;
   }
 
+  :root {
+    --landing-preview-radius: 12px;
+  }
+
   .hero-preview {
     margin-top: 56px;
-    border-radius: 12px;
   }
 
   .hero-editor {
