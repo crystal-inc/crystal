@@ -9,6 +9,7 @@ import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
 import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
+import { AGENT_RECONNECT_DELAYS_MS, LOST_AGENT_RECONNECT_DELAY_MS } from './agentReconnectDelays';
 import {
   createLocalAiConnection,
   type LocalAiConnection,
@@ -57,7 +58,7 @@ export function createAiExecutionService({
   api,
   beforeAssignment,
   principals,
-  reconnectDelaysMs = [250, 1_000, 2_000, 5_000],
+  reconnectDelaysMs = AGENT_RECONNECT_DELAYS_MS,
 }: {
   localHost?: () => LocalAiHost | undefined;
   session: BrowserAuthSession;
@@ -133,17 +134,13 @@ export function createAiExecutionService({
       currentPrincipal() !== principalKey
     )
       return;
-    if (reconnectAttempt >= reconnectDelaysMs.length) {
-      setStatus('lost');
-      return;
-    }
-    setStatus('reconnecting');
-    const wait = reconnectDelaysMs[reconnectAttempt]!;
-    reconnectAttempt += 1;
+    const fastRetry = reconnectDelaysMs[reconnectAttempt];
+    setStatus(fastRetry === undefined ? 'lost' : 'reconnecting');
+    if (fastRetry !== undefined) reconnectAttempt += 1;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       void reconnectDevice().catch(() => undefined);
-    }, wait);
+    }, fastRetry ?? LOST_AGENT_RECONNECT_DELAY_MS);
   };
   async function deviceConnection(): Promise<LocalAiConnection> {
     if (disposed) throw new Error('AI_EXECUTION_DISPOSED');
@@ -177,7 +174,7 @@ export function createAiExecutionService({
     return owner;
   }
   async function reconnectDevice(): Promise<void> {
-    const device = await service.connectDevice();
+    const device = await connectOnce();
     if (device.kind === 'connected') await service.discoverDeviceModels();
   }
   async function connect(): Promise<AiDeviceConnection> {
@@ -217,6 +214,17 @@ export function createAiExecutionService({
       diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
     };
   }
+  function connectOnce(): Promise<AiDeviceConnection> {
+    if (connecting) return connecting;
+    const work = connect();
+    connecting = work;
+    void work
+      .finally(() => {
+        if (connecting === work) connecting = null;
+      })
+      .catch(() => undefined);
+    return work;
+  }
   const service: AiExecutionService = {
     subscribeConnected(listener) {
       connectedListeners.add(listener);
@@ -252,14 +260,7 @@ export function createAiExecutionService({
           kind: 'unavailable',
           diagnostic: LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
         });
-      const work = connect();
-      connecting = work;
-      void work
-        .finally(() => {
-          if (connecting === work) connecting = null;
-        })
-        .catch(() => undefined);
-      return work;
+      return connectOnce();
     },
     discoverDeviceModels() {
       if (discoveryWork) return discoveryWork;

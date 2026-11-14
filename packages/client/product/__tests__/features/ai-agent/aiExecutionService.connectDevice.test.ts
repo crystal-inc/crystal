@@ -392,8 +392,8 @@ describe('connectDevice', () => {
   );
 });
 
-describe('finite device reconnect budget', () => {
-  it('stops after four reattempts, ignores background reads, and shares immediate Retry work', async () => {
+describe('device reconnect', () => {
+  it('slows down after four reattempts, ignores background reads, and shares immediate Retry work', async () => {
     vi.useFakeTimers();
     let release!: () => void;
     let gate: Promise<void> | undefined;
@@ -415,7 +415,7 @@ describe('finite device reconnect budget', () => {
     try {
       await service.connectDevice();
       expect(service.getConnectionStatus()).toBe('reconnecting');
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(8_250);
       expect(deviceId).toHaveBeenCalledTimes(5);
       expect(service.getConnectionStatus()).toBe('lost');
       await service.connectDevice();
@@ -431,10 +431,50 @@ describe('finite device reconnect budget', () => {
       expect(deviceId).toHaveBeenCalledTimes(6);
       release();
       await first;
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(8_250);
       expect(deviceId).toHaveBeenCalledTimes(10);
       expect(service.getConnectionStatus()).toBe('lost');
       expect(changed).toHaveBeenCalled();
+    } finally {
+      await service.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('reconnects the device without manual Retry after an extended outage', async () => {
+    vi.useFakeTimers();
+    let available = false;
+    const deviceId = vi.fn(async () => {
+      if (!available) throw new TypeError('Helper unavailable');
+      return 'device';
+    });
+    const host = {
+      bindPrincipal: async () => undefined,
+      deviceId,
+      publicKey: async () => 'key',
+      signDeviceChallenge: async () => 'signature',
+      discover: async () => ({ models: [], diagnostics: [] }),
+    } as unknown as LocalAiHost;
+    const api = {
+      localAi: {
+        deviceChallenge: async () => ({ challengeId: 'challenge', bytes: 'bytes', expiresAtMs: 1 }),
+        connect: async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+          (async function* () {
+            yield { kind: 'connected', connectionId: 'recovered', generation: 1 };
+            await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+          })(),
+      },
+    } as unknown as ApiClient;
+    const service = createAiExecutionService({ localHost: () => host, session, api });
+    try {
+      await service.connectDevice();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(service.getConnectionStatus()).toBe('lost');
+      expect(deviceId).toHaveBeenCalledTimes(5);
+      available = true;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(service.getConnectionStatus()).toBe('connected');
+      expect(deviceId).toHaveBeenCalledTimes(6);
     } finally {
       await service.dispose();
       vi.useRealTimers();

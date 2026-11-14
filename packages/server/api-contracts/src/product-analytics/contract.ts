@@ -1,6 +1,6 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
-import { AgentTurnFailureCodeSchema } from '../agent/contract';
+import { AgentTurnFailureCodeSchema } from '../agent/turn-failure';
 import { AppUsageEventSchema } from '../app-usage/contract';
 import { LegacyAnalyticsFeatureUsedSchema } from './compatibility/index';
 
@@ -12,6 +12,13 @@ const modelId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,79}$/);
 /** A tool's name or a failure code: a short slug, never free text. */
 const slug = z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/);
 const count = z.number().int().min(0).max(10_000_000);
+const agentTrace = {
+  traceId: z.string().uuid().optional(),
+  spanId: z.string().uuid().optional(),
+  parentSpanId: z.string().uuid().optional(),
+  attempt: count.optional(),
+  sequence: count.optional(),
+};
 /** Features whose first use in an app session is counted (adoption, not activity). */
 export const ANALYTICS_FEATURES = [
   'tool.frame',
@@ -40,7 +47,7 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('agent.turn'),
-      status: z.enum(['started', 'succeeded', 'failed', 'cancelled', 'paused']),
+      status: z.enum(['started', 'succeeded', 'failed', 'cancelled', 'paused', 'resumed']),
       engine: z.enum(['crystal', 'device']),
       model: modelId.optional(),
       failure: AgentTurnFailureCodeSchema.optional(),
@@ -48,17 +55,34 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
       /** Tool calls the turn finished, and how many of them failed (at its end). */
       toolCalls: count.optional(),
       toolFailures: count.optional(),
+      inputTokens: count.optional(),
+      outputTokens: count.optional(),
+      reasoningTokens: count.optional(),
+      ...agentTrace,
     })
     .strict(),
   z
     .object({
       type: z.literal('agent.tool'),
-      status: z.literal('failed'),
+      status: z.enum(['completed', 'failed', 'interrupted', 'refused']),
       engine: z.enum(['crystal', 'device']),
       tool: slug,
-      code: slug,
+      model: modelId.optional(),
+      code: slug.optional(),
+      durationMs: duration.optional(),
+      ...agentTrace,
     })
     .strict(),
+  z.object({
+    type: z.literal('agent.retry'),
+    engine: z.enum(['crystal', 'device']),
+    code: slug,
+    category: slug.optional(),
+    phase: slug.optional(),
+    source: z.enum(['parent-abort', 'worker-error']).optional(),
+    model: modelId.optional(),
+    ...agentTrace,
+  }).strict(),
   z
     .object({
       /** A document's size once it is open: pages, and nodes on the pages loaded so far. */
@@ -143,6 +167,17 @@ export const AnalyticsConsentSchema = z
   })
   .strict();
 export type AnalyticsConsent = z.infer<typeof AnalyticsConsentSchema>;
+/** Optional metadata at turn admission. Carried in a header so released strict RPCs keep working. */
+export const AGENT_ANALYTICS_HEADER = 'x-crystal-agent-analytics';
+export const AgentAnalyticsOriginSchema = z.object({
+  consent: AnalyticsConsentSchema,
+  installId: z.string().uuid(),
+  launchId: z.string().uuid(),
+  platform: z.enum(['web', 'macos', 'ios', 'unknown']),
+  build: z.string().regex(/^[a-zA-Z0-9._+-]{1,128}$/),
+  storage: z.enum(['local', 'hosted']),
+}).strict();
+export type AgentAnalyticsOrigin = z.infer<typeof AgentAnalyticsOriginSchema>;
 export const AnalyticsPurposesSchema = z
   .object({
     product: z.boolean(),
