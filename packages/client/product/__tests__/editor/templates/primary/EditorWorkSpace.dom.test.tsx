@@ -17,6 +17,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
+import { useEditorTabsBinding } from '@/features/editor/core/hooks/useEditorTabsBinding';
 import type { CanvasResourceDescriptor } from '@/features/editor/core/editor-space/editorSpace';
 import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
@@ -157,7 +158,7 @@ vi.mock(
       typeof import('@/features/editor/core/workspace/CanvasSessionContext')
     >()),
     useCanvasSession: () => ({
-      document: { id: 'workspace-1' },
+      document: workspace.document ?? { id: 'workspace-1' },
       binding: { state: mainCanvasViewState, isCurrent: () => true },
     }),
   }),
@@ -223,6 +224,11 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
 }));
 
+function BoundTestEditor() {
+  useEditorTabsBinding();
+  return <PrimaryLayout workspaceId='workspace-1' />;
+}
+
 function TestEditor() {
   return (
     <EditorTabsProvider
@@ -242,6 +248,7 @@ function renderEditor(
   return renderWithProductData(<TestEditor />, {
     agentService: fake.service,
     workspaceId: 'workspace-1',
+    userEventOptions: { delay: null },
     setup,
   }).then((result) => ({ ...result, fake }));
 }
@@ -255,6 +262,7 @@ afterEach(() => {
   sceneRootIds.current = [];
   workspace.document = null;
   mainCanvasViewState.selection.getState().clearSelection();
+  mainCanvasViewState.page.getState().setActivePageId(null);
   canvasSpace.current = null;
   spaceView.current = null;
 });
@@ -461,7 +469,7 @@ describe('editor work space', () => {
     },
   );
 
-  it('opens a chat browser card in Code preview without changing the Design surface', async () => {
+  it('opens a chat browser card in a Design Space from Code', async () => {
     const url = 'https://example.com/preview';
     const host = platform.getClientHost();
     const browser: platform.BrowserHost = {
@@ -495,7 +503,7 @@ describe('editor work space', () => {
           createCanvas={() => null}
         >
           <EditorSpaceProvider>
-            <PrimaryLayout workspaceId='workspace-1' />
+            <BoundTestEditor />
           </EditorSpaceProvider>
         </EditorTabsProvider>,
         {
@@ -503,6 +511,9 @@ describe('editor work space', () => {
           workspaceId: 'workspace-1',
           setup: (doc) => {
             workspace.document = doc;
+            mainCanvasViewState.page
+              .getState()
+              .setActivePageId(doc.getPages()[0]!.id);
           },
         },
       );
@@ -514,7 +525,6 @@ describe('editor work space', () => {
       const [{ sessionId, text }] = send.mock.lastCall!;
       const { turnId } = await send.mock.results[0]!.value;
       await user.click(screen.getByRole('button', { name: 'Code' }));
-      const originalAnchor = canvasSpace.current!.getMainAnchor();
       act(() =>
         fake.emit(
           sessionId,
@@ -538,15 +548,20 @@ describe('editor work space', () => {
 
       await user.click(await screen.findByRole('button', { name: 'Open' }));
 
-      expect(canvasSpace.current!.codeBrowserTabs).toHaveLength(1);
-      expect(canvasSpace.current!.getMainAnchor()).toBe(originalAnchor);
-      expect(
-        canvasSpace.current!.codeBrowserTabs[0]!.adapter.captureViewState?.(),
-      ).toMatchObject({
-        url,
-        workspaceId: 'workspace-1',
+      await waitFor(() => {
+        const pane = canvasSpace.current!.panelSpace?.find(({ tabs }) =>
+          tabs.some(
+            ({ adapter }) => adapter.descriptor.resource.kind === 'browser',
+          ),
+        );
+        const active = pane?.tabs.find(
+          ({ adapter }) => adapter.descriptor.viewId === pane.activeViewId,
+        );
+        expect(active?.adapter.captureViewState?.()).toMatchObject({
+          url,
+          workspaceId: 'workspace-1',
+        });
       });
-      expect(screen.getByText('Card preview')).toBeTruthy();
     } finally {
       getHost.mockRestore();
     }
@@ -679,7 +694,7 @@ describe('editor work space', () => {
             createCanvas={() => null}
           >
             <EditorSpaceProvider>
-              <PrimaryLayout workspaceId='workspace-1' />
+              <BoundTestEditor />
             </EditorSpaceProvider>
           </EditorTabsProvider>
         </AuthServicesProvider>,
@@ -688,6 +703,9 @@ describe('editor work space', () => {
           workspaceId: 'workspace-1',
           setup: (doc) => {
             workspace.document = doc;
+            mainCanvasViewState.page
+              .getState()
+              .setActivePageId(doc.getPages()[0]!.id);
           },
         },
       );

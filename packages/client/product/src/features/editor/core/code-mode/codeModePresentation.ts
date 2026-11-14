@@ -428,6 +428,8 @@ export function createCodeModePresentation(
       if (sameCodeTab(view, main)) return;
       dock = { ...dock, designTabs: withDesignTab(view.id) };
       if (sameCodeTab(view, floating)) swapScreens();
+      else if (main.kind === 'browser' && floating?.kind === 'design')
+        assign(view, main, null);
       else assign(view, floating, dock.detached);
     },
     closeCanvasTab(view: CodeModeTab, candidates: readonly CodeModeTab[]) {
@@ -449,7 +451,7 @@ export function createCodeModePresentation(
         sameCodeTab(tab, promote) ? CODE_CANVAS_TAB : tab;
       const nextMain = normalize(
         closesMain
-          ? (replacement(view, candidates, floating) ?? floating ?? nextCanvas)
+          ? (replacement(view, candidates, null) ?? floating ?? nextCanvas)
           : main,
       );
       const nextPiP = closesPiP
