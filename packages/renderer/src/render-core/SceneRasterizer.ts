@@ -198,6 +198,11 @@ const RESOURCE_BUNDLE_KEYS = new Set([
   'themeGroups',
   'activeThemes',
 ]);
+/** `programs` is optional: a bundle without programs omits it (see `createNativeSceneResourceBundle`). */
+const RESOURCE_BUNDLE_ALLOWED_KEYS = new Set([
+  ...RESOURCE_BUNDLE_KEYS,
+  'programs',
+]);
 const FONT_KEYS = new Set([
   'id',
   'family',
@@ -516,7 +521,7 @@ export function preflightSceneRasterizerRequest(
     );
     const resources = readRecord(
       materialization.resources,
-      RESOURCE_BUNDLE_KEYS,
+      RESOURCE_BUNDLE_ALLOWED_KEYS,
       RESOURCE_BUNDLE_KEYS,
       'request.materialization.resources',
     );
@@ -566,6 +571,13 @@ export function preflightSceneRasterizerRequest(
         resources.activeThemes,
         'request.materialization.resources.activeThemes',
       ),
+      programs:
+        resources.programs === undefined
+          ? 0
+          : readArrayLength(
+              resources.programs,
+              'request.materialization.resources.programs',
+            ),
     };
     const onPhase = request.onPhase;
     if (onPhase !== undefined && typeof onPhase !== 'function')
@@ -636,7 +648,8 @@ export function preflightSceneRasterizerRequest(
       resourceArrays.themeGroups >
         NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups ||
       resourceArrays.activeThemes >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes
+        NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes ||
+      resourceArrays.programs > NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms
     ) {
       throw new SceneRasterizerInputError(
         'request.materialization.resources',
@@ -751,6 +764,11 @@ export function preflightSceneRasterizerRequest(
       resources.activeThemes,
       'request.materialization.resources.activeThemes',
     );
+    if (resources.programs !== undefined)
+      assertDenseDataArray(
+        resources.programs,
+        'request.materialization.resources.programs',
+      );
     let inputResourceBytes = 0;
     const rawBinaryEntries: Array<{
       readonly bytes: unknown;

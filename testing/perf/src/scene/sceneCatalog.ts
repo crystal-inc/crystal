@@ -3,14 +3,21 @@ import {
   type SelectionBenchSelection,
 } from '@repo/product/bench/selection';
 import { SELECTION_SCENES } from './selectionScenes';
+import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraph } from '@repo/engine/scene';
 import { buildBenchScene, buildMixed } from '@repo/product/bench';
+import { buildProgramBenchScene } from '@repo/product/bench/programs';
 
 export interface SceneCatalogEntry {
   /** `SCENE_MANIFEST` key — named for the scene's ACTUAL total node count, not the grid-cell
    *  count `buildMixed` takes as input (~5% of cells become a 10-child frame). */
   readonly id: string;
-  readonly build: (graph: SceneGraph) => void | SelectionBenchSelection;
+  /** `programs` is the generation document's program registry; a scene that uses program
+   *  fills or effects writes its definitions there, and `loadScene` carries them over. */
+  readonly build: (
+    graph: SceneGraph,
+    programs: ProgramRegistry,
+  ) => void | SelectionBenchSelection;
 }
 
 /**
@@ -28,4 +35,9 @@ export const SCENE_CATALOG: readonly SceneCatalogEntry[] = [
     build: (graph: SceneGraph) =>
       buildSelectionBenchScene(graph, scene.profile, scene.nodeCount),
   })),
+  // 50 live program fills plus one program effect, all inside the 1200 × 800 viewport.
+  {
+    id: 'programs-51',
+    build: (graph, programs) => buildProgramBenchScene(graph, programs, 50),
+  },
 ];

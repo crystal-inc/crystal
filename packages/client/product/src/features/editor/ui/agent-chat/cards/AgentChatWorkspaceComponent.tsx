@@ -10,8 +10,6 @@ import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabAc
 import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { repositoryKey } from '@/features/editor/core/code-projects/workspaceProjectSource';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { resolveFocusFrame } from '@/features/focus-mode/core/resolveFocusFrame';
-import { useFocusMode } from '@/features/focus-mode/core/hooks/useFocusMode';
 import {
   AgentChatComponent,
   type ChatComponentArtifact,
@@ -67,7 +65,6 @@ function WorkspaceAction({
   const document = useWorkspaceDoc();
   const tabs = useEditorTabActions();
   const editor = useEditorSpace();
-  const focus = useFocusMode();
   const [connectedProjectId, setConnectedProjectId] = useState<string>();
   const execute = async (
     action: ChatComponentArtifact['action'],
@@ -121,17 +118,6 @@ function WorkspaceAction({
         if (!tabs.openBrowser('main', action.url))
           throw new Error('The browser is unavailable.');
         return;
-      case 'open-focus': {
-        const page = document.getPage(action.pageId);
-        const frameId = page
-          ? resolveFocusFrame([action.nodeId], page.sceneGraph)
-          : null;
-        if (!page || !frameId)
-          throw new Error('This frame is no longer available.');
-        tabs.openPage(document.id, page.id, page.name);
-        focus.enter(frameId);
-        return;
-      }
     }
   };
   return (

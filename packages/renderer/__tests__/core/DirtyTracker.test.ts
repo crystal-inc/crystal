@@ -820,47 +820,14 @@ describe('DirtyTracker independent scene readers', () => {
   });
 });
 
-describe('focus dirty class', () => {
-  it('flags focus (and nothing else) when the focused frame id changes', () => {
-    let focus: string | null = null;
-    const graph = mockProvider().getGraph();
-    const tracker = new DirtyTracker(
-      mockProvider({ getGraph: () => graph, getFocusFrameId: () => focus }),
-    );
+describe('retired presentation state', () => {
+  it('does not read an older provider overlay getter or publish a retired dirty flag', () => {
+    const retiredGetter = vi.fn(() => 'frame-1');
+    const provider = { ...mockProvider(), getFocusFrameId: retiredGetter };
+    const tracker = new DirtyTracker(provider);
     tracker.poll();
-    expect(tracker.flush().focus).toBe(false);
-    focus = 'frame-1';
-    tracker.poll();
-    const flags = tracker.flush();
-    expect(flags.focus).toBe(true);
-    expect(flags.isEmpty).toBe(false);
-    expect(flags.selection).toBe(false);
-    expect(flags.nodes.size).toBe(0);
-    tracker.poll();
-    expect(tracker.flush().focus).toBe(false); // edge, not level
-    focus = null;
-    tracker.poll();
-    expect(tracker.flush().focus).toBe(true); // exit is a change too
-  });
-
-  it('never flags focus for a provider without getFocusFrameId', () => {
-    const tracker = new DirtyTracker(mockProvider());
-    tracker.poll();
-    expect(tracker.flush().focus).toBe(false);
-  });
-
-  it('snapshots the initial focus so construction is not a change', () => {
-    const tracker = new DirtyTracker(
-      mockProvider({ getFocusFrameId: () => 'f' }),
-    );
-    tracker.poll();
-    expect(tracker.flush().focus).toBe(false);
-  });
-
-  it('markAll raises focus and hasPending reports it', () => {
-    const tracker = new DirtyTracker(mockProvider());
-    tracker.markAll('test');
-    expect(tracker.hasPending()).toBe(true);
-    expect(tracker.flush().focus).toBe(true);
+    expect(tracker.flush()).not.toHaveProperty('focus');
+    expect(retiredGetter).not.toHaveBeenCalled();
+    tracker.dispose();
   });
 });

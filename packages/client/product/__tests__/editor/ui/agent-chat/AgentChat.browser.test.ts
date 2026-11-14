@@ -11,7 +11,7 @@ import tailwindCss from 'tailwindcss/index.css?raw';
 import themeCss from 'tailwindcss/theme.css?raw';
 import preflightCss from 'tailwindcss/preflight.css?raw';
 import utilitiesCss from 'tailwindcss/utilities.css?raw';
-import type { AgentSessionEventPayload } from '@repo/api-contracts';
+import type { AgentTimelineEventPayload as AgentSessionEventPayload } from '@/features/agent/domain/agentTimeline';
 import {
   AgentChat,
   type AgentChatContextValue,

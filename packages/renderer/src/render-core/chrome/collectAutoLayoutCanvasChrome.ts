@@ -31,13 +31,6 @@ export interface CollectAutoLayoutCanvasChromeInputs {
   readonly hoverHit?: AutoLayoutCanvasHit | null;
   /** Labels already placed by selection and container-name chrome. */
   readonly occupiedLabels?: readonly FlatChromeLabel[];
-  /**
-   * Focus mode is resolved: every selection- and hover-driven part (the
-   * selected child's parent dash, gap/padding handles, content dashes and
-   * their value labels) is suppressed. Insertion and preview marks stay —
-   * they describe an edit in flight, not the selection.
-   */
-  readonly focused?: boolean;
 }
 
 export function collectAutoLayoutCanvasChrome(
@@ -48,10 +41,9 @@ export function collectAutoLayoutCanvasChrome(
     labels: [],
   };
   const selectionColor = inputs.context.state.getTheme().selectionColor;
-  const parentOutline =
-    inputs.readOnly || inputs.focused
-      ? null
-      : selectedChildAutoLayoutParentDash(inputs.context, inputs.sceneRead);
+  const parentOutline = inputs.readOnly
+    ? null
+    : selectedChildAutoLayoutParentDash(inputs.context, inputs.sceneRead);
   if (parentOutline) result.marks.push(parentOutline.mark);
   const previewLabels: FlatChromeLabel[] = [];
   for (const preview of autoLayoutCanvasPreviewStore(
@@ -96,15 +88,13 @@ export function collectAutoLayoutCanvasChrome(
       state: 'emphasized',
     });
   }
-  const state = inputs.focused
-    ? null
-    : resolveAutoLayoutCanvasState(
-        inputs.context,
-        inputs.pointer,
-        inputs.readOnly,
-        inputs.activeHit,
-        inputs.sceneRead,
-      );
+  const state = resolveAutoLayoutCanvasState(
+    inputs.context,
+    inputs.pointer,
+    inputs.readOnly,
+    inputs.activeHit,
+    inputs.sceneRead,
+  );
   if (!state) {
     appendPreviewLabels(
       result.labels,

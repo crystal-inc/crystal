@@ -1,4 +1,4 @@
-import type { CSSProperties, RefObject } from 'react';
+import type { RefObject } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { isApplePlatform } from '@/shared/utils/keyboard';
@@ -23,7 +23,6 @@ import {
   type PanelContextValue,
   type PanelRevealMotion,
 } from '@/shared/panel';
-import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import {
   SIDEBAR_WIDTH,
   SidebarGroup,
@@ -34,7 +33,6 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import type { AiPromptEditorHandle } from '@/features/editor/ui/ai/composer/AiPromptEditor';
 import { AgentChatPanel } from './AgentChatPanel';
 import { useWorkSpace } from './WorkSpaceContext';
-import { AGENTS_CHAT_ATTRIBUTE } from './useChatComposerShortcut';
 
 export const AGENTS_LIST_WIDTH = SIDEBAR_WIDTH;
 
@@ -46,18 +44,6 @@ const AGENTS_LIST_ID = 'editor-agent-chats';
 const HEADER_SIDE_INSET = 8;
 const HEADER_CONTROL_GAP = 12;
 const HISTORY_CONTROL_SPACE = CONTROL_HEIGHT + HEADER_CONTROL_GAP;
-
-/**
- * The chat column is white, so its greys come from the shell rather than the
- * near-white the composer uses on the canvas: the prompt's tray and the
- * reader's own messages take the sidebar's grey. The field stays white and is
- * lifted off the column by the raised shadow, so it does not melt into it.
- */
-const CHAT_COLUMN_STYLE = {
-  background: PANE_TRAY_FILL,
-  '--app-prompt-tray-bg': 'var(--app-shell-bg)',
-  '--app-prompt-card-shadow': 'var(--app-raised-shadow)',
-} as CSSProperties;
 
 const HEADER_BUTTON_CLASS =
   'flex size-[30px] shrink-0 items-center justify-center rounded-[9px] text-app-label-muted transition-colors hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
@@ -254,60 +240,53 @@ function AgentsChat({
           ?.title ?? 'Chat')
       : 'New chat';
   return (
-    <section
-      {...{ [AGENTS_CHAT_ATTRIBUTE]: '' }}
-      className='relative flex min-h-0 min-w-0 flex-1 flex-col'
-      style={CHAT_COLUMN_STYLE}
-    >
-      {/* Closing belongs to the chat; history stays at the work row's right edge. */}
-      <header
-        className='flex shrink-0 items-center gap-2.5 px-2'
-        style={{
-          // The same inset below the controls as above them.
-          paddingBlock: HEADER_TOP,
-          paddingRight: listOpen
-            ? HEADER_SIDE_INSET
-            : HEADER_SIDE_INSET + HISTORY_CONTROL_SPACE,
-          height: HEADER_TOP * 2 + CONTROL_HEIGHT,
-        }}
-      >
-        <Tooltip
-          label='Hide chat'
-          shortcut={isApplePlatform ? '⌘E' : undefined}
+    <AgentChatPanel
+      key={
+        view.kind === 'chat' ? view.sessionId : `new-chat:${view.error ?? ''}`
+      }
+      header={
+        <header
+          className='flex shrink-0 items-center gap-2.5 px-2'
+          style={{
+            // The same inset below the controls as above them.
+            paddingBlock: HEADER_TOP,
+            paddingRight: listOpen
+              ? HEADER_SIDE_INSET
+              : HEADER_SIDE_INSET + HISTORY_CONTROL_SPACE,
+            height: HEADER_TOP * 2 + CONTROL_HEIGHT,
+          }}
         >
-          <button
-            type='button'
-            className={HEADER_BUTTON_CLASS}
-            onClick={workSpace.toggleChat}
+          <Tooltip
+            label='Hide chat'
+            shortcut={isApplePlatform ? '⌘E' : undefined}
           >
-            <X aria-hidden='true' size={16} strokeWidth={1.5} />
-          </button>
-        </Tooltip>
-        {/* -translate-y-px is optical: the lowercase that fills the line sits a
-            pixel below the icons' centre without it. */}
-        <h2 className='min-w-0 max-w-[280px] -translate-y-px text-label font-[420] text-app-label-muted'>
-          <OverflowFadeText title={title}>{title}</OverflowFadeText>
-        </h2>
-      </header>
-      <AgentChatPanel
-        key={
-          view.kind === 'chat' ? view.sessionId : `new-chat:${view.error ?? ''}`
-        }
-        editorRef={editorRef}
-        documentId={workSpace.documentId}
-        sessionId={view.kind === 'chat' ? view.sessionId : null}
-        draftModelId={view.kind === 'new-chat' ? view.modelId : null}
-        {...(view.kind === 'new-chat' && view.draft !== undefined
-          ? { initialDraft: view.draft }
-          : {})}
-        {...(view.kind === 'new-chat' && view.error !== undefined
-          ? { initialError: view.error }
-          : {})}
-        onOpenSession={workSpace.openSession}
-        onNewChat={workSpace.newChat}
-        onOpenCodeMode={onOpenCodeMode}
-        onOpenDesignMode={onOpenDesignMode}
-      />
-    </section>
+            <button
+              type='button'
+              className={HEADER_BUTTON_CLASS}
+              onClick={workSpace.toggleChat}
+            >
+              <X aria-hidden='true' size={16} strokeWidth={1.5} />
+            </button>
+          </Tooltip>
+          <h2 className='min-w-0 max-w-[280px] text-label font-[420] text-app-label-muted'>
+            <OverflowFadeText title={title}>{title}</OverflowFadeText>
+          </h2>
+        </header>
+      }
+      editorRef={editorRef}
+      documentId={workSpace.documentId}
+      sessionId={view.kind === 'chat' ? view.sessionId : null}
+      draftModelId={view.kind === 'new-chat' ? view.modelId : null}
+      {...(view.kind === 'new-chat' && view.draft !== undefined
+        ? { initialDraft: view.draft }
+        : {})}
+      {...(view.kind === 'new-chat' && view.error !== undefined
+        ? { initialError: view.error }
+        : {})}
+      onOpenSession={workSpace.openSession}
+      onNewChat={workSpace.newChat}
+      onOpenCodeMode={onOpenCodeMode}
+      onOpenDesignMode={onOpenDesignMode}
+    />
   );
 }

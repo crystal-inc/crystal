@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 15;
+export const DELTA_V2_VERSION = 16;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -100,6 +100,7 @@ export const PAINT_TYPES = {
   angular: 4,
   diamond: 5,
   image: 6,
+  program: 7,
 } as const;
 
 export const EFFECT_TYPES = {
@@ -107,6 +108,7 @@ export const EFFECT_TYPES = {
   innerShadow: 2,
   blur: 3,
   backgroundBlur: 4,
+  program: 5,
 } as const;
 
 export const BLEND_MODES = {
@@ -326,9 +328,10 @@ export const CHROME_LABEL_STYLES = {
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), an optional focus-dim record
-// (flags.hasFocusDim), hoverVertexCount hover-CONTOUR
-// vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
+// optional marquee rect (flags.hasMarquee), a retired optional overlay record
+// (historical flags.hasFocusDim; readers skip 28 bytes, writers omit it),
+// hoverVertexCount hover-CONTOUR vertex records (flags.hasHover),
+// labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,

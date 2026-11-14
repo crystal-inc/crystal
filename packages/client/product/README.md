@@ -223,8 +223,6 @@ canvas-autocomplete   — the canvas ghost: a .crystal window around the selecti
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
-focus-mode            — Focus: a frame's live, behavior-running HTML twin over the
-                        dimmed canvas, with its bar, devices and report
 ```
 
 **Browser capture** — select / insert / copy from the built-in browser
@@ -429,8 +427,11 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   A look is drawn by the detached rasterizer (`ClientHost.detachedRenderer`) from
   a scene that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
-  scale instead of refused. When the editor cannot answer (no canvas yet, the
-  file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
+  scale instead of refused. The scene carries the program definitions it uses,
+  drawn as an export draws them (time 0, no pointer); a definition the session
+  refuses is answered in `programsNotDrawn`. The live canvas reports no refusal,
+  so a look that uses programs is never taken from it. When the editor cannot
+  answer (no canvas yet, the file closed, no handler), `look` fails `renderer-unavailable` and lint keeps
   the stated geometry and reports `geometry-unavailable`; the turn itself ends
   cleanly either way.
 - **Failures** read as the panel's own copy: a helper that cannot take the
@@ -645,109 +646,51 @@ loads fonts by family from its cache / CDN and the product never calls
 supported — the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
 
-## Focus mode
+## Video export
 
-`features/focus-mode` shows one frame as its live HTML twin — the
-`@repo/engine/html-export` document with behavior running — in a sandboxed
-(`allow-scripts`) iframe laid exactly over the frame on a dimmed canvas
-(render-core paints the dim from `getFocusFrameId`). It is entered from the
-**Preview** split button in the properties panel — where the host has an
-embedded browser the main button is **Open in browser** and the arrow lists it
-and Focus; on web the main button is Focus and the arrow lists Focus only —
-from the canvas context menu, or with
-**Alt+F** (Option+F on macOS; `FOCUS_SHORTCUT` in the editor's shortcut table;
-plain `F` is the Frame tool). Alt+F inside Focus leaves it, from the editor window or from the
-twin, which forwards it unless a page text field has focus.
-`resolveFocusFrame` decides the frame: the single top-level frame that is, or
-contains, the whole selection (an instance layer anchors through its instance),
-judged by parenting config, so a section, slice or group root offers nothing.
+The Export section of the properties panel offers an MP4 video of a single selected
+node (the control is hidden for several nodes). Its settings are transient, kept only
+while the panel is open and not persisted in the node's export settings: duration 0.5–60 s
+(default 5), 24 / 30 / 60 fps (default 30) and scale 0.25–4× (default 1).
 
-Behavior code in the twin has no `fetch`, XHR, WebSocket or WebRTC, but it can
-still navigate its own frame, and that request cannot be prevented from inside
-an iframe; Focus restores the twin when the frame loads something it did not
-ask for.
+Each frame is rendered by the render-core node export at its program time as raw
+RGBA (see the renderer's export channel), so time-driven program motion plays. The
+frames are composited over the page background (the stored page canvas colour, else
+`#fafafa`) and padded to even dimensions, then encoded to H.264 MP4 with WebCodecs
+and mediabunny. This runs on web; macOS uses the same WebCodecs path but is not yet
+verified on a real run. A host without the needed encoder keeps the control visible
+and disabled, with the notice "Video export isn't supported here.". Output is limited to 4K
+(3840 × 2160, side and area): over it the control says to lower the scale.
+Cancelling, or closing or changing the panel or the selection, aborts the export,
+including pending encoder work. A frame reporting lost content stops the export
+without saving a partial video.
 
-The `focusMode` store holds `{ frameId, device, customWidth, history }`. `history` is the
-frames navigated away from in this session: a twin's `crystal.navigate` pushes,
-`crystal.back` pops, and a navigate target that is not a focusable top-level
-frame on the page becomes a diagnostic instead. The device is one of
-`FOCUS_DEVICES` (`full` follows the frame), remembered per workspace in
-`canvasPreferences.focusDevices`; exit keeps it. Focus exits on a document
-switch through `installFocusModeDocumentScope`, installed by
-`useBootstrapWorkspace`, and on page removal or deletion of the focused frame
-through `FocusTwin`.
+The finished file is held in memory before it is saved, about 300 MB in the worst
+case (60 s). Limitation: stateful fills draw their first state at every frame, so
+motion driven by pointer or state is absent from the video.
 
-The **W** field and right-edge resize handle set a session-local custom preview
-width, shown as **Custom** in the device picker. The existing Auto Layout,
-Fill/Hug, bounds, horizontal Wrap, text sizing and constraints reflow at that
-width; no breakpoint rules are inferred. This changes the viewport only: it
-does not resize authored nodes, write document history, or replace the live
-iframe and its behavior state. The handle accounts for canvas zoom/rotation;
-Escape, lost capture and blur cancel its active drag. Arrow keys adjust width
-while it is focused, and other editor shortcuts remain suspended. Choosing a
-preset or entering/exiting Focus clears the custom width; in-session navigation
-retains it. Height still follows the chosen preset or Full frame. The inner
-main follows actual iframe width even when the session started at a preset.
+## Comments
 
-`FocusTwin` owns one twin session. The iframe is keyed on doc, page, frame and
-device, so entry, a device change and navigate / back REMOUNT it with a fresh
-`serializeTwin`; every other change reaches it as a keyed patch, coalesced to
-one per animation frame. It serializes the EFFECTIVE scene
-(`effectiveExportReader`), so live gesture previews show, and listens to the
-page graph, the page list, LocalScene and the component sources the frame
-renders (`collectReferencedComponentPages`: other pages wholesale, sets on the
-same page by root). Encoded images (128, by content hash) and font tuples (64,
-re-resolved each session) come from `focusAssetCache`, a per-document cache
-scope.
+`features/comments` pins comment threads on the canvas; they are stored in the
+document (`doc.comments`, see the `@repo/workspace` README), so they work the
+same on local and hosted files and sync with the document. With the Comment
+tool (`C`) a click opens a composer where it landed — nothing is stored until
+it is posted — anchored to the topmost element under the click (a layer inside
+an instance anchors to the instance), or to the page point on empty canvas.
+`CommentLayer` (mounted in `EditorCanvas`) draws pins only while the tool is
+active or a thread is open; a pin follows its element, falls back to where it
+was placed once the element is gone ("Detached"), and is hidden rather than
+clamped when off the surface. Resolved threads are hidden unless "Show
+resolved" is on. Only a message's author edits or deletes it; deleting a
+thread's first message deletes the thread. Comments never enter Undo.
 
-- **Input.** A click on the dimmed canvas, Esc, Alt+F or the bar's ✕ exits;
-  a drag or a Space-held click pans; the wheel pans or zooms. The twin forwards
-  Escape, Alt+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
-  the canvas on a modifier wheel or pinch and otherwise pans only by the axes
-  the page could not scroll itself. Panning works over the twin as over the
-  canvas: while Space is held — in the editor window, or in the twin, which
-  reports `crystal:pan-hold` (never for Space typed into a field or pressed on
-  a button) — the twin takes no pointer events, so the press reaches the
-  catcher beneath it, which pans from the first pixel with a grab cursor and
-  keeps keyboard focus where it was; releasing Space makes the page
-  interactive again at once. A middle-button drag that starts in the twin
-  never reaches the page: the twin posts `crystal:pan` steps in screen px and
-  `FocusTwin` pans the camera by them, as a middle drag on the canvas does. Cmd-click (Ctrl-click off Apple platforms) in the twin
-  selects the layer under the pointer, exactly as on the canvas: the twin keeps
-  the click from the page and posts its occurrence key, and
-  `twinOccurrenceTarget` maps it to the node, or to the instance-layer target
-  for a layer rendered by an instance; Focus stays open and a stale key is
-  ignored. As on the canvas, Shift does not make that click additive.
-- **Inspect.** While that select modifier is held — pressed in the editor
-  window or in the twin (the twin reports `crystal:modifier`) — the twin looks
-  like the canvas: the element under the pointer gets the canvas hover outline
-  (1.5 px) and every selected layer the twin shows gets the selection outline
-  (1 px hairline), in the theme's `--selection` colour or the component accent
-  (`COMPONENT_SELECTION_COLOR`) for a component-family layer, exactly as the
-  canvas chrome picks them. The geometry is the twin's own (`crystal:inspect-
-geometry`), not the canvas's, so it matches a device viewport, reflowed
-  layout and live page state; `FocusTwin` sends the selection's occurrence keys
-  (`twinOccurrenceKeys`) and the overlay maps each quad through
-  `twinPointToCanvas` into an SVG layer above the twin, clipped to it and never
-  taking the pointer. It follows selection changes (a Cmd-click), scroll,
-  resize, patches and camera moves. There are no resize handles and no labels:
-  inside a frame the canvas shows no container labels either, and the frame's
-  own name is already visible above the twin. Releasing the key, or the editor
-  window losing focus, turns it off at once; off, nothing is drawn and the twin
-  behaves as before. The keyboard guard lets a bare Meta / Control press
-  through so the editor window can see it.
-- **Keyboard guard.** While Focus is open a capture listener suspends editor
-  shortcuts. Inputs and open menus keep their keys, the Focus bar keeps its own
-  (they never bubble to editor shortcuts), and Space, canvas zoom and the
-  devtools toggle pass.
-- **Report.** `focusTwinReport` holds the session's status, export warnings,
-  runtime diagnostics (deduplicated, at most 100) and patch failures. The bar
-  shows the warnings (each selects its node) and a failure; diagnostics mark
-  the entry in the Behavior section. The first patch failure reloads the twin once; a second stops
-  patching until the next session. An iframe load nobody asked for — page
-  script navigating it away — restores the last full serialization.
-
-## Behavior
+**Hand to agent** (`handOffThread`, through the shared
+`features/agent/application/agentTask`) starts a new agent task with the
+thread's messages as quoted data and the anchored element selected, opens its
+chat, and records an agent message (`Crystal`) carrying the turn, so every
+collaborator sees the hand-off; this client updates its status when it sees the
+turn end. The compact document store does not carry comments yet: there the
+tool is disabled.
 
 The **Behavior** section (after Appearance) edits a layer's
 `NodeComponents.behavior` entries. A single concrete layer lists its own
@@ -795,6 +738,39 @@ selected subtrees or a component source they render.
   behaviors. W explicitly changes the layout viewport (including Auto Layout
   and Fill); H is editable in Fit viewport, automatic in the other modes.
   The wrapped document is charged against the same preview byte budget.
+
+## Program knobs
+
+A fill or effect that runs a program shows as one row in the Fill and Effects
+sections: the program's name, the usual eye and minus, and a chevron that
+expands its knobs, one control per input of the program definition in the
+definition's order (`ProgramFillRow`, `ProgramEffectRow`, `useProgramKnobs`).
+
+- **Controls follow the input type.** `number` is a scrub field clamped to its
+  range, `point` is an X/Y pair, `color` opens the colour picker, `toggle` is
+  a toggle switch and `choice` is a segmented control (a select when it has
+  many options).
+- **One edit, one undo step.** A scrub previews through the live-edit overlay
+  and commits once on release, and dragging inside the colour picker does the
+  same (live preview, one undo entry on release); a toggle, choice or typed
+  value commits at once. A write starts from each layer's stored inputs, so inputs the
+  definition no longer lists keep their values.
+- **Mixed selections.** Across several layers the row is shown whenever each
+  has a program at that position (`programInputsAcross`). Layers running the
+  same program show its knobs: a knob whose values differ reads **Mixed**
+  until edited, and an edit writes that knob to every layer while leaving the
+  others' remaining knobs alone. A point is decided per axis: the shared axis
+  keeps its value, and editing one axis writes it into each layer's own point,
+  never the other axis. Different programs at a position read **Mixed** with
+  no knobs.
+- **Instances.** On an instance layer a knob edit is an ordinary collection
+  override (the whole Fill or Effects list), so it is reset from the instance
+  menu like any other override. Once overridden, later edits of the main
+  component's fills or effects do not reach that instance until it is reset.
+- **Missing program.** A row whose program has no definition in the document
+  shows a **Missing program** placeholder with no knobs; they appear as soon
+  as the definition arrives (it may sync later than the layer), and a
+  redefined program shows its new inputs live.
 
 ## The three layers, and the rule that keeps them apart
 

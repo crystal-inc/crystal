@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Input, type ScrubHaptics } from '@repo/ui-kit/inputs/Input';
+import { Input } from '@repo/ui-kit/inputs/Input';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { resizeCursorValue } from '@repo/renderer/cursors';
 import { bindingTargetKey, type BindingTarget } from '@repo/engine/tokens';
@@ -31,8 +31,6 @@ interface PropertyInputProps {
   max?: number;
   step?: number;
   precision?: number;
-  /** What scrubbing feels like on haptic hardware, e.g. detents at 45°. */
-  haptics?: ScrubHaptics;
   readOnly?: boolean;
   variant?: 'default' | 'inline';
   className?: string;
@@ -55,6 +53,8 @@ interface PropertyInputProps {
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
    * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
   ariaLabel?: string;
+  /** Id of the element describing this field; set on the input itself. */
+  ariaDescribedBy?: string;
   /** Visible field name, when it differs from the accessible name. */
   labelTooltip?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
@@ -73,7 +73,6 @@ export function PropertyInput({
   max,
   step,
   precision,
-  haptics,
   readOnly,
   variant,
   className,
@@ -86,6 +85,7 @@ export function PropertyInput({
   displayValueOverride,
   onSpecialTextCommit,
   ariaLabel,
+  ariaDescribedBy,
   labelTooltip,
   editBinding,
   invalidSourcePolicy,
@@ -178,7 +178,6 @@ export function PropertyInput({
       step={step}
       precision={precision}
       shiftSnapStep={propertyScrubSnapStep(target, step)}
-      haptics={haptics}
       readOnly={readOnly}
       mixed={mixed}
       mixedDetails={mixedDetails}
@@ -208,11 +207,17 @@ export function PropertyInput({
             <Input.Value
               id={inputId}
               aria-label={plainInputAriaLabel}
+              aria-describedby={ariaDescribedBy}
               fadeText
             />
           </IdleValueCell>
         ) : (
-          <Input.Value id={inputId} aria-label={plainInputAriaLabel} fadeText />
+          <Input.Value
+            id={inputId}
+            aria-label={plainInputAriaLabel}
+            aria-describedby={ariaDescribedBy}
+            fadeText
+          />
         )}
         {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
       </Input.Root>
@@ -236,12 +241,12 @@ export function PropertyInput({
       max={max}
       step={step}
       precision={precision}
-      haptics={haptics}
       mixed={mixed}
       className={className}
       variant={variant}
       inputId={inputId}
       ariaLabel={ariaLabel}
+      ariaDescribedBy={ariaDescribedBy}
       labelTooltip={fieldTooltip}
       valueLeading={valueLeading}
       beforeValue={beforeValue}

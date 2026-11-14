@@ -204,7 +204,7 @@ fn measure(scene: SceneFixture, bytes: &[u8], validate_image: bool) -> Option<Sa
         sample.worst_yield_ms = Some(sample.worst_yield_ms.unwrap_or(0.0).max(step_ms));
     }
     let encoded = match state.take_export_outcome(request_id) {
-        Some(ExportOutcome::Completed(bytes)) => bytes,
+        Some(ExportOutcome::Completed(artifact)) => artifact.bytes,
         other => panic!("{}: unexpected export outcome {other:?}", scene.name),
     };
     let probe_started = Instant::now();
@@ -365,6 +365,7 @@ fn checkpoint_observation_exports_review_overlay_and_scoped_live_pixels() {
         format: 0,
         quality: 100,
         contents_only: true,
+        time_s: 0.0,
     };
 
     fn complete(state: &mut RenderState, id: u32) -> Vec<u8> {
@@ -373,7 +374,7 @@ fn checkpoint_observation_exports_review_overlay_and_scoped_live_pixels() {
             state.export_step(8.0, &clock);
             if let Some(outcome) = state.take_export_outcome(id) {
                 return match outcome {
-                    ExportOutcome::Completed(bytes) => bytes,
+                    ExportOutcome::Completed(artifact) => artifact.bytes,
                     other => panic!("capture failed: {other:?}"),
                 };
             }

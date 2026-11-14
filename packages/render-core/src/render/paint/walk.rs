@@ -189,6 +189,11 @@ pub(super) fn paint_subtree_scope(
     } else {
         source
     };
+    // Baking this node's subtree for its own program effects: it paints as
+    // their input, without what applies to their output.
+    let content_root = (pass.program_content_root == Some(id))
+        .then(|| super::program_effect::content_root_body(s));
+    let s = content_root.as_ref().unwrap_or(s);
 
     // Skip invisible subtrees entirely (children inherit invisibility).
     //
@@ -322,6 +327,23 @@ pub(super) fn paint_subtree_scope(
     // skip the recursion.
     if clips && !intersects {
         return Ok(None);
+    }
+
+    // PROGRAM EFFECTS: drawn from a node-local image of the subtree, in place
+    // of painting it (see `program_effect`).
+    if !captures_source {
+        if let Some(result) = super::program_effect::paint_through_program_effects(
+            canvas,
+            pass,
+            s,
+            &eff,
+            &world_matrix,
+            &node_scope,
+            depth,
+            active,
+        ) {
+            return result.map(|()| None);
+        }
     }
 
     if !active.enter(id) {
@@ -488,6 +510,18 @@ pub(super) struct ScopeLayers {
 impl NodeScope {
     pub(super) fn needs_canvas_scope(&self) -> bool {
         self.clips || (!self.captures_source && self.group_paint.is_some())
+    }
+
+    /// Open only the group opacity/blend layer, for a node drawn in one piece
+    /// (from its program effects' output). Returns whether one was opened.
+    pub(super) fn begin_group(&self, canvas: &Canvas) -> bool {
+        match self.group_paint.as_ref() {
+            Some(paint) if !self.captures_source => {
+                tracked_save_layer(canvas, paint);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn begin_layers<'a>(
@@ -846,6 +880,11 @@ pub(super) fn paint_body(
             !pass.fast_mode,
             pass.path_simplify_area,
             fused_blur,
+            super::fills::ProgramScope {
+                provider: pass.programs,
+                world: &world_matrix,
+                factor: pass.factor,
+            },
         );
         // TEXT (B.1): blit the node's already-laid-out paragraphs. The
         // EXPENSIVE layout ran ONCE in the render pre-pass and is cached by
@@ -857,6 +896,21 @@ pub(super) fn paint_body(
         // (B.7 fills it). Painted AFTER fills so a text node's fill (e.g. a
         // highlight) sits under the glyphs.
         if matches!(s.kind, Kind::Text) {
+            // A program paints a node-local box; glyph runs have no such box.
+            // The text foreground draws a program fill as nothing (its paint
+            // is transparent), and the refusal is reported once per program.
+            let span_fills = s
+                .text
+                .iter()
+                .flat_map(|text| &text.paragraphs)
+                .flat_map(|paragraph| &paragraph.spans)
+                .flat_map(|span| &span.fills);
+            for fill in s.fills.iter().chain(span_fills).filter(|f| f.visible) {
+                if let crate::scene::paint_data::Paint::Program { wire_id, .. } = fill.paint {
+                    pass.programs
+                        .refuse(wire_id, "a program fill on text draws nothing");
+                }
+            }
             // Text always renders real glyphs at every zoom — there is NO
             // greek-bar fallback (it read as an ugly solid box; reference
             // renderers keep real text instead) and NO sub-pixel LOD cull. At

@@ -1,5 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import { createCodeModePresentation } from '@/features/editor/core/code-mode/codeModePresentation';
+import {
+  CODE_CANVAS_TAB,
+  CODE_PROJECT_TAB,
+  codeModeTabs,
+  createCodeModePresentation,
+} from '@/features/editor/core/code-mode/codeModePresentation';
 
 const bounds = {
   application: { x: 0, y: 0, width: 1200, height: 800 },
@@ -160,4 +165,53 @@ it('uses the existing browser fallback when a restored Code tab has no history',
   owner.closeView(browser, [project, canvas, browser]);
   expect(owner.getMainView()).toEqual(project);
   expect(owner.getPipView()).toEqual(canvas);
+});
+
+it('keeps the project in place when closing its canvas PiP and protects the final canvas', () => {
+  const { owner } = setup();
+  const pageIds = new Set(['first', 'second']);
+  const tabs = () => codeModeTabs(owner.getDockLayout(), [], pageIds);
+  owner.setCanvasSource('first');
+  const second = { kind: 'design', id: 'second' } as const;
+  owner.openCanvasTab('second');
+  expect(owner.getMainView()).toEqual(second);
+  expect(owner.getPipView()).toEqual(CODE_CANVAS_TAB);
+  owner.selectView(CODE_PROJECT_TAB);
+  owner.placeViewInPip(second, true, tabs());
+
+  owner.closeCanvasTab(second, tabs());
+  expect(owner.getMainView()).toEqual(CODE_PROJECT_TAB);
+  expect(owner.getPipView()).toEqual(CODE_CANVAS_TAB);
+  owner.closeCanvasTab(CODE_CANVAS_TAB, tabs());
+  expect(owner.getDockLayout().canvasSourceId).toBe('first');
+  expect(owner.getDockLayout().designTabs).toEqual([]);
+});
+
+it('promotes the canvas already in PiP when closing the base canvas without changing the project', () => {
+  const { owner } = setup();
+  const pageIds = new Set(['first', 'second']);
+  const tabs = () => codeModeTabs(owner.getDockLayout(), [], pageIds);
+  owner.setCanvasSource('first');
+  owner.openCanvasTab('second');
+  owner.selectView(CODE_PROJECT_TAB);
+  owner.placeViewInPip({ kind: 'design', id: 'second' }, true, tabs());
+  owner.closeCanvasTab(CODE_CANVAS_TAB, tabs());
+
+  expect(owner.getMainView()).toEqual(CODE_PROJECT_TAB);
+  expect(owner.getPipView()).toEqual(CODE_CANVAS_TAB);
+  expect(owner.getDockLayout().canvasSourceId).toBe('second');
+  expect(owner.getDockLayout().designTabs).toEqual([]);
+});
+
+it('returns a detached canvas to the Code tab strip when its page is opened again', () => {
+  const { owner } = setup();
+  const page = { kind: 'design', id: 'second' } as const;
+  owner.setCanvasSource('first');
+  owner.placeViewInPip(page, false, [CODE_PROJECT_TAB, CODE_CANVAS_TAB, page]);
+  expect(owner.getDockLayout().detached).toEqual(page);
+
+  owner.openCanvasTab('second');
+  expect(owner.getDockLayout().detached).toBeNull();
+  expect(owner.getMainView()).toEqual(page);
+  expect(owner.getPipView()).toEqual(CODE_PROJECT_TAB);
 });

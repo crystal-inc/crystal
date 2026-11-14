@@ -450,7 +450,10 @@ impl RenderHost {
         #[cfg(not(debug_assertions))]
         let context = None;
         let (presented, presentation) = mpsc::sync_channel(1);
-        let status = self.request(|ack| Msg::FrameCommitPresented {
+        let super::messages::FrameCommitAck {
+            status,
+            program_pointer_live,
+        } = self.request(|ack| Msg::FrameCommitPresented {
             buf,
             context,
             ack,
@@ -475,7 +478,10 @@ impl RenderHost {
                 crate::trace::FrameCommitReply::pending(status, ticket)
             }
         };
-        Ok(reply.pack().to_vec())
+        Ok(reply
+            .with_program_pointer_live(program_pointer_live)
+            .pack()
+            .to_vec())
     }
 
     /// Wait for the presentation result of a `Pending` frame commit. A ticket
@@ -548,6 +554,23 @@ impl RenderHost {
 
     pub fn unregister_asset(&self, id: u32) -> Result<(), HostDead> {
         self.send(Msg::UnregisterAsset { id })
+    }
+
+    /// Register one program definition (the shared contract's registration
+    /// payload); answers with a `REGISTER_PROGRAM_*` status.
+    pub fn register_program(&self, bytes: Vec<u8>) -> Result<i32, HostDead> {
+        self.request(|reply| Msg::RegisterProgram { bytes, reply })
+    }
+
+    pub fn unregister_program(&self, id: u32) -> Result<(), HostDead> {
+        self.send(Msg::UnregisterProgram { id })
+    }
+
+    /// Drain the program diagnostics recorded so far (why a definition was
+    /// refused or failed to compile) as UTF-8 JSON,
+    /// `[{"wireId":n,"message":"…"}]`; a second call answers `[]`.
+    pub fn take_program_diagnostics(&self) -> Result<Vec<u8>, HostDead> {
+        self.request(|reply| Msg::TakeProgramDiagnostics { reply })
     }
 
     pub fn register_font(
@@ -795,6 +818,7 @@ impl RenderHost {
                 format,
                 quality,
                 contents_only,
+                time_s: 0.0,
             })?
             .wait()?;
         Ok(match outcome {

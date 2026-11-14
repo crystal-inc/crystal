@@ -5,6 +5,7 @@ import type {
   SceneRevealPort,
   CanvasAnimationPort,
   EyedropperSession,
+  ClipboardHandler,
 } from '@repo/renderer';
 
 export interface CanvasEyedropperPort {
@@ -20,6 +21,7 @@ export interface CanvasEngineResetPort {
   waitForImageAsset?(src: string): Promise<boolean> | null;
   readonly containerLabels?: ContainerLabelSource;
   readonly eyedropper?: CanvasEyedropperPort;
+  readonly dropFiles?: ClipboardHandler['dropFiles'];
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;
   beginReset(): Promise<void>;
   endReset(): void;

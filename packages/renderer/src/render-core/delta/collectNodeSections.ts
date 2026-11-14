@@ -68,21 +68,24 @@ export function sectionsOf(
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
-  const fills = node.components.fills?.fills;
-  if (fills !== undefined && (isInstance || fills.length > 0)) {
+  // Program items travel at their engine index; one whose definition the
+  // document lacks goes out as an invisible stand-in (encodeSections). Text
+  // span fills never carry programs (flattenTextDoc).
+  const fills = node.components.fills?.fills ?? [];
+  if (node.components.fills !== undefined && (isInstance || fills.length > 0)) {
     sections.fills = fills;
     sections.mask |= SECTION_BITS.fills;
   }
-  const strokes = node.components.strokes?.strokes;
-  if (strokes !== undefined && (isInstance || strokes.length > 0)) {
+  const strokes = node.components.strokes?.strokes ?? [];
+  if (node.components.strokes !== undefined && (isInstance || strokes.length > 0)) {
     sections.strokes = strokes.map((stroke) => ({
       stroke,
       borderContour: borderContourFor(node, stroke),
     }));
     sections.mask |= SECTION_BITS.strokes;
   }
-  const effects = node.components.effects?.effects;
-  if (effects !== undefined && (isInstance || effects.length > 0)) {
+  const effects = node.components.effects?.effects ?? [];
+  if (node.components.effects !== undefined && (isInstance || effects.length > 0)) {
     sections.effects = effects;
     sections.mask |= SECTION_BITS.effects;
   }

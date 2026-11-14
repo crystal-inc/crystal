@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { parseTokenId } from '@repo/engine/tokens';
@@ -102,8 +103,7 @@ it('applies an Effect to an inherited cross-page root row while preserving its s
       page.sceneGraph.getNode(sibling.id)!.components.effects,
     ).toBeUndefined();
     expect(
-      source.sceneGraph.getNode(variant.id)!.components.effects!.effects[1]!
-        .radius,
+      (source.sceneGraph.getNode(variant.id)!.components.effects!.effects[1]! as BuiltinEffect).radius,
     ).toBe(4);
     const previewOwner = Symbol('inherited-effect-preview');
     doc.tokenStore
@@ -134,7 +134,7 @@ it('applies an Effect to an inherited cross-page root row while preserving its s
         },
       )?.value,
     ).toMatchObject({ kind: 'value', value: 11 });
-    expect(effects()[1]!.radius).toBe(9);
+    expect((effects()[1]! as BuiltinEffect).radius).toBe(9);
     expect(doc.undo.undoStackLength).toBe(historyBeforePreview);
     doc.tokenStore.getPreviewStore().forOwner(previewOwner).clear();
     const updated = await runner.run('Update bound Effect', (mutation) => {
@@ -142,7 +142,7 @@ it('applies an Effect to an inherited cross-page root row while preserving its s
       return propagateValueSources(doc, mutation, new Set(['effects.root']));
     });
     expect(updated.ok && updated.value).toMatchObject([{ ok: true }]);
-    expect(effects()[1]!.radius).toBe(13);
+    expect((effects()[1]! as BuiltinEffect).radius).toBe(13);
     await doc.undo.undoAsync();
     await doc.undo.undoAsync();
     expect(

@@ -108,7 +108,8 @@ interface ColorPickerDraft {
 
 function representativeSolid(paint: Paint): SolidPaint {
   if (paint.type === 'solid') return paint;
-  if (paint.type === 'image') return { type: 'solid', color: { ...WHITE } };
+  if (paint.type === 'image' || paint.type === 'program')
+    return { type: 'solid', color: { ...WHITE } };
   return {
     type: 'solid',
     color: paint.stops[0]?.color ?? { ...WHITE },
@@ -159,7 +160,7 @@ export function ColorPickerPopover({
   const [selectedGradientStopId, setSelectedGradientStopId] = useState<
     string | undefined
   >(() =>
-    paint.type === 'solid' || paint.type === 'image'
+    paint.type === 'solid' || paint.type === 'image' || paint.type === 'program'
       ? undefined
       : paint.stops[0]?.id,
   );
@@ -205,7 +206,9 @@ export function ColorPickerPopover({
   const displayPaint = showDraft ? draft.paint : paint;
   const displayOpacity = showDraft ? draft.opacity : opacity;
   const selectedGradientStop =
-    displayPaint.type === 'solid' || displayPaint.type === 'image'
+    displayPaint.type === 'solid' ||
+    displayPaint.type === 'image' ||
+    displayPaint.type === 'program'
       ? undefined
       : (displayPaint.stops.find(
           (stop) => stop.id === selectedGradientStopId,
@@ -296,7 +299,7 @@ export function ColorPickerPopover({
           paintTypeSession.lastGradient?.type ??
           capabilities.paintTypes.find(
             (type): type is GradientPaint['type'] =>
-              type !== 'solid' && type !== 'image',
+              type !== 'solid' && type !== 'image' && type !== 'program',
           );
         if (nextType) handlePaintTypeChange(nextType);
         return;
@@ -359,7 +362,7 @@ export function ColorPickerPopover({
     [displayOpacity, handleSolidChange],
   );
   const startSampling = (request = requestColorSample) => {
-    if (sampling || !request || displayPaint.type === 'image') return;
+    if (sampling || !request || displayPaint.type === 'image' || displayPaint.type === 'program') return;
     cancelSampling.current?.();
     setSampling(true);
     let active = true;
@@ -466,35 +469,34 @@ export function ColorPickerPopover({
           zIndex: stacking?.surfaceZIndex,
         }}
       >
-        <div className='flex items-center gap-1'>
-          <div className='min-w-0 flex-1'>
-            <PaintCategoryControl
-              value={showExtra ? 'extra' : activeCategory}
-              capabilities={capabilities}
-              extra={
-                extraTab
-                  ? { title: extraTab.title, icon: extraTab.icon }
-                  : undefined
+        <div className='flex items-center gap-1 empty:hidden'>
+          <PaintCategoryControl
+            className='min-w-0 flex-1'
+            value={showExtra ? 'extra' : activeCategory}
+            capabilities={capabilities}
+            extra={
+              extraTab
+                ? { title: extraTab.title, icon: extraTab.icon }
+                : undefined
+            }
+            onChange={(next) => {
+              if (next === 'extra') {
+                setExtraActive(true);
+                return;
               }
-              onChange={(next) => {
-                if (next === 'extra') {
-                  setExtraActive(true);
-                  return;
-                }
-                setExtraActive(false);
-                // Leaving the extra tab for the category already shown changes
-                // nothing — emitting would rewrite (and unbind) an unchanged paint.
-                if (next !== activeCategory) handlePaintCategoryChange(next);
-              }}
-            />
-          </div>
+              setExtraActive(false);
+              // Leaving the extra tab for the category already shown changes
+              // nothing — emitting would rewrite (and unbind) an unchanged paint.
+              if (next !== activeCategory) handlePaintCategoryChange(next);
+            }}
+          />
           {requestColorSample && activeCategory !== 'image' && (
             <Tooltip label='Eyedropper' shortcut='I'>
               <button
                 type='button'
                 aria-pressed={sampling}
                 className={cn(
-                  'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md',
+                  'ml-auto flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md',
                   sampling
                     ? 'bg-black text-white'
                     : 'text-foreground-secondary hover:bg-surface-hover',
@@ -527,7 +529,8 @@ export function ColorPickerPopover({
               />
             ) : activeCategory === 'gradient' &&
               displayPaint.type !== 'solid' &&
-              displayPaint.type !== 'image' ? (
+              displayPaint.type !== 'image' &&
+              displayPaint.type !== 'program' ? (
               <GradientPanel
                 paint={displayPaint}
                 selectedStopId={selectedGradientStopId}

@@ -129,6 +129,40 @@ hard scene/projection limits and the byte ceiling fail atomically instead of
 returning partial bytes. The public terminal status distinguishes the byte ceiling
 from scene-work exhaustion.
 
+## Programs in exports
+
+Agent-written program fills and effects (`render/programs`) render in raster and PDF
+exports through `ExportPrograms`. That provider is frozen: time 0, no pointer, and a
+stateful fill draws its first frame on fresh buffers. It never reads or steps the
+canvas's state. `pixelScale` is the raster density of the surface being drawn.
+
+**Pinned definitions.** When a raster or PDF export is accepted, it pins the
+definitions registered at that moment (`ProgramStore::pinned`, which shares the
+compiled effects). A definition registered or removed while the export runs does not
+reach its pixels. What the pinned definitions diagnose is forwarded to the live store.
+
+**Bakes.** Every occurrence of a program effect bakes its content on demand, through
+the same node-local path the canvas uses. A bake is bounded by
+`MAX_EFFECT_BAKE_PIXELS`, a state buffer by `MAX_STATE_SIDE`, and nothing is cached
+across occurrences.
+
+**PDF.** A node with a program fill or a program effect becomes a raster island,
+including its declared bleed, and is reported `effect-rasterized`.
+
+**Failures.** A program effect that is not drawn is never claimed as drawn. That covers an effect whose content cannot be baked, and an effect that cannot be used at all (unregistered, refused, or a knob count that does not match). Usable effects in the same stack still draw. In each case:
+- a raster export lists the node in `RasterExportArtifact::effects_omitted`;
+- a PDF island holding such a node is not embedded, and is reported
+  `effect-rasterization-failed`.
+
+**Export at a time.** A node export may carry a program time: the wasm host's
+`export_node_at` and the native `NodeExportRequest.time_s` (seconds, default 0;
+`export_node` is the time-0 call). Every program of that export draws at that time,
+with no pointer and nothing pressed. A stateful fill still draws its first state at
+the export time: nothing is stepped, so motion that depends on pointer or
+accumulated state is absent. Format code 2 returns raw straight RGBA8, row-major and
+unencoded, sized by the artifact's geometry. PDF, selection and region exports stay at
+time 0.
+
 ## Browser host
 
 `scripts/build-wasm.sh` builds `render_core.js` and `render_core.wasm` for `wasm32-unknown-emscripten`. JavaScript creates and registers the WebGL context; Rust wraps the active context in a Ganesh surface.

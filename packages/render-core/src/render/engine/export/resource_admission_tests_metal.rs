@@ -39,6 +39,7 @@ fn begin_slice_export(state: &mut RenderState) -> ExportRequestId {
         format: EXPORT_FORMAT_PNG,
         quality: 100,
         contents_only: true,
+        time_s: 0.0,
     })
 }
 
@@ -581,6 +582,7 @@ fn a_raised_text_budget_admits_a_page_the_default_refuses() {
             format: EXPORT_FORMAT_PNG,
             quality: 100,
             contents_only: false,
+            time_s: 0.0,
         };
         let id = match budget {
             None => state.begin_node_export(request),

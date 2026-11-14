@@ -16,6 +16,7 @@
     "./nodes": "./src/nodes/index.ts",
     "./operations": "./src/operations/index.ts",
     "./paths": "./src/paths/index.ts",
+    "./programs": "./src/programs/index.ts",
     "./scene": "./src/scene/index.ts",
     "./selection": "./src/selection/index.ts",
     "./serialization": "./src/serialization/index.ts",

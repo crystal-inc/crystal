@@ -135,7 +135,11 @@ describe('ColorInput — Tokens', () => {
         .fills[0]!;
     await waitFor(() => expect(readFill().paint.type).toBe('linear-gradient'));
     const original = readFill().paint;
-    if (original.type === 'solid' || original.type === 'image')
+    if (
+      original.type === 'solid' ||
+      original.type === 'image' ||
+      original.type === 'program'
+    )
       throw new Error('Expected gradient');
     await user.click(screen.getByRole('slider', { name: 'Gradient stop 2' }));
     expect(
@@ -212,7 +216,11 @@ describe('ColorInput — Tokens', () => {
         .fills[0]!;
     await waitFor(() => expect(readFill().paint.type).toBe('linear-gradient'));
     const original = readFill().paint;
-    if (original.type === 'solid' || original.type === 'image')
+    if (
+      original.type === 'solid' ||
+      original.type === 'image' ||
+      original.type === 'program'
+    )
       throw new Error('Expected gradient');
     await user.click(screen.getByRole('slider', { name: 'Gradient stop 2' }));
     await user.click(screen.getByRole('button', { name: 'Tokens' }));

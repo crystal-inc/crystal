@@ -1,4 +1,4 @@
-/** Stable delegated controls survive body replacement in a Focus patch. */
+/** Stable delegated controls survive body replacement during an HTML runtime patch. */
 export function capturedControlBinding(
   controls: string,
   activate: string,

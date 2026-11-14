@@ -30,11 +30,6 @@ const actionCards: ReadonlyArray<{
     destination: 'acme/website',
   },
   {
-    title: 'Test animations',
-    action: { type: 'open-focus', pageId: 'page', nodeId: 'hero' },
-    label: 'Open',
-  },
-  {
     title: 'Preview site',
     action: { type: 'open-browser', url: 'https://example.com' },
     label: 'Open',
@@ -118,7 +113,7 @@ it('keeps links in shared component errors clickable in the external browser', a
         component: 'action-card',
         id: 'ui:error-link',
         title: 'Open preview',
-        action: { type: 'open-focus', pageId: 'page', nodeId: 'hero' },
+        action: { type: 'open-browser', url: 'https://example.com/hero' },
         references: [],
       }}
       onAction={async () => {
@@ -168,7 +163,7 @@ it('retires an action error when a different artifact replaces the component', a
     component: 'action-card',
     id: 'ui:first',
     title: 'Open the old frame',
-    action: { type: 'open-focus', pageId: 'page', nodeId: 'old' },
+    action: { type: 'open-browser', url: 'https://example.com/old' },
     references: [],
   };
   const view = render(
@@ -185,7 +180,7 @@ it('retires an action error when a different artifact replaces the component', a
         ...artifact,
         id: 'ui:second',
         title: 'Open the new frame',
-        action: { type: 'open-focus', pageId: 'page', nodeId: 'new' },
+        action: { type: 'open-browser', url: 'https://example.com/new' },
       }}
       onAction={execute}
     />,
@@ -240,7 +235,7 @@ it.each([new Error(''), undefined])(
           component: 'action-card',
           id: 'ui:empty-error',
           title: 'Test animations',
-          action: { type: 'open-focus', pageId: 'page', nodeId: 'hero' },
+          action: { type: 'open-browser', url: 'https://example.com/hero' },
           references: [],
         }}
         onAction={async () => {

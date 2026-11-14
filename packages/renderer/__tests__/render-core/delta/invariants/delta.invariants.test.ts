@@ -32,7 +32,7 @@ import {
   imageAdjustmentsAreNeutral,
   strokeScalarWidth,
 } from '@repo/paint';
-import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import type { BuiltinEffect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../../src/render-core/delta/DeltaSerializerV2';
 import {
@@ -93,6 +93,9 @@ function paintToDecoded(
   switch (paint.type) {
     case 'solid':
       return { type: PAINT_TYPES.solid, rgba: packRgba(paint.color) };
+    case 'program':
+      // Program usages are pinned by programWire.test.ts, not generated here.
+      throw new Error('the arbitraries generate no program paints');
     case 'image':
       return {
         type: PAINT_TYPES.image,
@@ -182,7 +185,7 @@ function strokeToDecoded(
   };
 }
 
-function effectToDecoded(effect: Effect) {
+function effectToDecoded(effect: BuiltinEffect) {
   return {
     type: EFFECT_TYPES[effect.type],
     visible: effect.visible,
@@ -192,6 +195,7 @@ function effectToDecoded(effect: Effect) {
     offset: [effect.offset?.x ?? 0, effect.offset?.y ?? 0] as [number, number],
     radius: effect.radius,
     spread: effect.spread ?? 0,
+    program: null,
   };
 }
 
@@ -295,7 +299,11 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const strokes = (node.components.strokes?.strokes ?? []).map((stroke) =>
       strokeToDecoded(stroke, assetIdFor),
     );
-    const effects = (node.components.effects?.effects ?? []).map(effectToDecoded);
+    const effects = (node.components.effects?.effects ?? []).map((e) => {
+      if (e.type === 'program')
+        throw new Error('the arbitraries generate no program effects');
+      return effectToDecoded(e);
+    });
     const pointsComp = node.components.points;
     const points =
       pointsComp !== undefined && pointsComp.points.length > 0

@@ -20,7 +20,8 @@ mod presentation;
 
 pub use crate::trace::{
     decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity,
-    FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_MAGIC,
+    FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE,
+    FRAME_COMMIT_REPLY_MAGIC,
 };
 pub use frame_commit::{
     decode_frame, decode_frame_commit, DecodedFrameCommit, Records, FRAME_ERR_BODY_LEN,
@@ -855,6 +856,7 @@ mod metal_tests {
                 format: 0,
                 quality: 100,
                 contents_only: true,
+                time_s: 0.0,
             },
             accepted: accepted_tx,
             outcome: outcome_tx,

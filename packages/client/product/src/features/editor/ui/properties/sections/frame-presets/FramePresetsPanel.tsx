@@ -15,6 +15,11 @@ import { matchesFramePreset } from './framePresetSearch';
 /** The accordion's key space: the engine's groups plus the local Custom group. */
 export type FramePresetSectionId = FramePresetGroupId | 'custom';
 
+const DEFAULT_GROUP: FramePresetGroupId = 'desktop';
+const INSPECTOR_GROUPS = FRAME_PRESET_GROUPS.toSorted(
+  (a, b) => Number(b.id === DEFAULT_GROUP) - Number(a.id === DEFAULT_GROUP),
+);
+
 /**
  * The inspector's content while the frame tool is active — pick a size, get a
  * frame at the viewport centre.
@@ -30,7 +35,7 @@ export type FramePresetSectionId = FramePresetGroupId | 'custom';
  */
 export function FramePresetsPanel(): JSX.Element {
   const [expandedId, setExpandedId] = useState<FramePresetSectionId | null>(
-    'phone',
+    DEFAULT_GROUP,
   );
   const [query, setQuery] = useState('');
 
@@ -131,9 +136,9 @@ export function FramePresetsPanel(): JSX.Element {
  * empty, otherwise only groups with at least one hit, each narrowed to its hits.
  */
 function visibleGroups(normalized: string): readonly FramePresetGroup[] {
-  if (normalized.length === 0) return FRAME_PRESET_GROUPS;
+  if (normalized.length === 0) return INSPECTOR_GROUPS;
 
-  return FRAME_PRESET_GROUPS.map((group) => ({
+  return INSPECTOR_GROUPS.map((group) => ({
     ...group,
     presets: group.presets.filter((preset) =>
       matchesFramePreset(preset, normalized),

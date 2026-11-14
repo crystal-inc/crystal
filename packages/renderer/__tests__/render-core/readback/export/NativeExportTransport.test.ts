@@ -51,6 +51,31 @@ propertyIt.prop([
   });
 });
 
+it('sends the program time and raw format to begin_export_node', async () => {
+  const orderedInvoke = vi.fn().mockResolvedValue(17);
+  const invoke = vi.fn().mockResolvedValue(rasterReply([1, 2, 3, 255]));
+  const transport = new NativeExportTransport({ orderedInvoke, invoke });
+
+  await transport.submit({ ...NODE, format: 2, timeS: 0.5 }).result;
+
+  expect(orderedInvoke).toHaveBeenCalledWith('begin_export_node', {
+    id: 8,
+    scale: 2,
+    format: 2,
+    quality: 90,
+    contentsOnly: true,
+    timeS: 0.5,
+  });
+});
+
+it('omits timeS for a plain request so older hosts see the old payload', async () => {
+  const orderedInvoke = vi.fn().mockResolvedValue(17);
+  const invoke = vi.fn().mockResolvedValue(rasterReply([3]));
+  const transport = new NativeExportTransport({ orderedInvoke, invoke });
+  await transport.submit(NODE).result;
+  expect(Object.keys(orderedInvoke.mock.calls[0]![1] as object)).not.toContain('timeS');
+});
+
 it.each([
   [], [1], [1, 3], [2, 3, 0, 7], [1, 3, 2, 7], [1, 0, 0],
   [1, 1, 0], [1, 2, 0], [1, 3, 0], [1, 3, 1, 7], [1, 5, 0, 7], [1, 5, 1],
@@ -388,3 +413,23 @@ it.each([{ geometry: [0, 0, 0, 1] }, { geometry: [0, 0, 1, -1] }, { geometry: [0
     await expect(transport.submit(NODE).result).resolves.toMatchObject({ kind: 'failed', detail: expect.stringContaining('Invalid raster export geometry') });
   },
 );
+
+it('decodes a V2 omitted-effects report without changing the raster payload', async () => {
+  const reportJson =
+    '[{"code":"effect-rasterization-failed","status":"omitted","node":8}]';
+  const report = new TextEncoder().encode(reportJson);
+  const frame = new Uint8Array(7 + report.length + 3);
+  frame.set([2, 3, 0]);
+  new DataView(frame.buffer).setUint32(3, report.length, true);
+  frame.set(report, 7);
+  frame.set([3, 1, 4], 7 + report.length);
+  const transport = new NativeExportTransport({
+    orderedInvoke: vi.fn().mockResolvedValue(17),
+    invoke: vi.fn().mockResolvedValue(frame),
+  });
+  expect(await transport.submit(NODE).result).toEqual({
+    kind: 'completed',
+    bytes: Uint8Array.of(3, 1, 4),
+    reportJson,
+  });
+});

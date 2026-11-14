@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { imageMimeFromFileName } from '@repo/shared';
 import type {
   ClientHost,
   LocalFileReference,
@@ -20,7 +21,7 @@ function localFileName(path: string): string {
   return path.split(/[/\\]/).at(-1) || path;
 }
 
-export function localFileReference(path: string): LocalFileReference {
+function localFileReference(path: string): LocalFileReference {
   return {
     path,
     name: localFileName(path),
@@ -28,14 +29,18 @@ export function localFileReference(path: string): LocalFileReference {
   };
 }
 
-export function nativePickedFile(path: string): PickedFile {
+function nativePickedFile(path: string, size?: number): PickedFile {
   const name = localFileName(path);
   let loaded: Promise<File> | undefined;
   return {
     name,
+    ...(size === undefined ? {} : { size }),
     localReference: localFileReference(path),
     toFile() {
-      loaded ??= readFile(path).then((bytes) => new File([bytes], name));
+      loaded ??= readFile(path).then(
+        (bytes) =>
+          new File([bytes], name, { type: imageMimeFromFileName(name) }),
+      );
       return loaded;
     },
   };
@@ -53,22 +58,55 @@ function nativePickedDirectory(path: string): PickedFile {
   };
 }
 
+type NativeFileEntry = {
+  path: string;
+  kind: 'file' | 'directory';
+  size?: number;
+};
+
+function pickedNativeEntries(
+  entries: readonly NativeFileEntry[],
+): PickedFile[] {
+  return entries.map(({ path, kind, size }) =>
+    kind === 'directory'
+      ? nativePickedDirectory(path)
+      : nativePickedFile(path, size),
+  );
+}
+
+export async function readNativeDroppedFiles(
+  paths: readonly string[],
+): Promise<readonly PickedFile[]> {
+  if (!paths.length) return [];
+  const entries = await invoke<NativeFileEntry[]>(
+    'describe_dropped_file_entries',
+    { paths },
+  );
+  return pickedNativeEntries(entries);
+}
+
+export async function readNativeClipboardFiles(): Promise<
+  readonly PickedFile[]
+> {
+  const entries = await invoke<NativeFileEntry[]>(
+    'read_clipboard_file_entries',
+  );
+  return pickedNativeEntries(entries);
+}
+
 async function pickFiles(
   request: PickFilesRequest,
   enableMixedFilePicker: boolean,
 ): Promise<PickFilesResult> {
   try {
     if (request.kind === 'file-or-directory' && enableMixedFilePicker) {
-      const entries = await invoke<
-        { path: string; kind: 'file' | 'directory' }[] | null
-      >('pick_file_entries', { multiple: request.selection === 'multiple' });
-      if (!entries?.length) return { status: 'cancelled' };
-      const files = entries.map((entry) =>
-        entry.kind === 'directory'
-          ? nativePickedDirectory(entry.path)
-          : nativePickedFile(entry.path),
+      const entries = await invoke<NativeFileEntry[] | null>(
+        'pick_file_entries',
+        {
+          multiple: request.selection === 'multiple',
+        },
       );
-      const [first, ...rest] = files;
+      const [first, ...rest] = pickedNativeEntries(entries ?? []);
       if (!first) return { status: 'cancelled' };
       return { status: 'selected', files: [first, ...rest] };
     }
@@ -101,10 +139,9 @@ async function pickFiles(
   }
 }
 
-export function createNativeFileHost(enableMixedFilePicker = false): Pick<
-  ClientHost['files'],
-  'pickFiles' | 'pickDirectory' | 'save'
-> {
+export function createNativeFileHost(
+  enableMixedFilePicker = false,
+): Pick<ClientHost['files'], 'pickFiles' | 'pickDirectory' | 'save'> {
   return {
     pickFiles: (request) => pickFiles(request, enableMixedFilePicker),
     async pickDirectory(): Promise<PickDirectoryResult> {

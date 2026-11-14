@@ -32,6 +32,7 @@ import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditorSpace } from './EditorSpaceContext';
 import {
+  ClipboardHandler,
   installCanvasDensityWatcher,
   type RenderCoreCanvasEngine,
 } from '@repo/renderer';
@@ -535,6 +536,9 @@ export function useCanvasEngine(
     }
 
     function publishResetPort(live: LiveEngine): void {
+      const clipboard = live.interactions
+        ?.getPlugins()
+        .find((plugin) => plugin instanceof ClipboardHandler);
       const port: CanvasEngineResetPort = {
         id: `canvas-engine-${nextCanvasEngineId++}`,
         autoLayoutPreview: live.autoLayoutPreview,
@@ -543,6 +547,7 @@ export function useCanvasEngine(
         sceneReveal: live.sceneReveal,
         canvasAnimations: live.canvasAnimations,
         waitForImageAsset: (src) => live.waitForImageAsset?.(src) ?? null,
+        dropFiles: clipboard?.dropFiles.bind(clipboard),
         eyedropper:
           live.interactions && glCanvas
             ? createCanvasEyedropperPort(live.interactions, glCanvas)

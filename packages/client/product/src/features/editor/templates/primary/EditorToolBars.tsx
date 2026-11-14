@@ -1,4 +1,5 @@
 import { useActiveTool } from '@/features/editor/core/hooks';
+import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { SHORTCUT_KEYS } from '@/features/editor/core/constants';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { Toolbar } from '@/features/editor/ui/toolbar';
@@ -18,7 +19,6 @@ import {
   PencilTool,
   TextTool,
   CommentTool,
-  ComponentsTool,
   AiTool,
 } from '@/features/editor/ui/toolbar/tools';
 import {
@@ -48,6 +48,7 @@ export function EditorToolBars({
   readonly onToggleAi?: () => void;
 }) {
   const { activeTool, activeSubTools, setTool } = useActiveTool();
+  const placingImage = activeTool === 'image';
   return (
     <div
       role='toolbar'
@@ -78,9 +79,11 @@ export function EditorToolBars({
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
           <Toolbar.Menu
-            active={activeTool === 'shapes'}
-            label='Shapes'
-            onPrimaryClick={() => setTool('shapes')}
+            active={activeTool === 'shapes' || placingImage}
+            label={placingImage ? 'Image' : 'Shapes'}
+            onPrimaryClick={
+              placingImage ? () => openImagePicker() : () => setTool('shapes')
+            }
           >
             <Toolbar.Menu.Trigger>
               <ShapeMenuTrigger />
@@ -116,7 +119,6 @@ export function EditorToolBars({
           <TextTool />
           <Toolbar.Separator />
           <CommentTool />
-          <ComponentsTool />
         </Toolbar.Bar>
       </ReactProfilerBoundary>
       {aiAvailable ? (

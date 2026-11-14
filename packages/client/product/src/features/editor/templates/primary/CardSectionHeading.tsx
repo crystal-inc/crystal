@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { ChevronDown } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
 
 /**
  * The card's sections speak the inspector's section language — the medium
@@ -12,34 +13,45 @@ import { ChevronDown } from '@repo/ui-kit/icons';
  * headers share their fields' column.
  */
 const SECTION_HEADING_CLASS =
-  'flex shrink-0 items-center px-3 pt-1 pb-1.5 text-section-label leading-4 font-medium text-foreground-secondary';
+  'flex shrink-0 items-center text-section-label leading-4 font-medium text-foreground-secondary';
 /**
  * A section's header in the card, the inspector's (`@repo/ui-kit` `Section`):
  * the label, then a chevron that folds the section to this row.
  */
 export function CardSectionHeading({
   id,
+  elementRef,
   open,
+  fullWidth = false,
   onToggle,
   children,
 }: {
   id: string;
+  elementRef?: Ref<HTMLDivElement>;
   open: boolean;
+  fullWidth?: boolean;
   onToggle(): void;
   children: ReactNode;
 }) {
   return (
     <div
+      ref={elementRef}
       id={id}
       role='heading'
       aria-level={2}
-      className={SECTION_HEADING_CLASS}
+      className={cn(
+        SECTION_HEADING_CLASS,
+        fullWidth ? 'relative z-[51]' : 'px-3 pt-1 pb-1.5',
+      )}
     >
       <button
         type='button'
         aria-expanded={open}
         onClick={onToggle}
-        className='flex min-w-0 cursor-pointer items-center gap-1'
+        className={cn(
+          'flex min-w-0 cursor-pointer items-center gap-1 text-left',
+          fullWidth && 'w-full px-4 pt-2 pb-2.5',
+        )}
       >
         <span className='truncate'>{children}</span>
         <ChevronDown

@@ -1,5 +1,5 @@
 import type { FigmaEffect } from './parseFigFile';
-import type { Effect, EffectType, RGBA } from '@repo/paint';
+import type { BuiltinEffect, EffectType, RGBA } from '@repo/paint';
 import { convertBlendMode } from './convertBlendMode';
 import type { PushWarning } from './importWarnings';
 
@@ -16,10 +16,10 @@ function convertColor(color: { r: number; g: number; b: number; a: number } | un
   return { r: color.r, g: color.g, b: color.b, a: color.a };
 }
 
-export function convertEffects(effects: FigmaEffect[] | undefined, push?: PushWarning): Effect[] {
+export function convertEffects(effects: FigmaEffect[] | undefined, push?: PushWarning): BuiltinEffect[] {
   if (!effects) return [];
 
-  const result: Effect[] = [];
+  const result: BuiltinEffect[] = [];
   for (const e of effects) {
     const type = effectTypeMap[e.type ?? ''];
     if (!type) {
@@ -29,7 +29,7 @@ export function convertEffects(effects: FigmaEffect[] | undefined, push?: PushWa
       continue;
     }
 
-    const effect: Effect = {
+    const effect: BuiltinEffect = {
       type,
       visible: e.visible !== false,
       radius: e.radius ?? 0,

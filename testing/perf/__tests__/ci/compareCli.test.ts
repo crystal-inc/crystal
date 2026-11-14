@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import { PERF_HARNESS_VERSION } from '../../src/version';
 
 import { baselinePath, serializeBaseline, type BaselineRecord } from '../../src/ci/baselineStore';
 import { extractEmbeddedResults } from '../../src/ci/comment';
@@ -39,7 +40,7 @@ const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
 /** The harness's own `--json` output shape (`src/cli/output.ts`), never a
  *  bare array — this is what R-5 requires `compare.ts` to actually read. */
 function headOutput(results: PerfResult[]): unknown {
-  return { target: 'node-headless', harnessVersion: 1, results };
+  return { target: 'node-headless', harnessVersion: PERF_HARNESS_VERSION, results };
 }
 
 function writeJson(path: string, value: unknown): void {
@@ -63,7 +64,7 @@ describe('cli/compare.ts', () => {
     const dir = tmp();
     try {
       const baselinesDir = join(dir, 'baselines-checkout');
-      writeBaselineFixture(baselinesDir, { sha: 'sha1', harnessVersion: 1, results: [rec({ value: 100 })] });
+      writeBaselineFixture(baselinesDir, { sha: 'sha1', harnessVersion: PERF_HARNESS_VERSION, results: [rec({ value: 100 })] });
 
       const headPath = join(dir, 'head.json');
       writeJson(headPath, headOutput([rec({ value: 120 })]));
@@ -134,7 +135,7 @@ describe('cli/compare.ts', () => {
     try {
       const baselinesDir = join(dir, 'baselines-checkout');
       // Only the third (nearest-first) candidate has a recorded baseline.
-      writeBaselineFixture(baselinesDir, { sha: 'sha3', harnessVersion: 1, results: [rec({ value: 100 })] });
+      writeBaselineFixture(baselinesDir, { sha: 'sha3', harnessVersion: PERF_HARNESS_VERSION, results: [rec({ value: 100 })] });
 
       const headPath = join(dir, 'head.json');
       writeJson(headPath, headOutput([rec({ value: 100 })]));
@@ -221,7 +222,7 @@ describe('cli/compare.ts', () => {
       const baselinesDir = join(dir, 'baselines-checkout');
       const path = join(baselinesDir, baselinePath('sha1'));
       mkdirSync(join(path, '..'), { recursive: true });
-      writeFileSync(path, JSON.stringify({ harnessVersion: 1, results: [] }), 'utf8'); // no "sha"
+      writeFileSync(path, JSON.stringify({ harnessVersion: PERF_HARNESS_VERSION, results: [] }), 'utf8'); // no "sha"
 
       const headPath = join(dir, 'head.json');
       writeJson(headPath, headOutput([rec()]));

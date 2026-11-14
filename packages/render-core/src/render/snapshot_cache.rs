@@ -109,6 +109,11 @@ pub enum SnapshotKey {
     /// constant 0 — the `step` (zoom band) is the re-bake key (a zoom-step crossing
     /// bakes sharper).
     ResolvedInstance { variant_id: u32, props_hash: u64 },
+    /// A node's subtree baked as the input of its PROGRAM EFFECTS (P3), for the
+    /// canvas occurrence the tiles draw. `step` is the bake density (image
+    /// pixels per node-local unit) and `content_version` the node's content
+    /// stamp — or, while a live program needs it, the logical frame.
+    ProgramEffect { node_id: u32 },
 }
 
 /// One cached snapshot: the baked GPU `Image`, the device `step` it was baked at
@@ -171,8 +176,9 @@ impl SnapshotPool {
     /// Actual retained variant ownership, including roots with no current instance
     /// references. Multiple property groups may yield the same variant identity.
     pub(crate) fn retained_variant_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.entries.keys().map(|key| match key {
-            SnapshotKey::ResolvedInstance { variant_id, .. } => *variant_id,
+        self.entries.keys().filter_map(|key| match key {
+            SnapshotKey::ResolvedInstance { variant_id, .. } => Some(*variant_id),
+            SnapshotKey::ProgramEffect { .. } => None,
         })
     }
 
@@ -298,6 +304,38 @@ impl SnapshotPool {
                 self.bytes -= old.bytes;
             }
         }
+    }
+
+    /// The step `key`'s cached snapshot was baked at, if one is cached.
+    pub fn step_of(&self, key: SnapshotKey) -> Option<f32> {
+        self.entries.get(&key).map(|e| e.step)
+    }
+
+    /// Drop every `ProgramEffect` entry whose node FAILS `keep` (the node left
+    /// the scene or no longer carries a program effect). Keeps the byte
+    /// accounting in lockstep.
+    pub fn retain_program_effects(&mut self, keep: impl Fn(u32) -> bool) {
+        let drop: Vec<SnapshotKey> = self
+            .entries
+            .keys()
+            .filter(|k| matches!(k, SnapshotKey::ProgramEffect { node_id } if !keep(*node_id)))
+            .copied()
+            .collect();
+        for key in drop {
+            if let Some(old) = self.entries.remove(&key) {
+                self.bytes -= old.bytes;
+            }
+        }
+    }
+
+    /// Σ bytes of the `ProgramEffect` entries — the attributed program-effect
+    /// bake VRAM share.
+    pub fn program_effect_byte_usage(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|(k, _)| matches!(k, SnapshotKey::ProgramEffect { .. }))
+            .map(|(_, e)| e.bytes)
+            .sum()
     }
 
     /// Σ bytes of the `ResolvedInstance` entries (8d.3) — the attributed
@@ -555,6 +593,33 @@ mod tests {
         assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0));
         assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0));
         assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 3, props_hash: 0 }, 1.0, 0));
+    }
+
+    #[test]
+    fn program_effect_bakes_share_the_pool_budget() {
+        let mut pool = SnapshotPool::new();
+        let variant = SnapshotKey::ResolvedInstance {
+            variant_id: 7,
+            props_hash: 0,
+        };
+        let effect = SnapshotKey::ProgramEffect { node_id: 7 };
+        pool.get_or_bake(variant, 1.0, 0, 1, || Some(solid_snapshot(4, 4, Color::RED)));
+        pool.get_or_bake(effect, 1.0, 3, 1, || Some(solid_snapshot(8, 8, Color::BLUE)));
+        assert_eq!(pool.byte_usage(), 4 * 4 * 4 + 8 * 8 * 4);
+        assert_eq!(pool.program_effect_byte_usage(), 8 * 8 * 4);
+        assert_eq!(pool.retained_variant_ids().collect::<Vec<_>>(), vec![7]);
+        assert_eq!(pool.variant_count(), 1);
+        // A new content stamp re-bakes; the same one hits.
+        assert!(pool.is_valid(effect, 1.0, 3));
+        assert!(!pool.is_valid(effect, 1.0, 4));
+        // The eviction slot that protects variants sheds the effect bake.
+        let (freed, dropped) =
+            pool.evict_lru(1, |k| matches!(k, SnapshotKey::ResolvedInstance { .. }), 2);
+        assert_eq!((freed, dropped), (8 * 8 * 4, 1));
+        pool.get_or_bake(effect, 1.0, 3, 3, || Some(solid_snapshot(8, 8, Color::BLUE)));
+        pool.retain_program_effects(|_| false);
+        assert_eq!(pool.program_effect_byte_usage(), 0);
+        assert_eq!(pool.byte_usage(), 4 * 4 * 4);
     }
 
     #[test]

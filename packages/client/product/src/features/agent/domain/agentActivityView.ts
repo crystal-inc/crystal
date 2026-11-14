@@ -28,9 +28,18 @@ export const THINKING_PRIORITY_TOOLS: readonly string[] = [
   'native:codex:apply_patch',
 ];
 
+type Tool = Extract<AgentChatItemView, { kind: 'tool' }>;
+
+function isPriorityTool(item: Tool): boolean {
+  return (
+    THINKING_PRIORITY_TOOLS.includes(item.name) ||
+    (item.projectActivity !== undefined && item.projectActivity !== 'check')
+  );
+}
+
 function activeItem(
   items: readonly AgentChatItemView[],
-  toolNames?: readonly string[],
+  priorityOnly = false,
 ): Exclude<
   AgentChatItemView,
   { kind: 'text' | 'user-message' | 'notice' | 'activity' | 'ui' }
@@ -38,18 +47,19 @@ function activeItem(
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]!;
     if (item.kind === 'tool') {
-      const child = activeItem(item.subagents, toolNames);
+      const child = activeItem(item.subagents, priorityOnly);
       if (child) return child;
       if (
         item.status === 'running' &&
-        (!toolNames || toolNames.includes(item.name))
+        item.projectActivity !== 'check' &&
+        (!priorityOnly || isPriorityTool(item))
       )
         return item;
     }
     if (item.kind === 'child' && !item.done) {
-      const child = activeItem(item.items, toolNames);
+      const child = activeItem(item.items, priorityOnly);
       if (child) return child;
-      if (!toolNames) return item;
+      if (!priorityOnly) return item;
     }
   }
   return null;
@@ -75,16 +85,28 @@ function currentActivity(
   // Writing is still ongoing work, represented by the same Thinking indicator.
   if (current?.kind === 'status' && current.status === 'writing')
     return { key: current.key, label: 'Thinking…' };
-  const priority = activeItem(items, THINKING_PRIORITY_TOOLS);
+  const priority = activeItem(items, true);
   if (priority) return { key: priority.key, label: priority.label };
-  if (current?.kind === 'status')
-    return { key: current.key, label: 'Thinking…' };
   const recorded =
     current?.kind === 'item' ? findAgentChatItem(items, current.key) : null;
+  const last = items.at(-1);
+  if (last?.kind === 'tool' && last.projectActivity === 'check') {
+    const previous = items.findLast(
+      (item) => item.kind !== 'tool' || item.projectActivity !== 'check',
+    );
+    if (
+      previous?.kind === 'tool' &&
+      previous.projectActivity === 'preview' &&
+      previous.status === 'completed'
+    )
+      return { key: previous.key, label: previous.label };
+  }
+  if (current?.kind === 'status')
+    return { key: current.key, label: 'Thinking…' };
   if (
     recorded?.kind === 'tool' &&
     recorded.status === 'completed' &&
-    THINKING_PRIORITY_TOOLS.includes(recorded.name)
+    isPriorityTool(recorded)
   )
     return { key: recorded.key, label: recorded.label };
   const active =
@@ -108,19 +130,23 @@ function hasRunningActivity(items: readonly AgentChatItemView[]): boolean {
 export function buildAgentActivityView(
   turn: AgentChatTurnView,
 ): AgentActivityView {
-  const lastMessage = turn.items.findLast(
+  const stopped = turn.phase === 'cancelled';
+  const items = stopped
+    ? turn.items.filter((item) => item.kind !== 'text' || item.text.trim())
+    : turn.items;
+  const lastMessage = items.findLast(
     (item) => item.kind === 'text' || item.kind === 'user-message',
   );
   const originalFinalMessage =
-    turn.phase === 'completed' && lastMessage?.kind === 'text'
+    (turn.phase === 'completed' || stopped) && lastMessage?.kind === 'text'
       ? lastMessage
       : null;
   const { components, finalMessage } = placeAgentComponents(
-    turn.items,
+    items,
     originalFinalMessage,
   );
   const work = buildAgentChatBlocks(
-    turn.items.filter(
+    items.filter(
       (item) => item !== originalFinalMessage && item.kind !== 'ui',
     ),
   );
@@ -137,7 +163,9 @@ export function buildAgentActivityView(
       block.items.some((item) => item.kind === 'tool' || item.kind === 'child'),
   );
   const liveWorkKey =
-    !isTerminalPhase(turn.phase) && turn.phase !== 'paused' && lastWork > lastBoundary
+    !isTerminalPhase(turn.phase) &&
+    turn.phase !== 'paused' &&
+    lastWork > lastBoundary
       ? work[lastWork]!.key
       : null;
   return {

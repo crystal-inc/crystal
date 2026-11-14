@@ -849,6 +849,7 @@ fn render_image_scene_png() -> Vec<u8> {
         &provider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         // Full detail at scale 1.0 (no hysteresis on the test seed).
         crate::render::lod::lod_flags_for(vp.scale),
         false, // fast_mode off — full fidelity
@@ -961,6 +962,7 @@ fn render_adjust_crop_tile_scene_png() -> Vec<u8> {
         &provider,
         &crate::render::instances::EmptyInstanceProvider,
         &crate::render::text::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(vp.scale),
         false,
         None,

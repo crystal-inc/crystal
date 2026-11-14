@@ -5,3 +5,4 @@ export * from './conversions';
 export * from './gradient';
 export * from './equality';
 export * from './colorStop';
+export * from './program';

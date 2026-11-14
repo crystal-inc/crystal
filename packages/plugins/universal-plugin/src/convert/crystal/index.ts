@@ -1,6 +1,6 @@
 import type { ConversionResult, HostConverter } from '../HostConverter';
 import { type Stroke, stroke } from '../../stroke';
-import type { CrystalEffect, CrystalPaint, CrystalStroke } from '../../backends/crystal/surface';
+import type { CrystalEffect, CrystalPaint, CrystalProgramEffect, CrystalStroke } from '../../backends/crystal/surface';
 import { Unavailable } from '../../errors';
 import { convertPaintToCrystal, convertPaintToNeutral } from './paint';
 import { convertEffectToCrystal, convertEffectToNeutral } from './effect';
@@ -20,7 +20,12 @@ import { crystalRGBAToHex, hexToCrystalRGBA } from './color';
  *   solid paint. A crystal stroke painted with a GRADIENT has no neutral
  *   representation, so that one case throws a typed `Unavailable`.
  */
-export const crystalConverter: HostConverter<CrystalPaint, CrystalStroke, CrystalEffect> = {
+export const crystalConverter: HostConverter<
+  CrystalPaint,
+  CrystalStroke,
+  CrystalEffect,
+  CrystalEffect | CrystalProgramEffect
+> = {
   host: 'crystal',
   // crystal is our own tool — every neutral construct maps ~1:1, so the envelope
   // always carries `degrades: []` (a genuinely unreadable READ throws Unavailable).

@@ -3,6 +3,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import type { AgentTimelineTurn } from '@/features/agent/domain/agentTimeline';
 import { deviceAgentProvider } from '@/features/agent/domain/deviceAgentProvider';
+import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import { getCurrentDoc } from '../engine/currentDoc';
 import type { EditorPaneContent } from '../workspace/EditorSpaceContext';
 import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
@@ -49,10 +50,8 @@ export async function startProjectPreviewRecovery(
   signal: AbortSignal,
   onStarted?: () => void,
 ): Promise<boolean> {
-  const available = models.filter(
-    (candidate) =>
-      candidate.executionLocation === 'device' &&
-      candidate.availability === 'available',
+  const available = modelPickerChoices(models).filter(
+    (candidate) => candidate.executionLocation === 'device',
   );
   const admitted = () => {
     if (
@@ -109,12 +108,14 @@ export async function startProjectPreviewRecovery(
     });
     if (!ready || !admitted()) return false;
   }
-  const preferred = models.find(
-    (candidate) => candidate.id === selectedModelId,
-  );
+  const preferred = models.find((candidate) => candidate.id === selectedModelId);
+  const pinned =
+    preferred?.executionLocation === 'device' && preferred.availability === 'available'
+      ? preferred
+      : undefined;
   const preferredProvider = preferred && deviceAgentProvider(preferred.id);
   const model =
-    available.find((candidate) => candidate.id === selectedModelId) ??
+    pinned ??
     (preferredProvider
       ? available.find(
           (candidate) =>

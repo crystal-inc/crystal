@@ -63,7 +63,7 @@ function walk(node: WebImportLayerNode): WebImportLayerNode[] {
   return [node, ...(node.kind === 'frame' ? node.children.flatMap(walk) : [])];
 }
 for (const engine of ['Chromium', 'WebKit'] as const)
-  it(`${engine} captures protected stylesheet states and exact source fonts through capturePage into the Focus twin`, async () => {
+  it(`${engine} captures protected stylesheet states and exact source fonts through capturePage into HTML preview`, async () => {
     const page = await (engine === 'Chromium' ? newPage() : newWebKitPage());
     const resources =
       engine === 'Chromium'

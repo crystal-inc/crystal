@@ -1,10 +1,9 @@
-import type { AgentArtifact, AgentChatAction } from '@repo/api-contracts';
+import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 import {
   Code,
   Folder,
   Frame,
   Globe,
-  Play,
   type IconComponent,
 } from '@repo/ui-kit/icons';
 
@@ -20,15 +19,17 @@ export const ACTION_PRESENTATION = {
     label: 'Connect',
     pendingLabel: 'Connecting…',
   },
-  'open-focus': { icon: Play, label: 'Open', pendingLabel: 'Opening…' },
   'open-code-mode': { icon: Code, label: 'Open', pendingLabel: 'Opening…' },
   'open-design-mode': { icon: Frame, label: 'Open', pendingLabel: 'Opening…' },
   'open-browser': { icon: Globe, label: 'Open', pendingLabel: 'Opening…' },
-} satisfies Record<AgentChatAction['type'], ActionPresentation>;
+} satisfies Record<
+  CurrentChatComponentArtifact['action']['type'],
+  ActionPresentation
+>;
 
 /** Descriptions stay optional; the destination is enough when the agent supplies only a title. */
 export function actionDestination(
-  action: Extract<AgentArtifact, { kind: 'ui' }>['action'],
+  action: CurrentChatComponentArtifact['action'],
 ): string | undefined {
   switch (action.type) {
     case 'connect-project':
@@ -36,8 +37,6 @@ export function actionDestination(
       if ('repositoryUrl' in action)
         return action.repositoryUrl.slice('https://github.com/'.length);
       return 'Choose a project from the chat menu';
-    case 'open-focus':
-      return 'Animations in Focus mode';
     case 'open-code-mode':
       return 'Work on code and preview changes';
     case 'open-design-mode':

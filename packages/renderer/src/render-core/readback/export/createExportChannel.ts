@@ -183,6 +183,7 @@ function nodeRequest(
     format: EXPORT_FORMAT_CODE[opts.format],
     quality: Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY),
     contentsOnly: opts.contentsOnly ?? true,
+    ...(opts.time !== undefined && { timeS: opts.time }),
   };
 }
 
@@ -267,6 +268,8 @@ export function createExportChannel(
       if (nodeIds.length === 0 || nodeIds.length > 32 || new Set(nodeIds).size !== nodeIds.length)
         return exportError({ kind: 'failed', detail: 'selection must contain 1 to 32 distinct roots' }, EMPTY_REPORT);
       // Keep the request immutable even if the caller later changes its input array.
+      if (opts.format === 'rgba' || opts.time !== undefined)
+        return exportError({ kind: 'failed', detail: 'selection export does not support raw pixels or a program time' }, EMPTY_REPORT);
       const roots = [...nodeIds];
       const sources: ResolvedExportNode[] = [];
       for (const nodeId of roots) {
@@ -325,9 +328,9 @@ export function createExportChannel(
         lifetime.signal,
         opts.signal,
         opts.limits?.maxMs,
-        (bytes) =>
+        (bytes, report) =>
           regionByteBudgetBlock(regionPlan(opts), bytes.length) ??
-          exportOk(bytes, EMPTY_REPORT),
+          exportOk(bytes, report),
       );
     },
 

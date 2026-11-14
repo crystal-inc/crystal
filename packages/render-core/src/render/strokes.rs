@@ -132,6 +132,11 @@ pub fn draw_shape_strokes_dashed(
         .iter()
         .filter(|s| s.visible && s.width > 0.0)
     {
+        // A program paint is a fill-only concept: a stroke with one draws
+        // nothing (the wire carries it; the renderer refuses it here).
+        if matches!(stroke.paint, crate::scene::paint_data::Paint::Program { .. }) {
+            continue;
+        }
         // PAINT BREAKDOWN: one stroke pass drawn.
         crate::metrics::with_paint(|p| p.strokes = p.strokes.saturating_add(1));
         // The stroke's blend is applied via `apply_user_blend` at EACH paint

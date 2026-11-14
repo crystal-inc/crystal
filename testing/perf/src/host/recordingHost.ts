@@ -50,6 +50,15 @@ export interface HostCounts {
    *  it reads exactly 1 per gesture whatever the scene or selection size, and an extra clean
    *  forces a reapply-everything pass that `modifierPushes` already registers. */
   modifierCleans: number;
+  /** `registerProgram` invocations: program definitions pushed on the resource channel. A
+   *  re-registration of a changed definition counts again. */
+  programRegistrations: number;
+  /** Distinct program wire ids those registrations carried since the last reset — read from
+   *  the payload's leading u32, the id the scene delta's program usages name. Equal to
+   *  `programRegistrations` exactly when no definition was pushed twice. */
+  programWireIdsRegistered: number;
+  /** `unregisterProgram` invocations. */
+  programUnregistrations: number;
 }
 
 /** The single source of truth for `HostCounts`' shape, at zero. */
@@ -65,6 +74,9 @@ function zeroCounts(): HostCounts {
     modifierPushes: 0,
     modifierIds: 0,
     modifierCleans: 0,
+    programRegistrations: 0,
+    programWireIdsRegistered: 0,
+    programUnregistrations: 0,
   };
 }
 
@@ -83,6 +95,8 @@ export function createRecordingHost(): {
   reset: () => void;
 } {
   const counts = zeroCounts();
+  /** Wire ids registered since the last reset; backs `programWireIdsRegistered`. */
+  const registeredWireIds = new Set<number>();
 
   const host: RenderCoreHost = {
     applyDeltas(buf: ArrayBuffer): number {
@@ -153,6 +167,21 @@ export function createRecordingHost(): {
     },
     registerFont(): void {},
     registerAsset(): void {},
+    registerProgram(bytes: Uint8Array): void {
+      counts.programRegistrations += 1;
+      if (bytes.byteLength >= 4) {
+        const wireId = new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        ).getUint32(0, true);
+        registeredWireIds.add(wireId);
+        counts.programWireIdsRegistered = registeredWireIds.size;
+      }
+    },
+    unregisterProgram(_wireId: number): void {
+      counts.programUnregistrations += 1;
+    },
     registerAnimationClip(): void {},
     layoutSnapshot(_nodeId: number): Uint8Array | null {
       // Honest cache-miss: no render-core pre-pass runs against this host; callers
@@ -176,6 +205,7 @@ export function createRecordingHost(): {
       // Mutates `counts` in place via `zeroCounts()` rather than replacing the
       // reference — the caller destructured it once and reads through that binding.
       Object.assign(counts, zeroCounts());
+      registeredWireIds.clear();
     },
   };
 }

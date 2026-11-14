@@ -8,28 +8,10 @@ const ConnectProjectDirectorySchema = z.strictObject({
     .max(4096)
     .describe('Absolute path to the existing local project folder to connect.'),
 });
-const ConnectProjectRepositorySchema = z.strictObject({
-  type: z.literal('connect-project'),
-  repositoryUrl: z
-    .string()
-    .regex(
-      /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/(?!\.{0,2}(?:\.git)?\/?$)[A-Za-z0-9_.-]{1,100}(?:\.git)?\/?$/,
-    )
-    .describe(
-      'HTTPS GitHub repository URL, e.g. https://github.com/owner/repo.',
-    ),
-});
 
 /** Declarative user actions only: publishing a card never executes its action. */
-export const AgentChatActionSchema = z.union([
+export const AgentChatActionSchema = z.discriminatedUnion('type', [
   ConnectProjectDirectorySchema,
-  z
-    .object({
-      type: z.literal('open-focus'),
-      pageId: z.string().min(1).max(512),
-      nodeId: z.string().min(1).max(512),
-    })
-    .strict(),
   z
     .object({
       type: z.literal('open-browser'),
@@ -56,26 +38,6 @@ export const AgentChatActionCardSchema = z
   })
   .strict();
 export type AgentChatActionCard = z.infer<typeof AgentChatActionCardSchema>;
-
-/** Only replay accepts earlier project cards. */
-export const StoredAgentChatComponentSchema = AgentChatActionCardSchema.extend({
-  action: z.union([
-    AgentChatActionSchema,
-    ConnectProjectDirectorySchema.omit({ directory: true }),
-    ConnectProjectRepositorySchema,
-    z
-      .strictObject({
-        type: z.literal('connect-repository'),
-        owner: z.string().regex(/^[A-Za-z0-9-]+$/),
-        name: z.string().regex(/^[A-Za-z0-9_.-]+$/),
-      })
-      .transform(({ owner, name }) => ({
-        type: 'connect-project' as const,
-        repositoryUrl: `https://github.com/${owner}/${name}`,
-      }))
-      .pipe(ConnectProjectRepositorySchema),
-  ]),
-});
 
 /** Trusted, declarative components that the chat client can render. */
 export const AGENT_CHAT_COMPONENTS = {

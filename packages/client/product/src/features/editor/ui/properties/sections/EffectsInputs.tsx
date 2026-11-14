@@ -3,8 +3,9 @@ import { Properties } from '../index';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Plus } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { EFFECT_TYPES } from '@repo/paint';
+import { EFFECT_TYPES, isProgramEffect } from '@repo/paint';
 import { EffectRow } from './EffectRow';
+import { ProgramEffectRow } from './ProgramEffectRow';
 import { EFFECT_PRESENTATION } from '../../values/effect/effectPresentation';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
@@ -25,6 +26,8 @@ export function EffectsInputs({
     opacitySource,
     updateOpacity,
     colorEditBinding,
+    programEffectsAt,
+    setProgramInput,
   } = useEffects(selection.targets);
   const nodeId = selection.bindingNodeId ?? '';
 
@@ -66,22 +69,38 @@ export function EffectsInputs({
             subsystem (not stable, not present at creation), so it can't be the
             key. Trade-off: a middle removal briefly bleeds transient row-local
             UI state onto the shifted item, never data. */}
-        {effects.map((effect, i) => (
-          <EffectRow
-            key={i}
-            nodeId={nodeId}
-            sourceNode={sourceNode}
-            sceneTarget={selection.targets[0]?.target}
-            index={i}
-            effect={effect}
-            opacitySource={opacitySource(i)}
-            colorEditBinding={colorEditBinding(i)}
-            onOpacityChange={(source) => updateOpacity(i, source)}
-            onUpdate={(patch) => updateEffect(i, patch)}
-            onTypeChange={(type) => changeEffectType(i, type)}
-            onRemove={() => removeEffect(i)}
-          />
-        ))}
+        {effects.map((effect, i) =>
+          isProgramEffect(effect) ? (
+            <ProgramEffectRow
+              key={i}
+              index={i}
+              effect={effect}
+              items={programEffectsAt(i)}
+              onInputChange={(programId, spec, value) =>
+                setProgramInput(i, programId, spec, value)
+              }
+              onToggleVisible={() =>
+                updateEffect(i, { visible: !effect.visible })
+              }
+              onRemove={() => removeEffect(i)}
+            />
+          ) : (
+            <EffectRow
+              key={i}
+              nodeId={nodeId}
+              sourceNode={sourceNode}
+              sceneTarget={selection.targets[0]?.target}
+              index={i}
+              effect={effect}
+              opacitySource={opacitySource(i)}
+              colorEditBinding={colorEditBinding(i)}
+              onOpacityChange={(source) => updateOpacity(i, source)}
+              onUpdate={(patch) => updateEffect(i, patch)}
+              onTypeChange={(type) => changeEffectType(i, type)}
+              onRemove={() => removeEffect(i)}
+            />
+          ),
+        )}
       </Properties.Stack>
     </Properties.Section>
   );

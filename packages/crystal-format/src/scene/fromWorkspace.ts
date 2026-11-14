@@ -1,6 +1,9 @@
+import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraph } from '@repo/engine/scene';
+import type { ProgramDefinition } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { emptyDocument, parentKey } from '../model/document';
+import { canonicalProgramDefinition, programsById } from '../model/programs';
 import type { CrystalDocument } from '../model/types';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
@@ -34,11 +37,17 @@ export function fromSceneGraph(graph: SceneGraph, pageId: string, into: CrystalD
   return { ...into, nodes, childOrder };
 }
 
+/** The registry's valid definitions as the format holds them: canonical, in id order. */
+export function programsFromRegistry(registry: ProgramRegistry): ReadonlyMap<string, ProgramDefinition> {
+  return programsById(registry.list().map(canonicalProgramDefinition));
+}
+
 export function fromWorkspace(workspace: WorkspaceDoc): CrystalDocument {
   const tokens = tokenSetsFromStore(workspace.tokenStore);
   let doc: CrystalDocument = {
     ...emptyDocument(),
     ...tokens,
+    programs: programsFromRegistry(workspace.programs),
     pages: workspace.getPages().map((page) => ({ id: page.id, name: page.name })),
   };
   for (const page of workspace.getPages()) doc = fromSceneGraph(page.sceneGraph, page.id, doc);

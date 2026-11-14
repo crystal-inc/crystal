@@ -13,6 +13,10 @@ import type { RasterExportNodeOptions } from './readback/ExportChannel';
 import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
 import type { SceneRasterizerViewportV1 } from './SceneRasterizer';
 import type { CandidateRenderGeometryResultV1 } from './candidateRenderGeometry';
+import type {
+  ProgramNotDrawn,
+  SceneProgramRegistration,
+} from './channels/scenePrograms';
 
 export interface SceneRasterizerRootBoundsV1 {
   readonly rootId: string;
@@ -114,4 +118,16 @@ export interface SceneRasterizerHostFactoryV1 {
   createSession(
     signal: AbortSignal,
   ): SceneRasterizerHostSessionV1 | Promise<SceneRasterizerHostSessionV1>;
+  /**
+   * Compile program definitions (their registration payloads, from
+   * `createScenePrograms`) in a render-core of this host's own that draws
+   * nothing and is gone afterwards, and answer one entry per definition it
+   * refused, with render-core's reason. Rejects when the check could not run;
+   * an empty answer means every definition compiled. Optional: a host without
+   * it cannot verify programs.
+   */
+  compilePrograms?(
+    registrations: readonly SceneProgramRegistration[],
+    signal: AbortSignal,
+  ): Promise<readonly ProgramNotDrawn[]>;
 }

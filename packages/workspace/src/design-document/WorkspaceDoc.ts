@@ -21,6 +21,7 @@ import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics'
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import { prepareYjsWorkspaceUpgrade } from '../migrations/prepareYjsWorkspaceUpgrade';
+import { WORKSPACE_SCHEMA_UPGRADE_ORIGIN } from '../migrations/schemaUpgradeOrigin';
 import {
   prepareCompactWorkspaceUpgrade,
   type PreparedCompactWorkspaceUpgrade,
@@ -90,6 +91,11 @@ import {
 } from '@repo/engine/history';
 import { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
+  CompactProgramRegistry,
+  YjsProgramRegistry,
+  type ProgramRegistry,
+} from '@repo/engine/programs';
+import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
 } from './WorkspacePage';
@@ -146,6 +152,7 @@ import {
   PLUGIN_DATA,
   SETS,
   SET_STATUSES,
+  PROGRAMS,
   TOKENS,
   META_BASE_FONT_SIZE,
   META_CREATED_AT,
@@ -163,6 +170,7 @@ import { compactFromWorkspaceDoc } from '../compact/compactFromWorkspace';
 import { CURRENT_WORKSPACE_SCHEMA_VERSION } from './workspaceSchema';
 import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 import { initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
+import { CommentStore, COMMENTS_ORIGIN } from '../comments/CommentStore';
 import { assertHydratedWorkspaceSchema } from './hydratedWorkspaceSchema';
 import { assertCompactSchema } from './open/assertCompactSchema';
 import { LocalEditingSession } from './editingSessions';
@@ -415,6 +423,8 @@ export class WorkspaceDoc {
   private _tokenStore: TokenStore | null = null;
   private _tokenThemeStore: TokenThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
+  private _programs: (ProgramRegistry & { destroy(): void }) | null = null;
+  private _comments: CommentStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
   get tokenStore(): TokenStore {
     if (!this._tokenStore) {
@@ -423,6 +433,15 @@ export class WorkspaceDoc {
       );
     }
     return this._tokenStore;
+  }
+  /** The file-level program definitions program fills and effects name. */
+  get programs(): ProgramRegistry {
+    if (!this._programs) {
+      throw new Error(
+        'WorkspaceDoc programs are unavailable before schema initialization',
+      );
+    }
+    return this._programs;
   }
   get tokenThemeStore(): TokenThemeStore {
     if (!this._tokenThemeStore) {
@@ -438,6 +457,14 @@ export class WorkspaceDoc {
         'WorkspaceDoc pluginData is unavailable before schema initialization',
       );
     return this._pluginData;
+  }
+  /** Comment threads pinned on this document's pages; never part of Undo. */
+  get comments(): CommentStore {
+    if (!this._comments)
+      throw new Error(
+        'WorkspaceDoc comments are unavailable before schema initialization',
+      );
+    return this._comments;
   }
 
   /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
@@ -566,6 +593,9 @@ export class WorkspaceDoc {
   private get ySetStatuses(): Y.Map<string> {
     return this.requireRoots().setStatuses;
   }
+  private get yPrograms(): Y.Map<Y.Map<unknown>> {
+    return this.requireRoots().programs;
+  }
   /**
    * This view's text-editing target. Per-view UI state, deliberately NOT in
    * the Y.Doc: entering / exiting editing still gets an undo entry, carried
@@ -592,6 +622,9 @@ export class WorkspaceDoc {
   }
   private get yPluginData(): Y.Map<unknown> {
     return this.requireRoots().pluginData;
+  }
+  private get yComments(): Y.Map<unknown> {
+    return this.requireRoots().comments;
   }
   private readonly workspaceId: string;
   readonly cacheKey: string | undefined;
@@ -2064,6 +2097,10 @@ export class WorkspaceDoc {
         const kind = this.hydrationKind();
         if (source === 'authoritative' && kind === 'fresh')
           throw new WorkspaceAuthoritativeStateEmptyError(this.workspaceId);
+        // The server may still hold the document at an older schema: run the
+        // same registered upgrade any opened copy gets, before today's schema
+        // checks, as a local write the outbox never publishes.
+        if (source === 'authoritative') this.upgradeHydratedYjsSchema();
         await this.initializeHydrated(source === 'seed' ? 'fresh' : kind);
         this.awaitingAuthority = false;
       } finally {
@@ -2146,7 +2183,11 @@ export class WorkspaceDoc {
     } else await attempt(() => this._tokenStore?.destroy());
     this._tokenStore = null;
     this._tokenThemeStore = null;
+    await attempt(() => this._programs?.destroy());
+    this._programs = null;
     this._pluginData = null;
+    this._comments?.dispose();
+    this._comments = null;
     this.preparedCandidateResources = null;
     for (const cleanup of this.compactCleanups.reverse())
       await attempt(cleanup);
@@ -2212,13 +2253,7 @@ export class WorkspaceDoc {
     if (this.destroyed) return;
     // Historical shapes must be converted before today's root validators run.
     // Durable providers have already published before resolving whenSynced.
-    if (!this.persistence && !this.compactDoc) {
-      const upgrade = prepareYjsWorkspaceUpgrade(this.ydoc);
-      if (upgrade) {
-        Y.applyUpdate(this.ydoc, upgrade.update);
-        this.snapshotSchemaUpgraded = true;
-      }
-    }
+    if (!this.persistence) this.upgradeHydratedYjsSchema();
     const hydrationKind = this.hydrationKind();
     if (
       hydrationKind === 'fresh' &&
@@ -2228,6 +2263,20 @@ export class WorkspaceDoc {
       return;
     }
     await this.initializeHydrated(hydrationKind);
+  }
+
+  /**
+   * Upgrade a Yjs document holding state at an older schema in memory, under
+   * {@link WORKSPACE_SCHEMA_UPGRADE_ORIGIN}: untracked by history and skipped by
+   * the realtime outbox. Durable providers upgrade their stored copy themselves
+   * before resolving; the compact store upgrades its snapshot when it opens.
+   */
+  private upgradeHydratedYjsSchema(): void {
+    if (this.compactDoc) return;
+    const upgrade = prepareYjsWorkspaceUpgrade(this.ydoc);
+    if (!upgrade) return;
+    Y.applyUpdate(this.ydoc, upgrade.update, WORKSPACE_SCHEMA_UPGRADE_ORIGIN);
+    this.snapshotSchemaUpgraded = true;
   }
 
   /** `'fresh'` when the store holds nothing yet, else `'persisted'`. */
@@ -2271,6 +2320,10 @@ export class WorkspaceDoc {
     this._pluginData = new PluginDataStore(this.yPluginData, (fn) =>
       transact(this.ydoc, this, fn),
     );
+    // Comments write under their own untracked origin: never on the undo stack.
+    this._comments = new CommentStore(this.yComments, (fn) =>
+      transact(this.ydoc, COMMENTS_ORIGIN, fn),
+    );
 
     // Bootstrap every existing page + attach the registry-level page observer.
     this._pages.bootstrapInitial();
@@ -2298,6 +2351,7 @@ export class WorkspaceDoc {
       [COLLECTIONS, this.yTokenThemeGroups],
       [ACTIVE_MODES, this.yActiveTokenThemes],
       [SET_STATUSES, this.ySetStatuses],
+      [PROGRAMS, this.yPrograms],
       [META, this.yMeta],
       [PLUGIN_DATA, this.yPluginData],
     ]);
@@ -2344,6 +2398,7 @@ export class WorkspaceDoc {
       { tokensRoot: this.yTokens },
     );
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
+    this._programs = new YjsProgramRegistry(this.ydoc, this.yPrograms, this);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
     });
@@ -2575,6 +2630,11 @@ export class WorkspaceDoc {
     this._pluginData = new PluginDataStore(this.yPluginData, (fn) =>
       transact(this.ydoc, this.resourceWriteOrigin(), fn),
     );
+    // Comments live in the resource Y.Doc here; the product does not offer
+    // them on this backend yet.
+    this._comments = new CommentStore(this.yComments, (fn) =>
+      transact(this.ydoc, COMMENTS_ORIGIN, fn),
+    );
     this._pages.bootstrapInitial();
     this._pageGroups.bootstrapInitial();
     this.stripCacheCleanup = [
@@ -2649,6 +2709,7 @@ export class WorkspaceDoc {
     this.tokenMirror = new CompactTokenMirror(compact, { origin: this });
     this._tokenStore = this.tokenMirror.tokenStore;
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
+    this._programs = new CompactProgramRegistry(compact, this);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
     });

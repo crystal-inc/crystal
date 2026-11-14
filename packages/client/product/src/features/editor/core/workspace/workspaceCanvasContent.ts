@@ -36,6 +36,7 @@ const resourceSchema = z.object({
 const stateSchema = z.object({
   pageId: z.string().min(1).nullable(),
   snapshot: z.unknown(),
+  layersOpen: z.boolean().optional().catch(undefined),
 });
 
 /** Canvas is a local persistence extension: the generic container does not acquire documents. */
@@ -101,6 +102,7 @@ export function restoreWorkspaceCanvasContent(
       resolvedPageId,
       initial,
       saved.title,
+      state.success ? state.data.layersOpen : undefined,
     ),
   };
   return {
@@ -116,6 +118,7 @@ export function restoreWorkspaceCanvasContent(
       release() {},
     },
     title: saved.title ?? workspaceId,
+    canvasLayers: request.viewState.layers,
     bindCanvasSession: request.viewState.own,
     render: unavailable
       ? createElement(

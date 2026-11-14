@@ -1,6 +1,5 @@
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
-import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { NEW_TAB_TITLE } from '@/features/editor/core/editor-space/toolsContent';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import {
@@ -30,11 +29,10 @@ export function CodePreviewTabs({
 }) {
   const editor = useEditorSpace();
   const { tabs, activeTabId } = useEditorTabs();
-  const { activate } = useEditorTabActions();
   const owner = useCodeModeOwner();
   const dock = useCodeModeDockLayout();
   const main = owner?.getMainView() ?? null;
-  const actions = useCodeModeDockActions(activate);
+  const actions = useCodeModeDockActions();
   const canvasTab = resolveCodeCanvasTab(
     tabs,
     activeTabId,
@@ -54,7 +52,7 @@ export function CodePreviewTabs({
       label: NEW_TAB_TITLE,
     },
     {
-      id: `${canvasPanelId}-base`,
+      id: `${canvasPanelId}-${canvasTab?.id ?? 'base'}`,
       view: { kind: 'design', id: null } as const,
       tab: undefined,
       label: canvasTab?.title ?? 'Canvas',
@@ -72,6 +70,9 @@ export function CodePreviewTabs({
       label: tab.title,
     })),
   ];
+  const projectPreviewCount = views.filter(
+    ({ tab }) => tab?.adapter.browser?.codeProject,
+  ).length;
   const visible = views.filter(({ view }) => !sameCodeTab(view, detached));
   const drag = useCodeModeTabDrag(
     new Map(visible.map(({ id, view }) => [id, view])),
@@ -88,12 +89,24 @@ export function CodePreviewTabs({
         tabs={visible.map(({ id, view, tab, label }) => {
           const viewId = view.id;
           const canDock = view.kind === 'design' || !!tab;
+          const canCloseProject =
+            viewId !== null &&
+            !!tab?.adapter.browser?.codeProject &&
+            projectPreviewCount > 1;
+          const closeProject = canCloseProject
+            ? () => editor.closeCodeBrowser(viewId)
+            : undefined;
+          const closeCanvas =
+            view.kind === 'design' && designTabs.length > 0
+              ? () => actions.closeCanvasTab(view)
+              : undefined;
           return {
             id,
             tab,
             label,
             draggable: canDock,
             menu: {
+              close: closeCanvas ?? closeProject,
               split: canDock
                 ? {
                     left: () => actions.openInSplit(view, 'left'),
@@ -111,12 +124,6 @@ export function CodePreviewTabs({
                 : canvasPanelId,
             active: sameCodeTab(view, main),
             onSelect: () => actions.select(view),
-            onClose:
-              viewId === null
-                ? undefined
-                : view.kind === 'browser'
-                  ? () => editor.closeCodeBrowser(viewId)
-                  : () => actions.closeDesignTab(viewId),
           };
         })}
       />

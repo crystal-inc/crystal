@@ -1,0 +1,46 @@
+import { Fragment } from 'react';
+import type { ProgramInputSpec } from '@repo/paint';
+import type {
+  ProgramKnobEdit,
+  ProgramKnobValue,
+} from '@/features/editor/core/utils/programInputsAcross';
+import { Properties } from '../index';
+import { ProgramInputField } from './ProgramInputField';
+
+export interface ProgramInputsProps {
+  specs: readonly ProgramInputSpec[];
+  /** Already read through `readProgramInput`; `MIXED` where a selection disagrees. */
+  values: Readonly<Record<string, ProgramKnobValue>>;
+  onChange(spec: ProgramInputSpec, value: ProgramKnobEdit): void;
+  disabled?: boolean;
+}
+
+/** One control per program input spec, with a heading where a group begins. */
+export function ProgramInputs({
+  specs,
+  values,
+  onChange,
+  disabled,
+}: ProgramInputsProps) {
+  return (
+    <>
+      {specs.map((spec, index) => {
+        const heading =
+          spec.group && spec.group !== specs[index - 1]?.group
+            ? spec.group
+            : undefined;
+        return (
+          <Fragment key={spec.name}>
+            {heading ? <Properties.Label>{heading}</Properties.Label> : null}
+            <ProgramInputField
+              spec={spec}
+              value={values[spec.name] as ProgramKnobValue}
+              onChange={onChange}
+              disabled={disabled}
+            />
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}

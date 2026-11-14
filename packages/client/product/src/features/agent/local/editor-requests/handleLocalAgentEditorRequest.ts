@@ -4,7 +4,11 @@ import {
   type LocalAgentEditorRequest,
   type LocalAgentEditorResult,
 } from '@repo/api-contracts/local-ai/helper';
-import { createSceneRasterizer, type SceneRasterizerV1 } from '@repo/renderer';
+import {
+  createSceneRasterizer,
+  type SceneRasterizerHostFactoryV1,
+  type SceneRasterizerV1,
+} from '@repo/renderer';
 import {
   getActiveTextLayoutMetricsProvider,
   type TextLayoutMetricsProvider,
@@ -22,6 +26,7 @@ import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainC
 import { localAgentEditorWork } from './localAgentEditorWork';
 import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
+import { compileLocalPrograms } from './compileLocalPrograms';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import type { BrowserHost } from '@/platform';
 import type { FontFamilyResolver } from '@repo/workspace/web-import';
@@ -38,6 +43,8 @@ export interface LocalAgentEditorRequestDeps {
   /** The canvas's canonical text metrics, read per request; `null` until it is ready. */
   provider(): TextLayoutMetricsProvider | null;
   rasterizer(): SceneRasterizerV1;
+  /** The host's program compile check, if it has one. */
+  compilePrograms?: SceneRasterizerHostFactoryV1['compilePrograms'];
   canvas?(doc: WorkspaceDoc): CanvasSession | undefined;
   readonly fonts: FontResourceSource;
   readonly browser?: BrowserHost;
@@ -64,7 +71,9 @@ export async function handleLocalAgentEditorRequest(
       ? LOCAL_AGENT_EDITOR_TIMEOUTS.geometryMs
       : request.op === 'capture-page'
         ? LOCAL_AGENT_EDITOR_TIMEOUTS.captureMs
-        : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
+        : request.op === 'compile-programs'
+          ? LOCAL_AGENT_EDITOR_TIMEOUTS.compileProgramsMs
+          : LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs;
   const deadline = new AbortController();
   const timer = setTimeout(
     () =>
@@ -146,6 +155,21 @@ async function answer(
       'unavailable',
       'Hosted document requests require a hosted origin.',
     );
+  if (request.op === 'compile-programs') {
+    const work = localAgentEditorWork(observer, signal);
+    work.start('session', 'async', { itemCount: request.programs.length });
+    try {
+      const result = await compileLocalPrograms(request, {
+        compile: deps.compilePrograms,
+        signal,
+      });
+      work.end();
+      return result;
+    } catch (error) {
+      work.fail();
+      throw error;
+    }
+  }
   if (request.op === 'geometry') {
     const work = localAgentEditorWork(observer, signal);
     work.start('geometry', 'async');
@@ -189,6 +213,17 @@ export function createLocalAgentEditorRequestHandler(
     },
     rasterizer: () =>
       (rasterizer ??= createSceneRasterizer(getClientHost().detachedRenderer)),
+    compilePrograms: (registrations, signal) => {
+      const detached = getClientHost().detachedRenderer;
+      if (!detached.compilePrograms)
+        return Promise.reject(
+          new LocalAgentEditorRequestError(
+            'unavailable',
+            'this editor cannot compile programs',
+          ),
+        );
+      return detached.compilePrograms(registrations, signal);
+    },
     fonts: editorFontResourceSource,
     browser: getClientHost().browser,
     resolveFontFamily: resolveAvailableFontFamily,

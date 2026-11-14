@@ -6,7 +6,7 @@ import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvents,
 } from '@/features/agent/domain/agentTimeline';
-import type { AgentSessionEventPayload } from '@repo/api-contracts';
+import type { AgentTimelineEventPayload as AgentSessionEventPayload } from '@/features/agent/domain/agentTimeline';
 
 afterEach(cleanup);
 function view(...payloads: AgentSessionEventPayload[]) {

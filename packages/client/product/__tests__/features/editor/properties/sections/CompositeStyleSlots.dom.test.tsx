@@ -1,3 +1,4 @@
+import type { BuiltinEffect } from '@repo/paint';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { createDefaultStroke } from '@repo/paint';
@@ -104,7 +105,7 @@ describe('composite style slots on section headers', () => {
     await pickStyle(user, 'Effect 1', 'shadow.lg');
 
     await waitFor(() =>
-      expect(node(doc).components.effects?.effects[0]?.radius).toBe(16),
+      expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(16),
     );
     expect(
       screen
@@ -156,7 +157,7 @@ describe('composite style slots on section headers', () => {
         await screen.findByRole('button', { name: 'alpha.soft' }),
       );
       await waitFor(() =>
-        expect(node(doc).components.effects?.effects[0]?.color?.a).toBe(0.2),
+        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color?.a).toBe(0.2),
       );
       const source = () =>
         Object.values(node(doc).components.valueSources!.sources).find(
@@ -177,7 +178,7 @@ describe('composite style slots on section headers', () => {
         propagateValueSources(doc, mutation, new Set(['alpha.soft']));
       });
       await waitFor(() =>
-        expect(node(doc).components.effects?.effects[0]?.color?.a).toBe(0.4),
+        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color?.a).toBe(0.4),
       );
       expect(source()?.source).toBe(expectedSource);
       await runWorkspaceAction(doc, 'Change color source', (mutation) => {
@@ -211,7 +212,7 @@ describe('composite style slots on section headers', () => {
         propagateValueSources(doc, mutation, new Set([path]));
       });
       await waitFor(() =>
-        expect(node(doc).components.effects?.effects[0]?.color).toMatchObject({
+        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color).toMatchObject({
           r: 0,
           g: 0,
           b: 1,
@@ -222,7 +223,7 @@ describe('composite style slots on section headers', () => {
       await user.clear(input);
       await user.keyboard('{Enter}');
       await waitFor(() =>
-        expect(node(doc).components.effects?.effects[0]?.color?.a).toBe(
+        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color?.a).toBe(
           128 / 255,
         ),
       );
@@ -242,7 +243,7 @@ describe('composite style slots on section headers', () => {
     const { doc, user } = await renderSections();
     await pickStyle(user, 'Effect 1', 'shadow.lg');
     await waitFor(() =>
-      expect(node(doc).components.effects?.effects[0]?.radius).toBe(16),
+      expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(16),
     );
 
     await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
@@ -267,7 +268,7 @@ describe('composite style slots on section headers', () => {
     const { doc, user } = await renderSections();
     await pickStyle(user, 'Effect 1', 'shadow.lg');
     await waitFor(() =>
-      expect(node(doc).components.effects?.effects[0]?.radius).toBe(16),
+      expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(16),
     );
     await user.click(screen.getByRole('combobox', { name: 'Effect 1 type' }));
     await user.click(screen.getByRole('option', { name: 'Blur' }));

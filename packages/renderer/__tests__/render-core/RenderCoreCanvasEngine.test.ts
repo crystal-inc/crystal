@@ -16,7 +16,10 @@ import type {
   ComponentIndexChangeSource,
   ComponentIndexChange,
 } from '@repo/engine/scene';
-import { cssToRgb24 } from '@repo/paint';
+import { cssToRgb24, type ProgramDefinition } from '@repo/paint';
+import * as Y from 'yjs';
+import { YjsProgramRegistry } from '@repo/engine/programs';
+import { encodeProgramDefinition } from '../../src/render-core/channels/programDefinitionCodec';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   LIVE_FRAME_BUDGET_MS,
@@ -1041,6 +1044,165 @@ describe('RenderCoreCanvasEngine', () => {
     expect(seen).toHaveLength(beforeFrame);
     unsubscribe();
     engine.destroy();
+  });
+
+  describe('program definitions across a WebGL context loss and restore', () => {
+    const WAVE: ProgramDefinition = {
+      id: 'wave',
+      name: 'Wave',
+      role: 'fill',
+      source: 'half4 main(float2 p) { return half4(1); }',
+      inputs: [
+        { name: 'speed', label: 'Speed', type: 'number', min: 0, max: 10, default: 1 },
+      ],
+    };
+
+    type ProgramEvent =
+      | { kind: 'registerProgram'; wireId: number; bytes: number[] }
+      | { kind: 'unregisterProgram'; wireId: number }
+      | { kind: 'applyDeltas'; bulk: boolean; buffer: ArrayBuffer }
+      | { kind: 'render' };
+
+    function programHost() {
+      const { core, lost } = recordingCore();
+      const events: ProgramEvent[] = [];
+      const host: RenderCoreHost = {
+        ...core,
+        applyDeltas: (buffer) => {
+          events.push({ kind: 'applyDeltas', bulk: isBulkBuffer(buffer), buffer });
+          return core.applyDeltas(buffer);
+        },
+        render: (now, budget) => {
+          events.push({ kind: 'render' });
+          return core.render(now, budget);
+        },
+        registerProgram: (bytes) =>
+          events.push({
+            kind: 'registerProgram',
+            wireId: new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true),
+            bytes: [...bytes],
+          }),
+        unregisterProgram: (wireId) =>
+          events.push({ kind: 'unregisterProgram', wireId }),
+      };
+      return { host, events, lost };
+    }
+
+    function programScene() {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
+          fills: {
+            fills: [
+              {
+                paint: { type: 'program', programId: 'wave', inputs: { speed: 2 } },
+                opacity: 1,
+                visible: true,
+              },
+            ],
+          },
+        }),
+        null,
+      );
+      const ydoc = new Y.Doc();
+      const programs = new YjsProgramRegistry(ydoc, ydoc.getMap('programs'), 'test');
+      programs.upsert(WAVE);
+      return { graph, programs };
+    }
+
+    /** The program wire id the (first) program fill in `buffers` names. */
+    function usedWireId(buffers: readonly ArrayBuffer[]): number | undefined {
+      const pool = decodeDeltas(buffers);
+      for (const id of pool.sortedIds()) {
+        const fill = pool.get(id)!.fills[0] as
+          | { paint?: { program?: { wireId: number } } }
+          | undefined;
+        if (fill?.paint?.program) return fill.paint.program.wireId;
+      }
+      return undefined;
+    }
+
+    it('re-registers every definition before the restore bulk, and the programs paint again', () => {
+      const { host, events, lost } = programHost();
+      const { graph, programs } = programScene();
+      const { provider } = makeStateProvider(graph);
+      const withPrograms = {
+        ...provider,
+        getProgramDefinitions: () => programs,
+      } as CanvasStateProvider;
+      const engine = new RenderCoreCanvasEngine(host, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), withPrograms, makePresence());
+      flushFrames(1);
+
+      // The definition reached render-core before the first delta naming it.
+      const firstRegister = events.findIndex((e) => e.kind === 'registerProgram');
+      const firstBulk = events.findIndex((e) => e.kind === 'applyDeltas' && e.bulk);
+      expect(firstRegister).toBeGreaterThanOrEqual(0);
+      expect(firstRegister).toBeLessThan(firstBulk);
+      const wireId = usedWireId([
+        (events[firstBulk] as { buffer: ArrayBuffer }).buffer,
+      ]);
+      expect(wireId).toBeDefined();
+      expect(events[firstRegister]).toMatchObject({ wireId });
+
+      // The context is lost; the definition is edited meanwhile.
+      lost.value = true;
+      const edited = { ...WAVE, source: 'half4 main(float2 p) { return half4(0.25); }' };
+      programs.upsert(edited);
+      flushFrames(2);
+
+      // Restored: render-core's program table is empty again.
+      lost.value = false;
+      events.length = 0;
+      engine.reapplyAfterRestore();
+      flushFrames(1);
+
+      const registers = events.filter((e) => e.kind === 'registerProgram');
+      // Exactly the current definition, once — no stale payload from before the loss.
+      expect(registers).toEqual([
+        {
+          kind: 'registerProgram',
+          wireId,
+          bytes: [...encodeProgramDefinition(edited, wireId!)],
+        },
+      ]);
+      expect(events.some((e) => e.kind === 'unregisterProgram')).toBe(false);
+      const restoreBulk = events.findIndex((e) => e.kind === 'applyDeltas' && e.bulk);
+      expect(restoreBulk).toBeGreaterThan(
+        events.findIndex((e) => e.kind === 'registerProgram'),
+      );
+      // The re-seeded mirror names the same wire id, so the program paints again.
+      expect(
+        usedWireId([(events[restoreBulk] as { buffer: ArrayBuffer }).buffer]),
+      ).toBe(wireId);
+      expect(events.at(-1)).toEqual({ kind: 'render' });
+
+      engine.destroy();
+      programs.destroy();
+    });
+
+    it('draws no programs on a host without program registration, without throwing', () => {
+      const { core } = recordingCore();
+      const { graph, programs } = programScene();
+      const { provider } = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(
+        document.createElement('div'),
+        { ...provider, getProgramDefinitions: () => programs } as CanvasStateProvider,
+        makePresence(),
+      );
+      expect(() => {
+        flushFrames(1);
+        programs.upsert({ ...WAVE, source: 's' });
+        engine.reapplyAfterRestore();
+        flushFrames(1);
+      }).not.toThrow();
+      engine.destroy();
+      programs.destroy();
+    });
   });
 
   it('pushes the current background before the first render after context restore', () => {
@@ -2284,6 +2446,11 @@ describe('RenderCoreCanvasEngine', () => {
         stalenessUs: 0,
         totalFrameUs: 0,
         unattributedFrameUs: 0,
+        programLiveVisible: 0,
+        programCompiles: 0,
+        programEffectBakes: 0,
+        programEffectDensityReductions: 0,
+        programPointerLiveVisible: 0,
         imageUploads: 0,
         blankVisibleTiles: 0,
         blitStretchMilli: 1000,
@@ -4425,4 +4592,118 @@ it('restores an image-backed animation and its live instance after context loss'
     registerClip.mockRestore();
     registerImage.mockRestore();
   }
+});
+
+describe('program pointer', () => {
+  const POINTER_PROGRAM: ProgramDefinition = {
+    id: 'follow',
+    name: 'Follow',
+    role: 'fill',
+    source: 'half4 main(float2 p) { return half4(pointerInside); }',
+    inputs: [],
+  };
+
+  /**
+   * A settled engine over a core that records the program pointer it is sent.
+   * `programs`: the document's definitions (none = a document without programs).
+   */
+  function mounted(
+    live: { value: boolean },
+    programs: readonly ProgramDefinition[] = [POINTER_PROGRAM],
+  ) {
+    const { core, calls } = recordingCore();
+    const pointers: Array<[number, number, number]> = [];
+    const asked = { count: 0 };
+    core.registerProgram = () => {};
+    core.unregisterProgram = () => {};
+    core.setProgramPointer = (x, y, flags) => pointers.push([x, y, flags]);
+    core.programPointerLive = () => {
+      asked.count += 1;
+      return live.value;
+    };
+    const sp = makeStateProvider(seedGraph());
+    (
+      sp.provider as unknown as { getProgramDefinitions: () => unknown }
+    ).getProgramDefinitions = () => ({
+      list: () => programs,
+      get: (id: string) => programs.find((p) => p.id === id),
+      subscribe: () => () => {},
+    });
+    const canvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    expect(rafQueue).toHaveLength(0);
+    calls.length = 0;
+    pointers.length = 0;
+    asked.count = 0;
+    const move = (clientX: number, clientY: number, buttons = 0) =>
+      canvas.dispatchEvent(
+        new MouseEvent('pointermove', { clientX, clientY, buttons }),
+      );
+    return { engine, calls, pointers, asked, sp, canvas, move };
+  }
+  it('pointer is published in world space after pan/zoom', () => {
+    const { engine, pointers, sp, move } = mounted({ value: true });
+    sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
+    engine.markDirty();
+    flushFrames(1);
+    move(100, 200);
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([125, 62.5, 1]);
+    // A pan under the still pointer moves it in world space.
+    sp.provider.setViewport({ x: 50, y: 75, scale: 2 });
+    engine.markDirty();
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([25, 62.5, 1]);
+    // An unchanged pointer is not sent again.
+    const sent = pointers.length;
+    engine.markDirty();
+    flushFrames(1);
+    expect(pointers).toHaveLength(sent);
+    engine.destroy();
+  });
+
+  it('pointer leave publishes absent', () => {
+    const { engine, pointers, canvas, move } = mounted({ value: true });
+    move(100, 200, 1);
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([100, 200, 3]);
+    canvas.dispatchEvent(new MouseEvent('pointerleave'));
+    flushFrames(1);
+    expect(pointers.at(-1)).toEqual([0, 0, 0]);
+    engine.destroy();
+  });
+
+  it('a pointer move wakes the loop while a pointer-reading program is on screen', () => {
+    const { engine, calls, move } = mounted({ value: true });
+    move(100, 200);
+    expect(rafQueue).toHaveLength(1);
+    flushFrames(1);
+    expect(calls.filter((c) => c.kind === 'render')).toHaveLength(1);
+    engine.destroy();
+  });
+
+  it('pointer moves without visible live programs schedule no frames', () => {
+    const { engine, calls, pointers, move } = mounted({ value: false });
+    for (let i = 0; i < 10; i++) move(100 + i, 200 + i);
+    expect(rafQueue).toHaveLength(0);
+    flushFrames(3);
+    expect(calls.filter((c) => c.kind === 'render')).toHaveLength(0);
+    expect(pointers).toHaveLength(0);
+    engine.destroy();
+  });
+
+  it('a document with no programs never asks the host and sends no pointer', () => {
+    const { engine, calls, pointers, asked, move } = mounted({ value: true }, []);
+    for (let i = 0; i < 10; i++) move(100 + i, 200 + i);
+    expect(asked.count).toBe(0);
+    expect(rafQueue).toHaveLength(0);
+    engine.markDirty();
+    flushFrames(2);
+    expect(pointers).toHaveLength(0);
+    expect(calls.filter((c) => c.kind === 'render').length).toBeGreaterThan(0);
+    engine.destroy();
+  });
 });

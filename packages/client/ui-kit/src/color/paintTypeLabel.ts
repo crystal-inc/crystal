@@ -7,6 +7,7 @@ const PAINT_TYPE_LABELS: Record<Paint['type'], string> = {
   'angular-gradient': 'Angular',
   'diamond-gradient': 'Diamond',
   image: 'Image',
+  program: 'Program',
 };
 
 export function paintTypeLabel(type: Paint['type']): string {

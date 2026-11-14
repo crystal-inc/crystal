@@ -54,6 +54,9 @@ pub enum ReachContribution {
     /// The blur's write extent plus spread, displaced per side by the effect's
     /// local offset.
     OffsetShadowTail,
+    /// The bleed its program definition declares, uniform on every side: the
+    /// output is drawn over the box grown by it, and nowhere else.
+    DeclaredBleed,
 }
 
 /// Whether an effect samples the pixels a tile bake renders around the tile, so
@@ -123,6 +126,24 @@ pub enum SnapshotFidelity {
     /// wrong for an instance, because nobody asked. Such a variant is kept off
     /// the snapshot path entirely and painted inline.
     RequiresLiveBackdrop,
+    /// Changes from frame to frame on its own (a program reads the clock or the
+    /// pointer), so a cached bake would freeze it. Such a variant is painted
+    /// inline, where every frame draws it again.
+    RequiresLiveFrame,
+}
+
+/// What an effect reads as its input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectInput {
+    /// The canvas it is drawn on: the node's own geometry, or a layer the walk
+    /// opens around the node's paint.
+    Canvas,
+    /// An offscreen image of the node's subtree in node-local units, baked once
+    /// for every tile, so an effect that samples it anywhere sees the whole
+    /// node — a per-tile layer would hand it one tile's pixels in the tile's
+    /// coordinates. The walk draws the effect from that image and does not
+    /// paint the subtree again.
+    NodeImage,
 }
 
 /// Everything the renderer needs to know about one effect kind.
@@ -142,4 +163,5 @@ pub struct EffectDefinition {
     pub shadows_text_glyphs: bool,
     pub snapshot: SnapshotFidelity,
     pub pdf: PdfEmission,
+    pub input: EffectInput,
 }

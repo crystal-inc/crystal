@@ -11,7 +11,9 @@
 // WIRE ORDER (the encoder/decoder contract, mirrored from delta-v2.json's
 // chromeLayout `_comment`): chromeHeader, then `selectionCount` selectionRecords,
 // `snapLineCount` snapLineRecords, marqueeRect IF `flags.hasMarquee`, the
-// focusDimRecord IF `flags.hasFocusDim`, hoverRect IF `flags.hasHover`, `labelCount` labelRecords, `cursorCount` cursorRecords,
+// retired overlay bytes when their legacy flag is present, `hoverVertexCount`
+// contour vertices IF `flags.hasHover`, `labelCount` labelRecords,
+// `cursorCount` cursorRecords,
 // `cornerHandleCount` cornerHandleRecords, `pathVertexCount` pathVertexRecords,
 // `measureLineCount` measureLineRecords, `remoteSelectionCount`
 // remoteSelectionRecords, `penGuideCount` penGuideRecords, `layoutGridCount`
@@ -26,6 +28,7 @@
 // (the same bounds-checked `Cursor` the scene delta reader uses). Invalid UTF-8
 // in the trailing blob is also `Truncated` (a malformed buffer, not a panic).
 
+mod compatibility;
 mod decode;
 mod types;
 

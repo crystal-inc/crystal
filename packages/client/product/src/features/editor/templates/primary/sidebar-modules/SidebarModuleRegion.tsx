@@ -37,6 +37,8 @@ interface SidebarModuleRegionProps {
   width: PanelContextValue;
   /** Accessible name of this card's own right-edge width control. */
   widthHandleLabel: string;
+  /** A collapsed card fits its heading and offers no resize handles. */
+  collapsed?: boolean;
   /** The card radius the hover affordance follows around either corner. */
   surfaceRadius: number;
   /** The next visible module, when this region's rule sits between two cards. */
@@ -112,6 +114,7 @@ export function SidebarModuleRegion({
   module,
   width,
   widthHandleLabel,
+  collapsed = false,
   surfaceRadius,
   below = null,
   children,
@@ -130,7 +133,8 @@ export function SidebarModuleRegion({
         className={className}
         style={{
           height: undefined,
-          width: width.state.size,
+          width: collapsed ? 'fit-content' : width.state.size,
+          maxWidth: collapsed ? width.state.size : undefined,
           flexShrink: shrink,
           // Three states, and the middle one is the whole of the fix: squeeze
           // freely (Layers), claim a stated floor while pinned (Tokens), or
@@ -141,13 +145,15 @@ export function SidebarModuleRegion({
       >
         <Panel.Provider {...width}>
           {children}
-          <Panel.ResizeHandle
-            label={widthHandleLabel}
-            surfaceRadius={surfaceRadius}
-          />
+          {!collapsed && (
+            <Panel.ResizeHandle
+              label={widthHandleLabel}
+              surfaceRadius={surfaceRadius}
+            />
+          )}
         </Panel.Provider>
 
-        {handle === null ? null : (
+        {collapsed || handle === null ? null : (
           /* The grip's own strip is a containing block, so the handle anchors
            * to this card's bottom border rather than to another positioned
            * ancestor. Its proximity target straddles that border invisibly.
@@ -235,8 +241,12 @@ function SidebarModuleResizeHandle({
       Math.max(requestedDelta, active.minDelta),
       active.maxDelta,
     );
-    active.above.resizeGesture.resizeShared(active.aboveSize + delta);
-    active.below.resizeGesture.resizeShared(active.belowSize - delta);
+    const aboveSize = active.aboveSize + delta;
+    const belowSize = active.belowSize - delta;
+    if (aboveSize !== above.panel.state.size)
+      above.resizeGesture.resizeShared(aboveSize);
+    if (belowSize !== below.panel.state.size)
+      below.resizeGesture.resizeShared(belowSize);
   };
 
   const pairedPanel: PanelContextValue = {
@@ -284,11 +294,16 @@ function pairedGesture(
     below,
     aboveSize,
     belowSize,
-    // The pair's outer footprint does not move, so neither module's dynamic
-    // viewport ceiling limits the split. Only their floors do: the upper half
-    // cannot shrink through its own, and cannot grow through the lower one's.
-    minDelta: aboveRange.min - aboveSize,
-    maxDelta: belowSize - belowRange.min,
+    // The outer footprint stays fixed. Each half must fit between its floor
+    // and the height of its content, independently of the viewport ceiling.
+    minDelta: Math.max(
+      aboveRange.min - aboveSize,
+      belowSize - (below.contentHeight ?? Infinity),
+    ),
+    maxDelta: Math.min(
+      belowSize - belowRange.min,
+      (above.contentHeight ?? Infinity) - aboveSize,
+    ),
   };
 }
 
@@ -297,11 +312,13 @@ function pairedRange(
   above: SidebarModuleHeight,
   below: SidebarModuleHeight,
 ): PanelContextValue['meta'] {
-  const total = above.panel.state.size + below.panel.state.size;
-  return {
-    minSize: above.panel.meta.minSize,
-    maxSize: total - below.panel.meta.minSize,
-  };
+  const { aboveSize, minDelta, maxDelta } = pairedGesture(
+    above,
+    below,
+    { min: above.panel.meta.minSize, max: above.panel.meta.maxSize },
+    { min: below.panel.meta.minSize, max: below.panel.meta.maxSize },
+  );
+  return { minSize: aboveSize + minDelta, maxSize: aboveSize + maxDelta };
 }
 
 /**

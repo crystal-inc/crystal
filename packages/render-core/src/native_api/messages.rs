@@ -14,6 +14,8 @@
 //!     animation wake condition directly before sleeping or painting.
 //!   * `set_modifier_group` / `update_modifier_group` — group drag modifiers
 //!     travel in the atomic `FrameCommit` payload, not separate messages.
+//!   * `set_program_pointer` — the program pointer travels in the same payload;
+//!     `program_pointer_live_visible` is read from the frame-metrics readback.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
 //!   * `export_step` / `export_status` / `export_take` / `export_take_geometry` —
@@ -116,6 +118,19 @@ pub(crate) enum Msg {
     UnregisterAsset {
         id: u32,
     },
+    /// Replies with a `REGISTER_PROGRAM_*` status.
+    RegisterProgram {
+        bytes: Vec<u8>,
+        reply: Reply<i32>,
+    },
+    UnregisterProgram {
+        id: u32,
+    },
+    /// Drains the program store's diagnostics as UTF-8 JSON,
+    /// `[{"wireId":n,"message":"…"}]` (`RenderState::take_program_diagnostics`).
+    TakeProgramDiagnostics {
+        reply: Reply<Vec<u8>>,
+    },
     RegisterFont {
         family_id: u32,
         face_id: u32,
@@ -191,7 +206,7 @@ pub(crate) enum Msg {
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
-        ack: Reply<i32>,
+        ack: Reply<FrameCommitAck>,
         presented: Reply<FrameCommitReply>,
     },
     #[cfg(all(debug_assertions, feature = "test-seams"))]
@@ -373,4 +388,14 @@ impl Msg {
             _ => ReadDependency::None,
         }
     }
+}
+
+/// The render thread's answer once a `FrameCommitPresented` frame is APPLIED.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FrameCommitAck {
+    /// The frame's status (`apply_validated_frame`).
+    pub status: i32,
+    /// A pointer-reading program was on screen at the last render, so the
+    /// caller may wake its loop for a pointer move.
+    pub program_pointer_live: bool,
 }

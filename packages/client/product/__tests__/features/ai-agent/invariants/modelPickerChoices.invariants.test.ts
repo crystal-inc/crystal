@@ -4,7 +4,7 @@ import { expect } from 'vitest';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 
 it.prop([fc.uniqueArray(fc.integer({ min: 0, max: 1000 }))])(
-  'retains the two newest numeric releases in catalogue order and is idempotent',
+  'retains the newest numeric release and is idempotent',
   (versions) => {
     const catalogue: AgentModelSummary[] = versions.map((version) => ({
       id: `gpt-5.${version}-sol`,
@@ -12,10 +12,8 @@ it.prop([fc.uniqueArray(fc.integer({ min: 0, max: 1000 }))])(
       executionLocation: 'crystal',
       availability: 'available',
     }));
-    const newest = versions.toSorted((left, right) => right - left).slice(0, 2);
-    const expected = catalogue.filter((_, index) =>
-      newest.includes(versions[index]!),
-    );
+    const newest = Math.max(...versions);
+    const expected = catalogue.filter((_, index) => versions[index] === newest);
     const choices = modelPickerChoices(catalogue);
     expect(choices).toEqual(expected);
     expect(modelPickerChoices(choices)).toEqual(choices);

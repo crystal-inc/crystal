@@ -47,7 +47,7 @@ use std::path::PathBuf;
     }
 
     fn drop_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -59,7 +59,7 @@ use std::path::PathBuf;
     }
 
     fn layer_blur(radius: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::Blur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -71,7 +71,7 @@ use std::path::PathBuf;
     }
 
     fn inner_shadow(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -147,6 +147,7 @@ use std::path::PathBuf;
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             // Seed from the test scale (no hysteresis) — matches the old raw
             // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
             crate::render::lod::lod_flags_for(vp.scale),
@@ -1175,7 +1176,7 @@ use std::path::PathBuf;
     // ── backgroundBlur: a backdrop filter over the tile content beneath it ───
 
     fn background_blur(radius: f32) -> Effect {
-        Effect {
+        Effect { program: None,
             kind: EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -1232,6 +1233,7 @@ use std::path::PathBuf;
                 &crate::render::EmptyImageProvider,
                 &crate::render::instances::EmptyInstanceProvider,
                 &crate::render::text::EmptyTextLayoutProvider,
+                &crate::render::programs::NoPrograms,
                 &roots,
                 base,
                 factor,
@@ -1375,6 +1377,7 @@ fn layer_blur_filters_the_fill_composite_before_painting_the_parent() {
                         &crate::render::EmptyImageProvider,
                         &crate::render::EmptyInstanceProvider,
                         &crate::render::EmptyTextLayoutProvider,
+                        &crate::render::programs::NoPrograms,
                         &[1],
                         &skia_safe::Matrix::new_identity(),
                         1.0,
@@ -1452,6 +1455,7 @@ fn an_ancestor_clip_crops_the_filter_result_without_removing_its_input_halo() {
         &crate::render::EmptyImageProvider,
         &crate::render::EmptyInstanceProvider,
         &crate::render::EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
         &[1],
         &skia_safe::Matrix::new_identity(),
         1.0,
@@ -1596,11 +1600,12 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
         VectorWithoutEffect,
     }
 
-    const ALL_EFFECT_KINDS: [EffectKind; 4] = [
+    const ALL_EFFECT_KINDS: [EffectKind; 5] = [
         EffectKind::DropShadow,
         EffectKind::InnerShadow,
         EffectKind::Blur,
         EffectKind::BackgroundBlur,
+        EffectKind::Program,
     ];
 
     fn expected_policy(kind: EffectKind) -> EffectPolicy {
@@ -1641,6 +1646,17 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
                 survives_isolation: false,
                 pdf: PdfOutcome::VectorWithoutEffect,
             },
+            // Paints its declared bleed past what the node paints from a node-local image
+            // of the subtree it bakes itself, so it reads no tile margin; a
+            // live program cannot be frozen into an instance snapshot, and a
+            // PDF carries it as a raster island.
+            EffectKind::Program => EffectPolicy {
+                widens_painted_bounds: true,
+                claims_tile_bleed: false,
+                blocks_blur_fusion: true,
+                survives_isolation: false,
+                pdf: PdfOutcome::Rasterize,
+            },
         }
     }
 
@@ -1650,6 +1666,16 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             EffectKind::InnerShadow => inner_shadow(0x000000FF, (0.0, 0.0), radius, 0.0),
             EffectKind::Blur => layer_blur(radius),
             EffectKind::BackgroundBlur => background_blur(radius),
+            EffectKind::Program => Effect {
+                kind: EffectKind::Program,
+                radius: 0.0,
+                program: Some(crate::scene::paint_data::ProgramUse {
+                    wire_id: 1,
+                    knobs: Box::new([]),
+                    bleed: 16.0,
+                }),
+                ..layer_blur(radius)
+            },
         }
     }
 
@@ -1695,10 +1721,10 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             widens_painted_bounds: outset.iter().any(|side| *side > 0.0),
             claims_tile_bleed: bleed > 0,
             blocks_blur_fusion: fused_leaf_blur_sigma(&fusable, false).is_none(),
-            survives_isolation: !node
+            survives_isolation: node
                 .effects
                 .iter()
-                .any(crate::render::effects::requires_live_backdrop),
+                .all(crate::render::effects::bakes_into_snapshot),
             pdf: match crate::export::pdf::effect_disposition(&node) {
                 crate::export::pdf::EffectDisposition::Plain => PdfOutcome::Vector,
                 crate::export::pdf::EffectDisposition::Rasterize => PdfOutcome::Rasterize,
@@ -1752,6 +1778,7 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             1.0,
             None,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
         );
         read_px(&mut surface, 50, 50)
     }
@@ -1767,6 +1794,7 @@ fn only_a_background_blur_occupies_the_behind_body_scope() {
             &crate::render::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
             &crate::render::text::EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
             &[node.id],
             &skia_safe::Matrix::new_identity(),
             1.0,

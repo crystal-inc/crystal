@@ -1,5 +1,6 @@
 import { decodeRasterExportGeometry } from '@repo/renderer/render-core/readback/ExportChannel';
 import type { CandidateRendererIdentityV1 } from '@repo/renderer';
+import type { ProgramRenderMessage } from '@repo/renderer/render-core/channels/scenePrograms';
 
 /**
  * The detached command wire ships lockstep with its Rust Tauri implementation.
@@ -13,6 +14,7 @@ export const DETACHED_RENDERER_COMMANDS = Object.freeze({
   destroySession: 'detached_renderer_destroy_session',
   registerFont: 'detached_renderer_register_font',
   registerAssetRgba: 'detached_renderer_register_asset_rgba',
+  registerProgram: 'detached_renderer_register_program',
   sealResources: 'detached_renderer_seal_resources',
   resizeSurface: 'detached_renderer_resize_surface',
   setViewport: 'detached_renderer_set_viewport',
@@ -374,6 +376,32 @@ export function validateDetachedUnitResponse(
   }
 }
 
+/**
+ * What render-core did with one program definition: `refused` carries why
+ * (`detached_renderer_register_program`'s `ProgramRegistrationResponse`).
+ */
+export type DetachedProgramRegistration =
+  | { readonly status: 'registered' }
+  | { readonly status: 'refused'; readonly reason: string };
+
+export function parseDetachedProgramRegistration(
+  value: unknown,
+): DetachedProgramRegistration {
+  const record = asObject(value, 'program registration');
+  assertOwnKeys(record, ['status', 'reason'], 'program registration');
+  if (record.status === 'registered' && record.reason === null) {
+    return Object.freeze({ status: 'registered' });
+  }
+  if (
+    record.status === 'refused' &&
+    typeof record.reason === 'string' &&
+    record.reason.length > 0
+  ) {
+    return Object.freeze({ status: 'refused', reason: record.reason });
+  }
+  throw new Error('Detached native program registration is invalid.');
+}
+
 export function validateDetachedApplyStatus(value: unknown): void {
   if (value !== 0) {
     throw new Error(`Detached native applyDeltas returned ${String(value)}.`);
@@ -452,9 +480,48 @@ export function parseDetachedExportResponse(value: unknown) {
         : null;
   if (!bytes || bytes.length <= 16)
     throw new Error('Detached node export is missing its artifact framing.');
+  // Older responses are geometry + PNG. A nonempty painter-message block uses a tag that cannot
+  // be a PNG signature, keeping the ordinary artifact bytes unchanged when there are no messages.
+  let offset = 16;
+  let programDiagnostics: ProgramRenderMessage[] | undefined;
+  if (
+    [0x50, 0x44, 0x49, 0x41].every((byte, index) => bytes[16 + index] === byte)
+  ) {
+    if (bytes.length < 24) invalidPayload();
+    const length = new DataView(
+      bytes.buffer,
+      bytes.byteOffset,
+      bytes.byteLength,
+    ).getUint32(20, true);
+    offset = 24 + length;
+    if (length > 64 * 1024 || offset >= bytes.length) invalidPayload();
+    let messages: unknown;
+    try {
+      messages = JSON.parse(
+        new TextDecoder('utf-8', { fatal: true }).decode(
+          bytes.subarray(24, offset),
+        ),
+      );
+    } catch {
+      invalidPayload();
+    }
+    if (!Array.isArray(messages) || messages.length > 64) invalidPayload();
+    programDiagnostics = messages.map((message) => {
+      const entry = asObject(message, 'program diagnostic');
+      assertOwnKeys(entry, ['wireId', 'message'], 'program diagnostic');
+      if (
+        typeof entry.wireId !== 'number' ||
+        !validU32(entry.wireId) ||
+        typeof entry.message !== 'string'
+      )
+        invalidPayload();
+      return { wireId: entry.wireId, message: entry.message.slice(0, 500) };
+    });
+  }
   return Object.freeze({
     geometry: decodeRasterExportGeometry(bytes.subarray(0, 16)),
-    bytes: bytes.slice(16),
+    bytes: bytes.slice(offset),
+    ...(programDiagnostics ? { programDiagnostics } : {}),
   });
 }
 
@@ -535,6 +602,18 @@ export function packRegisterAssetRgba(input: {
   packed.view.setUint32(12, input.width, true);
   packed.view.setUint32(16, input.height, true);
   return packed.bytes;
+}
+
+/**
+ * A program-definition registration payload (the programs contract's byte
+ * layout, `encodeProgramDefinition`) behind the session header.
+ */
+export function packRegisterProgram(
+  sessionId: string,
+  definition: Uint8Array,
+): Uint8Array {
+  if (definition.byteLength < 4) invalidPayload();
+  return allocateWithSession(sessionId, 8, definition).bytes;
 }
 
 export function packApplyDeltas(

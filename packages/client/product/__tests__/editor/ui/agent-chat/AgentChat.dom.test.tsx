@@ -2,9 +2,9 @@ import { StrictMode, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import type {
-  AgentSessionEvent,
-  AgentSessionEventPayload,
-} from '@repo/api-contracts';
+  AgentTimelineEvent as AgentSessionEvent,
+  AgentTimelineEventPayload as AgentSessionEventPayload,
+} from '@/features/agent/domain/agentTimeline';
 import {
   act,
   cleanup,
@@ -725,7 +725,7 @@ describe('AgentChat compounds', () => {
               element.textContent === 'Green and bold',
           )
           .closest('details'),
-      ).toBe(terminal.kind === 'turn.completed' ? null : history);
+      ).toBe(terminal.kind === 'turn.failed' ? history : null);
       await user.click(history.querySelector('summary')!);
       expect(history.open).toBe(true);
       expect(within(history).getByText('Actually green')).toBeTruthy();
@@ -1040,13 +1040,15 @@ describe('AgentChat compounds', () => {
     expect(actions.stop).toHaveBeenCalledOnce();
   });
 
-  it('reuses the primary button to resume a stopped generation with a draft', async () => {
+  it.each(['button', 'Enter'] as const)('sends a draft after Stop via %s', async (via) => {
     const user = userEvent.setup();
     const chat = value();
-    let acceptResume!: () => void;
-    const resumeAccepted = new Promise<void>((resolve) => {
-      acceptResume = resolve;
+    let acceptSend!: () => void;
+    const sendAccepted = new Promise<void>((resolve) => {
+      acceptSend = resolve;
     });
+    const resume = vi.fn();
+    const send = vi.fn(async (_text: string) => sendAccepted);
     function Conversation() {
       const [paused, setPaused] = useState(false);
       const [sending, setSending] = useState(false);
@@ -1063,12 +1065,14 @@ describe('AgentChat compounds', () => {
         ...chat.actions,
         setDraft,
         stop: () => setPaused(true),
-        resume: () => {
+        resume,
+        send: async (text: string) => {
           setSending(true);
-          void resumeAccepted.then(() => {
-            setSending(false);
-            setPaused(false);
-          });
+          await send(text);
+          setSending(false);
+          setPaused(false);
+          setDraft('');
+          return true;
         },
       };
       return (
@@ -1088,20 +1092,17 @@ describe('AgentChat compounds', () => {
 
     const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
     await user.type(prompt, 'Follow-up request');
-    await user.keyboard('{Enter}');
-    expect(actions.send).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Resume generation' })).toBe(
-      primary,
-    );
-
-    await user.click(primary);
-    expect(primary).toHaveProperty('disabled', true);
-    await act(async () => acceptResume());
     expect(screen.getByRole('button', { name: 'Send' })).toBe(primary);
-    expect(prompt.textContent).toBe('Follow-up request');
+    if (via === 'Enter') await user.keyboard('{Enter}');
+    else await user.click(primary);
+    expect(send).toHaveBeenCalledExactlyOnceWith('Follow-up request');
+    expect(resume).not.toHaveBeenCalled();
+    expect(primary).toHaveProperty('disabled', true);
+    await act(async () => acceptSend());
+    expect(prompt.textContent).toBe('');
   });
 
-  it('keeps paused history visible without a live indicator or elapsed timer', () => {
+  it('shows stopped time and keeps paused history visible without a live indicator', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
       turnId: 'paused-turn',
@@ -1109,7 +1110,7 @@ describe('AgentChat compounds', () => {
       attachmentCount: 0,
       pending: false,
       phase: 'paused',
-      timing: { startedAtMs: Date.now() - 6_000, endedAtMs: null },
+      timing: { startedAtMs: 1_000, endedAtMs: 7_000 },
       outcome: null,
       items: [
         {
@@ -1128,12 +1129,9 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
 
-    expect(screen.getByText('Paused')).toBeDefined();
+    expect(screen.getByRole('timer').textContent).toContain('Stopped after 6s');
     expect(screen.getByText('Partial answer.').closest('details')).toBeNull();
-    expect(
-      screen.queryByRole('status', { name: 'Current activity' }),
-    ).toBeNull();
-    expect(screen.queryByRole('timer')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Current activity' })).toBeNull();
   });
 
   it('keeps main messages outside the dotted activity history and shows only the latest live action', () => {
@@ -1552,6 +1550,48 @@ describe('AgentChat compounds', () => {
     expect(screen.getByRole('timer').textContent).toContain('Stopped after 5s');
     expect(screen.getByRole('timer').closest('details')).toBeNull();
   });
+
+  it('shows the stopped time and partial response inline after switching models', () => {
+    const chat = value();
+    const log: [string, AgentSessionEventPayload][] = [
+      ['previous', {
+        kind: 'turn.queued', ordinal: 1, text: 'Original request', attachmentIds: [],
+      }],
+      ['previous', { kind: 'turn.started', ordinal: 1 }],
+      ['previous', { kind: 'message.delta', step: 0, attempt: 1, delta: 'Partial response' }],
+      ['previous', { kind: 'turn.paused' }],
+      ['previous', { kind: 'turn.cancelled' }],
+      ['next', {
+        kind: 'turn.queued', ordinal: 2, text: 'Continue with the new model', attachmentIds: [],
+      }],
+      ['next', { kind: 'turn.started', ordinal: 2 }],
+      ['next', { kind: 'turn.cancelled' }],
+    ];
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, log.map(([turnId, payload], index) => ({
+      seq: index + 1,
+      turnId,
+      sessionPath: [],
+      createdAt: new Date(Date.UTC(2026, 10, 13, 13, 0, index)).toISOString(),
+      payload,
+    })));
+    const turns = buildAgentChatView({ timeline, pending: [] });
+    const { container } = render(
+      <AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns } }}>
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const previous = within(container.querySelector('[data-agent-turn="previous"]')!);
+    expect(previous.getByText('Original request')).toBeTruthy();
+    expect(previous.getByText('Partial response').closest('details')).toBeNull();
+    expect(previous.queryByText(/The agent was stopped/)).toBeNull();
+    expect(previous.getByRole('timer').textContent).toContain('Stopped after 2s');
+
+    const next = within(container.querySelector('[data-agent-turn="next"]')!);
+    expect(next.queryByText(/The agent was stopped/)).toBeNull();
+    expect(next.getByRole('timer').textContent).toContain('Stopped after 1s');
+    expect(next.queryByRole('group', { name: 'Agent activity' })?.querySelector('details')).toBeNull();
+  });
+
   it.each([
     ['read', 'Reading page', 'edit', 'Editing'],
     [
@@ -3845,76 +3885,148 @@ it.each([
 );
 
 it.each([
-  [
-    'device:claude-code-cli:claude-sonnet-5-5',
-    'device:claude-code-cli:claude-opus-5-5',
-    true,
-  ],
-  [
-    'device:claude-code-cli:claude-sonnet-5-5',
-    'device:codex-cli:gpt-6.1-sol',
-    true,
-  ],
-  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-5.6-luna', false],
-] as const)(
-  'handles confirmation for a model switch from %s to %s',
-  async (from, to, confirmation) => {
-    const user = userEvent.setup();
-    const chat = value();
-    render(
+  ['device:claude-code-cli:claude-sonnet-5-5', 'device:claude-code-cli:claude-opus-5-5', true, false],
+  ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', true, true],
+  ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', false, false],
+  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-6.1-terra', true, false],
+  ['crystal:google-vertex:gemini-4-argon', 'crystal:google-vertex:gemini-4-carbon', true, false],
+] as const)('handles confirmation for a model switch from %s to %s with history=%s', async (from, to, hasHistory, confirmation) => {
+  const user = userEvent.setup();
+  const chat = value();
+  const executionLocation = from.startsWith('device:') ? 'device' : 'crystal';
+  render(
+    <AgentChat.Provider value={{
+      ...chat,
+      state: {
+        ...chat.state,
+        turns: hasHistory ? [{
+          turnId: 'previous-turn', userText: 'Create a card',
+          attachmentCount: 0, pending: false, phase: 'completed',
+          timing: null, items: [], outcome: null,
+        }] : [],
+        selectedModelId: from,
+        models: [
+          { id: from, displayName: 'Current model', executionLocation, availability: 'available', vision: true },
+          { id: to, displayName: 'Next model', executionLocation, availability: 'available', vision: true },
+        ],
+      },
+    }}>
+      <AgentChat.Composer />
+    </AgentChat.Provider>,
+  );
+  const pick = async () => {
+    await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+    await user.click(await screen.findByRole('option', { name: /^Next model/ }));
+  };
+  await pick();
+  if (confirmation) {
+    expect(actions.selectModel).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog', { name: 'Switch to Next model?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep current' }));
+    expect(actions.selectModel).not.toHaveBeenCalled();
+    await pick();
+    const reopenedDialog = await screen.findByRole('dialog', {
+      name: 'Switch to Next model?',
+    });
+    await user.click(within(reopenedDialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(actions.selectModel).not.toHaveBeenCalled();
+    await pick();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Switch model' }));
+  } else {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }
+  expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
+});
+
+it('shows preview progress in chat and keeps project checks inside the disclosure', async () => {
+  const chat = value();
+  const user = userEvent.setup();
+  const payloads: AgentSessionEventPayload[] = [
+    { kind: 'turn.started', ordinal: 1 },
+    {
+      kind: 'tool.started',
+      step: 0,
+      toolCallId: 'preview',
+      name: 'code_project',
+      subject: 'open_preview',
+      count: 0,
+    },
+    {
+      kind: 'tool.completed',
+      toolCallId: 'preview',
+      name: 'code_project',
+      subject: 'open_preview:waiting:attempt-a',
+      count: 0,
+      changedIds: [],
+      lint: null,
+    },
+    {
+      kind: 'tool.started',
+      step: 1,
+      toolCallId: 'poll',
+      name: 'code_project',
+      subject: 'get',
+      count: 0,
+    },
+  ];
+  const content = () => {
+    const timeline = foldAgentEvents(
+      EMPTY_AGENT_TIMELINE,
+      payloads.map((payload, index) => ({
+        seq: index + 1,
+        turnId: 'project-preview',
+        sessionPath: [],
+        createdAt: '2026-10-27T22:00:00.000Z',
+        payload,
+      })),
+    );
+    return (
       <AgentChat.Provider
         value={{
           ...chat,
           state: {
             ...chat.state,
-            selectedModelId: from,
-            models: [
-              {
-                id: from,
-                displayName: 'Current model',
-                executionLocation: 'device',
-                availability: 'available',
-                vision: true,
-              },
-              {
-                id: to,
-                displayName: 'Next model',
-                executionLocation: 'device',
-                availability: 'available',
-                vision: true,
-              },
-            ],
+            turns: buildAgentChatView({ timeline, pending: [] }),
           },
         }}
       >
-        <AgentChat.Composer />
-      </AgentChat.Provider>,
+        <AgentChat.Timeline />
+      </AgentChat.Provider>
     );
-    const pick = async () => {
-      await user.click(screen.getByRole('combobox', { name: 'AI model' }));
-      await user.click(
-        await screen.findByRole('option', { name: /^Next model/ }),
-      );
-    };
-    await pick();
-    if (confirmation) {
-      expect(actions.selectModel).not.toHaveBeenCalled();
-      const dialog = await screen.findByRole('dialog', {
-        name: 'Switch to Next model?',
-      });
-      await user.click(
-        within(dialog).getByRole('button', { name: 'Keep current' }),
-      );
-      expect(actions.selectModel).not.toHaveBeenCalled();
-      await pick();
-      await user.click(
-        within(await screen.findByRole('dialog')).getByRole('button', {
-          name: 'Switch model',
-        }),
-      );
-    } else {
-      expect(screen.queryByRole('dialog')).toBeNull();
-    }
-    expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
-  },
-);
+  };
+  const rendered = render(content());
+  const work = screen.getByRole('group', { name: 'Work between messages' });
+  expect(work.querySelector('summary')?.textContent).toBe(
+    'Waiting for preview',
+  );
+  expect(work.hasAttribute('open')).toBe(false);
+  expect(
+    within(work)
+      .getByRole('group', { name: 'Checking project' })
+      .closest('details'),
+  ).toBe(work);
+  expect(
+    screen.getByRole('status', { name: 'Current activity' }).textContent,
+  ).toBe('Waiting for preview');
+
+  payloads.push({
+    kind: 'tool.completed',
+    toolCallId: 'poll',
+    name: 'code_project',
+    subject: 'get:ready:attempt-a',
+    count: 0,
+    changedIds: [],
+    lint: null,
+  });
+  rendered.rerender(content());
+  await waitFor(
+    () =>
+      expect(work.querySelector('summary')?.textContent).toBe('Preview ready'),
+    { timeout: 3_000 },
+  );
+  await user.click(work.querySelector('summary')!);
+  expect(
+    within(work).getByRole('group', { name: 'Checked project' }),
+  ).toBeTruthy();
+});

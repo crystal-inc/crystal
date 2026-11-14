@@ -695,6 +695,77 @@ describe('useAgentChatCore', () => {
     h.fake.service.dispose();
   });
 
+  it('lets a paused chat pick a model and continue the task with that model', async () => {
+    const current = {
+      ...SCRIPTED_MODEL,
+      id: 'device:codex-cli:gpt-6.1-sol',
+      executionLocation: 'device' as const,
+    };
+    const next = { ...current, id: 'device:codex-cli:gpt-6.1-terra' };
+    const h = setup(
+      { sessionId: 's-existing', initialDraft: 'My unsent draft' },
+      [{ ...session('s-existing'), model: { id: current.id, executionLocation: 'device', canPauseTurn: true } }],
+      [current, next],
+    );
+    const pauseTurn = vi.fn(async () => 'requested' as const);
+    const resumeTurn = vi.fn(async () => 'requested' as const);
+    Object.assign(h.fake.service, { pauseTurn, resumeTurn });
+    const context = { pageId: 'page-1', selectedIds: ['exists'] };
+    h.fake.emit('s-existing', 't-original', {
+      kind: 'turn.queued', ordinal: 1, text: 'Make a dashboard',
+      editorContext: context, attachmentIds: [],
+    });
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+    expect(h.result.current.state.modelLocked).toBe(true);
+    act(() => h.result.current.actions.selectModel(next.id));
+    expect(h.result.current.state.selectedModelId).toBe(current.id);
+
+    act(() => h.result.current.actions.stop());
+    expect(pauseTurn).toHaveBeenCalledWith('t-original');
+    h.fake.emit('s-existing', 't-original', { kind: 'turn.paused' });
+    await waitFor(() => expect(h.result.current.state.paused).toBe(true));
+    expect(h.result.current.state.modelLocked).toBe(false);
+    act(() => h.result.current.actions.selectModel(next.id));
+    expect(h.result.current.state.selectedModelId).toBe(next.id);
+    expect(h.fake.service.sendMessage).not.toHaveBeenCalled();
+    expect(h.fake.service.cancelTurn).not.toHaveBeenCalled();
+
+    await act(async () => h.result.current.actions.resume?.());
+    expect(resumeTurn).not.toHaveBeenCalled();
+    expect(h.fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      documentId: 'doc-1', sessionId: 's-existing',
+      text: 'Continue the interrupted task from where you left off.\n\nOriginal request:\nMake a dashboard',
+      model: expect.objectContaining({ id: next.id }),
+      editorContext: context,
+      replacePausedTurnId: 't-original',
+    });
+    expect(h.result.current.state.draft).toBe('My unsent draft');
+    h.fake.service.dispose();
+  });
+
+  it('sends a new message in the stopped chat with its existing model', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    h.fake.emit('s-existing', 't-original', {
+      kind: 'turn.queued', ordinal: 1, text: 'First request', attachmentIds: [],
+    });
+    h.fake.emit('s-existing', 't-original', { kind: 'turn.paused' });
+    await waitFor(() => expect(h.result.current.state.paused).toBe(true));
+
+    act(() => h.result.current.actions.setDraft('New request'));
+    await act(async () => {
+      expect(await h.result.current.actions.send('New request')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith({
+      documentId: 'doc-1',
+      sessionId: 's-existing',
+      text: 'New request',
+      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+      replacePausedTurnId: 't-original',
+    });
+    expect(h.result.current.state.draft).toBe('');
+    h.fake.service.dispose();
+  });
+
   it('stops the active turn and retries its original text after cancellation', async () => {
     const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
     h.fake.emit('s-existing', 't-original', {
@@ -941,12 +1012,17 @@ describe('useAgentChatCore', () => {
   });
 
   it('opens a new draft when another model is selected and filters missing layers', async () => {
-    const h = setup();
+    const other = {
+      ...SCRIPTED_MODEL,
+      id: 'device:codex-cli:gpt-6.1-sol',
+      executionLocation: 'device' as const,
+    };
+    const h = setup({}, [], [SCRIPTED_MODEL, other]);
     await waitFor(() =>
       expect(h.result.current.state.selectedModelId).toBe(SCRIPTED_MODEL.id),
     );
-    act(() => h.result.current.actions.selectModel('other-model'));
-    expect(h.onNewChat).toHaveBeenCalledWith('other-model');
+    act(() => h.result.current.actions.selectModel(other.id));
+    expect(h.onNewChat).toHaveBeenCalledWith(other.id);
     act(() => h.result.current.actions.selectLayers(['missing', 'exists']));
     expect(editor.setSelection).toHaveBeenCalledWith([
       { kind: 'node', nodeId: 'exists' },

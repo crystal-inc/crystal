@@ -53,6 +53,29 @@ describe('agentFailureMessage', () => {
 });
 
 describe('relevance', () => {
+  it('reports an empty picker while allowing a conversation to keep its pinned model', () => {
+    const luna: AgentModelSummary = {
+      id: 'device:codex-cli:gpt-6-luna',
+      displayName: 'GPT-6 Luna',
+      executionLocation: 'device',
+      availability: 'available',
+    };
+    const catalog = {
+      status: 'ready' as const,
+      models: [luna],
+      diagnostics: [],
+    };
+    expect(composerNotices({ catalog })).toEqual([
+      expect.objectContaining({ id: 'catalog:empty' }),
+    ]);
+    expect(
+      composerNotices({
+        catalog,
+        selectedModel: { models: [luna], id: luna.id },
+      }),
+    ).toEqual([]);
+  });
+
   it('keeps the device-required diagnostic out of the composer', () => {
     expect(
       composerNotices({

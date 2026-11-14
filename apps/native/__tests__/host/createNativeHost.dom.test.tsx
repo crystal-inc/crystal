@@ -395,7 +395,36 @@ describe('createNativeHost', () => {
     });
   });
 
-  it('converts native file drag events into viewport-local references', async () => {
+  it('maps copied macOS videos to the same lazy file reference as the picker', async () => {
+    const entries = [{ path: '/Users/example/Clip.mov', kind: 'file' }];
+    vi.mocked(invoke).mockResolvedValue(entries);
+    vi.mocked(readFile).mockResolvedValue(new Uint8Array([1, 2, 3]));
+    const files = createNativeHost({
+      enableFileClipboard: true,
+      enableMixedFilePicker: true,
+    }).files;
+    const pasted = await files.readClipboardFiles?.();
+    expect(invoke).toHaveBeenCalledWith('read_clipboard_file_entries');
+    expect(readFile).not.toHaveBeenCalled();
+
+    const picked = await files.pickFiles({
+      selection: 'multiple',
+      kind: 'file-or-directory',
+    });
+    if (picked.status !== 'selected' || !pasted?.[0])
+      throw new Error('Expected the video from both sources');
+    expect(pasted[0].name).toBe(picked.files[0].name);
+    expect(pasted[0].localReference).toEqual(picked.files[0].localReference);
+    expect((await pasted[0].toFile()).name).toBe('Clip.mov');
+    expect(readFile).toHaveBeenCalledWith('/Users/example/Clip.mov');
+    expect(createNativeHost().files.readClipboardFiles).toBeUndefined();
+  });
+
+  it('keeps Retina drop coordinates and preserves a dropped folder as a directory reference', async () => {
+    vi.mocked(invoke).mockResolvedValue([
+      { path: '/Users/example/mockup.png', kind: 'file' },
+      { path: '/Users/example/Project', kind: 'directory' },
+    ]);
     const devicePixelRatio = Object.getOwnPropertyDescriptor(
       window,
       'devicePixelRatio',
@@ -413,35 +442,30 @@ describe('createNativeHost', () => {
       nativeDragDrop.emit({
         type: 'enter',
         paths: ['/Users/example/mockup.png'],
-        position: { x: 240, y: 120 },
+        position: { x: 820, y: 120 },
       });
       nativeDragDrop.emit({
         type: 'drop',
-        paths: ['/Users/example/mockup.png', '/Users/example/notes.md'],
-        position: { x: 260, y: 140 },
+        paths: [
+          '/Users/example/mockup.png',
+          '/Users/example/Project',
+          '/Users/example/missing',
+        ],
+        position: { x: 840, y: 140 },
       });
-      nativeDragDrop.emit({ type: 'leave' });
-
+      await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
       expect(listener).toHaveBeenNthCalledWith(1, {
         type: 'enter',
-        position: { x: 120, y: 60 },
+        position: { x: 820, y: 120 },
       });
       expect(listener).toHaveBeenNthCalledWith(2, {
         type: 'drop',
-        position: { x: 130, y: 70 },
-        files: [
-          {
-            path: '/Users/example/mockup.png',
-            name: 'mockup.png',
-            previewUrl: 'asset:///Users/example/mockup.png',
-          },
-          {
-            path: '/Users/example/notes.md',
-            name: 'notes.md',
-            previewUrl: 'asset:///Users/example/notes.md',
-          },
-        ],
-        picked: [
+        position: { x: 840, y: 140 },
+        pickFiles: expect.any(Function),
+      });
+      expect(invoke).not.toHaveBeenCalledWith('describe_dropped_file_entries', expect.anything());
+      const drop = listener.mock.calls[1]![0];
+      await expect(drop.pickFiles()).resolves.toEqual([
           {
             name: 'mockup.png',
             localReference: {
@@ -452,16 +476,26 @@ describe('createNativeHost', () => {
             toFile: expect.any(Function),
           },
           {
-            name: 'notes.md',
+            kind: 'directory',
+            name: 'Project',
+            mediaType: 'inode/directory',
             localReference: {
-              path: '/Users/example/notes.md',
-              name: 'notes.md',
-              previewUrl: 'asset:///Users/example/notes.md',
+              path: '/Users/example/Project',
+              name: 'Project',
             },
             toFile: expect.any(Function),
           },
+        ]);
+      expect(invoke).toHaveBeenCalledWith('describe_dropped_file_entries', {
+        paths: [
+          '/Users/example/mockup.png',
+          '/Users/example/Project',
+          '/Users/example/missing',
         ],
       });
+
+      expect(readFile).not.toHaveBeenCalled();
+      nativeDragDrop.emit({ type: 'leave' });
       expect(listener).toHaveBeenNthCalledWith(3, { type: 'leave' });
 
       unsubscribe?.();

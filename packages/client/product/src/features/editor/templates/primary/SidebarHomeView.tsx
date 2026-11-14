@@ -1,6 +1,5 @@
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
-import { useCallback, useState, type ReactNode } from 'react';
-import { ChevronDown } from '@repo/ui-kit/icons';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import {
   useCanvasTokensActions,
@@ -13,6 +12,7 @@ import {
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
 import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
+import { CardSectionHeading } from './CardSectionHeading';
 import { SharedLayers, SharedLayersTitle } from './SharedLayers';
 import { MainTokensUnavailable } from './MainTokensUnavailable';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
@@ -32,6 +32,7 @@ import {
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useWorkSpace } from './WorkSpaceContext';
+import { usePanelElementHeight } from '@/shared/panel/hooks/usePanelElementHeight';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
   useSidebarModuleHeight,
@@ -44,63 +45,12 @@ import {
  * The shared divider preserves both modules' combined height. The bottom
  * handle is bounded by the column, which leaves space for the toolbar.
  */
-/**
- * The card's sections speak the inspector's section language — the medium
- * secondary label, hairlines between sections — so the two cards either side
- * of the canvas read as one system. The header hugs its label (a 16px line,
- * 4px above, 6px to the first row) rather than taking the inspector's 36px
- * row: the card closes 4px under its last row, and a 36px header left the top
- * of the card visibly emptier than its bottom. The header's 12px plus the card's 4px puts
- * its text on the 16px column the rows' content starts on, as the inspector's
- * headers share their fields' column.
- */
-const SECTION_HEADING_CLASS =
-  'flex shrink-0 items-center px-3 pt-1 pb-1.5 text-section-label leading-4 font-medium text-foreground-secondary';
-
-/**
- * A section's header in the card, the inspector's (`@repo/ui-kit` `Section`):
- * the label, then a chevron that folds the section to this row.
- */
-function CardSectionHeading({
-  id,
-  open,
-  onToggle,
-  children,
-}: {
-  id: string;
-  open: boolean;
-  onToggle(): void;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      id={id}
-      role='heading'
-      aria-level={2}
-      className={SECTION_HEADING_CLASS}
-    >
-      <button
-        type='button'
-        aria-expanded={open}
-        onClick={onToggle}
-        className='flex min-w-0 cursor-pointer items-center gap-1'
-      >
-        <span className='truncate'>{children}</span>
-        <ChevronDown
-          aria-hidden='true'
-          size={10}
-          className={`shrink-0 text-app-label-muted transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
-        />
-      </button>
-    </div>
-  );
-}
-
 /** The automatic palette fits three swatch groups and can yield to one. */
 const TOKENS_MAX_HEIGHT = 331;
 const TOKENS_MIN_HEIGHT = 160;
 /** Room for a module's header and one row. */
 const MODULE_MIN_HEIGHT = 68;
+const LAYERS_CONTENT_BOTTOM_PADDING = 4;
 
 /**
  * Where the column itself stops, measured up from the bottom of the window.
@@ -122,6 +72,8 @@ export const COLUMN_BOTTOM_INSET = 80;
  * report. Layers has no automatic ceiling, so it uses the Tokens ceiling as its seed.
  */
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
+const noLayersSubscription = () => () => {};
+const defaultLayersOpen = () => true;
 
 type SidebarMode = 'page' | 'space' | 'code';
 
@@ -194,8 +146,17 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
     code: editorStorage.get<unknown>(`${layersKey}:code`, false) === true,
   }));
   const layersMode = mode === 'code' ? 'code' : 'design';
-  const layersOpen = layers[layersMode];
+  const canvasLayers = mode === 'code' ? undefined : sharedLayers.canvasLayers;
+  const spaceLayersOpen = useSyncExternalStore(
+    canvasLayers?.subscribe ?? noLayersSubscription,
+    canvasLayers?.get ?? defaultLayersOpen,
+  );
+  const layersOpen = canvasLayers ? spaceLayersOpen : layers[layersMode];
   const toggleLayers = () => {
+    if (canvasLayers) {
+      canvasLayers.set(!canvasLayers.get());
+      return;
+    }
     editorStorage.set(`${layersKey}:${layersMode}`, !layersOpen);
     setLayers({ ...layers, [layersMode]: !layersOpen });
   };
@@ -352,11 +313,20 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
   const tokensClaim = claimOf(tokensFloor, tokensHeight.height);
   claims.set('tokens', tokensClaim);
 
+  const [layersHeadingHeight, layersHeadingRef] = usePanelElementHeight();
+  const [layersTreeHeight, layersTreeRef] = usePanelElementHeight();
   const layersHeight = useSidebarModuleHeight({
     module: 'layers',
     seedHeight: LAYERS_SEED_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     reservedBelow: reservedBelow('layers'),
+    resizable: layersOpen,
+    contentHeight:
+      layersHeadingHeight === null || layersTreeHeight === null
+        ? undefined
+        : layersHeadingHeight +
+          layersTreeHeight +
+          LAYERS_CONTENT_BOTTOM_PADDING,
     columnLayoutVersion,
     reportColumnLayout,
   });
@@ -391,11 +361,12 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
             module={layersHeight}
             width={layersWidth}
             widthHandleLabel='Resize Layers width'
+            collapsed={!layersOpen}
             surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             below={canvasTokensShown ? tokensHeight : null}
-            handle={layersOpen ? ruleFor('layers', 'Resize Layers') : null}
-            shrink={1}
-            shrinkPastContent
+            handle={ruleFor('layers', 'Resize Layers')}
+            shrink={layersOpen ? 1 : 0}
+            shrinkPastContent={layersOpen}
           >
             <FloatingContainer
               as='section'
@@ -420,11 +391,8 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
               // every pinned module, which is how a stated condition goes
               // missing. With something below, the card stays inside its box
               // and the drag range is what keeps the height honest.
-              // The inspector's box: 4px to the card's edge.
-              className={`pointer-events-auto flex min-h-0 flex-col p-1${
-                layersOpen &&
-                layersHeight.height !== null &&
-                endsTheColumn('layers')
+              className={`pointer-events-auto flex min-h-0 flex-col${
+                layersHeight.height !== null && endsTheColumn('layers')
                   ? ' shrink-0'
                   : ''
               }`}
@@ -434,25 +402,26 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
                   : undefined,
               }}
             >
-              <div
-                className={`flex min-h-0 flex-col${layersOpen ? ' flex-1' : ' shrink-0'}`}
+              <CardSectionHeading
+                id='sidebar-layers-heading'
+                elementRef={layersHeadingRef}
+                open={layersOpen}
+                fullWidth
+                onToggle={toggleLayers}
               >
-                <CardSectionHeading
-                  id='sidebar-layers-heading'
-                  open={layersOpen}
-                  onToggle={toggleLayers}
+                <SharedLayersTitle />
+              </CardSectionHeading>
+              {/* The virtualized tree owns its scroll container. */}
+              {layersOpen ? (
+                <div
+                  className='flex min-h-0 flex-1 flex-col px-1'
+                  style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
                 >
-                  <SharedLayersTitle />
-                </CardSectionHeading>
-                {/* The virtualized tree owns its scroll container. */}
-                {layersOpen ? (
-                  <div className='flex min-h-0 flex-1 flex-col'>
-                    <TooltipSizeProvider size='compact'>
-                      <SharedLayers />
-                    </TooltipSizeProvider>
-                  </div>
-                ) : null}
-              </div>
+                  <TooltipSizeProvider size='compact'>
+                    <SharedLayers contentRef={layersTreeRef} />
+                  </TooltipSizeProvider>
+                </div>
+              ) : null}
             </FloatingContainer>
           </SidebarModuleRegion>
         ) : null}

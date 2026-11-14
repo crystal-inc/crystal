@@ -12,7 +12,6 @@ import { flushSync } from 'react-dom';
 import {
   Input,
   useInputContext,
-  type ScrubHaptics,
 } from '@repo/ui-kit/inputs/Input';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { resizeCursorValue } from '@repo/renderer/cursors';
@@ -75,8 +74,6 @@ interface SourceablePropertyInputProps {
   max?: number;
   step?: number;
   precision?: number;
-  /** What scrubbing feels like on haptic hardware, e.g. detents at 45°. */
-  haptics?: ScrubHaptics;
   mixed?: boolean;
   className?: string;
   /** `Input.Root` variant — `'inline'` drops the box background (for fields
@@ -86,6 +83,7 @@ interface SourceablePropertyInputProps {
   /** Accessible name for the focused-edit input — forwarded so DOM tests can
    * query via `getByLabelText`. */
   ariaLabel?: string;
+  ariaDescribedBy?: string;
   /** Stable id supplied by a composing property field. Direct callers get a
    * generated id so a string drag label can still use native label semantics. */
   inputId?: string;
@@ -212,11 +210,11 @@ export function SourceablePropertyInput({
   max,
   step,
   precision = 0,
-  haptics,
   mixed,
   className,
   variant,
   ariaLabel,
+  ariaDescribedBy,
   inputId: suppliedInputId,
   valueLeading,
   beforeValue,
@@ -498,7 +496,6 @@ export function SourceablePropertyInput({
         step={step}
         precision={precision}
         shiftSnapStep={propertyScrubSnapStep(target, step)}
-        haptics={haptics}
         mixed={mixed}
       >
         <Input.Root
@@ -528,9 +525,14 @@ export function SourceablePropertyInput({
                 error && invalidSourcePolicy === 'retain' ? true : undefined
               }
               aria-describedby={
-                error && invalidSourcePolicy === 'retain'
-                  ? `${inputId}-error`
-                  : undefined
+                [
+                  ariaDescribedBy,
+                  error && invalidSourcePolicy === 'retain'
+                    ? `${inputId}-error`
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' ') || undefined
               }
               focused={focused}
               draft={draft}
