@@ -74,9 +74,13 @@ import type {
 } from '../../rendering/helpers/containerLabelLayout';
 import {
   boxLabelBounds,
+  labelQuadContains,
   projectBoxLabelPlacement,
 } from '../../rendering/helpers/boxLabelPlacement';
-import type { ContainerLabelPresentation } from '../../rendering/helpers/containerLabelPresentation';
+import type {
+  ContainerLabelPresentation,
+  ContainerWorkingIndicator,
+} from '../../rendering/helpers/containerLabelPresentation';
 import { CONTAINER_LABEL_HOVER_ALPHA } from '../../config';
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
@@ -268,7 +272,12 @@ export class ChromeProducer {
   private readonly laidOutLabels = this.cacheScope.slot<
     readonly LaidOutContainerLabel[]
   >([]);
+  private readonly workingIndicators = this.cacheScope.map<
+    string,
+    ContainerWorkingIndicator
+  >();
   private readonly labelPreparation: ContainerLabelPreparation;
+  private workingFrameIds = new Set<string>();
   private cachedLabelSource: ReturnType<
     ContainerLabelPreparation['read']
   > | null = null;
@@ -653,9 +662,7 @@ export class ChromeProducer {
     if (dirty !== undefined && (dirty.tokens || dirty.nodes.size > 0)) {
       this.labelPreparation.invalidate();
     }
-    const labelSource = ctx.lodFlags.showContainerLabels
-      ? this.labelPreparation.read()
-      : null;
+    const labelSource = this.labelPreparation.read();
     const scaleChanged = viewport.scale !== this.lastScale;
     let rebuildLabels =
       this.cachedLabels === null ||
@@ -669,14 +676,18 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
     if (rebuildLabels) {
-      this.laidOutLabels.current =
-        labelSource === null
-          ? []
-          : laidOutContainerLabels(
-              this.labelInputs(labelSource.graph),
-              labelSource.labels,
-            );
-      this.cachedLabels = this.laidOutLabels.current.map(containerLabelChrome);
+      this.laidOutLabels.current = laidOutContainerLabels(
+        this.labelInputs(labelSource.graph),
+        labelSource.labels,
+      );
+      this.workingIndicators.clear();
+      const labels: FlatChromeLabel[] = [];
+      for (const label of this.laidOutLabels.current) {
+        if (label.text) labels.push(containerLabelChrome(label));
+        if (label.workingIndicator)
+          this.workingIndicators.set(label.nodeId, label.workingIndicator);
+      }
+      this.cachedLabels = labels;
       this.cachedLabelSource = labelSource;
       this.lastScale = viewport.scale;
     }
@@ -816,7 +827,7 @@ export class ChromeProducer {
       selectedIds,
       hoveredId,
       theme,
-      lodFlags: ctx.lodFlags,
+      workingFrameIds: this.workingFrameIds,
       measure: this.measure,
     };
   }
@@ -833,7 +844,6 @@ export class ChromeProducer {
    * Returns the node id under the point, or null.
    */
   private labelHitQuads(): LabelHitInfo[] {
-    if (!this.context.lodFlags.showContainerLabels) return [];
     const source = this.labelPreparation.read();
     const laid = laidOutContainerLabels(
       this.labelInputs(source?.graph),
@@ -844,18 +854,17 @@ export class ChromeProducer {
     const quads: LabelHitInfo[] = [];
     for (let i = laid.length - 1; i >= 0; i--) {
       const l = laid[i]!;
-      quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
+      if (l.text) quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
     return quads;
   }
 
   readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
-    if (this.disposed || !this.context.lodFlags.showContainerLabels)
-      return null;
+    if (this.disposed) return null;
     const label = this.laidOutLabels.current.find(
       (item) => item.nodeId === nodeId,
     );
-    if (!label) return null;
+    if (!label?.text) return null;
     const quad = label.bounds.quad;
     const placement = projectBoxLabelPlacement(
       label.placement,
@@ -871,6 +880,53 @@ export class ChromeProducer {
       opacity:
         label.hovered && !label.selected ? CONTAINER_LABEL_HOVER_ALPHA : 1,
     };
+  }
+
+  setWorkingFrames(nodeIds: readonly string[]): boolean {
+    const next = new Set(nodeIds);
+    if (
+      next.size === this.workingFrameIds.size &&
+      [...next].every((id) => this.workingFrameIds.has(id))
+    )
+      return false;
+    this.workingFrameIds = next;
+    this.cachedLabels = null;
+    return true;
+  }
+
+  readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null {
+    if (this.disposed || !this.workingFrameIds.has(nodeId)) return null;
+    return this.workingIndicators.get(nodeId) ?? null;
+  }
+
+  hitTestWorkingIndicator(screenX: number, screenY: number): string | null {
+    if (this.disposed || !this.workingFrameIds.size) return null;
+    const viewport = this.context.state.getViewport();
+    if (viewport.scale !== this.lastScale) return null;
+    for (const [id, indicator] of this.workingIndicators) {
+      if (!this.workingFrameIds.has(id)) continue;
+      // Use the same fixed offset and world anchor as render-core's animation.
+      const origin = indicator.bounds.quad[0];
+      const shiftX =
+        indicator.worldAnchor.x * viewport.scale +
+        viewport.x +
+        indicator.offsetCssPx.x -
+        origin.x;
+      const shiftY =
+        indicator.worldAnchor.y * viewport.scale +
+        viewport.y +
+        indicator.offsetCssPx.y -
+        origin.y;
+      if (
+        labelQuadContains(
+          indicator.bounds.quad,
+          { x: screenX - shiftX, y: screenY - shiftY },
+          0,
+        )
+      )
+        return id;
+    }
+    return null;
   }
 
   hitTestLabel(screenX: number, screenY: number): string | null {

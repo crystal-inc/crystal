@@ -376,7 +376,7 @@ function makeCanvas(): HTMLCanvasElement {
 }
 
 describe('viewport LOD transitions', () => {
-  it('updates label visibility without scheduling document work at a zoom threshold', () => {
+  it('updates label and agent indicator visibility without scheduling document work', () => {
     const { core, calls } = recordingCore();
     const labelCounts: number[] = [];
     const setChrome = core.setChrome;
@@ -389,7 +389,11 @@ describe('viewport LOD transitions', () => {
       labelCounts.push(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true));
       setChrome(bytes);
     };
-    const sp = makeStateProvider(seedGraph());
+    const graph = seedGraph();
+    const frame = [...graph.getAllNodes().values()].find(
+      (node) => node.type === 'frame',
+    )!;
+    const sp = makeStateProvider(graph);
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     const seen: DirtyFlags[] = [];
     engine.systems.register(new LodSystem());
@@ -422,9 +426,16 @@ describe('viewport LOD transitions', () => {
         `zoom ${scale} must not invalidate document geometry or tokens`,
       ).toBe(true);
       expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(false);
-      if (scale < 0.19) expect(labelCounts.at(-1)).toBe(0);
-      else expect(labelCounts.at(-1)).toBeGreaterThan(0);
+      expect(labelCounts.at(-1)).toBeGreaterThan(0);
     }
+    calls.length = 0;
+    engine.containerLabels.setWorkingFrames([frame.id]);
+    flushFrames(4);
+    expect(engine.containerLabels.readWorkingIndicator(frame.id)).not.toBeNull();
+    engine.containerLabels.setWorkingFrames([]);
+    flushFrames(4);
+    expect(engine.containerLabels.readWorkingIndicator(frame.id)).toBeNull();
+    expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(false);
     engine.destroy();
   });
 });

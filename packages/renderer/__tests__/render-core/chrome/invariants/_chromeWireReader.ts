@@ -67,6 +67,7 @@ export interface DecodedChromeLabel {
   color: number;
   align: EdgeAlign;
   text: string;
+  fitBasedVisibility?: boolean;
 }
 
 export interface DecodedChromeLabels {
@@ -166,6 +167,8 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
     );
     const text = utf8.decode(bytes.subarray(blobAt, blobAt + textByteLen));
     blobAt += textByteLen;
+    const fitBasedVisibility =
+      view.getUint8(at + CHROME_LABEL_OFFSETS.fitBasedVisibility) === 1;
 
     labels.push({
       anchorX: f32('anchorX'),
@@ -179,6 +182,7 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
       color: view.getUint32(at + CHROME_LABEL_OFFSETS.color, true),
       align,
       text,
+      ...(fitBasedVisibility ? { fitBasedVisibility } : {}),
     });
   }
 

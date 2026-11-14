@@ -6,7 +6,6 @@ import { getRotatedCornersWorld, WorldTransformCache } from '@repo/engine/geomet
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
-import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
   SECTION_LABEL_PILL_DARK,
@@ -83,7 +82,6 @@ function inputs(
     theme: 'light' as const,
     // Accent arrives packed 0xRRGGBBAA (the chrome-wire format getTheme now emits).
     selectionColor: 0x0d99ffff,
-    lodFlags: FULL_DETAIL,
     measure,
     ...over,
   };
@@ -105,17 +103,6 @@ describe('collectContainerLabelsChrome', () => {
         .map((label) => label.text)
         .sort(),
     ).toEqual(['Home', 'Settings']);
-  });
-
-  it('emits nothing when LOD hides container labels', () => {
-    const graph = makeGraph({ a: frame('a', 'Frame A') });
-    const labels = collectContainerLabelsChrome(
-      inputs({
-        graph,
-        lodFlags: { ...FULL_DETAIL, showContainerLabels: false },
-      }),
-    );
-    expect(labels).toEqual([]);
   });
 
   it('emits one label per eligible frame carrying the resolved placement of its top edge', () => {
