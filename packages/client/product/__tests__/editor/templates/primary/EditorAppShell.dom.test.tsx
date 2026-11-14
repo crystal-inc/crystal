@@ -633,9 +633,16 @@ describe('primary editor AppShell composition', () => {
     const resizeHandle = within(inspector).getByRole('separator', {
       name: 'Resize panel',
     });
-    // The handle belongs directly to the unclipped overlay, so its invisible
-    // proximity target can straddle the surface edge toward the canvas.
-    expect(resizeHandle.parentElement).toBe(inspector);
+    // The handle and the card share one box that hugs the card, so the edge is
+    // as tall as the panel; the box does not clip, so the handle's invisible
+    // proximity target can still straddle the surface edge toward the canvas.
+    const card = resizeHandle.parentElement!;
+    expect(card.parentElement).toBe(inspector);
+    expect(card.hasAttribute('data-inspector-card')).toBe(true);
+    expect(card.className).not.toMatch(/overflow-(hidden|clip)/);
+    // Only the card takes the pointer: the canvas below a short inspector
+    // stays clickable.
+    expect(inspector.classList.contains('pointer-events-none')).toBe(true);
 
     fireEvent.pointerDown(resizeHandle, { clientX: 300, pointerId: 1 });
     fireEvent.pointerMove(resizeHandle, { clientX: 240, pointerId: 1 });
