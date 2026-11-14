@@ -323,8 +323,9 @@ it('promotes the replacement folder after a missing main project', async () => {
     workspaceId: doc.id,
   };
   const run = execute.getMockImplementation()!;
+  const { status: _status, ...summary } = oldMain;
   execute.mockImplementation(async (workspace, input) => {
-    if (input.action === 'list') return { projects: [oldMain] };
+    if (input.action === 'list') return { projects: [summary] };
     if (input.action === 'get')
       throw new Error('directory-unavailable: folder moved');
     if (input.action === 'connect_folder') return { project: replacement };

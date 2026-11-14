@@ -84,6 +84,7 @@ export function CodePreviewTabs({
       ) : null}
       <PaneTabs
         label='Code preview tabs'
+        acceptsPageDrop
         tabs={views.map(({ id, view, tab, label }) => {
           const viewId = view.id;
           const canDock = view.kind === 'design' || !!tab;

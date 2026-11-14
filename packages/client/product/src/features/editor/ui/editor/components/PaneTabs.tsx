@@ -48,12 +48,14 @@ function observeTabStrip(strip: HTMLDivElement | null) {
 export function PaneTabs({
   label,
   space,
+  acceptsPageDrop = space,
   tabs,
   add,
   actions,
 }: {
   label: string;
   space?: boolean;
+  acceptsPageDrop?: boolean;
   tabs: readonly PaneTabItem[];
   add?: { label: string; onClick(): void };
   actions?: ReactNode;
@@ -80,7 +82,7 @@ export function PaneTabs({
             {tabs.map((tab) => (
               <PaneTab key={tab.id} {...tab} />
             ))}
-            {space ? (
+            {acceptsPageDrop ? (
               <span
                 data-panel-space-tab-slot
                 aria-hidden='true'
