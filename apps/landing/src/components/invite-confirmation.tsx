@@ -10,6 +10,8 @@ const MeshGradient = lazy(() =>
     default: MeshGradient,
   })),
 );
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
+const pearlSpeed = 0.2;
 const pearlColors = [
   '#fcf9ff',
   '#dcccff',
@@ -21,7 +23,7 @@ const pearlColors = [
 
 function tilt(event: PointerEvent<HTMLDivElement>) {
   if (event.pointerType === 'touch' && event.buttons === 0) return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (window.matchMedia(reducedMotionQuery).matches) return;
   const { left, top, width, height } =
     event.currentTarget.getBoundingClientRect();
   const x = Math.max(-1, Math.min(1, ((event.clientX - left) / width) * 2 - 1));
@@ -35,19 +37,28 @@ function resetTilt(event: PointerEvent<HTMLDivElement>) {
   event.currentTarget.style.removeProperty('--pointer-y');
 }
 
-export function InviteConfirmation() {
-  const [hasWebGL, setHasWebGL] = useState(false);
+function focusHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus({ preventScroll: true });
+}
+
+export function InviteConfirmation({ email }: { email: string }) {
+  const [shaderSpeed, setShaderSpeed] = useState<number | null>(null);
   useMountEffect(() => {
     if (typeof WebGL2RenderingContext === 'undefined') return;
     const context = document.createElement('canvas').getContext('webgl2');
     if (!context) return;
     context.getExtension('WEBGL_lose_context')?.loseContext();
-    setHasWebGL(true);
+    const motion = window.matchMedia(reducedMotionQuery);
+    const syncSpeed = () => setShaderSpeed(motion.matches ? 0 : pearlSpeed);
+    syncSpeed();
+    motion.addEventListener('change', syncSpeed);
+    return () => motion.removeEventListener('change', syncSpeed);
   });
 
   return (
     <div
       className={styles.stage}
+      data-invite-confirmation
       onPointerMove={tilt}
       onPointerDown={(event) => {
         if (event.pointerType === 'touch') {
@@ -62,35 +73,41 @@ export function InviteConfirmation() {
       }}
     >
       <div className={styles.card}>
-        <div aria-hidden='true' className={styles.art}>
-          {hasWebGL && (
-            <Suspense fallback={null}>
-              <MeshGradient
-                colors={pearlColors}
-                distortion={0.68}
-                frame={2400}
-                grainMixer={0.08}
-                grainOverlay={0.1}
-                height='100%'
-                maxPixelCount={300_000}
-                minPixelRatio={1}
-                speed={0}
-                swirl={0.21}
-                width='100%'
-              />
-            </Suspense>
-          )}
+        <div aria-hidden='true' className={styles.surface}>
+          <div className={styles.art}>
+            {shaderSpeed !== null && (
+              <Suspense fallback={null}>
+                <MeshGradient
+                  colors={pearlColors}
+                  distortion={0.68}
+                  frame={2400}
+                  grainMixer={0.08}
+                  grainOverlay={0.1}
+                  height='100%'
+                  maxPixelCount={300_000}
+                  minPixelRatio={1}
+                  speed={shaderSpeed}
+                  swirl={0.21}
+                  width='100%'
+                />
+              </Suspense>
+            )}
+          </div>
         </div>
         <CrystalMark className={styles.mark} solid />
-        <h1
-          className={styles.title}
-          ref={(heading) => {
-            heading?.focus();
-          }}
-          tabIndex={-1}
-        >
-          Check your email
-        </h1>
+        <div>
+          <h1
+            aria-describedby='invite-confirmation-email'
+            className={styles.title}
+            ref={focusHeading}
+            tabIndex={-1}
+          >
+            Check your email
+          </h1>
+          <p className={styles.email} id='invite-confirmation-email' dir='auto'>
+            {email}
+          </p>
+        </div>
       </div>
     </div>
   );
