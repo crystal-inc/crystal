@@ -730,7 +730,7 @@ selected subtrees or a component source they render.
 - **Open in browser** exports the selection as a standalone document whose
   extra pages are `collectNavigateClosure` of it, so navigate entries work
   there too. `browserPreviewDocument` presents that document in a sandboxed
-  iframe with view-local 100%, Fit width and Fit viewport (default) modes.
+  iframe with view-local 100%, Fit width (default) and Fit viewport modes.
   The player snapshots the app's chrome theme roles when opened, keeping its
   compact controls and typography consistent with the surrounding Browser.
   The export's normalized initial viewport supplies W/H; resizing the Browser
@@ -738,6 +738,10 @@ selected subtrees or a component source they render.
   behaviors. W explicitly changes the layout viewport (including Auto Layout
   and Fill); H is editable in Fit viewport, automatic in the other modes.
   The wrapped document is charged against the same preview byte budget.
+  A browser cannot run a program, so each visible program fill is drawn
+  ahead as a still of its first frame (`rasterizeProgramFills`, through the
+  detached renderer `look` uses) and emitted as a picture over the box; a
+  program effect is still omitted, with a `program-unsupported` warning.
 
 ## Program knobs
 
