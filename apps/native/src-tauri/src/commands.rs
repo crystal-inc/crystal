@@ -547,6 +547,19 @@ pub fn set_debug_tiles(
         .map_err(|_| "host dead".to_string())
 }
 
+/// `set_programs_paused` — pause or resume program animation. `{ paused }`.
+#[tauri::command]
+pub fn set_programs_paused(
+    request: Request<'_>,
+    state: State<AppState>,
+    paused: bool,
+) -> Result<(), String> {
+    log_first_command("set_programs_paused");
+    clone_output_host(state.inner(), &request)?
+        .set_programs_paused(paused)
+        .map_err(|_| "host dead".to_string())
+}
+
 /// `set_phantom_check` — phantom-tile self-check toggle. `{ on }`.
 #[tauri::command]
 pub fn set_phantom_check(

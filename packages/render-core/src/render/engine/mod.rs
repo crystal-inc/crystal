@@ -566,6 +566,10 @@ pub struct RenderState {
     program_clock_epoch_ms: Option<f64>,
     /// `time` of the current logical frame (every tile of it reads this one).
     program_time_s: f32,
+    /// The host paused program animation (`set_programs_paused`): every
+    /// program draws its first frame — time 0, no pointer, a stateful fill's
+    /// first state — and nothing repaints on its own.
+    programs_paused: bool,
     /// Animating program nodes on screen at the start of the current logical
     /// frame (see `program_live_visible` in `crate::metrics`). Non-zero keeps
     /// `needs_animation_frame` true.
@@ -777,6 +781,7 @@ impl RenderState {
             program_frame_open: false,
             program_clock_epoch_ms: None,
             program_time_s: 0.0,
+            programs_paused: false,
             program_live_visible: 0,
             program_pointer_live_visible: 0,
             program_pointer_unsettled: true,

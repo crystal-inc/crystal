@@ -213,6 +213,8 @@ export type WakeSource =
    * A pointer change with none on screen wakes nothing.
    */
   | 'program-pointer'
+  /** `setProgramAnimation` — program animation paused or resumed. */
+  | 'program-animation'
   /** A caller that passed no source. A non-zero count here is a missing literal. */
   | 'unattributed';
 
@@ -236,6 +238,7 @@ export const WAKE_SOURCES: readonly WakeSource[] = Object.freeze([
   'local-scene',
   'fonts',
   'program-pointer',
+  'program-animation',
   'unattributed',
 ] as const);
 

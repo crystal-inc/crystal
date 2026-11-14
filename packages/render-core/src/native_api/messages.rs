@@ -155,6 +155,9 @@ pub(crate) enum Msg {
     SetDebugTiles {
         on: bool,
     },
+    SetProgramsPaused {
+        paused: bool,
+    },
     SetPhantomCheck {
         on: bool,
     },

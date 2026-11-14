@@ -105,6 +105,12 @@ export interface RenderCoreHost {
   ): void | number | Promise<number>;
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay. Optional. */
   setDebugTiles?(on: boolean): void;
+  /**
+   * Pause (true) or resume program animation. Paused, every program draws its
+   * first frame — time 0, no pointer, a stateful fill's first state — and no
+   * program wakes the loop. Optional — a host without it always animates.
+   */
+  setProgramsPaused?(paused: boolean): void;
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
   setPhantomCheck?(on: boolean): void;
   /**

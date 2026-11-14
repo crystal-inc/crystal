@@ -88,6 +88,7 @@ import {
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceViewIdentity } from './workspaceViewIdentity';
+import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
@@ -106,6 +107,7 @@ interface LiveEngine {
   >;
   readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
+  setProgramAnimation?: RenderCoreCanvasEngine['setProgramAnimation'];
   invalidateLocalSceneChange: RenderCoreCanvasEngine['invalidateLocalSceneChange'];
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
@@ -321,12 +323,20 @@ export function useCanvasEngine(
       const offLocalScene = localScene?.subscribe((change) =>
         live.invalidateLocalSceneChange(change),
       );
+      // The per-user "Play animations" view setting drives program time.
+      live.setProgramAnimation?.(
+        useCanvasPreferencesStore.getState().programAnimation,
+      );
+      const offProgramAnimation = useCanvasPreferencesStore.subscribe(
+        (state) => live.setProgramAnimation?.(state.programAnimation),
+      );
 
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
         releaseLocalScene();
         offLocalScene?.();
+        offProgramAnimation();
         // Dev-only: the render-core profiler handlers close over the engine, so
         // clear them on teardown — otherwise toggling a profiler checkbox after
         // the engine is gone would call into a destroyed engine. (Whole block is
