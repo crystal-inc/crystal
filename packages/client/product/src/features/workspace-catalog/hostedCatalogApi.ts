@@ -7,6 +7,7 @@ import {
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import {
+  AGENT_ANALYTICS_HEADER,
   hostedCatalogBootstrapV2Schema,
   type ApiContractClient,
   type GetPreviewManifestInput,
@@ -65,6 +66,7 @@ export function createHostedCatalogApi(
   scope: HostedCatalogScope,
   origin?: ResourceOrigin,
   destinationOrigin?: ResourceOrigin,
+  agentAnalyticsHeader?: () => Promise<string | undefined> | undefined,
 ): ApiContractClient {
   const links = createResourceLinkContext({ scope });
   return createORPCClient(
@@ -77,7 +79,7 @@ export function createHostedCatalogApi(
           return value;
         },
       ],
-      headers: (_options, _path, value) => {
+      headers: async (_options, _path, value) => {
         scope.assertActive();
         let captured = origin;
         if (!captured && value && typeof value === 'object') {
@@ -162,6 +164,10 @@ export function createHostedCatalogApi(
             headers['x-crystal-transfer-destination-link'] =
               destinationOrigin.linkId;
           }
+        }
+        if (_path.join('/') === 'agent/sendMessage') {
+          const analytics = await agentAnalyticsHeader?.();
+          if (analytics) headers[AGENT_ANALYTICS_HEADER] = analytics;
         }
         return headers;
       },
