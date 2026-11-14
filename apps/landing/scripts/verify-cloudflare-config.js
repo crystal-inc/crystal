@@ -80,7 +80,7 @@ assert.match(
 );
 assert.equal(Object.hasOwn(wrangler, 'secrets'), false);
 assert.deepEqual(wrangler.observability, { enabled: true });
-assert.equal(Object.hasOwn(wrangler, 'vars'), false);
+assert.deepEqual(wrangler.vars, { API_PUBLIC_ORIGIN: 'https://api.crystal.design' });
 assert.equal(Object.hasOwn(wrangler, 'kv_namespaces'), false);
 assert.equal(Object.hasOwn(wrangler, 'cache'), false);
 assert.equal(Object.hasOwn(wrangler, 'images'), false);
@@ -117,6 +117,7 @@ if (process.argv.includes('--built')) {
     },
   );
   assert.equal(Object.hasOwn(built, 'secrets'), false);
+  assert.deepEqual(built.vars, wrangler.vars);
   assert.deepEqual(built.observability, { enabled: true });
 }
 

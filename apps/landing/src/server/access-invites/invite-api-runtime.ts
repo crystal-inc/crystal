@@ -2,10 +2,10 @@ import { env } from 'cloudflare:workers';
 
 export function upstreamSettings() {
   const {
-    PRODUCT_INVITES_API_ORIGIN: origin,
+    API_PUBLIC_ORIGIN: origin,
     PRODUCT_INVITES_LANDING_KEY: key,
   } = env as {
-    PRODUCT_INVITES_API_ORIGIN?: string;
+    API_PUBLIC_ORIGIN?: string;
     PRODUCT_INVITES_LANDING_KEY?: string;
   };
   if (!origin || !key) return;
