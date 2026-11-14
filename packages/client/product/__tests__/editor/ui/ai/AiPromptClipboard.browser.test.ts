@@ -90,7 +90,7 @@ it('cuts an attachment with its surrounding text and pastes it into another comp
     expect(nextPreview).not.toBe(oldPreview);
     expect(await (await fetch(nextPreview)).text()).toBe('image bytes');
     expect(host.querySelector('[role=textbox]')?.textContent).toContain(
-      'Use 1 please',
+      'Use #1 please',
     );
   } finally {
     flushSync(() => root.unmount());
@@ -166,7 +166,7 @@ it('copies an attachment from a sent message without giving the canvas the copy 
     ).toBe('sent image bytes');
     expect(resolvePreview).toHaveBeenCalled();
     expect(host.querySelector('[role=textbox]')?.textContent).toBe(
-      'Sent 1 message',
+      'Sent #1 message',
     );
   } finally {
     window.removeEventListener('copy', canvasCopy);

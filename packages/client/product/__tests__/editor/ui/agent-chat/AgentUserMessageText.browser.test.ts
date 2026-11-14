@@ -96,7 +96,7 @@ it('keeps file references inline in the sent message without a second thumbnail'
         }),
       ),
     );
-    expect(host.querySelector('p')?.textContent).toBe('Use 2, then 1, and 2.');
+    expect(host.querySelector('p')?.textContent).toBe('Use #2, then #1, and #2.');
     expect(host.querySelectorAll('img')).toHaveLength(0);
     expect(
       host.querySelectorAll('button[aria-label="Preview photo.png"]'),

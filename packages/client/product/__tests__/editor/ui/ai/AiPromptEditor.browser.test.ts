@@ -119,7 +119,7 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     );
     await expect
       .poll(() => host.querySelector('.ProseMirror')?.textContent)
-      .toBe('Use 1 here');
+      .toBe('Use #1 here');
     await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
     await expect
       .poll(() => host.querySelector('[aria-label="Attached files"]'))
@@ -130,7 +130,7 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     await userEvent.keyboard(`{${mod}>}{Shift>}z{/Shift}{/${mod}}`);
     await expect
       .poll(() => host.querySelector('.ProseMirror')?.textContent)
-      .toBe('Use 1 here');
+      .toBe('Use #1 here');
     const outside = document.createElement('button');
     document.body.append(outside);
     outside.focus();
@@ -142,19 +142,22 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     );
     await expect
       .poll(() => host.querySelector('.ProseMirror')?.textContent)
-      .toBe('Use 1 here1');
+      .toBe('Use #1 here#1');
     await userEvent.keyboard('{Backspace}');
     await expect
       .poll(() => host.querySelector('.ProseMirror')?.textContent)
-      .toBe('Use 1 here');
+      .toBe('Use #1 here');
     outside.remove();
     await page.getByRole('button', { name: 'Add images or files' }).click();
-    expect(host.querySelector('.ProseMirror')?.textContent).toContain('2');
+    expect(host.querySelector('.ProseMirror')?.textContent).toContain('#2');
     const trigger = host.querySelector<HTMLButtonElement>(
       '.ProseMirror button',
     )!;
     const tray = host.querySelector('[aria-label="Attached files"]')!;
-    expect(tray.querySelector('img')).toBeNull();
+    // The tray shows the picture itself, as a decorative thumbnail: the
+    // tile's button carries the name.
+    expect(tray.querySelector('img')?.getAttribute('src')).toBe(previewUrl);
+    expect(tray.querySelector('img')?.getAttribute('alt')).toBe('');
     rebuildStyles();
     const before = host.getBoundingClientRect().toJSON();
     trigger.click();
@@ -235,7 +238,7 @@ it('keeps paste references at the caret, supports undo, and floats previews with
       .toBe(2);
     await expect
       .poll(() => host.querySelector('.ProseMirror button')?.textContent)
-      .toBe('1');
+      .toBe('#1');
     await input.click();
     await userEvent.keyboard('{End}{Backspace}');
     await expect
