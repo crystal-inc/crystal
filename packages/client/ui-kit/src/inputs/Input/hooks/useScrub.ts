@@ -16,6 +16,8 @@ interface UseScrubOptions {
   precision?: number;
   /** Absolute result grid while Shift is held; defaults to ten ordinary steps. */
   shiftSnapStep?: number;
+  /** Steps per pixel of drag; defaults to {@link SCRUB_STEPS_PER_PIXEL}. */
+  stepsPerPixel?: number;
   /** Fires once when a scrub gesture begins (pointer-down on the drag label). */
   onScrubStart?: () => void;
   /** Fires once when a scrub ends normally (pointer released). Pairs with
@@ -33,6 +35,12 @@ interface ScrubDraft {
   controlledAtStart: number;
 }
 
+/**
+ * How many steps one pixel of horizontal drag moves the value: three steps
+ * every four pixels, so a field does not race away under the pointer.
+ */
+export const SCRUB_STEPS_PER_PIXEL = 0.75;
+
 export function useScrub({
   value,
   onChange,
@@ -40,6 +48,7 @@ export function useScrub({
   step,
   precision,
   shiftSnapStep = step * 10,
+  stepsPerPixel = SCRUB_STEPS_PER_PIXEL,
   onScrubStart,
   onScrubEnd,
   onScrubCancel,
@@ -124,7 +133,9 @@ export function useScrub({
       startShiftSegment(shiftKey);
       // Keep unsnapped motion within this segment; rounding every event would
       // otherwise discard small movements. Shift never changes sensitivity.
-      scrubValue.current = clamp(scrubValue.current + distance * step);
+      scrubValue.current = clamp(
+        scrubValue.current + distance * stepsPerPixel * step,
+      );
       const projected = shiftKey
         ? Math.round(scrubValue.current / shiftSnapStep) * shiftSnapStep
         : scrubValue.current;
@@ -147,6 +158,7 @@ export function useScrub({
     },
     [
       step,
+      stepsPerPixel,
       shiftSnapStep,
       precision,
       onChange,
