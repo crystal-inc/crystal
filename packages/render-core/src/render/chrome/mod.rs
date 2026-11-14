@@ -63,7 +63,7 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// persistent Component Set wrappers are world-scaled; interaction affordances
 /// are constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
-/// below `LOD_MIN_LABEL`) the container-label pass is skipped.
+/// below `LOD_MIN_LABEL`) only fit-based labels are drawn.
 pub fn paint_chrome(
     canvas: &Canvas,
     chrome: &ChromeState,
@@ -271,11 +271,8 @@ pub(crate) fn paint_chrome_with_strokes(
     draw_auto_layout_marks(canvas, &chrome.auto_layout_marks, viewport, dpr);
 
     // ── LABELS (names + size badges, on the edge each was placed against) ──
-    // LOD GATE (8c.1): below LOD_MIN_LABEL the held `show_labels` flag is off, so
-    // container labels are not drawn below the threshold. The flag is computed with hysteresis upstream
-    // so it doesn't flicker at the boundary.
-    if show_labels && !chrome.labels.is_empty() {
-        draw_labels(canvas, chrome, viewport, fonts, dpr);
+    if !chrome.labels.is_empty() {
+        draw_labels(canvas, chrome, viewport, fonts, dpr, show_labels);
     }
 
     // ── CURSORS (remote collaborator pointer + name) ────────────────────

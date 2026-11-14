@@ -2390,7 +2390,7 @@ describe('ChromeProducer — container labels (frame names)', () => {
       normalX: 0,
       normalY: -1,
       align: 'start',
-      fontSize: 11,
+      fontSize: 10,
       text: 'Frame 1',
     });
     // Idle (unselected, unhovered) → theme-default gray, opaque (0xRRGGBBAA).
@@ -2420,18 +2420,142 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(chrome.labels.map((l) => l.text)).toEqual(['Outer']);
   });
 
-  it('HIDES all labels below LOD_MIN_LABEL (showContainerLabels false)', () => {
+  it('keeps names that fit at far zoom and hides names when even the ellipsis cannot fit', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
+    addFrame(graph, 'A', { x: 1000, y: 0, width: 20, height: 150 });
 
     const chrome = new ChromeProducer(
       makeContext(
         {},
-        { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } },
+        {
+          graph,
+          getViewport: () => ({ x: 0, y: 0, scale: 0.15 }),
+          lodFlags: { ...FULL_DETAIL, showContainerLabels: false },
+        },
       ),
+      (text, size) => ({ width: text.length * size * 0.6, height: size }),
     ).build();
 
-    expect(chrome.labels).toEqual([]);
+    expect(chrome.labels).toHaveLength(1);
+    expect(chrome.labels[0]).toMatchObject({ fitBasedVisibility: true });
+  });
+
+  it('keeps a working indicator when the name no longer fits and resolves hover only while it is visible', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Long name', {
+      x: 0,
+      y: 50,
+      width: 100,
+      height: 150,
+    });
+    let scale = 0.18;
+    let panX = 0;
+    const producer = new ChromeProducer(
+      makeContext(
+        {},
+        {
+          graph,
+          getViewport: () => ({ x: panX, y: 0, scale }),
+          lodFlags: { ...FULL_DETAIL, showContainerLabels: false },
+        },
+      ),
+      (text, fontSize) => ({
+        width: text.length * fontSize * 0.6,
+        height: fontSize,
+      }),
+    );
+    producer.setWorkingFrames([id]);
+    expect(producer.build().labels.map((label) => label.text)).toEqual(['…']);
+    scale = 0.1;
+    expect(producer.build().labels).toEqual([]);
+    const indicator = producer.readWorkingIndicator(id)!;
+    const [corner, , opposite] = indicator.bounds.quad;
+    const x = (corner.x + opposite.x) / 2;
+    const y = (corner.y + opposite.y) / 2;
+    expect(producer.hitTestWorkingIndicator(x, y)).toBe(id);
+    expect(producer.hitTestLabel(x, y)).toBeNull();
+    panX = 40;
+    expect(producer.hitTestWorkingIndicator(x, y)).toBeNull();
+    expect(producer.hitTestWorkingIndicator(x + panX, y)).toBe(id);
+    scale = 0.055;
+    expect(producer.build().labels).toEqual([]);
+    expect(producer.readWorkingIndicator(id)).toBeNull();
+    expect(producer.hitTestWorkingIndicator(x + panX, y)).toBeNull();
+    scale = 1;
+    producer.build();
+    expect(producer.readWorkingIndicator(id)).not.toBeNull();
+    producer.setWorkingFrames([]);
+    expect(producer.hitTestWorkingIndicator(x, y)).toBeNull();
+    expect(producer.readWorkingIndicator(id)).toBeNull();
+  });
+
+  it('keeps a colliding working frame name when its own indicator cannot be placed', () => {
+    const graph = createStandaloneSceneGraph();
+    const wide = addFrame(graph, 'A', {
+      x: 0,
+      y: 100,
+      width: 100,
+      height: 200,
+    });
+    const narrow = addFrame(graph, 'B long', {
+      x: 83,
+      y: 100,
+      width: 13,
+      height: 40,
+    });
+    const producer = new ChromeProducer(
+      makeContext({}, { graph }),
+      (text, fontSize) => ({ width: text.length * 7, height: fontSize }),
+    );
+    producer.setWorkingFrames([narrow, wide]);
+    expect(producer.build().labels.map((label) => label.text)).toEqual([
+      'A',
+      '…',
+    ]);
+    expect(producer.readWorkingIndicator(wide)).not.toBeNull();
+    expect(producer.readWorkingIndicator(narrow)).toBeNull();
+  });
+
+  it('gives a working frame priority over a larger idle frame at the same edge', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'Idle', { x: 0, y: 100, width: 200, height: 200 });
+    const working = addFrame(graph, 'Work', {
+      x: 0,
+      y: 100,
+      width: 100,
+      height: 40,
+    });
+    const producer = new ChromeProducer(
+      makeContext({}, { graph }),
+      (text, fontSize) => ({ width: text.length * 7, height: fontSize }),
+    );
+    expect(producer.build().labels.map((label) => label.text)).toEqual(['Idle']);
+    producer.setWorkingFrames([working]);
+    expect(producer.build().labels.map((label) => label.text)).toEqual(['Work']);
+    expect(producer.readWorkingIndicator(working)).not.toBeNull();
+  });
+
+  it('uses the rotated indicator quad for hover', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Rotated', {
+      x: 20,
+      y: 100,
+      width: 140,
+      height: 60,
+      rotation: 30,
+    });
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    producer.setWorkingFrames([id]);
+    producer.build();
+    const { quad, aabb } = producer.readWorkingIndicator(id)!.bounds;
+    expect(
+      producer.hitTestWorkingIndicator(
+        (quad[0].x + quad[2].x) / 2,
+        (quad[0].y + quad[2].y) / 2,
+      ),
+    ).toBe(id);
+    expect(producer.hitTestWorkingIndicator(aabb.x, aabb.y)).toBeNull();
   });
 
   it('flags a selected frame label as selected (color resolution covered by the layout suite)', () => {
@@ -2531,7 +2655,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     ).toBeNull();
   });
 
-  it('returns null when LOD hides labels', () => {
+  it('keeps fitting names hittable while zoom detail is reduced', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'Frame 1', {
       x: 10,
@@ -2547,9 +2671,9 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       hitMeasure,
     );
     const { aabb } = labelBounds(graph, id);
-    expect(
-      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2),
-    ).toBeNull();
+    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(
+      id,
+    );
   });
 
   /**
@@ -2728,7 +2852,6 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
       selectedIds: new Set<string>(),
       hoveredId: null,
       theme: 'light',
-      lodFlags: { ...FULL_DETAIL },
       measure,
     });
     const name = labels.find((label) => label.nodeId === frameId);

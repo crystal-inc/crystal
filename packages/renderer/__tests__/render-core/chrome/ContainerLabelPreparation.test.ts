@@ -358,38 +358,32 @@ describe('label source/pose prototype', () => {
     f.owner.dispose();
     expect(() => f.owner.read()).toThrow('Disposed');
   });
-  it('keeps LOD, scale/pan, hover/color, ellipsis and local hierarchy transitions in the existing layout oracle', () => {
+  it('keeps scale/pan, hover/color, ellipsis and local hierarchy transitions in the existing layout oracle', () => {
     const f = fixture();
     const source = f.owner.read();
-    for (const show of [true, false])
-      for (const scale of [0.1, 0.5, 1, 2])
-        for (const theme of ['light', 'dark'] as const) {
-          const inputs = {
-            graph: source.graph,
-            presence: f.ctx.presence,
-            worldTransformCache: f.ctx.worldTransformCache,
-            viewport: { x: 81.25, y: 21.125, scale },
-            selectedIds: new Set([f.section.id]),
-            hoveredId: f.backdrop.id,
-            theme,
-            lodFlags: { ...FULL_DETAIL, showContainerLabels: show },
-            measure: (text: string, size: number) => ({
-              width: text.length * size * 0.73,
-              height: size,
-            }),
-          };
-          const expected = f.oracle();
-          expect(collectContainerLabelsChrome(inputs, source.labels)).toEqual(
-            collectContainerLabelsChrome(
-              { ...inputs, graph: expected.graph },
-              expected.labels,
-            ),
-          );
-          if (!show)
-            expect(collectContainerLabelsChrome(inputs, source.labels)).toEqual(
-              [],
-            );
-        }
+    for (const scale of [0.1, 0.5, 1, 2])
+      for (const theme of ['light', 'dark'] as const) {
+        const inputs = {
+          graph: source.graph,
+          presence: f.ctx.presence,
+          worldTransformCache: f.ctx.worldTransformCache,
+          viewport: { x: 81.25, y: 21.125, scale },
+          selectedIds: new Set([f.section.id]),
+          hoveredId: f.backdrop.id,
+          theme,
+          measure: (text: string, size: number) => ({
+            width: text.length * size * 0.73,
+            height: size,
+          }),
+        };
+        const expected = f.oracle();
+        expect(collectContainerLabelsChrome(inputs, source.labels)).toEqual(
+          collectContainerLabelsChrome(
+            { ...inputs, graph: expected.graph },
+            expected.labels,
+          ),
+        );
+      }
     const owned = f.ctx.localScene.forOwner(Symbol('hierarchy'));
     owned.reparent(f.hiddenNested.id, f.section.id);
     expect(f.equalOracle().labels.map((l) => l.id)).toContain(
