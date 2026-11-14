@@ -22,7 +22,7 @@ describe('MacDownloadOptions', () => {
     ['x86', 'Intel', '/intel.dmg', 'Apple Silicon'],
   ])(
     'recommends the installer matching %s',
-    async (architecture, _chip, href, other) => {
+    async (architecture, chip, href, other) => {
       const getHighEntropyValues = vi.fn().mockResolvedValue({ architecture });
       vi.stubGlobal('navigator', {
         userAgent: macUserAgent,
@@ -30,12 +30,15 @@ describe('MacDownloadOptions', () => {
         maxTouchPoints: 0,
       });
       render(<MacDownloadOptions {...release} />);
-      const link = await screen.findByRole('link', {
-        name: 'Download Crystal',
+      const disclosure = (await screen.findByText('Other version')).closest(
+        'details',
+      );
+      const link = screen.getByRole('link', {
+        name: `Download for ${chip}`,
       });
       expect(link.getAttribute('href')).toBe(href);
+      expect(link.closest('details')).toBeNull();
       expect(getHighEntropyValues).toHaveBeenCalledWith(['architecture']);
-      const disclosure = screen.getByText('Other version').closest('details');
       expect(disclosure?.open).toBe(false);
       expect(
         screen
@@ -101,8 +104,9 @@ describe('MacDownloadOptions', () => {
     const user = userEvent.setup();
 
     render(<MacDownloadOptions {...release} />);
-    const primary = await screen.findByRole('link', {
-      name: 'Download Crystal',
+    const otherVersion = await screen.findByText('Other version');
+    const primary = screen.getByRole('link', {
+      name: 'Download for Apple Silicon',
     });
     expect(fetchMock).not.toHaveBeenCalled();
     visibility.mockReturnValue('visible');
@@ -129,7 +133,7 @@ describe('MacDownloadOptions', () => {
 
     expect(primary.getAttribute('href')).toBe('/arm.dmg');
     await user.click(primary);
-    await user.click(screen.getByText('Other version'));
+    await user.click(otherVersion);
     const intel = screen.getByRole('link', { name: 'Download for Intel' });
     expect(intel.getAttribute('href')).toBe('/intel.dmg');
     await user.click(intel);
