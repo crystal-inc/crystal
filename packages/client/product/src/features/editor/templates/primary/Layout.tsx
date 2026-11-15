@@ -8,7 +8,6 @@ import { useReducer, useRef, type CSSProperties } from 'react';
 import { motion, useTransform } from 'framer-motion';
 import {
   CodeModeProvider,
-  useCodeModeAvailable,
   useCodeModeCanvasEditable,
   useCodeModeFrameRef,
   useCodeModeOwner,
@@ -17,8 +16,6 @@ import {
 import { PANEL_SPACE_TAB_HEIGHT } from '@/features/editor/core/editor-space/panelSpacePanes';
 import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
 import { EditorModeSwitch } from './EditorModeSwitch';
-import { rolloutFeatures } from '@repo/api-contracts/product-access';
-import { useRolloutFeature } from '@/features/rollouts/useRolloutFeature';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
 import { Panel, usePanelRevealMotion } from '@/shared/panel';
@@ -237,12 +234,11 @@ function PrimaryEditor({
   returnToDashboard,
 }: NavigationActions & { conversationId?: string }) {
   const { key: documentKey } = useWorkspaceViewIdentity();
-  const codeModeEnabled = useRolloutFeature(rolloutFeatures.codeMode);
   // Cached document navigation must also retire document-owned panel controllers.
   return (
     <PrimaryNavProvider key={documentKey}>
       <Editor.Provider>
-        <CodeModeProvider enabled={codeModeEnabled}>
+        <CodeModeProvider>
           <PrimaryEditorBody
             documentKey={documentKey}
             back={back}
@@ -268,7 +264,6 @@ function PrimaryEditorBody({
   const editorSpace = useEditorSpace();
   const { openLastCanvasPage } = useEditorTabActions();
   const codeMode = useCodeModeOwner();
-  const codeModeEnabled = useCodeModeAvailable();
   const editorMode = useEditorMode();
   const isCodeMode = editorMode === 'code';
   const codeCanvasEditable = useCodeModeCanvasEditable();
@@ -411,7 +406,7 @@ function PrimaryEditorBody({
     rootIds.length === 0;
   const navigateLink = useEditorLinkNavigation();
   const changeMode = (mode: 'design' | 'code') => {
-    if (!codeModeEnabled || !codeMode || codeMode.getMode() === mode) return;
+    if (!codeMode || codeMode.getMode() === mode) return;
     agentsChatPanel.actions.endResize?.();
     codeMode.setMode(mode);
   };
@@ -603,7 +598,7 @@ function PrimaryEditorBody({
                           className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
                           data-editor-chrome-enter='top'
                         >
-                          {!codeModeEnabled || splitActive ? null : (
+                          {splitActive ? null : (
                             <EditorModeSwitch
                               mode={editorMode}
                               onChange={changeMode}
@@ -689,22 +684,12 @@ function PrimaryEditorBody({
                         <AgentsChatColumn
                           chatPanel={agentsChatPanel}
                           editorRef={chatComposer}
-                          onOpenCodeMode={
-                            codeModeEnabled
-                              ? () => {
-                                  if (splitActive && !openLastCanvasPage())
-                                    throw new Error(
-                                      'Open a page to enter Code.',
-                                    );
-                                  changeMode('code');
-                                }
-                              : undefined
-                          }
-                          onOpenDesignMode={
-                            codeModeEnabled
-                              ? () => changeMode('design')
-                              : undefined
-                          }
+                          onOpenCodeMode={() => {
+                            if (splitActive && !openLastCanvasPage())
+                              throw new Error('Open a page to enter Code.');
+                            changeMode('code');
+                          }}
+                          onOpenDesignMode={() => changeMode('design')}
                           reveal={agentsChatReveal}
                         />
                       }
