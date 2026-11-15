@@ -10,7 +10,7 @@ const ConnectProjectDirectorySchema = z.strictObject({
 });
 
 /** Declarative user actions only: publishing a card never executes its action. */
-const designActions = [
+export const AgentChatActionSchema = z.discriminatedUnion('type', [
   ConnectProjectDirectorySchema,
   z
     .object({
@@ -22,10 +22,6 @@ const designActions = [
         .regex(/^[Hh][Tt][Tt][Pp][Ss]?:\/\//),
     })
     .strict(),
-] as const;
-
-export const AgentChatActionSchema = z.discriminatedUnion('type', [
-  ...designActions,
   z.strictObject({
     type: z.literal('open-code-mode'),
     projectId: z.string().min(1).max(200).optional(),
@@ -41,10 +37,6 @@ export const AgentChatActionCardSchema = z
     action: AgentChatActionSchema,
   })
   .strict();
-export const AgentChatComponentWithoutCodeModeSchema =
-  AgentChatActionCardSchema.extend({
-    action: z.discriminatedUnion('type', designActions),
-  });
 export type AgentChatActionCard = z.infer<typeof AgentChatActionCardSchema>;
 
 /** Trusted, declarative components that the chat client can render. */

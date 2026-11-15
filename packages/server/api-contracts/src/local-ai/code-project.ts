@@ -160,33 +160,15 @@ const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
   AgentCodeProjectInputSchema,
   { target: 'draft-7' },
 );
-export function codeProjectDescription(codeModeAvailable: boolean) {
-  return [
+export const AGENT_CODE_PROJECT_TOOL = {
+  name: 'code_project',
+  description: [
     'List projects for this workspace. The row marked connected: true is its explicit connection. Use get to check a project’s status and work in its returned absolute directory.',
     'Create a project when the workspace has none. It becomes the connected main project when ready. Use get to check preparation. If the user explicitly asks for an additional project, use secondary=true to keep the current main project.',
     'The default template is React + TypeScript + Vite with npm. Use template="empty" for an empty directory.',
     'Use refresh_repository when the Git origin changes in the existing folder. It updates the recorded repository URL. If the folder moved or is inaccessible, use a connect-project card via show_in_chat for a known replacement or ask the user for the location.',
-    'set_preview_command saves the startup command.',
-    ...(codeModeAvailable
-      ? [
-          'In Code mode, MUST use open_preview to start and display the project preview. In Design mode, save the preview command and offer the open-code-mode card when the user wants to see the project. Use open_preview in Design only to verify startup or recover an existing preview. It never opens or focuses a tab in Design.',
-        ]
-      : [
-          'Use open_preview to start the project preview. It never opens or focuses a tab in Design.',
-        ]),
-    'After open_preview, if runtime.phase is starting or waiting, MUST check readiness with get. Use runtime.url only when runtime.phase is ready.',
-    ...(codeModeAvailable
-      ? [
-          'The main project uses the Project tab. Each additional project uses its own Code tab, reused on subsequent opens.',
-        ]
-      : []),
-    'Use browser list and the preview’s viewId for screenshots or reloads. After restarting it yourself, register the new process and URL with register_preview_process.',
-  ].join(' ');
-}
-
-export const AGENT_CODE_PROJECT_TOOL = {
-  name: 'code_project',
-  description: codeProjectDescription(true),
+    'set_preview_command saves the startup command. In Code mode, MUST use open_preview to start and display the project preview. In Design mode, save the preview command and offer the open-code-mode card when the user wants to see the project. Use open_preview in Design only to verify startup or recover an existing preview. It never opens or focuses a tab in Design. After open_preview, if runtime.phase is starting or waiting, MUST check readiness with get. Use runtime.url only when runtime.phase is ready. The main project uses the Project tab. Each additional project uses its own Code tab, reused on subsequent opens. Use browser list and the preview’s viewId for screenshots or reloads. After restarting it yourself, register the new process and URL with register_preview_process.',
+  ].join(' '),
   inputJsonSchema: inputJsonSchema as Readonly<
     Record<string, CanonicalJsonValue>
   >,
