@@ -11,6 +11,7 @@ use super::{alloc_render_target, RenderState};
 use crate::render::paint::{paint_viewport_revealed, relevant_ids_for_tile, ViewportPaintPlan};
 use crate::render::{LodFlags, Viewport};
 use crate::scene::chrome_state::ChromeSceneReveal;
+use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapeSource;
 use crate::tiles::grid::{bounds_overlap, world_to_tiles, Bounds};
 
@@ -106,7 +107,10 @@ impl SceneRevealRegion {
             super::compose::blit_visible(state, images, hashes, fast_mode);
             return true;
         }
-        if !region.rasterize(state, images, hashes, fast_mode) {
+        let Some(tile_fast_mode) = region.tile_fast_mode(state) else {
+            return false;
+        };
+        if !region.rasterize(state, images, hashes, tile_fast_mode) {
             return false;
         }
         state.screen.canvas().save();
@@ -209,6 +213,24 @@ impl Region {
             })
         });
         let relevant = relevant_ids_for_tile(&candidates, &state.pool);
+        if relevant.iter().any(|&id| {
+            let Some(shape) = state.pool.get(id) else {
+                return false;
+            };
+            let clips_children = matches!(shape.kind, Kind::Frame) && shape.clip_content;
+            if !clips_children && !shape.corner_radius.iter().any(|&radius| radius > 0.) {
+                return false;
+            }
+            // Skia's coverage for transformed rounded paths and path clips
+            // changes with the cropped render target's origin.
+            contexts.context(id).is_none_or(|context| {
+                let (xx, xy) = context.world.map_vector(1., 0.);
+                let (yx, yy) = context.world.map_vector(0., 1.);
+                !((xy == 0. && yx == 0.) || (xx == 0. && yy == 0.))
+            })
+        }) {
+            return None;
+        }
         Some(Self {
             output,
             raster,
@@ -222,6 +244,26 @@ impl Region {
             plan: ViewportPaintPlan::new(&relevant, &state.pool),
             pixels: None,
         })
+    }
+
+    /// Replacement pixels match the quality of the surrounding tiles. This
+    /// can differ from the current input mode, particularly when a pan starts
+    /// with warm full-quality tiles. A mixed boundary needs the direct painter.
+    fn tile_fast_mode(&self, state: &RenderState) -> Option<bool> {
+        if state.fast_baked_tiles.is_empty() {
+            return Some(false);
+        }
+        let vp = state.viewport;
+        use super::tile_space::screen_world_rect;
+        let region = screen_world_rect(&self.viewport);
+        let screen = screen_world_rect(&vp);
+        let visible = world_to_tiles(&region, vp.scale, vp.dpr)
+            .intersection(&world_to_tiles(&screen, vp.scale, vp.dpr));
+        let mut modes = visible
+            .tiles()
+            .map(|tile| state.fast_baked_tiles.contains(&tile));
+        let first = modes.next()?;
+        modes.all(|mode| mode == first).then_some(first)
     }
 
     fn rasterize(
@@ -285,7 +327,9 @@ mod tests {
     use super::*;
     use crate::metrics::{frame_metrics, reset_frame_metrics};
     use crate::render::InstantClock;
-    use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint as ShapePaint};
+    use crate::scene::paint_data::{
+        BlendMode, Effect, EffectKind, Fill, ImageRef, Paint as ShapePaint,
+    };
     use crate::scene::shape::{Kind, Shape};
 
     const SIZE: (i32, i32) = (1024, 768);
@@ -352,12 +396,16 @@ mod tests {
     }
 
     fn compose(state: &mut RenderState, ready: bool) -> u32 {
+        compose_with_mode(state, ready, false)
+    }
+
+    fn compose_with_mode(state: &mut RenderState, ready: bool, fast_mode: bool) -> u32 {
         reset_frame_metrics();
         super::super::compose::time_compose_passes(
             state,
             &ResolvedSnapshots::new(),
             &InstancePropsHashes::default(),
-            false,
+            fast_mode,
             ready,
         );
         frame_metrics().paint_walk_nodes
@@ -487,6 +535,142 @@ mod tests {
         let after_cancel = pixels(&mut state);
         assert_ne!(after_cancel, with_image);
         assert!(state.scene_reveal_region.prepared.is_none());
+    }
+
+    #[test]
+    fn reveal_matches_warm_tile_antialiasing_at_the_start_of_pan() {
+        let mut state = scene(1.);
+        let mut diagonal = rect(6, 0, 202., 121., 152., 18., 0x140C26FF);
+        diagonal.rotation = 31.;
+        state.pool.upsert(diagonal);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+
+        state.viewport.tx = -8.;
+        compose_with_mode(&mut state, true, true);
+        let canonical = pixels(&mut state);
+        // A neutral pose exposes the change in sampling from the patch alone.
+        reveal(&mut state, 2, 1., 1.);
+        compose_with_mode(&mut state, true, true);
+        assert_matches(
+            &pixels(&mut state),
+            &canonical,
+            "same edges across a held reveal at pan start",
+        );
+    }
+
+    #[test]
+    fn reveal_crossing_tiles_of_mixed_quality_uses_direct_paint() {
+        let mut state = scene(1.);
+        let mut frame = state.pool.get(2).unwrap().clone();
+        frame.x = 470.;
+        state.pool.upsert(frame);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+
+        state.set_fast_mode(true);
+        state.grid.mark_tile_dirty((1, 0));
+        warm(&mut state);
+        assert!(state.fast_baked_tiles.contains(&(1, 0)));
+        assert!(!state.fast_baked_tiles.contains(&(0, 0)));
+
+        reveal(&mut state, 2, 1., 0.4);
+        let actual = compose_with_mode(&mut state, true, true);
+        let expected = compose_with_mode(&mut state, false, true);
+        assert!(expected > 200);
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn span_blends_keep_the_page_backdrop_during_an_unrelated_reveal() {
+        use crate::render::test_fixtures::single_text;
+        use crate::scene::paint_data::TextDecoration;
+
+        let mut state = scene(1.);
+        let mut node = rect(5, 0, 9., 6., 240., 36., 0);
+        node.kind = Kind::Text;
+        node.fills.clear();
+        let mut text = single_text("Difference", 0, "inter-400-normal", 26., 0xFFFFFFFF);
+        let span = &mut text.paragraphs[0].spans[0];
+        span.fills[0].blend_mode = BlendMode::Difference;
+        span.decoration = TextDecoration::Underline;
+        span.decoration_offset = 3.;
+        span.decoration_thickness = 3.;
+        node.text = Some(text);
+        state.pool.upsert(node);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+
+        reveal(&mut state, 2, 1., 0.4);
+        compose(&mut state, true);
+        let rendered = pixels(&mut state);
+        state.direct_paint_plan = None;
+        compose(&mut state, false);
+        let direct = pixels(&mut state);
+        assert_matches(&rendered, &direct, "the text span reads the page backdrop");
+        assert!(!can_reuse_canonical_tiles(&state));
+        compose(&mut state, true);
+        assert_matches(
+            &pixels(&mut state),
+            &direct,
+            "the retained draw keeps the live backdrop",
+        );
+    }
+
+    #[test]
+    fn nested_reveals_keep_clipping_and_shadows_when_crossing_a_tile_boundary() {
+        for (dpr, rotation) in [(1., 0.), (1., 17.), (2., 0.), (2., 17.)] {
+            let mut state = scene(dpr);
+            let mut frame = state.pool.get(2).unwrap().clone();
+            frame.x = 470. / dpr;
+            frame.rotation = rotation;
+            frame.clip_content = true;
+            frame.corner_radius = [10.; 4];
+            state.pool.upsert(frame);
+            let mut child = state.pool.get(3).unwrap().clone();
+            child.skew = 9.;
+            child.effects.push(Effect {
+                kind: EffectKind::DropShadow,
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                rgba: 0x000000B0,
+                offset: (9., 4.),
+                radius: 11.,
+                spread: 3.,
+                program: None,
+            });
+            state.pool.upsert(child);
+            super::super::tiles::reindex_grid(&mut state);
+            warm(&mut state);
+            for (clip, opacity) in [(0.4, 0.), (0.6, 0.4), (1., 1.)] {
+                state.chrome.scene_reveals = vec![
+                    ChromeSceneReveal {
+                        id: 2,
+                        clip,
+                        opacity: 1.,
+                    },
+                    ChromeSceneReveal {
+                        id: 3,
+                        clip: 1.,
+                        opacity,
+                    },
+                ];
+                let region_visits = compose(&mut state, true);
+                let region_pixels = pixels(&mut state);
+                state.direct_paint_plan = None;
+                let direct_visits = compose(&mut state, false);
+                if rotation == 0. {
+                    assert!(region_visits < direct_visits, "expected region paint");
+                } else {
+                    assert_eq!(region_visits, direct_visits, "expected direct paint");
+                }
+                assert_matches(
+                    &region_pixels,
+                    &pixels(&mut state),
+                    &format!("dpr={dpr} rotation={rotation} clip={clip} opacity={opacity}"),
+                );
+            }
+        }
     }
 
     #[test]

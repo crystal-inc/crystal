@@ -227,6 +227,8 @@ pub struct RenderState {
     /// `textures`: written in `paint_one_tile`, pruned to the pool's live keys
     /// after each frame.
     bake_factors: std::collections::HashMap<Tile, f32>,
+    /// Live tiles whose paint reduced edge antialiasing during interaction.
+    fast_baked_tiles: std::collections::HashSet<Tile>,
     /// CONTENT-STALENESS detection (the drag-trail / "weird trails" diagnostic). For
     /// each cached BAKE tile, a fingerprint of the node-set + their EFFECTIVE geometry
     /// that was PAINTED into it. Recomputed at blit time and compared: a mismatch =
@@ -702,6 +704,7 @@ impl RenderState {
             // eviction, just within a cap that scales with the target.
             textures: TexturePool::with_budget_bytes(budget.tile_pool_bytes()),
             bake_factors: std::collections::HashMap::new(),
+            fast_baked_tiles: std::collections::HashSet::new(),
             tile_content_versions: std::collections::HashMap::new(),
             retained_prev: Default::default(),
             zoom_step: zoom_step(viewport.scale),
