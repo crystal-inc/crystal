@@ -19,6 +19,13 @@ export interface HtmlExportResources {
     source: string,
   ): { readonly width: number; readonly height: number } | null;
   font?(tuple: HtmlFontTuple): readonly HtmlFontSource[];
+  /**
+   * A program fill as a still picture (a `data:` URL) of the node's box,
+   * keyed by the node and the fill's position in its fills; `null` when the
+   * host has none. A browser cannot run the program, so without it the fill
+   * is omitted with a `program-unsupported` warning.
+   */
+  programFill?(nodeId: string, fillIndex: number): string | null;
 }
 
 export interface HtmlExportWarning {

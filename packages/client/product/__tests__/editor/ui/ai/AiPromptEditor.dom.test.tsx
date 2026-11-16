@@ -62,7 +62,7 @@ it('renders C as one icon and number with the tray color, and submits on Enter',
   const ref = await within(textbox).findByRole('button', {
     name: 'Preview photo.png',
   });
-  expect(ref.textContent).toBe('1');
+  expect(ref.textContent).toBe('#1');
   expect(ref.classList.contains('text-app-label-faint')).toBe(true);
   fireEvent.keyDown(textbox, { key: 'Enter' });
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(`Use ${reference} please`);
@@ -70,7 +70,10 @@ it('renders C as one icon and number with the tray color, and submits on Enter',
 it('renders inline references from the controlled draft rather than inventing positions', () => {
   render(<Harness initial='Please use the file' />);
   expect(within(screen.getByRole('textbox')).queryByRole('button')).toBeNull();
-  expect(screen.getByText('photo.png')).toBeTruthy();
+  // The tray still lists it: its tile is named for the file.
+  expect(
+    screen.getByRole('button', { name: 'Preview photo.png' }),
+  ).toBeTruthy();
 });
 
 it('adds a video copied from Finder through the same attachment path as a picked file', async () => {

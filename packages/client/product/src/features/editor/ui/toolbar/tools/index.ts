@@ -15,3 +15,4 @@ export { PencilTool } from './PencilTool';
 export { TextTool } from './TextTool';
 export { CommentTool } from './CommentTool';
 export { AiTool } from './AiTool';
+export { LiveModeTool } from './LiveModeTool';

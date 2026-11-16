@@ -71,6 +71,12 @@ export interface InputHandler extends EnginePlugin {
   isInteractionActive(): boolean;
   isEscapeActive(): boolean;
   /**
+   * Whether this handler holds the pointer while no gesture is latched: a
+   * hover then reaches it alone, so no other handler outlines or tracks what
+   * the pointer passes over. Absent means never.
+   */
+  holdsPointer?(): boolean;
+  /**
    * Which of the measured gestures this handler is performing RIGHT NOW, for
    * input→paint latency. `null` (or absent) means this handler's input is not
    * measured — an unclassified sample would land in whichever bucket happened
@@ -390,7 +396,8 @@ export class InteractionLayer extends EngineLayer {
         if (
           (this.context?.state.isEditable() ||
             handler.name === 'selection' ||
-            handler.name === 'navigation') &&
+            handler.name === 'navigation' ||
+            handler.name === 'program-interaction') &&
           handler.isActiveInMode(this.mode) &&
           handler.canHandle(event, canvas)
         ) {
@@ -450,6 +457,13 @@ export class InteractionLayer extends EngineLayer {
             : (moveTask ?? downTask),
         );
       } else {
+        const holder = this.plugins.find((plugin) =>
+          (plugin as InputHandler).holdsPointer?.(),
+        ) as InputHandler | undefined;
+        if (holder) {
+          this.track(holder.onPointerMove(event, canvas));
+          return { handled: true };
+        }
         let handled = false;
         for (const plugin of this.plugins) {
           const handler = plugin as InputHandler;

@@ -100,6 +100,8 @@ export interface RenderCoreModule {
   _clear_fast_mode: () => void;
   /** DEV-TOOLS: toggle the tile-boundary debug overlay (`on != 0`). */
   _set_debug_tiles: (on: number) => void;
+  /** Absent from a wasm built before program pausing. */
+  _set_programs_paused?: (paused: number) => void;
   /** DEV-TOOLS: toggle the phantom-pixel correctness probe (`on != 0`). */
   _set_phantom_check: (on: number) => void;
   _set_modifier: (id: number, tx: number, ty: number) => void;
@@ -387,6 +389,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   clearFastMode: () => void;
   /** DEV-TOOLS: toggle the render-core tile-boundary debug overlay. */
   setDebugTiles: (on: boolean) => void;
+  setProgramsPaused: (paused: boolean) => void;
   /** DEV-TOOLS: toggle the render-core phantom-pixel correctness probe. */
   setPhantomCheck: (on: boolean) => void;
   /**
@@ -1096,6 +1099,8 @@ export async function loadRenderCore(
     setFastMode: (on: boolean) => module._set_fast_mode(on ? 1 : 0),
     clearFastMode: () => module._clear_fast_mode(),
     setDebugTiles: (on: boolean) => module._set_debug_tiles(on ? 1 : 0),
+    setProgramsPaused: (paused: boolean) =>
+      module._set_programs_paused?.(paused ? 1 : 0),
     setPhantomCheck: (on: boolean) => module._set_phantom_check(on ? 1 : 0),
     registerAnimationClip: (clipId, bytes) => {
       const ptr = module._malloc(bytes.length);

@@ -5,7 +5,7 @@ commands.allow = [
   "frame_commit", "frame_presentation", "read_presentation_state", "resize_surface",
   "claim_canvas_resource_budget", "read_canvas_resource_budget",
   "set_canvas_resource_budget", "discard_canvas_derived_resources",
-  "set_debug_tiles", "set_phantom_check", "register_font", "register_asset",
+  "set_debug_tiles", "set_programs_paused", "set_phantom_check", "register_font", "register_asset",
   "register_asset_rgba", "register_program", "unregister_program", "text_extents", "text_layout_snapshot",
   "read_frame_metrics", "sample_pixels", "begin_export_node", "begin_export_selection",
   "begin_export_region", "await_export", "cancel_export", "export_node_pdf",

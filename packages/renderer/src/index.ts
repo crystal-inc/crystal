@@ -1,6 +1,8 @@
 // packages/renderer/src/index.ts
 export {
   containerLabelAccessoryPlacement,
+  CONTAINER_WORKING_INDICATOR_SIZE_PX,
+  type ContainerWorkingIndicator,
   type ContainerLabelPresentation,
   type ContainerLabelSource,
 } from './rendering/helpers/containerLabelPresentation';
@@ -277,6 +279,10 @@ export { LodSystem } from './systems/LodSystem';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
+export {
+  ProgramInteractionHandler,
+  PROGRAM_INTERACTION_KEY,
+} from './interactions/handlers/ProgramInteractionHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
 export {

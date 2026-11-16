@@ -24,6 +24,8 @@ export function useCanvasPreferences(): {
   setAutocomplete: (setting: CanvasAutocompleteSetting) => void;
   autocompletePropagation: boolean;
   setAutocompletePropagation: (enabled: boolean) => void;
+  programAnimation: boolean;
+  setProgramAnimation: (enabled: boolean) => void;
 } {
   const background = useCanvasPreferencesStore((state) => state.background);
   const setBackground = useCanvasPreferencesStore((state) => state.setBackground);
@@ -35,6 +37,12 @@ export function useCanvasPreferences(): {
   const setAutocompletePropagation = useCanvasPreferencesStore(
     (state) => state.setAutocompletePropagation,
   );
+  const programAnimation = useCanvasPreferencesStore(
+    (state) => state.programAnimation,
+  );
+  const setProgramAnimation = useCanvasPreferencesStore(
+    (state) => state.setProgramAnimation,
+  );
   return {
     background,
     setBackground,
@@ -42,5 +50,7 @@ export function useCanvasPreferences(): {
     setAutocomplete,
     autocompletePropagation,
     setAutocompletePropagation,
+    programAnimation,
+    setProgramAnimation,
   };
 }

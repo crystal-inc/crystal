@@ -112,11 +112,10 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  // The canvas the panel lists, Main or the side one, decides: an empty one
-  // has no panel, as an empty page has none.
-  const hasLayers = sharedLayers.showsSide
+  const showLayers = mode !== 'space' || sharedLayers.showsSide;
+  const layersHaveContent = sharedLayers.showsSide
     ? sharedLayers.sideHasLayers
-    : mode !== 'space' && rootLayerIds.length > 0;
+    : rootLayerIds.length > 0;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -152,6 +151,7 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
     canvasLayers?.get ?? defaultLayersOpen,
   );
   const layersOpen = canvasLayers ? spaceLayersOpen : layers[layersMode];
+  const layersExpanded = layersOpen && layersHaveContent;
   const toggleLayers = () => {
     if (canvasLayers) {
       canvasLayers.set(!canvasLayers.get());
@@ -191,12 +191,12 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
     readonly floor: number;
     readonly resizable: boolean;
   }> = [
-    ...(hasLayers
+    ...(showLayers
       ? [
           {
             module: 'layers' as const,
             floor: MODULE_MIN_HEIGHT,
-            resizable: layersOpen,
+            resizable: layersExpanded,
           },
         ]
       : []),
@@ -320,7 +320,7 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
     seedHeight: LAYERS_SEED_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     reservedBelow: reservedBelow('layers'),
-    resizable: layersOpen,
+    resizable: layersExpanded,
     contentHeight:
       layersHeadingHeight === null || layersTreeHeight === null
         ? undefined
@@ -354,19 +354,19 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
           />
         ) : null}
 
-        {hasLayers ? (
+        {showLayers ? (
           // The one module the column may squeeze past its own content, and
           // the last to be asked for height it is not using.
           <SidebarModuleRegion
             module={layersHeight}
             width={layersWidth}
             widthHandleLabel='Resize Layers width'
-            collapsed={!layersOpen}
+            collapsed={!layersExpanded}
             surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             below={canvasTokensShown ? tokensHeight : null}
             handle={ruleFor('layers', 'Resize Layers')}
-            shrink={layersOpen ? 1 : 0}
-            shrinkPastContent={layersOpen}
+            shrink={layersExpanded ? 1 : 0}
+            shrinkPastContent={layersExpanded}
           >
             <FloatingContainer
               as='section'
@@ -397,7 +397,7 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
                   : ''
               }`}
               style={{
-                height: layersOpen
+                height: layersExpanded
                   ? (layersHeight.height ?? undefined)
                   : undefined,
               }}
@@ -412,7 +412,7 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
                 <SharedLayersTitle />
               </CardSectionHeading>
               {/* The virtualized tree owns its scroll container. */}
-              {layersOpen ? (
+              {layersExpanded ? (
                 <div
                   className='flex min-h-0 flex-1 flex-col px-1'
                   style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}

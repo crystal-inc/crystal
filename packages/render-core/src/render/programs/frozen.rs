@@ -65,6 +65,7 @@ impl ExportPrograms<'_> {
             prev_pointer_world: None,
             pressed: false,
             frame: (f64::from(time_s) * 60.0).round() as u64,
+            frozen: true,
         }
     }
 }

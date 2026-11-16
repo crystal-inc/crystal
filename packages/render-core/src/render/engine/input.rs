@@ -405,6 +405,14 @@ impl RenderState {
     /// `program_frame_id`), so a stateful fill steps once however many tiles,
     /// and however many `Partial` renders, draw it.
     pub(crate) fn program_frame(&self) -> crate::render::programs::ProgramFrame {
+        if self.programs_paused {
+            // The frame an export at time 0 draws, keyed by the logical frame
+            // so per-frame bakes still tell frames apart.
+            return crate::render::programs::ProgramFrame {
+                frame: self.program_frame_id,
+                ..crate::render::programs::ExportPrograms::frame_at(0.0)
+            };
+        }
         let pointer = self.program_pointer_frame;
         crate::render::programs::ProgramFrame {
             frame: self.program_frame_id,
@@ -412,6 +420,7 @@ impl RenderState {
             pointer_world: pointer.current,
             prev_pointer_world: pointer.prev,
             pressed: pointer.pressed,
+            frozen: false,
         }
     }
 
@@ -749,6 +758,28 @@ impl RenderState {
     /// ghost / stale / misplaced tiles visible directly on the canvas.
     pub fn set_debug_tiles(&mut self, on: bool) {
         self.debug_tiles = on;
+    }
+
+    /// Pause or resume program animation on the canvas. Paused, every program
+    /// draws its first frame (time 0, no pointer, a stateful fill's first
+    /// state, as an export at time 0 does) and no program asks for a frame of
+    /// its own. Resuming starts the clock and every state over. Every program
+    /// user repaints when the setting changes.
+    pub fn set_programs_paused(&mut self, paused: bool) {
+        if self.programs_paused == paused {
+            return;
+        }
+        self.programs_paused = paused;
+        // Live states belong to the animation that was running; a resumed one
+        // starts from its first frame on a fresh clock.
+        self.programs.clear_states();
+        self.program_clock_epoch_ms = None;
+        self.note_program_visibility_change();
+        let users: Vec<u32> = self.program_users.nodes().map(|(id, _)| id).collect();
+        for &id in &users {
+            super::program_effects::stamp_program_bleed(self, id);
+        }
+        super::resource_needs::invalidate_resource_roots(self, users);
     }
 
     /// Host policy: the minimum time (ms) the live scale must hold still before a

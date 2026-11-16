@@ -92,7 +92,8 @@ describe('Open in browser', () => {
     expect(
       dom.window.document.querySelector<HTMLSelectElement>('#preview-scale')
         ?.value,
-    ).toBe('fit-viewport');
+      // The page fills the pane: its width fits, its height is the pane's.
+    ).toBe('fit-width');
     expect(graph.getVersion()).toBe(version);
     dom.window.close();
   });

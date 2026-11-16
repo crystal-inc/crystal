@@ -41,6 +41,30 @@ describe('tabs are the open views', () => {
     ]);
   });
 
+  it('closes a space with a middle click, but never a page', async () => {
+    const { user, doc, tabs } = await renderPages();
+    act(() => {
+      tabs().open(
+        { kind: 'canvas', workspaceId: 'other', pageId: 'other-home' },
+        'Home',
+        'Other',
+      );
+    });
+    const middleClick = (name: string) =>
+      user.pointer({
+        keys: '[MouseMiddle]',
+        target: within(strip()).getByRole('tab', { name }),
+      });
+
+    await middleClick('Other / Home');
+    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
+
+    // A page is removed by deleting it, never by a stray middle click.
+    await middleClick('Home');
+    expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
+    expect(doc.getPages()).toHaveLength(3);
+  });
+
   it('activates the neighbouring tab when the active space closes', async () => {
     const { user, tabs } = await renderPages();
     act(() => {

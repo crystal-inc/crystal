@@ -16,6 +16,7 @@ export {
   type BrowserViewRect,
 } from './BrowserHost';
 export type {
+  AppUpdatesHost,
   ClientHost,
   CloseBarrierHandlers,
   ColorSamplerHost,

@@ -33,6 +33,11 @@ describe('truncateToWidth', () => {
     expect(truncateToWidth('hello', 1, measure)).toBe('…');
   });
 
+  it('keeps combining characters and emoji together when truncating', () => {
+    expect(truncateToWidth('e\u0301abc', 3, measure)).toBe('e\u0301…');
+    expect(truncateToWidth('👩‍💻abc', 4, measure)).toBe('…');
+  });
+
   it('respects custom ellipsis string length', () => {
     // Strict-`<` early-return: `'hello'` (length 5) at budget 5 goes into the
     // truncate path → first 2 chars + '...' = 'he...'.
@@ -658,7 +663,7 @@ describe('layoutContainerLabels', () => {
     // The rule is that a name is tested against the labels ACTUALLY PLACED, not
     // against every candidate — so a label already suppressed cannot go on to
     // suppress a third. Chained left to right at one height, with `lmeasure`
-    // giving 8 px per character and an 11 px frame label 6 px above the box:
+    // giving 8 px per character and a frame label 6 px above the box:
     //
     //   AA  x 0..16   placed
     //   BB  x 10..26  overlaps AA        → dropped

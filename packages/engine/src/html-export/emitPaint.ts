@@ -118,12 +118,23 @@ export function effectsCss(node: BaseNode, warn: Warn): string {
 }
 
 /** Shared CSS image Fill sizing and fidelity used by boxes and inline glyphs. */
-export function imageFillCss(paint: ImagePaint, warn: Warn): { size: string; repeat: string } {
+export function imageFillCss(
+  paint: ImagePaint,
+  warn: Warn,
+): { size: string; repeat: string } {
   if (!imageAdjustmentsAreNeutral(paint.adjustments))
     warn('image-adjustments-unsupported', 'Image tone adjustments are omitted');
   if (paint.tileScale !== undefined && paint.tileScale !== 1)
     warn('image-tile-approximated', 'Image tile scale is omitted');
-  return { size: paint.scaleMode === 'fit' ? 'contain' : paint.scaleMode === 'tile' ? 'auto' : 'cover', repeat: paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat' };
+  return {
+    size:
+      paint.scaleMode === 'fit'
+        ? 'contain'
+        : paint.scaleMode === 'tile'
+          ? 'auto'
+          : 'cover',
+    repeat: paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat',
+  };
 }
 
 /** Match render-core's normalized source rectangle, including its bounds clamp. */
@@ -161,6 +172,7 @@ export function emitHtmlPaint(
   nextId: (prefix: string) => string,
   image: (source: string) => string | null,
   warn: Warn,
+  programFill: (fillIndex: number) => string | null = () => null,
 ): string {
   const parts: string[] = [];
   const radius = cornerCss(node);
@@ -245,7 +257,9 @@ export function emitHtmlPaint(
     }
   }
   // Text Fill stacks paint glyphs through emitHtmlText, never a background box.
-  const boxFills = node.components.text ? [] : (node.components.fills?.fills ?? []);
+  const boxFills = node.components.text
+    ? []
+    : (node.components.fills?.fills ?? []);
   // The topmost solid box fill reads `--crystal-fill` first, so behavior CSS
   // can recolour the node (`&:hover{--crystal-fill:#222}`); the authored
   // colour is the fallback, and every `.crystal-node` resets the variable so
@@ -258,7 +272,21 @@ export function emitHtmlPaint(
   for (const [index, fill] of boxFills.entries()) {
     if (!fill.visible) continue;
     if (isProgramPaint(fill.paint)) {
-      warn('program-unsupported', 'Program fill is omitted');
+      // The host's still of the program (its first frame), stretched over the
+      // box it was drawn for.
+      const src = programFill(index);
+      if (!src) {
+        warn('program-unsupported', 'Program fill is omitted');
+        continue;
+      }
+      if (!rectangular)
+        warn(
+          'program-shape-approximated',
+          'Program fill is clipped to the HTML box',
+        );
+      parts.push(
+        `<div class="crystal-paint" style="border-radius:${radius};opacity:${number(fill.opacity)};${blendCss(fill.blendMode, warn)}background-image:url(${escapeHtml(cssString(src))});background-size:100% 100%;background-repeat:no-repeat;"></div>`,
+      );
       continue;
     }
     if (fill.paint.type === 'image') {

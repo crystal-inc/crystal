@@ -21,6 +21,7 @@ import type {
   ToolbarGlassHost,
   ToolbarGlassMode,
 } from '@repo/product/platform';
+import { createAppUpdatesHost } from './appUpdates';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import type { RGBA } from '@repo/paint';
 import {
@@ -183,6 +184,8 @@ interface CreateNativeHostOptions {
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
   readonly enableNativeDiagnostics?: boolean;
+  /** The shell installs its own updates (a packaged macOS release). */
+  readonly enableAppUpdates?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -213,6 +216,7 @@ export function createNativeHost(
       )
     : undefined;
   return {
+    ...(options.enableAppUpdates ? { appUpdates: createAppUpdatesHost() } : {}),
     ...(options.enableNativeDiagnostics
       ? {
           nativeDiagnostics: createNativeDiagnosticsHost((command, args) =>

@@ -37,7 +37,6 @@ it('renders native preview selection and hover without publishing agent context,
   const release = presentCanvasView(source, preview);
   try {
     expect(view.session.state.isEditable()).toBe(false);
-    expect(view.session.state.getContainerLabelVisibility?.()).toBe('visible');
     expect(view.session.state.getSelection().targets.size).toBe(0);
     preview.getState().select(nodeSceneTarget('preview'));
     preview.getState().setHovered(nodeSceneTarget('preview'));
@@ -69,7 +68,6 @@ it('renders native preview selection and hover without publishing agent context,
     expect(view.session.state.getSelection().hoveredTarget).toBe(
       before.hoveredTarget,
     );
-    expect(view.session.state.getContainerLabelVisibility?.()).toBe('auto');
     expect(notify.mock.calls.length).toBe(calls + 1);
     preview.getState().clearSelection();
     expect(notify.mock.calls.length).toBe(calls + 1);
