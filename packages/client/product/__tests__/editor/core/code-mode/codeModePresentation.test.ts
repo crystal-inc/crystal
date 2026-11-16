@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { it as property } from '@fast-check/vitest';
 import fc from 'fast-check';
-import { createCodeModePresentation } from '@/features/editor/core/code-mode/codeModePresentation';
+import {
+  CODE_PROJECT_TAB,
+  createCodeModePresentation,
+} from '@/features/editor/core/code-mode/codeModePresentation';
 import {
   fitPipViewport,
   PIP_ANCHORS,
@@ -126,7 +129,6 @@ describe('code mode presentation', () => {
     const owner = createCodeModePresentation();
     owner.setBounds(bounds);
     owner.setMode('code');
-    owner.swapScreens();
     owner.resize({ width: 240, height: 160 }, { x: 300, y: 170 });
     owner.park('right');
 
@@ -217,18 +219,18 @@ it('swaps the Code screens without changing mode or the parked PiP rect', () => 
   };
   owner.setBounds(bounds);
   owner.swapScreens();
-  expect(owner.getMainScreen()).toBe('app');
+  expect(owner.getMainScreen()).toBe('canvas');
   owner.setMode('code');
   const pip = owner.getRect();
-  expect(owner.getCanvasRect()).toBe(pip);
+  expect(owner.getCanvasRect()).toBe(bounds.preview);
   owner.swapScreens();
   expect(owner.getMode()).toBe('code');
-  expect(owner.getMainScreen()).toBe('canvas');
-  expect(owner.getCanvasRect()).toBe(bounds.preview);
-  expect(owner.getRect()).toBe(pip);
-  owner.swapScreens();
   expect(owner.getMainScreen()).toBe('app');
   expect(owner.getCanvasRect()).toBe(pip);
+  expect(owner.getRect()).toBe(pip);
+  owner.swapScreens();
+  expect(owner.getMainScreen()).toBe('canvas');
+  expect(owner.getCanvasRect()).toBe(bounds.preview);
 });
 
 it.each(['left', 'right'] as const)(
@@ -237,6 +239,7 @@ it.each(['left', 'right'] as const)(
     const owner = createCodeModePresentation();
     owner.setBounds(bounds);
     owner.setMode('code');
+    owner.selectView(CODE_PROJECT_TAB);
     owner.move({ x: edge === 'left' ? 12 : 888, y: 170 });
     owner.park(edge);
     expect(owner.getTuckedEdge()).toBe(edge);
@@ -264,6 +267,7 @@ it('tucks on release only after more than half the PiP has crossed the right edg
   const owner = createCodeModePresentation();
   owner.setBounds(bounds);
   owner.setMode('code');
+  owner.selectView(CODE_PROJECT_TAB);
   owner.move({ x: 1050, y: 150 });
   expect(owner.getCanvasRect().x).toBe(1050);
   owner.park();

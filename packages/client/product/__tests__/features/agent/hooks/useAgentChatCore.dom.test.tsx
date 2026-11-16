@@ -46,9 +46,24 @@ vi.mock(
     useDocumentSync: () => documentSync.current,
   }),
 );
+vi.mock('@/features/editor/core/hooks/useCanvasState', async (importOriginal) => {
+  const { createSceneSelection } = await import('@/features/editor/core/selection/sceneSelection');
+  const ports = {
+    page: { getState: () => ({ activePageId: editor.activePageId }) },
+    selection: {
+      getState: () => ({
+        selection: createSceneSelection(
+          editor.selectedIds.map((nodeId) => ({ kind: 'node', nodeId })),
+        ),
+      }),
+    },
+  };
+  return {
+    ...await importOriginal<typeof import('@/features/editor/core/hooks/useCanvasState')>(),
+    useCanvasPorts: () => ports,
+  };
+});
 vi.mock('@/features/editor/core/hooks', () => ({
-  usePages: () => ({ activePageId: editor.activePageId }),
-  useSelectedIds: () => editor.selectedIds,
   useSceneGraph: () => ({ getNode: editor.getNode }),
   useSelectionActions: () => ({ setSelection: editor.setSelection }),
 }));
@@ -759,7 +774,7 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's-existing',
       text: 'New request',
-      editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
+      editorContext: { mode: 'design', pageId: 'page-1', selectedIds: ['exists'] },
       replacePausedTurnId: 't-original',
     });
     expect(h.result.current.state.draft).toBe('');

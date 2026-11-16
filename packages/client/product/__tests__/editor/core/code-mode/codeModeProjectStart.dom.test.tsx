@@ -75,6 +75,7 @@ async function setup(
   hasDesign = false,
   withFolderChooser = false,
   focusChat = vi.fn(),
+  startOnProject = true,
 ) {
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   const page = doc.getPages()[0]!;
@@ -188,6 +189,8 @@ async function setup(
   } else render(editor);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Code' }));
+  if (startOnProject)
+    await user.click(screen.getByRole('button', { name: 'Show app' }));
   return { user, execute, pickFiles, captured, view, doc, focusChat };
 }
 function pickedFolder(path: string): PickFilesResult {
@@ -262,19 +265,31 @@ it('offers the source chooser when the connected folder can no longer be opened'
   expect(screen.getByRole('button', { name: 'Choose folder' })).toBeTruthy();
   expect(execute.mock.calls.map((call) => call[1].action)).toEqual(['get']);
 });
-it.each(['ask in chat', 'Paste a repository link in chat.'])(
-  'focuses chat from the project chooser via "%s"',
-  async (label) => {
-    const { user, focusChat, execute } = await setup(true);
-    const buildHint = screen.getByRole('button', { name: 'ask in chat' });
-    expect(buildHint.closest('p')?.textContent).toBe(
-      'Select a frame on the canvas, then ask in chat to build it.',
-    );
-    await user.click(screen.getByRole('button', { name: label }));
-    expect(focusChat).toHaveBeenCalledOnce();
-    expect(execute).not.toHaveBeenCalled();
-  },
-);
+it('offers Bring to code guidance and focuses chat for a repository link', async () => {
+  const { user, focusChat, execute } = await setup(true);
+  expect(
+    screen.getByText('Select frames on the canvas, then choose Bring to code.'),
+  ).toBeTruthy();
+  await user.click(
+    screen.getByRole('button', { name: 'Paste a repository link in chat.' }),
+  );
+  expect(focusChat).toHaveBeenCalledOnce();
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it('opens Code on the existing canvas before any project is started', async () => {
+  const { user, execute } = await setup(true, false, vi.fn(), false);
+  expect(
+    screen
+      .getByRole('region', { name: 'Main canvas pane' })
+      .querySelector('canvas'),
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Show app' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Design' }));
+  await user.click(screen.getByRole('button', { name: 'Code' }));
+  expect(screen.getByRole('button', { name: 'Show app' })).toBeTruthy();
+  expect(execute).not.toHaveBeenCalled();
+});
 
 it('uses the existing canvas instead of a scratch tile and switches without starting a project', async () => {
   const { user, execute } = await setup(true);

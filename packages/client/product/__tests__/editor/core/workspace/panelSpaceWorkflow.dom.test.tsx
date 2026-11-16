@@ -1867,10 +1867,11 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
     await screen.findByRole('button', { name: 'Code' }, { timeout: 8_000 }),
   );
   const codeStrip = screen.getByRole('tablist', { name: 'Code preview tabs' });
-  const newTab = within(codeStrip).getByRole('tab', {
-    name: 'New tab',
-    selected: true,
-  });
+  expect(
+    within(codeStrip).getByRole('tab', { selected: true }).textContent,
+  ).toContain(page.name);
+  const newTab = within(codeStrip).getByRole('tab', { name: 'New tab' });
+  fireEvent.click(newTab);
   expect(screen.getByRole('heading', { name: 'Start a project' })).toBeTruthy();
   const pageTab = within(codeStrip).getByRole('tab', { name: page.name });
   const top = within(screen.getByRole('tablist', { name: 'Open views' }));
@@ -1981,9 +1982,6 @@ it('restores Canvas controls and keeps Layers disclosure separate in Code', asyn
     ),
   ).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Code' }));
-  expect(screen.queryByRole('button', { name: 'Layers' })).toBeNull();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Show canvas' }));
   await waitFor(() =>
     expect(layers().getAttribute('aria-expanded')).toBe('false'),
   );
@@ -2017,7 +2015,7 @@ it('restores Canvas controls and keeps Layers disclosure separate in Code', asyn
   );
 });
 
-it('keeps the empty Canvas prompt collapsed by default in Code', async () => {
+it('shows the code toolbar on an empty canvas and restores the Design prompt on return', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
   documents.push(doc);
   window.history.replaceState(null, '', `/editor/${doc.id}`);
@@ -2031,15 +2029,11 @@ it('keeps the empty Canvas prompt collapsed by default in Code', async () => {
     ),
   ).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Code' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Show canvas' }));
-
-  await waitFor(() =>
-    expect(crystal().getAttribute('aria-pressed')).toBe('false'),
-  );
-  fireEvent.click(crystal());
-  expect(crystal().getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(crystal());
-  expect(crystal().getAttribute('aria-pressed')).toBe('false');
+  expect(screen.queryByRole('button', { name: 'Crystal' })).toBeNull();
+  const bring = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Bring to code',
+  });
+  expect(bring.disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Design' }));
   expect(crystal().getAttribute('aria-pressed')).toBe('true');
 });
@@ -2278,6 +2272,7 @@ it.each([true, false])(
 
     const code = await screen.findByRole('button', { name: 'Code' });
     fireEvent.click(code);
+    fireEvent.click(screen.getByRole('button', { name: 'Show app' }));
     const app = screen.getByRole('region', { name: 'App pane' });
     const appContent = (surface: HTMLElement) =>
       connected
@@ -2470,6 +2465,17 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
   const bounds = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
   const measureElement = bounds.getMockImplementation()!;
   bounds.mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-picture-in-picture-floating')) {
+      const [x = 0, y = 0] = (
+        this.style.transform.match(/-?[\d.]+/g) ?? []
+      ).map(Number);
+      return new DOMRect(
+        x,
+        y,
+        parseFloat(this.style.width),
+        parseFloat(this.style.height),
+      );
+    }
     return this.getAttribute('aria-label') === 'Code preview tabs' ||
       this.hasAttribute('data-code-preview-strip')
       ? new DOMRect(100, 50, 350, 28)
@@ -2482,6 +2488,7 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
   const browserTool = codeBrowserTool();
   render(persistedProduct([doc], { primaryLayout: true }));
   fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show app' }));
   measure();
   const strip = within(
     await screen.findByRole('tablist', { name: 'Code preview tabs' }),
@@ -2595,14 +2602,17 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
   expect(sketchesTab.getAttribute('aria-selected')).toBe('true');
   expect(strip.getByRole('tab', { name: 'Browser' })).toBe(browserTab);
   expect(screen.getByRole('region', { name: 'App preview' })).toBeTruthy();
+  const pageTab = sketchesTab;
+  fireEvent.click(newTab);
   const appPip = screen.getByRole('region', { name: 'App preview' });
+  await within(appPip).findByRole('button', {
+    name: 'Close picture-in-picture',
+  });
   const [x, y] = appPip.style.transform.match(/-?[\d.]+/g)!.map(Number);
   const center = {
     clientX: x! + Number.parseFloat(appPip.style.width) / 2,
     clientY: y! + Number.parseFloat(appPip.style.height) / 2,
   };
-  const pageTab = sketchesTab;
-  fireEvent.click(newTab);
   startDrag(pageTab);
   fireEvent.pointerMove(window, center);
   expect(document.querySelector('[data-code-pip-drop-hit]')).not.toBeNull();
@@ -2821,9 +2831,10 @@ it('restores the active Code browser and closed PiP after reopening the document
   const browserTool = codeBrowserTool();
   const first = render(persistedProduct([doc], { primaryLayout: true }));
   fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Show app' }));
   const canvas = screen.getByRole('region', { name: 'Canvas preview' });
   fireEvent.click(
-    within(canvas).getByRole('button', {
+    await within(canvas).findByRole('button', {
       name: 'Close picture-in-picture',
     }),
   );

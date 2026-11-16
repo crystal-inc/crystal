@@ -30,6 +30,7 @@ import {
 } from '@/shared/app-shell';
 import { SidebarHomeView } from './SidebarHomeView';
 import { PrimaryToolbar } from './Toolbar';
+import { CodeCanvasToolbar } from './CodeCanvasToolbar';
 import { InspectorContent } from './Inspector';
 import { EditorZoomControl } from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
@@ -112,6 +113,7 @@ import {
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { CanvasPaneDecorations } from '@/features/editor/ui/editor/components/PageCanvas';
+import { CodeCanvasOverlay } from '@/features/editor/ui/editor/components/CodeCanvasOverlay';
 import {
   PageTabConnectedWorkSurfaceFrame,
   PageTabWorkSurfaceBridge,
@@ -448,6 +450,9 @@ function PrimaryEditorBody({
             main={
               <>
                 <Editor.Canvas>
+                  {isCodeMode && codeCanvasEditable && !inSpace ? (
+                    <CodeCanvasOverlay onOpenChat={workSpace.showSession} />
+                  ) : null}
                   {editorSpace?.borrowedMainId ? (
                     <CanvasPaneDecorations />
                   ) : null}
@@ -762,17 +767,25 @@ function PrimaryEditorBody({
                             ref={toolsRef}
                             className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'
                           >
-                            <PrimaryToolbar
-                              key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
-                              forceAiOpen={!isCodeMode && showEmptyCanvasIntro}
-                              availableModels={availableModels}
-                              agentAvailabilityDiagnostics={
-                                agentAvailabilityDiagnostics
-                              }
-                              modelCatalogStatus={modelCatalogStatus}
-                              onReloadModels={reloadModels}
-                              onSubmitAiPrompt={workSpace.startChat}
-                            />
+                            {isCodeMode ? (
+                              codeCanvasEditable && !inSpace ? (
+                                <CodeCanvasToolbar
+                                  key={activePageId ?? 'no-active-page'}
+                                />
+                              ) : null
+                            ) : (
+                              <PrimaryToolbar
+                                key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
+                                forceAiOpen={showEmptyCanvasIntro}
+                                availableModels={availableModels}
+                                agentAvailabilityDiagnostics={
+                                  agentAvailabilityDiagnostics
+                                }
+                                modelCatalogStatus={modelCatalogStatus}
+                                onReloadModels={reloadModels}
+                                onSubmitAiPrompt={workSpace.startChat}
+                              />
+                            )}
                           </div>
                         </div>
                       </div>

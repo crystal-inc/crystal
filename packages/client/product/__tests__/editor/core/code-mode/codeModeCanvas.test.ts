@@ -4,7 +4,10 @@ import { expect, it, vi } from 'vitest';
 import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
 import { createViewportStore } from '@/features/editor/core/stores/viewport';
 import { createCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
-import { createCodeModePresentation } from '@/features/editor/core/code-mode/codeModePresentation';
+import {
+  CODE_PROJECT_TAB,
+  createCodeModePresentation,
+} from '@/features/editor/core/code-mode/codeModePresentation';
 import {
   connectCodeModeCanvas,
   codeModeCanvasVisibility,
@@ -12,6 +15,9 @@ import {
 
 it('routes commands to the full canvas in Code, blocks its miniature and restores the Design camera', async () => {
   const owner = createCodeModePresentation();
+  owner.setMode('code');
+  owner.selectView(CODE_PROJECT_TAB);
+  owner.setMode('design');
   owner.setBounds({
     application: { x: 0, y: 0, width: 1200, height: 800 },
     preview: { x: 400, y: 60, width: 780, height: 720 },
@@ -168,6 +174,10 @@ it('suspends the canvas output only when its miniature is fully tucked', () => {
     advance = update;
     return () => {};
   });
+  owner.setMode('code');
+  owner.selectView(CODE_PROJECT_TAB);
+  advance(1);
+  owner.setMode('design');
   const layout = {
     getSnapshot: () => ({ maximizedPaneId: null }),
     subscribe: () => () => {},
@@ -210,6 +220,9 @@ it('owns native preview selection through scene removal, page replacement and De
   selection.getState().select(nodeSceneTarget('selected'));
   const original = selection.getState().selection;
   const owner = createCodeModePresentation();
+  owner.setMode('code');
+  owner.selectView(CODE_PROJECT_TAB);
+  owner.setMode('design');
   const release = connectCodeModeCanvas(
     owner,
     {

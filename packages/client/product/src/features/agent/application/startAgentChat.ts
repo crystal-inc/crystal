@@ -46,6 +46,7 @@ export async function startAgentChat(
     editorContext: AgentEditorContext;
     attachments?: readonly AiAttachmentRef[];
     signal?: AbortSignal;
+    onSessionCreated?(sessionId: string): void;
   }>,
   launch = captureAgentChatLaunch(service, input.documentId),
 ): Promise<Readonly<{ sessionId: string; turnId: string }>> {
@@ -54,6 +55,7 @@ export async function startAgentChat(
     documentId: input.documentId,
     model: input.model,
   });
+  input.onSessionCreated?.(session.sessionId);
   input.signal?.throwIfAborted();
   const { turnId } = await launch.sendMessage({
     documentId: input.documentId,

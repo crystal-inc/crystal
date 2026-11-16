@@ -69,6 +69,7 @@ export type AgentChatLaunch = Pick<
 
 export interface AgentSessionService {
   readonly queries: ReturnType<typeof createAgentMetadataQueries>;
+  readonly lifetimeSignal?: AbortSignal;
   /** One original document/request acquisition for session creation and its first send. */
   captureLaunch(documentId: string): AgentChatLaunch;
   /** Capture a foreground document reader before subscribing to existing history. */
@@ -1417,6 +1418,7 @@ export function createAgentSessionService(
       timelines.reset(sessionId);
     },
     queries,
+    lifetimeSignal: serviceLifetime.signal,
     async listModels(documentId) {
       const request = capture(documentId);
       return queries.models(

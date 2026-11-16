@@ -89,7 +89,7 @@ export function createCodeModePresentation(
 ) {
   let preferredMode: EditorMode = initial?.mode ?? 'design';
   let mode: EditorMode = 'design';
-  let mainScreen: CodeModeScreen = initial?.mainScreen ?? 'app';
+  let mainScreen: CodeModeScreen = initial?.mainScreen ?? 'canvas';
   let dock: CodeModeDockLayout = initial?.dock ?? {
     closed: false,
     designTabs: [],
