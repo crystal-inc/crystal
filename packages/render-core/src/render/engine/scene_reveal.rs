@@ -1,0 +1,523 @@
+//! A screen-only replacement for the pixels changed by a scene reveal.
+//! Canonical tiles still contain the final document, including the revealed nodes.
+use skia_safe::{
+    ClipOp, Color, FilterMode, IRect, Paint, Rect, RoundOut, SamplingOptions, Surface,
+};
+
+use super::paint_bounds::{ContextMemo, PaintBoundsWalk};
+use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
+use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
+use super::{alloc_render_target, RenderState};
+use crate::render::paint::{paint_viewport_revealed, relevant_ids_for_tile, ViewportPaintPlan};
+use crate::render::{LodFlags, Viewport};
+use crate::scene::chrome_state::ChromeSceneReveal;
+use crate::scene::shapes_pool::ShapeSource;
+use crate::tiles::grid::{bounds_overlap, world_to_tiles, Bounds};
+
+/// The experiment showed a clear win below a quarter of the screen. Larger
+/// regions can spend more time on the extra composition than the draw it saves.
+const MAX_VIEWPORT_SHARE: f32 = 0.25;
+const MAX_REGION_EDGE: i32 = 2048;
+const MAX_SUBTREE_NODES: usize = 1024;
+const MAX_PLAN_CANDIDATES: usize = 4096;
+// The output includes one device pixel of AA past the scene's ink bounds,
+// plus room for linear sampling when the pixel grid moves by a fractional pan.
+const INK_GUARD_PX: f32 = 2.;
+const SAMPLE_GUARD_PX: i32 = 2;
+
+#[derive(Default)]
+pub(super) struct SceneRevealRegion {
+    prepared: Option<PreparedRegion>,
+}
+
+struct PreparedRegion {
+    ids: Vec<u32>,
+    scene: u64,
+    viewport: [f32; 4],
+    region: Option<Region>,
+}
+
+struct Region {
+    output: IRect,
+    raster: IRect,
+    viewport: Viewport,
+    plan: ViewportPaintPlan,
+    pixels: Option<Pixels>,
+}
+
+struct Pixels {
+    surface: Surface,
+    pose: Vec<ChromeSceneReveal>,
+    lod: LodFlags,
+    fast_mode: bool,
+}
+
+impl SceneRevealRegion {
+    pub(super) fn clear(&mut self) {
+        self.prepared = None;
+    }
+
+    /// Returns true once the canonical tiles and the reveal region have been
+    /// composed. A failed preparation leaves the screen ready for direct paint.
+    pub(super) fn compose(
+        &mut self,
+        state: &mut RenderState,
+        images: &ResolvedSnapshots,
+        hashes: &InstancePropsHashes,
+        fast_mode: bool,
+        canonical_tiles_ready: bool,
+    ) -> bool {
+        if !canonical_tiles_ready || !can_reuse_canonical_tiles(state) {
+            return false;
+        }
+        let vp = state.viewport;
+        let viewport = [vp.scale, vp.dpr, vp.surface_w, vp.surface_h];
+        let scene = state.pool.scene_revision();
+        if self.prepared.as_ref().is_none_or(|prepared| {
+            prepared.scene != scene
+                || prepared.viewport != viewport
+                || !prepared.ids.iter().copied().eq(state
+                    .chrome
+                    .scene_reveals
+                    .iter()
+                    .map(|reveal| reveal.id))
+        }) {
+            self.clear();
+            let ids: Vec<_> = state
+                .chrome
+                .scene_reveals
+                .iter()
+                .map(|reveal| reveal.id)
+                .collect();
+            self.prepared = Some(PreparedRegion {
+                region: Region::new(state, &ids),
+                ids,
+                scene,
+                viewport,
+            });
+        }
+        let Some(region) = self.prepared.as_mut().and_then(|p| p.region.as_mut()) else {
+            return false;
+        };
+        let factor = vp.factor();
+        let pan = (vp.tx * factor, vp.ty * factor);
+        let output = Rect::from(region.output).with_offset(pan).round();
+        if !Rect::from(output).intersects(Rect::from_wh(vp.surface_w, vp.surface_h)) {
+            super::compose::blit_visible(state, images, hashes, fast_mode);
+            return true;
+        }
+        if !region.rasterize(state, images, hashes, fast_mode) {
+            return false;
+        }
+        state.screen.canvas().save();
+        state.screen.canvas().clip_irect(output, ClipOp::Difference);
+        super::compose::blit_visible(state, images, hashes, fast_mode);
+        let canvas = state.screen.canvas();
+        canvas.restore();
+        canvas.save();
+        canvas.clip_irect(output, ClipOp::Intersect);
+        let image = region.pixels.as_mut().unwrap().surface.image_snapshot();
+        canvas.draw_image_rect_with_sampling_options(
+            &image,
+            None,
+            Rect::from(region.raster).with_offset(pan),
+            SamplingOptions::from(FilterMode::Linear),
+            &Paint::default(),
+        );
+        canvas.restore();
+        true
+    }
+}
+
+fn can_reuse_canonical_tiles(state: &RenderState) -> bool {
+    let vp = state.viewport;
+    let factor = vp.factor();
+    if !factor.is_finite()
+        || factor <= 0.
+        || state.bake_viewport().factor() != factor
+        || !state.modifiers.is_empty()
+        || state.direct_modifier_paint
+        || state.compositor_translation.is_some()
+        || state.grid.has_dirty()
+        || !state.rebake_tiles.is_empty()
+        || state.pool.instance_count() > 0
+        || state.pool.has_backdrop_or_spatial_filter()
+        || state.program_users.nodes().next().is_some()
+        || !state.retained_prev.generations().is_empty()
+    {
+        return false;
+    }
+    // Ready means every screen tile has the current pixels and scale,
+    // including newly exposed areas after pans and failed/evicted bakes.
+    world_to_tiles(&super::tile_space::screen_world_rect(&vp), vp.scale, vp.dpr)
+        .tiles()
+        .all(|tile| state.textures.contains(tile) && state.bake_factors.get(&tile) == Some(&factor))
+}
+
+impl Region {
+    fn new(state: &RenderState, ids: &[u32]) -> Option<Self> {
+        let vp = state.viewport;
+        let factor = vp.factor();
+        let mut ink = Rect::default();
+        for (index, node) in PaintBoundsWalk::new(&state.pool, &state.modifiers, ids).enumerate() {
+            if index == MAX_SUBTREE_NODES {
+                return None;
+            }
+            let b = super::tiles::projected_paint_bounds(state, &node);
+            let rect = Rect::from_xywh(b.x * factor, b.y * factor, b.w * factor, b.h * factor);
+            if !rect.is_finite() {
+                return None;
+            }
+            ink.join(rect.with_outset((INK_GUARD_PX, INK_GUARD_PX)));
+        }
+        // At larger coordinates f32 cannot represent the guard pixels.
+        if ink.is_empty()
+            || [ink.left, ink.top, ink.right, ink.bottom]
+                .into_iter()
+                .any(|coordinate| coordinate.abs() >= 8_388_608.)
+        {
+            return None;
+        }
+        let output: IRect = ink.round_out();
+        let raster = output.with_outset((SAMPLE_GUARD_PX, SAMPLE_GUARD_PX));
+        if raster.width() <= 0
+            || raster.height() <= 0
+            || raster.width() > MAX_REGION_EDGE
+            || raster.height() > MAX_REGION_EDGE
+            || (raster.width() * raster.height()) as f32
+                > vp.surface_w * vp.surface_h * MAX_VIEWPORT_SHARE
+        {
+            return None;
+        }
+        let world = Bounds {
+            x: raster.left as f32 / factor,
+            y: raster.top as f32 / factor,
+            w: raster.width() as f32 / factor,
+            h: raster.height() as f32 / factor,
+        };
+        let mut candidates = state.grid.ids_in_world(&world);
+        if candidates.len() > MAX_PLAN_CANDIDATES {
+            return None;
+        }
+        // The grid admits whole canonical cells. On a 2× viewport a small
+        // region may share a cell with much of the screen. Intersect the ink
+        // before closing over ancestors to keep those siblings out of the walk.
+        let mut contexts = ContextMemo::new(&state.pool, &state.modifiers);
+        candidates.retain(|&id| {
+            contexts.projected_node(id).is_some_and(|node| {
+                bounds_overlap(&world, &super::tiles::projected_paint_bounds(state, &node))
+            })
+        });
+        let relevant = relevant_ids_for_tile(&candidates, &state.pool);
+        Some(Self {
+            output,
+            raster,
+            viewport: Viewport {
+                tx: -world.x,
+                ty: -world.y,
+                surface_w: raster.width() as f32,
+                surface_h: raster.height() as f32,
+                ..vp
+            },
+            plan: ViewportPaintPlan::new(&relevant, &state.pool),
+            pixels: None,
+        })
+    }
+
+    fn rasterize(
+        &mut self,
+        state: &mut RenderState,
+        images: &ResolvedSnapshots,
+        hashes: &InstancePropsHashes,
+        fast_mode: bool,
+    ) -> bool {
+        let lod = state.lod_flags;
+        let pose = &state.chrome.scene_reveals;
+        if let Some(pixels) = &self.pixels {
+            if pixels.pose == *pose && pixels.lod == lod && pixels.fast_mode == fast_mode {
+                return true;
+            }
+        } else {
+            let (w, h) = (self.raster.width(), self.raster.height());
+            if !state.budget.admits_gpu_allocation(
+                state.ctx.resource_cache_usage().resource_bytes,
+                state.ctx.resource_cache_purgeable_bytes(),
+                (w as usize) * (h as usize) * 4,
+            ) {
+                return false;
+            }
+            let Some(surface) = alloc_render_target(&mut state.ctx, w, h) else {
+                return false;
+            };
+            self.pixels = Some(Pixels {
+                surface,
+                pose: Vec::new(),
+                lod,
+                fast_mode,
+            });
+        }
+        let pixels = self.pixels.as_mut().unwrap();
+        let canvas = pixels.surface.canvas();
+        canvas.clear(Color::TRANSPARENT);
+        paint_viewport_revealed(
+            canvas,
+            &state.pool,
+            &state.modifiers,
+            &self.viewport,
+            &DecodedAssets(&state.assets),
+            &RenderedInstances(images, hashes.as_ref()),
+            &TextLayouts(&state.text_layout, &state.text_override_layout),
+            &crate::render::programs::NoPrograms,
+            lod,
+            fast_mode,
+            &self.plan,
+            pose,
+        );
+        pixels.pose.clone_from(pose);
+        pixels.lod = lod;
+        pixels.fast_mode = fast_mode;
+        true
+    }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod tests {
+    use super::*;
+    use crate::metrics::{frame_metrics, reset_frame_metrics};
+    use crate::render::InstantClock;
+    use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint as ShapePaint};
+    use crate::scene::shape::{Kind, Shape};
+
+    const SIZE: (i32, i32) = (1024, 768);
+
+    fn rect(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
+        Shape {
+            id,
+            parent,
+            x,
+            y,
+            w,
+            h,
+            fills: vec![Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.,
+                paint: ShapePaint::Solid { rgba },
+            }],
+            ..Shape::default()
+        }
+    }
+
+    fn scene(dpr: f32) -> RenderState {
+        let (ctx, surface) = crate::platform::metal::offscreen_pair(SIZE.0, SIZE.1).unwrap();
+        let mut state = RenderState::new(
+            ctx,
+            surface,
+            Viewport {
+                dpr,
+                surface_w: SIZE.0 as f32,
+                surface_h: SIZE.1 as f32,
+                ..Viewport::default()
+            },
+        );
+        crate::testing::configure_test_background(&mut state);
+        state
+            .pool
+            .upsert(rect(1, 0, 60., 40., 860., 640., 0xAD674AB0));
+        let mut frame = rect(2, 0, 240., 120., 54., 80., 0x4422FFFF);
+        frame.kind = Kind::Frame;
+        state.pool.upsert(frame);
+        state
+            .pool
+            .upsert(rect(3, 2, 24., 24., 64., 64., 0xFFAE00AF));
+        state
+            .pool
+            .upsert(rect(4, 0, 254., 151., 74., 52., 0x62CE0980));
+        for i in 0..300 {
+            let x = 370. + (i % 20) as f32 * 27.;
+            let y = 240. + (i / 20) as f32 * 15.;
+            state
+                .pool
+                .upsert(rect(10 + i, 0, x, y, 20., 10., 0xABCDEF90));
+        }
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+        state
+    }
+
+    fn warm(state: &mut RenderState) {
+        for _ in 0..12 {
+            state.render(100., &InstantClock::default());
+        }
+    }
+
+    fn compose(state: &mut RenderState, ready: bool) -> u32 {
+        reset_frame_metrics();
+        super::super::compose::time_compose_passes(
+            state,
+            &ResolvedSnapshots::new(),
+            &InstancePropsHashes::default(),
+            false,
+            ready,
+        );
+        frame_metrics().paint_walk_nodes
+    }
+
+    fn reveal(state: &mut RenderState, id: u32, clip: f32, opacity: f32) {
+        state.chrome.scene_reveals = vec![ChromeSceneReveal { id, clip, opacity }];
+    }
+
+    fn pixels(state: &mut RenderState) -> Vec<u8> {
+        state.sample_pixels(0, 0, SIZE.0, SIZE.1)
+    }
+
+    fn assert_matches(actual: &[u8], expected: &[u8], scenario: &str) {
+        let mut worst = 0;
+        let mut outside_rounding = 0;
+        let mut worst_at = 0;
+        for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+            let delta = a.abs_diff(*b);
+            if delta > worst {
+                worst = delta;
+                worst_at = i / 4;
+            }
+            outside_rounding += usize::from(delta > 1);
+        }
+        assert_eq!(
+            outside_rounding, 0,
+            "{scenario}: max delta {worst} at ({}, {}), {outside_rounding} channels outside RGBA8 rounding",
+            worst_at % SIZE.0 as usize, worst_at / SIZE.0 as usize,
+        );
+    }
+
+    #[test]
+    fn same_pixels_as_direct_paint_with_fewer_visits_and_no_paint_on_a_held_pan() {
+        for dpr in [1., 2.] {
+            let mut state = scene(dpr);
+            assert!(can_reuse_canonical_tiles(&state));
+            for (clip, opacity) in [(1., 0.), (1., 0.45), (0.4, 1.), (1., 1.)] {
+                reveal(&mut state, 2, clip, opacity);
+                let local_visits = compose(&mut state, true);
+                let local = pixels(&mut state);
+                let direct_visits = compose(&mut state, false);
+                assert_matches(
+                    &local,
+                    &pixels(&mut state),
+                    &format!("dpr={dpr} clip={clip} alpha={opacity}"),
+                );
+                assert!(
+                    local_visits < direct_visits,
+                    "local {local_visits}, direct {direct_visits}"
+                );
+                state.viewport.tx = -18. / dpr;
+                assert_eq!(
+                    compose(&mut state, true),
+                    0,
+                    "a pan should compose the held image"
+                );
+                let local = pixels(&mut state);
+                compose(&mut state, false);
+                assert_matches(
+                    &local,
+                    &pixels(&mut state),
+                    &format!("held pan with dpr={dpr}"),
+                );
+                state.viewport.tx = 0.;
+            }
+            assert!(state.set_chrome(&[]));
+            assert!(state.scene_reveal_region.prepared.is_none());
+            assert_eq!(compose(&mut state, true), 0);
+        }
+    }
+
+    #[test]
+    fn fractional_pan_uses_the_canonical_sampling_grid_across_the_patch_edge() {
+        let mut state = scene(2.);
+        state.viewport.tx = -5.625;
+        state.viewport.ty = -0.875;
+        compose(&mut state, true);
+        let canonical = pixels(&mut state);
+        reveal(&mut state, 2, 1., 1.);
+        compose(&mut state, true);
+        let composed = pixels(&mut state);
+        let worst = canonical
+            .iter()
+            .zip(composed)
+            .map(|(a, b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert!(worst <= 1, "pixel discrepancy {worst} at neutral reveal");
+        reveal(&mut state, 2, 1., 0.);
+        compose(&mut state, true);
+        assert_eq!(compose(&mut state, true), 0);
+    }
+
+    #[test]
+    fn asset_arrival_refreshes_a_held_reveal_and_cancellation_restores_final_tiles() {
+        let mut state = scene(1.);
+        let mut image = rect(5, 0, 245., 125., 50., 50., 0);
+        image.fills[0].paint = ShapePaint::Image {
+            image: ImageRef {
+                asset_id: 77,
+                ..ImageRef::default()
+            },
+        };
+        state.pool.upsert(image);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+        reveal(&mut state, 2, 1., 0.);
+        assert!(compose(&mut state, true) > 0);
+        let placeholder = pixels(&mut state);
+        assert_eq!(compose(&mut state, true), 0);
+
+        state.register_asset_rgba(77, vec![22, 145, 230, 255], 1, 1);
+        assert!(state.scene_reveal_region.prepared.is_none());
+        warm(&mut state);
+        let with_image = pixels(&mut state);
+        assert_ne!(with_image, placeholder);
+        compose(&mut state, false);
+        assert_matches(
+            &with_image,
+            &pixels(&mut state),
+            "asset arrived during reveal",
+        );
+
+        assert!(state.set_chrome(&[]));
+        compose(&mut state, true);
+        let after_cancel = pixels(&mut state);
+        assert_ne!(after_cancel, with_image);
+        assert!(state.scene_reveal_region.prepared.is_none());
+    }
+
+    #[test]
+    fn unsafe_or_large_regions_use_direct_paint_and_recover_after_updates() {
+        let mut state = scene(1.);
+        reveal(&mut state, 1, 1., 0.);
+        assert!(compose(&mut state, true) > 200, "large reveal");
+        reveal(&mut state, 2, 1., 0.);
+        state.viewport.scale = 1.05;
+        assert!(compose(&mut state, true) > 200, "stale scale");
+        state.viewport.scale = 1.;
+        super::super::tiles::drop_tile(&mut state, (0, 0));
+        assert!(compose(&mut state, true) > 200, "missing tile");
+        warm(&mut state);
+        assert_eq!(compose(&mut state, true), 0);
+        let hidden = pixels(&mut state);
+
+        let mut edited = state.pool.get(1).unwrap().clone();
+        edited.fills[0].paint = ShapePaint::Solid { rgba: 0x2288EEFF };
+        state.pool.upsert(edited.clone());
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+        let refreshed = pixels(&mut state);
+        assert_ne!(refreshed, hidden);
+        compose(&mut state, false);
+        assert_matches(&refreshed, &pixels(&mut state), "after canonical update");
+
+        edited.fills[0].blend_mode = BlendMode::Multiply;
+        state.pool.upsert(edited);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+        assert!(compose(&mut state, true) > 200, "backdrop blend");
+    }
+}

@@ -89,7 +89,9 @@ impl RetainedProgramCache {
         // This contract is about immutable intrinsic geometry and dynamic
         // translation slots, not scene size or flatness. Other edit kinds keep
         // the ordinary path until their changing intrinsic inputs are compiled.
-        if !pass.modifiers.is_pure_translation_group() {
+        let reveal_without_modifiers =
+            !pass.scene_reveals.is_empty() && pass.modifiers.is_empty();
+        if !reveal_without_modifiers && !pass.modifiers.is_pure_translation_group() {
             self.key = None;
             self.program = None;
             return false;
@@ -122,9 +124,7 @@ impl RetainedProgramCache {
         let Some(program) = self.program.as_mut() else {
             return false;
         };
-        let Some(delta) = pass.modifiers.translation_group_value() else {
-            return false;
-        };
+        let delta = pass.modifiers.translation_group_value().unwrap_or((0., 0.));
         program.paint(canvas, pass, delta);
         true
     }
@@ -182,6 +182,7 @@ struct Runtime {
     ctm: M44,
     intersects: bool,
     layers: ScopeLayers,
+    reveal_opacity_layer: bool,
     saved: bool,
     eff: Option<EffectiveLocal>,
 }
@@ -192,6 +193,7 @@ impl Default for Runtime {
             ctm: M44::default(),
             intersects: false,
             layers: ScopeLayers::default(),
+            reveal_opacity_layer: false,
             saved: false,
             eff: None,
         }
@@ -556,6 +558,11 @@ impl Program {
                 continue;
             }
             crate::metrics::bump_paint_walk_nodes();
+            let reveal = pass.scene_reveals.iter().find(|reveal| reveal.id == node.id);
+            if reveal.is_some_and(|reveal| reveal.opacity <= 0.) {
+                index = node.end + 1;
+                continue;
+            }
             let mut eff = node.eff;
             let local = if node.selected {
                 eff.x += delta.0;
@@ -574,10 +581,15 @@ impl Program {
             let ctm = &parent_ctm * &M44::from(local);
             canvas.set_matrix(&ctm);
             let live_body = matches!(node.body, Body::Live);
+            // The canonical scope owns child placement and clipping. Only the
+            // body's geometry tracks the reveal; opacity encloses the subtree.
+            let clip = reveal.map_or(1., |reveal| reveal.clip);
+            eff.h *= clip;
             let saved = node.has_children || live_body || scope.needs_canvas_scope();
             if saved {
                 canvas.save();
             }
+            let reveal_opacity_layer = walk::begin_reveal_opacity(canvas, reveal);
             let layers = scope.begin_layers(
                 canvas,
                 pass,
@@ -589,12 +601,13 @@ impl Program {
                 ctm,
                 intersects,
                 layers,
+                reveal_opacity_layer,
                 saved,
                 eff: Some(eff),
             };
             if intersects {
-                match &node.body {
-                    Body::Fills(fills) => {
+                match (&node.body, clip != 1.) {
+                    (Body::Fills(fills), false) => {
                         telemetry::bump_paint_kind(&node.kind);
                         for fill in fills {
                             canvas.draw_path(&fill.path, &fill.paint);
@@ -608,15 +621,15 @@ impl Program {
                         }
                         bump_save_layer_count(0);
                     }
-                    Body::Empty => {
+                    (Body::Empty, false) => {
                         telemetry::bump_paint_kind(&node.kind);
                         bump_save_layer_count(0);
                     }
-                    Body::Picture(picture, counts) => {
+                    (Body::Picture(picture, counts), false) => {
                         canvas.draw_picture(picture, None, None);
                         replay_counts(&self.picture_metrics[*counts]);
                     }
-                    Body::Live => {
+                    (Body::Live, _) | (_, true) => {
                         let s = pass.pool.get(node.id).expect("retained scene epoch");
                         let mut active = ActivePath::default();
                         let mut error = None;
@@ -630,7 +643,7 @@ impl Program {
                             scope.shadows_visible,
                             scope.fused_blur,
                             world,
-                            0,
+                            node.depth,
                             &mut active,
                             &mut error,
                         );
@@ -665,6 +678,9 @@ impl Program {
             runtime.intersects,
             runtime.layers,
         );
+        if runtime.reveal_opacity_layer {
+            canvas.restore();
+        }
         if runtime.saved {
             canvas.restore();
         }

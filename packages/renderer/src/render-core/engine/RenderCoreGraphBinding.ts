@@ -1,6 +1,7 @@
 import { CanvasAnimations } from '../animations/CanvasAnimations';
 import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
 import { screenToWorld } from '@repo/engine/geometry';
+import { devTrace, getDevTraceStore } from '@repo/shared';
 import type { ExportRegionOptions } from '../readback/ExportChannel';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
@@ -91,8 +92,20 @@ export class RenderCoreGraphBinding {
   private reveals: readonly SceneReveal[] = [];
   readonly sceneReveal: SceneRevealPort = {
     set: (reveals) => {
-      if (reveals.length === 0 && this.reveals.length === 0) return;
-      this.reveals = reveals.slice(0, 160);
+      const count = Math.min(reveals.length, 160);
+      if (
+        count === this.reveals.length &&
+        this.reveals.every((previous, index) => {
+          const next = reveals[index]!;
+          return (
+            previous.nodeId === next.nodeId &&
+            previous.clip === next.clip &&
+            previous.opacity === next.opacity
+          );
+        })
+      )
+        return;
+      this.reveals = reveals.slice(0, count);
       this.host.markDirty();
     },
   };
@@ -506,13 +519,17 @@ export class RenderCoreGraphBinding {
   }
 
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
+    const started =
+      this.reveals.length > 0 && getDevTraceStore()
+        ? performance.now()
+        : undefined;
     const reveals = this.reveals.flatMap((reveal) => {
       const id = this.serializer?.internedId(reveal.nodeId);
       return id === undefined
         ? []
         : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
     });
-    return (
+    const chrome =
       this.chromeProducer?.serialize(dirty, reveals, () => {
         // Resolve label collision/placement before accessories enter this same frame.
         this.resolvingChrome = true;
@@ -522,8 +539,17 @@ export class RenderCoreGraphBinding {
         } finally {
           this.resolvingChrome = false;
         }
-      }) ?? null
-    );
+      }) ?? null;
+    if (started !== undefined) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.renderer-reveal', () => ({
+        requested: this.reveals.length,
+        encoded: reveals.length,
+        chromeBytes: chrome?.byteLength ?? 0,
+        durationMs,
+      }));
+    }
+    return chrome;
   }
 
   applyPresence(presence: GesturePresence | null): void {

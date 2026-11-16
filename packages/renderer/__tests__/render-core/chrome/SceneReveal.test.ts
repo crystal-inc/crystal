@@ -1,6 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { buildChromeState } from '../../../src/render-core/chrome/ChromeStateBuilder';
 import { serializeChrome } from '../../../src/render-core/chrome/encodeChrome';
+import { RenderCoreGraphBinding } from '../../../src/render-core/engine/RenderCoreGraphBinding';
 import {
   CHROME_HEADER_SIZE,
   CHROME_HEADER_OFFSETS,
@@ -44,4 +45,30 @@ it('encodes screen presentation before the UTF-8 blob without changing scene rec
     ),
   ).toBe('Żółw');
   expect(state).not.toHaveProperty('sceneReveals');
+});
+
+it('requests a frame only when the rendered reveal values change', () => {
+  const markDirty = vi.fn();
+  const binding = new RenderCoreGraphBinding({
+    getCore: () => null,
+    isDestroyed: () => false,
+    isReloadRequired: () => false,
+    markDirty,
+    requestComposition: () => {},
+    requestRender: () => {},
+    markNodesDirty: () => {},
+    requestSceneStreamFrame: () => {},
+    resetPushMemory: () => {},
+    signalReloadRequired: () => {},
+    resolveAssetBytes: () => null,
+  });
+  const hidden = { nodeId: 'frame', clip: 1, opacity: 0 };
+  binding.sceneReveal.set([hidden]);
+  binding.sceneReveal.set([{ ...hidden }]);
+  expect(markDirty).toHaveBeenCalledTimes(1);
+
+  binding.sceneReveal.set([{ ...hidden, opacity: 0.5 }]);
+  binding.sceneReveal.set([]);
+  binding.sceneReveal.set([]);
+  expect(markDirty).toHaveBeenCalledTimes(3);
 });
