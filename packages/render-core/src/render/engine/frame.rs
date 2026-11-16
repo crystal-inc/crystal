@@ -41,8 +41,10 @@ const DECODE_BUDGET_FRACTION: f64 = 0.5;
 fn stamp_completed_batch(
     batch: TileBatch,
     bake_factor: f32,
+    fast_mode: bool,
     content_epoch: u64,
     bake_factors: &mut std::collections::HashMap<Tile, f32>,
+    fast_baked_tiles: &mut std::collections::HashSet<Tile>,
     tile_content_versions: &mut std::collections::HashMap<Tile, u64>,
     content_hash_cache: &mut super::staleness::ContentHashCache,
     grid: &crate::tiles::grid::TileGrid,
@@ -56,6 +58,11 @@ fn stamp_completed_batch(
     });
     for tile in batch.tiles() {
         bake_factors.insert(tile, bake_factor);
+        if fast_mode {
+            fast_baked_tiles.insert(tile);
+        } else {
+            fast_baked_tiles.remove(&tile);
+        }
         tile_content_versions.insert(
             tile,
             content_hash_cache.record(tile, content_epoch, grid, pool, modifiers, bake_factor),
@@ -1061,6 +1068,7 @@ impl RenderState {
             // says it lives. The compose blit re-projects to the live viewport.
             let viewport = &bake_vp;
             let bake_factors = &mut state.bake_factors;
+            let fast_baked_tiles = &mut state.fast_baked_tiles;
             let tile_content_versions = &mut state.tile_content_versions;
             let content_hash_cache = &mut state.content_hash_cache;
             let content_epoch = state.content_epoch;
@@ -1148,8 +1156,10 @@ impl RenderState {
                     stamp_completed_batch(
                         batch,
                         bake_factor,
+                        fast_mode,
                         content_epoch,
                         bake_factors,
+                        fast_baked_tiles,
                         tile_content_versions,
                         content_hash_cache,
                         grid,
@@ -1206,8 +1216,10 @@ impl RenderState {
                             TileBatchPaint::Complete => stamp_completed_batch(
                                 batch,
                                 bake_factor,
+                                fast_mode,
                                 content_epoch,
                                 bake_factors,
+                                fast_baked_tiles,
                                 tile_content_versions,
                                 content_hash_cache,
                                 grid,
@@ -1372,6 +1384,7 @@ impl RenderState {
             let RenderState {
                 textures,
                 bake_factors,
+                fast_baked_tiles,
                 tile_content_versions,
                 content_hash_cache,
                 ..
@@ -1383,6 +1396,9 @@ impl RenderState {
                 }
                 live
             });
+            if !fast_baked_tiles.is_empty() {
+                fast_baked_tiles.retain(|tile| textures.contains(*tile));
+            }
             tile_content_versions.retain(|tile, _| textures.contains(*tile));
         }
 
