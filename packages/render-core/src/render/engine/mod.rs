@@ -99,6 +99,7 @@ mod metrics;
 pub mod resources;
 mod staleness;
 mod scene_presentation;
+mod scene_reveal;
 
 #[cfg(test)]
 mod instance_text_metal_tests;
@@ -336,6 +337,7 @@ pub struct RenderState {
     /// old and new positions from independently completed tiles.
     direct_modifier_paint: bool,
     scene_presentation: scene_presentation::ScenePresentation,
+    scene_reveal_region: scene_reveal::SceneRevealRegion,
     /// One-entry cache owned by this renderer: an ordered, viewport-pruned direct
     /// paint plan retained for one translation gesture. Valid only for its exact
     /// scene/grid/selection/viewport key. Scalar pointer updates reuse it; group
@@ -722,6 +724,7 @@ impl RenderState {
             compositor_translation: None,
             direct_modifier_paint: false,
             scene_presentation: Default::default(),
+            scene_reveal_region: Default::default(),
             direct_paint_plan: None,
             modifier_tiles_live: false,
             modifier_group_changed: false,

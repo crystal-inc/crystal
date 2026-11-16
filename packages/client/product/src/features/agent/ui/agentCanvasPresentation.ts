@@ -13,7 +13,7 @@ import {
   agentCanvasWorldPlacement,
   agentCanvasTintAlpha,
 } from './agentCanvasAnimations';
-import { createCacheScope } from '@repo/shared';
+import { createCacheScope, devTrace, getDevTraceStore } from '@repo/shared';
 import {
   createAgentImageReveal,
   type AgentImageRevealSource,
@@ -138,6 +138,7 @@ export function mountAgentCanvasPresentation(
   const runFrames = cache.boundedMap<string, readonly string[]>(128);
   let latestRow: string | null = null;
   let raf: number | null = null;
+  let previousTickAt: number | null = null;
   let updating = false;
   let disposed = false;
   // Native WebKit can report a hidden document while its window remains visible.
@@ -178,6 +179,7 @@ export function mountAgentCanvasPresentation(
     workingFrames.clear();
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
+    previousTickAt = null;
     return true;
   };
   // Scene reads belong to activity/layout changes and animation ticks, never pan/zoom.
@@ -386,6 +388,8 @@ export function mountAgentCanvasPresentation(
   const tick = (now: number) => {
     raf = null;
     if (disposed || hidden) return;
+    const started = getDevTraceStore() ? performance.now() : undefined;
+    const intervalMs = previousTickAt === null ? null : now - previousTickAt;
     const growing = sceneMotion.refresh(now);
     let next = growing;
     for (const [key, pending] of pendingEffects) {
@@ -451,6 +455,18 @@ export function mountAgentCanvasPresentation(
       next ||= effect.moving || !effect.working;
     }
     updateChrome();
+    if (started !== undefined) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.overlay-frame', () => ({
+        intervalMs,
+        durationMs,
+        growing,
+        pendingEffects: pendingEffects.size,
+        effects: effects.size,
+        workingFrames: workingFrames.size,
+      }));
+    }
+    previousTickAt = next && started !== undefined ? now : null;
     if (next) raf = requestAnimationFrame(tick);
   };
   const wake = () => {
@@ -649,8 +665,13 @@ export function mountAgentCanvasPresentation(
     }
   };
   const updateGeometry = () => {
+    const started = getDevTraceStore() ? performance.now() : undefined;
     rebindPage();
-    if (!reduced() && !hidden && sceneMotion.refresh(performance.now())) wake();
+    if (!reduced() && !hidden) {
+      const now = performance.now();
+      sceneMotion.geometryChanged(now);
+      if (sceneMotion.refresh(now)) wake();
+    }
     for (const effect of effects.values()) {
       if (
         effect.preview ||
@@ -684,6 +705,14 @@ export function mountAgentCanvasPresentation(
       if (!effect.moving) paint(effect, q);
     }
     update();
+    if (started !== undefined && (latestRow !== null || effects.size > 0)) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.overlay-geometry', () => ({
+        durationMs,
+        effects: effects.size,
+        workingFrames: workingFrames.size,
+      }));
+    }
   };
   const offCanonical = source.subscribeCanonical((event) => {
     rebindPage();
@@ -757,6 +786,7 @@ export function mountAgentCanvasPresentation(
       pendingEffects.clear();
       if (raf !== null) cancelAnimationFrame(raf);
       raf = null;
+      previousTickAt = null;
       for (const effect of [...effects.values()])
         if (!effect.working) remove(effect);
     } else {
