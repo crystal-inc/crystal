@@ -385,6 +385,7 @@ function SidebarHomeViewContent({ onPage }: { onPage: boolean }) {
                 elementRef={layersHeadingRef}
                 open={layersOpen}
                 fullWidth
+                compact={!layersExpanded}
                 onToggle={toggleLayers}
               >
                 <SharedLayersTitle />
