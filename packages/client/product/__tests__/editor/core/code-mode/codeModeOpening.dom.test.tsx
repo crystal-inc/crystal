@@ -116,6 +116,8 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     ).toBeNull();
     expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Code' }));
+    await user.click(screen.getByRole('button', { name: 'Show app' }));
+    act(() => captured.presentation?.finishTransition());
     expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(0);
     expect(
       screen.getByRole('button', { name: 'Code' }).getAttribute('aria-pressed'),
@@ -515,6 +517,8 @@ it.each([
       expect(paneOwner.space.getFocusedViewId()).toBe(
         browser.adapter.descriptor.viewId,
       );
+      await user.click(screen.getByRole('button', { name: 'Show app' }));
+      act(() => presentation.finishTransition());
       await user.click(screen.getByRole('button', { name: 'Show canvas' }));
       expect(
         screen.queryByRole('region', { name: 'Canvas preview' }),

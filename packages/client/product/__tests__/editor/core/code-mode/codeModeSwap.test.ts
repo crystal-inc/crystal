@@ -18,7 +18,10 @@ function setup() {
     advance = update;
     return cancel;
   });
-  const owner = createCodeModePresentation(animate);
+  const owner = createCodeModePresentation(animate, undefined, {
+    ...createCodeModePresentation().capture(),
+    mainScreen: 'app',
+  });
   owner.setBounds(bounds);
   owner.setMode('code');
   return {
@@ -117,6 +120,7 @@ it.each([
       preview: { x: 400, y: 60, ...viewport },
     });
     owner.setMode('code');
+    owner.selectView(CODE_PROJECT_TAB);
     const opening = owner.getCanvasRect();
     const transform = owner.getCanvasTransform();
     expect(transform.offsetX).toBeLessThanOrEqual(0);

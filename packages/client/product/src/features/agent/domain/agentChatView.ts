@@ -338,7 +338,10 @@ function itemViews(
             key: `${prefix}${agentTimelineItemKey(item)}`,
             label: agentToolCardLabel({
               name: item.name,
-              subject: project?.subject ?? item.subject,
+              subject:
+                (project?.projectActivity === 'preview'
+                  ? project.subject
+                  : undefined) ?? item.subject,
               count: item.count,
               status: item.status,
               hasPreview: item.lookAssetRefs.length > 0,

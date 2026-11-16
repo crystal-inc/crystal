@@ -4,10 +4,17 @@ import { connectPipCutout } from '@/features/editor/core/code-mode/usePipCutoutR
 
 it('keeps native canvas visible above chrome while expanding from an application corner', () => {
   let advance = (_progress: number) => {};
-  const owner = createCodeModePresentation((update) => {
-    advance = update;
-    return () => {};
-  });
+  const owner = createCodeModePresentation(
+    (update) => {
+      advance = update;
+      return () => {};
+    },
+    undefined,
+    {
+      ...createCodeModePresentation().capture(),
+      mainScreen: 'app',
+    },
+  );
   owner.setBounds({
     application: { x: 0, y: 0, width: 1200, height: 800 },
     preview: { x: 400, y: 60, width: 780, height: 720 },
@@ -41,7 +48,10 @@ it('keeps native canvas visible above chrome while expanding from an application
 });
 
 it('closes the native canvas cutout while the PiP is tucked', () => {
-  const owner = createCodeModePresentation();
+  const owner = createCodeModePresentation(undefined, undefined, {
+    ...createCodeModePresentation().capture(),
+    mainScreen: 'app',
+  });
   owner.setBounds({
     application: { x: 0, y: 0, width: 1200, height: 800 },
     preview: { x: 400, y: 60, width: 780, height: 720 },

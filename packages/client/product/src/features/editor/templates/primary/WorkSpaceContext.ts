@@ -42,6 +42,7 @@ import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/D
 import { agentMessageText } from '@/features/agent/domain/agentDraft';
 import { agentSessionDisplayTitle } from '@/features/agent/domain/agentSessionTitle';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import type { AgentEditorContext } from '@repo/api-contracts';
 import { notify } from '@repo/ui-kit/feedback/notify';
 
 export interface WorkSpaceSessionItem {
@@ -72,6 +73,7 @@ export interface WorkSpaceValue {
   /** This document's agent sessions (server state), newest first as the server lists them. */
   readonly sessions: readonly WorkSpaceSessionItem[];
   readonly canCreateChat: boolean;
+  readonly codeModelId: string | null;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
   /** Show the chat column on the chat it last showed. */
@@ -106,6 +108,12 @@ export interface WorkSpaceValue {
 
 export interface StartChatOptions {
   readonly attachments?: readonly AiAttachmentRef[];
+  readonly editorContext?: AgentEditorContext;
+  readonly onSessionCreated?: (sessionId: string) => void;
+  readonly onTurnStarted?: (started: {
+    sessionId: string;
+    turnId: string;
+  }) => void;
 }
 
 /** Shown when a chat starts without the files picked for it (the on-device agent takes none). */
@@ -238,6 +246,14 @@ export function useWorkSpaceValue({
         ? 'error'
         : 'loading';
     const available = modelPickerChoices(models);
+    const selectedModelId =
+      view.kind === 'new-chat'
+        ? view.modelId
+        : listed?.find(({ sessionId }) => sessionId === view.sessionId)?.model
+            .id;
+    const codeModels = available.filter(
+      (model) => model.executionLocation === 'device',
+    );
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       title: session.title
@@ -279,7 +295,8 @@ export function useWorkSpaceValue({
         view: { kind: 'new-chat', modelId: model.id },
       };
       setPresentation(admission);
-      const editorContext = captureEditorContext();
+      const editorContext = options?.editorContext ?? captureEditorContext();
+      let createdSessionId: string | undefined;
       return (async () => {
         const doc = getCurrentDoc();
         const launch = captureAgentChatLaunch(service, documentId);
@@ -292,6 +309,14 @@ export function useWorkSpaceValue({
             model,
             text,
             editorContext,
+            ...(options?.onSessionCreated
+              ? {
+                  onSessionCreated(sessionId: string) {
+                    createdSessionId = sessionId;
+                    options.onSessionCreated?.(sessionId);
+                  },
+                }
+              : {}),
             ...(attachments.length ? { attachments } : {}),
           },
           launch,
@@ -306,6 +331,20 @@ export function useWorkSpaceValue({
           return started;
         },
         (error: unknown) => {
+          if (createdSessionId) {
+            service.drafts
+              .get(documentKey, createdSessionId)
+              .restoreFailedPrompt(content);
+            publishView(admission, {
+              kind: 'chat',
+              sessionId: createdSessionId,
+            });
+            void queryCache.refreshSessions(documentId);
+            notify(agentFailureMessage(error, GENERIC_DELIVERY_FAILURE), {
+              severity: 'error',
+            });
+            throw error;
+          }
           if (attachments.length > 0) {
             const draft = service.drafts.get(documentKey, null);
             draft.setText(content);
@@ -334,6 +373,11 @@ export function useWorkSpaceValue({
       documentId,
       sessions,
       canCreateChat: available.length > 0,
+      codeModelId:
+        (
+          codeModels.find((model) => model.id === selectedModelId) ??
+          codeModels[0]
+        )?.id ?? null,
       modelCatalogNotice: service
         ? modelCatalogNotice({
             status: catalogStatus,
@@ -394,7 +438,10 @@ export function useWorkSpaceValue({
           return false;
         }
         void started.then(
-          ({ sessionId }) => onSettled?.(sessionId),
+          (result) => {
+            options?.onTurnStarted?.(result);
+            onSettled?.(result.sessionId);
+          },
           () => onSettled?.(null),
         );
         return true;

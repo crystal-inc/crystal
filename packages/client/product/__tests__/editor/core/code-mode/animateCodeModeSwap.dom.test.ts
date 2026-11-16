@@ -17,7 +17,10 @@ it('settles synchronously without a frame loop when reduced motion is requested'
     vi.fn(() => ({ matches: true })),
   );
   const frames = vi.spyOn(window, 'requestAnimationFrame');
-  const owner = createCodeModePresentation(animateCodeModeSwap);
+  const owner = createCodeModePresentation(animateCodeModeSwap, undefined, {
+    ...createCodeModePresentation().capture(),
+    mainScreen: 'app',
+  });
   owner.setBounds(bounds);
   owner.setMode('code');
   owner.swapScreens();
@@ -31,7 +34,10 @@ it('runs the real motion clock to completion and leaves no active transition', a
     'matchMedia',
     vi.fn(() => ({ matches: false })),
   );
-  const owner = createCodeModePresentation(animateCodeModeSwap);
+  const owner = createCodeModePresentation(animateCodeModeSwap, undefined, {
+    ...createCodeModePresentation().capture(),
+    mainScreen: 'app',
+  });
   owner.setBounds(bounds);
   owner.setMode('code');
   const pip = owner.getCanvasRect();

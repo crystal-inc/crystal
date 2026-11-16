@@ -150,6 +150,92 @@ describe('work space value', () => {
     );
   });
 
+  it('keeps the previous chat and sends a Bring to code selection to its own session', async () => {
+    const device = {
+      ...SCRIPTED_MODEL,
+      id: 'first-device',
+      executionLocation: 'device' as const,
+    };
+    const model = { ...device, id: 'previous-device' };
+    const fake = createFakeAgentSessionService({
+      models: [SCRIPTED_MODEL, device, model],
+    });
+    const onTurnStarted = vi.fn();
+    const editorContext = {
+      mode: 'code' as const,
+      pageId: 'selected-page',
+      selectedIds: ['dashboard', 'settings'],
+    };
+    function Bring() {
+      const workspace = useWorkSpace();
+      return (
+        <button
+          type='button'
+          data-model={workspace.codeModelId}
+          onClick={() =>
+            workspace.startChat(
+              'Create a new project and implement the selected canvas frames.',
+              workspace.codeModelId ?? undefined,
+              undefined,
+              { editorContext, onTurnStarted },
+            )
+          }
+        >
+          Bring to code
+        </button>
+      );
+    }
+    const { user, doc } = await renderWithProductData(
+      <WorkSpaceHarness initialSessionId='previous'>
+        <WorkSpaceProbe />
+        <Bring />
+      </WorkSpaceHarness>,
+      {
+        agentService: fake.service,
+        setup: (doc) =>
+          fake.setSessions([
+            {
+              sessionId: 'previous',
+              documentId: doc.id,
+              model: {
+                id: model.id,
+                executionLocation: model.executionLocation,
+              },
+              title: 'Original design',
+              createdAt: new Date(0).toISOString(),
+              lastTurn: null,
+            },
+          ]),
+      },
+    );
+    const bring = screen.getByRole('button', { name: 'Bring to code' });
+    await waitFor(() =>
+      expect(bring.getAttribute('data-model')).toBe(model.id),
+    );
+    expect(view()).toBe('chat:previous');
+    await user.click(bring);
+    await waitFor(() => expect(view()).toBe('chat:s1'));
+    expect(fake.service.createSession).toHaveBeenCalledExactlyOnceWith({
+      documentId: doc.id,
+      model,
+    });
+    expect(fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        editorContext,
+      }),
+    );
+    expect(onTurnStarted).toHaveBeenCalledExactlyOnceWith({
+      sessionId: 's1',
+      turnId: 't2',
+    });
+    expect(
+      (await fake.service.listSessions(doc.id)).map(
+        ({ sessionId }) => sessionId,
+      ),
+    ).toEqual(['s1', 'previous']);
+  });
+
   it('holds a canvas prompt until the document sync has finished', async () => {
     let release!: () => void;
     const waitForReady = vi.fn(
