@@ -25,15 +25,17 @@ export function SettingsSwitch({
       className='relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:cursor-not-allowed disabled:opacity-50'
       style={{
         background: checked
-          ? 'var(--dashboard-inverse)'
-          : 'var(--dashboard-control)',
+          ? 'var(--app-switch-track-on, var(--dashboard-inverse))'
+          : 'var(--app-switch-track-off, var(--dashboard-control))',
       }}
     >
       <span
         aria-hidden='true'
         className='absolute left-0.5 size-5 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform'
         style={{
-          background: 'var(--dashboard-raised)',
+          background: checked
+            ? 'var(--app-switch-thumb-on, var(--dashboard-raised))'
+            : 'var(--app-switch-thumb-off, var(--dashboard-raised))',
           transform: checked ? 'translateX(16px)' : 'translateX(0)',
         }}
       />
