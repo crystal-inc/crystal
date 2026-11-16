@@ -1,6 +1,6 @@
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
-use super::tile_space::tile_device_rect;
+use super::tile_space::{screen_world_rect, tile_device_rect};
 use super::{alloc_render_target, BleedScratches, RenderState};
 use crate::render::background::{paint_background, paint_pixel_grid_overlay};
 use crate::render::bleed::{
@@ -19,7 +19,7 @@ use crate::render::{paint_tile, LodFlags, Viewport};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
-use crate::tiles::grid::{Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
+use crate::tiles::grid::{world_to_tiles, Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
 use crate::tiles::pending::TileBatch;
 use crate::tiles::pool::TexturePool;
 use skia_safe::{
@@ -866,7 +866,7 @@ pub(super) fn time_compose_passes(
         }
     } else {
         state.scene_presentation.clear();
-        blit_visible(state, instance_images, instance_hashes, fast_mode);
+        blit_visible(state, instance_images, instance_hashes, fast_mode, canonical_tiles_ready);
     }
     crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
 
@@ -1223,6 +1223,18 @@ fn paint_direct_scene(
     }
     Some(sampled_bytes)
 }
+/// Coverage at the current pixel density, independent of older live textures.
+pub(super) fn current_tiles_cover_view(state: &RenderState) -> bool {
+    let vp = state.content_viewport();
+    let factor = vp.factor();
+    factor.is_finite()
+        && factor > 0.
+        && state.bake_viewport().factor() == factor
+        && world_to_tiles(&screen_world_rect(&vp), vp.scale, vp.dpr)
+            .tiles()
+            .all(|tile| state.textures.contains(tile) && state.bake_factors.get(&tile) == Some(&factor))
+}
+
 /// STALE-SCALE BLIT (Chrome-cc model). Compose every CACHED tile onto the screen
 /// by mapping its baked WORLD region to the CURRENT device rect — so a texture
 /// baked at one scale is drawn STRETCHED to the current continuous scale
@@ -1260,15 +1272,15 @@ pub(super) fn blit_visible(
     instance_images: &ResolvedSnapshots,
     instance_hashes: &InstancePropsHashes,
     fast_mode: bool,
+    canonical_tiles_ready: bool,
 ) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::ComposeVisible,
     );
 
-    // The stale-blit composes ALL cached tiles (any bake factor), culled to the
-    // screen rect below — a "visible tiles" range in the CURRENT space wouldn't
-    // cover stale-factor tiles anyway.
+    // An incomplete view can draw from multiple bake factors. Visibility is
+    // checked in screen space because each factor projects different tile keys.
     let vp = state.viewport;
     let current_factor = vp.factor();
     if state.direct_modifier_paint {
@@ -1297,17 +1309,27 @@ pub(super) fn blit_visible(
     // Order: stale (factor ≠ current) tiles first as the blurry backdrop, then
     // current-factor tiles on top so re-baked tiles sharpen the view progressively.
     // `bake_factors` holds exactly the pool's live keys (kept in lockstep).
+    let mut saw_stale = false;
     let mut staged: Vec<(Tile, f32)> = state
         .bake_factors
         .iter()
-        .map(|(&tile, &bf)| (tile, bf))
+        .map(|(&tile, &bf)| {
+            saw_stale |= bf != current_factor;
+            (tile, bf)
+        })
         .collect();
-    staged.sort_by(|a, b| {
-        let a_current = (a.1 - current_factor).abs() <= f32::EPSILON;
-        let b_current = (b.1 - current_factor).abs() <= f32::EPSILON;
-        // false (stale) sorts before true (current): stale drawn first (under).
-        a_current.cmp(&b_current)
-    });
+    if saw_stale && canonical_tiles_ready && current_tiles_cover_view(state) {
+        // A DPR change can leave old-factor live textures until the end of
+        // this frame. Drawing them under complete current tiles composites
+        // translucent content twice.
+        staged.retain(|&(_, factor)| factor == current_factor);
+    } else if saw_stale {
+        staged.sort_by(|a, b| {
+            let a_current = (a.1 - current_factor).abs() <= f32::EPSILON;
+            let b_current = (b.1 - current_factor).abs() <= f32::EPSILON;
+            a_current.cmp(&b_current)
+        });
+    }
 
     // Split the borrow: the screen canvas + each tile surface are distinct
     // Surfaces, both living in `state` (different fields → no alias). The

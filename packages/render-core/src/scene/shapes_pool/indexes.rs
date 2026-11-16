@@ -24,6 +24,11 @@ impl ShapesPool {
         self.instance_count
     }
 
+    /// Live slice markers have a screen-sized stroke outside their indexed box.
+    pub(crate) fn has_slice_guides(&self) -> bool {
+        self.slice_count > 0
+    }
+
     /// Live count of shapes carrying ≥1 visible effect — gates `bake_effect_leaves`.
     pub fn effect_node_count(&self) -> usize {
         self.effect_node_count
@@ -164,6 +169,7 @@ impl ShapesPool {
             Kind::Text => apply(&mut self.text_count),
             Kind::Image => apply(&mut self.image_count),
             Kind::Instance => apply(&mut self.instance_count),
+            Kind::Slice => apply(&mut self.slice_count),
             _ => {}
         }
         if has_effect {

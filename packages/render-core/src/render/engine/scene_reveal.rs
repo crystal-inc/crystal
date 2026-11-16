@@ -4,6 +4,7 @@ use skia_safe::{
     ClipOp, Color, FilterMode, IRect, Paint, Rect, RoundOut, SamplingOptions, Surface,
 };
 
+use super::compose::{blit_visible, current_tiles_cover_view};
 use super::paint_bounds::{ContextMemo, PaintBoundsWalk};
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
@@ -104,7 +105,7 @@ impl SceneRevealRegion {
         let pan = (vp.tx * factor, vp.ty * factor);
         let output = Rect::from(region.output).with_offset(pan).round();
         if !Rect::from(output).intersects(Rect::from_wh(vp.surface_w, vp.surface_h)) {
-            super::compose::blit_visible(state, images, hashes, fast_mode);
+            blit_visible(state, images, hashes, fast_mode, true);
             return true;
         }
         let Some(tile_fast_mode) = region.tile_fast_mode(state) else {
@@ -115,7 +116,7 @@ impl SceneRevealRegion {
         }
         state.screen.canvas().save();
         state.screen.canvas().clip_irect(output, ClipOp::Difference);
-        super::compose::blit_visible(state, images, hashes, fast_mode);
+        blit_visible(state, images, hashes, fast_mode, true);
         let canvas = state.screen.canvas();
         canvas.restore();
         canvas.save();
@@ -134,17 +135,15 @@ impl SceneRevealRegion {
 }
 
 fn can_reuse_canonical_tiles(state: &RenderState) -> bool {
-    let vp = state.viewport;
-    let factor = vp.factor();
-    if !factor.is_finite()
-        || factor <= 0.
-        || state.bake_viewport().factor() != factor
-        || !state.modifiers.is_empty()
+    if !state.modifiers.is_empty()
         || state.direct_modifier_paint
         || state.compositor_translation.is_some()
         || state.grid.has_dirty()
         || !state.rebake_tiles.is_empty()
         || state.pool.instance_count() > 0
+        // A slice's screen-sized border can reach into the crop from outside
+        // its indexed bounds.
+        || state.pool.has_slice_guides()
         || state.pool.has_backdrop_or_spatial_filter()
         || state.program_users.nodes().next().is_some()
         || !state.retained_prev.generations().is_empty()
@@ -153,9 +152,7 @@ fn can_reuse_canonical_tiles(state: &RenderState) -> bool {
     }
     // Ready means every screen tile has the current pixels and scale,
     // including newly exposed areas after pans and failed/evicted bakes.
-    world_to_tiles(&super::tile_space::screen_world_rect(&vp), vp.scale, vp.dpr)
-        .tiles()
-        .all(|tile| state.textures.contains(tile) && state.bake_factors.get(&tile) == Some(&factor))
+    current_tiles_cover_view(state)
 }
 
 impl Region {
@@ -615,6 +612,202 @@ mod tests {
             &direct,
             "the retained draw keeps the live backdrop",
         );
+    }
+
+    #[test]
+    fn dpr_change_never_composites_old_tiles_below_a_ready_reveal() {
+        let mut state = scene(1.);
+        for id in state.pool.roots().to_vec() {
+            let mut shape = state.pool.get(id).unwrap().clone();
+            shape.x += 1024.;
+            state.pool.upsert(shape);
+        }
+        state.set_viewport(-1024., 0., 1., SIZE.0 as f32, SIZE.1 as f32, 1.);
+        state.set_fast_mode(false);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+        assert_eq!(state.bake_factors.get(&(2, 0)), Some(&1.));
+
+        reveal(&mut state, 2, 1., 0.35);
+        state.set_viewport(-1024., 0., 1., SIZE.0 as f32, SIZE.1 as f32, 2.);
+        state.render(1000., &InstantClock::default());
+        let first_frame = pixels(&mut state);
+        let stale = frame_metrics().stale_tiles_blitted;
+        assert_eq!(state.bake_factors.get(&(4, 0)), Some(&2.));
+        assert!(
+            frame_metrics().ghosts_pruned > 0,
+            "the fixture must have old-scale tiles at compose"
+        );
+        state.direct_paint_plan = None;
+        compose(&mut state, false);
+        let expected = pixels(&mut state);
+        assert_matches(
+            &first_frame,
+            &expected,
+            &format!("first frame after DPR change; {stale} stale tiles"),
+        );
+
+        // Exercise the same transition when both sets are still live at
+        // compose time, after the new scale has complete visible coverage.
+        let mut old = alloc_render_target(&mut state.ctx, 512, 512).unwrap();
+        old.canvas().clear(Color::from_argb(96, 0, 0, 0));
+        state.textures.insert_directly((2, 0), old);
+        state.bake_factors.insert((2, 0), 1.);
+        assert!(can_reuse_canonical_tiles(&state));
+        compose(&mut state, true);
+        assert_matches(
+            &pixels(&mut state),
+            &expected,
+            "current tiles already cover the view",
+        );
+        assert_eq!(frame_metrics().stale_tiles_blitted, 0);
+
+        // The same tile compositor draws the ordinary canvas and must still
+        // bridge a gap when current coverage is incomplete.
+        assert!(state.set_chrome(&[]));
+        compose(&mut state, true);
+        let ordinary_with_old = pixels(&mut state);
+        assert_eq!(frame_metrics().stale_tiles_blitted, 0);
+        super::super::tiles::drop_tile(&mut state, (4, 0));
+        compose(&mut state, false);
+        assert!(
+            frame_metrics().stale_tiles_blitted > 0,
+            "old tiles bridge missed coverage"
+        );
+        super::super::tiles::drop_tile(&mut state, (2, 0));
+        warm(&mut state);
+        assert_matches(
+            &ordinary_with_old,
+            &pixels(&mut state),
+            "ordinary canvas without old-scale underlay",
+        );
+    }
+
+    #[test]
+    fn slice_guide_outside_the_crop_keeps_its_screen_width_stroke() {
+        let mut state = scene(8.);
+        let mut slice = rect(5, 0, 10., 10., 29.4375, 50., 0);
+        slice.kind = Kind::Slice;
+        slice.fills.clear();
+        state.pool.upsert(slice);
+        state
+            .pool
+            .upsert(rect(6, 0, 40., 24., 10., 22., 0xE60020FF));
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+
+        reveal(&mut state, 6, 1., 0.);
+        compose(&mut state, true);
+        let regional = pixels(&mut state);
+        state.direct_paint_plan = None;
+        compose(&mut state, false);
+        assert_matches(
+            &regional,
+            &pixels(&mut state),
+            "external slice guide paints into the reveal crop",
+        );
+
+        state.pool.remove(5);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+        assert!(can_reuse_canonical_tiles(&state));
+    }
+
+    #[test]
+    fn glyph_shadow_cast_from_outside_a_reveal_region_keeps_its_halo() {
+        let mut state = scene(1.);
+        let mut background = state.pool.get(1).unwrap().clone();
+        background.fills[0].paint = ShapePaint::Solid { rgba: 0xAD674AFF };
+        state.pool.upsert(background);
+        let mut title = rect(5, 0, 130., 119., 95., 35., 0);
+        title.kind = Kind::Text;
+        title.fills.clear();
+        title.text = Some(crate::render::test_fixtures::single_text(
+            "Text",
+            0,
+            "inter-400-normal",
+            32.,
+            0x292D32FF,
+        ));
+        title.effects.push(Effect {
+            kind: EffectKind::DropShadow,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            rgba: 0x000000FF,
+            offset: (111., 12.),
+            radius: 39.,
+            spread: 0.,
+            program: None,
+        });
+        state.pool.upsert(title);
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+
+        reveal(&mut state, 2, 1., 0.35);
+        compose(&mut state, true);
+        let regional = pixels(&mut state);
+
+        state.direct_paint_plan = None;
+        compose(&mut state, false);
+        assert_matches(
+            &regional,
+            &pixels(&mut state),
+            "glyph shadow starting outside the region",
+        );
+    }
+
+    #[test]
+    fn hiding_text_also_removes_its_offset_shadow_with_negative_spread() {
+        // The offset shadow can share the glyph's tile or reach into the next.
+        for x in [12., 420.] {
+            let mut state = scene(1.);
+            let mut title = rect(5, 0, x, 12., 75., 35., 0);
+            title.kind = Kind::Text;
+            title.fills.clear();
+            title.text = Some(crate::render::test_fixtures::single_text(
+                "Text",
+                0,
+                "inter-400-normal",
+                32.,
+                0x292D32FF,
+            ));
+            title.effects.push(Effect {
+                kind: EffectKind::DropShadow,
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                rgba: 0x000000FF,
+                offset: (120., 0.),
+                radius: 0.,
+                spread: -120.,
+                program: None,
+            });
+            state.pool.upsert(title);
+            super::super::tiles::reindex_grid(&mut state);
+            warm(&mut state);
+            let visible = pixels(&mut state);
+
+            // Neutral chrome forces the direct oracle on the same visible text.
+            reveal(&mut state, 5, 1., 1.);
+            compose(&mut state, false);
+            assert_matches(
+                &visible,
+                &pixels(&mut state),
+                "canonical tiles include the whole visible shadow",
+            );
+
+            reveal(&mut state, 5, 1., 0.);
+            compose(&mut state, true);
+            let regional = pixels(&mut state);
+            state.direct_paint_plan = None;
+            compose(&mut state, false);
+            let direct = pixels(&mut state);
+            assert_ne!(visible, direct);
+            assert_matches(
+                &regional,
+                &direct,
+                "the offset glyph shadow is hidden with its text",
+            );
+        }
     }
 
     #[test]
