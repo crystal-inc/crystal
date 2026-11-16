@@ -29,6 +29,11 @@ impl ShapesPool {
         self.effect_node_count
     }
 
+    /// True when independent raster regions could change a paint’s inputs.
+    pub(crate) fn has_backdrop_or_spatial_filter(&self) -> bool {
+        self.backdrop_or_spatial_filter_count > 0
+    }
+
     /// Live `Kind::Text` ids — the working set `layout_text_nodes` iterates
     /// (O(nodes-per-kind), not O(scene): only the text nodes, never the whole pool).
     pub fn text_ids(&self) -> impl Iterator<Item = u32> + '_ {
@@ -145,9 +150,9 @@ impl ShapesPool {
     /// in-place upsert overwrites it, and with the NEW shape (delta `+1`) after —
     /// so a kind / effect change is reflected exactly. `delta` is `+1` on insert /
     /// new-state, `-1` on remove / old-state. Takes only the count-relevant fields
-    /// (kind + effect presence) so the caller need not hand over a whole `&Shape`
+    /// (kind and paint requirements) so the caller need not hand over a whole `&Shape`
     /// reference that would clash with a concurrent `&mut self.shapes[idx]` borrow.
-    pub(super) fn adjust_counts(&mut self, kind: &Kind, has_effect: bool, delta: isize) {
+    pub(super) fn adjust_counts(&mut self, kind: &Kind, has_effect: bool, has_filter: bool, delta: isize) {
         let apply = |c: &mut usize| {
             if delta > 0 {
                 *c += 1;
@@ -163,6 +168,9 @@ impl ShapesPool {
         }
         if has_effect {
             apply(&mut self.effect_node_count);
+        }
+        if has_filter {
+            apply(&mut self.backdrop_or_spatial_filter_count);
         }
     }
 

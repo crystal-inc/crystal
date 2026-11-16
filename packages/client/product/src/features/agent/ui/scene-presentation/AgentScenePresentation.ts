@@ -1,4 +1,4 @@
-import { devTrace } from '@repo/shared';
+import { devTrace, getDevTraceStore } from '@repo/shared';
 import type { SceneReveal } from '@repo/renderer';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import type { ScenePresentationReader } from './captureScenePresentation';
@@ -18,6 +18,7 @@ export function createAgentScenePresentation(source: Source) {
   const animation = createAgentSceneAnimation();
   let pending: {
     key: string;
+    serverSequence: number;
     read: ScenePresentationReader;
     ids: readonly string[] | null;
   } | null = null;
@@ -30,8 +31,21 @@ export function createAgentScenePresentation(source: Source) {
   };
   const resolve = (now: number) => {
     if (!pending?.ids) return;
-    const batch = pending.read(pending.ids);
+    const { ids, read, serverSequence } = pending;
+    const started = getDevTraceStore() ? performance.now() : undefined;
+    const batch = read(ids);
     animation.accept(batch, now);
+    if (started !== undefined) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.scene-resolve', () => ({
+        serverSequence,
+        targetCount: ids.length,
+        growingFrames: batch.frames.length,
+        insertedRoots: batch.inserted.length,
+        cancelledFrames: batch.cancelled?.length ?? 0,
+        durationMs,
+      }));
+    }
     if (batch.frames.length)
       devTrace('design-agent.frame-growth', () => ({
         pageId: source.getPageId(),
@@ -49,7 +63,13 @@ export function createAgentScenePresentation(source: Source) {
           return;
         }
         const read = source.captureChanges?.(animation.isPresenting);
-        if (read) pending = { key: rowKey(event), read, ids: null };
+        if (read)
+          pending = {
+            key: rowKey(event),
+            serverSequence: event.serverSequence,
+            read,
+            ids: null,
+          };
       } else if (pending?.key === rowKey(event)) {
         pending.ids = event.targets
           ? event.targets
@@ -60,10 +80,23 @@ export function createAgentScenePresentation(source: Source) {
         expiry = setTimeout(clearPending, 1500);
       }
     },
-    refresh(now: number) {
+    geometryChanged(now: number) {
+      // A layout correction can arrive after the canonical apply. Animation
+      // ticks only advance the presentation of the last resolved geometry.
       resolve(now);
+    },
+    refresh(now: number) {
+      const started = getDevTraceStore() ? performance.now() : undefined;
       const paint = animation.sample(now);
       source.setReveals?.(paint);
+      if (started !== undefined && (wasActive || paint.length > 0)) {
+        const durationMs = performance.now() - started;
+        devTrace('design-agent.scene-reveal', () => ({
+          pendingSequence: pending?.serverSequence ?? null,
+          revealCount: paint.length,
+          durationMs,
+        }));
+      }
       if (wasActive && paint.length === 0)
         devTrace('design-agent.frame-growth-finished', () => ({
           pageId: source.getPageId(),

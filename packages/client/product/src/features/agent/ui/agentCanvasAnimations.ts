@@ -1,4 +1,4 @@
-import { createCacheScope } from '@repo/shared';
+import { createCacheScope, devTrace, getDevTraceStore } from '@repo/shared';
 import { cssToRgba32 } from '@repo/paint';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { readCanvasSelectionToken } from '@/features/editor/core/engine/canvasStyles';
@@ -90,6 +90,7 @@ export function createAgentCanvasAnimations(
   let published = '';
   const publish = () => {
     if (!lease) return;
+    const started = getDevTraceStore() ? performance.now() : undefined;
     const identity = JSON.stringify(
       values.map(({ elapsedMs: _elapsed, ...value }) => value),
     );
@@ -101,6 +102,14 @@ export function createAgentCanvasAnimations(
         elapsedMs: value.elapsedMs + Math.max(0, now() - acceptedAt),
       })),
     );
+    if (started !== undefined) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.animation-publish', () => ({
+        durationMs,
+        instances: values.length,
+        clips: [...new Set(values.map(({ clipId }) => clipId))],
+      }));
+    }
   };
   const rebind = (force = false) => {
     if (disposed) return;

@@ -356,12 +356,7 @@ pub(super) fn paint_subtree_scope(
     // CONCAT — never set_matrix — preserves it.
     canvas.save();
     canvas.concat(&local);
-    let opacity_layer = reveal.is_some_and(|reveal| reveal.opacity < 1.);
-    if opacity_layer {
-        let mut paint = Paint::default();
-        paint.set_alpha_f(reveal.unwrap().opacity);
-        canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&paint));
-    }
+    let opacity_layer = begin_reveal_opacity(canvas, reveal);
 
     // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
     // group's opacity/blend applies to the FINAL (already-blurred) result. One
@@ -484,6 +479,19 @@ pub(super) fn paint_subtree_scope(
     canvas.restore();
     active.leave(id);
     walk_error.map_or_else(|| Ok(captured_group), Err)
+}
+
+pub(super) fn begin_reveal_opacity(
+    canvas: &Canvas,
+    reveal: Option<&crate::scene::chrome_state::ChromeSceneReveal>,
+) -> bool {
+    let Some(reveal) = reveal.filter(|reveal| reveal.opacity < 1.) else {
+        return false;
+    };
+    let mut paint = Paint::default();
+    paint.set_alpha_f(reveal.opacity);
+    canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&paint));
+    true
 }
 
 /// Static decisions of a node scope. Their inputs do not change when only a

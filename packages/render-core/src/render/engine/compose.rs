@@ -19,7 +19,7 @@ use crate::render::{paint_tile, LodFlags, Viewport};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
-use crate::tiles::grid::{Tile, TileGrid, TILE_SIZE};
+use crate::tiles::grid::{Bounds, Tile, TileGrid, TileRange, TILE_SIZE};
 use crate::tiles::pending::TileBatch;
 use crate::tiles::pool::TexturePool;
 use skia_safe::{
@@ -94,11 +94,18 @@ pub(super) enum TileBatchPaint {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum DirectPaintCoverage {
+    ViewportOrigin([u32; 2]),
+    IndexTiles(TileRange),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct DirectPaintPlanKey {
     scene: u64,
     grid: u64,
     selection: u64,
-    viewport: [u32; 6],
+    coverage: DirectPaintCoverage,
+    viewport: [u32; 4],
 }
 
 pub(super) struct DirectPaintPlan {
@@ -831,9 +838,12 @@ pub(super) fn time_compose_passes(
         .expect("render host must supply background before composition");
     paint_background(state.screen.canvas(), background, &vp);
     if !state.chrome.scene_reveals.is_empty() {
-        // Canonical tile caches keep the final scene. Wipes exist only on screen.
         state.scene_presentation.clear();
-        let _ = paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
+        let mut reveal = std::mem::take(&mut state.scene_reveal_region);
+        if !reveal.compose(state, instance_images, instance_hashes, fast_mode, canonical_tiles_ready) {
+            let _ = paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
+        }
+        state.scene_reveal_region = reveal;
     } else if state.scene_presentation.is_pending()
         && state.modifiers.is_empty()
         && !canonical_tiles_ready
@@ -1034,13 +1044,27 @@ fn paint_direct_scene(
     if factor <= 0.0 {
         return None;
     }
+    let world = Bounds {
+        x: -vp.tx,
+        y: -vp.ty,
+        w: vp.surface_w / factor,
+        h: vp.surface_h / factor,
+    };
+    // Without effect bleed, query_paint_region reads exactly the canonical
+    // index tiles. Pan within that range changes the live transform and cull
+    // rect, but neither the ordered tree nor its retained paint bodies.
+    let coverage =
+        if !state.chrome.scene_reveals.is_empty() && state.pool.effect_node_count() == 0 {
+            DirectPaintCoverage::IndexTiles(TileGrid::index_range(&world))
+        } else {
+            DirectPaintCoverage::ViewportOrigin([vp.tx.to_bits(), vp.ty.to_bits()])
+        };
     let key = DirectPaintPlanKey {
         scene: state.pool.scene_revision(),
         grid: state.grid.membership_revision(),
         selection: state.modifiers.translation_group_membership_revision(),
+        coverage,
         viewport: [
-            vp.tx.to_bits(),
-            vp.ty.to_bits(),
             vp.scale.to_bits(),
             vp.dpr.to_bits(),
             vp.surface_w.to_bits(),
@@ -1053,12 +1077,6 @@ fn paint_direct_scene(
         .is_none_or(|plan| plan.key != key)
     {
         let candidates_start = crate::metrics::now();
-        let world = crate::tiles::grid::Bounds {
-            x: -vp.tx,
-            y: -vp.ty,
-            w: vp.surface_w / factor,
-            h: vp.surface_h / factor,
-        };
         let region = query_paint_region(&state.grid, &state.pool, world, factor, &state.modifiers);
         let sampling_outset = region.bucket as f32 / factor;
         let mut candidates = region.candidates;
@@ -1237,7 +1255,7 @@ fn paint_direct_scene(
 /// use `Surface::draw` here because it composites at 1:1 device offset only, with
 /// no scale-stretch; `draw_image_rect` maps the tile image into an arbitrary dest
 /// rect, which is what the stale-scale stretch needs.)
-fn blit_visible(
+pub(super) fn blit_visible(
     state: &mut RenderState,
     instance_images: &ResolvedSnapshots,
     instance_hashes: &InstancePropsHashes,
