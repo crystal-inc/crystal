@@ -2,6 +2,7 @@ import { Settings2 } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { useOpenSettings } from '@/features/settings/useOpenSettings';
 import { AccountMenu } from './AccountMenu';
+import { sidebarAccountControl } from './sidebarAccountControl';
 
 /**
  * Identity anchors a sidebar's foot, the way the AI apps the tray window borrows from keep
@@ -20,7 +21,7 @@ export function SidebarAccount() {
           type='button'
           aria-label='Settings'
           onClick={openSettings}
-          className='flex size-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--dashboard-text-tertiary)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+          className={`${sidebarAccountControl} aspect-square shrink-0 justify-center text-[var(--dashboard-text-tertiary)]`}
         >
           <Settings2 aria-hidden='true' size={16} strokeWidth={1.5} />
         </button>
