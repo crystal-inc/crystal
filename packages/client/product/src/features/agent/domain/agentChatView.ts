@@ -70,7 +70,7 @@ export type AgentChatItemView =
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
       name: string;
-      projectActivity?: 'check' | 'preview' | 'action';
+      projectActivity?: 'check' | 'setup' | 'preview' | 'action';
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
       photoAttributions?: readonly Readonly<AgentPhotoAttribution>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
@@ -173,9 +173,16 @@ export interface AgentChatValue {
 const HIDDEN_AGENT_CHAT_TOOLS: ReadonlySet<string> = new Set([
   'wait_agents',
   'guide',
+  'show_in_chat',
 ]);
 
 type TimelineTool = Extract<AgentTimelineItem, { kind: 'tool' }>;
+
+export function isProjectToolDetail(
+  item: Extract<AgentChatItemView, { kind: 'tool' }>,
+): boolean {
+  return item.projectActivity === 'check' || item.projectActivity === 'setup';
+}
 
 function projectPreviewOutcomes(items: readonly AgentTimelineItem[]) {
   const outcomes = new Map<string, string>();
@@ -205,6 +212,8 @@ function codeProjectChatTool(
   const [action, outcome, attempt] = item.subject?.split(':') ?? [];
   if (action === 'get' || action === 'list')
     return { projectActivity: 'check' as const };
+  if (action === 'set_preview_command' || action === 'register_preview_process')
+    return { projectActivity: 'setup' as const };
   if (action !== 'open_preview') return { projectActivity: 'action' as const };
   const settled =
     outcome === 'waiting' && attempt ? outcomes.get(attempt) : undefined;
@@ -327,7 +336,13 @@ function itemViews(
           {
             kind: 'tool',
             key: `${prefix}${agentTimelineItemKey(item)}`,
-            label: agentToolCardLabel(project ? { ...item, ...project } : item),
+            label: agentToolCardLabel({
+              name: item.name,
+              subject: project?.subject ?? item.subject,
+              count: item.count,
+              status: item.status,
+              hasPreview: item.lookAssetRefs.length > 0,
+            }),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
             status: item.status,
             detail: agentToolCardDetail(item),

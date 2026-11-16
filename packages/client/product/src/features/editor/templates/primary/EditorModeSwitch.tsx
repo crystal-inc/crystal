@@ -2,6 +2,7 @@ import { Code, PenTool } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { EditorMode } from '@/features/editor/core/code-mode/codeModePresentation';
+import { TOP_BAR_BUTTON_HOVER_CLASS_NAME } from './topBarStyles';
 import './editorModeSwitch.css';
 
 export function EditorModeSwitch({
@@ -26,7 +27,11 @@ export function EditorModeSwitch({
               aria-label={value === 'design' ? 'Design' : 'Code'}
               aria-pressed={mode === value}
               onClick={() => onChange(value)}
-              className={`inline-flex h-7 w-8 items-center justify-center rounded-md ${mode === value ? 'bg-app-surface text-foreground shadow-sm' : 'text-app-label-muted hover:text-foreground'}`}
+              className={`inline-flex h-7 w-8 items-center justify-center rounded-md ${
+                mode === value
+                  ? 'bg-app-surface text-foreground shadow-sm'
+                  : `text-[var(--page-tab-resource-icon)] transition-colors ${TOP_BAR_BUTTON_HOVER_CLASS_NAME}`
+              }`}
             >
               {value === 'design' ? (
                 <PenTool size={16} strokeWidth={1.75} aria-hidden='true' />

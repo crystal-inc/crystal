@@ -262,14 +262,19 @@ it('offers the source chooser when the connected folder can no longer be opened'
   expect(screen.getByRole('button', { name: 'Choose folder' })).toBeTruthy();
   expect(execute.mock.calls.map((call) => call[1].action)).toEqual(['get']);
 });
-it('routes repository setup to chat', async () => {
-  const { user, focusChat, execute } = await setup();
-  await user.click(
-    screen.getByRole('button', { name: 'Paste a repository link in chat.' }),
-  );
-  expect(focusChat).toHaveBeenCalledOnce();
-  expect(execute).not.toHaveBeenCalled();
-});
+it.each(['ask in chat', 'Paste a repository link in chat.'])(
+  'focuses chat from the project chooser via "%s"',
+  async (label) => {
+    const { user, focusChat, execute } = await setup(true);
+    const buildHint = screen.getByRole('button', { name: 'ask in chat' });
+    expect(buildHint.closest('p')?.textContent).toBe(
+      'Select a frame on the canvas, then ask in chat to build it.',
+    );
+    await user.click(screen.getByRole('button', { name: label }));
+    expect(focusChat).toHaveBeenCalledOnce();
+    expect(execute).not.toHaveBeenCalled();
+  },
+);
 
 it('uses the existing canvas instead of a scratch tile and switches without starting a project', async () => {
   const { user, execute } = await setup(true);

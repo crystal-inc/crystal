@@ -12,6 +12,7 @@ import preflightCss from 'tailwindcss/preflight.css?raw';
 import utilitiesCss from 'tailwindcss/utilities.css?raw';
 import videoUrl from './fixtures/clip.webm?url';
 import { FilePreview } from '@/shared/file-preview/FilePreview';
+import { browserOverlayRegions } from '@/features/editor/ui/editor/components/browserOverlayRegions';
 
 it('fits and zooms original media, controls real video playback, and keeps the overlay full screen', async () => {
   await page.viewport(1280, 900);
@@ -55,6 +56,8 @@ it('fits and zooms original media, controls real video playback, and keeps the o
   };
   const image = () =>
     document.querySelector<HTMLImageElement>('[role="dialog"] img')!;
+  const browserRegions = () =>
+    browserOverlayRegions(host, new DOMRect(0, 0, 1280, 900), () => {});
   try {
     show(1600, 900);
     await page.getByRole('button', { name: 'Open image: Test image' }).click();
@@ -76,8 +79,20 @@ it('fits and zooms original media, controls real video playback, and keeps the o
     color.fillStyle = getComputedStyle(backdrop).backgroundColor;
     color.fillRect(0, 0, 1, 1);
     expect([...color.getImageData(0, 0, 1, 1).data]).toEqual([0, 0, 0, 204]);
+    expect(browserRegions()).toEqual([
+      expect.objectContaining({ kind: 'backdrop', interactive: true }),
+      expect.objectContaining({ kind: 'cutout', height: expect.any(Number) }),
+      expect.objectContaining({ kind: 'cutout', width: fitted.width }),
+    ]);
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     expect(image().getBoundingClientRect().width).toBeGreaterThan(fitted.width);
+    expect(browserRegions()).toContainEqual(
+      expect.objectContaining({
+        kind: 'cutout',
+        width: viewport.getBoundingClientRect().width,
+        height: viewport.getBoundingClientRect().height,
+      }),
+    );
     expect(
       image().getBoundingClientRect().width /
         image().getBoundingClientRect().height,
@@ -147,12 +162,16 @@ it('fits and zooms original media, controls real video playback, and keeps the o
       .toBeGreaterThan(fitted.width);
     expect(wheel.defaultPrevented).toBe(true);
     await page.getByRole('button', { name: 'Close image preview' }).click();
+    expect(browserRegions()).toEqual([]);
     show(80, 40);
     await page.getByRole('button', { name: 'Open image: Test image' }).click();
     style();
     await expect.poll(() => image().naturalWidth).toBe(80);
     expect(image().getBoundingClientRect().width).toBe(80);
     expect(image().getBoundingClientRect().height).toBe(40);
+    expect(browserRegions()).toContainEqual(
+      expect.objectContaining({ kind: 'cutout', width: 80, height: 40 }),
+    );
     document.querySelector('[aria-label="Image viewport"]')!.dispatchEvent(
       new WheelEvent('wheel', {
         deltaY: 100,

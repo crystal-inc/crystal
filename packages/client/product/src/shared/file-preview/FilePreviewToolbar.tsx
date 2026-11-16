@@ -24,6 +24,7 @@ export function FilePreviewToolbar({
   return (
     <div
       data-preview-content
+      data-browser-overlay=''
       role='toolbar'
       aria-label={`${kind} preview controls`}
       style={PANEL_SURFACE_STYLE}

@@ -29,9 +29,12 @@ it('uses compact named icons and preserves the narrow-header mode selector', asy
   const header = document.createElement('div');
   header.setAttribute('data-editor-canvas-titlebar', '');
   header.style.cssText = 'display:flex;width:1000px';
+  const colors = document.createElement('div');
+  colors.style.cssText =
+    'color:var(--page-tab-resource-icon);background-color:var(--app-control-hover-bg)';
   const styles = document.createElement('style');
   document.head.append(styles);
-  document.body.append(header);
+  document.body.append(header, colors);
   const root = createRoot(header);
   const onChange = vi.fn();
   const render = (mode: 'design' | 'code') => {
@@ -46,6 +49,23 @@ it('uses compact named icons and preserves the narrow-header mode selector', asy
   };
   const visible = (element: Element) =>
     element.getBoundingClientRect().width > 0;
+  const checkInactiveHover = async (button: HTMLButtonElement) => {
+    await expect.poll(() => getComputedStyle(button).color).toBe(
+      getComputedStyle(colors).color,
+    );
+    await expect.poll(() => getComputedStyle(button).backgroundColor).toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+    await page
+      .getByRole('button', { name: button.ariaLabel!, exact: true })
+      .hover();
+    await expect.poll(() => getComputedStyle(button).backgroundColor).toBe(
+      getComputedStyle(colors).backgroundColor,
+    );
+    await expect.poll(() => getComputedStyle(button).color).toBe(
+      getComputedStyle(header.querySelector('[aria-pressed=true]')!).color,
+    );
+  };
   try {
     render('design');
     const group = header.querySelector('[role=group]')!;
@@ -60,13 +80,15 @@ it('uses compact named icons and preserves the narrow-header mode selector', asy
     for (const button of [design, code]) {
       expect(button.textContent).toBe('');
       expect(button.querySelector('svg')).not.toBeNull();
-      expect(button.title).toBe(button.getAttribute('aria-label'));
+      expect(button.hasAttribute('data-tooltip-trigger')).toBe(true);
     }
     expect(design.getAttribute('aria-pressed')).toBe('true');
+    await checkInactiveHover(code);
     code.click();
     expect(onChange).toHaveBeenLastCalledWith('code');
     render('code');
     expect(code.getAttribute('aria-pressed')).toBe('true');
+    await checkInactiveHover(design);
     design.click();
     expect(onChange).toHaveBeenLastCalledWith('design');
 
@@ -83,6 +105,7 @@ it('uses compact named icons and preserves the narrow-header mode selector', asy
   } finally {
     flushSync(() => root.unmount());
     header.remove();
+    colors.remove();
     styles.remove();
   }
 });

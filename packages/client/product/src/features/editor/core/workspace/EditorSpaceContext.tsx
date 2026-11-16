@@ -1626,16 +1626,6 @@ function useOwnedEditorSpace(
       content.close();
       return false;
     },
-    isCodePipContent(content: EditorPaneContent) {
-      const shown = currentPresentation();
-      const pip = shown?.codeMode?.getPipView();
-      return (
-        !!shown &&
-        isCodePresentationActive() &&
-        pip?.kind === 'browser' &&
-        codeBrowserContent(shown, currentCodeBrowsers(), pip.id) === content
-      );
-    },
     selectExistingCodeProjectPreview(
       project: CodeProjectReference,
       main?: boolean,

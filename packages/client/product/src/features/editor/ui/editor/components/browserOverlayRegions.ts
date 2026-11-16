@@ -33,6 +33,25 @@ function backdropColor(css: string): readonly [number, number, number, number] {
   return color;
 }
 
+function overlayBounds(
+  element: HTMLElement,
+  observe: (element: HTMLElement) => void,
+): DOMRect {
+  const bounds = element.getBoundingClientRect();
+  const viewport = element.closest<HTMLElement>('[data-browser-overlay-clip]');
+  if (!viewport) return bounds;
+  observe(viewport);
+  const clip = viewport.getBoundingClientRect();
+  const left = Math.max(bounds.left, clip.left);
+  const top = Math.max(bounds.top, clip.top);
+  return new DOMRect(
+    left,
+    top,
+    Math.min(bounds.right, clip.right) - left,
+    Math.min(bounds.bottom, clip.bottom) - top,
+  );
+}
+
 /** One composition policy for every browser pane and shared overlay.
  * Full-screen modal backdrops are not opaque holes: only their actual panel
  * cuts through the guest. The native backdrop preserves the live page beneath. */
@@ -52,7 +71,7 @@ export function browserOverlayRegions(
     observe(element);
     const style = getComputedStyle(element);
     if (style.visibility === 'hidden' || style.display === 'none') return;
-    const bounds = element.getBoundingClientRect();
+    const bounds = overlayBounds(element, observe);
     if (
       bounds.width <= 0 ||
       bounds.height <= 0 ||
@@ -123,7 +142,9 @@ export function browserOverlayRegions(
       const panel = overlay.querySelector<HTMLElement>(
         ':scope > [data-dialog-surface]',
       );
-      if (panel) surfaces.add(panel);
+      // A transparent stage can mark its painted elements individually.
+      if (panel && !panel.querySelector('[data-browser-overlay-content]'))
+        surfaces.add(panel);
     } else if (overlay === browserPip) {
       // Keep the guest painted inside the read-only miniature. Input goes to
       // its swap surface, while browsers underneath use the frame as a cutout.

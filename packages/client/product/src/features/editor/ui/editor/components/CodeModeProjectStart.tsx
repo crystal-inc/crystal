@@ -29,6 +29,23 @@ export function CodeModeProjectStart({
         <h2 className='text-display font-medium tracking-tight'>
           Start a project
         </h2>
+        {available && (
+          <p className='mt-2 text-label text-app-label-muted'>
+            Select a frame on the canvas, then{' '}
+            {onFocusChat ? (
+              <button
+                type='button'
+                className='cursor-pointer underline decoration-current/40 underline-offset-3 hover:text-foreground hover:decoration-current'
+                onClick={onFocusChat}
+              >
+                ask in chat
+              </button>
+            ) : (
+              'ask in chat'
+            )}{' '}
+            to build it.
+          </p>
+        )}
         <div className='code-mode-project-start__actions mt-3.5'>
           <Button
             variant='primary'

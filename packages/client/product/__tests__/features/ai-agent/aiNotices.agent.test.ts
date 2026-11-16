@@ -101,6 +101,28 @@ describe('agent copy', () => {
     },
   );
 
+  it('labels browser activity and captured previews in chat', () => {
+    const browser = { name: 'browser', subject: null, count: 0 };
+    expect(agentToolCardLabel({ ...browser, status: 'running' })).toBe(
+      'Using browser',
+    );
+    expect(
+      agentToolCardLabel({ ...browser, status: 'completed', hasPreview: true }),
+    ).toBe('Browser preview');
+    expect(agentToolGroupLabel({ name: 'browser', status: 'completed' })).toBe(
+      'Browser activity',
+    );
+  });
+
+  it.each([
+    ['assets', 'Checking assets'],
+    ['unrecognized_internal_tool', 'Using tool'],
+  ])('uses a readable title for %s', (name, label) => {
+    expect(
+      agentToolCardLabel({ name, subject: null, count: 0, status: 'running' }),
+    ).toBe(label);
+  });
+
   it.each([
     ['running', 'Subagents working'],
     ['completed', 'Waited for subagents'],
