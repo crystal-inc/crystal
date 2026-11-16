@@ -2545,12 +2545,21 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
       Number.parseFloat(card.style.top) +
       Number.parseFloat(card.style.height) / 2;
     fireEvent.pointerMove(window, { clientX, clientY });
-    expect(card.hasAttribute('data-space-dock-hit')).toBe(true);
+    expect(
+      card.hasAttribute('data-space-dock-hit') ||
+        (target === 'pip' &&
+          document.querySelector('[data-code-pip-drop-hit]') !== null),
+    ).toBe(true);
     fireEvent.pointerUp(window, { clientX, clientY });
   };
-  startDrag(newTab);
-  expect(document.querySelector('[data-space-dock-target="pip"]')).toBeNull();
-  fireEvent.pointerUp(window, { clientX: 500, clientY: 200 });
+  dragTo(newTab, 'pip');
+  expect(strip.getByRole('tab', { name: 'New tab' })).toBe(newTab);
+  expect(referencesTab.getAttribute('aria-selected')).toBe('true');
+  expect(
+    screen.getByRole('region', { name: 'App preview' }).textContent,
+  ).toContain('Start a project');
+  dragTo(canvasTab, 'pip');
+  fireEvent.click(newTab);
 
   fireEvent.pointerDown(references, { button: 0, clientX: 150, clientY: 20 });
   fireEvent.pointerMove(window, { clientX: 500, clientY: 200 });
@@ -2881,12 +2890,18 @@ it('shows PiP in Code tab menus and only a close button on Space tabs', async ()
   );
   fireEvent.click(strip.getByRole('button', { name: 'New tab options' }));
   expect(screen.queryByRole('menuitem', { name: 'Open in split' })).toBeNull();
+  const newTab = strip.getByRole('tab', { name: 'New tab' });
+  const openNewTabInPip = screen.getByRole('menuitem', { name: 'Open in PiP' });
+  expect(openNewTabInPip.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(openNewTabInPip);
   expect(
-    screen
-      .getByRole('menuitem', { name: 'Open in PiP' })
-      .hasAttribute('disabled'),
-  ).toBe(true);
-  fireEvent.click(strip.getByRole('button', { name: 'New tab options' }));
+    strip.getByRole('tab', { name: pageName, selected: true }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('region', { name: 'App preview' }).textContent,
+  ).toContain('Start a project');
+  expect(strip.getByRole('tab', { name: 'New tab' })).toBe(newTab);
+  fireEvent.click(newTab);
 
   const canvasOptions = strip.getByRole('button', {
     name: `${pageName} options`,

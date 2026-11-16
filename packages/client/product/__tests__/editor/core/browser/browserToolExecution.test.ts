@@ -151,7 +151,6 @@ function fixture({
           )
           .flatMap((pane) => pane.tabs)
           .concat(codePip ? [codePip] : []),
-      isCodePipContent: (tab: EditorPaneContent) => tab === codePip,
       getVisibleContents: () =>
         panes.flatMap((pane) =>
           !pane.hidden &&
@@ -584,6 +583,46 @@ it('captures an existing hidden Space browser without revealing or focusing its 
   expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
     result: { views: [{ selected: false, visible: false, focused: false }] },
   });
+  expect(f.guests).toHaveLength(1);
+});
+
+it('reloads a hidden browser without revealing its space or changing the selected tab', async () => {
+  const f = fixture({ managed: true });
+  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'hidden');
+  const pane = { ...f.panes[0]!, hidden: true, activeViewId: 'another-tab' };
+  f.panes[0] = pane;
+  f.setAnchor('split:another-space');
+  f.focus('another-tab');
+
+  const work = f.execute(
+    { action: 'reload', viewId: 'browser:hidden' },
+    'reload-hidden',
+  );
+  const result = expect(work).resolves.toMatchObject({
+    result: { title: 'Reloaded', selected: false, visible: false, focused: false },
+    image,
+  });
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  f.guests[0]!.finishReload!();
+  await result;
+  expect(f.panes[0]).toBe(pane);
+  expect(f.guests).toHaveLength(1);
+});
+
+it('leaves an unloaded background tab alone when asked to reload', async () => {
+  const f = fixture({ managed: true });
+  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'active');
+  const unloaded = f.create('http://localhost:5173/settings', 'unloaded')!;
+  const active = f.panes[0]!;
+  const pane = { ...active, tabs: [...active.tabs, unloaded] };
+  f.panes[0] = pane;
+
+  await expect(
+    f.execute({ action: 'reload', viewId: 'unloaded' }, 'reload-unloaded'),
+  ).rejects.toThrow('the browser tab has not loaded yet');
+  expect(f.panes[0]).toBe(pane);
   expect(f.guests).toHaveLength(1);
 });
 

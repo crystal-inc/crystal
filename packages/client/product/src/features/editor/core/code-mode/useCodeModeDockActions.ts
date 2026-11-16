@@ -103,12 +103,6 @@ export function useCodeModeDockActions() {
 
   const openInPip = (view: CodeModeTab) => {
     if (!owner || !editor || owner.getMode() !== 'code') return;
-    if (
-      view.kind === 'browser' &&
-      view.id === null &&
-      !editor.presentation?.content
-    )
-      return;
     const base = designTab(null);
     const target = view.kind === 'design' ? designTab(view.id) : undefined;
     if (view.kind === 'design' && !target) return;

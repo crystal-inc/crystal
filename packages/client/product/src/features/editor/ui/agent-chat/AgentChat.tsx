@@ -42,11 +42,12 @@ import {
   PROJECT_ACTIVITY_LABEL,
 } from '@/features/ai-agent/domain/aiNotices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
-import type {
-  AgentChatItemView,
-  AgentChatMeta,
-  AgentChatTurnView,
-  AgentChatValue,
+import {
+  isProjectToolDetail,
+  type AgentChatItemView,
+  type AgentChatMeta,
+  type AgentChatTurnView,
+  type AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
 import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
@@ -547,7 +548,7 @@ function WorkBlock({
 }) {
   const grouped = groupConsecutiveAgentTools(block.items);
   const onlyItem = grouped.length === 1 ? grouped[0] : undefined;
-  if (onlyItem?.kind === 'tool' && onlyItem.projectActivity !== 'check') {
+  if (onlyItem?.kind === 'tool' && !isProjectToolDetail(onlyItem)) {
     const isCurrent = heldLabel
       ? heldLabel === activityLabel(onlyItem)
       : current?.key === onlyItem.key && current.label === onlyItem.label;
@@ -587,7 +588,7 @@ function WorkBlock({
     );
   }
   const last = block.items.findLast(
-    (item) => item.kind !== 'tool' || item.projectActivity !== 'check',
+    (item) => item.kind !== 'tool' || !isProjectToolDetail(item),
   );
   const label = last
     ? last.kind === 'notice'

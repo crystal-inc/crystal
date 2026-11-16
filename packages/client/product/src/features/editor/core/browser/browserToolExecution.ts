@@ -27,7 +27,6 @@ interface BrowserEditor {
   getContents(workspaceKey?: string): readonly EditorPaneContent[];
   getVisibleContents(): readonly EditorPaneContent[];
   getPresentedContent?(): EditorPaneContent | null;
-  isCodePipContent?(content: EditorPaneContent): boolean;
   getAnchor(): string | null;
   getMainAnchor(): string | null;
   getFocusedViewId?(): string | null;
@@ -223,15 +222,17 @@ export function createBrowserToolExecution(deps: {
           }, maxWaitMs);
         done();
       });
-    const canOperateInPlace =
-      browser.getSession() !== null &&
-      (input.action === 'screenshot' ||
-        (input.action === 'reload' && editor.isCodePipContent?.(owned)));
+    const hasSession = browser.getSession() !== null;
+    const shown =
+      editor.getPresentedContent?.() === owned ||
+      editor.getVisibleContents().includes(owned);
+    if (input.action === 'reload' && !hasSession && !shown)
+      throw new Error('browser-unavailable: the browser tab has not loaded yet');
     const reveal =
       (created && editor.tabsOwned) ||
-      (!canOperateInPlace &&
-        editor.getPresentedContent?.() !== owned &&
-        !editor.getVisibleContents().includes(owned));
+      (!shown &&
+        input.action !== 'reload' &&
+        !(input.action === 'screenshot' && hasSession));
     if (reveal && !editor.revealSpaceView(id)) {
       const pane = paneFor(owned);
       if (!pane || !isCurrentPane(pane))

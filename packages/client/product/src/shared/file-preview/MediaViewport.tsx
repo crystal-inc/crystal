@@ -183,6 +183,7 @@ export function MediaViewport({
   };
   return (
     <div
+      data-browser-overlay-content={kind === 'image' ? '' : undefined}
       onClick={closeFromBackground}
       onPointerDownCapture={() => {
         if (!drag.current) moved.current = false;
@@ -239,6 +240,7 @@ export function MediaViewport({
       />
       <div
         ref={bindViewport}
+        data-browser-overlay-clip={kind === 'image' ? '' : undefined}
         role='group'
         aria-label={`${kind === 'image' ? 'Image' : 'Video'} viewport`}
         tabIndex={0}
@@ -289,6 +291,7 @@ export function MediaViewport({
         {kind === 'image' ? (
           <img
             ref={bindMedia}
+            data-browser-overlay=''
             src={src}
             alt={alt}
             draggable={false}

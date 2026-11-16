@@ -404,6 +404,10 @@ const WAIT_AGENTS_LABELS: ActivityLabels = {
   running: 'Subagents working',
   completed: 'Waited for subagents',
 };
+const BROWSER_ACTIVITY_LABELS: ActivityLabels = {
+  running: 'Using browser',
+  completed: 'Browser activity',
+};
 
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
 const COMMAND_LABELS: ActivityLabels = {
@@ -480,17 +484,24 @@ export function agentToolCardLabel(
     subject: string | null;
     count: number;
     status: AgentToolCardStatus;
+    hasPreview?: boolean;
   }>,
 ): string {
   if (input.name === 'code_project')
     return codeProjectLabel(input.subject, input.status);
   if (input.name === 'manage_agents') return agentManagementLabel(input);
+  if (input.name === 'browser')
+    return input.hasPreview && input.status === 'completed'
+      ? 'Browser preview'
+      : activityLabelForStatus(BROWSER_ACTIVITY_LABELS, input.status);
   return activityLabelForStatus(
     (input.name === 'wait_agents'
       ? WAIT_AGENTS_LABELS
       : input.name === 'search_images'
         ? IMAGE_SEARCH_LABELS
-        : NATIVE_TOOL_LABELS[input.name]) ?? {
+        : Object.hasOwn(NATIVE_TOOL_LABELS, input.name)
+          ? NATIVE_TOOL_LABELS[input.name]
+          : undefined) ?? {
       running: agentToolRunningLabel(input),
     },
     input.status,
@@ -539,8 +550,9 @@ function agentToolRunningLabel({
   subject: string | null;
 }>): string {
   if (AGENT_IMAGE_TOOLS.includes(name)) return AGENT_IMAGE_TOOL_LABEL;
-  if (name.startsWith('native:')) return 'Using tool';
   switch (name) {
+    case 'assets':
+      return 'Checking assets';
     case 'read':
       return subject ? `Reading: ${subject}` : 'Reading page';
     case 'edit':
@@ -562,7 +574,7 @@ function agentToolRunningLabel({
     case 'ask_parent':
       return 'Asking for clarification';
     default:
-      return subject ? `${name}: ${subject}` : name;
+      return 'Using tool';
   }
 }
 

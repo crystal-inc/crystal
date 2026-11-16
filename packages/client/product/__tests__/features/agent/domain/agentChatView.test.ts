@@ -307,6 +307,32 @@ describe('agent chat view', () => {
       buildAgentChatView({ timeline, pending: [] })[0]!.items,
     ).toHaveLength(1);
   });
+  it('uses the browser preview label for a captured image in chat history', () => {
+    const browser = {
+      name: 'browser',
+      toolCallId: 'capture',
+      subject: null,
+      count: 0,
+    };
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at({ kind: 'tool.started', step: 1, ...browser }),
+      at({
+        kind: 'artifact.available',
+        toolCallId: browser.toolCallId,
+        artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+      }),
+      at({
+        kind: 'tool.completed',
+        ...browser,
+        changedIds: [],
+        lint: null,
+      }),
+    ]);
+    expect(
+      buildAgentChatView({ timeline, pending: [] })[0]?.items,
+    ).toMatchObject([{ label: 'Browser preview', lookAssetRefs: [asset] }]);
+  });
+
   it('carries photo credit and the image description to the tool card', () => {
     const photoAttribution = {
       credit: 'Photo by Ana Example on Pexels',

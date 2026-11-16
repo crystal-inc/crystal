@@ -12,7 +12,11 @@ import {
   useCodeModeDockActions,
 } from '@/features/editor/core/code-mode/useCodeModeDockActions';
 import { useCodeModeTabDrag } from '@/features/editor/core/code-mode/useCodeModeTabDrag';
-import { sameCodeTab } from '@/features/editor/core/code-mode/codeModePresentation';
+import {
+  CODE_CANVAS_TAB,
+  CODE_PROJECT_TAB,
+  sameCodeTab,
+} from '@/features/editor/core/code-mode/codeModePresentation';
 import { PaneTabs } from './PaneTabs';
 import { SpaceDockPreview } from './SpaceDockPreview';
 
@@ -46,13 +50,13 @@ export function CodePreviewTabs({
   const views = [
     {
       id: projectTabId,
-      view: { kind: 'browser', id: null } as const,
+      view: CODE_PROJECT_TAB,
       tab: project ?? undefined,
       label: NEW_TAB_TITLE,
     },
     {
       id: `${canvasPanelId}-${canvasTab?.id ?? 'base'}`,
-      view: { kind: 'design', id: null } as const,
+      view: CODE_CANVAS_TAB,
       tab: undefined,
       label: canvasTab?.title ?? 'Canvas',
     },
@@ -87,7 +91,6 @@ export function CodePreviewTabs({
         acceptsPageDrop
         tabs={views.map(({ id, view, tab, label }) => {
           const viewId = view.id;
-          const canDock = view.kind === 'design' || !!tab;
           const canCloseProject =
             viewId !== null &&
             !!tab?.adapter.browser?.codeProject &&
@@ -103,11 +106,10 @@ export function CodePreviewTabs({
             id,
             tab,
             label,
-            draggable: canDock,
             menu: {
               close: closeCanvas ?? closeProject,
               pip: {
-                open: canDock ? () => actions.openInPip(view) : undefined,
+                open: () => actions.openInPip(view),
               },
             },
             panelId: sameCodeTab(view, owner.getScreenView('app'))

@@ -779,8 +779,13 @@ export function foldAgentEvent(
       event.payload.kind === 'device.recovery')
   )
     return { ...timeline, lastSeq: event.seq };
+  // User-facing cards follow publication order in the visible turn, even
+  // when a child session produced them.
+  const publishesCard =
+    event.payload.kind === 'artifact.available' &&
+    event.payload.artifact.kind === 'ui';
   const projected =
-    event.sessionPath.length === 0
+    event.sessionPath.length === 0 || publishesCard
       ? applyToTurn(
           current,
           event.payload,

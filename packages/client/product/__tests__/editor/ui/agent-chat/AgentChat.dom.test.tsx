@@ -3820,6 +3820,131 @@ describe('tool grouping and search disclosure', () => {
   });
 });
 
+it.each(['root', 'child'] as const)(
+  'keeps an action card in the live activity and moves it below the completed reply (%s)',
+  (scope) => {
+    const base = value();
+    const publishScope = scope === 'child' ? ['child'] : [];
+    const event = (
+      seq: number,
+      payload: AgentSessionEventPayload,
+      sessionPath: string[] = [],
+    ): AgentSessionEvent => ({
+      seq,
+      payload,
+      turnId: sessionPath.length ? 'child-turn' : 'ui-turn',
+      sessionPath,
+      createdAt: '2026-11-05T00:00:00Z',
+    });
+    const events = [
+      event(1, { kind: 'turn.started', ordinal: 1 }),
+      event(2, {
+        kind: 'agent.spawned',
+        childSessionId: 'child',
+        childTurnId: 'child-turn',
+        toolCallId: 'spawn',
+        index: 0,
+        frameId: null,
+        name: 'Assistant',
+        brief: 'Prepare a preview',
+        modelId: 'test',
+      }),
+      event(3, {
+        kind: 'message.completed',
+        step: 0,
+        text: 'The hero is ready.',
+      }),
+      event(
+        4,
+        {
+          kind: 'tool.started',
+          step: 1,
+          toolCallId: 'publish',
+          name: 'show_in_chat',
+          subject: null,
+          count: 0,
+        },
+        publishScope,
+      ),
+      event(
+        5,
+        {
+          kind: 'artifact.available',
+          toolCallId: 'publish',
+          artifact: {
+            kind: 'ui',
+            component: 'action-card',
+            id: 'ui:milestone',
+            title: 'Visit preview',
+            action: { type: 'open-browser', url: 'https://example.com' },
+            references: [],
+          },
+        },
+        publishScope,
+      ),
+      event(6, {
+        kind: 'message.completed',
+        step: 1,
+        text: 'The remaining sections are ready.',
+      }),
+    ];
+    const renderTimeline = (events: AgentSessionEvent[]) => {
+      const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, events);
+      const turns = buildAgentChatView({ timeline, pending: [] });
+      return (
+        <AgentChat.Provider
+          value={{
+            ...base,
+            state: { ...base.state, turns, artifacts: timeline.artifacts },
+          }}
+        >
+          <AgentChat.Timeline />
+        </AgentChat.Provider>
+      );
+    };
+    const { rerender } = render(renderTimeline(events));
+    const card = screen.getByText('Visit preview');
+    expect(screen.queryByText(/show_in_chat/)).toBeNull();
+    const before = screen.getByText('The hero is ready.');
+    const after = screen.getByText('The remaining sections are ready.');
+    expect(card.closest('[aria-label="Agent activity"]')).not.toBeNull();
+    expect(
+      before.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      card.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+
+    rerender(
+      renderTimeline([
+        ...events,
+        event(
+          7,
+          {
+            kind: 'tool.completed',
+            toolCallId: 'publish',
+            name: 'show_in_chat',
+            subject: null,
+            count: 0,
+            changedIds: [],
+            lint: null,
+          },
+          publishScope,
+        ),
+        event(8, { kind: 'turn.completed' }),
+      ]),
+    );
+    const moved = screen.getByText('Visit preview');
+    const reply = screen.getByText('The remaining sections are ready.');
+    expect(screen.queryByText(/show_in_chat/)).toBeNull();
+    expect(moved.closest('[aria-label="Agent activity"]')).toBeNull();
+    expect(
+      reply.compareDocumentPosition(moved) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(screen.getAllByRole('button', { name: 'Open' })).toHaveLength(1);
+  },
+);
+
 it.each([
   null,
   'Done.',
@@ -4028,4 +4153,52 @@ it('shows preview progress in chat and keeps project checks inside the disclosur
   expect(
     within(work).getByRole('group', { name: 'Checked project' }),
   ).toBeTruthy();
+});
+
+it.each([
+  ['set_preview_command', 'Configuring preview'],
+  ['register_preview_process', 'Connecting to preview'],
+])('shows %s only in the tool details', async (subject, label) => {
+  const chat = value();
+  const user = userEvent.setup();
+  const payloads: AgentSessionEventPayload[] = [
+    { kind: 'turn.started', ordinal: 1 },
+    {
+      kind: 'tool.started',
+      step: 0,
+      toolCallId: 'setup',
+      name: 'code_project',
+      subject,
+      count: 0,
+    },
+  ];
+  const timeline = foldAgentEvents(
+    EMPTY_AGENT_TIMELINE,
+    payloads.map((payload, index) => ({
+      seq: index + 1,
+      turnId: 'project-setup',
+      sessionPath: [],
+      createdAt: '2026-10-27T22:00:00.000Z',
+      payload,
+    })),
+  );
+  render(
+    <AgentChat.Provider
+      value={{
+        ...chat,
+        state: {
+          ...chat.state,
+          turns: buildAgentChatView({ timeline, pending: [] }),
+        },
+      }}
+    >
+      <AgentChat.Timeline />
+    </AgentChat.Provider>,
+  );
+  const work = screen.getByRole('group', { name: 'Work between messages' });
+  const summary = work.querySelector('summary')!;
+  expect(summary.textContent).toBe('Thinking…');
+  expect(work.hasAttribute('open')).toBe(false);
+  await user.click(summary);
+  expect(within(work).getByRole('group', { name: label })).toBeTruthy();
 });
