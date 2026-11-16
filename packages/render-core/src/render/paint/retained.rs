@@ -372,19 +372,31 @@ impl Program {
         active.leave(id);
         Some(())
     }
-    /// Record the bodies of `ids` again, in place. A node keeps its geometry,
-    /// scope and order; only what its body draws is replaced.
+    /// Replace the recorded bodies and any bounds derived from their resources.
+    /// The node transforms and ordered tree are unchanged.
     fn recompile_bodies(&mut self, pass: &PaintPass, ids: &HashSet<u32>, cap: usize) -> Option<()> {
         for index in 0..self.nodes.len() {
             let node = &self.nodes[index];
             if node.fallback || !ids.contains(&node.id) {
                 continue;
             }
-            let Some(scope) = self.nodes[index].scope.take() else {
+            let Some(mut scope) = self.nodes[index].scope.take() else {
                 continue;
             };
             let s = pass.pool.get(self.nodes[index].id)?;
             let eff = self.nodes[index].eff;
+            if matches!(s.kind, Kind::Text) {
+                // A new paragraph can paint outside the authored box without
+                // changing the tile index or the retained tree.
+                scope = walk::prepare_node_scope(
+                    pass,
+                    s,
+                    s,
+                    eff,
+                    self.nodes[index].inherited_opacity,
+                    false,
+                );
+            }
             if let Body::Picture(picture, _) = &self.nodes[index].body {
                 self.bytes = self.bytes.saturating_sub(picture.approximate_bytes_used());
             }

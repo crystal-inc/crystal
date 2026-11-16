@@ -441,7 +441,7 @@ fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
     let mut pool = ShapesPool::new();
     pool.upsert(rect(1, 0, 0., 0., 180., 180., 0xeeeeeeff));
     pool.upsert(rect(2, 0, 20., 20., 40., 40., 0xcc3311ff));
-    let mut node = rect(3, 0, 12., 90., 150., 40., 0x00000000);
+    let mut node = rect(3, 0, 12., -13., 150., 7., 0x00000000);
     node.kind = Kind::Text;
     node.fills.clear();
     node.text = Some(doc.clone());
@@ -467,7 +467,7 @@ fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
     );
     let builds = plan.retained_builds_for_test();
 
-    let ready = Text(Some(layout_text(&fonts, &doc, 150., 40., 1, None)));
+    let ready = Text(Some(layout_text(&fonts, &doc, 150., 7., 1, None)));
     let oracle = pixels_with(&pool, &mods, &vp, &plan, true, &EmptyImageProvider, &ready);
     assert_ne!(
         pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &ready),

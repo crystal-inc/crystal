@@ -152,8 +152,18 @@ fn has_visible_effect(shape: &Shape) -> bool {
 
 fn has_backdrop_or_spatial_filter(shape: &Shape) -> bool {
     let reads_backdrop = |mode| !matches!(mode, BlendMode::Normal | BlendMode::PassThrough);
+    let span_fills = shape
+        .text
+        .iter()
+        .flat_map(|text| &text.paragraphs)
+        .flat_map(|paragraph| &paragraph.spans)
+        .flat_map(|span| &span.fills);
     reads_backdrop(shape.blend_mode)
-        || shape.fills.iter().any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
+        || shape
+            .fills
+            .iter()
+            .chain(span_fills)
+            .any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
         || shape.strokes.iter().any(|stroke| stroke.visible && reads_backdrop(stroke.blend_mode))
         || shape.effects.iter().any(|effect| {
             effect.visible
