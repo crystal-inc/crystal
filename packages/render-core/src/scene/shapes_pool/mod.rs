@@ -106,6 +106,7 @@ pub struct ShapesPool {
     text_count: usize,
     image_count: usize,
     instance_count: usize,
+    slice_count: usize,
     effect_node_count: usize,
     backdrop_or_spatial_filter_count: usize,
     // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: O(nodes-per-kind), not O(scene) idle pre-pass).
@@ -197,6 +198,7 @@ impl ShapesPool {
             text_count: 0,
             image_count: 0,
             instance_count: 0,
+            slice_count: 0,
             effect_node_count: 0,
             backdrop_or_spatial_filter_count: 0,
             text_ids: HashSet::new(),
@@ -243,6 +245,7 @@ impl ShapesPool {
         self.text_count = 0;
         self.image_count = 0;
         self.instance_count = 0;
+        self.slice_count = 0;
         self.effect_node_count = 0;
         self.backdrop_or_spatial_filter_count = 0;
         self.text_ids.clear();
