@@ -468,6 +468,9 @@ impl RenderState {
         {
             self.coverage.clear();
         }
+        if next.scene_reveals.is_empty() {
+            self.scene_reveal_region.clear();
+        }
         self.animation_instances_pending |= self.chrome.animations != next.animations;
         self.chrome = next;
         true

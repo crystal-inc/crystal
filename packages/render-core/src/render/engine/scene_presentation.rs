@@ -70,6 +70,7 @@ impl super::RenderState {
     pub(super) fn invalidate_paint_commands(&mut self) {
         self.direct_paint_plan = None;
         self.scene_presentation.invalidate();
+        self.scene_reveal_region.clear();
     }
 
     /// New paragraphs for these text nodes. Their place in the scene is the
@@ -83,6 +84,7 @@ impl super::RenderState {
             plan.invalidate_bodies(ids);
         }
         self.scene_presentation.invalidate();
+        self.scene_reveal_region.clear();
     }
 }
 

@@ -300,6 +300,10 @@ impl TileGrid {
             .and_then(|column| column.get(&tile.1))
     }
 
+    pub(crate) fn index_range(bounds: &Bounds) -> TileRange {
+        world_to_tiles(bounds, CANONICAL_INDEX_FACTOR, 1.0)
+    }
+
     /// Candidate ids for a WORLD-space rect against the CANONICALLY-indexed grid:
     /// the union of the id sets of every canonical cell the rect overlaps. The grid
     /// is indexed at the fixed `CANONICAL_INDEX_FACTOR` (scale-invariant), but the
@@ -312,7 +316,7 @@ impl TileGrid {
         let _function_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::GridQuery,
         );
-        let range = world_to_tiles(bounds, CANONICAL_INDEX_FACTOR, 1.0);
+        let range = Self::index_range(bounds);
         let mut out = HashSet::new();
         if range.is_empty() {
             return out;

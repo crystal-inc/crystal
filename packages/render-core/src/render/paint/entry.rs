@@ -28,6 +28,7 @@ pub(crate) struct ViewportPaintPlan {
     /// World-space padding matching the admitted blur sampling region.
     pub(crate) sampling_outset: f32,
     retained: std::cell::RefCell<super::retained::RetainedProgramCache>,
+    painted_reveal: std::cell::Cell<bool>,
 }
 
 impl ViewportPaintPlan {
@@ -36,6 +37,7 @@ impl ViewportPaintPlan {
             tree: super::tree::PaintTree::new(relevant, pool),
             sampling_outset: 0.,
             retained: Default::default(),
+            painted_reveal: std::cell::Cell::new(false),
         }
     }
 
@@ -564,6 +566,9 @@ pub(crate) fn paint_viewport_revealed(
     plan: &ViewportPaintPlan,
     scene_reveals: &[crate::scene::chrome_state::ChromeSceneReveal],
 ) {
+    // A fresh viewport plan can be a single step of a pan or zoom. Compile
+    // retained commands only after the same geometry and viewport recur.
+    let reuse_plan = plan.painted_reveal.get();
     paint_viewport_impl::<false>(
         canvas,
         pool,
@@ -577,7 +582,7 @@ pub(crate) fn paint_viewport_revealed(
         fast_mode,
         plan,
         scene_reveals,
-        false,
+        reuse_plan,
     );
 }
 
@@ -614,7 +619,7 @@ pub(crate) fn paint_viewport_oracle(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_viewport_impl<const CANONICAL: bool>(
+pub(super) fn paint_viewport_impl<const CANONICAL: bool>(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -632,6 +637,9 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     let factor = viewport.factor();
     if factor <= 0.0 {
         return;
+    }
+    if !scene_reveals.is_empty() {
+        plan.painted_reveal.set(true);
     }
     let world = Rect::from_xywh(
         -viewport.tx,
@@ -673,9 +681,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     canvas.save();
     canvas.translate((viewport.tx * factor, viewport.ty * factor));
     canvas.scale((factor, factor));
-    if scene_reveals.is_empty()
-        && retained
-        && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
+    if retained && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
     {
         canvas.restore();
         crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
