@@ -723,6 +723,7 @@ pub fn run() {
             canvas_outputs::read_canvas_output_geometry,
             canvas_outputs::capture_canvas_window,
             commands::set_debug_tiles,
+            commands::set_programs_paused,
             commands::set_phantom_check,
             commands::register_font,
             commands::register_asset,

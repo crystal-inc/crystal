@@ -389,6 +389,8 @@ export class RenderCoreCanvasEngine {
 
   private canvas: HTMLCanvasElement | null = null;
   private core: RenderCoreHost | null = null;
+  /** Whether program animation is paused (`setProgramAnimation`); re-applied to a restored core. */
+  private programsPaused = false;
   private readonly assetByteResolver: AssetByteResolver | null;
   /**
    * Input→paint latency, confirmed against PAINTED PIXELS rather than frame
@@ -666,11 +668,14 @@ export class RenderCoreCanvasEngine {
     const labelHitProvider: EnginePlugin & {
       hitTestLabel(x: number, y: number): string | null;
       hitTestLabelDistance(x: number, y: number): number | null;
+      hitTestWorkingIndicator(x: number, y: number): string | null;
     } = {
       name: 'containerLabels',
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
+      hitTestWorkingIndicator: (x, y) =>
+        this.graphBinding.hitTestWorkingIndicator(x, y),
       hitTestLabelDistance: (x, y) =>
         this.graphBinding.hitTestLabelDistance(x, y),
     };
@@ -1435,6 +1440,19 @@ export class RenderCoreCanvasEngine {
     this.markDirty('debug-toggle');
   }
 
+  /**
+   * Play or pause program animation on the canvas. Paused, every program
+   * draws its first frame (as an export at time 0 does) and nothing wakes the
+   * loop for it. A no-op when unchanged.
+   */
+  public setProgramAnimation(enabled: boolean): void {
+    const paused = !enabled;
+    if (paused === this.programsPaused) return;
+    this.programsPaused = paused;
+    this.core?.setProgramsPaused?.(paused);
+    this.markDirty('program-animation');
+  }
+
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe + repaint. */
   public setPhantomCheck(on: boolean): void {
     this.core?.setPhantomCheck?.(on);
@@ -1510,6 +1528,8 @@ export class RenderCoreCanvasEngine {
     // until the next page switch rebinds the graph. Re-push BOTH now (each
     // channel no-ops if there's no live serializer).
     this.graphBinding.armRestore();
+    // The fresh `RenderState` animates programs; restore a pause.
+    if (this.programsPaused) this.core?.setProgramsPaused?.(true);
     // A whole-scene resync is the RIGHT request here — the fresh `RenderState`
     // has empty pools, so there is nothing narrower to ask for. Named so a
     // recording can tell it apart from the resyncs that could have been narrow.

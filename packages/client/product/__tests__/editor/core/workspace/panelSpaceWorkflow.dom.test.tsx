@@ -74,12 +74,10 @@ it('defaults Layers by the number of Space panes when each canvas opens', async 
   documents.push(doc);
   const first = doc.getPages()[0]!;
   const second = doc.getPage(doc.addPage('Sketches'))!;
-  for (const page of [first, second]) {
-    page.sceneGraph.addNode({
-      ...createNode('frame'),
-      name: `${page.name} frame`,
-    });
-  }
+  first.sceneGraph.addNode({
+    ...createNode('frame'),
+    name: `${first.name} frame`,
+  });
 
   window.history.replaceState(null, '', `/editor/${doc.id}`);
   const measure = measuredSplitGeometry();
@@ -113,6 +111,9 @@ it('defaults Layers by the number of Space panes when each canvas opens', async 
   fireEvent.click(within(pane(1)).getByRole('button', { name: 'Add tab' }));
   openPage(1, second.name);
   await expectLayers(true);
+  expect(
+    screen.getByRole('region', { name: 'Layers' }).parentElement?.style.width,
+  ).toBe('fit-content');
   expect(within(pane(1)).getAllByRole('tab')).toHaveLength(2);
 
   fireEvent.click(screen.getByRole('button', { name: 'Split' }));

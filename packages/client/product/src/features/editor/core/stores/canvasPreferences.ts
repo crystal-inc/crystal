@@ -19,12 +19,15 @@ export interface CanvasPreferences {
   readonly autocomplete: CanvasAutocompleteSetting;
   /** Optional devtools opt-out of style propagation while autocomplete is enabled. */
   readonly autocompletePropagation: boolean;
+  /** Programs animate on the canvas; off, each draws its first frame. */
+  readonly programAnimation: boolean;
 }
 
 interface CanvasPreferencesStore extends CanvasPreferences {
   setBackground(background: Partial<CanvasBackgroundPreferences>): void;
   setAutocomplete(setting: CanvasAutocompleteSetting): void;
   setAutocompletePropagation(enabled: boolean): void;
+  setProgramAnimation(enabled: boolean): void;
 }
 
 export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
@@ -34,6 +37,7 @@ export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
   },
   autocomplete: 'off',
   autocompletePropagation: true,
+  programAnimation: true,
 });
 
 const PROPAGATION_CHOICE_VERSION = 2;
@@ -52,6 +56,7 @@ function preferencesOf(state: CanvasPreferences): CanvasPreferences {
     background: state.background,
     autocomplete: state.autocomplete,
     autocompletePropagation: state.autocompletePropagation,
+    programAnimation: state.programAnimation,
   };
 }
 
@@ -69,6 +74,8 @@ export const useCanvasPreferencesStore = create<CanvasPreferencesStore>(
       set(persist({ ...preferencesOf(get()), autocomplete })),
     setAutocompletePropagation: (autocompletePropagation) =>
       set(persist({ ...preferencesOf(get()), autocompletePropagation })),
+    setProgramAnimation: (programAnimation) =>
+      set(persist({ ...preferencesOf(get()), programAnimation })),
   }),
 );
 
@@ -102,6 +109,8 @@ export function readCanvasPreferences(): CanvasPreferences {
     autocompletePropagation: explicitPropagationChoice
       ? base.autocompletePropagation === true
       : true,
+    // Absent before the setting existed: programs animate.
+    programAnimation: base.programAnimation !== false,
   };
   const legacy = migrateLegacyAutocomplete();
   // The legacy key is gone after this read, so the migrated value must land in

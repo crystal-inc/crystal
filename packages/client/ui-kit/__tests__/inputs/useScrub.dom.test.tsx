@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../../src/inputs/Input';
-import { useScrub } from '../../src/inputs/Input/hooks/useScrub';
+import { SCRUB_STEPS_PER_PIXEL, useScrub } from '../../src/inputs/Input/hooks/useScrub';
 
 function Harness({ onCancel }: { onCancel: () => void }) {
   const scrub = useScrub({
@@ -16,6 +16,8 @@ function Harness({ onCancel }: { onCancel: () => void }) {
     onChange: vi.fn(),
     clamp: (value) => value,
     step: 1,
+    // The mechanics below are stated a pixel per step.
+    stepsPerPixel: 1,
     onScrubCancel: onCancel,
   });
   return <button onPointerDown={scrub.startScrub}>drag</button>;
@@ -29,6 +31,7 @@ function InputHarness({
   step = 1,
   precision,
   shiftSnapStep,
+  scrubStepsPerPixel = 1,
   onScrubCancel,
   onScrubEnd,
 }: {
@@ -39,6 +42,8 @@ function InputHarness({
   step?: number;
   precision?: number;
   shiftSnapStep?: number;
+  /** The mechanics tests state movement a pixel per step. */
+  scrubStepsPerPixel?: number;
   onScrubCancel?: () => void;
   onScrubEnd?: () => void;
 }) {
@@ -49,6 +54,7 @@ function InputHarness({
       step={step}
       precision={precision}
       shiftSnapStep={shiftSnapStep}
+      scrubStepsPerPixel={scrubStepsPerPixel}
       min={min}
       max={max}
       onScrubCancel={onScrubCancel}
@@ -572,4 +578,20 @@ describe('useScrub ownership', () => {
     view.unmount();
     expect(writes).toEqual([13]);
   });
+});
+
+it('moves three steps every four pixels by default', () => {
+  const change = vi.fn();
+  render(
+    <Input.Provider value={10} onChange={change} step={1}>
+      <Input.Root>
+        <Input.DragLabel>Width</Input.DragLabel>
+        <Input.Value aria-label='Width value' />
+      </Input.Root>
+    </Input.Provider>,
+  );
+  expect(SCRUB_STEPS_PER_PIXEL).toBe(0.75);
+  fireEvent.pointerDown(screen.getByText('Width'), { clientX: 100 });
+  fireEvent.mouseMove(window, { movementX: 8, buttons: 1 });
+  expect(change).toHaveBeenLastCalledWith(16);
 });

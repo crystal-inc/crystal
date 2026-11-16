@@ -125,8 +125,6 @@ export interface CanvasPointing {
 export interface CanvasStateProvider {
   /** Current host permission; read-only navigation and remote updates remain available. */
   isEditable(): boolean;
-  /** Native container names may remain visible below the ordinary label LOD. */
-  getContainerLabelVisibility?(): 'auto' | 'visible';
   /** Editor command ownership; pointer events remain local to the canvas. */
   acceptsCommands?(): boolean;
   /** Capture a document/page operation owner before async input. Null rejects new input from a retired view. */

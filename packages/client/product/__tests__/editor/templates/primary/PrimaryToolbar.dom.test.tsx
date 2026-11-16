@@ -414,12 +414,16 @@ describe('PrimaryToolbar', () => {
     expect(
       separators[0]?.nextElementSibling?.querySelector('[aria-label="Frame"]'),
     ).not.toBeNull();
+    // The tools run on to Comment; the canvas mode closes the bar, apart.
     expect(
       separators[1]?.previousElementSibling?.getAttribute('aria-label'),
-    ).toBe('Text');
-    expect(separators[1]?.nextElementSibling?.getAttribute('aria-label')).toBe(
-      'Comment',
-    );
+    ).toBe('Comment');
+    expect(
+      separators[1]?.nextElementSibling
+        ?.querySelector('[role="switch"]')
+        ?.getAttribute('aria-label') ??
+        separators[1]?.nextElementSibling?.getAttribute('aria-label'),
+    ).toBe('Live mode');
     expect(screen.queryByRole('button', { name: 'AI' })).toBeNull();
   });
 

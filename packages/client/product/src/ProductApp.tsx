@@ -154,6 +154,7 @@ import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { useOnboardingSession } from '@/features/onboarding/core/OnboardingSession';
 import { OnboardingSurface } from '@/features/editor/templates/primary/OnboardingSurface';
+import { AppUpdateNotice } from '@/features/app-updates/AppUpdateNotice';
 import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/workspace/workspaceCanvasContent';
@@ -217,19 +218,44 @@ function AppRoutes({
   auth: ProductAuthService;
   documents: WorkspaceDocumentService;
 }) {
-  const { route, navigate } = useNavigation();
   useSettingsShortcut();
-  const EditorScreen = screens.editor ?? PrimaryLayout;
   const authenticated = auth.session.getSnapshot();
   const identity = useProductRuntimeContext();
-  const collaboration = useProductCapability('collaboration');
-  const ai = useDeviceAgentAvailable();
-  const cloud = useProductCapability('cloud-projects');
   const onboarding = useOnboardingSession();
   if (identity.kind === 'online' && authenticated.status !== 'authenticated')
     return null;
   // A pending onboarding comes before any screen: the route is kept and shown once it finishes.
   if (onboarding) return <OnboardingSurface session={onboarding} />;
+  return (
+    <>
+      {/* Past sign-in and onboarding only: neither screen shows it. */}
+      <AppUpdateNotice />
+      <ProductScreen
+        screens={screens}
+        documents={documents}
+        identity={identity}
+        authenticated={authenticated}
+      />
+    </>
+  );
+}
+
+function ProductScreen({
+  screens,
+  documents,
+  identity,
+  authenticated,
+}: {
+  screens: ProductScreens;
+  documents: WorkspaceDocumentService;
+  identity: ReturnType<typeof useProductRuntimeContext>;
+  authenticated: ReturnType<ProductAuthService['session']['getSnapshot']>;
+}) {
+  const { route, navigate } = useNavigation();
+  const EditorScreen = screens.editor ?? PrimaryLayout;
+  const collaboration = useProductCapability('collaboration');
+  const ai = useDeviceAgentAvailable();
+  const cloud = useProductCapability('cloud-projects');
   const backToDashboard = () =>
     navigate({
       screen: 'dashboard',

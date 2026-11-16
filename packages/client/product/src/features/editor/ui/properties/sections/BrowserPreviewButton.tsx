@@ -1,5 +1,5 @@
 import { useOpenBrowserPreviewSpace } from '@/features/editor/ui/editor/components/useOpenBrowserPreviewSpace';
-import { Globe } from '@repo/ui-kit/icons';
+import { Play } from '@repo/ui-kit/icons';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
@@ -32,9 +32,9 @@ export function BrowserPreviewButton({
       <button
         type='button'
         onClick={() => openBrowser(selection.nodeIds, graph, canvas)}
-        className={`${SECTION_HEADER_ACTION_CLASS} !text-foreground disabled:cursor-default disabled:opacity-40`}
+        className={`${SECTION_HEADER_ACTION_CLASS} disabled:cursor-default disabled:opacity-40`}
       >
-        <Globe size={14} aria-hidden='true' />
+        <Play size={14} aria-hidden='true' />
       </button>
     </Tooltip>
   );

@@ -15,14 +15,27 @@ export interface ContainerLabelPresentation {
 }
 export interface ContainerLabelSource {
   read(nodeId: string): ContainerLabelPresentation | null;
+  readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null;
+  setWorkingFrames(nodeIds: readonly string[]): void;
   subscribe(listener: () => void): () => void;
+}
+
+export const CONTAINER_WORKING_INDICATOR_SIZE_PX = 8;
+export const CONTAINER_WORKING_INDICATOR_GAP_PX = 3;
+
+export interface ContainerWorkingIndicator {
+  readonly angleRad: number;
+  readonly worldAnchor: Point;
+  readonly offsetCssPx: Point;
+  readonly bounds: BoxLabelBounds;
+  readonly opacity: number;
 }
 
 /** A fixed-size accessory on the name's edge, aligned to its readable end. */
 export function containerLabelAccessoryPlacement(
   label: ContainerLabelPresentation,
   size: number,
-): { angleRad: number; worldAnchor: Point; offsetCssPx: Point } {
+): ContainerWorkingIndicator {
   const p = label.placement;
   const height = Math.hypot(
     label.bounds.quad[3].x - label.bounds.quad[0].x,
@@ -39,11 +52,13 @@ export function containerLabelAccessoryPlacement(
     },
     gapPx: p.gapPx + (height - size) / 2,
   };
-  const origin = boxLabelBounds(placement, { width: size, height: size })
-    .quad[0];
+  const bounds = boxLabelBounds(placement, { width: size, height: size });
+  const origin = bounds.quad[0];
   const world = label.worldPlacement;
   return {
     angleRad: p.angleRad,
+    bounds,
+    opacity: label.opacity,
     worldAnchor: {
       x: world.anchor.x + world.tangent.x * world.edgeLength * fraction,
       y: world.anchor.y + world.tangent.y * world.edgeLength * fraction,

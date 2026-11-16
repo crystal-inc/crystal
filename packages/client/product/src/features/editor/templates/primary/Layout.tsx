@@ -806,14 +806,23 @@ function PrimaryEditorBody({
                 topOffset: RIGHT_CONTROLS_TOP + controlsShift,
               }}
             >
+              {/* The overlay spans the column; only the card takes the
+                  pointer, so the canvas below a short inspector stays
+                  clickable. The card and its resize edge share one box that
+                  hugs the card, so the edge is exactly as tall as the panel. */}
               <AppShell.RightPanel.Overlay
                 aria-label='Inspector'
-                className='pointer-events-auto'
+                className='pointer-events-none'
               >
-                <AppShell.RightPanel.Surface height='content'>
-                  <InspectorContent />
-                </AppShell.RightPanel.Surface>
-                <Panel.ResizeHandle />
+                <div
+                  data-inspector-card
+                  className='relative flex max-h-full min-h-0 flex-col'
+                >
+                  <AppShell.RightPanel.Surface height='content'>
+                    <InspectorContent />
+                  </AppShell.RightPanel.Surface>
+                  <Panel.ResizeHandle />
+                </div>
               </AppShell.RightPanel.Overlay>
             </Panel.Provider>
 

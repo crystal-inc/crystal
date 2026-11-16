@@ -19,10 +19,15 @@ export function AppShellFrame({
     '--app-shell-bar-height': `${APP_SHELL_BAR_HEIGHT}px`,
   };
 
+  // `isolate`: the shell's own layers (the titlebar's tab strip sits at
+  // APP_SHELL_FOREGROUND_Z_INDEX + 1 to cover the work surface's join) stack
+  // only among themselves. Without it they competed at the page root with the
+  // dialogs, popovers and viewers portaled to <body>, and the active page tab
+  // drew over a full-screen preview.
   return (
     <section
       className={cn(
-        'relative grid h-screen min-h-0 overflow-hidden',
+        'relative isolate grid h-screen min-h-0 overflow-hidden',
         className,
       )}
       style={frameStyle}

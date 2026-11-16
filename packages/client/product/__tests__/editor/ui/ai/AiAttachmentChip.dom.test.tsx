@@ -42,6 +42,7 @@ it('opens tray previews only on click or keyboard activation, like inline refere
     <>
       <ul>
         <AiAttachmentChip
+          number={1}
           attachment={{
             id: 'image',
             kind: 'image',
@@ -352,6 +353,7 @@ it('shows a directory reference without a preview action or file resolution', as
   render(
     <ul>
       <AiAttachmentChip
+        number={1}
         attachment={{
           id: 'directory',
           kind: 'folder',
@@ -362,10 +364,10 @@ it('shows a directory reference without a preview action or file resolution', as
       />
     </ul>,
   );
-  fireEvent.click(screen.getByText('Source'));
+  fireEvent.click(screen.getByText('#1'));
   expect(resolvePreview).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: /Preview/ })).toBeNull();
-  const source = screen.getByText('Source');
+  const source = screen.getByText('#1');
   await userEvent.setup().hover(source);
   const tooltip = await screen.findByRole('tooltip', { hidden: true });
   expect(tooltip.textContent).toBe('/projects/source');

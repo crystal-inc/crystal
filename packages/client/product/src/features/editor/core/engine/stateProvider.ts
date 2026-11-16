@@ -238,8 +238,6 @@ export function createStateProvider(
     isEditable: () =>
       !getCanvasViewPresentation(state.selection) &&
       isWorkspaceEditable(getDocument()),
-    getContainerLabelVisibility: () =>
-      getCanvasViewPresentation(state.selection) ? 'visible' : 'auto',
     acceptsCommands: options.acceptsCommands,
     captureOperationState: (options) => {
       if (binding && !binding.isCurrent()) return null;

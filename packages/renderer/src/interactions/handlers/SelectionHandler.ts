@@ -1318,8 +1318,15 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
+    const indicatorId = this.context
+      .getPlugin<{
+        hitTestWorkingIndicator?(x: number, y: number): string | null;
+      }>('containerLabels')
+      ?.hitTestWorkingIndicator?.(canvasX, canvasY);
     this.setHoverTarget(
-      this.resolvePointingTarget(canvasX, canvasY, worldPoint, primary),
+      indicatorId
+        ? nodeSceneTarget(indicatorId)
+        : this.resolvePointingTarget(canvasX, canvasY, worldPoint, primary),
     );
   }
 
@@ -1430,8 +1437,7 @@ export class SelectionHandler extends BaseInputHandler {
     // under the pointer has to be asked of the same picture.
     const { graph, unindexed } = this.pointingScene();
 
-    // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
-    //    a parent frame / section by its name even when hovering over a child.
+    // 1. The name is a pointing target before the frame body.
     const labels = this.context.getPlugin<{
       hitTestLabel(x: number, y: number): string | null;
     }>('containerLabels');

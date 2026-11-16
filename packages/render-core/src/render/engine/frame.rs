@@ -230,6 +230,10 @@ fn repaint_drawers(
     is_live: fn(&ProgramStore, u32) -> bool,
     repaint: bool,
 ) -> u32 {
+    // Paused, nothing on screen changes on its own.
+    if state.programs_paused {
+        return 0;
+    }
     let mut users: Vec<u32> = state
         .program_users
         .nodes()

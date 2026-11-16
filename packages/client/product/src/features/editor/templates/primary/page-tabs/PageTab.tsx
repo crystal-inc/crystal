@@ -232,6 +232,20 @@ export function PageTab({
       : undefined,
     onClick: onActivate,
     onDoubleClick: onStartRename,
+    // A middle click closes a tab that can be closed — a space, as its × does.
+    // Its press is kept from the browser so it starts no autoscroll.
+    onMouseDown: onClose
+      ? (event: MouseEvent<HTMLButtonElement>) => {
+          if (event.button === 1) event.preventDefault();
+        }
+      : undefined,
+    onAuxClick: onClose
+      ? (event: MouseEvent<HTMLButtonElement>) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          onClose();
+        }
+      : undefined,
   } as const;
 
   return (

@@ -16,6 +16,8 @@ interface ProviderProps {
   precision?: number;
   /** Absolute Shift-scrub grid; defaults to ten ordinary steps. */
   shiftSnapStep?: number;
+  /** Steps per pixel of drag; the shared default unless a caller says otherwise. */
+  scrubStepsPerPixel?: number;
   readOnly?: boolean;
   /**
    * Selection has divergent values — the input renders empty with a "Mixed"
@@ -50,6 +52,7 @@ export function Provider({
   step = 1,
   precision = 0,
   shiftSnapStep,
+  scrubStepsPerPixel,
   readOnly = false,
   mixed = false,
   mixedDetails,
@@ -91,6 +94,7 @@ export function Provider({
     step,
     precision,
     shiftSnapStep,
+    stepsPerPixel: scrubStepsPerPixel,
     onScrubStart: handleScrubStart,
     onScrubEnd,
     onScrubCancel,
