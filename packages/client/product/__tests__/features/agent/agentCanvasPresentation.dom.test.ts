@@ -1211,6 +1211,49 @@ it('reveals section content immediately on interaction and clears presentation o
   expect(f.revealPaint()).toEqual([]);
 });
 
+it.each([
+  { name: 'starts a queued reveal when layout arrives late', delayMs: 160, active: true },
+  { name: 'ignores layout after the pending reveal expires', delayMs: 1600, active: false },
+])('$name', ({ delayMs, active }) => {
+  const f = fixture();
+  const readPresentation = vi.fn(() => ({
+    frames: f.geometry.has('section')
+      ? [
+          {
+            nodeId: 'section',
+            ancestorIds: ['frame'],
+            fromHeight: 0,
+            toHeight: 100,
+          },
+        ]
+      : [],
+    inserted: [],
+  }));
+  f.source.captureChanges = () => readPresentation;
+  f.before();
+  f.canonical({
+    ...receipt,
+    phase: 'applied',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+    nodeIds: ['section'],
+    delivery: 'live',
+  });
+  vi.advanceTimersByTime(delayMs);
+  expect(readPresentation).toHaveBeenCalledTimes(1);
+  expect(f.revealPaint()).toEqual([]);
+
+  f.geometry.set('section', box(100));
+  f.changed();
+  const readsAfterLayout = active ? 2 : 1;
+  expect(readPresentation).toHaveBeenCalledTimes(readsAfterLayout);
+  expect(f.revealPaint()).toEqual(
+    active ? [{ nodeId: 'section', clip: 0, opacity: 1 }] : [],
+  );
+  vi.advanceTimersByTime(320);
+  expect(f.revealPaint()).toEqual([]);
+  expect(readPresentation).toHaveBeenCalledTimes(readsAfterLayout);
+});
+
 it('keeps animation identity through geometry retarget, theme, reduced motion and renderer replacement', () => {
   const f = fixture();
   f.before();
