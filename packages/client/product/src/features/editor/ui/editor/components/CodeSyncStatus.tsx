@@ -3,17 +3,28 @@ import {
   CodeSyncMappingSchema,
   type CodeSyncDesign,
   type CodeSyncResult,
+  type CodeSyncReason,
   type CodeSyncTarget,
 } from '@repo/api-contracts';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { AlertCircle, Check, Loader2 } from '@repo/ui-kit/icons';
+import { AlertCircle, Check } from '@repo/ui-kit/icons';
 import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
+import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { useCodeSyncDocument } from '@/features/editor/core/code-mode/CodeSyncContext';
 
 const iconButton =
   'grid h-6 w-6 shrink-0 cursor-pointer place-items-center text-app-label-muted hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2';
 const inputClass =
   'w-full rounded-md border border-border bg-background px-2 py-1.5 text-label';
+const reasonLabels: Record<CodeSyncReason, string> = {
+  changed_design: 'Design changed',
+  design_missing: 'Design object unavailable',
+  changed_code: 'Code changed',
+  missing_file: 'Tracked file missing',
+  unavailable: 'Tracked file unavailable',
+  differs: 'Confirmed difference',
+  unverified: 'Needs verification',
+};
 
 export function CodeSyncWorking({
   name,
@@ -22,13 +33,7 @@ export function CodeSyncWorking({
   name: string;
   openChat?: () => void;
 }) {
-  const icon = (
-    <Loader2
-      aria-hidden='true'
-      size={12}
-      className='motion-safe:animate-spin'
-    />
-  );
+  const icon = <AgentWorkIndicator aria-hidden='true' />;
   return (
     <Tooltip description='Agent is working'>
       {openChat ? (
@@ -73,11 +78,9 @@ export function CodeSyncStatus({
   const description =
     result.status === 'in_sync'
       ? 'All implementations confirmed'
-      : difference?.reason
-        ? `Confirmed difference · ${difference.reason}`
-        : difference
-          ? 'Confirmed difference'
-          : 'Needs verification';
+      : reasonLabels[
+          result.reasonCode ?? (difference ? 'differs' : 'unverified')
+        ];
   const Icon = result.status === 'in_sync' ? Check : AlertCircle;
   const apply = async (action: Parameters<typeof sync.mutate>[0]) => {
     setPending(true);

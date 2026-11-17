@@ -87,7 +87,10 @@ const removeSync = z.strictObject({
 
 export const agentCodeSyncActions = [getSync, saveSync, removeSync] as const;
 export const codeSyncActions = [
-  getSync.extend({ design: CodeSyncDesignSchema }),
+  getSync.extend({
+    design: CodeSyncDesignSchema,
+    designFingerprint: fingerprint.nullable().optional(),
+  }),
   saveSync.extend({
     design: CodeSyncDesignSchema,
     designFingerprint: fingerprint,
@@ -97,11 +100,36 @@ export const codeSyncActions = [
 export const CodeSyncListInputSchema = z.strictObject({
   action: z.literal('list_sync'),
   projectId,
+  reconcile: z.boolean().optional(),
+});
+const codeSyncDesignObservation = z.strictObject({
+  design: CodeSyncDesignSchema,
+  designFingerprint: fingerprint.nullable(),
+});
+export const CodeSyncObserveInputSchema = z.strictObject({
+  action: z.literal('observe_sync'),
+  projectId,
+  observations: z.array(codeSyncDesignObservation).min(1).max(128),
+});
+
+export const CodeSyncReasonSchema = z.enum([
+  'changed_design',
+  'design_missing',
+  'changed_code',
+  'missing_file',
+  'unavailable',
+  'differs',
+  'unverified',
+]);
+export type CodeSyncReason = z.infer<typeof CodeSyncReasonSchema>;
+const codeSyncResultTarget = CodeSyncTargetSchema.extend({
+  reasonCode: CodeSyncReasonSchema.optional(),
 });
 
 export const CodeSyncResultSchema = z.strictObject({
   status: z.enum(['in_sync', 'out_of_sync']).nullable(),
-  targets: z.array(CodeSyncTargetSchema).max(16),
+  reasonCode: CodeSyncReasonSchema.optional(),
+  targets: z.array(codeSyncResultTarget).max(16),
 });
 export type CodeSyncResult = z.infer<typeof CodeSyncResultSchema>;
 export const CodeSyncListResultSchema = z.strictObject({

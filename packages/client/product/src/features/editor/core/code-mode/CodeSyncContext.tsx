@@ -1,5 +1,6 @@
 import { createContext, use, useMemo, type ReactNode } from 'react';
 import {
+  focusManager,
   QueryClientContext,
   useMutation,
   useQuery,
@@ -8,16 +9,11 @@ import {
 import {
   codeSyncDesignKey,
   type CodeProjectLocalInput,
+  type CodeProjectLocalResult,
   type CodeSyncDesign,
   type CodeSyncListResult,
   type CodeSyncTarget,
 } from '@repo/api-contracts';
-import {
-  codeSyncNodeFingerprint,
-  codeSyncTokenFingerprint,
-  crystalNodeFromBaseNode,
-} from '@repo/crystal-format';
-import { parseTokenId } from '@repo/engine/tokens';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
@@ -30,6 +26,10 @@ import {
   codeProjectQueryKey,
 } from '../queries/codeProjectQueries';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
+import {
+  observeCodeSyncDesigns,
+  readCodeSyncDesign,
+} from './codeSyncDesignObservation';
 
 type SyncEntry = CodeSyncListResult['sync'][number];
 type Mutation = { design: CodeSyncDesign } & (
@@ -117,12 +117,26 @@ function CodeSyncConnection({
     [ownerId, document.id, scope.scopeKey],
   );
   const key = [...family, attachment] as const;
-  const mappings = useQuery({
+  async function replaceMappings(
+    result: CodeProjectLocalResult,
+    signal: AbortSignal,
+  ) {
+    if (signal.aborted) return;
+    if (!('sync' in result)) throw new Error('Code mappings are unavailable.');
+    await client.cancelQueries({ queryKey: key, exact: true });
+    if (!signal.aborted) client.setQueryData(key, result.sync);
+  }
+  const mappings = useQuery<CodeSyncListResult['sync']>({
     queryKey: key,
     networkMode: 'always',
     enabled: active && scope.ready && !!scope.binding && !!attachment,
+    staleTime: 0,
     refetchOnMount: 'always',
-    refetchOnWindowFocus: 'always',
+    refetchOnWindowFocus: (query) => query.state.data?.length === 0,
+    refetchInterval: (query) =>
+      query.state.data?.length || query.state.status === 'error'
+        ? 2_000
+        : false,
     retry: false,
     queryFn: async ({ signal }) => {
       const result = await host.codeProject!(
@@ -151,14 +165,14 @@ function CodeSyncConnection({
       if (mutation.action === 'remove_sync')
         request = { ...mutation, projectId: attachment };
       else {
-        const fingerprint = currentDesignFingerprint(document, mutation.design);
-        if (fingerprint === null)
+        const observation = readCodeSyncDesign(document, mutation.design);
+        if (observation.designFingerprint === null)
           throw new Error('The design object is no longer available.');
         request = {
           action: mutation.action,
           projectId: attachment,
-          design: mutation.design,
-          designFingerprint: fingerprint,
+          ...observation,
+          designFingerprint: observation.designFingerprint,
           ...mutation.target,
         };
       }
@@ -181,6 +195,9 @@ function CodeSyncConnection({
       ),
     [mappings.data],
   );
+  const observedDesigns = JSON.stringify(
+    [...entries.values()].map(({ design }) => design),
+  );
   return (
     <Context
       value={
@@ -193,6 +210,37 @@ function CodeSyncConnection({
           : null
       }
     >
+      {active &&
+      scope.ready &&
+      scope.binding &&
+      attachment &&
+      entries.size > 0 ? (
+        <CodeSyncDesignChanges
+          key={JSON.stringify([key, observedDesigns])}
+          document={document}
+          designs={[...entries.values()].map(({ design }) => design)}
+          refresh={async (signal) => {
+            const result = await host.codeProject!(
+              document.id,
+              { action: 'list_sync', projectId: attachment, reconcile: true },
+              crypto.randomUUID(),
+              signal,
+              scope.binding,
+            );
+            await replaceMappings(result, signal);
+          }}
+          publish={async (observations, signal) => {
+            const result = await host.codeProject!(
+              document.id,
+              { action: 'observe_sync', projectId: attachment, observations },
+              crypto.randomUUID(),
+              signal,
+              scope.binding,
+            );
+            await replaceMappings(result, signal);
+          }}
+        />
+      ) : null}
       {active && service && ownerId && scope.ready && scope.binding ? (
         <AgentCodeSyncChanges
           key={JSON.stringify(family)}
@@ -222,23 +270,72 @@ function AgentCodeSyncChanges({
   return null;
 }
 
-function currentDesignFingerprint(
-  document: WorkspaceDoc,
-  design: CodeSyncDesign,
-) {
-  if (design.kind === 'token') {
-    const located = document.tokenStore.getToken(parseTokenId(design.tokenId));
-    return located ? codeSyncTokenFingerprint(located) : null;
-  }
-  const graph = document.getPage(design.pageId)?.sceneGraph;
-  const node = graph?.getNode(design.nodeId);
-  return graph && node
-    ? codeSyncNodeFingerprint(
-        crystalNodeFromBaseNode(node, design.pageId),
-        (parent) =>
-          graph
-            .getChildren(parent.id)
-            .map((child) => crystalNodeFromBaseNode(child, design.pageId)),
-      )
-    : null;
+function CodeSyncDesignChanges({
+  document,
+  designs,
+  refresh,
+  publish,
+}: {
+  document: WorkspaceDoc;
+  designs: readonly CodeSyncDesign[];
+  refresh(signal: AbortSignal): Promise<void>;
+  publish(
+    observations: Extract<
+      CodeProjectLocalInput,
+      { action: 'observe_sync' }
+    >['observations'],
+    signal: AbortSignal,
+  ): Promise<void>;
+}) {
+  useMountEffect(() => {
+    const lifetime = new AbortController();
+    type Change = Parameters<typeof publish>[0][number];
+    const pending = new Map<string, Change>();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let sending = false;
+
+    async function flush() {
+      if (sending || lifetime.signal.aborted) return;
+      sending = true;
+      try {
+        while (pending.size > 0 && !lifetime.signal.aborted) {
+          const batch = [...pending.entries()].slice(0, 128);
+          await publish(
+            batch.map(([, change]) => change),
+            lifetime.signal,
+          );
+          for (const [key, sent] of batch)
+            if (pending.get(key) === sent) pending.delete(key);
+        }
+      } catch {
+        if (!lifetime.signal.aborted)
+          retry = setTimeout(() => void flush(), 2_000);
+      } finally {
+        sending = false;
+      }
+    }
+
+    function resume() {
+      void refresh(lifetime.signal).catch(() => undefined);
+      if (pending.size > 0) void flush();
+    }
+
+    const stop = observeCodeSyncDesigns(document, designs, (changes) => {
+      for (const change of changes)
+        pending.set(codeSyncDesignKey(change.design), change);
+      clearTimeout(retry);
+      void flush();
+    });
+    const stopFocus = focusManager.subscribe((focused) => {
+      if (focused) resume();
+    });
+    resume();
+    return () => {
+      lifetime.abort();
+      clearTimeout(retry);
+      stopFocus();
+      stop();
+    };
+  });
+  return null;
 }
