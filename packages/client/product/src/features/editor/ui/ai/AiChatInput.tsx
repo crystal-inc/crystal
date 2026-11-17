@@ -1,4 +1,5 @@
 import { Tooltip } from '@repo/ui-kit/overlays';
+import { hasAtMostCodePoints } from '@repo/api-contracts';
 import {
   useCallback,
   useImperativeHandle,
@@ -13,7 +14,10 @@ import { bindComposerFocus } from './composer/bindComposerFocus';
 import './AiChatInput.css';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { PickedFile } from '@/platform';
-import type { CanvasReferenceDraftState } from '@/features/agent/domain/agentDraft';
+import {
+  AGENT_DRAFT_MAX_CHARS,
+  type CanvasReferenceDraftState,
+} from '@/features/agent/domain/agentDraft';
 import {
   AiPromptEditor,
   type AiPromptEditorHandle,
@@ -233,7 +237,10 @@ export function AiChatInput({
         aria-describedby={descriptionId}
         placeholder={inputPlaceholder}
         value={value}
-        onChange={(event) => onValueChange(event.currentTarget.value)}
+        onChange={(event) => {
+          const text = event.currentTarget.value;
+          if (hasAtMostCodePoints(text, AGENT_DRAFT_MAX_CHARS)) onValueChange(text);
+        }}
         onBlur={() => {
           lastEscapeAtRef.current = null;
         }}

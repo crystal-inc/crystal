@@ -24,12 +24,17 @@ import { getClientHost, type PickedFile } from '@/platform';
 import { getOptionalClientHost } from '@/platform/clientHostRegistry';
 import { pickedFilesFromFileList } from '@/platform/pickedFilesFromFileList';
 import {
+  AGENT_DRAFT_MAX_CHARS,
   agentDraftText,
   attachmentReference,
   splitAgentDraft,
   type CanvasReferenceDraftState,
 } from '@/features/agent/domain/agentDraft';
-import { canvasReference, type CanvasReference } from '@repo/api-contracts';
+import {
+  canvasReference,
+  hasAtMostCodePoints,
+  type CanvasReference,
+} from '@repo/api-contracts';
 import { AiInlineCanvasReference } from '../inline/AiInlineCanvasReference';
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -49,6 +54,7 @@ import { pickedPastedTextFile } from '../clipboard/pickedPastedTextFile';
 import './AiPromptEditor.css';
 
 const PROVISIONAL_CANVAS_REFERENCE = 'provisionalCanvasReference';
+const SYNC_CONTROLLED_DRAFT = 'syncControlledDraft';
 
 export interface AiPromptEditorHandle {
   focus(position?: 'end'): void;
@@ -587,6 +593,19 @@ export function AiPromptEditor(props: Props) {
       }),
       dispatchTransaction(transaction) {
         if (transaction.docChanged) {
+          const { doc } = transaction;
+          if (
+            doc.content.size > AGENT_DRAFT_MAX_CHARS &&
+            !transaction.getMeta(SYNC_CONTROLLED_DRAFT) &&
+            !hasAtMostCodePoints(
+              doc.textBetween(0, doc.content.size, '\n', ''),
+              AGENT_DRAFT_MAX_CHARS,
+            )
+          ) {
+            // Restore the DOM if the browser applied the edit before dispatch.
+            view.updateState(view.state);
+            return;
+          }
           let previousReferences = 0;
           let nextReferences = 0;
           view.state.doc.descendants((node) => {
@@ -785,7 +804,8 @@ export function AiPromptEditor(props: Props) {
               Math.max(from, end.a),
               doc.slice(from, Math.max(from, end.b)),
             )
-            .setMeta('addToHistory', false);
+            .setMeta('addToHistory', false)
+            .setMeta(SYNC_CONTROLLED_DRAFT, true);
           const provisional = canvasState().provisional;
           if (provisional) {
             const offset = provisional.offsetFromEnd;

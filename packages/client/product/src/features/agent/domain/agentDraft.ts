@@ -5,6 +5,8 @@ import {
 } from '@repo/api-contracts';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
+export const AGENT_DRAFT_MAX_CHARS = 1_000_000;
+
 export interface CanvasReferenceDraftState {
   submittedIds: ReadonlySet<string> | null;
   /** The offset survives prepending a recovered message. The base is safe to save locally. */

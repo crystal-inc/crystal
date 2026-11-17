@@ -183,6 +183,51 @@ it('keeps a 10,000-code-point clipboard paste in the text field', async () => {
   expect(attach).not.toHaveBeenCalled();
 });
 
+it('stops typing at a million Unicode characters and still accepts file attachments', async () => {
+  const almostFull = '💪'.repeat(999_999);
+  const full = `${almostFull}ą`;
+  const onSubmit = vi.fn();
+  render(<Harness initial={almostFull} onSubmit={onSubmit} attachments={[]} />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  // Simulate the native text mutation observed by the contenteditable editor.
+  async function type(text: string) {
+    await act(async () => {
+      const paragraph = input.querySelector('p')!;
+      paragraph.firstChild!.textContent += text;
+      fireEvent.input(input, { inputType: 'insertText', data: text });
+    });
+  }
+
+  await type('ą');
+  expect(input.textContent?.length).toBe(full.length);
+  await type('b');
+  expect(input.textContent?.length).toBe(full.length);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(full);
+
+  fireEvent.paste(input, {
+    clipboardData: {
+      files: [],
+      getData: (type: string) => (type === 'text/plain' ? 'x'.repeat(10_001) : ''),
+    },
+  });
+  expect(within(input).getByRole('button', { name: 'Preview photo.png' })).toBeTruthy();
+});
+
+it('enforces the same invisible limit in the plain prompt field', () => {
+  const full = '💪'.repeat(1_000_000);
+  const onValueChange = vi.fn();
+  const inputProps = { id: 'composer', onValueChange };
+  const { rerender } = render(<AiChatInput {...inputProps} value='' />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  fireEvent.change(input, { target: { value: full } });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith(full);
+  rerender(<AiChatInput {...inputProps} value={full} />);
+  fireEvent.change(input, { target: { value: `${full}x` } });
+  expect(onValueChange).toHaveBeenCalledTimes(1);
+  expect(input).toHaveProperty('value', full);
+});
+
 it('keeps ordinary text pastes in order when the native clipboard reads finish out of order', async () => {
   let finishFirst!: (files: readonly PickedFile[]) => void;
   const first = new Promise<readonly PickedFile[]>((resolve) => {
