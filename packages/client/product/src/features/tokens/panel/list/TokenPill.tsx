@@ -1,3 +1,6 @@
+import { codeSyncDesignKey } from '@repo/api-contracts';
+import { useCodeSyncDocument } from '@/features/editor/core/code-mode/CodeSyncContext';
+import { CodeSyncStatus } from '@/features/editor/ui/editor/components/CodeSyncStatus';
 import { useId, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
@@ -65,6 +68,9 @@ export function TokenPill({
   actions,
 }: TokenPillProps) {
   const { preview, tooltip, unresolved } = usePillModel(entry);
+  const sync = useCodeSyncDocument();
+  const design = { kind: 'token', tokenId: entry.token.id } as const;
+  const mapping = sync?.entries.get(codeSyncDesignKey(design));
   const buttonRef = useRef<HTMLButtonElement>(null);
   const anchor = () =>
     buttonRef.current?.getBoundingClientRect() ?? new DOMRect();
@@ -138,6 +144,7 @@ export function TokenPill({
               <PillTrailing preview={preview} applied={applied} />
             </button>
           </Tooltip>
+          {mapping ? <CodeSyncStatus name={entry.token.path} design={design} result={mapping} /> : null}
           {description === '' ? null : (
             <span id={descriptionId} className='sr-only'>
               {description}

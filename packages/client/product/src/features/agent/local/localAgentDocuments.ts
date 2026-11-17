@@ -1,5 +1,5 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import { fromWorkspace } from '@repo/crystal-format';
+import { encodeAgentTokenSets, fromWorkspace } from '@repo/crystal-format';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
@@ -133,7 +133,7 @@ export function createLocalAgentDocuments(
               document: {
                 version,
                 baseFontSize,
-                tokenSets: tokenSets.map((set) => ({ ...set })),
+                tokenSets: encodeAgentTokenSets(tokenSets),
                 themeGroups: themeGroups.map((group) => ({ ...group })),
                 pages: pages.map((page) => ({ ...page })),
                 nodes: Array.from(nodes, ([id, node]) => [id, { ...node }]),

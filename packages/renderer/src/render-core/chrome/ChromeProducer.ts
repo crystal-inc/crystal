@@ -288,6 +288,7 @@ export class ChromeProducer {
    * boxes that render-core re-projects to the live pan at blit time.
    */
   private lastScale = Number.NaN;
+  private replacedLabelIds = new Set<string>();
   /**
    * Cached output of the SECOND O(scene) collector (`collectLayoutGridsChrome`).
    * Recomputed only when a grid-relevant input changed (see `build`); reused by
@@ -683,6 +684,7 @@ export class ChromeProducer {
       this.workingIndicators.clear();
       const labels: FlatChromeLabel[] = [];
       for (const label of this.laidOutLabels.current) {
+        if (this.replacedLabelIds.has(label.nodeId)) continue;
         if (label.text) labels.push(containerLabelChrome(label));
         if (label.workingIndicator)
           this.workingIndicators.set(label.nodeId, label.workingIndicator);
@@ -854,13 +856,14 @@ export class ChromeProducer {
     const quads: LabelHitInfo[] = [];
     for (let i = laid.length - 1; i >= 0; i--) {
       const l = laid[i]!;
-      if (l.text) quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
+      if (l.text && !this.replacedLabelIds.has(l.nodeId))
+        quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
     return quads;
   }
 
   readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
-    if (this.disposed) return null;
+    if (this.disposed || this.replacedLabelIds.has(nodeId)) return null;
     const label = this.laidOutLabels.current.find(
       (item) => item.nodeId === nodeId,
     );
@@ -890,6 +893,18 @@ export class ChromeProducer {
     )
       return false;
     this.workingFrameIds = next;
+    this.cachedLabels = null;
+    return true;
+  }
+
+  setReplacedLabels(nodeIds: readonly string[]): boolean {
+    const next = new Set(nodeIds);
+    if (
+      next.size === this.replacedLabelIds.size &&
+      [...next].every((id) => this.replacedLabelIds.has(id))
+    )
+      return false;
+    this.replacedLabelIds = next;
     this.cachedLabels = null;
     return true;
   }

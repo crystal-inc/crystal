@@ -27,6 +27,8 @@ export interface CanvasRunOptions {
   readonly taskSessionId?: string;
   /** An established canvas scope, rather than selection/context at turn start. */
   readonly frameWork?: boolean;
+  /** A Code turn with an explicit canvas target, including filesystem-only work. */
+  readonly codeWork?: boolean;
 }
 export interface AgentCanvasRun {
   readonly taskSessionId?: string;
@@ -36,6 +38,7 @@ export interface AgentCanvasRun {
   /** A worker's full assignment, retained across writes to individual frames. */
   readonly assignedFrameIds?: readonly string[];
   readonly frameWork?: boolean;
+  readonly codeWork?: boolean;
   readonly pageIds: readonly string[];
   readonly frameTargets?: readonly { pageId: string; nodeId: string }[];
 }
@@ -240,6 +243,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         key: `${s}:${turnId}`,
         taskSessionId: options?.taskSessionId ?? s,
         frameWork: options?.frameWork || runs.get(`${s}:${turnId}`)?.frameWork,
+        ...(options?.codeWork && { codeWork: true }),
         turnId,
         frameIds,
         pageIds: pageId ? [pageId] : [],
@@ -277,6 +281,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
             pageIds: runs.get(owner)?.pageIds ?? [],
             frameTargets: runs.get(owner)?.frameTargets,
             frameWork: runs.get(owner)?.frameWork,
+            ...(runs.get(owner)?.codeWork && { codeWork: true }),
           });
       } else if (
         payload.kind === 'turn.completed' ||

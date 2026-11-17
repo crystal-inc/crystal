@@ -687,3 +687,51 @@ it('invalidates a committed mutation even when its caller stopped waiting', asyn
   await rejected;
   expect(changed).toHaveBeenCalledExactlyOnceWith('user-1');
 });
+
+it('passes scoped mapping edits and the corresponding status through the local desktop helper', async () => {
+  const result = {
+    status: 'in_sync',
+    targets: [
+      {
+        targetId: 'web',
+        location: 'Home',
+        files: ['Home.tsx'],
+        verification: 'matches',
+      },
+    ],
+  } as const;
+  const request = {
+    action: 'save_sync',
+    projectId: project.id,
+    design: { kind: 'node', pageId: 'page', nodeId: 'node' },
+    designFingerprint: 'a'.repeat(64),
+    targetId: 'web',
+    location: 'Home',
+    files: ['Home.tsx'],
+    verification: 'matches',
+  } satisfies CodeProjectLocalInput;
+  const expectedScope = {
+    origin: 'library',
+    scope: { origin: 'library', teamId: 'team', projectId: 'crystal-project' },
+  };
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_code_project' ? result : null,
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await host.bindPrincipal('user-1');
+  await expect(
+    host.codeProject!(
+      'workspace',
+      request,
+      'sync-operation',
+      undefined,
+      expectedScope,
+    ),
+  ).resolves.toEqual(result);
+  expect(invoke).toHaveBeenCalledWith('local_code_project', {
+    workspaceId: 'workspace',
+    input: request,
+    operationId: 'sync-operation',
+    expectedScope,
+  });
+});

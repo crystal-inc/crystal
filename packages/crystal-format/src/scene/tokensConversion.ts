@@ -1,6 +1,39 @@
 import { serializeTokenStore, type TokenStore } from '@repo/engine/tokens';
 import type { CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../model/types';
 
+// Runtime identity stays with the workspace projection. Crystal text continues to
+// address tokens by set and path and never serializes this symbol.
+const tokenId = Symbol('crystal-token-id');
+
+export function projectedCrystalTokenId(token: CrystalToken): string | undefined {
+  return tokenId in token && typeof token[tokenId] === 'string' ? token[tokenId] : undefined;
+}
+
+function withProjectedTokenId(token: CrystalToken, id: string): CrystalToken {
+  return Object.defineProperty(token, tokenId, { value: id });
+}
+
+type AgentTokenSetProjection = CrystalTokenSet & { readonly tokenIds?: readonly (string | null)[] };
+
+/** Carry runtime identities over the existing agent snapshot, outside token content. */
+export function encodeAgentTokenSets(sets: readonly CrystalTokenSet[]) {
+  return sets.map((set) => {
+    const tokenIds = set.tokens.map((token) => projectedCrystalTokenId(token) ?? null);
+    return { ...set, ...(tokenIds.some((id) => id !== null) && { tokenIds }) };
+  });
+}
+
+export function decodeAgentTokenSets(sets: readonly AgentTokenSetProjection[]): CrystalTokenSet[] {
+  return sets.map(({ tokenIds, ...set }) => {
+    if (!Array.isArray(tokenIds) || tokenIds.length !== set.tokens.length) return set;
+    const tokens = set.tokens.map((token, index) => {
+      const id = tokenIds[index];
+      return typeof id === 'string' ? withProjectedTokenId({ ...token }, id) : token;
+    });
+    return { ...set, tokens };
+  });
+}
+
 export function tokenSetsFromStore(store: TokenStore): {
   tokenSets: CrystalTokenSet[];
   themeGroups: CrystalThemeGroup[];
@@ -11,9 +44,11 @@ export function tokenSetsFromStore(store: TokenStore): {
   for (const token of Object.values(serialized.tokens)) {
     const list = bySet.get(token.tokenSetId) ?? [];
     list.push(
-      token.description === undefined
-        ? { path: token.path, type: token.type, value: token.value }
-        : { path: token.path, type: token.type, value: token.value, description: token.description },
+      withProjectedTokenId(
+        { path: token.path, type: token.type, value: token.value,
+          ...(token.description === undefined ? {} : { description: token.description }) },
+        token.id,
+      ),
     );
     bySet.set(token.tokenSetId, list);
   }

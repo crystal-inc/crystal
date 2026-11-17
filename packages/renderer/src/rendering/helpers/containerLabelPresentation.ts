@@ -17,6 +17,8 @@ export interface ContainerLabelSource {
   read(nodeId: string): ContainerLabelPresentation | null;
   readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null;
   setWorkingFrames(nodeIds: readonly string[]): void;
+  /** Native names and activity marks replaced by controls on the same surface. */
+  setReplacedLabels?(nodeIds: readonly string[]): void;
   subscribe(listener: () => void): () => void;
 }
 

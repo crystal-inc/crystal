@@ -435,6 +435,9 @@ const PROJECT_ACTIVITY_LABELS: ReadonlyMap<string, ActivityLabels> = new Map([
   ['create', { running: 'Creating project', completed: 'Created project' }],
   ['list', { running: 'Checking projects', completed: 'Checked projects' }],
   ['get', { running: 'Checking project', completed: 'Checked project' }],
+  ['get_sync', { running: 'Checking code mappings', completed: 'Checked code mappings' }],
+  ['save_sync', { running: 'Saving code mapping', completed: 'Saved code mapping' }],
+  ['remove_sync', { running: 'Removing code mapping', completed: 'Removed code mapping' }],
   [
     'set_preview_command',
     { running: 'Configuring preview', completed: 'Saved preview settings' },
