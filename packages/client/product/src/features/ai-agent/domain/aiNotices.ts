@@ -495,6 +495,10 @@ function agentToolRunningLabel({
   switch (name) {
     case 'read':
       return subject ? `Reading: ${subject}` : 'Reading page';
+    case 'find_context':
+      return 'Searching canvas';
+    case 'inspect':
+      return 'Inspecting canvas';
     case 'edit':
       return 'Editing';
     case 'guide':
