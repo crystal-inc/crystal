@@ -53,9 +53,17 @@ export function AgentChatProjects({
                   <ContextMenu.Item
                     className='min-w-0 flex-1'
                     icon={<Folder size={14} />}
-                    shortcut={project.connected ? 'Main' : undefined}
+                    disabled={project.unavailable}
+                    shortcut={
+                      project.legacyConnection
+                        ? 'Use for Project'
+                        : project.connected
+                          ? 'Main'
+                          : undefined
+                    }
                     onSelect={() => {
-                      if (!project.connected) onSelect(project.id);
+                      if (!project.connected || project.legacyConnection)
+                        onSelect(project.id);
                     }}
                   >
                     {project.name}

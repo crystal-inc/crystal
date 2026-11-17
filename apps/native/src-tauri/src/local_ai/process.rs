@@ -47,6 +47,8 @@ struct Inner {
     /// The principal the helper was last bound to. A helper that exits loses its binding, so a
     /// respawn is bound to it again before any other frame reaches the new process.
     principal: Option<String>,
+    /// Most recent account-approved document scopes, replayed with the principal.
+    project_scopes: HashMap<(String, String), Value>,
 }
 
 struct ProcessLaunch {
@@ -279,7 +281,7 @@ impl LocalAiProcessState {
     pub fn new(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
         Self {
             launch: Arc::new(ProcessLaunch { root, data, providers }),
-            inner: Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 0, child: None, stdin: None, pending: HashMap::new(), principal: None })),
+            inner: Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 0, child: None, stdin: None, pending: HashMap::new(), principal: None, project_scopes: HashMap::new() })),
             lifecycle: Arc::new(Mutex::new(())),
             next_request: AtomicU64::new(1),
             binary_refresh: tokio::sync::Mutex::new(()),
@@ -308,7 +310,23 @@ impl LocalAiProcessState {
 
     /// Records the principal a `bind-principal` request bound, for replay into a respawned helper.
     pub(super) fn note_principal(&self, principal: Option<String>) {
-        lock(&self.inner).principal = principal;
+        let mut state = lock(&self.inner);
+        if state.principal != principal {
+            state.project_scopes.clear();
+            state.principal = principal;
+        }
+    }
+
+    pub(super) fn note_project_scope(&self, document_id: &str, input: &Value) {
+        let mut state = lock(&self.inner);
+        if input["ownerId"].as_str() != state.principal.as_deref() || state.principal.is_none() {
+            return;
+        }
+        let Some(origin) = input["origin"].as_str() else { return };
+        state.project_scopes.insert(
+            (document_id.to_owned(), origin.to_owned()),
+            json!({"documentId":document_id, "binding":{"origin":origin,"scope":input["scope"]}}),
+        );
     }
 
     pub(super) fn request_id(&self) -> String {
@@ -496,9 +514,18 @@ impl ProcessLaunch {
 /// product binds again.
 fn replay_principal(state: &mut Inner, generation: u64) {
     let Some(principal) = state.principal.clone() else { return };
+    replay_binding(state, "rebind", generation, json!({"kind":"bind-principal","principalId":principal}));
+    if !state.project_scopes.is_empty() {
+        let payload = json!({"kind":"restore-project-scopes", "ownerId":principal,
+            "scopes":state.project_scopes.values().collect::<Vec<_>>()});
+        replay_binding(state, "project-scopes", generation, payload);
+    }
+}
+
+fn replay_binding(state: &mut Inner, kind: &str, generation: u64, payload: Value) {
     let Some(stdin) = state.stdin.clone() else { return };
-    let request_id = format!("native-rebind-{}-{generation}", std::process::id());
-    let mut line = match serde_json::to_vec(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"bind-principal","principalId":principal}})) {
+    let request_id = format!("native-{kind}-{}-{generation}", std::process::id());
+    let mut line = match serde_json::to_vec(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload})) {
         Ok(line) => line,
         Err(_) => return,
     };
@@ -786,16 +813,45 @@ mod tests {
 
     #[test]
     fn a_helper_spawned_without_a_principal_is_sent_nothing() {
-        let mut state = Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None };
+        let mut state = Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None, project_scopes: HashMap::new() };
         replay_principal(&mut state, 1);
         assert!(state.pending.is_empty());
+    }
+
+    #[test]
+    fn helper_respawn_replays_project_scopes_before_the_next_request() {
+        let directory = tempfile::tempdir().unwrap();
+        let capture = directory.path().join("replay");
+        let root = fake_runtime(directory.path(), &format!(
+            "#!/bin/sh\nread -r principal\nread -r scopes\nprintf '%s\\n%s' \"$principal\" \"$scopes\" > '{}'\nread -r more\n",
+            capture.display()
+        ));
+        let helper = LocalAiProcessState::new(root, directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
+        helper.note_principal(Some("alice".into()));
+        let scope = json!({"origin":"local-library","teamId":"team","projectId":"project"});
+        helper.note_project_scope("doc", &json!({"ownerId":"alice","origin":"local-library","scope":scope}));
+        helper.note_project_scope("forbidden", &json!({"ownerId":"bob","origin":"local-library","scope":scope}));
+        helper.launch.ensure(&helper.inner, &helper.lifecycle).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fs::read_to_string(&capture).map(|data| !data.ends_with('}')).unwrap_or(true) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let recorded = fs::read_to_string(&capture).unwrap();
+        let frames = recorded.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).collect::<Vec<_>>();
+        helper.shutdown();
+        assert_eq!(frames[0]["payload"], json!({"kind":"bind-principal","principalId":"alice"}));
+        assert_eq!(frames[1]["payload"], json!({"kind":"restore-project-scopes","ownerId":"alice",
+            "scopes":[{"documentId":"doc","binding":{"origin":"local-library","scope":scope}}]}));
+        helper.note_principal(Some("bob".into()));
+        assert!(lock(&helper.inner).project_scopes.is_empty());
     }
 
     #[test]
     fn the_replayed_bind_reply_is_consumed_without_a_waiter() {
         let mut pending = HashMap::new();
         pending.insert("native-rebind-1-2".to_owned(), Pending::Discard);
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: Some("alice".into()) }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: Some("alice".into()), project_scopes: HashMap::new() }));
         route_frame(&inner, 2, frame("native-rebind-1-2", 0, json!({"kind":"ok"}))).unwrap();
         assert!(lock(&inner).pending.is_empty());
     }
@@ -818,7 +874,7 @@ mod tests {
 
     #[test]
     fn editor_diagnostic_callbacks_do_not_hold_the_process_lock() {
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None, project_scopes: HashMap::new() }));
         observe_editor(&inner, |_| { assert!(inner.try_lock().is_ok(), "diagnostics held the routing lock"); });
     }
 
@@ -827,7 +883,7 @@ mod tests {
         let (channel, _) = recording_channel();
         let mut pending = HashMap::new();
         pending.insert("sub".to_owned(), Pending::Stream(channel));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: None, project_scopes: HashMap::new() }));
         let request = json!({"kind":"editor-request","requestToken":"token","libraryId":"library","ownerId":"child","request":{"op":"geometry","documentId":"doc","crystal":"private text"}});
         route_frame(&inner, 1, frame("sub", 0, request.clone())).unwrap();
         assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
@@ -849,7 +905,7 @@ mod tests {
         let (channel, frames) = recording_channel();
         let mut pending = HashMap::new();
         pending.insert("rpc".to_owned(), Pending::Stream(channel));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None, project_scopes: HashMap::new() }));
         route_frame(&inner, 1, frame("rpc", 0, json!({"kind":"agent-rpc-head","status":200,"headers":{}}))).unwrap();
         route_frame(&inner, 1, frame("rpc", 1, json!({"kind":"agent-rpc-chunk","data":"AA=="}))).unwrap();
         assert!(lock(&inner).pending.contains_key("rpc"), "a chunk does not end the stream");
@@ -867,7 +923,7 @@ mod tests {
         let mut pending = HashMap::new();
         pending.insert("rpc".to_owned(), Pending::Stream(rpc));
         pending.insert("sub".to_owned(), Pending::Stream(subscription));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None, project_scopes: HashMap::new() }));
         route_frame(&inner, 1, frame("rpc", 0, json!({"kind":"error","code":"UNAVAILABLE"}))).unwrap();
         assert!(!lock(&inner).pending.contains_key("rpc"));
         route_frame(&inner, 1, frame("sub", 0, json!({"kind":"document-agent-update","documentId":"d","update":"AA=="}))).unwrap();
@@ -884,7 +940,7 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut pending = HashMap::new();
         pending.insert("doc".to_owned(), Pending::Raw(sender));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None, project_scopes: HashMap::new() }));
         route_frame(&inner, 1, frame("doc", 0, json!({"kind":"error","code":"TOO_LARGE"}))).unwrap();
         assert_eq!(receiver.try_recv().unwrap(), Ok(json!({"kind":"error","code":"TOO_LARGE"})));
         assert!(lock(&inner).pending.is_empty());
@@ -928,14 +984,14 @@ mod tests {
 
     #[test]
     fn canvas_request_from_an_old_helper_is_uncorrelated() {
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None, project_scopes: HashMap::new() }));
         let frame = json!({"version":1,"requestId":"helper-canvas-1","sequence":0,"payload":{"kind":"canvas-request","request":{}}});
         assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
     }
 
     #[test]
     fn wrong_request_id_fails_closed() {
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None, project_scopes: HashMap::new() }));
         let frame = json!({"version":1,"requestId":"foreign","sequence":0,"payload":{"kind":"ok"}});
         assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
     }
@@ -945,7 +1001,7 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut pending = HashMap::new();
         pending.insert("new-request".into(), Pending::Single(sender));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: None }));
+        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: None, project_scopes: HashMap::new() }));
         let stale_frame = json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
         assert!(route_frame(&inner, 1, stale_frame).is_ok());
         fail_pending(&inner, &Arc::new(Mutex::new(())), "LOCAL_AI_PREMATURE_EOF", Some(1), Retirement::Failed);

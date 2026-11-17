@@ -18,6 +18,8 @@ import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { LocalAiAssignmentFenceSchema } from './execution';
 import { CodeProjectLocalWireResultSchema } from './code-project-wire';
 import {
+  CodeProjectScopeBindingSchema,
+  type CodeProjectScopeBinding,
   CodeProjectLocalInputSchema,
   CodeProjectSchema,
   type CodeProject,
@@ -731,6 +733,10 @@ export const LocalAgentEditorErrorSchema = z
   .strict();
 export type LocalAgentEditorError = z.infer<typeof LocalAgentEditorErrorSchema>;
 
+const CodeProjectScopeBindingWireSchema = z.custom<CodeProjectScopeBinding>(
+  (value) => CodeProjectScopeBindingSchema.safeParse(value).success,
+);
+
 /** Local webview/Rust/helper IPC only. Never mount this schema on a server route. */
 const ProviderControlEnvelopeSchema = z
   .object({
@@ -768,6 +774,8 @@ const ProviderControlEnvelopeSchema = z
           kind: z.literal('code-project'),
           workspaceId: z.string().min(1).max(512),
           operationId: LocalAiIdSchema,
+          expectedScope: CodeProjectScopeBindingWireSchema.optional(),
+          requireScope: z.literal(true).optional(),
           input: z.custom<CodeProjectLocalInput>(
             (value) => CodeProjectLocalInputSchema.safeParse(value).success,
           ),
@@ -777,6 +785,20 @@ const ProviderControlEnvelopeSchema = z
         .object({
           kind: z.literal('code-project-result'),
           result: CodeProjectLocalWireResultSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('restore-project-scopes'),
+          ownerId: LocalAiIdSchema,
+          scopes: z.array(
+            z
+              .object({
+                documentId: z.string().min(1).max(512),
+                binding: CodeProjectScopeBindingWireSchema,
+              })
+              .strict(),
+          ),
         })
         .strict(),
       z

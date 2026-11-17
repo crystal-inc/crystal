@@ -1,38 +1,65 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import type {
+  CodeProjectLocalResult,
+  CodeProjectScopeBinding,
+} from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform/ClientHost';
 
 const projectKey = (ownerId: string | null) =>
   ['local-code-projects', ownerId] as const;
 
-/** App QueryClient owns account metadata: 30s freshness and 5min inactive GC.
- * Native metadata changes invalidate the owner, even while the palette is closed.
- * Workspace is request routing only: this catalogue includes all of the owner's workspaces.
- */
+export type LocalWorkspaceProject = Extract<
+  CodeProjectLocalResult,
+  { workspaceProjects: unknown }
+>['workspaceProjects'][number];
+
+/** Native mutations invalidate all of the account's catalogue views. */
 export function codeProjectOptions(
   ownerId: string | null,
   workspaceId: string,
-  host: Pick<LocalAiHost, 'codeProject'> | undefined,
+  host: Pick<LocalAiHost, 'codeProject' | 'bindCodeProjectScope'> | undefined,
+  view?: {
+    mode: 'workspace' | 'all';
+    scopeKey?: string;
+    binding?: CodeProjectScopeBinding;
+    ready: boolean;
+  },
 ) {
+  const scoped = !!host?.bindCodeProjectScope && view !== undefined;
+  const workspace = view?.mode === 'workspace';
+  const queryKey = scoped
+    ? [...projectKey(ownerId), view.mode, workspaceId, view.scopeKey ?? null]
+    : projectKey(ownerId);
   return queryOptions({
-    queryKey: projectKey(ownerId),
-    enabled: ownerId !== null && !!host?.codeProject,
-    queryFn: async ({ signal }) => {
+    queryKey,
+    enabled: ownerId !== null && !!host?.codeProject && (!scoped || view.ready),
+    queryFn: async ({ signal }): Promise<LocalWorkspaceProject[]> => {
       signal.throwIfAborted();
       if (ownerId === null || !host?.codeProject) return [];
       const result = await host.codeProject(
         workspaceId,
-        { action: 'list', allWorkspaces: true },
+        scoped && workspace
+          ? { action: 'list_workspace' }
+          : { action: 'list', allWorkspaces: true },
         crypto.randomUUID(),
         signal,
+        ...(view?.binding ? [view.binding] : []),
       );
       signal.throwIfAborted();
-      return 'projects' in result ? result.projects : [];
+      if ('workspaceProjects' in result) return result.workspaceProjects;
+      if ('projects' in result) return result.projects;
+      throw new Error('The project catalogue is unavailable.');
     },
     refetchInterval: ({ state }) =>
       state.data?.some((project) => project.status === 'preparing')
         ? 1000
         : false,
     staleTime: 30_000,
+    ...(scoped &&
+      workspace && {
+        refetchOnMount: 'always' as const,
+        refetchOnWindowFocus: 'always' as const,
+      }),
     gcTime: 5 * 60_000,
   });
 }

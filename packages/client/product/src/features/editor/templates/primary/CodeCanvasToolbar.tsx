@@ -41,7 +41,7 @@ export function CodeCanvasToolbar() {
       : projects.pending || projects.importing.length > 0
         ? 'Loading projects'
         : projects.error
-          ? 'Could not load projects'
+          ? projects.error
           : selectionCount > AGENT_MAX_SELECTED_IDS
             ? `Select up to ${AGENT_MAX_SELECTED_IDS} frames`
             : !pageId || !selectionCount

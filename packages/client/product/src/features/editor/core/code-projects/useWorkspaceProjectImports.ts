@@ -5,6 +5,7 @@ import {
 } from '@tanstack/react-query';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { CodeProjectScopeBinding } from '@repo/api-contracts';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { getClientHost } from '@/platform';
 import { getCurrentDoc } from '../engine/currentDoc';
@@ -16,12 +17,14 @@ type ImportRequest = {
   source: WorkspaceProjectFolder;
   signal: AbortSignal;
   promote: boolean;
+  binding?: CodeProjectScopeBinding;
 };
 
 /** Mutations outlive both the chooser and the chat displaying their names. */
 export function useWorkspaceProjectImports(
   ownerId: string | null,
   document: WorkspaceDoc | null,
+  binding?: CodeProjectScopeBinding,
 ) {
   const client = useQueryClient();
   const authentication = useOptionalAuthServices()?.session;
@@ -31,7 +34,7 @@ export function useWorkspaceProjectImports(
     mutationKey,
     scope: { id: JSON.stringify(mutationKey) },
     retry: false,
-    mutationFn: async ({ source, signal, promote }: ImportRequest) => {
+    mutationFn: async ({ source, signal, promote, binding }: ImportRequest) => {
       signal.throwIfAborted();
       if (!ownerId || !workspaceId)
         throw new Error('Local projects are unavailable.');
@@ -46,6 +49,7 @@ export function useWorkspaceProjectImports(
           },
           crypto.randomUUID(),
           signal,
+          ...(binding ? [binding] : []),
         )
         .then((result) => ('project' in result ? result.project : undefined));
       if (project?.workspaceId !== workspaceId || project.status !== 'ready')
@@ -57,6 +61,7 @@ export function useWorkspaceProjectImports(
             { action: 'set_main', projectId: project.id },
             crypto.randomUUID(),
             signal,
+            ...(binding ? [binding] : []),
           );
           if (
             !selected ||
@@ -120,6 +125,7 @@ export function useWorkspaceProjectImports(
           source,
           signal: controller.signal,
           promote: replaceMain && index === 0,
+          binding,
         }),
       ),
     ).then((results) => {
