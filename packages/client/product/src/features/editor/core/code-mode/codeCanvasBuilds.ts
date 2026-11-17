@@ -38,8 +38,8 @@ const empty: readonly CodeCanvasBuild[] = [];
 
 function codeCanvasBuildMessage(target: CodeCanvasBuildTarget | null) {
   return target
-    ? `Implement the selected canvas frames in the connected project with ID ${target.projectId}. Preserve the existing project structure.`
-    : 'Create a new project and implement the selected canvas frames.';
+    ? `Implement the selected canvas items in the connected project with ID ${target.projectId}. Preserve the existing project structure.`
+    : 'Create a new project and implement the selected canvas items.';
 }
 
 export function createCodeCanvasBuilds(

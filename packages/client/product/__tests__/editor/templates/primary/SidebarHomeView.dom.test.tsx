@@ -129,6 +129,11 @@ describe('editor sidebar', () => {
       useActivePageStore.setState({ activePageId: doc.getPages()[0]!.id }),
     );
     expect(await screen.findByRole('heading', { name: 'Layers' })).toBeTruthy();
+    expect(
+      screen.queryByRole('combobox', {
+        name: 'Filter layers by code sync status',
+      }),
+    ).toBeNull();
     useActivePageStore.setState({ activePageId: null });
   });
 });

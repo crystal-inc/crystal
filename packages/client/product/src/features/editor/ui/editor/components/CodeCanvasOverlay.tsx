@@ -4,12 +4,18 @@ import { Check } from '@repo/ui-kit/icons';
 import { codeSyncDesignKey } from '@repo/api-contracts';
 import type { ViewportState } from '@repo/engine/geometry';
 import { nodeSceneTarget } from '@repo/engine/scene';
-import { useAgentCanvasRuns } from '@/features/agent/hooks/useAgentCanvasRuns';
 import { readAgentCanvasGeometry } from '@/features/agent/ui/agentCanvasGeometry';
-import { isCodeCanvasFrame } from '@/features/editor/core/code-mode/codeCanvasFrame';
+import {
+  getCodeCanvasTargetIds,
+  isCodeCanvasTarget,
+} from '@/features/editor/core/code-mode/codeCanvasFrame';
 import { isCodeCanvasBuildInProgress } from '@/features/editor/core/code-mode/codeCanvasBuilds';
 import { useCodeSyncDocument } from '@/features/editor/core/code-mode/CodeSyncContext';
 import { useCodeCanvasFrames } from '@/features/editor/core/code-mode/useCodeCanvasFrames';
+import {
+  getCodeCanvasSyncStatus,
+  useCodeCanvasWork,
+} from '@/features/editor/core/code-mode/useCodeCanvasWork';
 import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useEffectiveSceneRevision } from '@/features/editor/core/hooks/useEffectiveScene';
 
@@ -29,10 +35,11 @@ export function CodeCanvasOverlay({
   const graph = useCanvasSceneStore((state) => state.graph);
   const sceneVersion = useCanvasSceneStore((state) => state.version);
   const availableIds = useCanvasSceneStore(
-    useShallow((state) =>
-      state
-        .getRootIds()
-        .filter((id) => isCodeCanvasFrame(state.graph?.getNode(id))),
+    useShallow(({ graph }) =>
+      getCodeCanvasTargetIds(
+        graph,
+        session.document.componentRegistry.getComponentSetIds(pageId ?? ''),
+      ),
     ),
   );
   const attachLabels = useCallback(
@@ -57,25 +64,11 @@ export function CodeCanvasOverlay({
     },
     [session, availableIds],
   );
-  const runs = useAgentCanvasRuns(session.document);
-  const scopedWork = useMemo(() => {
-    const result = new Map<string, string>();
-    for (const run of runs) {
-      if ((!run.codeWork && !run.frameWork) || !run.taskSessionId) continue;
-      const ids = run.frameTargets
-        ? run.frameTargets
-            .filter((item) => item.pageId === pageId)
-            .map((item) => item.nodeId)
-        : (run.assignedFrameIds ??
-          (pageId && run.pageIds.includes(pageId) ? run.frameIds : []));
-      for (const id of ids) result.set(id, run.taskSessionId);
-    }
-    return result;
-  }, [pageId, runs]);
+  const work = useCodeCanvasWork(session.document, pageId, frameBuilds);
   const positionedIds = useCanvasSceneStore(
     useShallow(({ graph }) => {
       const ids = new Set(availableIds);
-      for (const id of scopedWork.keys()) {
+      for (const id of work.keys()) {
         if (graph?.getNode(id)) ids.add(id);
       }
       for (const entry of entries?.values() ?? []) {
@@ -110,8 +103,9 @@ export function CodeCanvasOverlay({
     [viewport],
   );
   const frames = useMemo(
-    () =>
-      positionedIds.flatMap((id) => {
+    () => {
+      const available = new Set(availableIds);
+      return positionedIds.flatMap((id) => {
         const node = graph?.getNode(id);
         const quad = readAgentCanvasGeometry(session, id);
         return node && quad
@@ -119,17 +113,34 @@ export function CodeCanvasOverlay({
               {
                 id,
                 name:
-                  node.name || (isCodeCanvasFrame(node) ? 'Frame' : 'Layer'),
-                checkbox: isCodeCanvasFrame(node),
+                  node.name ||
+                  (node.components.componentSet
+                    ? 'Component'
+                    : node.components.componentVariant
+                      ? 'Variant'
+                      : node.type === 'frame'
+                        ? 'Frame'
+                        : 'Layer'),
+                checkbox: available.has(id),
+                // A single-variant definition can share the variant's exact origin.
+                badgeGap: node.components.componentSet ? 33 : 5,
                 at: quad[0],
                 points: quad.map((point) => `${point.x},${point.y}`).join(' '),
               },
             ]
           : [];
-      }),
+      });
+    },
     // Scene graph and local projection keep their identity across edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [session, graph, positionedIds, sceneVersion, effectiveRevision],
+    [
+      session,
+      graph,
+      positionedIds,
+      availableIds,
+      sceneVersion,
+      effectiveRevision,
+    ],
   );
   const highlighted = frames.filter(
     ({ id }) =>
@@ -178,11 +189,11 @@ export function CodeCanvasOverlay({
         />
       </svg>
       <div ref={attachLabels} className='absolute inset-0'>
-        {frames.map(({ id, name, at, checkbox }) => {
+        {frames.map(({ id, name, at, checkbox: eligible, badgeGap }) => {
           const build = frameBuilds.get(id);
           const busy = isCodeCanvasBuildInProgress(build?.phase);
-          const activitySession = busy ? build?.sessionId : scopedWork.get(id);
-          const working = busy || activitySession !== undefined;
+          const activity = work.get(id);
+          const activitySession = activity?.sessionId;
           const checked = busy || selectedIds.has(id);
           const design =
             pageId === null
@@ -191,7 +202,9 @@ export function CodeCanvasOverlay({
           const mapping = design
             ? entries?.get(codeSyncDesignKey(design))
             : undefined;
-          if (!checkbox && !mapping && !working) return null;
+          const checkbox = eligible && mapping?.status !== 'in_sync';
+          const status = getCodeCanvasSyncStatus(activity, mapping);
+          if (!checkbox && !status) return null;
           return (
             <div
               key={id}
@@ -204,7 +217,7 @@ export function CodeCanvasOverlay({
                 transform: `translate(
                   calc(var(--code-canvas-x) + ${at.x}px * var(--code-canvas-scale)),
                   calc(var(--code-canvas-y) + ${at.y}px * var(--code-canvas-scale))
-                ) translateY(calc(-100% - 5px))`,
+                ) translateY(calc(-100% - ${badgeGap}px))`,
               }}
             >
               {checkbox ? (
@@ -219,11 +232,10 @@ export function CodeCanvasOverlay({
                     className='peer sr-only'
                     onChange={() => {
                       const state = session.binding.state;
+                      const graph = state.scene.getState().graph;
                       if (
                         session.binding.isCurrent() &&
-                        isCodeCanvasFrame(
-                          state.scene.getState().graph?.getNode(id),
-                        )
+                        isCodeCanvasTarget(graph, graph?.getNode(id))
                       )
                         state.selection
                           .getState()
@@ -238,8 +250,12 @@ export function CodeCanvasOverlay({
                   </span>
                   <span className='truncate'>{name}</span>
                 </label>
+              ) : eligible ? (
+                <span className='flex min-h-6 items-center px-1.5 text-caption'>
+                  {name}
+                </span>
               ) : null}
-              {working ? (
+              {status === 'working' ? (
                 <CodeSyncWorking
                   name={name}
                   openChat={

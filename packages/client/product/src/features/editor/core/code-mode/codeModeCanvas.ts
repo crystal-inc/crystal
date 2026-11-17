@@ -7,6 +7,7 @@ import type { createEditorSpace } from '../editor-space/editorSpace';
 import type { CodeModePresentation } from './codeModePresentation';
 import { fitPipViewport, resizePreviewViewport } from './codeModeGeometry';
 import { retainCanvasSnapshotCamera } from '../workspace/canvasViewSnapshot';
+import { captureSceneSelection } from '../selection/sceneSelection';
 
 /** Borrow one live renderer; only its camera, chrome and command focus change with presentation. */
 export function connectCodeModeCanvas(
@@ -33,6 +34,7 @@ export function connectCodeModeCanvas(
   let unregister: (() => void) | undefined;
   let releaseViewPresentation: (() => void) | undefined;
   let releaseCamera: (() => void) | undefined;
+  let restoreDesignSelection: (() => void) | undefined;
   let mode = 'design';
   let saved: ViewportState | null = null;
   let canvasSize: { width: number; height: number } =
@@ -70,6 +72,23 @@ export function connectCodeModeCanvas(
   const stopFocus = space.subscribe(focusPreview);
   const synchronizeSelection = () => {
     if (owner.isCanvasEditable()) {
+      if (!restoreDesignSelection) {
+        const scene = state.scene.getState().graph;
+        const designSelection = captureSceneSelection(
+          state.selection.getState().selection,
+        );
+        restoreDesignSelection = () => {
+          if (isCurrent() && state.scene.getState().graph === scene) {
+            state.selection.getState().restoreSelection({
+              targets: designSelection.targets.filter((target) =>
+                scene?.getNode(
+                  target.kind === 'node' ? target.nodeId : target.instanceId,
+                ),
+              ),
+            });
+          }
+        };
+      }
       if (!releaseViewPresentation) return;
       releaseViewPresentation();
       releaseViewPresentation = undefined;
@@ -165,6 +184,8 @@ export function connectCodeModeCanvas(
       rememberCamera();
       synchronizeSelection();
     } else if (saved) {
+      restoreDesignSelection?.();
+      restoreDesignSelection = undefined;
       state.viewport.getState().setViewport(saved);
       saved = null;
       releaseViewPresentation?.();
@@ -185,6 +206,7 @@ export function connectCodeModeCanvas(
     stopCamera?.();
     if (saved && isCurrent()) state.viewport.getState().setViewport(saved);
     releaseViewPresentation?.();
+    restoreDesignSelection?.();
     releaseCamera?.();
     signal.abort();
     unregister?.();

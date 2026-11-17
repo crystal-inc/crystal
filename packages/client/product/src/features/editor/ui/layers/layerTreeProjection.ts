@@ -1,6 +1,7 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   nodeSceneTarget,
+  resolveEffectiveInstanceRoot,
   resolveInstanceTree,
   sceneTargetKey,
   type ComponentIndexReader,
@@ -150,5 +151,56 @@ export function buildLayerTreeProjection({
     }
   }
 
+  return result;
+}
+
+/** Matching authored nodes keep their tree order, including inside collapsed branches. */
+export function buildMatchingLayerTreeProjection({
+  pageId,
+  graph,
+  components,
+  rootIds,
+  matches,
+}: Omit<BuildLayerTreeProjectionInput, 'collapsedKeys'> & {
+  matches: ReadonlySet<string>;
+}): LayerTreeItem[] {
+  if (matches.size === 0) return [];
+  const branches = new Set(matches);
+  for (const id of matches) {
+    let parentId = graph.getNode(id)?.parentId;
+    while (parentId && !branches.has(parentId)) {
+      branches.add(parentId);
+      parentId = graph.getNode(parentId)?.parentId;
+    }
+  }
+
+  const result: LayerTreeItem[] = [];
+  const stack = rootIds.filter((id) => branches.has(id));
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (matches.has(id)) {
+      const node = graph.getNode(id);
+      if (node) {
+        const target = nodeSceneTarget(id);
+        result.push({
+          target,
+          key: sceneTargetKey(target),
+          node: hasComponent(node, 'instance')
+            ? resolveEffectiveInstanceRoot({
+                pageId,
+                components,
+                rootInstance: node,
+              }).node
+            : node,
+          depth: 0,
+          hasChildren: false,
+          draggable: false,
+        });
+      }
+    }
+    for (const childId of graph.getChildIds(id)) {
+      if (branches.has(childId)) stack.push(childId);
+    }
+  }
   return result;
 }

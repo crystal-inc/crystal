@@ -9,7 +9,7 @@ const input = {
   target: { projectId: 'project-1', directory: '/projects/app' },
 };
 
-it('passes the selected frames to a dedicated run and reserves its folder through the first turn', async () => {
+it('passes the selected canvas items to a dedicated run and reserves its folder through the first turn', async () => {
   const fake = createFakeAgentSessionService();
   const builds = createCodeCanvasBuilds(fake.service.timelines);
   const launch = vi.fn<Parameters<typeof builds.start>[1]>(
@@ -22,7 +22,7 @@ it('passes the selected frames to a dedicated run and reserves its folder throug
     const started = builds.start(input, launch);
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
     expect(launch).toHaveBeenCalledWith(
-      'Implement the selected canvas frames in the connected project with ID project-1. Preserve the existing project structure.',
+      'Implement the selected canvas items in the connected project with ID project-1. Preserve the existing project structure.',
       {
         mode: 'code',
         pageId: 'page-2',
@@ -44,6 +44,16 @@ it('passes the selected frames to a dedicated run and reserves its folder throug
           ...input,
           documentKey: 'document-2',
           target: { ...input.target, projectId: 'project-2' },
+        },
+        launch,
+      ),
+    ).toBe('busy');
+    expect(
+      await builds.start(
+        {
+          ...input,
+          frameIds: ['dashboard'],
+          target: { projectId: 'another', directory: '/projects/another' },
         },
         launch,
       ),
@@ -77,7 +87,7 @@ it('uses the approved new-project prompt and releases the reservation on disposa
       expect(builds.getSnapshot()[0]?.phase).toBe('queued'),
     );
     expect(launch).toHaveBeenCalledWith(
-      'Create a new project and implement the selected canvas frames.',
+      'Create a new project and implement the selected canvas items.',
       expect.objectContaining({ pageId: input.pageId }),
       expect.any(Function),
     );

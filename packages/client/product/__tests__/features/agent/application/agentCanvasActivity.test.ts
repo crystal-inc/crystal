@@ -37,6 +37,24 @@ const scope = (
 });
 
 describe('document agent canvas activity', () => {
+  it('preserves the selected Code scope when a paused turn resumes', () => {
+    const store = createAgentCanvasActivityStore();
+    store.ready('s1');
+    store.notePending('s1', 't1', ['modal'], 'p1', { codeWork: true });
+    expect(store.getSnapshot().runs).toHaveLength(1);
+    store.receive('s1', event(1, { kind: 'turn.paused' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.receive('s1', event(2, { kind: 'turn.resumed' }), 'live');
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      codeWork: true,
+      frameIds: ['modal'],
+      pageIds: ['p1'],
+    });
+    store.receive('s1', event(3, { kind: 'turn.completed' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.dispose();
+  });
+
   it.each([
     {
       label: 'multiple frames',
