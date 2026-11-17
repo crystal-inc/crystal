@@ -25,6 +25,14 @@ export const AgentChatActionSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('open-code-mode'),
     projectId: z.string().min(1).max(200).optional(),
+    previewAttemptId: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'Use with projectId for the current ready web preview. Copy runtime.attemptId.',
+      ),
   }),
   z.strictObject({ type: z.literal('open-design-mode') }),
 ]);

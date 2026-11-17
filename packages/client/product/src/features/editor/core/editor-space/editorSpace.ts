@@ -1,3 +1,4 @@
+import type { CodeProjectBrowserReference } from '../code-projects/codeProjectPreviews';
 import type { StoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 import type { CanvasSession } from '../workspace/canvasSession';
 
@@ -35,7 +36,7 @@ export interface EditorContentAdapter {
   readonly canvasSession?: () => CanvasSession | undefined;
   readonly browser?: {
     readonly workspaceId?: string;
-    readonly codeProject?: { readonly id: string; readonly name: string };
+    readonly codeProject?: CodeProjectBrowserReference;
     getSnapshot(): import('@/platform/BrowserHost').BrowserState;
     getSession(): import('@/platform/BrowserHost').BrowserSession | null;
     refreshPreview?(

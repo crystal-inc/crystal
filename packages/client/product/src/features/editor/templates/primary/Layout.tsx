@@ -443,10 +443,6 @@ function PrimaryEditorBody({
               frame's inner box reports the visible hole left by opaque chrome.
               */}
           <EditorCanvases
-            onFocusChat={() => {
-              workSpace.openChat();
-              chatComposer.current?.focus('end');
-            }}
             main={
               <>
                 <Editor.Canvas>
@@ -693,6 +689,7 @@ function PrimaryEditorBody({
                             if (splitActive && !openLastCanvasPage())
                               throw new Error('Open a page to enter Code.');
                             changeMode('code');
+                            codeMode?.focusCanvas();
                           }}
                           onOpenDesignMode={() => changeMode('design')}
                           reveal={agentsChatReveal}

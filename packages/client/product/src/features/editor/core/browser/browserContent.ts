@@ -1,3 +1,4 @@
+import type { CodeProjectBrowserReference } from '../code-projects/codeProjectPreviews';
 import { createCacheScope } from '@repo/shared';
 import { observeFeature } from '@/features/product-analytics/core/observe';
 import {
@@ -44,7 +45,15 @@ const savedStateSchema = z.object({
   preview: z.literal(false).optional(),
   workspaceId: z.string().min(1).optional(),
   codeProject: z
-    .object({ id: z.string().min(1), name: z.string().min(1) })
+    .object({
+      id: z.string().min(1),
+      name: z.string().min(1),
+      previewRecipe: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      previewAttemptId: z.string().min(1).max(200).optional(),
+    })
     .optional(),
 });
 
@@ -78,7 +87,7 @@ export interface BrowserRuntimeSnapshot {
 
 export interface BrowserContentRequest {
   readonly workspaceId?: string;
-  readonly codeProject?: { readonly id: string; readonly name: string };
+  readonly codeProject?: CodeProjectBrowserReference;
   readonly adapter: EditorContentAdapter;
   readonly descriptor: EditorViewDescriptor;
   readonly signal: AbortSignal;
@@ -117,7 +126,7 @@ function ownBrowserContent(
     url: string | null;
     requestedUrl?: string | null;
     workspaceId?: string;
-    codeProject?: { id: string; name: string };
+    codeProject?: CodeProjectBrowserReference;
   },
   initialHtml?: BrowserHtmlDocument,
 ): EditorPaneContent {
@@ -323,7 +332,7 @@ export function createBrowserContent(
     viewId?: string;
     workspaceId?: string;
     paneId?: string;
-    codeProject?: { id: string; name: string };
+    codeProject?: CodeProjectBrowserReference;
   } = {},
 ): EditorPaneContent | null {
   observeFeature('browser');

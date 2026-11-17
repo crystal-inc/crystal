@@ -1,3 +1,4 @@
+import { sha256 } from '@repo/shared';
 import type {
   CodeProject,
   CodeProjectLocalInput,
@@ -5,14 +6,72 @@ import type {
   CodeProjectLocalResult,
 } from '@repo/api-contracts';
 
-export interface CodeProjectReference {
+export interface CodeProjectBrowserReference {
   readonly id: string;
   readonly name: string;
+  readonly previewRecipe?: string;
+  readonly previewAttemptId?: string;
+}
+export interface CodeProjectReference extends CodeProjectBrowserReference {
   readonly workspaceId: string;
 }
+
+export function codeProjectPreviewReference(
+  project: CodeProject,
+  workspaceId: string,
+): CodeProjectReference {
+  return {
+    id: project.id,
+    name: project.name,
+    workspaceId,
+    ...(project.preview
+      ? { previewRecipe: sha256(project.preview.command) }
+      : project.runtime?.attemptId
+        ? { previewAttemptId: project.runtime.attemptId }
+        : {}),
+  };
+}
+
+export function codeProjectPreviewFromStatus(
+  result: Extract<CodeProjectLocalResult, { project: CodeProject }>,
+  workspaceId: string,
+): CodeProjectReference {
+  const reference = codeProjectPreviewReference(result.project, workspaceId);
+  const runtime = result.project.runtime;
+  if (runtime?.phase !== 'ready' || !runtime.attemptId || !runtime.url)
+    return reference;
+  return {
+    id: reference.id,
+    name: reference.name,
+    workspaceId,
+    ...('activePreviewRecipe' in result && result.activePreviewRecipe
+      ? { previewRecipe: result.activePreviewRecipe }
+      : { previewAttemptId: runtime.attemptId }),
+  };
+}
+
+export function sameCodeProjectPreview(
+  left: CodeProjectBrowserReference | undefined,
+  right: CodeProjectBrowserReference,
+) {
+  return (
+    left?.id === right.id &&
+    left.previewRecipe === right.previewRecipe &&
+    left.previewAttemptId === right.previewAttemptId
+  );
+}
+export const codeProjectPreviewKey = (ref: CodeProjectReference) =>
+  JSON.stringify([
+    ref.workspaceId,
+    ref.id,
+    ref.previewRecipe ?? null,
+    ref.previewAttemptId ?? null,
+  ]);
+
 interface CodePreviewSnapshot {
   readonly runtime: CodeProjectPreviewState;
   readonly refreshRevision: number;
+  readonly canStart: boolean;
 }
 const idle = (): CodeProjectPreviewState => ({
   phase: 'idle',
@@ -44,6 +103,7 @@ export function createCodeProjectPreviews(
     let state: CodePreviewSnapshot = {
       runtime: idle(),
       refreshRevision: 0,
+      canStart: false,
     };
     let leases = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,14 +133,15 @@ export function createCodeProjectPreviews(
       work?.controller.abort();
       work = undefined;
     };
-    let initialStart = true;
+    let initialStart = false;
     let cancelled = false;
+    let expectedReadyAttempt: string | undefined;
     const releaseIfUnused = () => {
       if (signal.aborted || leases > 0) return;
       fenceWork();
       controller.abort();
       listeners.clear();
-      entries.delete(JSON.stringify([ref.workspaceId, ref.id]));
+      entries.delete(codeProjectPreviewKey(ref));
     };
     const publish = (next: CodePreviewSnapshot) => {
       if (signal.aborted) return;
@@ -102,42 +163,107 @@ export function createCodeProjectPreviews(
       active.throwIfAborted();
       if (!('project' in result))
         throw new Error('Project response is unavailable.');
-      return result.project;
+      return result;
     };
     const refresh = async (active: AbortSignal) => {
       try {
-        let project = await request(
-          { action: 'get', projectId: ref.id },
+        const observed = await request(
+          ref.previewRecipe
+            ? {
+                action: 'preview_status',
+                projectId: ref.id,
+                includeRecipe: true,
+              }
+            : { action: 'get', projectId: ref.id },
           active,
         );
-        active.throwIfAborted();
+        let { project } = observed;
         let runtime = project.runtime ?? idle();
+        const recipeAvailable =
+          !!ref.previewRecipe &&
+          ((project.preview &&
+            sha256(project.preview.command) === ref.previewRecipe) ||
+            ('activePreviewRecipe' in observed &&
+              observed.restartPreviewRecipe === ref.previewRecipe));
+        const running = ['starting', 'waiting', 'ready'].includes(
+          runtime.phase,
+        );
+        if (expectedReadyAttempt) {
+          if (running && runtime.attemptId !== expectedReadyAttempt) {
+            publish({
+              ...state,
+              canStart: false,
+              runtime: {
+                ...idle(),
+                phase: 'failed',
+                error: 'This preview attempt is no longer running.',
+              },
+            });
+            return;
+          }
+        }
+        const otherTarget =
+          running &&
+          ((ref.previewRecipe &&
+            (!('activePreviewRecipe' in observed) ||
+              observed.activePreviewRecipe !== ref.previewRecipe)) ||
+            (ref.previewAttemptId &&
+              ref.previewAttemptId !== runtime.attemptId));
+        const canStart = !!recipeAvailable && !otherTarget;
+        if (
+          otherTarget ||
+          (!running && ref.previewRecipe && project.preview && !recipeAvailable)
+        ) {
+          initialStart = false;
+          publish({
+            ...state,
+            canStart: false,
+            runtime: {
+              ...idle(),
+              phase: 'failed',
+              error: 'The startup command for this preview tab has changed.',
+            },
+          });
+          return;
+        }
+        if (runtime.phase === 'ready' && runtime.url)
+          expectedReadyAttempt = undefined;
         if (initialStart && project.status !== 'preparing' && !cancelled) {
           initialStart = false;
-          if (!['starting', 'waiting', 'ready'].includes(runtime.phase)) {
-            if (!project.preview)
+          if (!running) {
+            if (!canStart)
               throw new Error(
                 'No preview startup command has been saved for this project.',
               );
-            project = await request(
+            ({ project } = await request(
               {
                 action: 'start_preview',
                 projectId: ref.id,
+                ...(ref.previewRecipe
+                  ? { expectedRecipe: ref.previewRecipe }
+                  : {}),
               },
               active,
-            );
-            active.throwIfAborted();
+            ));
             runtime = project.runtime ?? idle();
           }
         }
-        if (
-          runtime.phase === 'idle' &&
-          state.runtime.phase === 'failed' &&
-          !initialStart
-        )
-          runtime = state.runtime;
+        if (runtime.phase === 'idle' && project.status === 'ready') {
+          if (state.runtime.phase === 'failed' && state.runtime.attemptId)
+            runtime = state.runtime;
+          else if (project.preview || recipeAvailable)
+            runtime = { ...runtime, phase: 'stopped' };
+          else
+            runtime = {
+              ...runtime,
+              phase: 'failed',
+              error:
+                'No preview startup command has been saved for this project.',
+            };
+        }
         publish({
           ...state,
+          canStart,
           runtime:
             project.status === 'preparing'
               ? {
@@ -151,6 +277,7 @@ export function createCodeProjectPreviews(
         if (!active.aborted && !cancelled)
           publish({
             ...state,
+            canStart: false,
             runtime: {
               ...state.runtime,
               phase: 'failed',
@@ -187,10 +314,21 @@ export function createCodeProjectPreviews(
       },
       /** Explicit opening may start a stopped project; background observations never do. */
       open() {
-        if (signal.aborted) return;
+        if (signal.aborted || !ref.previewRecipe) return;
         fenceWork();
         initialStart = true;
         cancelled = false;
+        expectedReadyAttempt = undefined;
+        poll();
+      },
+      /** Validate the first live observation before navigating a card's preview. */
+      expectReadyAttempt(attemptId: string) {
+        if (signal.aborted) return;
+        fenceWork();
+        initialStart = false;
+        cancelled = false;
+        expectedReadyAttempt = attemptId;
+        publish({ ...state, runtime: idle(), canStart: false });
         poll();
       },
       /** The public tool already launched this attempt before asking the UI to open it. */
@@ -199,9 +337,11 @@ export function createCodeProjectPreviews(
         fenceWork();
         initialStart = false;
         cancelled = false;
+        expectedReadyAttempt = undefined;
         publish({
           runtime: project.runtime,
           refreshRevision: state.refreshRevision + 1,
+          canStart: ref.previewRecipe !== undefined,
         });
         poll();
       },
@@ -221,15 +361,17 @@ export function createCodeProjectPreviews(
         };
       },
       async retry() {
-        if (signal.aborted) return;
+        if (signal.aborted || !ref.previewRecipe) return;
         cancelled = false;
+        expectedReadyAttempt = undefined;
         initialStart = true;
         fenceWork();
         publish({ ...state, runtime: { ...idle(), phase: 'starting' } });
         poll();
       },
       async cancel() {
-        if (signal.aborted) return;
+        const attemptId = state.runtime.attemptId;
+        if (signal.aborted || !attemptId) return;
         cancelled = true;
         initialStart = false;
         fenceWork();
@@ -244,10 +386,14 @@ export function createCodeProjectPreviews(
           },
         });
         try {
-          const project = await request(
+          const { project } = await request(
             {
               action: 'stop_preview',
               projectId: ref.id,
+              expectedAttemptId: attemptId,
+              ...(ref.previewRecipe
+                ? { expectedRecipe: ref.previewRecipe }
+                : {}),
             },
             current.signal,
           );
@@ -285,7 +431,7 @@ export function createCodeProjectPreviews(
   }
   return {
     entry(ref: CodeProjectReference) {
-      const key = JSON.stringify([ref.workspaceId, ref.id]);
+      const key = codeProjectPreviewKey(ref);
       let entry = entries.get(key);
       if (!entry) {
         entry = createEntry(ref);

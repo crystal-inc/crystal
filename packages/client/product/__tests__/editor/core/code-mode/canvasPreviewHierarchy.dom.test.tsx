@@ -1,5 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -28,7 +27,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-it('uses the native hierarchy and canonical selection on the full Canvas in Code', async () => {
+it('keeps root selection in Code and restores the native Design hierarchy', async () => {
   const doc = await WorkspaceTesting.open({
     workspaceId: 'pip-native-child-entry',
   });
@@ -134,15 +133,6 @@ it('uses the native hierarchy and canonical selection on the full Canvas in Code
         .getState()
         .setViewport({ x: 0, y: 0, scale: 1 });
     });
-    await userEvent
-      .setup()
-      .click(screen.getByRole('button', { name: 'Show canvas' }));
-    act(() => owner?.finishTransition());
-    act(() =>
-      view.session.binding.state.viewport
-        .getState()
-        .setViewport({ x: 0, y: 0, scale: 1 }),
-    );
     expect(view.session.state.isEditable()).toBe(true);
     expect(view.session.state.getSelection().targets).toBe(
       designSelection.targets,
@@ -155,6 +145,16 @@ it('uses the native hierarchy and canonical selection on the full Canvas in Code
     ];
     const point = { x: 60, y: 60 };
     act(() => handler.hover(point));
+    expect(view.session.state.getSelection().hoveredTarget).toBeNull();
+    expect(targets()).toEqual([nodeSceneTarget('root')]);
+
+    act(() => {
+      owner?.setMode('design');
+      view.session.binding.state.viewport
+        .getState()
+        .setViewport({ x: 0, y: 0, scale: 1 });
+      handler.hover(point);
+    });
     expect(view.session.state.getSelection().hoveredTarget).toEqual(
       nodeSceneTarget('group'),
     );
@@ -166,8 +166,6 @@ it('uses the native hierarchy and canonical selection on the full Canvas in Code
       handler.select(point, false);
       handler.select(point, false);
     });
-    expect(targets()).toEqual([nodeSceneTarget('child')]);
-    act(() => owner?.setMode('design'));
     expect(targets()).toEqual([nodeSceneTarget('child')]);
   } finally {
     mounted.unmount();

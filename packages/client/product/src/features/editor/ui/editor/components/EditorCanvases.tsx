@@ -51,7 +51,6 @@ import type { WorkspacePage } from '@repo/workspace';
 import { useCodeModeDockActions } from '@/features/editor/core/code-mode/useCodeModeDockActions';
 import { usePipCutoutRef } from '@/features/editor/core/code-mode/usePipCutoutRef';
 import { CodeModeOpening } from './CodeModeOpening';
-import { CodeModeStartingProject } from './CodeModeStartingProject';
 import { CodePreviewTabs } from './CodePreviewTabs';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 import { getClientHost } from '@/platform';
@@ -107,13 +106,7 @@ function canvasSurfaceStyle(
  * container, painted over the full-window canvas layer everywhere but the
  * panes, with each pane's shadow cast onto it.
  */
-export function EditorCanvases({
-  main,
-  onFocusChat,
-}: {
-  main: ReactNode;
-  onFocusChat?: () => void;
-}) {
+export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
   const code = useEditorMode() === 'code';
   const canvasEditable = useCodeModeCanvasEditable();
@@ -141,8 +134,10 @@ export function EditorCanvases({
     ? (dock?.views?.canvas ?? owner?.getScreenView('canvas'))
     : undefined;
   const appContent = editor?.codeAppBrowser;
-  const alternate = canvasView?.kind === 'browser' ? canvasView : null;
-  const alternateContent = editor?.codeCanvasBrowser;
+  const alternate =
+    canvasView?.kind === 'browser' && editor?.codeCanvasBrowser
+      ? canvasView
+      : null;
   const projectTabId = `${appPanelId}-project`;
   const publishOutlet = editor?.publishOutlet;
   const outlet = useCallback(
@@ -338,8 +333,6 @@ export function EditorCanvases({
         background={resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme)}
         opening={opening}
         viewport={codeViewport}
-        showProject={!alternateContent && alternate.id === null}
-        onFocusChat={onFocusChat}
       />
     ) : null;
 
@@ -507,7 +500,7 @@ export function EditorCanvases({
           />
         </div>
       ) : null}
-      {code ? (
+      {code && (appView?.kind === 'design' || appContent) ? (
         <CodeModeOpening
           content='app'
           browser={appView?.kind !== 'design'}
@@ -539,8 +532,6 @@ export function EditorCanvases({
                 )}
                 opening={opening}
                 viewport={codeViewport}
-                showProject={!appContent && appView?.id === null}
-                onFocusChat={onFocusChat}
               />
             )
           }
@@ -630,8 +621,6 @@ function CodeBrowserPanel({
   background,
   opening,
   viewport,
-  showProject,
-  onFocusChat,
 }: {
   cutout?: RefCallback<HTMLDivElement>;
   panelId: string;
@@ -641,12 +630,9 @@ function CodeBrowserPanel({
   background: string;
   opening: PipRect;
   viewport: PipRect;
-  showProject: boolean;
-  onFocusChat?: () => void;
 }) {
   const fitted =
-    !showProject &&
-    (opening.width !== viewport.width || opening.height !== viewport.height);
+    opening.width !== viewport.width || opening.height !== viewport.height;
   return (
     <div
       ref={cutout}
@@ -676,22 +662,7 @@ function CodeBrowserPanel({
           backgroundColor: 'var(--code-preview-background)',
           boxShadow: 'var(--app-split-pane-shadow)',
         }}
-      >
-        {showProject ? (
-          <div
-            data-code-mode-project-viewport
-            className='absolute left-0 top-0'
-            style={{
-              width: viewport.width,
-              height: viewport.height,
-              transformOrigin: 'top left',
-              transform: `scale(${opening.width / Math.max(1, viewport.width)})`,
-            }}
-          >
-            <CodeModeStartingProject onFocusChat={onFocusChat} />
-          </div>
-        ) : null}
-      </div>
+      ></div>
     </div>
   );
 }

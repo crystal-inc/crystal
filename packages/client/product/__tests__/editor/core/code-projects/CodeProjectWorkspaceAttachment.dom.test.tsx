@@ -11,9 +11,8 @@ const mock = vi.hoisted(() => ({
   principal: 'alice',
   code: true,
   existing: false,
-  presented: false,
+  attemptId: undefined as string | undefined,
   open: vi.fn(() => true),
-  select: vi.fn(() => true),
   reload: vi.fn(async () => {}),
   address: null as string | null,
   unregister: vi.fn(),
@@ -32,17 +31,18 @@ const existingPreview = {
     signal: new AbortController().signal,
     browser: {
       workspaceId: 'canvas',
-      codeProject: { id: 'project' },
+      get codeProject() {
+        return { id: 'project', previewAttemptId: mock.attemptId };
+      },
     },
   },
 };
 vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
   useEditorSpace: () => ({
     getVisibleContents: () => [existingPreview],
-    getPresentedContent: () => (mock.presented ? existingPreview : null),
+    getCodeProjectPreview: () => (mock.existing ? existingPreview : undefined),
     isCodePresentationActive: () => mock.code,
     openCodeProjectPreview: mock.open,
-    selectCodeBrowser: mock.select,
     getContents: () => [
       ...(mock.existing ? [existingPreview] : []),
       ...(mock.address
@@ -91,7 +91,7 @@ afterEach(async () => {
   mock.principal = 'alice';
   mock.code = true;
   mock.existing = false;
-  mock.presented = false;
+  mock.attemptId = undefined;
   mock.doc = null;
   mock.address = null;
 });
@@ -117,7 +117,7 @@ const project: CodeProject = {
   directory: '/local/project',
   status: 'ready',
 };
-it('activates a Code preview in PiP and skips reselecting the main preview', async () => {
+it('opens a new Code preview and refreshes an existing preview without selecting it', async () => {
   const f = await attach();
   expect(mock.register).toHaveBeenCalledOnce();
   expect(mock.register).toHaveBeenCalledWith(
@@ -137,8 +137,9 @@ it('activates a Code preview in PiP and skips reselecting the main preview', asy
     },
     false,
     true,
+    expect.any(AbortSignal),
   );
-  mock.presented = true;
+  mock.existing = true;
   await f.open(project, new AbortController().signal);
   expect(mock.opened).toHaveBeenCalledTimes(2);
   expect(mock.opened).toHaveBeenLastCalledWith(project);
@@ -174,7 +175,7 @@ it('rejects cross-workspace results, cancelled callbacks and a changed account',
 });
 
 it.each([true, false])(
-  'reuses a matching URL without duplicating the tab in Code=%s',
+  'keeps the generic Browser separate from managed preview in Code=%s',
   async (code) => {
     mock.code = code;
     mock.address = 'http://localhost:5173/';
@@ -194,14 +195,14 @@ it.each([true, false])(
       },
     };
     await f.open(liveProject, new AbortController().signal);
-    expect(mock.reload).toHaveBeenCalledOnce();
-    expect(mock.open).not.toHaveBeenCalled();
-    if (code) expect(mock.select).toHaveBeenCalledExactlyOnceWith('browser');
-    else expect(mock.select).not.toHaveBeenCalled();
+    expect(mock.reload).toHaveBeenCalledTimes(code ? 0 : 1);
+    expect(mock.open).toHaveBeenCalledTimes(code ? 1 : 0);
 
     mock.existing = true;
+    mock.attemptId = 'preview';
     await f.open(liveProject, new AbortController().signal);
-    expect(mock.reload).toHaveBeenCalledOnce();
-    expect(mock.opened).toHaveBeenCalledExactlyOnceWith(liveProject);
+    expect(mock.reload).toHaveBeenCalledTimes(code ? 0 : 1);
+    expect(mock.opened).toHaveBeenCalledTimes(code ? 2 : 1);
+    expect(mock.opened).toHaveBeenLastCalledWith(liveProject);
   },
 );

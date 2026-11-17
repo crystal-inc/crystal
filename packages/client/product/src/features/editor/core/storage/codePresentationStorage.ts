@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SavedCodePresentation } from '../code-mode/codeModePresentation';
+import type { CodeProjectReference } from '../code-projects/codeProjectPreviews';
 import { PIP_ANCHORS } from '../code-mode/codeModeGeometry';
 import { editorStorage, EDITOR_STORAGE_KEYS } from './editorStorage';
 
@@ -33,6 +34,19 @@ const schema = z.object({
       .object({ edge: z.enum(['left', 'right']), centerY: z.number() })
       .nullable(),
   }),
+  projectPreview: z
+    .object({
+      id,
+      name: id,
+      workspaceId: id,
+      previewRecipe: z
+        .string()
+        .regex(/^[a-f0-9]{64}$/)
+        .optional(),
+      previewAttemptId: id.max(200).optional(),
+    })
+    .optional()
+    .catch(undefined),
   camera: z
     .object({
       pageId: id,
@@ -54,8 +68,17 @@ export function createCodePresentationStorage(
       const parsed = schema.safeParse(editorStorage.get<unknown>(key, null));
       return parsed.success ? parsed.data : undefined;
     },
-    write(snapshot: SavedCodePresentation, camera?: SavedCodeCamera) {
-      editorStorage.set(key, { version: 1, ...snapshot, camera });
+    write(
+      snapshot: SavedCodePresentation,
+      camera?: SavedCodeCamera,
+      projectPreview?: CodeProjectReference,
+    ) {
+      editorStorage.set(key, {
+        version: 1,
+        ...snapshot,
+        camera,
+        projectPreview,
+      });
     },
   };
 }

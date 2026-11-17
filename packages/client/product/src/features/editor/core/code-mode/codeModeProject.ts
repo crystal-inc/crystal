@@ -1,4 +1,7 @@
-import type { CodeProjectReference } from '../code-projects/codeProjectPreviews';
+import {
+  sameCodeProjectPreview,
+  type CodeProjectReference,
+} from '../code-projects/codeProjectPreviews';
 import type {
   CodeProjectLocalInput,
   CodeProjectLocalResult,
@@ -46,6 +49,7 @@ type Entry = {
   wake?: () => void;
   close?: ClosePreview;
   pending?: Promise<void>;
+  signal?: AbortSignal;
 };
 
 /** UI leases are temporary; the account-owned helper decides whether source edits retain a project. */
@@ -75,6 +79,7 @@ export function createCodeModeProject(ports: ProjectPorts) {
     !disposed &&
     entry === current &&
     !current.cancelled &&
+    !current.signal?.aborted &&
     ports.isCurrent() &&
     ports.isVisible();
   const publish = (next: ProjectSnapshot) => {
@@ -129,6 +134,17 @@ export function createCodeModeProject(ports: ProjectPorts) {
       current.wake = finish;
       if (!active(current)) finish();
     });
+  const attach = (current: Entry, selected: CodeProjectReference) => {
+    current.close = preview.close;
+    current.previewAttempted = true;
+    const opened = current.alreadyStarted
+      ? preview.open?.(selected, current.ephemeral, true)
+      : preview.open?.(selected, current.ephemeral);
+    if (!opened) throw new Error('Project preview could not be opened.');
+    if (!current.ephemeral) connected = selected;
+    current.opened = true;
+    publish({ phase: 'opened', error: null });
+  };
   const run = async (current: Entry) => {
     publish({ phase: 'starting', error: null });
     try {
@@ -172,15 +188,7 @@ export function createCodeModeProject(ports: ProjectPorts) {
         if (!active(current)) return;
         ports.assertCanEdit();
       }
-      if (!current.ephemeral) connected = current.selected;
-      current.close = preview.close;
-      current.previewAttempted = true;
-      const opened = current.alreadyStarted
-        ? preview.open?.(current.selected, current.ephemeral, true)
-        : preview.open?.(current.selected, current.ephemeral);
-      if (!opened) throw new Error('Project preview could not be opened.');
-      current.opened = true;
-      publish({ phase: 'opened', error: null });
+      attach(current, current.selected);
     } catch (error) {
       if (active(current)) fail(error);
     }
@@ -208,11 +216,13 @@ export function createCodeModeProject(ports: ProjectPorts) {
   const createEntry = (
     selected: CodeProjectReference | null,
     alreadyStarted?: true,
+    signal?: AbortSignal,
   ): Entry => ({
     leaseId: crypto.randomUUID(),
     ephemeral: !selected,
     selected,
     alreadyStarted,
+    signal,
     opened: false,
     previewAttempted: false,
     cancelled: false,
@@ -229,16 +239,83 @@ export function createCodeModeProject(ports: ProjectPorts) {
     });
     return current.pending;
   };
+  const openConfirmed = (
+    project: CodeProjectReference,
+    alreadyStarted: true | undefined,
+    signal: AbortSignal | undefined,
+    confirm: () => Promise<boolean>,
+  ) =>
+    enqueue(async () => {
+      // Keep the old guest and its saved identity while the replacement is checked.
+      const previous = entry;
+      if (
+        !canStart() ||
+        signal?.aborted ||
+        !(await confirm()) ||
+        !canStart() ||
+        signal?.aborted ||
+        previous !== entry
+      )
+        return;
+      if (
+        previous?.opened &&
+        sameCodeProjectPreview(previous.selected ?? undefined, project)
+      )
+        return;
+      const current = createEntry(project, alreadyStarted, signal);
+      ports.assertCanEdit();
+      attach(current, project);
+      entry = current;
+      if (previous) {
+        previous.cancelled = true;
+        previous.discardPreview = true;
+        previous.wake?.();
+        retiring.add(previous);
+        void enqueue(() => retire(previous)).catch(() => {
+          // Keep the guest owned so the next explicit operation can retry closure.
+        });
+      }
+    });
   const openExisting = (
     project: CodeProjectReference,
     alreadyStarted?: true,
+    signal?: AbortSignal,
+    confirm?: () => Promise<boolean>,
   ) => {
-    if (project.workspaceId !== ports.workspaceId || !canStart())
+    if (
+      project.workspaceId !== ports.workspaceId ||
+      !canStart() ||
+      signal?.aborted
+    )
       return Promise.resolve();
-    if (entry && entry.selected?.id !== project.id) void leave(true);
-    entry ??= createEntry(project, alreadyStarted);
+    if (confirm) return openConfirmed(project, alreadyStarted, signal, confirm);
+    if (
+      entry &&
+      (entry.signal?.aborted ||
+        !sameCodeProjectPreview(entry.selected ?? undefined, project))
+    )
+      void leave(true);
+    entry ??= createEntry(project, alreadyStarted, signal);
     if (alreadyStarted) entry.alreadyStarted = true;
     return ensure();
+  };
+  const restoreExisting = (project: CodeProjectReference) => {
+    if (project.workspaceId !== ports.workspaceId || !canStart()) return false;
+    if (entry)
+      return (
+        entry.opened &&
+        sameCodeProjectPreview(entry.selected ?? undefined, project) &&
+        preview.open?.(project, false, true) === true
+      );
+    const current = createEntry(project, true);
+    current.close = preview.close;
+    current.previewAttempted = true;
+    if (!preview.open?.(project, false, true)) return false;
+    current.opened = true;
+    entry = current;
+    connected = project;
+    publish({ phase: 'opened', error: null });
+    return true;
   };
   const discardProject = (project: CodeProjectReference) => {
     if (connected?.id === project.id) connected = null;
@@ -295,6 +372,7 @@ export function createCodeModeProject(ports: ProjectPorts) {
       return retirement;
     },
     openExisting,
+    restoreExisting,
     syncConnected,
     discardProject,
     leave: () => leave(),

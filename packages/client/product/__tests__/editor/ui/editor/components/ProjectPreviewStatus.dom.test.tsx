@@ -39,7 +39,7 @@ describe('ProjectPreviewStatus', () => {
 
     expect(screen.getByRole('status').textContent).toContain('Preview stopped');
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: 'Start preview' }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
