@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import { useLayoutEffect, useState } from 'react';
 import {
   hasPendingSelectionInteraction,
   useSelectionStore,
@@ -91,45 +90,52 @@ export function createSelectionRevealRequest(
 }
 
 /** One terminal UI request; preview changes only row highlights. */
-export function useRevealSelection(): SelectionRevealRequest | null {
+export function useRevealSelection(
+  expandAncestors: boolean,
+): SelectionRevealRequest | null {
   const ports = useCanvasPorts();
   const session = useOptionalCanvasSession();
   const {
     actions: { setCollapsedKeys },
   } = useLayersContext();
   const [request, setRequest] = useState<SelectionRevealRequest | null>(null);
-  useMountEffect(() =>
-    ports.selection.subscribe((state, previous) => {
-      if (state.selectionCommitVersion === previous.selectionCommitVersion)
-        return;
-      const target = state.selection.targets.values().next().value;
-      if (!target) {
-        setRequest(null);
-        return;
-      }
-      const graph = ports.scene.getState().graph;
-      const attachment = getSceneGraphAttachmentToken(ports.scene);
-      if (!graph || !attachment) {
-        setRequest(null);
-        return;
-      }
-      const ancestors = hierarchyAncestorKeys(target, graph);
-      if (ancestors.length > 0)
-        setCollapsedKeys((collapsed) => {
-          if (!ancestors.some((key) => collapsed.has(key))) return collapsed;
-          const next = new Set(collapsed);
-          for (const key of ancestors) next.delete(key);
-          return next;
-        });
-      setRequest(
-        createSelectionRevealRequest(
-          sceneTargetKey(target),
-          state.selectionCommitVersion,
-          attachment,
-          { ...ports, isCurrent: session?.binding.isCurrent },
-        ),
-      );
-    }),
+  useLayoutEffect(
+    () =>
+      ports.selection.subscribe((state, previous) => {
+        if (state.selectionCommitVersion === previous.selectionCommitVersion)
+          return;
+        const target = state.selection.targets.values().next().value;
+        if (!target) {
+          setRequest(null);
+          return;
+        }
+        const graph = ports.scene.getState().graph;
+        const attachment = getSceneGraphAttachmentToken(ports.scene);
+        if (!graph || !attachment) {
+          setRequest(null);
+          return;
+        }
+        if (expandAncestors) {
+          const ancestors = hierarchyAncestorKeys(target, graph);
+          if (ancestors.length > 0)
+            setCollapsedKeys((collapsed) => {
+              if (!ancestors.some((key) => collapsed.has(key)))
+                return collapsed;
+              const next = new Set(collapsed);
+              for (const key of ancestors) next.delete(key);
+              return next;
+            });
+        }
+        setRequest(
+          createSelectionRevealRequest(
+            sceneTargetKey(target),
+            state.selectionCommitVersion,
+            attachment,
+            { ...ports, isCurrent: session?.binding.isCurrent },
+          ),
+        );
+      }),
+    [expandAncestors, ports, session, setCollapsedKeys],
   );
   return request;
 }

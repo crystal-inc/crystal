@@ -20,10 +20,20 @@ it('tracks the selection mask and a single working icon through camera changes, 
     transform: { ...position, width: 200, height: 150 },
   });
   const section = createTestNode('section');
+  const variant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+    transform: { width: 50, height: 50 },
+  });
+  const component = createTestNode('frame', {
+    componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+    transform: { x: 500, y: 120, width: 50, height: 50 },
+  });
   page.sceneGraph.addNode(frame);
   page.sceneGraph.addNode(section);
   page.sceneGraph.addNode(createTestNode('frame'), section.id);
   page.sceneGraph.addNode(createTestNode('rect'));
+  page.sceneGraph.addNode(component);
+  page.sceneGraph.addNode(variant, component.id);
   const view = createPageCanvasSession(
     doc,
     page,
@@ -62,11 +72,17 @@ it('tracks the selection mask and a single working icon through camera changes, 
     flushSync(() =>
       root.render(createElement(CanvasSessionProvider, canvasProps)),
     );
-    const marker = container.querySelector<HTMLElement>(
-      '[data-code-canvas-frame-control]',
-    )!;
+    const control = (id: string) =>
+      container.querySelector<HTMLElement>(
+        `[data-code-canvas-frame-control="${id}"]`,
+      )!;
+    const marker = control(frame.id);
     const checkbox = marker.querySelector('input')!;
-    expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
+    expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(3);
+    // A one-variant definition shares its bounds with the variant.
+    expect(control(component.id).getBoundingClientRect().bottom).toBeLessThan(
+      control(variant.id).getBoundingClientRect().top,
+    );
     expect(checkbox.checked).toBe(false);
     marker.querySelector('label')!.click();
     await expect.poll(() => checkbox.checked).toBe(true);
@@ -126,6 +142,10 @@ it('tracks the selection mask and a single working icon through camera changes, 
     fake.emit('build-chat', 'turn', { kind: 'turn.paused' });
     await expect.poll(phase).toBe('paused');
     expect(checkbox.disabled).toBe(true);
+    expect(marker.querySelector('[aria-label^=Working]')).toBeNull();
+    fake.emit('build-chat', 'turn', { kind: 'turn.resumed' });
+    await expect.poll(phase).toBe('running');
+    expect(marker.querySelector('[aria-label^=Working]')).not.toBeNull();
     fake.emit('build-chat', 'turn', { kind: 'turn.completed' });
     await expect(start).resolves.toBe('started');
     await expect.poll(phase).toBe('completed');

@@ -105,6 +105,7 @@ const CANVAS_LIFECYCLE_KINDS = new Set<AgentSessionEvent['payload']['kind']>([
 /** Document-owned live work, independent of chat visibility. No design or history writes. */
 export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
   const runs = new Map<string, AgentCanvasRun>();
+  const pausedCodeRuns = new Map<string, AgentCanvasRun>();
   // Turn-owned delegation facts survive late receipt joins and reconnects.
   const delegatedFrames = new Map<string, Set<string>>();
   const activities = new Map<string, CanvasActivity>();
@@ -271,17 +272,19 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         payload.kind === 'turn.started' ||
         payload.kind === 'turn.resumed'
       ) {
+        const previous = runs.get(owner) ?? pausedCodeRuns.get(owner);
+        if (payload.kind === 'turn.resumed') pausedCodeRuns.delete(owner);
         if (!terminal.has(owner))
           setRun({
             key: owner,
-            taskSessionId: runs.get(owner)?.taskSessionId ?? s,
+            taskSessionId: previous?.taskSessionId ?? s,
             turnId: event.turnId ?? '',
-            frameIds: runs.get(owner)?.frameIds ?? [],
-            assignedFrameIds: runs.get(owner)?.assignedFrameIds,
-            pageIds: runs.get(owner)?.pageIds ?? [],
-            frameTargets: runs.get(owner)?.frameTargets,
-            frameWork: runs.get(owner)?.frameWork,
-            ...(runs.get(owner)?.codeWork && { codeWork: true }),
+            frameIds: previous?.frameIds ?? [],
+            assignedFrameIds: previous?.assignedFrameIds,
+            pageIds: previous?.pageIds ?? [],
+            frameTargets: previous?.frameTargets,
+            frameWork: previous?.frameWork,
+            ...(previous?.codeWork && { codeWork: true }),
           });
       } else if (
         payload.kind === 'turn.completed' ||
@@ -289,6 +292,13 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         payload.kind === 'turn.cancelled' ||
         payload.kind === 'turn.paused'
       ) {
+        const run = runs.get(owner);
+        if (payload.kind === 'turn.paused') {
+          if (run?.codeWork) {
+            pausedCodeRuns.set(owner, run);
+            cap(pausedCodeRuns);
+          }
+        } else pausedCodeRuns.delete(owner);
         runs.delete(owner);
         delegatedFrames.delete(owner);
         locallyPending.delete(owner);
@@ -512,6 +522,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       if (disposed) return;
       consumed.clear();
       runs.clear();
+      pausedCodeRuns.clear();
       activities.clear();
       pending.clear();
       connected.clear();
@@ -529,6 +540,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       consumed.clear();
       listeners.clear();
       runs.clear();
+      pausedCodeRuns.clear();
       delegatedFrames.clear();
       activities.clear();
       pending.clear();

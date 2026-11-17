@@ -7,12 +7,12 @@ const EMPTY: readonly AgentCanvasRun[] = [];
 
 /** Page and task chrome borrow the document's live run state. */
 export function useAgentCanvasRuns(
-  document: WorkspaceDoc,
+  document: WorkspaceDoc | null,
 ): readonly AgentCanvasRun[] {
   const registry = useOptionalAgentSessionService()?.canvas;
   const subscribe = useCallback(
     (listener: () => void) => {
-      if (!registry) return () => {};
+      if (!registry || !document) return () => {};
       const lease = registry.acquire(document);
       const off = lease.store.subscribe(listener);
       return () => {
@@ -23,7 +23,7 @@ export function useAgentCanvasRuns(
     [registry, document],
   );
   const getSnapshot = useCallback(
-    () => registry?.peek(document)?.getSnapshot().runs ?? EMPTY,
+    () => (document && registry?.peek(document)?.getSnapshot().runs) ?? EMPTY,
     [registry, document],
   );
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);

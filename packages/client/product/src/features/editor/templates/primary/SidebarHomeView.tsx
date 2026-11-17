@@ -13,7 +13,12 @@ import {
 } from '@/features/editor/core/storage/editorStorage';
 import { TooltipSizeProvider } from '@repo/ui-kit/overlays';
 import { CardSectionHeading } from './CardSectionHeading';
-import { SharedLayers, SharedLayersTitle } from './SharedLayers';
+import {
+  CodeSyncLayersFilter,
+  SharedLayers,
+  SharedLayersTitle,
+} from './SharedLayers';
+import type { CodeSyncLayerFilter } from '../../core/code-mode/useCodeSyncLayerMatches';
 import { MainTokensUnavailable } from './MainTokensUnavailable';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
@@ -152,6 +157,9 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
   );
   const layersOpen = canvasLayers ? spaceLayersOpen : layers[layersMode];
   const layersExpanded = layersOpen && layersHaveContent;
+  const [codeLayerFilter, setCodeLayerFilter] =
+    useState<CodeSyncLayerFilter>('all');
+  const layerFilter = mode === 'code' ? codeLayerFilter : undefined;
   const toggleLayers = () => {
     if (canvasLayers) {
       canvasLayers.set(!canvasLayers.get());
@@ -402,15 +410,25 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
                   : undefined,
               }}
             >
-              <CardSectionHeading
-                id='sidebar-layers-heading'
-                elementRef={layersHeadingRef}
-                open={layersOpen}
-                fullWidth
-                onToggle={toggleLayers}
-              >
-                <SharedLayersTitle />
-              </CardSectionHeading>
+              <div className='relative z-[51] flex shrink-0 items-center'>
+                <div className='min-w-0 flex-1'>
+                  <CardSectionHeading
+                    id='sidebar-layers-heading'
+                    elementRef={layersHeadingRef}
+                    open={layersOpen}
+                    fullWidth
+                    onToggle={toggleLayers}
+                  >
+                    <SharedLayersTitle />
+                  </CardSectionHeading>
+                </div>
+                {layerFilter && layersExpanded ? (
+                  <CodeSyncLayersFilter
+                    value={layerFilter}
+                    onChange={setCodeLayerFilter}
+                  />
+                ) : null}
+              </div>
               {/* The virtualized tree owns its scroll container. */}
               {layersExpanded ? (
                 <div
@@ -418,7 +436,10 @@ function SidebarHomeViewContent({ mode }: { mode: SidebarMode }) {
                   style={{ paddingBottom: LAYERS_CONTENT_BOTTOM_PADDING }}
                 >
                   <TooltipSizeProvider size='compact'>
-                    <SharedLayers contentRef={layersTreeRef} />
+                    <SharedLayers
+                      contentRef={layersTreeRef}
+                      filter={layerFilter}
+                    />
                   </TooltipSizeProvider>
                 </div>
               ) : null}

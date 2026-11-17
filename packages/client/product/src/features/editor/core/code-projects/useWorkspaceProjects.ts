@@ -54,7 +54,7 @@ export function useWorkspaceProjects(documentId: string): {
     sources: readonly WorkspaceProjectFolder[],
     replaceMain?: boolean,
   ): boolean;
-  selectMain(projectId: string): Promise<void>;
+  selectMain(projectId: string): Promise<WorkspaceProject | undefined>;
   detach(projectId: string): Promise<void>;
   refresh(): Promise<void>;
 } {
@@ -144,8 +144,10 @@ export function useWorkspaceProjects(documentId: string): {
         origin.document
       )
         assertWorkspaceCanEdit(origin.document);
-      const scopeFence: [signal?: undefined, expectedScope?: CodeProjectScopeBinding] =
-        origin.binding ? [undefined, origin.binding] : [];
+      const scopeFence: [
+        signal?: undefined,
+        expectedScope?: CodeProjectScopeBinding,
+      ] = origin.binding ? [undefined, origin.binding] : [];
       const result = await host.localAi.codeProject(
         documentId,
         request,
@@ -201,9 +203,7 @@ export function useWorkspaceProjects(documentId: string): {
     pickProject: async () => {
       await run({ action: 'pick' });
     },
-    selectMain: async (projectId) => {
-      await run({ action: 'set_main', projectId });
-    },
+    selectMain: (projectId) => run({ action: 'set_main', projectId }),
     detach: async (projectId) => {
       await run({ action: 'detach', projectId });
     },

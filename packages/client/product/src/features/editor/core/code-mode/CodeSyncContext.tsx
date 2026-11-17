@@ -89,13 +89,14 @@ function CodeSyncConnection({
   const scope = useCodeProjectScope(document.id);
   const client = useQueryClient();
   const service = useOptionalAgentSessionService();
+  const projectOptions = codeProjectOptions(ownerId, document.id, host, {
+    mode: 'workspace',
+    scopeKey: scope.scopeKey,
+    binding: scope.binding,
+    ready: scope.ready,
+  });
   const projects = useQuery({
-    ...codeProjectOptions(ownerId, document.id, host, {
-      mode: 'workspace',
-      scopeKey: scope.scopeKey,
-      binding: scope.binding,
-      ready: scope.ready,
-    }),
+    ...projectOptions,
     networkMode: 'always',
     enabled: active && ownerId !== null && scope.ready && !!scope.binding,
   });
@@ -247,7 +248,14 @@ function CodeSyncConnection({
           subscribe={(notify) =>
             service.subscribeProjectChanges(document.id, notify)
           }
-          invalidate={invalidate}
+          invalidate={async () => {
+            const queryKey = projectOptions.queryKey;
+            await client.cancelQueries({ queryKey, exact: true });
+            await Promise.all([
+              invalidate(),
+              client.invalidateQueries({ queryKey, exact: true }),
+            ]);
+          }}
         />
       ) : null}
       {children}

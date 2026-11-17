@@ -27,7 +27,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-it('keeps root selection in Code and restores the native Design hierarchy', async () => {
+it('allows nested chat selection in Code and restores the native Design hierarchy', async () => {
   const doc = await WorkspaceTesting.open({
     workspaceId: 'pip-native-child-entry',
   });
@@ -145,8 +145,14 @@ it('keeps root selection in Code and restores the native Design hierarchy', asyn
     ];
     const point = { x: 60, y: 60 };
     act(() => handler.hover(point));
-    expect(view.session.state.getSelection().hoveredTarget).toBeNull();
+    expect(view.session.state.getSelection().hoveredTarget).toEqual(
+      nodeSceneTarget('group'),
+    );
     expect(targets()).toEqual([nodeSceneTarget('root')]);
+    act(() => handler.select(point, false));
+    expect(targets()).toEqual([nodeSceneTarget('group')]);
+    act(() => handler.select(point, false));
+    expect(targets()).toEqual([nodeSceneTarget('nested')]);
 
     act(() => {
       owner?.setMode('design');
@@ -155,6 +161,7 @@ it('keeps root selection in Code and restores the native Design hierarchy', asyn
         .setViewport({ x: 0, y: 0, scale: 1 });
       handler.hover(point);
     });
+    expect(targets()).toEqual([nodeSceneTarget('root')]);
     expect(view.session.state.getSelection().hoveredTarget).toEqual(
       nodeSceneTarget('group'),
     );

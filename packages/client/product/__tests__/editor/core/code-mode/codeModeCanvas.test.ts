@@ -5,6 +5,11 @@ import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpa
 import { createViewportStore } from '@/features/editor/core/stores/viewport';
 import { createCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import {
   CODE_PROJECT_TAB,
   createCodeModePresentation,
 } from '@/features/editor/core/code-mode/codeModePresentation';
@@ -12,6 +17,50 @@ import {
   connectCodeModeCanvas,
   codeModeCanvasVisibility,
 } from '@/features/editor/core/code-mode/codeModeCanvas';
+
+it('permits ordinary nested selection in Code and restores the previous Design selection', () => {
+  const graph = createStandaloneSceneGraph();
+  const frame = createTestNode('frame');
+  const modal = createTestNode('frame');
+  const rectangle = createTestNode('rect');
+  graph.addNode(frame);
+  graph.addNode(modal, frame.id);
+  graph.addNode(rectangle, modal.id);
+  const scene = createSceneStore();
+  scene.setState({ graph });
+  const selection = createSelectionStore(
+    () => graph,
+    () => {},
+    scene,
+  );
+  const owner = createCodeModePresentation();
+  const release = connectCodeModeCanvas(
+    owner,
+    {
+      selection,
+      scene,
+      viewport: createViewportStore(),
+      viewportSize: createCanvasViewportSizeStore(),
+    },
+    createEditorSpace(),
+    () => true,
+  );
+  const current = selection.getState;
+  const targets = () => [...current().selection.targets.values()];
+  try {
+    current().select(nodeSceneTarget(frame.id));
+    owner.setMode('code');
+    expect(targets()).toEqual([nodeSceneTarget(frame.id)]);
+    current().select(nodeSceneTarget(modal.id));
+    expect(targets()).toEqual([nodeSceneTarget(modal.id)]);
+    owner.setMode('design');
+    expect(targets()).toEqual([nodeSceneTarget(frame.id)]);
+    current().select(nodeSceneTarget(rectangle.id));
+    expect(targets()).toEqual([nodeSceneTarget(rectangle.id)]);
+  } finally {
+    release();
+  }
+});
 
 it('routes commands to the full canvas in Code, blocks its miniature and restores the Design camera', async () => {
   const owner = createCodeModePresentation();
