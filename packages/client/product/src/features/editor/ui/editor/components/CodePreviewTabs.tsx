@@ -1,6 +1,5 @@
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
-import { NEW_TAB_TITLE } from '@/features/editor/core/editor-space/toolsContent';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import {
   useCodeModeDockLayout,
@@ -49,17 +48,21 @@ export function CodePreviewTabs({
   });
   const views = [
     {
-      id: projectTabId,
-      view: CODE_PROJECT_TAB,
-      tab: project ?? undefined,
-      label: NEW_TAB_TITLE,
-    },
-    {
       id: `${canvasPanelId}-${canvasTab?.id ?? 'base'}`,
       view: CODE_CANVAS_TAB,
       tab: undefined,
       label: canvasTab?.title ?? 'Canvas',
     },
+    ...(project
+      ? [
+          {
+            id: projectTabId,
+            view: CODE_PROJECT_TAB,
+            tab: project,
+            label: undefined,
+          },
+        ]
+      : []),
     ...(editor?.codeBrowserTabs ?? []).map((tab) => ({
       id: tab.adapter.descriptor.viewId,
       view: { kind: 'browser', id: tab.adapter.descriptor.viewId } as const,
@@ -73,9 +76,6 @@ export function CodePreviewTabs({
       label: tab.title,
     })),
   ];
-  const projectPreviewCount = views.filter(
-    ({ tab }) => tab?.adapter.browser?.codeProject,
-  ).length;
   const drag = useCodeModeTabDrag(
     new Map(views.map(({ id, view }) => [id, view])),
     actions.openInPip,
@@ -91,12 +91,10 @@ export function CodePreviewTabs({
         acceptsPageDrop
         tabs={views.map(({ id, view, tab, label }) => {
           const viewId = view.id;
-          const canCloseProject =
-            viewId !== null &&
-            !!tab?.adapter.browser?.codeProject &&
-            projectPreviewCount > 1;
-          const closeProject = canCloseProject
-            ? () => editor.closeCodeBrowser(viewId)
+          const closeProject = tab?.adapter.browser?.codeProject
+            ? viewId === null
+              ? editor.closeMainCodeProjectPreview
+              : () => editor.closeCodeBrowser(viewId)
             : undefined;
           const closeCanvas =
             view.kind === 'design' && designTabs.length > 0
@@ -106,6 +104,8 @@ export function CodePreviewTabs({
             id,
             tab,
             label,
+            sourceTabId:
+              view.kind === 'design' ? (view.id ?? canvasTab?.id) : undefined,
             menu: {
               close: closeCanvas ?? closeProject,
               pip: {

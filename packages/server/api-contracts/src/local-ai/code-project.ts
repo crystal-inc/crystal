@@ -69,6 +69,8 @@ export const AgentCodeProjectInputSchema = z.discriminatedUnion('action', [
   ...projectActions,
 ]);
 export type CodeProjectInput = z.infer<typeof CodeProjectInputSchema>;
+const previewRecipe = z.string().regex(/^[a-f0-9]{64}$/);
+
 /** Native app/helper controls; these are not exposed as agent tools. */
 export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({ action: z.literal('list'), allWorkspaces: z.literal(true) }),
@@ -95,14 +97,18 @@ export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({
     action: z.literal('start_preview'),
     projectId: z.string().min(1).max(200),
+    expectedRecipe: previewRecipe.optional(),
   }),
   z.strictObject({
     action: z.literal('preview_status'),
     projectId: z.string().min(1).max(200),
+    includeRecipe: z.literal(true).optional(),
   }),
   z.strictObject({
     action: z.literal('stop_preview'),
     projectId: z.string().min(1).max(200),
+    expectedRecipe: previewRecipe.optional(),
+    expectedAttemptId: z.string().min(1).max(200).optional(),
   }),
 ]);
 export type CodeProjectLocalInput = z.infer<typeof CodeProjectLocalInputSchema>;
@@ -146,6 +152,11 @@ export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
 export const CodeProjectLocalResultSchema = z.union([
   CodeProjectResultSchema,
   z.strictObject({
+    project: CodeProjectSchema,
+    activePreviewRecipe: previewRecipe.nullable(),
+    restartPreviewRecipe: previewRecipe.optional(),
+  }),
+  z.strictObject({
     reservation: z.strictObject({
       project: CodeProjectSchema.nullable(),
       leaseId: z.string().uuid().nullable(),
@@ -169,7 +180,7 @@ export const AGENT_CODE_PROJECT_TOOL = {
     'When building a project with a live preview, MUST build the first usable screen or section and start its preview before implementing the rest.',
     'Keep the same preview running as you work. If changes do not appear automatically, rebuild if needed and reload the existing visible preview after each usable update.',
     'Use refresh_repository when the Git origin changes in the existing folder. It updates the recorded repository URL. If the folder moved or is inaccessible, use a connect-project card via show_in_chat for a known replacement or ask the user for the location.',
-    'set_preview_command saves the startup command. In Code mode, MUST use open_preview to start and display the project preview. In Design mode, save the preview command and offer the open-code-mode card when the user wants to see the project. Use open_preview in Design only to verify startup or recover an existing preview. It never opens or focuses a tab in Design. After open_preview, if runtime.phase is starting or waiting, MUST check readiness with get. Use runtime.url only when runtime.phase is ready. The main project uses the Project tab. Each additional project uses its own Code tab, reused on subsequent opens. Use browser list and the preview’s viewId for screenshots or reloads. After restarting it yourself, register the new process and URL with register_preview_process.',
+    'Choose the target application for the task. A saved startup command is only a recipe. For native work, do not start a web preview just because the repo also contains a web app. For a relevant web target, set_preview_command saves its startup command and open_preview starts or reuses its preview. Open or focus the project preview in Code. In Design, open_preview does not open or focus a tab. If runtime.phase is starting or waiting, MUST check readiness with get. Use runtime.url only when ready and verify it serves the intended target. In Design, offer open-code-mode with projectId and previewAttemptId for that ready preview. If the current preview serves a different app, start the intended target and register its process and URL with register_preview_process. Use browser list and the preview’s viewId for screenshots or reloads.',
   ].join(' '),
   inputJsonSchema: inputJsonSchema as Readonly<
     Record<string, CanonicalJsonValue>

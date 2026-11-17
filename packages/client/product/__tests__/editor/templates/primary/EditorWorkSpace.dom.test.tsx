@@ -1,7 +1,9 @@
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { nodeSceneTarget } from '@repo/engine/scene';
+import { createTestNode } from '@repo/engine/testing';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import * as platform from '@/platform';
@@ -124,7 +126,8 @@ vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
 vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
   CanvasAutocomplete: () => null,
 }));
-vi.mock('@/features/editor/core/hooks', () => ({
+vi.mock('@/features/editor/core/hooks', async (load) => ({
+  ...(await load<typeof import('@/features/editor/core/hooks')>()),
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
   useInspectorContent: () => 'selection',
@@ -253,8 +256,11 @@ function renderEditor(
   }).then((result) => ({ ...result, fake }));
 }
 
+let detachTestScene: (() => void) | undefined;
 afterEach(() => {
   cleanup();
+  detachTestScene?.();
+  detachTestScene = undefined;
   localStorage.clear();
   vi.clearAllMocks();
   vi.unstubAllEnvs();
@@ -329,7 +335,7 @@ describe('editor work space', () => {
   });
 
   it('preserves Design selection and saved maximize state when the mode switch enters and exits Code', async () => {
-    const { user } = await renderWithProductData(
+    const { user, doc } = await renderWithProductData(
       <EditorTabsProvider
         ownerId='test'
         createBrowser={() => null}
@@ -346,6 +352,12 @@ describe('editor work space', () => {
     );
     const selection = mainCanvasViewState.selection;
     act(() => {
+      const page = doc.getPages()[0]!;
+      page.sceneGraph.addNode({
+        ...createTestNode('frame'),
+        id: 'selected-design-node',
+      });
+      detachTestScene = attachSceneGraph(page.sceneGraph);
       selection.getState().select(nodeSceneTarget('selected-design-node'));
       canvasSpace.current!.layoutOwner.maximize('main');
     });
@@ -354,14 +366,14 @@ describe('editor work space', () => {
     expect(designSelection.targets.size).toBe(1);
     expect(designLayout.maximizedPaneId).toBe('main');
     await user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(selection.getState().selection).toBe(designSelection);
+    expect(selection.getState().selection).toEqual(designSelection);
     expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
     await user.click(screen.getByRole('button', { name: 'Design' }));
-    expect(selection.getState().selection).toBe(designSelection);
+    expect(selection.getState().selection).toEqual(designSelection);
     expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
   });
 
-  it('opens a new task on entering Code outside development without closing its panel again', async () => {
+  it('shows the Code canvas and a blank composer without starting a chat', async () => {
     vi.stubEnv('DEV', false);
     const { user, fake } = await renderEditor();
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
@@ -374,8 +386,10 @@ describe('editor work space', () => {
     await waitFor(() => expect(newChat.disabled).toBe(false));
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
     expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
     expect(
-      screen.getByText('Project previews are available in the desktop app.'),
+      screen.getByRole('region', { name: 'Main canvas pane' }),
     ).toBeTruthy();
   });
 
@@ -417,8 +431,19 @@ describe('editor work space', () => {
   });
 
   it.each([
-    { from: 'Design', to: 'Code', action: 'open-code-mode' as const },
-    { from: 'Code', to: 'Design', action: 'open-design-mode' as const },
+    {
+      from: 'Design',
+      to: 'Code',
+      action: {
+        type: 'open-code-mode' as const,
+        projectId: 'historic-project',
+      },
+    },
+    {
+      from: 'Code',
+      to: 'Design',
+      action: { type: 'open-design-mode' as const },
+    },
   ])(
     'enters $to from a chat action only when clicked and keeps the same conversation',
     async ({ from, to, action }) => {
@@ -447,7 +472,7 @@ describe('editor work space', () => {
               component: 'action-card',
               id: 'ui:code-mode',
               title: `Open ${to} mode`,
-              action: { type: action },
+              action,
               references: [],
             },
           },
@@ -455,12 +480,18 @@ describe('editor work space', () => {
         ),
       );
       const mode = screen.getByRole('button', { name: to });
-      const open = await screen.findByRole('button', { name: 'Open' });
+      await screen.findByRole('button', { name: 'Open' });
       expect(mode.getAttribute('aria-pressed')).toBe('false');
 
-      await user.click(open);
+      // The chat log may replace its initial card as the streamed turn settles.
+      await user.click(screen.getByRole('button', { name: 'Open' }));
 
-      expect(mode.getAttribute('aria-pressed')).toBe('true');
+      await waitFor(() => {
+        expect(screen.queryByRole('alert')?.textContent).toBeUndefined();
+        expect(
+          screen.getByRole('button', { name: to }).getAttribute('aria-pressed'),
+        ).toBe('true');
+      });
       expect(
         within(screen.getByRole('region', { name: 'Chat' })).getByText(
           `Open ${to} mode`,
@@ -548,7 +579,8 @@ describe('editor work space', () => {
         ),
       );
 
-      await user.click(await screen.findByRole('button', { name: 'Open' }));
+      await screen.findByRole('button', { name: 'Open' });
+      await user.click(screen.getByRole('button', { name: 'Open' }));
 
       await waitFor(() => {
         const editor = canvasSpace.current!;
@@ -745,7 +777,8 @@ describe('editor work space', () => {
       );
       expect(screen.queryByText('Preview for Site')).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Code' }));
-      await screen.findByText('Preview for Site');
+      expect(screen.queryByText('Preview for Site')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
 
       act(() =>
         fake.emit(
@@ -785,7 +818,8 @@ describe('editor work space', () => {
           { kind: 'turn.completed' },
         ),
       );
-      await user.click(await screen.findByRole('button', { name: 'Connect' }));
+      await screen.findByRole('button', { name: 'Connect' });
+      await user.click(screen.getByRole('button', { name: 'Connect' }));
       await waitFor(() =>
         expect(codeProject).toHaveBeenCalledWith(
           'workspace-1',
@@ -800,7 +834,7 @@ describe('editor work space', () => {
       await screen.findByRole('button', { name: 'Connected' });
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(pickFiles).toHaveBeenCalledOnce();
-      expect(screen.getByText('Preview for Site')).toBeTruthy();
+      expect(screen.queryByText('Preview for Site')).toBeNull();
       expect(screen.queryByText('Preview for Agent folder')).toBeNull();
 
       await user.click(screen.getByRole('button', { name: 'Use in chat' }));
@@ -819,7 +853,7 @@ describe('editor work space', () => {
         'SiteMain',
       );
       await user.click(screen.getByRole('menuitem', { name: 'Agent folder' }));
-      await screen.findByText('Preview for Agent folder');
+      expect(screen.queryByText('Preview for Agent folder')).toBeNull();
       expect(screen.queryByText('Preview for Site')).toBeNull();
       expect(codeProject).toHaveBeenCalledWith(
         'workspace-1',
@@ -840,6 +874,13 @@ describe('editor work space', () => {
       expect(connected.getByText('Agent folder')).toBeTruthy();
       expect(connected.getByText('Main')).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Add folder' })).toBeTruthy();
+      expect(
+        codeProject.mock.calls.every(
+          ([, input]) =>
+            input.action !== 'start_preview' && input.action !== 'open_preview',
+        ),
+      ).toBe(true);
+      expect(send).toHaveBeenCalledOnce();
     } finally {
       clearAllToasts();
       cleanup();

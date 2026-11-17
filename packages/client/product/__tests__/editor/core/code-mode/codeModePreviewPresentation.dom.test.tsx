@@ -205,7 +205,7 @@ it('keeps Page 2, tabs and persisted panes unchanged throughout preview open and
   expect(window.location.href).toBe(route);
 });
 
-it('reuses a project-linked extra Code tab and preserves the main Project tab', () => {
+it('reuses a project-linked extra Code tab and preserves the main Project tab', async () => {
   const test = setup();
   const extra = { ...project, id: 'docs', name: 'Documentation' };
   const other = { ...project, id: 'admin', name: 'Admin' };
@@ -218,28 +218,34 @@ it('reuses a project-linked extra Code tab and preserves the main Project tab', 
   });
   const main = test.getEditor().presentation?.content;
 
-  act(() => {
-    expect(test.getEditor().openCodeProjectPreview(extra, false)).toBe(true);
+  await act(async () => {
+    expect(await test.getEditor().openCodeProjectPreview(extra, false)).toBe(
+      true,
+    );
   });
   const docsTab = test.getEditor().selectedCodeBrowser;
   expect(docsTab?.adapter.browser?.codeProject?.id).toBe(extra.id);
   expect(test.getEditor().presentation?.content).toBe(main);
 
-  act(() => {
-    expect(test.getEditor().openCodeProjectPreview(other)).toBe(true);
-    expect(test.getEditor().openCodeProjectPreview(extra, false)).toBe(true);
+  await act(async () => {
+    expect(await test.getEditor().openCodeProjectPreview(other)).toBe(true);
+    expect(await test.getEditor().openCodeProjectPreview(extra, false)).toBe(
+      true,
+    );
   });
   expect(test.getEditor().codeBrowserTabs).toHaveLength(2);
   expect(test.getEditor().selectedCodeBrowser).toBe(docsTab);
   expect(openMain).not.toHaveBeenCalled();
   expect(
-    test
+    await test
       .getEditor()
       .openCodeProjectPreview({ ...extra, workspaceId: 'foreign' }, false),
   ).toBe(false);
 
-  act(() => {
-    expect(test.getEditor().openCodeProjectPreview(project, true)).toBe(true);
+  await act(async () => {
+    expect(await test.getEditor().openCodeProjectPreview(project, true)).toBe(
+      true,
+    );
   });
   expect(openMain).toHaveBeenCalledExactlyOnceWith(project);
   expect(test.getEditor().selectedCodeBrowser).toBeUndefined();

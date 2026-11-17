@@ -1,4 +1,6 @@
 import { render, cleanup, waitFor, screen, act } from '@testing-library/react';
+import { sha256 } from '@repo/shared';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createCodeProjectPreviews } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import {
@@ -22,7 +24,7 @@ afterEach(() => {
   binding.owner?.previews.dispose();
   binding.owner = null;
 });
-it('shows startup while resolving and navigates to the live address returned by the helper', async () => {
+it('shows Start preview for a stopped process and navigates after the user starts it', async () => {
   let runtime: CodeProjectPreviewState = {
     phase: 'idle',
     attemptId: null,
@@ -35,6 +37,7 @@ it('shows startup while resolving and navigates to the live address returned by 
     logFile: null,
   };
   const commands: string[] = [];
+  const previewRecipe = sha256('npm run dev');
   const previews = createCodeProjectPreviews(async (_workspace, input) => {
     commands.push(input.action);
     if (input.action === 'start_preview')
@@ -49,6 +52,7 @@ it('shows startup while resolving and navigates to the live address returned by 
         preview: { command: 'npm run dev' },
         runtime,
       },
+      activePreviewRecipe: previewRecipe,
     };
   });
   binding.owner = { previews };
@@ -60,7 +64,10 @@ it('shows startup while resolving and navigates to the live address returned by 
       return null;
     },
     null,
-    { workspaceId: 'canvas', codeProject: { id: 'app', name: 'Storefront' } },
+    {
+      workspaceId: 'canvas',
+      codeProject: { id: 'app', name: 'Storefront', previewRecipe },
+    },
   )!;
   const navigate = vi.spyOn(request, 'navigate');
   render(
@@ -68,6 +75,10 @@ it('shows startup while resolving and navigates to the live address returned by 
       {(startup) => startup ?? <p>Live preview ready</p>}
     </ProjectBrowserPreview>,
   );
+  const start = await screen.findByRole('button', { name: 'Start preview' });
+  expect(commands).toContain('preview_status');
+  expect(commands).not.toContain('start_preview');
+  await userEvent.setup().click(start);
   await screen.findByText('Starting your project');
   runtime = {
     ...runtime,
@@ -87,7 +98,12 @@ it('shows startup while resolving and navigates to the live address returned by 
   runtime = { ...runtime, attemptId: 'replacement-attempt' };
   act(() => {
     previews
-      .entry({ id: 'app', name: 'Storefront', workspaceId: 'canvas' })
+      .entry({
+        id: 'app',
+        name: 'Storefront',
+        workspaceId: 'canvas',
+        previewRecipe,
+      })
       .opened({
         id: 'app',
         name: 'Storefront',
@@ -122,7 +138,7 @@ const project: CodeProject = {
   },
 };
 
-it('shows a startup error and manual retry when the project has no saved command', async () => {
+it('shows a startup error when the project has no saved command', async () => {
   const commands: string[] = [];
   const previews = createCodeProjectPreviews(async (_workspace, input) => {
     commands.push(input.action);
@@ -146,7 +162,7 @@ it('shows a startup error and manual retry when the project has no saved command
       </ProjectBrowserPreview>,
     );
     await screen.findByRole('heading', { name: 'Preview couldn’t start' });
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(
       screen.getByText(
         'No preview startup command has been saved for this project.',

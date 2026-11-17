@@ -17,7 +17,7 @@ export interface ProjectPreviewStatusProps {
   readonly step?: string | null;
   readonly error?: string | null;
   readonly onCancel?: () => void;
-  readonly onRetry: () => void;
+  readonly onRetry?: () => void;
 }
 
 const PHASE_TITLES = {
@@ -133,12 +133,14 @@ export function ProjectPreviewStatus({
         <div className='project-preview-status__actions'>
           {isTerminal ? (
             <>
-              <Button
-                onClick={onRetry}
-                icon={<RotateCw size={14} aria-hidden='true' />}
-              >
-                Try again
-              </Button>
+              {onRetry ? (
+                <Button
+                  onClick={onRetry}
+                  icon={<RotateCw size={14} aria-hidden='true' />}
+                >
+                  {phase === 'stopped' ? 'Start preview' : 'Try again'}
+                </Button>
+              ) : null}
             </>
           ) : (
             <>

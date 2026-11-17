@@ -16,6 +16,10 @@ import {
 } from 'react';
 import { QueryClientContext, QueryObserver } from '@tanstack/react-query';
 import type { CodeProject } from '@repo/api-contracts';
+import {
+  sameCodeProjectPreview,
+  type CodeProjectReference,
+} from '../code-projects/codeProjectPreviews';
 import { useMountEffect } from '@repo/shared/react';
 import { codeProjectOptions } from '../queries/codeProjectQueries';
 import { useCanvasSession } from '../workspace/CanvasSessionContext';
@@ -35,12 +39,6 @@ import {
 } from './codeModePresentation';
 
 const Context = createContext<CodeModePresentation | null>(null);
-const ProjectContext = createContext<ReturnType<
-  typeof createCodeModeProject
-> | null>(null);
-export function useCodeModeProject() {
-  return use(ProjectContext);
-}
 const noSubscribe = () => () => {};
 const design = () => 'design' as const;
 const app = () => 'app' as const;
@@ -62,7 +60,7 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
     const active = current?.tabs.find(({ id }) => id === current.activeTabId);
     return !isPanelSpace(active?.resource);
   };
-  const [{ owner, storage, initialCamera }] = useState(() => {
+  const [{ owner, storage, initialCamera, initialPreview }] = useState(() => {
     const storage =
       tabs && createCodePresentationStorage(tabs.ownerId, identity.key);
     const saved = storage?.read();
@@ -71,12 +69,15 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
         animateCodeModeSwap,
         canEnterCode,
         saved,
+        false,
       ),
       storage,
       initialCamera: saved?.camera,
+      initialPreview: saved?.projectPreview,
     };
   });
   const camera = useRef(initialCamera);
+  const projectPreview = useRef(initialPreview);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -84,12 +85,16 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
     if (saveTimer.current === undefined) return;
     clearTimeout(saveTimer.current);
     saveTimer.current = undefined;
-    storage?.write(owner.capture(), camera.current);
+    storage?.write(owner.capture(), camera.current, projectPreview.current);
   };
   const scheduleSave = () => {
     if (!storage) return;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(flush, 150);
+  };
+  const rememberPreview = (reference: CodeProjectReference | undefined) => {
+    projectPreview.current = reference;
+    scheduleSave();
   };
   const [project] = useState(() => {
     const host = getClientHost().localAi;
@@ -243,10 +248,14 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
   });
   return (
     <Context value={owner}>
-      <ProjectContext value={project}>
-        {tabs && editor ? <ProjectPreviewConnection project={project} /> : null}
-        {children}
-      </ProjectContext>
+      {tabs && editor ? (
+        <ProjectPreviewConnection
+          project={project}
+          getPreview={() => projectPreview.current}
+          rememberPreview={rememberPreview}
+        />
+      ) : null}
+      {children}
     </Context>
   );
 }
@@ -345,8 +354,12 @@ export function useCodeModeFrameRef() {
 /** Canonical preview content presented without entering the saved tab/pane graph. */
 function ProjectPreviewConnection({
   project,
+  getPreview,
+  rememberPreview,
 }: {
   project: ReturnType<typeof createCodeModeProject>;
+  getPreview(): CodeProjectReference | undefined;
+  rememberPreview(reference: CodeProjectReference | undefined): void;
 }) {
   const editor = useEditorSpace()!;
   const tabs = useOptionalEditorTabsOwner()!;
@@ -391,7 +404,18 @@ function ProjectPreviewConnection({
   const generation = useRef(0);
   useMountEffect(() => {
     const current = ++generation.current;
-    const unbind = project.bindPreview(lifecycle.open, lifecycle.close);
+    const unbind = project.bindPreview(
+      (reference, ephemeral) => {
+        if (!lifecycle.open(reference, ephemeral, true)) return false;
+        if (!ephemeral) rememberPreview(reference);
+        return true;
+      },
+      (reference) => {
+        if (sameCodeProjectPreview(getPreview(), reference))
+          rememberPreview(undefined);
+        return lifecycle.close(reference);
+      },
+    );
     const workspaceId = session.document.id;
     const host = getClientHost().localAi;
     const catalogue =
@@ -403,76 +427,55 @@ function ProjectPreviewConnection({
         : null;
     let projects: readonly Pick<CodeProject, 'id' | 'name' | 'connected'>[] =
       [];
-    const unbindOpener = editor.bindCodeProjectPreview(
-      project.openExisting,
-      ({ id }) => {
-        const entry = projects.find((item) => item.id === id);
-        return !entry || entry.connected === true;
-      },
-    );
-    let mode = owner.getMode();
-    let legacyPreviewAnchor = editor.getMainAnchor();
-    const resumeConnected = () => {
-      if (owner.getMode() !== 'code' || project.getSnapshot().phase !== 'idle')
-        return;
-      // Legacy splits can lend the browser from the page where Code was opened.
-      // Browsers revealed by Design navigation belong to their own views.
-      const canResumeLegacyBrowser =
-        legacyPreviewAnchor === editor.getMainAnchor() &&
-        !isPanelSpace(activeTab()?.resource) &&
-        !projects.some((item) => item.connected);
-      const browser = canResumeLegacyBrowser
-        ? editor.getVisiblePaneContents().find((content) => {
-            const view = content.adapter.browser;
-            return (
-              view?.codeProject &&
-              view.workspaceId === workspaceId &&
-              (!catalogue ||
-                projects.some((item) => item.id === view.codeProject?.id))
-            );
-          })?.adapter.browser
-        : undefined;
-      if (browser?.codeProject)
-        void project.openExisting({ ...browser.codeProject, workspaceId });
-      else void project.resumeExisting();
+    const closeMainPreview = () => {
+      const reference = getPreview();
+      if (!reference) return;
+      rememberPreview(undefined);
+      void project.discardProject(reference);
     };
-    if (mode === 'code') lifecycle.prepare();
+    const unbindOpener = editor.bindCodeProjectPreview(
+      (reference, _alreadyStarted, signal, confirm) =>
+        project.openExisting(reference, true, signal, confirm),
+      ({ id }) => projects.find((item) => item.id === id)?.connected === true,
+      closeMainPreview,
+      workspaceKey,
+    );
+    const restore = () => {
+      const reference = getPreview();
+      if (!reference || !project.restoreExisting(reference))
+        lifecycle.prepare();
+    };
+    let mode = owner.getMode();
+    if (mode === 'code') restore();
     const readCatalogue = () => {
-      const items = catalogue?.getCurrentResult().data;
-      if (!items) return;
+      const result = catalogue?.getCurrentResult();
+      if (!result?.isSuccess || result.isFetching) return;
+      const items = result.data;
       const previous = projects;
       projects = items.filter((item) => item.workspaceId === workspaceId);
+      const reference = getPreview();
+      if (reference && !projects.some((item) => item.id === reference.id))
+        closeMainPreview();
       for (const item of previous) {
         if (projects.some((next) => next.id === item.id)) continue;
-        const reference = { id: item.id, name: item.name, workspaceId };
-        editor.closeCodeProjectBrowser(reference);
-        if (!item.connected) void project.discardProject(reference);
+        editor.closeCodeProjectBrowser({
+          id: item.id,
+          name: item.name,
+          workspaceId,
+        });
       }
-      const connected = projects.find((item) => item.connected);
-      const main = connected
-        ? { id: connected.id, name: connected.name, workspaceId }
-        : null;
-      if (main) editor.closeCodeProjectBrowser(main);
-      void project.syncConnected(main);
-      if (!connected) resumeConnected();
     };
     const stopCatalogue = catalogue?.subscribe(readCatalogue);
     readCatalogue();
-    resumeConnected();
-    const stopConnected = editor.space.subscribe(resumeConnected);
     const unsubscribe = owner.subscribe(() => {
       const next = owner.getMode();
       if (next === mode) return;
       mode = next;
-      if (next === 'code') {
-        legacyPreviewAnchor = editor.getMainAnchor();
-        lifecycle.prepare();
-        resumeConnected();
-      } else lifecycle.hide();
+      if (next === 'code') restore();
+      else lifecycle.hide();
     });
     return () => {
       unsubscribe();
-      stopConnected();
       stopCatalogue?.();
       unbind();
       unbindOpener();

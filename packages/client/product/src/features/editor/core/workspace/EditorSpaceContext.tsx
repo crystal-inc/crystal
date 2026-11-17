@@ -8,7 +8,10 @@ import {
   isSavedBrowserPreview,
 } from '../browser/browserContent';
 import type { BrowserOpenPlacement } from '@repo/api-contracts';
-import type { CodeProjectReference } from '../code-projects/codeProjectPreviews';
+import {
+  sameCodeProjectPreview,
+  type CodeProjectReference,
+} from '../code-projects/codeProjectPreviews';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import {
   editorTabAnchor,
@@ -437,9 +440,16 @@ function useOwnedEditorSpace(
   const presentationRef = useRef<Presentation>(undefined);
   const projectPreviewOpener = useRef<{
     workspaceKey: string | undefined;
-    open(project: CodeProjectReference, alreadyStarted?: true): Promise<void>;
+    open(
+      project: CodeProjectReference,
+      alreadyStarted?: true,
+      signal?: AbortSignal,
+      confirm?: () => Promise<boolean>,
+    ): Promise<void>;
     isMain(project: CodeProjectReference): boolean;
+    close?(): void;
   } | null>(null);
+  const projectOpenRevision = useRef(0);
   const [codeBrowsers, setCodeBrowsers] = useState<CodeBrowserTabs | null>(
     null,
   );
@@ -513,8 +523,10 @@ function useOwnedEditorSpace(
           : { content, workspaceKey, isVisible, isSpaceVisible, codeMode };
     presentationRef.current = next;
     setPresentation(next);
-    if (next && (!previous || previous.workspaceKey !== workspaceKey)) {
-      restoreCodeBrowsers(workspaceKey);
+    const entering =
+      next && (!previous || previous.workspaceKey !== workspaceKey);
+    if (entering) restoreCodeBrowsers(workspaceKey);
+    if (next && (entering || !!previous?.content !== !!content)) {
       const snapshot = tabController?.getSnapshot();
       codeMode?.restoreDockTabs(
         new Set(
@@ -529,6 +541,7 @@ function useOwnedEditorSpace(
         ),
         codeBrowsersRef.current?.activeViewId,
         snapshot?.activeTabId,
+        !!content,
       );
     }
   };
@@ -589,6 +602,7 @@ function useOwnedEditorSpace(
           .tabs.filter((tab) => tab.resource.kind === 'canvas')
           .map((tab) => tab.id),
       ),
+      !!currentPresentation()?.content,
     );
   const openCodeBrowser = (content: EditorPaneContent) => {
     const shown = currentPresentation();
@@ -657,11 +671,67 @@ function useOwnedEditorSpace(
       ({ adapter }) =>
         !adapter.signal.aborted &&
         adapter.browser?.workspaceId === project.workspaceId &&
-        adapter.browser.codeProject?.id === project.id,
+        sameCodeProjectPreview(adapter.browser.codeProject, project),
     );
+  const mainProjectBrowser = (project: CodeProjectReference) => {
+    const content = currentPresentation()?.content;
+    return content &&
+      !content.adapter.signal.aborted &&
+      content.adapter.browser?.workspaceId === project.workspaceId &&
+      sameCodeProjectPreview(content.adapter.browser.codeProject, project)
+      ? content
+      : undefined;
+  };
+  const openMainCodeProjectPreview = async (
+    project: CodeProjectReference,
+    binding: NonNullable<typeof projectPreviewOpener.current>,
+    alreadyStarted?: true,
+    signal?: AbortSignal,
+    confirm?: () => Promise<boolean>,
+  ) => {
+    const revision = ++projectOpenRevision.current;
+    const code = currentPresentation()?.codeMode;
+    const activation = code?.getActivationRevision();
+    const canFocus = () =>
+      revision === projectOpenRevision.current &&
+      projectPreviewOpener.current === binding &&
+      currentPresentation()?.codeMode === code &&
+      code?.getActivationRevision() === activation;
+    let confirmed = false;
+    const admit = confirm
+      ? async () => {
+          if (!canFocus() || !(await confirm()) || !canFocus()) return false;
+          confirmed = true;
+          return true;
+        }
+      : undefined;
+    if (admit && mainProjectBrowser(project)) {
+      if (!(await admit())) return false;
+    } else if (admit) {
+      await binding.open(project, alreadyStarted, signal, admit);
+    } else if (alreadyStarted) {
+      await binding.open(project, true, signal);
+    } else {
+      await binding.open(project);
+    }
+    signal?.throwIfAborted();
+    if (!mainProjectBrowser(project)) return false;
+    if (admit && !confirmed && !(await admit())) return false;
+    if (canFocus()) selectCodeBrowser(null);
+    return true;
+  };
   const closeCodeProjectBrowser = (project: CodeProjectReference) => {
-    const tab = findCodeProjectBrowser(project);
-    if (tab) closeCodeBrowser(tab.adapter.descriptor.viewId);
+    const matching = currentCodeBrowsers()?.tabs.filter(({ adapter }) => {
+      const browser = adapter.browser;
+      return (
+        browser?.workspaceId === project.workspaceId &&
+        (project.previewRecipe || project.previewAttemptId
+          ? sameCodeProjectPreview(browser.codeProject, project)
+          : browser.codeProject?.id === project.id)
+      );
+    });
+    for (const tab of matching ?? [])
+      closeCodeBrowser(tab.adapter.descriptor.viewId);
   };
   const currentAnchor = () => {
     const tab = currentTab();
@@ -1609,6 +1679,8 @@ function useOwnedEditorSpace(
     codeAppBrowser,
     codeCanvasBrowser,
     isCodePresentationActive,
+    getCodeActivationRevision: () =>
+      currentPresentation()?.codeMode?.getActivationRevision(),
     openCodeBrowserAddress(url: string) {
       if (!isCodePresentationActive() || !tabsOwner) return false;
       const existing = currentCodeBrowsers()?.tabs.find(
@@ -1626,44 +1698,32 @@ function useOwnedEditorSpace(
       content.close();
       return false;
     },
-    selectExistingCodeProjectPreview(
-      project: CodeProjectReference,
-      main?: boolean,
-    ) {
-      const binding = projectPreviewOpener.current;
-      if (
-        !binding ||
-        binding.workspaceKey !== currentWorkspaceKey() ||
-        tabController?.getSnapshot().contextWorkspaceId !== project.workspaceId
-      )
-        return false;
-      const existing = findCodeProjectBrowser(project);
-      if (existing)
-        return selectCodeBrowser(existing.adapter.descriptor.viewId);
-      if (!(main ?? binding.isMain(project))) return false;
-      if (!selectCodeBrowser(null)) return false;
-      void binding.open(project);
-      return true;
-    },
     bindCodeProjectPreview(
       open: (
         project: CodeProjectReference,
         alreadyStarted?: true,
+        signal?: AbortSignal,
+        confirm?: () => Promise<boolean>,
       ) => Promise<void>,
       isMain: (project: CodeProjectReference) => boolean,
+      close?: () => void,
+      workspaceKey = currentWorkspaceKey(),
     ) {
-      const binding = { workspaceKey: currentWorkspaceKey(), open, isMain };
+      const binding = { workspaceKey, open, isMain, close };
       projectPreviewOpener.current = binding;
       return () => {
         if (projectPreviewOpener.current === binding)
           projectPreviewOpener.current = null;
       };
     },
-    openCodeProjectPreview(
+    async openCodeProjectPreview(
       project: CodeProjectReference,
       main?: boolean,
       alreadyStarted?: true,
+      signal?: AbortSignal,
+      confirm?: () => Promise<boolean>,
     ) {
+      signal?.throwIfAborted();
       const binding = projectPreviewOpener.current;
       const shown = currentPresentation();
       if (
@@ -1676,11 +1736,26 @@ function useOwnedEditorSpace(
       )
         return false;
       if (main ?? binding.isMain(project)) {
-        closeCodeProjectBrowser(project);
-        if (!selectCodeBrowser(null)) return false;
-        if (alreadyStarted) void binding.open(project, true);
-        else void binding.open(project);
-        return true;
+        const opened = await openMainCodeProjectPreview(
+          project,
+          binding,
+          alreadyStarted,
+          signal,
+          confirm,
+        );
+        if (opened) closeCodeProjectBrowser(project);
+        return opened;
+      }
+      if (confirm) {
+        const code = shown.codeMode;
+        const activation = code?.getActivationRevision();
+        if (
+          !(await confirm()) ||
+          signal?.aborted ||
+          currentPresentation()?.codeMode !== code ||
+          code?.getActivationRevision() !== activation
+        )
+          return false;
       }
       const existing = findCodeProjectBrowser(project);
       if (existing)
@@ -1696,9 +1771,11 @@ function useOwnedEditorSpace(
         content.close();
         return false;
       }
-      if (!alreadyStarted) tabsOwner.previews.entry(project).open();
       return true;
     },
+    getCodeProjectPreview: (project: CodeProjectReference) =>
+      mainProjectBrowser(project) ?? findCodeProjectBrowser(project),
+    closeMainCodeProjectPreview: () => projectPreviewOpener.current?.close?.(),
     closeCodeProjectBrowser,
     selectCodeBrowser,
     closeCodeBrowser,

@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { useMountEffect } from '@repo/shared/react';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
@@ -9,11 +9,24 @@ import {
   CodeModeProvider,
   useCodeModeOwner,
 } from '@/features/editor/core/code-mode/CodeModeContext';
-import type { CodeModePresentation } from '@/features/editor/core/code-mode/codeModePresentation';
+import {
+  CODE_CANVAS_TAB,
+  CODE_PROJECT_TAB,
+  type CodeModePresentation,
+} from '@/features/editor/core/code-mode/codeModePresentation';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
+import {
+  EditorContentPresentation,
+  EditorSpaceProvider,
+  useEditorSpace,
+} from '@/features/editor/core/workspace/EditorSpaceContext';
+import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
+import {
+  EditorTabsProvider,
+  useEditorTabsOwner,
+} from '@/features/editor/core/hooks/useEditorTabs';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 
 afterEach(cleanup);
@@ -21,10 +34,10 @@ it('makes the same canvas editable and restores its selection when promoted from
   const doc = await WorkspaceTesting.open({ workspaceId: 'pip-selection-ui' });
   const page = doc.getPages()[0]!;
   page.sceneGraph.addNode({
-    ...createTestNode('rect', {
+    ...createTestNode('frame', {
       transform: { x: 10, y: 20, width: 100, height: 50 },
     }),
-    id: 'test-rect',
+    id: 'test-frame',
   });
   const view = createPageCanvasSession(
     doc,
@@ -36,22 +49,55 @@ it('makes the same canvas editable and restores its selection when promoted from
     },
     () => true,
   );
-  const captured: { owner: CodeModePresentation | null } = { owner: null };
+  const guest = createBrowserContent(
+    { create: vi.fn(), openExternal: async () => {} },
+    () => (
+      <EditorContentPresentation>Project preview</EditorContentPresentation>
+    ),
+    null,
+    {
+      paneId: 'presentation',
+      workspaceId: doc.id,
+      codeProject: { id: 'app', name: 'App' },
+    },
+  )!;
+  const captured: { owner: CodeModePresentation | null; open?: () => void } = {
+    owner: null,
+  };
   function Fixture() {
-    const owner = useCodeModeOwner();
+    const owner = useCodeModeOwner()!;
+    const editor = useEditorSpace()!;
+    const tabs = useEditorTabsOwner();
     useMountEffect(() => {
       captured.owner = owner;
+      tabs.controller.open(
+        { kind: 'canvas', workspaceId: doc.id, pageId: page.id },
+        page.name,
+      );
+      captured.open = () => {
+        editor.present(guest, owner.isProjectVisible, undefined, owner, doc.id);
+        owner.placeViewInPip(CODE_CANVAS_TAB, [
+          CODE_CANVAS_TAB,
+          CODE_PROJECT_TAB,
+        ]);
+      };
     });
     return <EditorCanvases main={<canvas data-testid='same-renderer' />} />;
   }
   const mounted = render(
     <WorkspaceDocProvider value={doc}>
       <CanvasSessionProvider value={view.session}>
-        <EditorSpaceProvider>
-          <CodeModeProvider>
-            <Fixture />
-          </CodeModeProvider>
-        </EditorSpaceProvider>
+        <EditorTabsProvider
+          ownerId={crypto.randomUUID()}
+          createCanvas={() => null}
+          createBrowser={() => null}
+        >
+          <EditorSpaceProvider>
+            <CodeModeProvider>
+              <Fixture />
+            </CodeModeProvider>
+          </EditorSpaceProvider>
+        </EditorTabsProvider>
       </CanvasSessionProvider>
     </WorkspaceDocProvider>,
   );
@@ -60,7 +106,7 @@ it('makes the same canvas editable and restores its selection when promoted from
     const canvas = screen.getByTestId('same-renderer');
     view.session.binding.state.selection
       .getState()
-      .select(nodeSceneTarget('test-rect'));
+      .select(nodeSceneTarget('test-frame'));
     const designSelection =
       view.session.binding.state.selection.getState().selection;
     expect(view.session.state.getSelection().targets.size).toBe(1);
@@ -70,6 +116,7 @@ it('makes the same canvas editable and restores its selection when promoted from
         preview: { x: 400, y: 60, width: 780, height: 720 },
       });
       captured.owner?.setMode('code');
+      captured.open?.();
       view.session.binding.state.viewport
         .getState()
         .setViewport({ x: 0, y: 0, scale: 1 });
@@ -104,6 +151,7 @@ it('makes the same canvas editable and restores its selection when promoted from
     expect(canvas.closest('[inert]')).toBeNull();
   } finally {
     mounted.unmount();
+    guest.close();
     view.close();
     await doc.destroy();
   }

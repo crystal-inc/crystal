@@ -8,6 +8,11 @@ describe('chat component artifacts', () => {
     { type: 'open-browser', url: 'http://localhost:5173/preview' },
     { type: 'open-code-mode' },
     { type: 'open-code-mode', projectId: 'admin' },
+    {
+      type: 'open-code-mode',
+      projectId: 'admin',
+      previewAttemptId: 'ready-attempt',
+    },
     { type: 'open-design-mode' },
   ])('accepts the typed $type card', (action) => {
     const artifact = {
@@ -52,6 +57,7 @@ describe('chat component artifacts', () => {
       repositoryUrl: 'https://github.com/acme/website',
     },
     { type: 'open-code-mode', directory: '/tmp/project' },
+    { type: 'open-code-mode', projectId: 'admin', previewAttemptId: '' },
     { type: 'open-design-mode', directory: '/tmp/project' },
     {
       type: 'connect-project',

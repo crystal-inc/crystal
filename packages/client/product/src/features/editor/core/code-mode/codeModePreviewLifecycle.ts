@@ -1,4 +1,8 @@
-import type { CodeProjectReference } from '../code-projects/codeProjectPreviews';
+import {
+  codeProjectPreviewKey,
+  sameCodeProjectPreview,
+  type CodeProjectReference,
+} from '../code-projects/codeProjectPreviews';
 import type { EditorPaneContent } from '../workspace/EditorSpaceContext';
 
 interface PreviewPorts {
@@ -9,10 +13,8 @@ interface PreviewPorts {
   start(project: CodeProjectReference): void;
 }
 const matches = (content: EditorPaneContent, project: CodeProjectReference) =>
-  content.adapter.browser?.codeProject?.id === project.id &&
-  content.adapter.browser.workspaceId === project.workspaceId;
-const keyOf = (project: CodeProjectReference) =>
-  JSON.stringify([project.workspaceId, project.id]);
+  content.adapter.browser?.workspaceId === project.workspaceId &&
+  sameCodeProjectPreview(content.adapter.browser.codeProject, project);
 
 /** Presentation owns guests, never navigation, pane records or persisted layout. */
 export function createCodeModePreviewLifecycle(ports: PreviewPorts) {
@@ -35,10 +37,13 @@ export function createCodeModePreviewLifecycle(ports: PreviewPorts) {
       ephemeral: boolean,
       alreadyStarted?: true,
     ) {
-      const key = keyOf(project);
+      const key = codeProjectPreviewKey(project);
       const existing = ports
         .getVisibleContents()
-        .find((content) => matches(content, project));
+        .find(
+          (content) =>
+            !content.adapter.signal.aborted && matches(content, project),
+        );
       let content = existing ?? owned.get(key)?.content;
       if (!content) {
         content = ports.create(project) ?? undefined;
@@ -53,7 +58,7 @@ export function createCodeModePreviewLifecycle(ports: PreviewPorts) {
     },
     hide,
     async close(project: CodeProjectReference) {
-      const key = keyOf(project);
+      const key = codeProjectPreviewKey(project);
       const entry = owned.get(key);
       if (shown && matches(shown, project)) {
         shown = null;
@@ -63,7 +68,7 @@ export function createCodeModePreviewLifecycle(ports: PreviewPorts) {
       if (!entry) return;
       entry.content.close();
       await entry.content.adapter.browser?.getSession()?.close();
-      owned.delete(key);
+      if (owned.get(key) === entry) owned.delete(key);
     },
     dispose() {
       hide();

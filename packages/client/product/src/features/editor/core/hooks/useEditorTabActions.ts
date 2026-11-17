@@ -28,6 +28,10 @@ import {
 import type { CanvasResourceDescriptor } from '../editor-space/editorSpace';
 import type { RecentEditorView } from '../editor-tabs/recentEditorViews';
 import { getClientHost } from '@/platform';
+import {
+  codeProjectPreviewFromStatus,
+  sameCodeProjectPreview,
+} from '../code-projects/codeProjectPreviews';
 import { browserMatchesAddress } from '../browser/browserContent';
 import {
   persistWorkspaceRef,
@@ -436,24 +440,56 @@ export function useEditorTabActions() {
     }
     return !!editor.open(content, { drop, replace });
   };
-  const openCodeProject = (
-    {
-      connected,
-      ...project
-    }: { id: string; name: string; workspaceId: string; connected?: boolean },
+  const openCodeProject = async (
+    selected: { id: string; name: string; workspaceId: string },
     target?: SpaceTabTarget,
   ) => {
-    if (!getClientHost().browser || !editor) return false;
-    if (!target && editor.isCodePresentationActive()) {
-      if (editor.selectExistingCodeProjectPreview(project, connected))
-        return true;
-    }
+    const { browser, localAi } = getClientHost();
+    if (!browser || !localAi?.codeProject || !editor) return false;
+    const isCurrent = controller.captureIntent();
+    const codeActivation = editor.getCodeActivationRevision();
+    const result = await localAi
+      .codeProject(
+        selected.workspaceId,
+        {
+          action: 'preview_status',
+          projectId: selected.id,
+          includeRecipe: true,
+        },
+        crypto.randomUUID(),
+      )
+      .catch(() => undefined);
+    if (
+      !result ||
+      !('project' in result) ||
+      !isCurrent() ||
+      editor.getCodeActivationRevision() !== codeActivation
+    )
+      return false;
+    const resolved = result.project;
+    const runtime = resolved.runtime;
+    const ready =
+      runtime?.phase === 'ready' && !!runtime.url && !!runtime.attemptId;
+    if (
+      resolved.id !== selected.id ||
+      resolved.workspaceId !== selected.workspaceId ||
+      resolved.status !== 'ready' ||
+      (!ready && !resolved.preview)
+    )
+      return false;
+    const project = codeProjectPreviewFromStatus(result, selected.workspaceId);
+    if (!target && editor.isCodePresentationActive())
+      return editor.openCodeProjectPreview(
+        project,
+        resolved.connected === true,
+        true,
+      );
     const existing =
       !target &&
       editor.focusBrowserSpace(
         ({ browser }) =>
           browser?.workspaceId === project.workspaceId &&
-          browser.codeProject?.id === project.id,
+          sameCodeProjectPreview(browser.codeProject, project),
       );
     if (!existing) {
       const content = owner.createBrowser(
@@ -470,7 +506,6 @@ export function useEditorTabActions() {
         return false;
       }
     }
-    owner.previews.entry(project).open();
     return true;
   };
   const openRecentView = (target: SpaceTabTarget, view: RecentEditorView) => {

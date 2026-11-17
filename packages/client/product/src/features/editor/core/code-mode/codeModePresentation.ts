@@ -63,10 +63,11 @@ export function codeModeTabs(
   dock: Pick<CodeModeDockLayout, 'designTabs' | 'canvasSourceId'>,
   browserIds: readonly string[],
   designIds: ReadonlySet<string>,
+  projectAvailable = true,
 ): CodeModeTab[] {
   return [
-    CODE_PROJECT_TAB,
     CODE_CANVAS_TAB,
+    ...(projectAvailable ? [CODE_PROJECT_TAB] : []),
     ...browserIds.map((id) => ({ kind: 'browser' as const, id })),
     ...dock.designTabs
       .filter((id) => id !== dock.canvasSourceId && designIds.has(id))
@@ -86,17 +87,22 @@ export function createCodeModePresentation(
   animateSwap?: CodeModeSwapAnimation,
   canEnterCode: () => boolean = () => true,
   initial?: SavedCodePresentation,
+  initialProjectAvailable = true,
 ) {
   let preferredMode: EditorMode = initial?.mode ?? 'design';
   let mode: EditorMode = 'design';
   let mainScreen: CodeModeScreen = initial?.mainScreen ?? 'canvas';
+  let projectAvailable = initialProjectAvailable;
+  const unavailableProject = (tab: CodeModeTab | null) =>
+    !projectAvailable && sameCodeTab(tab, CODE_PROJECT_TAB);
   let dock: CodeModeDockLayout = initial?.dock ?? {
-    closed: false,
+    closed: !initialProjectAvailable,
     designTabs: [],
     canvasSourceId: null,
     activeDesignTabId: null,
     alternateBrowser: null,
   };
+  let activationRevision = 0;
   let transition: { canvas: PipRect; app: PipRect } | null = null;
   let stopAnimation: (() => void) | undefined;
   const listeners = new Set<() => void>();
@@ -148,7 +154,8 @@ export function createCodeModePresentation(
     floating: CodeModeTab | null,
     remember = true,
   ) => {
-    if (sameCodeTab(main, floating)) floating = null;
+    if (sameCodeTab(main, floating) || unavailableProject(floating))
+      floating = null;
     const previousMain = mainView();
     const previousPiP = pipView();
     const nextScreen = screenForMain(
@@ -179,6 +186,7 @@ export function createCodeModePresentation(
         ? recordActivation(previousMain, main)
         : dock.tabActivationHistory,
     };
+    if (remember) activationRevision++;
     notify();
   };
   const replacement = (
@@ -226,11 +234,12 @@ export function createCodeModePresentation(
         ) ?? null)
       : base;
     const invalid = (tab: CodeModeTab | null) =>
-      tab?.kind === 'design'
+      unavailableProject(tab) ||
+      (tab?.kind === 'design'
         ? tab.id === null
           ? baseRemoved
           : !designIds.has(tab.id)
-        : !!tab?.id && !browserIds.includes(tab.id);
+        : !!tab?.id && !browserIds.includes(tab.id));
     const designTabs = dock.designTabs.filter(
       (id) => designIds.has(id) && id !== canvasSourceId,
     );
@@ -249,9 +258,12 @@ export function createCodeModePresentation(
       (!floating || !sameCodeTab(floating, baseView))
     )
       return;
-    const candidates = codeModeTabs(dock, browserIds, designIds).filter(
-      (tab) => !invalid(tab),
-    );
+    const candidates = codeModeTabs(
+      dock,
+      browserIds,
+      designIds,
+      projectAvailable,
+    ).filter((tab) => !invalid(tab));
     const normalize = (tab: CodeModeTab) =>
       sameCodeTab(tab, baseView) ? CODE_CANVAS_TAB : tab;
     const nextMain = normalize(
@@ -289,6 +301,7 @@ export function createCodeModePresentation(
     settle();
     pip.settle();
     mode = next;
+    activationRevision++;
     notify();
   };
   const swapScreens = () => {
@@ -304,6 +317,7 @@ export function createCodeModePresentation(
       ...dock,
       tabActivationHistory: recordActivation(main, floating),
     };
+    activationRevision++;
     pip.settle();
     const from = { canvas: openingRect('canvas'), app: openingRect('app') };
     settle();
@@ -343,17 +357,40 @@ export function createCodeModePresentation(
       designIds: ReadonlySet<string>,
       savedBrowserId: string | null = null,
       active: string | null = null,
+      hasProject = true,
     ) {
+      projectAvailable = hasProject;
       reconcileTabs(designIds, active, [...browserIds], savedBrowserId);
     },
     getMode: () => mode,
     getMainScreen: () => mainScreen,
     getScreenView: viewOn,
     getMainView: mainView,
+    getActivationRevision: () => activationRevision,
     getPipView: pipView,
     isScreenVisible: (screen: CodeModeScreen) => !isTucked(screen),
+    focusCanvas() {
+      if (mode !== 'code') return;
+      const main = mainView();
+      const floating = pipView();
+      if (main.kind === 'design' && floating?.kind !== 'browser') {
+        activationRevision++;
+        return;
+      }
+      const canvas =
+        main.kind === 'design'
+          ? main
+          : floating?.kind === 'design'
+            ? floating
+            : CODE_CANVAS_TAB;
+      assign(canvas, null);
+    },
     selectView(view: CodeModeTab) {
-      if (mode !== 'code' || sameCodeTab(view, mainView())) return;
+      if (mode !== 'code' || unavailableProject(view)) return;
+      if (sameCodeTab(view, mainView())) {
+        activationRevision++;
+        return;
+      }
       if (sameCodeTab(view, pipView())) {
         swapScreens();
         return;
@@ -361,7 +398,7 @@ export function createCodeModePresentation(
       assign(view, pipView());
     },
     placeViewInPip(view: CodeModeTab, candidates: readonly CodeModeTab[]) {
-      if (mode !== 'code') return;
+      if (mode !== 'code' || unavailableProject(view)) return;
       const main = sameCodeTab(view, mainView())
         ? replacement(view, candidates)
         : mainView();
@@ -376,7 +413,7 @@ export function createCodeModePresentation(
       if (sameCodeTab(view, mainView())) {
         const floating = pipView();
         const next =
-          replacement(view, candidates, true) ?? floating ?? CODE_PROJECT_TAB;
+          replacement(view, candidates, true) ?? floating ?? CODE_CANVAS_TAB;
         if (next) assign(next, sameCodeTab(next, floating) ? null : floating);
       } else if (sameCodeTab(view, pipView())) {
         const complement =

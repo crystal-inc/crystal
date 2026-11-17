@@ -1,3 +1,4 @@
+import { sha256 } from '@repo/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createCodeProjectPreviews } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import type {
@@ -6,7 +7,12 @@ import type {
   CodeProjectPreviewState,
 } from '@repo/api-contracts';
 
-const ref = { id: 'app', name: 'My app', workspaceId: 'canvas' };
+const ref = {
+  id: 'app',
+  name: 'My app',
+  workspaceId: 'canvas',
+  previewRecipe: sha256('npm run dev'),
+};
 const idle = (): CodeProjectPreviewState => ({
   phase: 'idle',
   attemptId: null,
@@ -37,7 +43,7 @@ function fixture() {
         ...(configured ? { preview: { command: 'npm run dev' } } : {}),
         runtime,
       };
-      return { project };
+      return { project, activePreviewRecipe: ref.previewRecipe };
     },
   );
   const entry = client.entry(ref);
@@ -55,14 +61,14 @@ function fixture() {
 }
 afterEach(() => vi.useRealTimers());
 
-it('starts once for two tabs, discovers the live address and never restarts a process the agent stopped', async () => {
+it('observes one live process from two tabs and never restarts a process the agent stopped', async () => {
   vi.useFakeTimers();
   const f = fixture();
   const releaseA = f.entry.acquire(),
     releaseB = f.entry.acquire();
   await vi.advanceTimersByTimeAsync(0);
   expect(f.commands.filter((x) => x.action === 'start_preview')).toHaveLength(
-    1,
+    0,
   );
   f.setRuntime({
     ...idle(),
@@ -79,7 +85,7 @@ it('starts once for two tabs, discovers the live address and never restarts a pr
   await vi.advanceTimersByTimeAsync(4000);
   expect(f.entry.getSnapshot().runtime.phase).toBe('stopped');
   expect(f.commands.filter((x) => x.action === 'start_preview')).toHaveLength(
-    1,
+    0,
   );
   releaseA();
   releaseB();
@@ -90,6 +96,7 @@ it('keeps a slow start pending until the user cancels it', async () => {
   vi.useFakeTimers();
   const f = fixture();
   const release = f.entry.acquire();
+  await f.entry.retry();
   await vi.advanceTimersByTimeAsync(90_000);
   expect(f.entry.getSnapshot().runtime.phase).toBe('starting');
   await f.entry.cancel();
@@ -108,7 +115,9 @@ it('reports a missing startup command and observes a preview started separately'
     phase: 'failed',
     error: 'No preview startup command has been saved for this project.',
   });
-  expect(f.commands.every(({ action }) => action === 'get')).toBe(true);
+  expect(f.commands.every(({ action }) => action === 'preview_status')).toBe(
+    true,
+  );
   f.setRuntime({
     ...idle(),
     phase: 'ready',
@@ -146,7 +155,7 @@ it('fences pending work when the account owner is disposed', async () => {
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
-  expect(actions).toEqual(['get']);
+  expect(actions).toEqual(['preview_status']);
   expect(entry.getSnapshot().runtime.phase).toBe('idle');
 });
 
@@ -176,12 +185,20 @@ it('cancels a hung refresh immediately and ignores its late response even when t
     },
   );
   const entry = client.entry(ref);
+  entry.opened({
+    ...project,
+    runtime: { ...idle(), phase: 'starting', attemptId: 'cancellable' },
+  });
   const release = entry.acquire();
   const cancelling = entry.cancel();
   expect(entry.getSnapshot().runtime.phase).toBe('stopped');
   expect(firstSignal?.aborted).toBe(true);
+  expect(commands.at(1)).toMatchObject({
+    expectedAttemptId: 'cancellable',
+    expectedRecipe: ref.previewRecipe,
+  });
   expect(commands.map((input) => input.action)).toEqual([
-    'get',
+    'preview_status',
     'stop_preview',
   ]);
   await cancelling;
@@ -227,7 +244,10 @@ it('retries without waiting for stale work and keeps the new refresh owned until
   const entry = client.entry(ref);
   const release = entry.acquire();
   void entry.retry();
-  expect(commands.map((input) => input.action)).toEqual(['get', 'get']);
+  expect(commands.map((input) => input.action)).toEqual([
+    'preview_status',
+    'preview_status',
+  ]);
   finishFirst({
     project: {
       ...project,
@@ -239,12 +259,15 @@ it('retries without waiting for stale work and keeps the new refresh owned until
     phase: 'starting',
     url: null,
   });
-  expect(commands.map((input) => input.action)).toEqual(['get', 'get']);
+  expect(commands.map((input) => input.action)).toEqual([
+    'preview_status',
+    'preview_status',
+  ]);
   finishSecond({ project });
   await vi.advanceTimersByTimeAsync(0);
   expect(commands.map((input) => input.action)).toEqual([
-    'get',
-    'get',
+    'preview_status',
+    'preview_status',
     'start_preview',
   ]);
   expect(entry.getSnapshot().runtime).toMatchObject({
@@ -289,7 +312,7 @@ it('shows the tool attempt failure until the user retries', async () => {
   f.client.dispose();
 });
 
-it('starts a stopped preview only when its existing tab is explicitly opened again', async () => {
+it('starts a stopped preview only after an explicit restart request', async () => {
   vi.useFakeTimers();
   const f = fixture();
   const release = f.entry.acquire();
@@ -305,12 +328,87 @@ it('starts a stopped preview only when its existing tab is explicitly opened aga
   await vi.advanceTimersByTimeAsync(2000);
   expect(
     f.commands.filter((input) => input.action === 'start_preview'),
-  ).toHaveLength(1);
-  f.entry.open();
+  ).toHaveLength(0);
+  await f.entry.retry();
   await vi.advanceTimersByTimeAsync(0);
   expect(
     f.commands.filter((input) => input.action === 'start_preview'),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
   release();
   f.client.dispose();
 });
+
+it('never restarts a stopped adopted attempt or a legacy tab without a saved target', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const { previewRecipe: _recipe, ...legacy } = ref;
+  for (const target of [legacy, { ...legacy, previewAttemptId: 'adopted-a' }]) {
+    const entry = f.client.entry(target);
+    f.setRuntime({ ...idle(), phase: 'stopped', attemptId: 'adopted-a' });
+    const release = entry.acquire();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(entry.getSnapshot().canStart).toBe(false);
+    await entry.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    release();
+  }
+  expect(f.commands.every((command) => command.action === 'get')).toBe(true);
+  f.client.dispose();
+});
+
+it('does not display a same-recipe replacement that appeared before the card tab first observed its attempt', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  f.entry.expectReadyAttempt('card-attempt');
+  f.setRuntime({
+    ...idle(),
+    phase: 'ready',
+    attemptId: 'replacement-attempt',
+    url: 'http://localhost:54444',
+  });
+  const release = f.entry.acquire();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.entry.getSnapshot().runtime).toMatchObject({
+    phase: 'failed',
+    url: null,
+  });
+  expect(f.commands.every(({ action }) => action === 'preview_status')).toBe(
+    true,
+  );
+  release();
+  f.client.dispose();
+});
+
+it.each(['idle', 'stopped'] as const)(
+  'keeps the card attempt guard through an initially %s observation',
+  async (phase) => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.entry.expectReadyAttempt('card-attempt');
+    f.setRuntime({
+      ...idle(),
+      phase,
+      attemptId: phase === 'stopped' ? 'card-attempt' : null,
+    });
+    const release = f.entry.acquire();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.entry.getSnapshot().runtime.phase).toBe('stopped');
+
+    f.setRuntime({
+      ...idle(),
+      phase: 'ready',
+      attemptId: 'replacement-attempt',
+      url: 'http://localhost:54444',
+    });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(f.entry.getSnapshot().runtime).toMatchObject({
+      phase: 'failed',
+      url: null,
+    });
+    expect(f.commands.every(({ action }) => action === 'preview_status')).toBe(
+      true,
+    );
+    release();
+    f.client.dispose();
+  },
+);

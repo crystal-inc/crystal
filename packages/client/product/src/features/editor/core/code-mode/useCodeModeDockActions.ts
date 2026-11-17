@@ -98,6 +98,7 @@ export function useCodeModeDockActions() {
               .tabs.filter(isCodeDesignTab)
               .map(({ id }) => id),
           ),
+          !!editor.presentation?.content,
         )
       : [];
 

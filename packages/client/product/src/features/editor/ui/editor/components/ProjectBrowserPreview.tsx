@@ -16,8 +16,7 @@ export function ProjectBrowserPreview({
   const owner = useEditorTabsOwner();
   const [preview] = useState(() =>
     owner.previews.entry({
-      id: request.codeProject!.id,
-      name: request.codeProject!.name,
+      ...request.codeProject!,
       workspaceId: request.workspaceId!,
     }),
   );
@@ -77,8 +76,8 @@ export function ProjectBrowserPreview({
         phase={runtime.phase}
         step={runtime.step}
         error={runtime.error}
-        onCancel={() => void preview.cancel()}
-        onRetry={() => void preview.retry()}
+        onCancel={runtime.attemptId ? () => void preview.cancel() : undefined}
+        onRetry={state.canStart ? () => void preview.retry() : undefined}
       />
     ),
   );

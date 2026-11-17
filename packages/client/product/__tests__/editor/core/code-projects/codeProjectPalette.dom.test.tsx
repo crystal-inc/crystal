@@ -72,7 +72,7 @@ vi.mock('@/platform', async (importOriginal) => {
 });
 
 type TabActions = ReturnType<typeof useEditorTabActions>;
-const openCodeProject = vi.fn<TabActions['openCodeProject']>(() => true);
+const openCodeProject = vi.fn<TabActions['openCodeProject']>(async () => true);
 const onClose = vi.fn();
 const actions: TabActions = {
   activate: vi.fn(),
@@ -142,7 +142,7 @@ function ProjectPalette() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  openCodeProject.mockReturnValue(true);
+  openCodeProject.mockResolvedValue(true);
   data.projects = [
     { id: 'remote-alpha', name: 'Alpha app', workspaceId: 'remote' },
     { id: 'current-zeta', name: 'Zeta app', workspaceId: 'current' },
@@ -198,7 +198,7 @@ describe('local projects in the tab palette', () => {
   });
 
   it('keeps the palette open when the project could not be opened', async () => {
-    openCodeProject.mockReturnValue(false);
+    openCodeProject.mockResolvedValue(false);
     const { user } = await renderWithDoc(<ProjectPalette />, {
       workspaceId: 'current',
     });

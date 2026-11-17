@@ -30,7 +30,11 @@ import {
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { EditorModeSwitch } from '@/features/editor/templates/primary/EditorModeSwitch';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
-import type { CodeModePresentation } from '@/features/editor/core/code-mode/codeModePresentation';
+import {
+  CODE_CANVAS_TAB,
+  CODE_PROJECT_TAB,
+  type CodeModePresentation,
+} from '@/features/editor/core/code-mode/codeModePresentation';
 
 const bounds = {
   application: { x: 0, y: 0, width: 1200, height: 800 },
@@ -58,7 +62,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('keeps one canvas through mode changes, exposes a read-only PiP and shows project startup', async () => {
+it('keeps one canvas through mode changes and exposes read-only PiP after opening a preview', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: 'code-mode-opening' });
   const view = createPageCanvasSession(
     doc,
@@ -70,14 +74,33 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     },
     () => true,
   );
+  const page = doc.getPages()[0]!;
+  const guest = createBrowserContent(
+    { create: vi.fn(), openExternal: async () => {} },
+    () => (
+      <EditorContentPresentation>Project preview</EditorContentPresentation>
+    ),
+    null,
+    {
+      paneId: 'presentation',
+      workspaceId: doc.id,
+      codeProject: { id: 'app', name: 'App' },
+    },
+  )!;
   const user = userEvent.setup();
   const captured: { presentation: CodeModePresentation | null } = {
     presentation: null,
   };
   function Fixture() {
-    const owner = useCodeModeOwner();
+    const owner = useCodeModeOwner()!;
+    const editor = useEditorSpace()!;
+    const tabs = useEditorTabsOwner();
     useMountEffect(() => {
       captured.presentation = owner;
+      tabs.controller.open(
+        { kind: 'canvas', workspaceId: doc.id, pageId: page.id },
+        page.name,
+      );
     });
     const mode = useEditorMode();
     return (
@@ -89,6 +112,23 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
             owner?.setMode(next);
           }}
         />
+        <button
+          onClick={() => {
+            editor.present(
+              guest,
+              owner.isProjectVisible,
+              undefined,
+              owner,
+              doc.id,
+            );
+            owner.placeViewInPip(CODE_PROJECT_TAB, [
+              CODE_CANVAS_TAB,
+              CODE_PROJECT_TAB,
+            ]);
+          }}
+        >
+          Open test preview
+        </button>
         <EditorCanvases main={<canvas data-testid='live-canvas' />} />
       </div>
     );
@@ -96,11 +136,17 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
   const mounted = render(
     <WorkspaceDocProvider value={doc}>
       <CanvasSessionProvider value={view.session}>
-        <EditorSpaceProvider>
-          <CodeModeProvider>
-            <Fixture />
-          </CodeModeProvider>
-        </EditorSpaceProvider>
+        <EditorTabsProvider
+          ownerId={crypto.randomUUID()}
+          createCanvas={() => null}
+          createBrowser={() => null}
+        >
+          <EditorSpaceProvider>
+            <CodeModeProvider>
+              <Fixture />
+            </CodeModeProvider>
+          </EditorSpaceProvider>
+        </EditorTabsProvider>
       </CanvasSessionProvider>
     </WorkspaceDocProvider>,
   );
@@ -116,20 +162,15 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     ).toBeNull();
     expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Code' }));
+    expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open test preview' }));
     await user.click(screen.getByRole('button', { name: 'Show app' }));
     act(() => captured.presentation?.finishTransition());
     expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(0);
     expect(
       screen.getByRole('button', { name: 'Code' }).getAttribute('aria-pressed'),
     ).toBe('true');
-    expect(
-      screen.getByRole('heading', { name: 'Start a project' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', {
-        name: 'Open canvas',
-      }).disabled,
-    ).toBe(false);
+    expect(screen.getByText('Project preview')).toBeTruthy();
     expect(screen.getByTestId('live-canvas')).toBe(canvas);
     expect(canvas.closest('[inert]')).not.toBeNull();
     const pip = screen.getByRole('region', { name: 'Canvas preview' });
@@ -237,7 +278,7 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
       captured.presentation?.park('right');
       captured.presentation?.finishTransition();
     });
-    await user.click(screen.getByRole('button', { name: 'Open canvas' }));
+    await user.click(screen.getByRole('tab', { name: page.name }));
     expect(captured.presentation?.getMainScreen()).toBe('canvas');
     expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
     const rightHandle = screen.getByRole('button', {
@@ -271,6 +312,7 @@ it('keeps one canvas through mode changes, exposes a read-only PiP and shows pro
     expect(document.querySelectorAll('canvas')).toHaveLength(1);
   } finally {
     mounted.unmount();
+    guest.close();
     view.close();
     await doc.destroy();
   }
@@ -430,6 +472,25 @@ it.each([
       return (
         <div style={{ position: 'relative', width: 1200, height: 800 }}>
           <button onClick={() => editor?.open(browser)}>Open preview</button>
+          <button
+            onClick={() => {
+              void editor
+                ?.openCodeProjectPreview(
+                  { id: 'app-1', name: 'App', workspaceId: doc.id },
+                  true,
+                  true,
+                )
+                .then((opened) => {
+                  if (opened)
+                    owner.placeViewInPip(CODE_PROJECT_TAB, [
+                      CODE_CANVAS_TAB,
+                      CODE_PROJECT_TAB,
+                    ]);
+                });
+            }}
+          >
+            Bring preview into Code
+          </button>
           <button onClick={() => editor?.open(regular)}>
             Open regular browser
           </button>
@@ -481,13 +542,7 @@ it.each([
         expect(host.create).not.toHaveBeenCalled();
       }
       await user.click(screen.getByRole('button', { name: 'Open preview' }));
-      if (late)
-        await vi.waitFor(() =>
-          expect(
-            screen.getByTestId('existing-browser').closest('#side-canvas-pane'),
-          ).toBeNull(),
-        );
-      else
+      if (!late)
         expect(
           screen.getByTestId('existing-browser').closest('#side-canvas-pane'),
         ).not.toBeNull();
@@ -496,6 +551,10 @@ it.each([
       const beforeTabs = tabs.controller.getSnapshot();
       const beforePanes = paneOwner.getPanes();
       await user.click(screen.getByRole('button', { name: 'Code' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Bring preview into Code' }),
+      );
+      await screen.findByRole('button', { name: 'Show app' });
       expect(tabs.controller.getSnapshot()).toBe(beforeTabs);
       expect(paneOwner.getPanes()).toBe(beforePanes);
       expect(view.session.binding.state.page.getState().activePageId).toBe(
