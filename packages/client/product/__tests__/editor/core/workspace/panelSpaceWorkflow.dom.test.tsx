@@ -1017,7 +1017,7 @@ it('opens a chat preview card in its own Space and revisits it on repeat', async
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
   const original = spaceTab();
-  const open = screen.getByRole('button', { name: 'Open' });
+  const open = screen.getByRole('button', { name: 'Show preview' });
   fireEvent.click(open);
 
   const preview = spaceTab('Browser');
@@ -1035,6 +1035,71 @@ it('opens a chat preview card in its own Space and revisits it on repeat', async
   expect(spaceTab('Browser')).toBe(preview);
   expect(preview.getAttribute('aria-selected')).toBe('true');
   expect(create).toHaveBeenCalledTimes(1);
+});
+
+it('opens the linked code project after a preview card click, using its current project identity', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const host = getClientHost();
+  const { create, restore } = installEmbeddedBrowserFixture(host);
+  const original = Object.getOwnPropertyDescriptor(host, 'localAi');
+  restoreBrowser = () => {
+    restore();
+    if (original) Object.defineProperty(host, 'localAi', original);
+    else Reflect.deleteProperty(host, 'localAi');
+  };
+  const project = {
+    id: 'project-1',
+    name: 'Demo project',
+    directory: '/src/demo',
+    workspaceId: doc.id,
+    status: 'ready' as const,
+  };
+  const codeProject = vi.fn(async () => ({ project }));
+  Object.defineProperty(host, 'localAi', {
+    configurable: true,
+    value: { ...host.localAi, codeProject },
+  });
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(
+    persistedProduct([doc], {
+      children: (
+        <AgentChatWorkspaceComponent
+          documentId={doc.id}
+          artifact={{
+            id: 'project-preview-card',
+            kind: 'ui',
+            component: 'action-card',
+            title: project.name,
+            references: [`code-project:${project.id}`],
+            action: { type: 'open-browser', url: 'http://127.0.0.1:5173/' },
+          }}
+        />
+      ),
+    }),
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  const originalSpace = spaceTab();
+  const open = await screen.findByRole('button', { name: 'Show preview' });
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  await waitFor(() => expect(spaceTab(project.name)).toBeTruthy());
+  const projectSpace = spaceTab(project.name);
+  expect(codeProject).toHaveBeenCalledWith(
+    doc.id,
+    { action: 'get', projectId: project.id },
+    expect.any(String),
+  );
+  expect(create).not.toHaveBeenCalledWith(
+    expect.objectContaining({ initialUrl: 'http://127.0.0.1:5173/' }),
+  );
+  fireEvent.click(originalSpace);
+  fireEvent.click(open);
+  await waitFor(() =>
+    expect(projectSpace.getAttribute('aria-selected')).toBe('true'),
+  );
+  expect(spaceTab(project.name)).toBe(projectSpace);
 });
 
 it('opens a fresh two-pane Space with Command T from Canvas and Browser', async () => {

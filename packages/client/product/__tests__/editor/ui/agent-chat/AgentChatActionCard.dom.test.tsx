@@ -70,7 +70,7 @@ it('opens browser cards internally by default and uses a selected external brows
   );
   await waitFor(() => expect(browsers.list).toHaveBeenCalledOnce());
   expect(screen.queryByRole('menu')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Open' }));
+  await user.click(screen.getByRole('button', { name: 'Show preview' }));
   expect(execute).toHaveBeenCalledExactlyOnceWith(webCard.action);
   expect(browsers.open).not.toHaveBeenCalled();
   await user.click(

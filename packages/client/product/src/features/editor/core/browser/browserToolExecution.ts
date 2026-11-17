@@ -1,7 +1,7 @@
 import {
   BrowserExecutionSchema,
   BrowserInputSchema,
-  type BrowserExecute,
+  type BrowserInput,
   type BrowserOpenPlacement,
   type BrowserPage,
 } from '@repo/api-contracts';
@@ -45,7 +45,7 @@ export function createBrowserToolExecution(deps: {
   editor: BrowserEditor;
   create(url: string, viewId: string, paneId: string): EditorPaneContent | null;
   assertAccess(): void;
-}): BrowserExecute {
+}) {
   const { editor, workspaceId, workspaceKey } = deps;
   const pagePrefix = pageEditorSpaceAnchor(workspaceKey, '');
   const tabs = () =>
@@ -107,7 +107,12 @@ export function createBrowserToolExecution(deps: {
       ...(browser.codeProject ? { codeProject: browser.codeProject } : {}),
     };
   };
-  return async (raw, operationId, signal) => {
+  return async (
+    raw: BrowserInput,
+    operationId: string,
+    signal?: AbortSignal,
+    presentation: 'foreground' | 'background' = 'foreground',
+  ) => {
     const input = BrowserInputSchema.parse(raw);
     const bounded = AbortSignal.any([
       AbortSignal.timeout(25_000),
@@ -135,6 +140,14 @@ export function createBrowserToolExecution(deps: {
     };
     guard();
     if (input.action === 'list') return { result: { views: tabs().map(page) } };
+    if (
+      presentation === 'background' &&
+      input.action === 'open' &&
+      !input.viewId
+    )
+      throw new Error(
+        'browser-unavailable: a background tab action needs an existing viewId',
+      );
     const url =
       input.action === 'open' ? normalizeBrowserUrl(input.url) : undefined;
     // A repeated durable invocation finds its original tab, rather than opening a duplicate.
@@ -217,10 +230,31 @@ export function createBrowserToolExecution(deps: {
       });
     const canCaptureInPlace =
       input.action === 'screenshot' && browser.getSession() !== null;
+    const initialScreenshot =
+      presentation === 'background' &&
+      input.action === 'screenshot' &&
+      !canCaptureInPlace &&
+      Boolean(browser.getSnapshot().url ?? browser.getSnapshot().previewTitle);
     const reveal =
       (created && editor.tabsOwned) ||
       (!canCaptureInPlace && !page(owned).visible);
-    if (reveal && !editor.revealSpaceView(id)) {
+    if (presentation === 'background') {
+      if (!browser.getSession()) {
+        if (
+          browser.codeProject &&
+          !browser.getSnapshot().url &&
+          input.action !== 'open'
+        )
+          throw new Error(
+            'browser-unavailable: the project tab has no loaded URL; use code_project to start its preview',
+          );
+        browser.ensureSession?.();
+        if (!browser.getSession())
+          throw new Error(
+            'browser-unavailable: the tab could not start in the background',
+          );
+      }
+    } else if (reveal && !editor.revealSpaceView(id)) {
       const pane = paneFor(owned);
       if (!pane || !isCurrentPane(pane))
         throw new Error('browser-unavailable: could not show this browser tab');
@@ -235,6 +269,7 @@ export function createBrowserToolExecution(deps: {
     const before = session.getSnapshot();
     let navigationObserved =
       created ||
+      initialScreenshot ||
       (input.action === 'open' && before.url === url && !before.error);
     const observe = () => {
       const current = session.getSnapshot();
@@ -255,7 +290,7 @@ export function createBrowserToolExecution(deps: {
       else if (input.action === 'reload') await until(session.reload());
       guard();
       active.throwIfAborted();
-      if (input.action !== 'screenshot')
+      if (input.action !== 'screenshot' || initialScreenshot)
         await wait(() => {
           observe();
           const current = session.getSnapshot();

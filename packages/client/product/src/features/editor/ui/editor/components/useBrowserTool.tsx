@@ -65,7 +65,15 @@ export function useBrowserTool(document: WorkspaceDoc) {
           current.principal.userId !== principalId
         )
           throw new Error('workspace-unavailable: browser account changed');
-        return execute(input, operationId, signal);
+        // Current agents capture new URLs before reaching the tab executor.
+        // The old open-without-viewId request retains its existing client behavior.
+        const legacyNewTab = input.action === 'open' && !input.viewId;
+        return execute(
+          input,
+          operationId,
+          signal,
+          legacyNewTab ? 'foreground' : 'background',
+        );
       },
     );
   });

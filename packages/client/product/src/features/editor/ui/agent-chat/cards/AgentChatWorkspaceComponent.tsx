@@ -1,5 +1,8 @@
 import { getClientHost } from '@/platform';
-import type { AgentChatAction } from '@repo/api-contracts';
+import {
+  readCodeProjectPreviewReference,
+  type AgentChatAction,
+} from '@repo/api-contracts';
 import {
   useOptionalWorkspaceDoc,
   useWorkspaceDoc,
@@ -32,6 +35,10 @@ function WorkspaceAction({
   const document = useWorkspaceDoc();
   const projects = useWorkspaceProjects(document.id);
   const tabs = useEditorTabActions();
+  const projectId =
+    artifact.action.type === 'open-browser'
+      ? readCodeProjectPreviewReference(artifact.references)
+      : undefined;
   const execute = async (action: AgentChatAction): Promise<void> => {
     if (getCurrentDoc() !== document)
       throw new Error('This document is no longer active.');
@@ -40,6 +47,34 @@ function WorkspaceAction({
         await projects.attach(action.directory);
         return;
       case 'open-browser':
+        if (projectId) {
+          const result = await getClientHost().localAi?.codeProject?.(
+            document.id,
+            { action: 'get', projectId },
+            crypto.randomUUID(),
+          );
+          if (getCurrentDoc() !== document)
+            throw new Error('This document is no longer active.');
+          const project =
+            result && 'project' in result ? result.project : undefined;
+          if (
+            !project ||
+            project.id !== projectId ||
+            project.workspaceId !== document.id
+          )
+            throw new Error(
+              'This project preview is unavailable on this device.',
+            );
+          if (
+            !tabs.openCodeProject({
+              id: project.id,
+              name: project.name,
+              workspaceId: document.id,
+            })
+          )
+            throw new Error('The project preview could not be opened.');
+          return;
+        }
         if (!tabs.openBrowser('main', action.url))
           throw new Error('The browser is unavailable.');
         return;
