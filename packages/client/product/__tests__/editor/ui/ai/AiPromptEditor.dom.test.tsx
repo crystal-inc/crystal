@@ -117,6 +117,72 @@ it('adds a video copied from Finder through the same attachment path as a picked
   }
 });
 
+it.each(['browser', 'native'] as const)(
+  'shows pasted text as a regular TXT attachment in the %s composer',
+  async (host) => {
+    const restore = host === 'native' ? stubClipboardFiles(async () => []) : undefined;
+    const attach = vi.fn((files: readonly PickedFile[]) => files.map(attachmentFromPickedFile));
+    const text = ' 💪'.repeat(5_000) + 'ą';
+    const onSubmit = vi.fn();
+    function Composer() {
+      const [value, setValue] = useState('');
+      const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>([]);
+      return (
+        <AiChatInput
+          id='composer'
+          value={value}
+          onValueChange={setValue}
+          onSubmit={onSubmit}
+          attachments={attachments}
+          onDraftAttachmentsChange={setAttachments}
+          onAttachFiles={attach}
+        />
+      );
+    }
+    try {
+      render(<Composer />);
+      const input = screen.getByRole('textbox', { name: 'Ask AI' });
+      fireEvent.paste(input, {
+        clipboardData: {
+          files: [],
+          getData: (type: string) => (type === 'text/plain' ? text : ''),
+        },
+      });
+      const fileButton = await within(input).findByRole('button', {
+        name: 'Preview Pasted text.txt',
+      });
+      expect(fileButton.textContent).toBe('TXT #1');
+      const file = await attach.mock.calls[0]![0][0]!.toFile();
+      const contents = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(file);
+      });
+      expect(contents).toBe(text);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\[\[attachment:/));
+    } finally {
+      restore?.();
+    }
+  },
+);
+
+it('keeps a 10,000-code-point clipboard paste in the text field', async () => {
+  const text = '💪'.repeat(10_000);
+  const attach = vi.fn(() => []);
+  const onValueChange = vi.fn();
+  render(<AiChatInput id='composer' value='' onValueChange={onValueChange} onAttachFiles={attach} />);
+  fireEvent.paste(screen.getByRole('textbox', { name: 'Ask AI' }), {
+    clipboardData: {
+      files: [],
+      getData: (type: string) => (type === 'text/plain' ? text : ''),
+    },
+  });
+  await waitFor(() => expect(onValueChange).toHaveBeenCalledWith(text));
+  expect(attach).not.toHaveBeenCalled();
+});
+
 it('keeps ordinary text pastes in order when the native clipboard reads finish out of order', async () => {
   let finishFirst!: (files: readonly PickedFile[]) => void;
   const first = new Promise<readonly PickedFile[]>((resolve) => {

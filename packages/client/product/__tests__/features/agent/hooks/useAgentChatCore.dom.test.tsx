@@ -697,7 +697,6 @@ describe('useAgentChatCore', () => {
     expect(h.fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith({
       documentId: 'doc-1', sessionId: 's-existing',
       text: 'Continue the interrupted task from where you left off.\n\nOriginal request:\nMake a dashboard',
-      preserveInlineHistory: true,
       model: expect.objectContaining({ id: next.id }),
       editorContext: context,
       replacePausedTurnId: 't-original',
@@ -752,7 +751,6 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's-existing',
       text: 'make a logo',
-      preserveInlineHistory: true,
       editorContext: { pageId: 'page-1', selectedIds: ['exists'] },
       attachmentIds: ['attachment-1'],
     });
@@ -825,7 +823,6 @@ describe('useAgentChatCore', () => {
       documentId: 'doc-1',
       sessionId: 's-existing',
       text: 'Use @F1 to make a logo',
-      preserveInlineHistory: true,
       editorContext: { pageId: 'page-1', selectedIds: ['original-layer'] },
       attachmentIds: ['attachment-1'],
       localFiles,

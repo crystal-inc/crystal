@@ -1,6 +1,7 @@
 import {
   AGENT_MAX_SELECTED_IDS,
   AGENT_MESSAGE_MAX_CHARS,
+  hasAtMostCodePoints,
   splitCanvasReferences,
   type AgentEditorContext,
 } from '@repo/api-contracts';
@@ -241,7 +242,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     existingLocalFiles: readonly import('@repo/api-contracts').AgentLocalFile[] = [],
     fileMentions: readonly import('@repo/api-contracts').AgentFileMention[] = [],
     context: AgentEditorContext = editorContext(text),
-    source: 'draft' | 'history' = 'draft',
   ): Promise<boolean> => {
     const trimmed = text.trim();
     if (
@@ -295,7 +295,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           documentId: input.documentId,
           sessionId: input.sessionId,
           text: trimmed,
-          ...(source === 'history' ? { preserveInlineHistory: true } : {}),
           ...(model ? { model } : {}),
           ...(paused && activeTurn
             ? { replacePausedTurnId: activeTurn.turnId }
@@ -485,8 +484,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           const prompt = original
             ? `${continuation}\n\nOriginal request:\n${original}`
             : continuation;
-          const text =
-            prompt.length > AGENT_MESSAGE_MAX_CHARS ? original : prompt;
+          const text = hasAtMostCodePoints(prompt, AGENT_MESSAGE_MAX_CHARS)
+            ? prompt
+            : original;
           void deliver(
             text,
             [],
@@ -494,7 +494,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             activeTurn.localFiles,
             activeTurn.fileMentions,
             activeTurn.editorContext ?? editorContext(text),
-            'history',
           );
           return;
         }
@@ -536,7 +535,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           turn.localFiles ?? [],
           turn.fileMentions ?? [],
           turn.editorContext,
-          'history',
         );
       },
       selectModel(modelId) {

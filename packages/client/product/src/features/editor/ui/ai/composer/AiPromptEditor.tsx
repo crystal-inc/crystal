@@ -45,6 +45,7 @@ import {
   captureComposerClipboard,
   restoreComposerClipboard,
 } from '../clipboard/composerClipboard';
+import { pickedPastedTextFile } from '../clipboard/pickedPastedTextFile';
 import './AiPromptEditor.css';
 
 const PROVISIONAL_CANVAS_REFERENCE = 'provisionalCanvasReference';
@@ -664,7 +665,6 @@ export function AiPromptEditor(props: Props) {
           const fileHost = getOptionalClientHost()?.files;
           const { documentKey, onAttachFiles, disabled } = latest.current;
           if (
-            !fileHost?.readClipboardFiles ||
             !onAttachFiles ||
             disabled ||
             view.composing ||
@@ -678,13 +678,20 @@ export function AiPromptEditor(props: Props) {
             event.clipboardData?.files,
           );
           const text = event.clipboardData?.getData('text/plain');
+          if (!fileHost?.readClipboardFiles) {
+            // Handle large plain-text pastes before ProseMirror parses them.
+            const pastedFile = browserFiles.length ? null : pickedPastedTextFile(text);
+            if (!pastedFile) return false;
+            event.preventDefault();
+            insertAttachments(onAttachFiles([pastedFile]));
+            return true;
+          }
           event.preventDefault();
           const target = { selection: nativePasteBookmark(view.state) };
           nativePasteTargets.current.add(target);
           const nativeFiles = fileHost.readClipboardFiles().catch(() => []);
           pendingNativePaste = pendingNativePaste.then(async () => {
             const read = await nativeFiles;
-            const files = read.length ? read : browserFiles;
             const current = latest.current;
             if (
               !nativePasteTargets.current.delete(target) ||
@@ -693,9 +700,12 @@ export function AiPromptEditor(props: Props) {
               current.disabled
             )
               return;
-            if (files.length && current.onAttachFiles) {
+            const files = read.length ? read : browserFiles;
+            const pastedFile = files.length ? null : pickedPastedTextFile(text);
+            const attachments = pastedFile ? [pastedFile] : files;
+            if (attachments.length && current.onAttachFiles) {
               insertAttachments(
-                current.onAttachFiles(files),
+                current.onAttachFiles(attachments),
                 undefined,
                 target.selection,
               );

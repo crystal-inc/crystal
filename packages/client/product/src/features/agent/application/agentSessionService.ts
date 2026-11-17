@@ -19,13 +19,15 @@ import {
   WorkspaceEditDeniedError,
   getWorkspaceEditAuthority,
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
-import type {
-  AgentAvailabilityDiagnostic,
-  AgentEditorContext,
-  AgentLookImage,
-  AgentSessionModelOption,
-  AgentSessionSummary,
-  AgentUndoTurnResult,
+import {
+  AGENT_MESSAGE_MAX_CHARS,
+  hasAtMostCodePoints,
+  type AgentAvailabilityDiagnostic,
+  type AgentEditorContext,
+  type AgentLookImage,
+  type AgentSessionModelOption,
+  type AgentSessionSummary,
+  type AgentUndoTurnResult,
 } from '@repo/api-contracts';
 import {
   LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
@@ -44,7 +46,6 @@ import {
   AttachmentUploadError,
   uploadAgentAttachments,
 } from './uploadAgentAttachments';
-import { prepareLongAgentMessage } from './prepareLongAgentMessage';
 import {
   createAgentCanvasActivityRegistry,
   type AgentCanvasActivityRegistry,
@@ -92,8 +93,6 @@ export interface AgentSessionService {
       documentId: string;
       sessionId: string;
       text: string;
-      /** Resends of stored inline text can retain the legacy wire size. */
-      preserveInlineHistory?: true;
       model?: AgentSessionModelOption;
       /** Finish this paused turn before sending a replacement in the same chat. */
       replacePausedTurnId?: string;
@@ -863,8 +862,7 @@ export function createAgentSessionService(
     {
       documentId,
       sessionId,
-      text: composedText,
-      preserveInlineHistory,
+      text,
       model,
       replacePausedTurnId,
       editorContext,
@@ -876,13 +874,8 @@ export function createAgentSessionService(
     request: AgentRequestCapture,
   ) => {
     assertMutation(request);
-    const longMessage = prepareLongAgentMessage(
-      composedText,
-      attachments.length +
-        existingAttachmentIds.length +
-        existingLocalFiles.length,
-      preserveInlineHistory,
-    );
+    if (!hasAtMostCodePoints(text.trim(), AGENT_MESSAGE_MAX_CHARS))
+      throw new Error('AGENT_DRAFT_TOO_LONG');
     let complete!: (success: boolean) => void;
     const settled = new Promise<boolean>((resolve) => {
       complete = resolve;
@@ -1010,13 +1003,12 @@ export function createAgentSessionService(
         });
       }
       // TODO(web): verify File transfer, object-URL lifetime and history after reload when enabling web agents.
-      const toUpload = longMessage ? [...remote, longMessage] : remote;
       const uploadedIds =
-        toUpload.length === 0
+        remote.length === 0
           ? []
           : await uploadAgentAttachments({
               sessionId,
-              attachments: toUpload,
+              attachments: remote,
               gateway: request.api.agent,
               baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
               getAuthorization: request.getAuthorization,
@@ -1047,22 +1039,6 @@ export function createAgentSessionService(
               };
             })
           : [...existingFileMentions];
-      let text = composedText;
-      if (longMessage) {
-        const attachmentId = uploadedIds.at(-1);
-        if (!attachmentId) throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
-        const usedIds = new Set(fileMentions.map((mention) => mention.id));
-        let index = 1;
-        while (usedIds.has(`F${index}`)) index++;
-        const id = `F${index}`;
-        fileMentions.push({
-          id,
-          name: longMessage.name,
-          kind: 'file',
-          source: { kind: 'attachment', attachmentId },
-        });
-        text = `Full message attached [${id}]. Read the entire attachment as my request.`;
-      }
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
       if (replacePausedTurnId) {
