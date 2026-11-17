@@ -44,7 +44,8 @@ export { applyPatchToModel } from './diff/applyToModel';
 export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';
 export { fromWorkspace, fromSceneGraph } from './scene/fromWorkspace';
 export { crystalNodeFromBaseNode, baseNodeFromCrystalNode } from './scene/nodeConversion';
-export { tokenSetsFromStore } from './scene/tokensConversion';
+export { tokenSetsFromStore, projectedCrystalTokenId, encodeAgentTokenSets, decodeAgentTokenSets } from './scene/tokensConversion';
+export { codeSyncNodeFingerprint, codeSyncTokenFingerprint } from './fingerprint/codeSyncFingerprint';
 export {
   applyPatch,
   type ApplyAuthority,

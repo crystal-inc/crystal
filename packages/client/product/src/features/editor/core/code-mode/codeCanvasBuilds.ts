@@ -5,6 +5,15 @@ import type { AgentTurnPhase } from '@/features/agent/domain/agentTimeline';
 
 export type CodeCanvasBuildPhase = AgentTurnPhase | 'starting' | 'unknown';
 
+export function isCodeCanvasBuildInProgress(phase?: CodeCanvasBuildPhase) {
+  return (
+    phase === 'starting' ||
+    phase === 'queued' ||
+    phase === 'running' ||
+    phase === 'paused'
+  );
+}
+
 export interface CodeCanvasBuild {
   readonly documentKey: string;
   readonly pageId: string;
@@ -40,7 +49,13 @@ export function createCodeCanvasBuilds(
   // The session-service lifetime owns these live jobs, independently of any canvas or chat view.
   const active = new Map<
     string,
-    { target: string; documentKey: string; createsProject: boolean }
+    {
+      target: string;
+      documentKey: string;
+      pageId: string;
+      frameIds: readonly string[];
+      createsProject: boolean;
+    }
   >();
   const listeners = new Set<() => void>();
   let builds: readonly CodeCanvasBuild[] = empty;
@@ -73,7 +88,10 @@ export function createCodeCanvasBuilds(
           (run) =>
             run.target === target ||
             (run.documentKey === input.documentKey &&
-              (!input.target || run.createsProject)),
+              (!input.target ||
+                run.createsProject ||
+                (run.pageId === input.pageId &&
+                  input.frameIds.some((id) => run.frameIds.includes(id))))),
         )
       )
         return 'busy';
@@ -82,6 +100,8 @@ export function createCodeCanvasBuilds(
       active.set(id, {
         target,
         documentKey: input.documentKey,
+        pageId: input.pageId,
+        frameIds: [...input.frameIds],
         createsProject: !input.target,
       });
       let run: CodeCanvasBuild = {

@@ -5,7 +5,15 @@ import {
   CodeProjectPreviewStateSchema,
   CodeProjectPreviewProcessSchema,
 } from './code-project-preview';
+import {
+  agentCodeSyncActions,
+  codeSyncActions,
+  CodeSyncListInputSchema,
+  CodeSyncListResultSchema,
+  CodeSyncResultSchema,
+} from './code-project-sync';
 export * from './code-project-preview';
+export * from './code-project-sync';
 
 const name = z.string().trim().min(1).max(200);
 const directory = z.string().min(1).max(4096);
@@ -63,10 +71,16 @@ export const CodeProjectInputSchema = z.discriminatedUnion('action', [
   attachProject,
   openPreview.extend({ show: z.literal(false).optional() }),
   ...projectActions,
+  ...codeSyncActions,
 ]);
+export const LegacyAgentCodeProjectInputSchema = z.discriminatedUnion(
+  'action',
+  [openPreview, ...projectActions],
+);
 export const AgentCodeProjectInputSchema = z.discriminatedUnion('action', [
   openPreview,
   ...projectActions,
+  ...agentCodeSyncActions,
 ]);
 export type CodeProjectInput = z.infer<typeof CodeProjectInputSchema>;
 const previewRecipe = z.string().regex(/^[a-f0-9]{64}$/);
@@ -94,6 +108,7 @@ export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({ action: z.literal('list_workspace') }),
   z.strictObject({ action: z.literal('list'), allWorkspaces: z.literal(true) }),
   CodeProjectInputSchema,
+  CodeSyncListInputSchema,
   z.strictObject({
     action: z.literal('connect_folder'),
     directory,
@@ -159,6 +174,7 @@ const codeProjectSummary = CodeProjectSchema.pick({
   workspaceId: true,
 }).extend({ status: z.literal('preparing').optional() });
 export const CodeProjectResultSchema = z.union([
+  CodeSyncResultSchema,
   z.strictObject({ project: CodeProjectSchema }),
   z.strictObject({
     projects: z.array(codeProjectSummary),
@@ -169,6 +185,7 @@ export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
 /** Reservation controls stay local; agent tool results retain their public schema. */
 export const CodeProjectLocalResultSchema = z.union([
   CodeProjectResultSchema,
+  CodeSyncListResultSchema,
   z.strictObject({ scopeBound: z.literal(true) }),
   z.strictObject({
     workspaceProjects: z.array(
@@ -194,23 +211,43 @@ export const CodeProjectLocalResultSchema = z.union([
 export type CodeProjectLocalResult = z.infer<
   typeof CodeProjectLocalResultSchema
 >;
-const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
-  AgentCodeProjectInputSchema,
-  { target: 'draft-7' },
+const projectDescription = [
+  'List projects for this workspace. The row marked connected: true is its explicit connection. Use get to check a project’s status and work in its returned absolute directory.',
+  'Create a project when the workspace has none. It becomes the connected main project when ready. Use get to check preparation. If the user explicitly asks for an additional project, use secondary=true to keep the current main project.',
+  'The default template is React + TypeScript + Vite with npm. Use template="empty" for an empty directory.',
+  'When building a project with a live preview, MUST build the first usable screen or section and start its preview before implementing the rest.',
+  'Keep the same preview running as you work. If changes do not appear automatically, rebuild if needed and reload the existing visible preview after each usable update.',
+  'Use refresh_repository when the Git origin changes in the existing folder. It updates the recorded repository URL. If the folder moved or is inaccessible, use a connect-project card via show_in_chat for a known replacement or ask the user for the location.',
+  'Choose the target application for the task. A saved startup command is only a recipe. For native work, do not start a web preview just because the repo also contains a web app. For a relevant web target, set_preview_command saves its startup command and open_preview starts or reuses its preview. Open or focus the project preview in Code. In Design, open_preview does not open or focus a tab. If runtime.phase is starting or waiting, MUST check readiness with get. Use runtime.url only when ready and verify it serves the intended target. In Design, offer open-code-mode with projectId and previewAttemptId for that ready preview. If the current preview serves a different app, start the intended target and register its process and URL with register_preview_process. Use browser list and the preview’s viewId for screenshots or reloads.',
+];
+const syncDescription = [
+  'Use get_sync to inspect saved code targets for an existing design object in this document. Use the current connected projectId and a node ID with its page ID, or address a token by tokenId or by its token set ID and path.',
+  'Use save_sync when you identify a specific implementation. Choose a stable targetId within the object, describe its location (symbol, route or view), and list its existing project-relative files. Use separate target IDs for distinct implementations. Include verification matches or differs only after comparing the design and implementation. You may include the comparison method and a short reason the user can understand. A newly found or corrected target without verification needs checking. Use remove_sync to remove a target that no longer belongs to the design object.',
+];
+
+function projectTool(
+  input:
+    | typeof AgentCodeProjectInputSchema
+    | typeof LegacyAgentCodeProjectInputSchema,
+  description: readonly string[],
+) {
+  const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(input, {
+    target: 'draft-7',
+  });
+  return {
+    name: 'code_project',
+    description: description.join(' '),
+    inputJsonSchema: inputJsonSchema as Readonly<
+      Record<string, CanonicalJsonValue>
+    >,
+    readOnly: false,
+  };
+}
+export const LEGACY_AGENT_CODE_PROJECT_TOOL = projectTool(
+  LegacyAgentCodeProjectInputSchema,
+  projectDescription,
 );
-export const AGENT_CODE_PROJECT_TOOL = {
-  name: 'code_project',
-  description: [
-    'List projects for this workspace. The row marked connected: true is its explicit connection. Use get to check a project’s status and work in its returned absolute directory.',
-    'Create a project when the workspace has none. It becomes the connected main project when ready. Use get to check preparation. If the user explicitly asks for an additional project, use secondary=true to keep the current main project.',
-    'The default template is React + TypeScript + Vite with npm. Use template="empty" for an empty directory.',
-    'When building a project with a live preview, MUST build the first usable screen or section and start its preview before implementing the rest.',
-    'Keep the same preview running as you work. If changes do not appear automatically, rebuild if needed and reload the existing visible preview after each usable update.',
-    'Use refresh_repository when the Git origin changes in the existing folder. It updates the recorded repository URL. If the folder moved or is inaccessible, use a connect-project card via show_in_chat for a known replacement or ask the user for the location.',
-    'Choose the target application for the task. A saved startup command is only a recipe. For native work, do not start a web preview just because the repo also contains a web app. For a relevant web target, set_preview_command saves its startup command and open_preview starts or reuses its preview. Open or focus the project preview in Code. In Design, open_preview does not open or focus a tab. If runtime.phase is starting or waiting, MUST check readiness with get. Use runtime.url only when ready and verify it serves the intended target. In Design, offer open-code-mode with projectId and previewAttemptId for that ready preview. If the current preview serves a different app, start the intended target and register its process and URL with register_preview_process. Use browser list and the preview’s viewId for screenshots or reloads.',
-  ].join(' '),
-  inputJsonSchema: inputJsonSchema as Readonly<
-    Record<string, CanonicalJsonValue>
-  >,
-  readOnly: false,
-};
+export const AGENT_CODE_PROJECT_TOOL = projectTool(
+  AgentCodeProjectInputSchema,
+  [...projectDescription, ...syncDescription],
+);

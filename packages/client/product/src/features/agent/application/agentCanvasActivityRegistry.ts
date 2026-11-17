@@ -5,6 +5,7 @@ import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/work
 import {
   createAgentCanvasActivityStore,
   type AgentCanvasActivityStore,
+  type CanvasRunOptions,
 } from './agentCanvasActivity';
 import type { AgentTimelineRegistry } from './agentTimelineRegistry';
 
@@ -29,6 +30,7 @@ export interface AgentCanvasActivityRegistry {
     turnId: string,
     frameIds: readonly string[],
     pageId?: string | null,
+    options?: CanvasRunOptions,
   ): void;
   dispose(): void;
 }
@@ -147,10 +149,10 @@ export function createAgentCanvasActivityRegistry(input: {
         },
       };
     },
-    notePending(documentId, sessionId, turnId, frameIds, pageId) {
+    notePending(documentId, sessionId, turnId, frameIds, pageId, options) {
       for (const entry of entries.values()) {
         if (entry.document.id !== documentId) continue;
-        entry.store.notePending(sessionId, turnId, frameIds, pageId);
+        entry.store.notePending(sessionId, turnId, frameIds, pageId, options);
         attach(entry, sessionId);
       }
     },

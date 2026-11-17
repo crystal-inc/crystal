@@ -1,3 +1,4 @@
+import { CodeSyncProvider } from './CodeSyncContext';
 import { editorTabWorkspaceKey, isPanelSpace } from '../editor-tabs/editorTabs';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { getClientHost } from '@/platform';
@@ -264,10 +265,27 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
           />
         )
       ) : null}
-      {children}
+      <CodeSyncModeConnection document={session.document}>
+        {children}
+      </CodeSyncModeConnection>
     </Context>
   );
 }
+function CodeSyncModeConnection({
+  document,
+  children,
+}: {
+  document: ReturnType<typeof useCanvasSession>['document'];
+  children: ReactNode;
+}) {
+  const active = useEditorMode() === 'code';
+  return (
+    <CodeSyncProvider document={document} active={active}>
+      {children}
+    </CodeSyncProvider>
+  );
+}
+
 export function useCodeModeOwner() {
   return use(Context);
 }

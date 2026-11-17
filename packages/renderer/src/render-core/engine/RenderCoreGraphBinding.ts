@@ -108,6 +108,9 @@ export class RenderCoreGraphBinding {
     setWorkingFrames: (ids) => {
       if (this.chromeProducer?.setWorkingFrames(ids)) this.requestComposition();
     },
+    setReplacedLabels: (ids) => {
+      if (this.chromeProducer?.setReplacedLabels(ids)) this.requestComposition();
+    },
     subscribe: (listener) => {
       this.labelListeners.add(listener);
       return () => {

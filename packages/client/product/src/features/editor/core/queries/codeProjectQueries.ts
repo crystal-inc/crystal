@@ -5,7 +5,7 @@ import type {
 } from '@repo/api-contracts';
 import type { LocalAiHost } from '@/platform/ClientHost';
 
-const projectKey = (ownerId: string | null) =>
+export const codeProjectQueryKey = (ownerId: string | null) =>
   ['local-code-projects', ownerId] as const;
 
 export type LocalWorkspaceProject = Extract<
@@ -28,8 +28,8 @@ export function codeProjectOptions(
   const scoped = !!host?.bindCodeProjectScope && view !== undefined;
   const workspace = view?.mode === 'workspace';
   const queryKey = scoped
-    ? [...projectKey(ownerId), view.mode, workspaceId, view.scopeKey ?? null]
-    : projectKey(ownerId);
+    ? [...codeProjectQueryKey(ownerId), view.mode, workspaceId, view.scopeKey ?? null]
+    : codeProjectQueryKey(ownerId);
   return queryOptions({
     queryKey,
     enabled: ownerId !== null && !!host?.codeProject && (!scoped || view.ready),
@@ -68,7 +68,7 @@ export async function invalidateCodeProjectOptions(
   client: QueryClient,
   ownerId: string,
 ) {
-  const queryKey = projectKey(ownerId);
+  const queryKey = codeProjectQueryKey(ownerId);
   // Cancel even the first pending list: its snapshot can predate this mutation.
   await client.cancelQueries({ queryKey });
   await client.invalidateQueries({ queryKey });
