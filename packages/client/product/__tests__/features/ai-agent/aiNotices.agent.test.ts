@@ -102,6 +102,14 @@ describe('agent copy', () => {
   );
 
   it.each([
+    ['find_context', 'Searching canvas'],
+    ['inspect', 'Inspecting canvas'],
+  ] as const)('uses a readable activity label for %s', (name, label) => {
+    expect(agentToolCardLabel({ name, subject: null, count: 0, status: 'running' })).toBe(label);
+    expect(agentToolGroupLabel({ name, status: 'completed' })).toBe(label);
+  });
+
+  it.each([
     ['running', 'Subagents working'],
     ['completed', 'Waited for subagents'],
     ['failed', 'Subagents working'],
