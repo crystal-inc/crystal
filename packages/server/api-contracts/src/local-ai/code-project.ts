@@ -10,6 +10,7 @@ import {
   codeSyncActions,
   CodeSyncListInputSchema,
   CodeSyncListResultSchema,
+  CodeSyncObserveInputSchema,
   CodeSyncResultSchema,
 } from './code-project-sync';
 export * from './code-project-preview';
@@ -109,6 +110,7 @@ export const CodeProjectLocalInputSchema = z.union([
   z.strictObject({ action: z.literal('list'), allWorkspaces: z.literal(true) }),
   CodeProjectInputSchema,
   CodeSyncListInputSchema,
+  CodeSyncObserveInputSchema,
   z.strictObject({
     action: z.literal('connect_folder'),
     directory,
