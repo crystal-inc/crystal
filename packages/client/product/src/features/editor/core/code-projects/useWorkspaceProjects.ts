@@ -2,17 +2,22 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   useIsMutating,
   useMutation,
+  useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { CodeProject } from '@repo/api-contracts';
+import type { CodeProject, CodeProjectScopeBinding } from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getClientHost } from '@/platform';
 import { getCurrentDoc } from '../engine/currentDoc';
-import { useCodeProjectOptions } from '../queries/useCodeProjectOptions';
-import { invalidateCodeProjectOptions } from '../queries/codeProjectQueries';
+import {
+  codeProjectOptions,
+  invalidateCodeProjectOptions,
+  type LocalWorkspaceProject,
+} from '../queries/codeProjectQueries';
 import { useOptionalWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
 import { useCodeProjectOwnerId } from './useCodeProjectOwnerId';
+import { useCodeProjectScope } from './useCodeProjectScope';
 import { useWorkspaceProjectImports } from './useWorkspaceProjectImports';
 import { type WorkspaceProjectFolder } from './workspaceProjectSource';
 
@@ -20,19 +25,22 @@ export type WorkspaceProject = Readonly<
   Pick<
     CodeProject,
     'id' | 'name' | 'workspaceId' | 'directory' | 'repositoryUrl' | 'connected'
-  >
+  > &
+    Pick<LocalWorkspaceProject, 'unavailable' | 'legacyConnection'>
 >;
 type ProjectScope = {
   readonly ownerId: string | null;
   readonly documentId: string;
   readonly document: WorkspaceDoc | null;
+  readonly ready: boolean;
+  readonly binding?: CodeProjectScopeBinding;
 };
 type ProjectAction =
   | { action: 'connect_folder'; directory: string; add: true }
   | { action: 'detach' | 'set_main'; projectId: string }
   | { action: 'pick' };
 
-/** The existing device-local catalogue is shared by every chat in this document. */
+/** Every chat in this document observes the same local Project connection. */
 export function useWorkspaceProjects(documentId: string): {
   projects: readonly WorkspaceProject[];
   ownerId: string | null;
@@ -54,18 +62,29 @@ export function useWorkspaceProjects(documentId: string): {
   const document = useOptionalWorkspaceDoc();
   const host = getClientHost();
   const client = useQueryClient();
-  const query = useCodeProjectOptions(documentId);
+  const projectScope = useCodeProjectScope(documentId);
+  const query = useQuery(
+    codeProjectOptions(ownerId, documentId, host.localAi, {
+      mode: 'workspace',
+      scopeKey: projectScope.scopeKey,
+      binding: projectScope.binding,
+      ready: projectScope.ready,
+    }),
+  );
   const scope = useMemo(
     () => ({
       ownerId,
       documentId,
       document: document?.id === documentId ? document : null,
+      ready: projectScope.ready,
+      binding: projectScope.binding,
     }),
-    [ownerId, documentId, document],
+    [ownerId, documentId, document, projectScope.ready, projectScope.binding],
   );
   const { imports, enqueue } = useWorkspaceProjectImports(
     ownerId,
     scope.document,
+    scope.binding,
   );
   const currentScope = useRef<ProjectScope | null>(null);
   // Native picker callbacks must observe committed ownership before the next user event.
@@ -98,7 +117,7 @@ export function useWorkspaceProjects(documentId: string): {
           throw new Error('The project connection was cancelled.');
         return;
       }
-      if (!available || !host.localAi?.codeProject)
+      if (!available || !origin.ready || !host.localAi?.codeProject)
         throw new Error('Local projects are unavailable.');
       let request: Exclude<ProjectAction, { action: 'pick' }>;
       if (input.action === 'pick') {
@@ -125,10 +144,13 @@ export function useWorkspaceProjects(documentId: string): {
         origin.document
       )
         assertWorkspaceCanEdit(origin.document);
+      const scopeFence: [signal?: undefined, expectedScope?: CodeProjectScopeBinding] =
+        origin.binding ? [undefined, origin.binding] : [];
       const result = await host.localAi.codeProject(
         documentId,
         request,
         crypto.randomUUID(),
+        ...scopeFence,
       );
       if (
         request.action === 'connect_folder' &&
@@ -151,18 +173,29 @@ export function useWorkspaceProjects(documentId: string): {
       lastAction === 'set_main')
       ? mutation.error
       : null;
-  const projects = available
-    ? (query.data ?? []).filter((project) => project.workspaceId === documentId)
-    : [];
+  const projects =
+    available && projectScope.ready
+      ? (query.data ?? []).filter(
+          (project) => project.workspaceId === documentId,
+        )
+      : [];
   const registered = new Set(projects.map(({ directory }) => directory));
   return {
     projects,
     importing: imports.filter(({ directory }) => !registered.has(directory)),
-    enqueueImports: enqueue,
+    enqueueImports: (sources, replaceMain) =>
+      projectScope.ready && enqueue(sources, replaceMain),
     ownerId,
     available,
-    pending: available && (query.isFetching || pendingActions > 0),
-    error: (mutationError ?? query.error)?.message ?? null,
+    pending:
+      available &&
+      (projectScope.pending || query.isFetching || pendingActions > 0),
+    error:
+      (mutationError ?? query.error)?.message ??
+      projectScope.error ??
+      (projects.some((project) => project.connected && project.unavailable)
+        ? 'The main project folder is missing or inaccessible.'
+        : null),
     connectFolder: (directory) =>
       run({ action: 'connect_folder', directory, add: true }),
     pickProject: async () => {

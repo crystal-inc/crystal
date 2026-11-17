@@ -61,6 +61,12 @@ export interface LocalAiHost {
       signal: AbortSignal,
     ) => void | Promise<void>,
   ): () => void;
+  bindCodeProjectScope?(
+    documentId: string,
+    ownerId: string,
+    binding: import('@repo/api-contracts').CodeProjectScopeBinding,
+    signal: AbortSignal,
+  ): Promise<void>;
   registerBrowserWorkspace?(
     workspaceId: string,
     principalId: string,
@@ -84,6 +90,7 @@ export interface LocalAiHost {
     input: import('@repo/api-contracts').CodeProjectLocalInput,
     operationId: string,
     signal?: AbortSignal,
+    expectedScope?: import('@repo/api-contracts').CodeProjectScopeBinding,
   ): Promise<import('@repo/api-contracts').CodeProjectLocalResult>;
   /** Local project catalogue changed for this account; preview status is separate. */
   onCodeProjectsChanged?(listener: (ownerId: string) => void): () => void;

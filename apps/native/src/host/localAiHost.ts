@@ -95,6 +95,8 @@ export function createNativeLocalAiHost(
 ): LocalAiHost {
   let disposed = false;
   let principal: string | null = null;
+  let principalBinding = Promise.resolve();
+  let projectScopeBindings = Promise.resolve();
   let identityLifetime = new AbortController();
   const browsers = new Map<
     string,
@@ -191,6 +193,26 @@ export function createNativeLocalAiHost(
 
   const host: LocalAiHost = {
     executeBrowserWorkspace,
+    async bindCodeProjectScope(documentId, ownerId, binding, signal) {
+      available();
+      const identitySignal = identityLifetime.signal;
+      if (ownerId !== principal) throw nativeError('UNAUTHORIZED');
+      const registration = projectScopeBindings.then(async () => {
+        await principalBinding;
+        signal.throwIfAborted();
+        identitySignal.throwIfAborted();
+        const result = await host.codeProject!(
+          documentId,
+          { action: 'bind_scope', ownerId, ...binding },
+          crypto.randomUUID(),
+          signal,
+        );
+        if (!('scopeBound' in result))
+          throw nativeError('INVALID_PROJECT_RESULT');
+      });
+      projectScopeBindings = registration.catch(() => undefined);
+      return registration;
+    },
     async openCodeProjectPreview(workspaceId, principalId, project, signal) {
       await openProjectPreview(
         workspaceId,
@@ -379,7 +401,7 @@ export function createNativeLocalAiHost(
         projectListeners.delete(listener);
       };
     },
-    async codeProject(workspaceId, input, operationId, signal) {
+    async codeProject(workspaceId, input, operationId, signal, expectedScope) {
       available();
       signal?.throwIfAborted();
       const ownerId = principal;
@@ -391,6 +413,7 @@ export function createNativeLocalAiHost(
           workspaceId,
           input: request,
           operationId,
+          ...(expectedScope && { expectedScope }),
         }).catch((error: unknown) => {
           throw error instanceof Error
             ? error
@@ -457,7 +480,10 @@ export function createNativeLocalAiHost(
           }
         principal = principalId;
       }
-      await invoke('local_ai_bind_principal', { principalId });
+      principalBinding = invoke('local_ai_bind_principal', {
+        principalId,
+      }).then(() => undefined);
+      await principalBinding;
     },
     async deviceId() {
       available();

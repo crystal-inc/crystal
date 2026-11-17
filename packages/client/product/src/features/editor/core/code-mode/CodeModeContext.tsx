@@ -15,13 +15,14 @@ import {
   type ReactNode,
 } from 'react';
 import { QueryClientContext, QueryObserver } from '@tanstack/react-query';
-import type { CodeProject } from '@repo/api-contracts';
+import type { CodeProject, CodeProjectScopeBinding } from '@repo/api-contracts';
 import {
   sameCodeProjectPreview,
   type CodeProjectReference,
 } from '../code-projects/codeProjectPreviews';
 import { useMountEffect } from '@repo/shared/react';
 import { codeProjectOptions } from '../queries/codeProjectQueries';
+import { useCodeProjectScope } from '../code-projects/useCodeProjectScope';
 import { useCanvasSession } from '../workspace/CanvasSessionContext';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useOptionalWorkspaceDocumentBinding } from '../workspace/WorkspaceDocContext';
@@ -249,11 +250,19 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
   return (
     <Context value={owner}>
       {tabs && editor ? (
-        <ProjectPreviewConnection
-          project={project}
-          getPreview={() => projectPreview.current}
-          rememberPreview={rememberPreview}
-        />
+        getClientHost().localAi?.bindCodeProjectScope ? (
+          <ScopedProjectPreviewConnection
+            project={project}
+            getPreview={() => projectPreview.current}
+            rememberPreview={rememberPreview}
+          />
+        ) : (
+          <ProjectPreviewConnection
+            project={project}
+            getPreview={() => projectPreview.current}
+            rememberPreview={rememberPreview}
+          />
+        )
       ) : null}
       {children}
     </Context>
@@ -351,15 +360,35 @@ export function useCodeModeFrameRef() {
   );
 }
 
+type ProjectPreviewConnectionProps = {
+  project: ReturnType<typeof createCodeModeProject>;
+  getPreview(): CodeProjectReference | undefined;
+  rememberPreview(reference: CodeProjectReference | undefined): void;
+};
+
+function ScopedProjectPreviewConnection(props: ProjectPreviewConnectionProps) {
+  const { document } = useCanvasSession();
+  const scope = useCodeProjectScope(document.id);
+  return scope.ready ? (
+    <ProjectPreviewConnection
+      key={scope.scopeKey}
+      scopeKey={scope.scopeKey}
+      binding={scope.binding}
+      {...props}
+    />
+  ) : null;
+}
+
 /** Canonical preview content presented without entering the saved tab/pane graph. */
 function ProjectPreviewConnection({
   project,
   getPreview,
   rememberPreview,
-}: {
-  project: ReturnType<typeof createCodeModeProject>;
-  getPreview(): CodeProjectReference | undefined;
-  rememberPreview(reference: CodeProjectReference | undefined): void;
+  scopeKey,
+  binding: scopeBinding,
+}: ProjectPreviewConnectionProps & {
+  scopeKey?: string;
+  binding?: CodeProjectScopeBinding;
 }) {
   const editor = useEditorSpace()!;
   const tabs = useOptionalEditorTabsOwner()!;
@@ -422,7 +451,12 @@ function ProjectPreviewConnection({
       queryClient && host?.codeProject
         ? new QueryObserver(
             queryClient,
-            codeProjectOptions(tabs.ownerId, workspaceId, host),
+            codeProjectOptions(tabs.ownerId, workspaceId, host, {
+              mode: 'workspace',
+              scopeKey,
+              binding: scopeBinding,
+              ready: true,
+            }),
           )
         : null;
     let projects: readonly Pick<CodeProject, 'id' | 'name' | 'connected'>[] =

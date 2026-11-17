@@ -72,7 +72,26 @@ export type CodeProjectInput = z.infer<typeof CodeProjectInputSchema>;
 const previewRecipe = z.string().regex(/^[a-f0-9]{64}$/);
 
 /** Native app/helper controls; these are not exposed as agent tools. */
+export const CodeProjectScopeSchema = z.strictObject({
+  origin: z.string().min(1).max(4096),
+  teamId: z.string().min(1).max(512),
+  projectId: z.string().min(1).max(512),
+});
+export type CodeProjectScope = z.infer<typeof CodeProjectScopeSchema>;
+export const CodeProjectScopeBindingSchema = z.strictObject({
+  origin: z.string().min(1).max(4096),
+  scope: z.union([CodeProjectScopeSchema, z.null(), z.literal('unavailable')]),
+});
+export type CodeProjectScopeBinding = z.infer<
+  typeof CodeProjectScopeBindingSchema
+>;
+
 export const CodeProjectLocalInputSchema = z.union([
+  CodeProjectScopeBindingSchema.extend({
+    action: z.literal('bind_scope'),
+    ownerId: z.string().min(1).max(512),
+  }),
+  z.strictObject({ action: z.literal('list_workspace') }),
   z.strictObject({ action: z.literal('list'), allWorkspaces: z.literal(true) }),
   CodeProjectInputSchema,
   z.strictObject({
@@ -131,19 +150,18 @@ export const CodeProjectSchema = z.strictObject({
   runtime: CodeProjectPreviewStateSchema.optional(),
 });
 export type CodeProject = z.infer<typeof CodeProjectSchema>;
+const codeProjectSummary = CodeProjectSchema.pick({
+  id: true,
+  name: true,
+  directory: true,
+  repositoryUrl: true,
+  connected: true,
+  workspaceId: true,
+}).extend({ status: z.literal('preparing').optional() });
 export const CodeProjectResultSchema = z.union([
   z.strictObject({ project: CodeProjectSchema }),
   z.strictObject({
-    projects: z.array(
-      CodeProjectSchema.pick({
-        id: true,
-        name: true,
-        directory: true,
-        repositoryUrl: true,
-        connected: true,
-        workspaceId: true,
-      }).extend({ status: z.literal('preparing').optional() }),
-    ),
+    projects: z.array(codeProjectSummary),
     importingProjects: z.array(name).min(1).optional(),
   }),
 ]);
@@ -151,6 +169,15 @@ export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
 /** Reservation controls stay local; agent tool results retain their public schema. */
 export const CodeProjectLocalResultSchema = z.union([
   CodeProjectResultSchema,
+  z.strictObject({ scopeBound: z.literal(true) }),
+  z.strictObject({
+    workspaceProjects: z.array(
+      codeProjectSummary.extend({
+        unavailable: z.literal(true).optional(),
+        legacyConnection: z.literal(true).optional(),
+      }),
+    ),
+  }),
   z.strictObject({
     project: CodeProjectSchema,
     activePreviewRecipe: previewRecipe.nullable(),

@@ -92,6 +92,17 @@ it('keeps an existing permanently owned preview when leaving Code', async () => 
   expect(closePreview).not.toHaveBeenCalled();
   expect(execute).toHaveBeenCalledOnce();
 });
+it('discards a restored preview through its current presentation owner', async () => {
+  const { owner, closePreview } = setup(true);
+  expect(owner.restoreExisting(project)).toBe(true);
+  const closeRestored = vi.fn(async () => {});
+  const dispose = owner.bindPreview(() => true, closeRestored);
+  expect(owner.restoreExisting(project)).toBe(true);
+  await owner.discardProject(project);
+  expect(closeRestored).toHaveBeenCalledExactlyOnceWith(project);
+  expect(closePreview).not.toHaveBeenCalled();
+  dispose();
+});
 it('polls preparation with one lease and never opens an incomplete project', async () => {
   vi.useFakeTimers();
   const { owner, execute, openPreview } = setup();

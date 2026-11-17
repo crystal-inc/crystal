@@ -222,15 +222,24 @@ pub async fn local_project_create(name: Option<String>, directory: Option<String
 
 /// Local filesystem operations are dispatched only through the authenticated helper.
 #[tauri::command]
-pub async fn local_code_project(workspace_id: String, input: Value, operation_id: String, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+pub async fn local_code_project(workspace_id: String, input: Value, operation_id: String, expected_scope: Option<Value>, state: State<'_, LocalAiProcessState>, webview: tauri::Webview) -> Result<Value, String> {
+    crate::browser::trusted_caller(&webview)?;
     if workspace_id.is_empty() || workspace_id.len() > 512 || operation_id.is_empty() || operation_id.len() > 512 {
         return Err("invalid-arguments: invalid project invocation".into());
     }
-    let result = state.request(json!({"kind":"code-project", "workspaceId":workspace_id, "input":input, "operationId":operation_id})).await?;
+    let mut payload = json!({"kind":"code-project", "workspaceId":workspace_id, "input":input, "operationId":operation_id});
+    if let Some(scope) = expected_scope { payload["expectedScope"] = scope; }
+    if matches!(input["action"].as_str(), Some("get" | "preview_status" | "start_preview" | "stop_preview" | "open_preview")) {
+        payload["requireScope"] = json!(true);
+    }
+    let result = state.request(payload).await?;
     if result["kind"] == "code-project-error" {
         return Err(result["message"].as_str().unwrap_or("storage-failed: local project request failed").into());
     }
     if result["kind"] != "code-project-result" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    if input["action"] == "bind_scope" && result["result"]["scopeBound"] == true {
+        state.note_project_scope(&workspace_id, &input);
+    }
     Ok(result["result"].clone())
 }
 

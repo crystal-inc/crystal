@@ -301,12 +301,16 @@ export function createCodeModeProject(ports: ProjectPorts) {
   };
   const restoreExisting = (project: CodeProjectReference) => {
     if (project.workspaceId !== ports.workspaceId || !canStart()) return false;
-    if (entry)
-      return (
-        entry.opened &&
-        sameCodeProjectPreview(entry.selected ?? undefined, project) &&
-        preview.open?.(project, false, true) === true
-      );
+    if (entry) {
+      if (
+        !entry.opened ||
+        !sameCodeProjectPreview(entry.selected ?? undefined, project) ||
+        preview.open?.(project, false, true) !== true
+      )
+        return false;
+      entry.close = preview.close;
+      return true;
+    }
     const current = createEntry(project, true);
     current.close = preview.close;
     current.previewAttempted = true;
