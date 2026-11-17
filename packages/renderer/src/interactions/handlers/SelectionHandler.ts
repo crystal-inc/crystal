@@ -23,6 +23,7 @@ import {
   sceneTargetKey,
   type ResolvedInstanceTree,
   type ResolvedSceneTarget,
+  type SceneGraphLike,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
@@ -82,9 +83,10 @@ import {
   type DrawnScene,
 } from '../../rendering/helpers/presenceSceneGraph';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
+import { EVALUATED_SCENE_PRESENCE } from '../../rendering/helpers/visibleSceneRead';
 
 /**
- * What a press inside the selection box owes its release.
+ * What a press on a selection grab surface owes its release.
  *
  * The box is a DRAG surface, so the press selected nothing; if the pointer never
  * travels, the release has to select whatever a press on that point WOULD have
@@ -94,10 +96,8 @@ import { drawnSceneRead } from '../helpers/drawnSceneRead';
  * the same graph, taken later.
  */
 interface DeferredBoxClick {
-  /** The container label under the press, if any. Outranks the body hit, as at pointerdown. */
-  labelHitId: string | null;
-  /** The drilled body hit under the press, if any. */
-  hitNodeId: string | null;
+  target: SceneTarget | null;
+  doubleClick?: boolean;
 }
 
 interface InstanceBodyHit {
@@ -419,7 +419,7 @@ export class SelectionHandler extends BaseInputHandler {
   /** The already-selected node to drag if a pending Shift-click becomes a gesture. */
   private pendingShiftDragTargetId: string | null = null;
 
-  /** Set on a press inside a selection box; consumed by a pointerup that never became a drag. */
+  /** Set on a selection grab; consumed by a pointerup that never became a drag. */
   private deferredBoxClick: DeferredBoxClick | null = null;
 
   /**
@@ -823,10 +823,22 @@ export class SelectionHandler extends BaseInputHandler {
           : null;
         return;
       }
-      this.context.state.select([labelTarget], 'preview');
       this.lastPointerDownTime = Date.now();
       this.lastPointerDownTargetKey = sceneTargetKey(labelTarget);
       this.clickCount = 1;
+      if (
+        selectedIds.size > 1 &&
+        !modifiers.primary &&
+        this.tryGrabSelectionBox(
+          worldPoint,
+          modifiers,
+          { target: labelTarget },
+          true,
+        )
+      )
+        return;
+
+      this.context.state.select([labelTarget], 'preview');
       // A container's name label is a GRAB SURFACE for its node: it is painted
       // ABOVE the body (outside the hit-test), so arm the move gesture on it
       // directly through the same primitive the body hit funnels into. A plain
@@ -989,27 +1001,31 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.state.getSelection().targets.has(hitKey)
     ) {
       this.pendingGuardedEntry = pendingChild;
-    } else if (this.clickCount === 2 && hitTarget) {
-      // Double-click: select the inner node (enters component) + handle text/path editing
-      this.context.state.select([hitTarget], 'preview');
-
-      if (
-        hitTarget.kind === 'instance-layer' ||
-        !this.context.state.isEditable()
-      )
-        return;
-
-      const node = graph.getNode(hitTarget.nodeId);
-      const inlineEditMode = getInlineEditMode(node);
-      if (inlineEditMode === 'text' && textEditing) {
-        textEditing.enterEditing(hitTarget.nodeId);
-        return;
-      }
-      if (inlineEditMode === 'contour') {
-        this.context.state.setEditingPathId(hitTarget.nodeId);
-        return;
-      }
     }
+
+    const doubleClickTarget =
+      this.clickCount === 2 && this.pendingGuardedEntry === null
+        ? hitTarget
+        : null;
+    // A quick second press can turn into a move. Let the multi-selection own
+    // it before double-click selection or inline editing can change the roots.
+    if (
+      doubleClickTarget &&
+      selectedIds.size > 1 &&
+      !modifiers.primary &&
+      this.tryGrabSelectionBox(
+        worldPoint,
+        modifiers,
+        { target: doubleClickTarget, doubleClick: true },
+        rawHitId === hitNodeId,
+      )
+    )
+      return;
+
+    if (
+      doubleClickTarget && this.selectDoubleClickTarget(doubleClickTarget, graph)
+    )
+      return;
 
     // Instance descendants have no materialized node id to hand to a concrete
     // node drag. Position edits are restricted for this target profile, so the
@@ -1021,12 +1037,7 @@ export class SelectionHandler extends BaseInputHandler {
 
     // The selection box's interior: arm the move WITHOUT touching the selection
     // and leave what the press means to the release.
-    if (
-      this.tryGrabSelectionBox(worldPoint, modifiers, {
-        labelHitId,
-        hitNodeId,
-      })
-    )
+    if (this.tryGrabSelectionBox(worldPoint, modifiers, { target: hitTarget }))
       return;
 
     // A guarded press no selection box claimed. The parent is what this press
@@ -1051,6 +1062,27 @@ export class SelectionHandler extends BaseInputHandler {
     if (this.marqueeInteraction.onPointerDown(event, worldPoint, canvasRect)) {
       this.activeInteraction = this.marqueeInteraction;
     }
+  }
+
+  /** Select a double-click target and report whether it consumed the press. */
+  private selectDoubleClickTarget(
+    target: SceneTarget,
+    graph: SceneGraphLike,
+  ): boolean {
+    const { state, textEditing } = this.context;
+    state.select([target], 'preview');
+    if (target.kind === 'instance-layer' || !state.isEditable()) return true;
+
+    const inlineEditMode = getInlineEditMode(graph.getNode(target.nodeId));
+    if (inlineEditMode === 'text' && textEditing) {
+      textEditing.enterEditing(target.nodeId);
+      return true;
+    }
+    if (inlineEditMode === 'contour') {
+      state.setEditingPathId(target.nodeId);
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -1140,41 +1172,44 @@ export class SelectionHandler extends BaseInputHandler {
   private tryGrabSelectionBox(
     worldPoint: Point,
     modifiers: CanvasModifiers,
-    hits: DeferredBoxClick,
+    click: DeferredBoxClick,
+    allowSelectedTargetOutsideBox = false,
   ): boolean {
     if (modifiers.axisLock) return false;
     if (this.context.state.getActiveTool().activeTool !== 'move') return false;
 
-    const selectedIds = new Set(
-      selectedNodeIds(this.context.state.getSelection()),
-    );
-    if (selectedIds.size === 0) return false;
-
-    // The very derivation the chrome draws and the handles ride, so the surface
-    // the user can grab is the box the user can see.
     const selection = this.context.state.getSelection();
-    const resolvedTargets = resolveSelectedInstanceTargets(
-      selection,
-      drawnSceneRead(this.context),
-    );
-    const scopes = selectionScopeBoxes({
-      selectedIds,
-      graph: this.context.state.getGraph(),
-      presence: this.context.presence,
-      worldTransformCache: this.context.worldTransformCache,
-      resolvedNodeTargets: resolvedInstanceRootTargets(resolvedTargets),
-    });
-    const scopeIndex = hitTestSelectionScopeBoxes(worldPoint, scopes);
-    if (scopeIndex === null) return false;
+    const selectedIds = selectedNodeIds(selection);
+    if (selectedIds.size === 0) return false;
+    const selectedTargetId =
+      click.target?.kind === 'node' && selectedIds.has(click.target.nodeId)
+        ? click.target.nodeId
+        : null;
 
-    const grabbed =
-      hits.hitNodeId !== null && selectedIds.has(hits.hitNodeId)
-        ? hits.hitNodeId
-        : (scopes[scopeIndex]!.scope.members[0]?.id ?? null);
-    if (grabbed === null) return false;
+    // Labels and the forgiven reach of a selected member can be outside the
+    // box. For other presses, grab the same box the chrome draws.
+    let grabbed = allowSelectedTargetOutsideBox ? selectedTargetId : null;
+    if (grabbed === null) {
+      const scene = drawnSceneRead(this.context);
+      const resolvedTargets = resolveSelectedInstanceTargets(
+        selection,
+        scene,
+      );
+      const scopes = selectionScopeBoxes({
+        selectedIds,
+        graph: scene.graph,
+        presence: EVALUATED_SCENE_PRESENCE,
+        worldTransformCache: this.context.worldTransformCache,
+        resolvedNodeTargets: resolvedInstanceRootTargets(resolvedTargets),
+      });
+      const scopeIndex = hitTestSelectionScopeBoxes(worldPoint, scopes);
+      if (scopeIndex === null) return false;
+      grabbed =
+        selectedTargetId ?? scopes[scopeIndex]!.scope.members[0]?.id ?? null;
+    }
 
-    if (!this.armDrag(grabbed, worldPoint)) return false;
-    this.deferredBoxClick = hits;
+    if (grabbed === null || !this.armDrag(grabbed, worldPoint)) return false;
+    this.deferredBoxClick = click;
     return true;
   }
 
@@ -1657,20 +1692,20 @@ export class SelectionHandler extends BaseInputHandler {
     return terminalTask;
   }
 
-  /**
-   * Select what the press was over — the container label outranking the body
-   * hit, exactly as at pointerdown — or clear when it was over nothing.
-   */
+  /** Deliver the click resolved at the press, once movement has been ruled out. */
   private applyDeferredBoxClick({
-    labelHitId,
-    hitNodeId,
+    target,
+    doubleClick,
   }: DeferredBoxClick): void {
-    const clicked = labelHitId ?? hitNodeId;
-    if (clicked === null) {
+    if (target === null) {
       this.context.state.clearSelection('preview');
       return;
     }
-    this.context.state.select([nodeSceneTarget(clicked)], 'preview');
+    if (doubleClick) {
+      this.selectDoubleClickTarget(target, this.pointingScene().graph);
+      return;
+    }
+    this.context.state.select([target], 'preview');
   }
 
   onEscape({ pointerEvent }: EscapeContext): EscapeResolution {
