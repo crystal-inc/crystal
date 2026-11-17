@@ -44,6 +44,7 @@ import {
   AttachmentUploadError,
   uploadAgentAttachments,
 } from './uploadAgentAttachments';
+import { prepareLongAgentMessage } from './prepareLongAgentMessage';
 import {
   createAgentCanvasActivityRegistry,
   type AgentCanvasActivityRegistry,
@@ -860,7 +861,7 @@ export function createAgentSessionService(
     {
       documentId,
       sessionId,
-      text,
+      text: composedText,
       model,
       replacePausedTurnId,
       editorContext,
@@ -872,6 +873,12 @@ export function createAgentSessionService(
     request: AgentRequestCapture,
   ) => {
     assertMutation(request);
+    const longMessage = prepareLongAgentMessage(
+      composedText,
+      attachments.length +
+        existingAttachmentIds.length +
+        existingLocalFiles.length,
+    );
     let complete!: (success: boolean) => void;
     const settled = new Promise<boolean>((resolve) => {
       complete = resolve;
@@ -999,30 +1006,30 @@ export function createAgentSessionService(
         });
       }
       // TODO(web): verify File transfer, object-URL lifetime and history after reload when enabling web agents.
-      const attachmentIds =
-        existingAttachmentIds.length > 0
-          ? [...existingAttachmentIds]
-          : remote.length === 0
-            ? []
-            : await uploadAgentAttachments({
-                sessionId,
-                attachments: remote,
-                gateway: request.api.agent,
-                baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
-                getAuthorization: request.getAuthorization,
-                ...((request.upload ?? deps.upload)
-                  ? { upload: request.upload ?? deps.upload }
-                  : {}),
-                signal: request.signal
-                  ? AbortSignal.any([request.signal, serviceLifetime.signal])
-                  : serviceLifetime.signal,
-                assertActive: () => assertMutation(request),
-              });
+      const toUpload = longMessage ? [...remote, longMessage] : remote;
+      const uploadedIds =
+        toUpload.length === 0
+          ? []
+          : await uploadAgentAttachments({
+              sessionId,
+              attachments: toUpload,
+              gateway: request.api.agent,
+              baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
+              getAuthorization: request.getAuthorization,
+              ...((request.upload ?? deps.upload)
+                ? { upload: request.upload ?? deps.upload }
+                : {}),
+              signal: request.signal
+                ? AbortSignal.any([request.signal, serviceLifetime.signal])
+                : serviceLifetime.signal,
+              assertActive: () => assertMutation(request),
+            });
+      const attachmentIds = [...existingAttachmentIds, ...uploadedIds];
       const fileMentions: import('@repo/api-contracts').AgentFileMention[] =
         attachments.length
           ? attachments.map((attachment, index) => {
               const path = localPaths.get(attachment.id);
-              const attachmentId = attachmentIds[remote.indexOf(attachment)];
+              const attachmentId = uploadedIds[remote.indexOf(attachment)];
               let source: import('@repo/api-contracts').AgentFileMention['source'];
               if (path) source = { kind: 'local-file', path };
               else if (attachmentId)
@@ -1036,6 +1043,22 @@ export function createAgentSessionService(
               };
             })
           : [...existingFileMentions];
+      let text = composedText;
+      if (longMessage) {
+        const attachmentId = uploadedIds.at(-1);
+        if (!attachmentId) throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
+        const usedIds = new Set(fileMentions.map((mention) => mention.id));
+        let index = 1;
+        while (usedIds.has(`F${index}`)) index++;
+        const id = `F${index}`;
+        fileMentions.push({
+          id,
+          name: longMessage.name,
+          kind: 'file',
+          source: { kind: 'attachment', attachmentId },
+        });
+        text = `Read [${id}] as my full request. Use read_attachment and nextOffset to read more as needed.`;
+      }
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
       if (replacePausedTurnId) {

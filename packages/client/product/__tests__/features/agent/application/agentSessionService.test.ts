@@ -11,6 +11,8 @@ import {
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
 import {
+  AgentSendMessageInputSchema,
+  AgentSessionEventPayloadSchema,
   LocalFileRequestSchema,
   type AgentEditorContext,
   type AgentSessionEvent,
@@ -1192,6 +1194,125 @@ it('uploads picked local files through request transport and refuses oversized f
     service.dispose();
   }
 });
+
+it.each([false, true])(
+  'delivers long drafts through the existing chat contract (local: %s)',
+  async (onDevice) => {
+    const { agent, service: unused } = setup();
+    unused.dispose();
+    const origin = onDevice ? 'http://local-agent' : 'https://hosted.test';
+    const prepareAttachmentUpload = vi.fn(async () => ({
+      uploadId: 'up',
+      uploadUrl: '/uploads/up',
+      maxBodyBytes: 10 * 1024 * 1024,
+      creationWithUpload: false,
+    }));
+    const completeAttachmentUpload = vi.fn(async () => ({
+      attachmentId: 'long-prompt',
+    }));
+    const sendMessage = vi.fn(async (input: unknown) => {
+      const request = AgentSendMessageInputSchema.parse(input);
+      AgentSessionEventPayloadSchema.parse({
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: request.text,
+        attachmentIds: request.attachmentIds,
+        fileMentions: request.fileMentions,
+      });
+      return { turnId: 't1' };
+    });
+    const api = {
+      agent: {
+        ...agent,
+        prepareAttachmentUpload,
+        completeAttachmentUpload,
+        sendMessage,
+      },
+    } as unknown as Pick<ApiClient, 'agent'>;
+    const upload = vi.fn(
+      async (_input: { url: string; bytes: Uint8Array }) => {},
+    );
+    const hostedUpload = onDevice ? vi.fn() : upload;
+    const service = createAgentSessionService({
+      api,
+      ...(onDevice && {
+        captureRequest: () => ({
+          api,
+          onDevice: true,
+          upload,
+          uploadBaseUrl: origin,
+          getAuthorization: vi.fn(),
+        }),
+      }),
+      connectDevice: vi.fn(),
+      upload: hostedUpload,
+      uploadBaseUrl: 'https://hosted.test',
+      getAuthorization: vi.fn(),
+    });
+    const input = { documentId: 'd1', sessionId: 's1', editorContext };
+    const inline = 'x'.repeat(20_000);
+    const long = '💪' + 'ż'.repeat(1_048_575);
+
+    try {
+      await service.sendMessage({ ...input, text: inline });
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ text: inline, attachmentIds: [] }),
+      );
+      expect(upload).not.toHaveBeenCalled();
+
+      const existingMention = {
+        id: 'F1',
+        name: 'brief.txt',
+        kind: 'file',
+        source: { kind: 'attachment', attachmentId: 'brief' },
+      } as const;
+      await service.sendMessage({
+        ...input,
+        text: long,
+        attachmentIds: ['brief'],
+        fileMentions: [existingMention],
+      });
+      expect(upload).toHaveBeenCalledTimes(1);
+      const uploaded = upload.mock.calls[0]![0];
+      expect(uploaded.url).toBe(`${origin}/uploads/up`);
+      expect(new TextDecoder().decode(uploaded.bytes) === long).toBe(true);
+      if (onDevice) expect(hostedUpload).not.toHaveBeenCalled();
+      expect(sendMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          text: expect.stringContaining('Read [F2] as my full request'),
+          attachmentIds: ['brief', 'long-prompt'],
+          fileMentions: [
+            existingMention,
+            {
+              id: 'F2',
+              name: 'Long message.txt',
+              kind: 'file',
+              source: { kind: 'attachment', attachmentId: 'long-prompt' },
+            },
+          ],
+        }),
+      );
+
+      await expect(
+        service.sendMessage({ ...input, text: long + 'x' }),
+      ).rejects.toThrow('AGENT_DRAFT_TOO_LONG');
+      await expect(
+        service.sendMessage({
+          ...input,
+          text: inline + 'x',
+          attachmentIds: Array.from(
+            { length: 8 },
+            (_, index) => `file-${index}`,
+          ),
+        }),
+      ).rejects.toThrow('AGENT_LONG_MESSAGE_NEEDS_ATTACHMENT_SLOT');
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      service.dispose();
+    }
+  },
+);
 
 it.each(['toFile', 'hash', 'put', 'complete'] as const)(
   'never sends through a local service retired during %s',
