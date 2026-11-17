@@ -1250,15 +1250,48 @@ it.each([false, true])(
       getAuthorization: vi.fn(),
     });
     const input = { documentId: 'd1', sessionId: 's1', editorContext };
-    const inline = 'x'.repeat(20_000);
+    const inline = 'x'.repeat(10_000);
     const long = '💪' + 'ż'.repeat(1_048_575);
 
     try {
-      await service.sendMessage({ ...input, text: inline });
+      for (const character of ['x', '💪']) {
+        const text = character.repeat(10_000);
+        await service.sendMessage({ ...input, text });
+        expect(sendMessage).toHaveBeenLastCalledWith(
+          expect.objectContaining({ text, attachmentIds: [] }),
+        );
+        expect(upload).not.toHaveBeenCalled();
+
+        await service.sendMessage({ ...input, text: text + character });
+        expect(sendMessage).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            text: expect.stringContaining('Full message attached [F1]'),
+            attachmentIds: ['long-prompt'],
+          }),
+        );
+        expect(upload).toHaveBeenCalledTimes(1);
+        upload.mockClear();
+      }
+
+      const legacyText = 'x'.repeat(20_000);
+      const legacyAttachments = Array.from(
+        { length: 8 },
+        (_, index) => `file-${index}`,
+      );
+      await service.sendMessage({
+        ...input,
+        text: legacyText,
+        attachmentIds: legacyAttachments,
+        preserveInlineHistory: true,
+      });
       expect(sendMessage).toHaveBeenLastCalledWith(
-        expect.objectContaining({ text: inline, attachmentIds: [] }),
+        expect.objectContaining({
+          text: legacyText,
+          attachmentIds: legacyAttachments,
+        }),
       );
       expect(upload).not.toHaveBeenCalled();
+      sendMessage.mockClear();
 
       const existingMention = {
         id: 'F1',
@@ -1279,7 +1312,7 @@ it.each([false, true])(
       if (onDevice) expect(hostedUpload).not.toHaveBeenCalled();
       expect(sendMessage).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          text: expect.stringContaining('Read [F2] as my full request'),
+          text: expect.stringContaining('Full message attached [F2]'),
           attachmentIds: ['brief', 'long-prompt'],
           fileMentions: [
             existingMention,
@@ -1307,7 +1340,7 @@ it.each([false, true])(
         }),
       ).rejects.toThrow('AGENT_LONG_MESSAGE_NEEDS_ATTACHMENT_SLOT');
       expect(upload).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledTimes(2);
+      expect(sendMessage).toHaveBeenCalledTimes(1);
     } finally {
       service.dispose();
     }

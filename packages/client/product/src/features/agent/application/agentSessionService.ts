@@ -92,6 +92,8 @@ export interface AgentSessionService {
       documentId: string;
       sessionId: string;
       text: string;
+      /** Resends of stored inline text can retain the legacy wire size. */
+      preserveInlineHistory?: true;
       model?: AgentSessionModelOption;
       /** Finish this paused turn before sending a replacement in the same chat. */
       replacePausedTurnId?: string;
@@ -862,6 +864,7 @@ export function createAgentSessionService(
       documentId,
       sessionId,
       text: composedText,
+      preserveInlineHistory,
       model,
       replacePausedTurnId,
       editorContext,
@@ -878,6 +881,7 @@ export function createAgentSessionService(
       attachments.length +
         existingAttachmentIds.length +
         existingLocalFiles.length,
+      preserveInlineHistory,
     );
     let complete!: (success: boolean) => void;
     const settled = new Promise<boolean>((resolve) => {
@@ -1057,7 +1061,7 @@ export function createAgentSessionService(
           kind: 'file',
           source: { kind: 'attachment', attachmentId },
         });
-        text = `Read [${id}] as my full request. Use read_attachment and nextOffset to read more as needed.`;
+        text = `Full message attached [${id}]. Read the entire attachment as my request.`;
       }
       const choice = model ? await modelChoice(model, request) : undefined;
       assertMutation(request);
