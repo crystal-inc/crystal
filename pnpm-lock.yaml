@@ -1878,6 +1878,9 @@ importers:
 
   testing/perf:
     dependencies:
+      '@repo/crystal-format':
+        specifier: workspace:*
+        version: link:../../packages/crystal-format
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine

@@ -8,6 +8,8 @@
     "./bench": "./src/features/editor/bench/buildBenchScene.ts",
     "./bench/selection": "./src/features/editor/bench/buildSelectionBenchScene.ts",
     "./bench/programs": "./src/features/editor/bench/buildProgramBenchScene.ts",
+    "./bench/modern": "./src/features/editor/bench/modern/populateModernBench.ts",
+    "./bench/modern-resources": "./src/features/editor/bench/modern/modernBenchResources.ts",
     "./composition": "./src/composition.ts",
     "./createProductServices": "./src/createProductServices.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",

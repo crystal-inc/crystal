@@ -75,13 +75,26 @@ export function patchedGeometryRead(
   base: GeometryReadView,
   patches: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): GeometryReadView {
+  // A stage reads the same patched node many times (as itself, as a parent,
+  // as a sibling). The merge is kept per view and answers only for the exact
+  // base node and patch it was built from, so it lives and dies with the view.
+  const merged = new Map<
+    string,
+    { base: BaseNode; patch: LocalSceneComponentPatch; node: BaseNode }
+  >();
   return {
     getNode(id) {
       const node = base.getNode(id);
       const patch = patches.get(id);
-      return node && patch
-        ? { ...node, components: mergeComponents(node.components, patch) }
-        : node;
+      if (!node || !patch) return node;
+      const held = merged.get(id);
+      if (held && held.base === node && held.patch === patch) return held.node;
+      const result = {
+        ...node,
+        components: mergeComponents(node.components, patch),
+      };
+      merged.set(id, { base: node, patch, node: result });
+      return result;
     },
     getParentId: (id) => base.getParentId(id),
     getChildIds: (parentId) => base.getChildIds(parentId),

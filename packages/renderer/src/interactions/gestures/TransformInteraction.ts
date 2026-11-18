@@ -114,6 +114,7 @@ import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   SceneGeometryProjection,
   projectCommitGeometry,
+  type CommitGeometryReuse,
   materializeSceneGeometry,
   type GeometrySize,
   type SceneGeometryPlan,
@@ -238,6 +239,8 @@ interface TransformState {
   lastConstraintSizes: Map<string, { width: number; height: number }>;
   /** Ids the last frame previewed only because the layout reflow moved them. */
   reflowIds: ReadonlySet<string>;
+  /** This gesture's dependency graph, kept between its previews. */
+  geometryReuse: CommitGeometryReuse;
   /** Stable identity of a handle click that may begin a double-click. */
   sizingHandleClickKey: string | null;
   /** A lone auto-layout child's Fill extents, measured at resize start. */
@@ -993,6 +996,7 @@ export class TransformInteraction implements CanvasInteraction {
       lastConstraintPatches: new Map(),
       lastConstraintSizes: new Map(),
       reflowIds: new Set(),
+      geometryReuse: { key: '' },
       sizingHandleClickKey,
       fillExtents:
         mode === 'resize' && startSelectedIds.size === 1
@@ -1534,12 +1538,20 @@ export class TransformInteraction implements CanvasInteraction {
       if (!node || updates.has(id)) continue;
       add(node, normalizeTransformForWrite(node.type, patch));
     }
+    // The gesture previews over one structure: the dependency graph of what
+    // it resizes is built once and kept until that structure moves.
+    const reuse = this.state?.geometryReuse;
+    if (reuse) {
+      const committed = this.context.state.getGraph();
+      reuse.key = `${committed.getStructuralVersion?.() ?? committed.getVersion()}:${this.context.localScene.getRevision()}`;
+    }
     return projectCommitGeometry(
       this.geometry,
       this.context.state,
       source,
       previousSizes,
       graph,
+      reuse,
     );
   }
 

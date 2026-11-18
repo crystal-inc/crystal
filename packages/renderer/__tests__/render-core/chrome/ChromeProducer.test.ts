@@ -3179,6 +3179,38 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
     spy.mockRestore();
   });
 
+  it('does not walk a grid-free page when nodes without grids arrive, and does when one with a grid does', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'plain', { x: 0, y: 0, width: 200, height: 100 });
+    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    producer.build(emptyDirty());
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // A paste: new nodes, reported as whole updates (no touched keys).
+    const pasted = ['a', 'b', 'c'].map((name, index) =>
+      addFrame(graph, name, { x: index * 300, y: 0, width: 200, height: 100 }),
+    );
+    producer.build({ ...emptyDirty(), isEmpty: false, nodes: new Set(pasted) });
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // One arriving node carries a grid: the walk runs and finds it.
+    const gridded = addGridFrame(
+      graph,
+      { x: 0, y: 300, width: 200, height: 100 },
+      { count: 1, size: 40, gutter: 0 },
+    );
+    expect(
+      producer.build({
+        ...emptyDirty(),
+        isEmpty: false,
+        nodes: new Set([gridded]),
+      }).layoutGrids,
+    ).toHaveLength(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+
   it('DOES re-invoke the grid collector on a presence frame when the scene has grids (bands follow a drag)', () => {
     const graph = createStandaloneSceneGraph();
     addGridFrame(
@@ -3741,11 +3773,14 @@ describe('ChromeProducer — layout-grid source presence', () => {
       graph.removeNode(node.id);
       expect(producer.build(gridSourceDirty(node.id)).layoutGrids).toEqual([]);
 
-      // Each conservative fallback rebuilds even with no visible source.
+      // On a page with no grid, a record for a node that carries none cannot
+      // produce one: it is not a reason to walk the page.
       producer.build(gridSourceDirty('unknown', []));
+      expect(spy).toHaveBeenCalledTimes(3);
+      // A whole-scene resync and an unknown dirty set still rebuild.
       producer.build(gridSourceDirty(ALL_SENTINEL, ['fills']));
       producer.build();
-      expect(spy).toHaveBeenCalledTimes(6);
+      expect(spy).toHaveBeenCalledTimes(5);
     } finally {
       producer.dispose();
       spy.mockRestore();

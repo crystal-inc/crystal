@@ -48,7 +48,11 @@ async function postJson(
 
 export async function provisionTestAccount(
   stack: RunningAuthStack,
-  options: { edition: 'free' | 'pro' } = { edition: 'pro' },
+  options: {
+    edition: 'free' | 'pro';
+    /** Defaults to Pro only; a Free run that opens the editor asks for it. */
+    completeOnboarding?: boolean;
+  } = { edition: 'pro' },
 ): Promise<E2ETestAccount> {
   // Fresh per run and never written anywhere: nothing in the repo can sign in as this account.
   const email = `e2e-${randomUUID()}@crystal.test`;
@@ -116,7 +120,7 @@ export async function provisionTestAccount(
     // Prepare the account once through the real account API. Scene/storage
     // resets never clear server completion, and editor specs do not replay UI
     // questions that they are not testing. No local completion flag or DB write.
-    if (options.edition === 'pro') {
+    if (options.completeOnboarding ?? options.edition === 'pro') {
       const state = await client.get();
       if (state.status === 'pending') {
         const completed = await client.complete({

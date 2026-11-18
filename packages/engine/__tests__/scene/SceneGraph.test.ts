@@ -1512,7 +1512,9 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
       'parent-39-a',
       'parent-39-b',
     ]);
-    expect(scansDuringInsert).toBe(1);
+    // The batch's first allocation precedes any hierarchy write, so each
+    // group is seeded from the committed index as it is touched: no scan.
+    expect(scansDuringInsert).toBe(0);
   });
 
   it('does not rescan the scene for each reordered parent in one batch', () => {
@@ -1536,7 +1538,8 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     });
     scan.mockRestore();
     expect(graph.getChildIds('parent-39')).toEqual(['b-39', 'c-39', 'a-39']);
-    expect(scansDuringBatch).toBe(1);
+    // Seeded per touched parent from the committed index: no scan at all.
+    expect(scansDuringBatch).toBe(0);
   });
 
   it('keeps newly introduced parents, reorder invalidation and later transactions in sync', () => {

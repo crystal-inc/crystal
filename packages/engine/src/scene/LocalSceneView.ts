@@ -76,6 +76,14 @@ export interface LocalSceneView {
   releaseOwner(owner: OverlayOwner): void;
   /** Stream the effective committed nodes and preview ghosts, once per ID. */
   getEffectiveNodes(): IterableIterator<BaseNode>;
+  /**
+   * The same nodes in the same order, keyed by id, as a map the caller owns.
+   * Costs a copy of the committed map plus one read per node the overlay
+   * touches, where the stream reads every node of the page through it.
+   */
+  getEffectiveNodeMap(): Map<NodeId, BaseNode>;
+  /** Every id some owner claims a parent for. */
+  reparentedIds(): IterableIterator<NodeId>;
   getEffectiveNode(id: NodeId): BaseNode | undefined;
   getEffectiveNodeExcluding(
     id: NodeId,

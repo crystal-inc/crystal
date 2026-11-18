@@ -21,6 +21,10 @@ export class BatchSiblingAllocator {
   /** Effective parent of every live node, in store order, including earlier
    *  writes in the open transaction. */
   private readonly readLiveParents: () => ReadonlyMap<string, string | null>;
+  /** True while the open transaction has written no hierarchy yet and the
+   *  committed index is exact — then a parent's committed children ARE its
+   *  live children. */
+  private readonly committedIsLive: () => boolean;
 
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
@@ -32,11 +36,22 @@ export class BatchSiblingAllocator {
 
   private readonly cacheScope = createCacheScope();
 
-  /** One live scan seeds ALL parent groups on first use in a transaction.
-   *  Seeding each parent separately makes a nested import quadratic even when
-   *  every parent has only a handful of children. Mutators maintain the groups
-   *  incrementally; only an explicit reorder needs its own group refreshed. */
+  /** Sibling groups of the open transaction, seeded one of two ways.
+   *
+   *  LAZILY, when the cache is first used before the transaction wrote any
+   *  hierarchy: each parent's group is copied from the committed index the
+   *  first time it is read or written, so a single reparent in a large scene
+   *  costs the children of the parents it touches rather than a scan of every
+   *  node. Every later write reaches the cache through `record` / `drop`,
+   *  which seed the group they touch before changing it.
+   *
+   *  By ONE live scan of all parents otherwise (the transaction already moved
+   *  something, or the committed index is not exact). Seeding each parent
+   *  separately from the live store would make a nested import quadratic.
+   *  Mutators maintain the groups incrementally; only an explicit reorder
+   *  needs its own group refreshed. */
   private readonly batchSiblingsTx = this.cacheScope.slot<unknown>(null);
+  private readonly lazySeeding = this.cacheScope.slot(false);
   private readonly batchSiblingsCache = this.cacheScope.map<
     string | null,
     { id: string; sysIndex: string }[]
@@ -48,11 +63,28 @@ export class BatchSiblingAllocator {
     nodeIndex: NodeIndex,
     openTransaction: () => object | null,
     readLiveParents: () => ReadonlyMap<string, string | null>,
+    committedIsLive: () => boolean = () => false,
   ) {
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
     this.openTransaction = openTransaction;
     this.readLiveParents = readLiveParents;
+    this.committedIsLive = committedIsLive;
+  }
+
+  /** The group of `parentId`, seeded from the committed index on first touch
+   *  while seeding lazily; `undefined` when it has no group yet otherwise. */
+  private groupOf(
+    parentId: string | null,
+  ): { id: string; sysIndex: string }[] | undefined {
+    let list = this.batchSiblingsCache.get(parentId);
+    if (!list && this.lazySeeding.current) {
+      list = this.nodeIndex
+        .sortedChildEntriesOf(parentId)
+        .map(({ id, index }) => ({ id, sysIndex: index }));
+      this.batchSiblingsCache.set(parentId, list);
+    }
+    return list;
   }
 
   /**
@@ -124,6 +156,14 @@ export class BatchSiblingAllocator {
     parentId: string | null,
   ): { id: string; sysIndex: string }[] {
     const transaction = this.openTransaction();
+    if (
+      this.batchSiblingsTx.current !== transaction &&
+      this.committedIsLive()
+    ) {
+      this.cacheScope.clear();
+      this.batchSiblingsTx.current = transaction;
+      this.lazySeeding.current = true;
+    }
     if (this.batchSiblingsTx.current !== transaction) {
       this.cacheScope.clear();
       this.batchSiblingsTx.current = transaction;
@@ -144,7 +184,7 @@ export class BatchSiblingAllocator {
         );
       }
     }
-    let list = this.batchSiblingsCache.get(parentId);
+    let list = this.groupOf(parentId);
     if (!list) {
       list = [];
       this.batchSiblingsCache.set(parentId, list);
@@ -182,11 +222,17 @@ export class BatchSiblingAllocator {
    *  the initial scan. Invalidated reorders are re-read on next allocation. */
   record(parentId: string | null, id: string, sysIndex: string): void {
     if (!this.isLive()) return;
-    let list = this.batchSiblingsCache.get(parentId);
+    let list = this.groupOf(parentId);
     if (!list) {
       list = [];
       this.batchSiblingsCache.set(parentId, list);
     }
+    // A group seeded from the committed index already holds a node that is
+    // only changing place within it.
+    const present = this.lazySeeding.current
+      ? list.findIndex((entry) => entry.id === id)
+      : -1;
+    if (present >= 0) list.splice(present, 1);
     if (
       (parentId !== null && this.reorderedParents.has(parentId)) ||
       list.length === 0 ||
@@ -209,7 +255,7 @@ export class BatchSiblingAllocator {
    *  source side of a move). No-op when the cache isn't live/seeded. */
   drop(parentId: string | null, id: string): void {
     if (!this.isLive()) return;
-    const list = this.batchSiblingsCache.get(parentId);
+    const list = this.groupOf(parentId);
     if (!list) return;
     const at = list.findIndex((e) => e.id === id);
     if (at >= 0) list.splice(at, 1);

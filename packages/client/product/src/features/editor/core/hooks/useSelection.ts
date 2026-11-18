@@ -3,8 +3,14 @@ import { useShallow } from 'zustand/react/shallow';
 import { useMemo } from 'react';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
+/**
+ * The selection a panel presents: the live one, held still while a pointer
+ * selection interaction (a marquee, a press that starts a drag) is pending.
+ * The canvas draws the live selection itself; a panel deriving its content
+ * from every selected layer inside those pointer moves stalls the gesture.
+ */
 export function useSceneSelection() {
-  return useCanvasSelectionStore((s) => s.selection);
+  return useCanvasSelectionStore((s) => s.settledSelection);
 }
 
 /** Concrete-node projection for algorithms that cannot address virtual layers. */

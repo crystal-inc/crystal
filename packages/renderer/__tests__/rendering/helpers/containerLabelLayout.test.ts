@@ -452,6 +452,34 @@ describe('layoutContainerLabels', () => {
     expect(out.find((label) => label.nodeId === 'f')!.pill).toBeNull();
   });
 
+  it('lays out, and measures, only the labels near the window it is given', () => {
+    const graph = lgraph({
+      near: lframe('near', 'Near', { x: 10, y: 20, width: 200, height: 80 }),
+      far: lframe('far', 'Far', { x: 50_000, y: 20, width: 200, height: 80 }),
+    });
+    const measured: string[] = [];
+    const measure: typeof lmeasure = (text, fontSize) => {
+      measured.push(text);
+      return lmeasure(text, fontSize);
+    };
+    const window = { x: -800, y: -600, width: 2400, height: 1800 };
+
+    const windowed = layoutContainerLabels(
+      layoutInputs({ graph, measure, window }),
+    );
+    expect(windowed.map((label) => label.nodeId)).toEqual(['near']);
+    // The far frame's name was never measured: that is the cost being cut.
+    expect(measured.some((text) => text.startsWith('Far'))).toBe(false);
+
+    // Without a window the whole page is laid out, as before.
+    const whole = layoutContainerLabels(layoutInputs({ graph }));
+    expect(whole.map((label) => label.nodeId).sort()).toEqual(['far', 'near']);
+    // The near label is the same either way.
+    expect(windowed[0]).toEqual(
+      whole.find((label) => label.nodeId === 'near'),
+    );
+  });
+
   it('lays out one label per eligible frame, anchored on the visual top edge', () => {
     const graph = lgraph({
       a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }),

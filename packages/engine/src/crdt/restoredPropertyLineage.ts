@@ -22,9 +22,44 @@ import type * as Y from 'yjs';
  */
 const MAX_LINKS = 8192;
 
+/**
+ * A bounded `from → to` table that forgets its oldest link first.
+ *
+ * The order lives in a ring beside the map rather than in the map's own
+ * insertion order: evicting through `map.keys().next()` walks every entry the
+ * map has deleted since its last rehash, so a commit of a hundred thousand
+ * writes — each one link in, one link out once the table is full — paid for
+ * the whole backlog on every write.
+ */
+class BoundedLinks {
+  private readonly links = new Map<string, string>();
+  private readonly order: string[] = [];
+  private next = 0;
+
+  get(from: string): string | undefined {
+    return this.links.get(from);
+  }
+
+  link(from: string, to: string): void {
+    if (from === to) return;
+    if (this.links.has(from)) {
+      this.links.set(from, to);
+      return;
+    }
+    if (this.order.length < MAX_LINKS) {
+      this.order.push(from);
+    } else {
+      this.links.delete(this.order[this.next]!);
+      this.order[this.next] = from;
+      this.next = (this.next + 1) % MAX_LINKS;
+    }
+    this.links.set(from, to);
+  }
+}
+
 interface Lineage {
-  readonly displaced: Map<string, string>;
-  readonly restored: Map<string, string>;
+  readonly displaced: BoundedLinks;
+  readonly restored: BoundedLinks;
 }
 
 const lineages = new WeakMap<Y.Doc, Lineage>();
@@ -32,7 +67,7 @@ const lineages = new WeakMap<Y.Doc, Lineage>();
 function lineageOf(doc: Y.Doc): Lineage {
   let lineage = lineages.get(doc);
   if (!lineage) {
-    lineage = { displaced: new Map(), restored: new Map() };
+    lineage = { displaced: new BoundedLinks(), restored: new BoundedLinks() };
     lineages.set(doc, lineage);
   }
   return lineage;
@@ -42,24 +77,13 @@ export function writeCoordinate(id: Y.ID): string {
   return `${id.client}:${id.clock}`;
 }
 
-function link(table: Map<string, string>, from: string, to: string): void {
-  if (from === to) return;
-  table.delete(from);
-  table.set(from, to);
-  if (table.size > MAX_LINKS) {
-    const oldest = table.keys().next().value;
-    if (oldest !== undefined) table.delete(oldest);
-  }
-}
-
 /** Record, when a history step is captured, which write `write` displaced. */
 export function noteDisplacedWrite(
   doc: Y.Doc,
   write: Y.Item,
   previous: Y.Item,
 ): void {
-  link(
-    lineageOf(doc).displaced,
+  lineageOf(doc).displaced.link(
     writeCoordinate(write.id),
     writeCoordinate(previous.id),
   );
@@ -81,7 +105,7 @@ export function noteRestoredWrite(
   restoring: Y.Item,
   original: string,
 ): void {
-  link(lineageOf(doc).restored, writeCoordinate(restoring.id), original);
+  lineageOf(doc).restored.link(writeCoordinate(restoring.id), original);
 }
 
 /** The write `coordinate` restored, when a history restoration wrote it. */

@@ -91,6 +91,14 @@ import { workspaceViewIdentity } from './workspaceViewIdentity';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
 /**
+ * Builds that carry the frame profiler: development, and the E2E build the
+ * canvas performance rig measures. Both sides are build constants, so the
+ * profiler wiring is still removed from an ordinary production bundle.
+ */
+const PROFILER_BUILD =
+  import.meta.env.DEV || import.meta.env.VITE_E2E === 'true';
+
+/**
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
@@ -342,7 +350,7 @@ export function useCanvasEngine(
         // the engine is gone would call into a destroyed engine. (Whole block is
         // tree-shaken from production.)
         if (
-          import.meta.env.DEV &&
+          PROFILER_BUILD &&
           (!session || getCurrentCanvasEngine() === resetPort)
         ) {
           registerFrameMetricsHandler(null);
@@ -617,7 +625,7 @@ export function useCanvasEngine(
             // the wasm build lacks the export exports → runExport stays never-silent
             // ("raster export unavailable").
             publishExportChannel(renderEngine);
-            if (import.meta.env.DEV && ownsMain()) {
+            if (PROFILER_BUILD && ownsMain()) {
               // Dev-only: expose the render-core device-pixel sampler + a settle
               // drive so the e2e image-paint gate can force a fresh frame then
               // assert a node painted a real bitmap.
@@ -836,7 +844,7 @@ export function useCanvasEngine(
           stopPlacement?.();
           releaseActive?.();
         };
-        if (import.meta.env.DEV && ownsMain()) {
+        if (PROFILER_BUILD && ownsMain()) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');

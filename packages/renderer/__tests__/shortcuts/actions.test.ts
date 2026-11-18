@@ -67,6 +67,7 @@ function deleteContext(
 ) {
   const commitLabels: string[] = [];
   const clearedLocks: string[] = [];
+  const selectionWrites: number[] = [];
   const state = {
     getSelection: () => options.selection ?? nodeSelection(selectedIds),
     getGraph: () => graph,
@@ -77,6 +78,13 @@ function deleteContext(
     deselect: (
       target: Parameters<SharedEngineContext['state']['deselect']>[0],
     ) => target.kind === 'node' && selectedIds.delete(target.nodeId),
+    // Delete prunes the selection in ONE write.
+    select: (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
+      selectionWrites.push(targets.length);
+      selectedIds.clear();
+      for (const target of targets)
+        if (target.kind === 'node') selectedIds.add(target.nodeId);
+    },
     clearSelection: () => selectedIds.clear(),
     commit: async (
       label: string,
@@ -95,6 +103,7 @@ function deleteContext(
     context: { state } as unknown as SharedEngineContext,
     commitLabels,
     clearedLocks,
+    selectionWrites,
   };
 }
 
@@ -571,6 +580,25 @@ describe('handleDelete', () => {
     expect(graph.getNode(variant.id)).toBeUndefined();
     expect(graph.getNode(unrelated.id)).toBeDefined();
     expect(selectedIds).toEqual(new Set([unrelated.id]));
+  });
+
+  it('prunes a deleted multi-selection in one selection write', async () => {
+    const graph = createStandaloneSceneGraph();
+    const ids = Array.from({ length: 50 }, () => {
+      const node = createTestNode('rect');
+      graph.addNode(node);
+      return node.id;
+    });
+    const selectedIds = new Set(ids);
+    const fixture = deleteContext(graph, selectedIds);
+
+    await handleDelete(fixture.context);
+
+    expect(ids.every((id) => graph.getNode(id) === undefined)).toBe(true);
+    expect(selectedIds.size).toBe(0);
+    // One write, not one per deleted node: each write is observed, so a write
+    // per node made deleting N nodes cost N².
+    expect(fixture.selectionWrites).toEqual([0]);
   });
 });
 

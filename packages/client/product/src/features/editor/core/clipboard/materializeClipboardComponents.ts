@@ -26,12 +26,13 @@ import {
   materializeInstancePropertyOverrides,
   type SceneTarget,
   type ComponentLayerPath,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
   getNodeAwareResolutionSnapshot,
   type WorkspaceDoc,
 } from '@repo/workspace';
-import type { CanvasStateProvider, ClipboardHandler } from '@repo/renderer';
+import type { ClipboardHandler } from '@repo/renderer';
 import {
   createInstanceTextLayoutProjection,
   projectInstanceLayoutNode,
@@ -52,12 +53,11 @@ type ClipboardItems = Parameters<
 export function materializeClipboardComponents(
   doc: WorkspaceDoc,
   pageId: string,
-  state: CanvasStateProvider,
+  graph: SceneGraphLike,
   items: ClipboardItems,
   sourceNodeIds: ReadonlyMap<string, string>,
   metricsProvider?: TextLayoutMetricsProvider | null,
 ): ClipboardItems {
-  const graph = state.getGraph();
   const materializedGeometry = new Set<string>();
   const textProjection = createInstanceTextLayoutProjection(metricsProvider);
   const literal = (node: BaseNode, target: SceneTarget) =>

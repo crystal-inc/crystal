@@ -16,9 +16,10 @@ import type {
   GesturePresence,
   RemoteCollaborator,
 } from '@repo/renderer';
-import type {
-  CollaborationGesture,
-  CollaborationJson,
+import {
+  MAX_COLLABORATION_PREVIEW_ENTRIES,
+  type CollaborationGesture,
+  type CollaborationJson,
 } from '@repo/api-contracts';
 import * as Y from 'yjs';
 
@@ -72,10 +73,21 @@ export function serializeComponents(
       .map(([key, value]) => [key, jsonValue(value)]),
   );
 }
+/**
+ * Refuse a preview the protocol cannot carry BEFORE serializing it. The schema
+ * would refuse it anyway, but only after every entry had been serialized and
+ * validated — on each frame of a drag carrying more than the cap.
+ */
+function admitPreviewEntries(count: number): void {
+  if (count > MAX_COLLABORATION_PREVIEW_ENTRIES)
+    throw new Error('TOO_MANY_AUTHORED_PREVIEW_ENTRIES');
+}
+
 export function encodeGesture(
   presence: GesturePresence,
   seq: number,
 ): CollaborationGesture {
+  admitPreviewEntries(presence.overrides.size);
   return {
     id: presence.gestureId,
     seq,
@@ -92,6 +104,13 @@ export function encodeAuthoredPreview(
   preview: AuthoredScenePreview,
   seq: number,
 ): CollaborationGesture {
+  admitPreviewEntries(
+    preview.overrides.size +
+      preview.ghosts.length +
+      preview.hiddenNodeIds.length +
+      preview.reparents.length +
+      preview.reorders.length,
+  );
   return {
     id: preview.previewId,
     seq,
@@ -138,7 +157,7 @@ export function encodeDocumentPreview(
       frame.hiddenNodeIds.length +
       frame.reparents.length +
       frame.reorders.length;
-    if (count > 4096) throw new Error('TOO_MANY_AUTHORED_PREVIEW_ENTRIES');
+    admitPreviewEntries(count);
     const {
       id: _id,
       seq: _seq,
