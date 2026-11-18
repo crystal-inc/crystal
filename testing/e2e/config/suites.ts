@@ -298,6 +298,14 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
     automationProfiles: ['macos-embedded'],
     explicitOnly: true,
   },
+  // The canvas performance rig measures and reports; it is never part of a
+  // suite. Embedded, because its input is the native pointer and its numbers
+  // are the packaged app's. On web it runs to take CPU profiles of a step
+  // (CRYSTAL_PERF_CPU_PROFILE), which the app's webview cannot give.
+  'specs/editor/perf/canvas-perf.gate.e2e.ts': {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+    explicitOnly: true,
+  },
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ['web'],
   },

@@ -15,6 +15,7 @@ import {
 import {
   componentLayerId,
   createInstanceTreeWorkBudget,
+  instanceTreeWorkLimitForPage,
   resolveInstanceTree,
   resolveInstanceTreeResult,
   resolveSceneTarget,
@@ -2117,5 +2118,16 @@ describe('resolved instance tree', () => {
     const { id: _cloneId, ...clonedContent } = clonedEntry;
     const { id: _sourceId, ...sourceContent } = entries[0]!;
     expect(clonedContent).toEqual(sourceContent);
+  });
+});
+
+describe('instanceTreeWorkLimitForPage', () => {
+  it('keeps the default for an ordinary page and grows with a large one', () => {
+    // A small page with a multiplying instance tree is still refused at the
+    // default; a page that is simply large is allowed work in proportion.
+    expect(instanceTreeWorkLimitForPage(0)).toBe(1_000_000);
+    expect(instanceTreeWorkLimitForPage(10_000)).toBe(1_000_000);
+    expect(instanceTreeWorkLimitForPage(100_000)).toBe(6_400_000);
+    expect(instanceTreeWorkLimitForPage(100_000.9)).toBe(6_400_000);
   });
 });

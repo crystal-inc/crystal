@@ -218,6 +218,18 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.nodeIndex,
       () => this.openTransaction(),
       () => this.liveParents(),
+      () => {
+        if (this.hasProjectedParentLinks || !this.shadowProjectionComplete)
+          return false;
+        const state = this.readState();
+        return (
+          state === null ||
+          (state !== LIVE_READ &&
+            !state.hasStructuralWrites &&
+            !state.hasPlacementWrites &&
+            !state.requiresProjection)
+        );
+      },
     );
     devTrace('scene-graph.created', () => ({
       graphId: this.debugId,
@@ -866,6 +878,43 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           return { id: entry.id, index: placement.index };
         });
         return reordered ? sortChildEntries(entries) : committed;
+      }
+      if (
+        !this.hasProjectedParentLinks &&
+        this.shadowProjectionComplete &&
+        !state.requiresProjection
+      ) {
+        // Every committed link is the node's own, and every pending one was
+        // checked when it was written (`prepareHierarchyWrite`), so a parent's
+        // children are its committed ones less those that left, plus those
+        // that arrived. Projecting the whole scene to answer for one parent
+        // made a single reparent cost the size of the document.
+        const entries: { id: string; index: string }[] = [];
+        const written = new Set<string>();
+        for (const entry of committed) {
+          const write = state.writes.get(entry.id);
+          if (!write) {
+            entries.push(entry);
+            continue;
+          }
+          written.add(entry.id);
+          if (write.lifecycle === 'removed') continue;
+          if (!write.placement) entries.push(entry);
+          else if (write.placement.parentId === parentId)
+            entries.push({ id: entry.id, index: write.placement.index });
+        }
+        for (const id of state.pendingPlacedUnder(parentId)) {
+          const write = state.writes.get(id)!;
+          if (
+            written.has(id) ||
+            write.lifecycle === 'removed' ||
+            !write.placement ||
+            write.placement.parentId !== parentId
+          )
+            continue;
+          entries.push({ id, index: write.placement.index });
+        }
+        return sortChildEntries(entries);
       }
       parents = this.effectiveParents(state);
     }
@@ -1675,8 +1724,14 @@ export class SceneGraph implements SceneGraphCausalSubscription {
                 event.keysChanged,
               )),
         );
+      // A batch whose every hierarchy change lands on a valid link keeps the
+      // forest canonical: only the moved nodes change parent, and only they
+      // are re-indexed. Anything else projects the whole forest.
+      const localMoves =
+        hierarchyChanged && canReuseShadow ? this.canonicalMoves(batch) : null;
       const previousParents =
         hierarchyChanged &&
+        localMoves === null &&
         (!canReuseShadow || !this.canApplyToCanonicalForest(batch))
           ? new Map([...this.shadow].map(([id, node]) => [id, node.parentId]))
           : undefined;
@@ -1705,6 +1760,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       );
       if (previousParents)
         this.applyHierarchyProjection(batch, previousParents);
+      else if (localMoves) this.applyCanonicalMoves(batch, localMoves);
       // Teardown during canonical decoding remains terminal.
       if (this.destroyed) return;
       measureDevWork(
@@ -1768,6 +1824,81 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         (id) => this.nodeIndex.childSetSize(id) > 0,
       )
     );
+  }
+
+  /**
+   * The parent each moved node takes, when this batch keeps a complete,
+   * canonical forest canonical — or `null` when it may not (the forest is then
+   * projected whole). A batch qualifies when it only adds below an existing
+   * parent, removes leaves, and moves existing nodes onto a link that is its
+   * own effective link: the new parent exists, survives the batch, and is not
+   * below the node it receives. Such a move changes no other node's parent,
+   * so projecting every node of the scene for it is work proportional to the
+   * document for a change proportional to the edit.
+   */
+  private canonicalMoves(
+    batch: ObserverBatch,
+  ): ReadonlyMap<string, string | null> | null {
+    if (this.hasProjectedParentLinks || !this.shadowProjectionComplete)
+      return null;
+    const moves = new Map<string, string | null>();
+    const rawParent = (id: string): unknown =>
+      readHierarchyParent(this.yNodes.get(id));
+    for (const [id, { op }] of batch.nodeChanges) {
+      if (op === 'recreated') return null;
+      if (op === 'removed') {
+        if (this.nodeIndex.childSetSize(id) > 0) return null;
+        continue;
+      }
+      const parentId = rawParent(id);
+      if (op === 'touched') {
+        const previous = this.shadow.get(id);
+        if (!previous) return null;
+        if (parentId === previous.parentId) continue;
+      }
+      if (parentId !== null) {
+        if (
+          typeof parentId !== 'string' ||
+          parentId === id ||
+          !this.shadow.has(parentId) ||
+          batch.nodeChanges.get(parentId)?.op === 'removed'
+        )
+          return null;
+      }
+      if (op !== 'touched') continue;
+      // The new parent must not sit below the node: walk its raw chain as
+      // the batch left it. Ancestors the batch did not move are canonical.
+      let ancestor: unknown = parentId;
+      for (
+        let depth = 0;
+        typeof ancestor === 'string';
+        ancestor = rawParent(ancestor), depth += 1
+      ) {
+        if (ancestor === id || depth > 4096) return null;
+      }
+      moves.set(id, parentId as string | null);
+    }
+    return moves;
+  }
+
+  /** Re-index exactly the nodes a canonical batch moved (see `canonicalMoves`). */
+  private applyCanonicalMoves(
+    batch: ObserverBatch,
+    moves: ReadonlyMap<string, string | null>,
+  ): void {
+    for (const [id, parentId] of moves) {
+      const node = this.shadow.get(id);
+      if (!node) continue;
+      const previousParentId = node.parentId ?? null;
+      if (previousParentId === parentId) continue;
+      this.nodeIndex.indexMove(id, previousParentId, parentId);
+      this.shadow.set(id, { ...node, parentId });
+      batch.parentChanges.add(id);
+      batch.parentsAffected.add(previousParentId);
+      batch.parentsAffected.add(parentId);
+      batch.reparented.set(id, { previousParentId, parentId });
+      this.recentChanges.recordFullChange(id);
+    }
   }
 
   /** Phase 1 — rebuild shadow cache + byParent index per NodeOp. */

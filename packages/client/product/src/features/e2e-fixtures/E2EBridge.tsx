@@ -1,4 +1,5 @@
 import { useRef, useSyncExternalStore } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   getWorkspaceEditAuthority,
@@ -30,6 +31,8 @@ import {
   parseE2EAutocompleteCompletion,
   stageE2EAutocompleteCompletion,
 } from './autocompleteTransport';
+import { installE2EPerfProbe } from './perf/perfProbe';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 const READY_LABELS = {
   wasm: 'Canvas renderer: WASM',
@@ -60,6 +63,7 @@ export function E2EBridge() {
     authority?.getSnapshot ?? getLocalEditStatus,
     authority?.getSnapshot ?? getLocalEditStatus,
   );
+  useMountEffect(() => installE2EPerfProbe(getCurrentDoc));
   const viewportInputRef = useRef<HTMLInputElement>(null);
   const clipboardInputRef = useRef<HTMLInputElement>(null);
   const completionInputRef = useRef<HTMLInputElement>(null);

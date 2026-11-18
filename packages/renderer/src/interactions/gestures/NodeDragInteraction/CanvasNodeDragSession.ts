@@ -227,6 +227,26 @@ interface DragActive {
   lastSample: DragSample | null;
 }
 
+/** One carried root as the per-sample parenting pass reads it. */
+interface CarriedRoot {
+  readonly id: string;
+  /** The source root a copy stands for; the id itself in a Move. */
+  readonly sourceId: string;
+  readonly current: string | null;
+}
+
+interface CarriedPlacement {
+  readonly rootIds: readonly string[];
+  readonly graph: SceneGraphLike;
+  readonly graphVersion: number;
+  readonly overlayRevision: number;
+  /** Every reparentable carried root with a known effective parent. */
+  readonly all: readonly CarriedRoot[];
+  /** Those of `all` that currently sit inside a parent. */
+  readonly parented: readonly CarriedRoot[];
+  accepts(target: NonNullable<ReturnType<SceneGraphLike['getNode']>>, id: string): boolean;
+}
+
 class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly context: SharedEngineContext;
   private readonly autoFitPreview: DragAutoFitPreview;
@@ -240,6 +260,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly translation = this.translationScope.slot<{
     readonly prepared: PreparedDragTranslation | null;
   } | null>(null);
+  private readonly placementScope = createCacheScope();
+  private readonly placement =
+    this.placementScope.slot<CarriedPlacement | null>(null);
   private readonly snap: DragSnapHelper;
   /** Snap targets prepared once per gesture and mode (Duplicate excludes nothing). */
   private readonly terminalScope = createCacheScope();
@@ -274,6 +297,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   constructor(context: SharedEngineContext, origin: NodeDragOrigin) {
     this.terminalScope.own(() => this.translationScope.dispose());
+    this.terminalScope.own(() => this.placementScope.dispose());
     this.terminalScope.own(() => {
       for (const session of this.snapSessions.values()) session.dispose();
     });
@@ -643,6 +667,68 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     return this.subject().rootIds;
   }
 
+  /**
+   * Where each carried root stands — its effective parent and whether it may
+   * be reparented at all. Owner: this gesture. Valid while the carried set,
+   * the committed graph and the overlay are the ones it was read from (each
+   * compared on every read); one entry per carried root; released with the
+   * gesture. Reading it per sample instead cost every pointer move the size
+   * of the selection.
+   */
+  private carriedPlacement(effectiveGraph: SceneGraphLike): CarriedPlacement {
+    const rootIds = this.carriedRootIds();
+    const graph = this.context.state.getGraph();
+    const graphVersion = graph.getVersion();
+    const overlayRevision = this.context.localScene.getRevision();
+    const cached = this.placement.current;
+    if (
+      cached &&
+      cached.rootIds === rootIds &&
+      cached.graph === graph &&
+      cached.graphVersion === graphVersion &&
+      cached.overlayRevision === overlayRevision
+    ) {
+      return cached;
+    }
+    const all: CarriedRoot[] = [];
+    const parented: CarriedRoot[] = [];
+    for (const id of rootIds) {
+      const child = effectiveGraph.getNode(id);
+      if (!child || !canReparentNode(child)) continue;
+      const current = this.context.localScene.getEffectiveParent(id);
+      if (current === undefined) continue;
+      const root = { id, sourceId: this.sourceIdFor(id), current };
+      all.push(root);
+      if (current !== null) parented.push(root);
+    }
+    // Whether a target accepts a root is a fact of the same snapshot, asked
+    // again on every sample the pointer rests over that target.
+    const accepted = new Map<string, Map<string, boolean>>();
+    const next: CarriedPlacement = {
+      rootIds,
+      graph,
+      graphVersion,
+      overlayRevision,
+      all,
+      parented,
+      accepts: (target, id) => {
+        let byRoot = accepted.get(target.id);
+        if (!byRoot) accepted.set(target.id, (byRoot = new Map()));
+        let answer = byRoot.get(id);
+        if (answer === undefined) {
+          const child = effectiveGraph.getNode(id);
+          answer =
+            child !== undefined &&
+            canAcceptChildInGraph(effectiveGraph, target, child);
+          byRoot.set(id, answer);
+        }
+        return answer;
+      },
+    };
+    this.placement.current = next;
+    return next;
+  }
+
   /** This gesture's snap targets for the mode on screen, prepared on first use. */
   private snapSession(graph: SceneGraphLike): DragSnapSession {
     const mode: DragMode = this.duplicateVisible ? 'Duplicate' : 'Move';
@@ -909,13 +995,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     };
     active.pendingParents.clear();
     const leaving: string[] = [];
-    for (const id of this.carriedRootIds()) {
-      const child = effectiveGraph.getNode(id);
-      if (!child || !canReparentNode(child)) continue;
-      const current = this.context.localScene.getEffectiveParent(id);
-      if (current === undefined || (current === null && !targetParent))
-        continue;
-      const sourceId = this.sourceIdFor(id);
+    const carried = this.carriedPlacement(effectiveGraph);
+    // A root already at page level has nowhere to leave to, so with no drop
+    // target under the pointer only the PARENTED roots are looked at — a drag
+    // of a hundred thousand page roots across empty canvas visits none.
+    const candidates = targetParent ? carried.all : carried.parented;
+    for (const { id, sourceId, current } of candidates) {
       const protectedParent = active.outsideProtection.retains(
         sourceId,
         current,
@@ -927,7 +1012,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (current && locks.isEnterLocked(sourceId, current)) continue;
       if (targetParent) {
         if (
-          !canAcceptChildInGraph(effectiveGraph, targetParent, child) ||
+          !carried.accepts(targetParent, id) ||
           locks.isEscapeLocked(sourceId, targetParent.id)
         )
           continue;
@@ -1374,6 +1459,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       copies.length === 0 ? excludeIds : new Set([...excludeIds, ...copies]);
     return findCanvasInsertionTarget(this.context, graph, pointer, {
       excluded,
+      // The gesture's presence overrides its carried roots (all excluded)
+      // unless a reorder also previews displaced siblings.
+      excludesPresence: this.active?.siblingReflow.size === 0,
     });
   }
 
@@ -1547,6 +1635,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   private setRootPreviewParent(id: string, parentId: string | null): void {
     publishAutoLayoutInsertion(this.context, null);
+    // A batched overlay write is not announced until its batch closes.
+    this.placementScope.clear();
     const active = this.active;
     if (!active) return;
     const original = this.duplicateVisible

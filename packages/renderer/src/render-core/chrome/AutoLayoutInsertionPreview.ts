@@ -105,6 +105,11 @@ interface CanvasInsertionTargetOptions {
   readonly excluded?: ReadonlySet<string>;
   readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
   readonly blocked?: (id: string) => boolean;
+  /**
+   * The caller's `excluded` set contains every node its own gesture presence
+   * overrides, so those overrides cannot contribute a candidate.
+   */
+  readonly excludesPresence?: boolean;
 }
 
 /** Query possible containers spatially, then retain the original depth/stack
@@ -174,7 +179,11 @@ export function findCanvasInsertionTarget(
     for (const id of context.localScene.overriddenIds(previews)) visitLive(id);
     for (const id of context.localScene.reparentedIds(previews)) visitLive(id);
     for (const id of context.localScene.ghostIds()) visitLive(id);
-    if (presence) for (const id of presence.overrides.keys()) visitLive(id);
+    // A caller that excludes every node its presence overrides has nothing to
+    // find there; skipping the walk keeps this query independent of how many
+    // nodes a drag carries.
+    if (presence && options.excludesPresence !== true)
+      for (const id of presence.overrides.keys()) visitLive(id);
   }
   const path = candidates === null ? null : new Set<string>();
   if (path && candidates) {

@@ -91,24 +91,83 @@ export function snapshotOverlayEmit(
 }
 
 /**
- * The same snapshot, carried forward from `previous` by re-reading only
- * `changedIds`. An overlay id's effective parent and content change only with
- * its own LocalScene state or its committed node, and both arrive in the
- * changed set, so every other entry is still exact. O(changed), where the full
- * snapshot is O(overlay) JSON keys — a page whose derived geometry keeps
- * thousands of private boxes paid that on every frame with a delta.
+ * What one overlay diff compares: the entries of the current snapshot that may
+ * differ from the previous one, the ids that left the overlay, and the
+ * snapshot to keep for the next frame.
  */
-export function updateOverlayEmit(
+interface OverlayDiffPlan {
+  /** Current entries that may differ from `overlayPrev`, in emission order. */
+  readonly candidates: Iterable<readonly [string, OverlayEmitState]>;
+  /** Ids of `overlayPrev` no longer overlay-affected, in `overlayPrev` order. */
+  readonly left: Iterable<string>;
+  /** Whether `id` is overlay-affected now. */
+  has(id: string): boolean;
+  /** The current snapshot; called once the diff has been encoded. */
+  commit(): Map<string, OverlayEmitState>;
+}
+
+/** Every entry of a freshly taken snapshot is a candidate. O(overlay). */
+function fullOverlayPlan(
   localScene: LocalScene,
-  previous: ReadonlyMap<string, OverlayEmitState>,
+  overlayPrev: ReadonlyMap<string, OverlayEmitState>,
+): OverlayDiffPlan {
+  const current = snapshotOverlayEmit(localScene);
+  return {
+    candidates: current,
+    left: [...overlayPrev.keys()].filter((id) => !current.has(id)),
+    has: (id) => current.has(id),
+    commit: () => current,
+  };
+}
+
+/**
+ * The previous snapshot carried forward by re-reading only `changedIds`. An
+ * overlay id's effective parent and content change only with its own
+ * LocalScene state or its committed node, and both arrive in the changed set,
+ * so every other entry is still exact and cannot differ. The diff therefore
+ * visits only the changed ids: O(changed). A page whose derived geometry keeps
+ * thousands of private boxes used to copy and compare all of them on every
+ * frame — a camera gesture allocated ~0.4 MB a frame at 10k nodes, enough to
+ * bring WebKit's full collection (hundreds of ms on the main thread) every
+ * few seconds. `previous` is updated in place on commit.
+ */
+function carriedOverlayPlan(
+  localScene: LocalScene,
+  previous: Map<string, OverlayEmitState>,
   changedIds: ReadonlySet<string>,
-): Map<string, OverlayEmitState> {
-  const out = new Map(previous);
+  committedChanged: ReadonlySet<string>,
+): OverlayDiffPlan {
+  const next = new Map<string, OverlayEmitState>();
+  const leaving: string[] = [];
   for (const id of changedIds) {
-    out.delete(id);
-    if (isOverlayAffected(localScene, id)) addEmitState(localScene, out, id);
+    if (isOverlayAffected(localScene, id)) addEmitState(localScene, next, id);
+    else if (previous.has(id)) leaving.push(id);
   }
-  return out;
+  // Order as a copied snapshot would have it: kept entries in their previous
+  // order, then the re-read ones in changed order.
+  const candidates: (readonly [string, OverlayEmitState])[] = [];
+  for (const id of committedChanged) {
+    const state = previous.get(id);
+    if (state !== undefined && !changedIds.has(id)) candidates.push([id, state]);
+  }
+  for (const entry of next) candidates.push(entry);
+  const leavingSet = new Set(leaving);
+  return {
+    candidates,
+    // Several ids leaving at once is rare (a released preview), and their
+    // restore order follows the previous snapshot's.
+    left:
+      leaving.length > 1
+        ? [...previous.keys()].filter((id) => leavingSet.has(id))
+        : leaving,
+    has: (id) =>
+      next.has(id) || (!changedIds.has(id) && previous.has(id)),
+    commit: () => {
+      for (const id of changedIds) previous.delete(id);
+      for (const [id, state] of next) previous.set(id, state);
+      return previous;
+    },
+  };
 }
 
 function isOverlayAffected(localScene: LocalScene, id: string): boolean {
@@ -210,15 +269,20 @@ export function serializeOverlayIncremental(
   const arrivals = new Map<string | null, string[]>();
 
   // The CURRENT overlay-affected set + its emit state.
-  const current = ctx.overlayChanged
-    ? updateOverlayEmit(localScene, overlayPrev, ctx.overlayChanged)
-    : snapshotOverlayEmit(localScene);
+  const plan = ctx.overlayChanged
+    ? carriedOverlayPlan(
+        localScene,
+        overlayPrev,
+        ctx.overlayChanged,
+        committedChanged,
+      )
+    : fullOverlayPlan(localScene, overlayPrev);
 
   /** Ids whose effective node this diff re-emitted, restored or re-read. */
   const considered = new Set<string>(committedChanged);
 
   // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
-  for (const [id, state] of current) {
+  for (const [id, state] of plan.candidates) {
     const prev = overlayPrev.get(id);
     if (
       prev !== undefined &&
@@ -264,8 +328,7 @@ export function serializeOverlayIncremental(
   }
 
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
-  for (const id of overlayPrev.keys()) {
-    if (current.has(id)) continue;
+  for (const id of plan.left) {
     considered.add(id);
     restoreFromOverlay(
       localScene,
@@ -279,7 +342,7 @@ export function serializeOverlayIncremental(
 
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
   for (const nodeId of committedChanged) {
-    if (current.has(nodeId)) continue; // already handled via the overlay pass.
+    if (plan.has(nodeId)) continue; // already handled via the overlay pass.
     const effective = localScene.getEffectiveNode(nodeId);
     if (effective === undefined) {
       // Removed (or hidden, but hidden is in `current` so this is a real
@@ -322,7 +385,7 @@ export function serializeOverlayIncremental(
     buffer,
     records,
     affectedIds: considered,
-    overlayPrev: current,
+    overlayPrev: plan.commit(),
     overlayWasActive,
   };
 }

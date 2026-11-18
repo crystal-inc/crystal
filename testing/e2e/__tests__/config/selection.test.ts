@@ -15,6 +15,7 @@ import {
   COMPONENT_OVERRIDE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
+  PERF_GATES,
   ORDINARY_CREATION_SPECS,
   ORDINARY_PRODUCT_SPECS,
   RENDERER_SPECS,
@@ -104,7 +105,7 @@ test('multi-suite selection rejects an empty suite list defensively', () => {
 });
 
 test('named suites exclude explicit-only gates', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, ...PERF_GATES]);
   for (const name of [
     'full',
     'editor',

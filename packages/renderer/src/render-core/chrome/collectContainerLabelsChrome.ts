@@ -44,6 +44,7 @@ import {
   SECTION_LABEL_PILL_LIGHT,
 } from '../../config';
 import {
+  restyleContainerLabels,
   layoutPreparedContainerLabels,
   prepareContainerLabels,
   type PreparedContainerLabel,
@@ -69,6 +70,8 @@ export interface CollectContainerLabelsChromeInputs {
    * stub. Returns the screen-space width/height of `text` at `fontSize` CSS px.
    */
   measure: (text: string, fontSize: number) => LabelMeasure;
+  /** The screen window to lay labels out for; the whole page when absent. */
+  labelWindow?: { x: number; y: number; width: number; height: number };
 }
 
 /**
@@ -103,16 +106,13 @@ export function createCanvasLabelMeasurer():
  * paints into — the hit test consumes that quad, so a name is clickable exactly
  * where it is drawn, on a turned frame as much as on an upright one.
  */
-export function laidOutContainerLabels(
-  inputs: CollectContainerLabelsChromeInputs,
-  prepared?: readonly PreparedContainerLabel[],
-): LaidOutContainerLabel[] {
-  if (!inputs.lodFlags.showContainerLabels) return [];
-
-  const colors: ContainerLabelColors = {
+function labelColors(
+  theme: CollectContainerLabelsChromeInputs['theme'],
+): ContainerLabelColors {
+  return {
     ordinary: {
       idle:
-        inputs.theme === 'dark'
+        theme === 'dark'
           ? CONTAINER_LABEL_COLOR_DARK
           : CONTAINER_LABEL_COLOR_LIGHT,
       active: CONTAINER_LABEL_ACTIVE_COLOR,
@@ -122,6 +122,35 @@ export function laidOutContainerLabels(
       active: COMPONENT_SELECTION_COLOR >>> 8,
     },
   };
+}
+
+/**
+ * The same layout with only its selection and hover paint re-resolved — for a
+ * frame on which nothing but the selection changed.
+ */
+export function restyledContainerLabels(
+  laid: readonly LaidOutContainerLabel[],
+  inputs: CollectContainerLabelsChromeInputs,
+): LaidOutContainerLabel[] {
+  return restyleContainerLabels(laid, {
+    graph: inputs.graph,
+    selectedIds: inputs.selectedIds,
+    hoveredId: inputs.hoveredId,
+    colors: labelColors(inputs.theme),
+    pill:
+      inputs.theme === 'dark'
+        ? SECTION_LABEL_PILL_DARK
+        : SECTION_LABEL_PILL_LIGHT,
+  });
+}
+
+export function laidOutContainerLabels(
+  inputs: CollectContainerLabelsChromeInputs,
+  prepared?: readonly PreparedContainerLabel[],
+): LaidOutContainerLabel[] {
+  if (!inputs.lodFlags.showContainerLabels) return [];
+
+  const colors = labelColors(inputs.theme);
 
   const sources = prepared ?? prepareContainerLabels(inputs);
   return layoutPreparedContainerLabels(sources, {
@@ -137,6 +166,7 @@ export function laidOutContainerLabels(
         ? SECTION_LABEL_PILL_DARK
         : SECTION_LABEL_PILL_LIGHT,
     measure: inputs.measure,
+    ...(inputs.labelWindow ? { window: inputs.labelWindow } : {}),
   });
 }
 

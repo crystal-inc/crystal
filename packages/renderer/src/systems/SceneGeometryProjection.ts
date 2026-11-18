@@ -99,6 +99,7 @@ import {
 import {
   GEOMETRY_QUANTITIES,
   buildGeometryDependencyGraph,
+  geometryEdgeSignature,
   GeometryDependencyForest,
   geometryRootOf,
   indexedFlowParent,
@@ -790,6 +791,24 @@ export class SceneGeometryProjection {
     );
   }
 
+  /**
+   * The dependency graph `project` builds for a projection seeded by
+   * `seedNodeIds`: the page roots above them, whole. `null` when there is
+   * nothing to scope.
+   */
+  prepareScopedGraph(
+    read: GeometryReadView,
+    seedNodeIds: readonly string[],
+  ): GeometryDependencyGraph | null {
+    const scope = geometryGraphScope(read, seedNodeIds);
+    if (scope.overflow) return null;
+    return buildGeometryDependencyGraph(
+      read,
+      this.environment?.compareCodeUnits ?? compareCodeUnits,
+      scope.rootIds,
+    );
+  }
+
   project(
     read: GeometryReadView,
     options: GeometryProjectionOptions = {},
@@ -876,7 +895,8 @@ export class SceneGeometryProjection {
         : options.invalidatedIds === undefined ||
             options.invalidatedIds.length === 0
           ? fullTasks(dependencyGraph)
-          : planGeometryWorklist(
+          : (options.plannedWorklist?.tasks ??
+            planGeometryWorklist(
               dependencyGraph,
               factsForAffectedIds(
                 collectGeometryInvalidation(
@@ -886,7 +906,13 @@ export class SceneGeometryProjection {
                 ),
               ),
               compareIds,
-            );
+            ));
+    if (
+      options.plannedWorklist &&
+      options.invalidations === undefined &&
+      (options.invalidatedIds?.length ?? 0) > 0
+    )
+      options.plannedWorklist.tasks = worklist;
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
     // What a node this projection does not re-solve reads as: the geometry it
     // was last settled at. The whole closure re-solved every node an edit could
@@ -906,7 +932,17 @@ export class SceneGeometryProjection {
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
     // The hierarchy is fixed for the whole projection, so each order is sorted
     // once and shared by every stage of every pass.
-    const orders = new Map<'top-down' | 'bottom-up', readonly string[]>();
+    // A caller holding the worklist between projections holds the orders of
+    // its nodes with it: same tasks, same hierarchy, same order.
+    const heldWorklist =
+      options.invalidations === undefined &&
+      options.plannedWorklist?.tasks === worklist
+        ? options.plannedWorklist
+        : undefined;
+    const orders =
+      heldWorklist !== undefined
+        ? (heldWorklist.orders ??= new Map())
+        : new Map<'top-down' | 'bottom-up', readonly string[]>();
     const orderedAffected = (direction: 'top-down' | 'bottom-up') => {
       let order = orders.get(direction);
       if (!order) {
@@ -1542,6 +1578,65 @@ function sceneGeometryReadGraph(
 }
 
 /**
+ * A gesture's dependency graph, kept between its previews. Owner: the gesture,
+ * which creates one holder when it begins and drops it when it ends. `key`
+ * names the structure the gesture reads — the caller changes it whenever the
+ * hierarchy it previews over may have changed (a graph or overlay revision).
+ * Valid while `key` and the patched ids stand and every patched node still
+ * derives the edges it was indexed with; a patch only moves numbers otherwise,
+ * and the graph is topology and sizing modes. One graph; no capacity beyond it.
+ */
+export interface CommitGeometryReuse {
+  key: string;
+  prepared?: {
+    readonly key: string;
+    readonly ids: readonly string[];
+    readonly graph: GeometryDependencyGraph;
+    /** The worklist planned over `graph` for `ids`, once a preview has one. */
+    readonly worklist: {
+      tasks?: readonly GeometryQuantityRef[];
+      orders?: Map<'top-down' | 'bottom-up', readonly string[]>;
+    };
+  };
+}
+
+/**
+ * The scoped dependency graph `project` would build for these ids, reused
+ * from the gesture's holder while it still describes the same structure. A
+ * resize of many frames otherwise rebuilt and re-sorted the graph of every
+ * carried subtree on each pointer move.
+ */
+function commitDependencyGraph(
+  projection: SceneGeometryProjection,
+  read: GeometryReadView,
+  ids: readonly string[],
+  reuse: CommitGeometryReuse,
+): GeometryDependencyGraph | undefined {
+  const held = reuse.prepared;
+  if (
+    held &&
+    held.key === reuse.key &&
+    held.ids.length === ids.length &&
+    held.ids.every((id, index) => id === ids[index]) &&
+    ids.every((id) => {
+      const node = read.getNode(id);
+      return (
+        node !== undefined &&
+        node !== null &&
+        held.graph.edgeSignatureByNodeId?.get(id) ===
+          geometryEdgeSignature(node)
+      );
+    })
+  )
+    return held.graph;
+  const graph = projection.prepareScopedGraph(read, ids);
+  reuse.prepared = graph
+    ? { key: reuse.key, ids, graph, worklist: {} }
+    : undefined;
+  return graph ?? undefined;
+}
+
+/**
  * Geometry that settles once `sourcePatches` commit (privately or canonically),
  * so a gesture can preview it over its rendered baseline. This read-only plan
  * grants no publication authority; `null` means no derived geometry.
@@ -1552,28 +1647,40 @@ export function projectCommitGeometry(
   sourcePatches: SceneGeometryPlan,
   previousContainerSizes: ReadonlyMap<string, GeometrySize>,
   baselineGraph: SceneGraphLike = state.getGraph(),
+  reuse?: CommitGeometryReuse,
 ): SceneGeometryPlan | null {
   if (sourcePatches.size === 0) return null;
   const readGraph = sceneGeometryReadGraph(state, baselineGraph, projection);
   const read = patchedGeometryRead(graphGeometryRead(readGraph), sourcePatches);
   const editingNodeId = state.getEditingState().nodeId;
+  const invalidatedIds = [...sourcePatches.keys()];
+  const prepared = reuse
+    ? commitDependencyGraph(projection, read, invalidatedIds, reuse)
+    : undefined;
   const result = withInstanceTextDiagnostics(
     readGraph,
-    projection.project(read, {
-      textMeasurementAdmission: (
-        readGraph as Partial<ResolvedInstanceGeometryGraph>
-      ).textProjection?.admission,
-      invalidatedIds: [...sourcePatches.keys()],
-      previousContainerSizes,
-      ...(editingNodeId
-        ? {
-            activeTextCreationProperties: {
-              nodeId: editingNodeId,
-              value: state.getCreationProperties('text'),
-            },
-          }
-        : {}),
-    }),
+    projection.project(
+      read,
+      {
+        textMeasurementAdmission: (
+          readGraph as Partial<ResolvedInstanceGeometryGraph>
+        ).textProjection?.admission,
+        invalidatedIds,
+        previousContainerSizes,
+        ...(prepared && reuse?.prepared
+          ? { plannedWorklist: reuse.prepared.worklist }
+          : {}),
+        ...(editingNodeId
+          ? {
+              activeTextCreationProperties: {
+                nodeId: editingNodeId,
+                value: state.getCreationProperties('text'),
+              },
+            }
+          : {}),
+      },
+      prepared,
+    ),
   );
   // Instances resolve lazily, so a rejection is only known once the scope is read.
   if (instanceResolutionRejection(readGraph) !== undefined) return null;
@@ -2044,7 +2151,17 @@ export class SceneGeometrySystem implements EngineSystem {
         );
         this.dependencyForest = null;
       } else {
-        const forest = this.dependencyForest;
+        // The index a whole-scene projection left is this page before the
+        // frame's changes: its forest needs only the touched roots re-indexed.
+        const forest =
+          this.dependencyForest ??
+          (this.dependencyGraph &&
+          this.dependencyStructuralVersion !== undefined &&
+          !this.geometryDeferred
+            ? (this.dependencyForest = GeometryDependencyForest.adopt(
+                this.dependencyGraph,
+              ))
+            : null);
         if (forest && dirty && !dirty.nodes.has(ALL_SENTINEL)) {
           // Re-index the page roots the frame's changes left or entered.
           const roots = new Set<string>();

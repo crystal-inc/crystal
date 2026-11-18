@@ -84,21 +84,62 @@ export function wireInputAndWakeSources(
     wake,
   } = deps;
 
-  let lastView = '';
+  // This runs on every pointer move and every state change, so it must not
+  // cost the size of the selection: the id list is rebuilt only when the
+  // selection VALUE changes, and "did the view change" compares the parts
+  // instead of serializing the whole view.
+  let lastSelection: ReturnType<CanvasStateProvider["getSelection"]> | null = null;
+  let lastSelectedIds: readonly string[] = [];
+  let lastPublished: {
+    pageId: string;
+    cursorX: number | null;
+    cursorY: number | null;
+    selectedIds: readonly string[];
+    tool: string;
+  } | null = null;
   const publishView = () => {
     if (!presence.publishLocalViewState) return;
     const screen = pointer.screenPosition();
     const cursor = screen ? screenToWorld(screen.x, screen.y, state.getViewport()) : null;
-    const view = {
-      pageId: state.getActivePageId(),
-      cursor,
-      selectedNodeIds: [...selectedNodeIds(state.getSelection())],
-      tool: state.getActiveTool().activeTool,
+    const selection = state.getSelection();
+    if (selection !== lastSelection) {
+      const ids = [...selectedNodeIds(selection)];
+      lastSelection = selection;
+      // Two selection values naming the same ids are one published view.
+      if (
+        ids.length !== lastSelectedIds.length ||
+        ids.some((id, index) => id !== lastSelectedIds[index])
+      ) {
+        lastSelectedIds = ids;
+      }
+    }
+    const pageId = state.getActivePageId();
+    const tool = state.getActiveTool().activeTool;
+    const cursorX = cursor ? cursor.x : null;
+    const cursorY = cursor ? cursor.y : null;
+    if (
+      lastPublished !== null &&
+      lastPublished.pageId === pageId &&
+      lastPublished.cursorX === cursorX &&
+      lastPublished.cursorY === cursorY &&
+      lastPublished.selectedIds === lastSelectedIds &&
+      lastPublished.tool === tool
+    ) {
+      return;
+    }
+    lastPublished = {
+      pageId,
+      cursorX,
+      cursorY,
+      selectedIds: lastSelectedIds,
+      tool,
     };
-    const key = JSON.stringify(view);
-    if (key === lastView) return;
-    lastView = key;
-    presence.publishLocalViewState(view);
+    presence.publishLocalViewState({
+      pageId,
+      cursor,
+      selectedNodeIds: lastSelectedIds as string[],
+      tool,
+    });
   };
   const trackPointer = (event: PointerEvent) => {
     if (pointer.track(event, canvas)) onProgramPointerChange();

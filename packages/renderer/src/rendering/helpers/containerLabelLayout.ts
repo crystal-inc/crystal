@@ -210,6 +210,19 @@ export interface LayoutContainerLabelsInputs {
   pill: ContainerLabelPillTheme;
   /** Measure the rendered extent of `text` at `fontSize` (CSS px). */
   measure: (text: string, fontSize: number) => LabelMeasure;
+  /**
+   * The screen rectangle (CSS px, at `viewport`) labels are laid out for; a
+   * label anchored farther out than its own edge length is not laid out at
+   * all. Without it every label of the page is measured, truncated and
+   * collision-tested — on a page of thousands of containers, seconds of text
+   * measurement for names that are nowhere near the screen. The owner lays
+   * out again when the camera leaves the window it asked for.
+   *
+   * A label outside the window cannot suppress one inside it, so a chain of
+   * overlapping labels long enough to cross the window's margin may keep a
+   * label the whole-page pass would have dropped.
+   */
+  window?: { x: number; y: number; width: number; height: number };
 }
 
 export interface PreparedContainerLabel {
@@ -259,6 +272,80 @@ export function prepareContainerLabels(
   return pending;
 }
 
+/** Room for a label's own height and its gap off the edge it hangs from. */
+const LABEL_WINDOW_SLACK_PX = 64;
+
+/**
+ * How interaction paints one label: whether it reads as selected or hovered,
+ * and the colour that follows. Everything else about a laid-out label — where
+ * it sits, what it says, whether it survived the collision pass — is
+ * independent of the selection.
+ */
+function labelInteraction(
+  id: string,
+  node: BaseNode,
+  hasPill: boolean,
+  {
+    graph,
+    selectedIds,
+    hoveredId,
+    colors,
+    pill,
+  }: Pick<
+    LayoutContainerLabelsInputs,
+    'graph' | 'selectedIds' | 'hoveredId' | 'colors' | 'pill'
+  >,
+): { selected: boolean; hovered: boolean; color: number } {
+  // A selected container carries its descendants, including their labels.
+  const selected =
+    selectedIds.has(id) ||
+    graph.getAncestors(id).some((ancestor) => selectedIds.has(ancestor.id));
+  const hovered = hoveredId === id;
+  const resolved = resolveNodeInteractionColor(
+    graph,
+    node,
+    selected || hovered,
+    colors,
+  );
+  return {
+    selected,
+    hovered,
+    // An idle tag reads in its own ink; interaction keeps the shared accent.
+    color: hasPill && resolved === colors.ordinary.idle ? pill.ink : resolved,
+  };
+}
+
+/**
+ * Re-resolve only the interaction paint of an existing layout. A selection or
+ * hover change moves no label and drops none, so repeating the measuring,
+ * truncating and collision pass for it spends a frame's budget on a large
+ * document to change one colour. Labels whose node is gone are left as they
+ * were laid out; the next real layout drops them.
+ */
+export function restyleContainerLabels(
+  laid: readonly LaidOutContainerLabel[],
+  inputs: Pick<
+    LayoutContainerLabelsInputs,
+    'graph' | 'selectedIds' | 'hoveredId' | 'colors' | 'pill'
+  >,
+): LaidOutContainerLabel[] {
+  return laid.map((label) => {
+    const node = inputs.graph.getNode(label.nodeId);
+    if (!node) return label;
+    const next = labelInteraction(
+      label.nodeId,
+      node,
+      label.pill !== null,
+      inputs,
+    );
+    return next.selected === label.selected &&
+      next.hovered === label.hovered &&
+      next.color === label.color
+      ? label
+      : { ...label, ...next };
+  });
+}
+
 /**
  * The single container-label layout pass used by `collectContainerLabelsChrome`.
  * Walks every eligible node, resolves where its name sits through the shared
@@ -298,7 +385,7 @@ export function layoutPreparedContainerLabels(
   pending: readonly PreparedContainerLabel[],
   inputs: LayoutContainerLabelsInputs,
 ): LaidOutContainerLabel[] {
-  const { graph, viewport, selectedIds, hoveredId, colors, measure } = inputs;
+  const { viewport, measure, window } = inputs;
   const pillTheme = inputs.pill;
   // Phase 2: per label, resolve color + truncate + collision-check.
   //
@@ -321,6 +408,17 @@ export function layoutPreparedContainerLabels(
 
   for (const { id, node, placement } of pending) {
     const screen = projectBoxLabelPlacement(placement, viewport);
+    if (window) {
+      // The name runs along its edge from the anchor: reach is one edge length.
+      const reach = screen.edgeLengthPx + LABEL_WINDOW_SLACK_PX;
+      if (
+        screen.anchor.x < window.x - reach ||
+        screen.anchor.x > window.x + window.width + reach ||
+        screen.anchor.y < window.y - reach ||
+        screen.anchor.y > window.y + window.height + reach
+      )
+        continue;
+    }
     const display = getDisplayConfig(node);
     const fontSize = display.containerLabelFontSizePx;
     const pill: ContainerLabelPill | null =
@@ -352,22 +450,11 @@ export function layoutPreparedContainerLabels(
     // paint a label wider than the frame it names. That is the only floor.
     if (textBudget < measure(LABEL_ELLIPSIS, fontSize).width) continue;
 
-    // A selected container carries its descendants, including their labels.
-    const isSelected =
-      selectedIds.has(id) ||
-      graph.getAncestors(id).some((ancestor) => selectedIds.has(ancestor.id));
-    const isHovered = hoveredId === id;
-    const resolvedColor = resolveNodeInteractionColor(
-      graph,
-      node,
-      isSelected || isHovered,
-      colors,
-    );
-    // An idle tag reads in its own ink; interaction keeps the shared accent.
-    const color =
-      pill && resolvedColor === colors.ordinary.idle
-        ? pillTheme.ink
-        : resolvedColor;
+    const {
+      selected: isSelected,
+      hovered: isHovered,
+      color,
+    } = labelInteraction(id, node, pill !== null, inputs);
 
     // Truncate the name to fit that edge. `truncateToWidth`'s strict-< guard
     // truncates at exact-equal widths (sub-pixel clip safety), matching the

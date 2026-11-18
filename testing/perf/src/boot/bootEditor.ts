@@ -57,6 +57,11 @@ export async function bootEditor(opts: {
   width: number;
   height: number;
   dpr: number;
+  /**
+   * Open this captured document instead of a fresh one: the editor then meets
+   * the scene the way it meets a file being opened, not one built under it.
+   */
+  snapshot?: Parameters<typeof WorkspaceDoc.createEphemeralFromSnapshot>[0];
 }): Promise<BootedEditor> {
   const surface = installJsdomStubs({
     width: opts.width,
@@ -75,11 +80,13 @@ export async function bootEditor(opts: {
 
   let doc: WorkspaceDoc;
   try {
-    doc = await WorkspaceDoc.createEphemeral({
-      workspaceId: opts.workspaceId,
-      workspaceName: opts.workspaceId,
-      clientId: 1,
-    });
+    doc = opts.snapshot
+      ? await WorkspaceDoc.createEphemeralFromSnapshot(opts.snapshot)
+      : await WorkspaceDoc.createEphemeral({
+          workspaceId: opts.workspaceId,
+          workspaceName: opts.workspaceId,
+          clientId: 1,
+        });
   } catch (error) {
     frameQueue.restore();
     surface.restore();
