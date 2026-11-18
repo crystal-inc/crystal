@@ -20,6 +20,9 @@ import { nextPageName } from '../operations/pages/nextPageName';
 import { neighborPageId } from '../operations/pages/neighborPageId';
 import { useCanvasPageStore, useCanvasPorts } from './useCanvasState';
 import { useEditorNavigationIntent } from './useEditorNavigationIntent';
+import { useOptionalEditorTabsOwner } from './useEditorTabs';
+import { isWorkspacePage } from '../editor-tabs/editorTabs';
+import { tabAfterLeaving } from '../editor-tabs/tabActivationHistory';
 
 interface PageInfo {
   id: string;
@@ -39,6 +42,7 @@ function pageInfo(p: WorkspacePage): PageInfo {
 export function usePageActions() {
   const ports = useCanvasPorts();
   const captureNavigation = useEditorNavigationIntent();
+  const tabs = useOptionalEditorTabsOwner()?.controller;
   const doc = useWorkspaceDoc();
   const setActivePageId = useCanvasPageStore((s) => s.setActivePageId);
 
@@ -55,17 +59,34 @@ export function usePageActions() {
   );
 
   /**
-   * Deleting the active page hands over to its neighbour — `preferredNextId`
-   * when the caller knows better (the next OPEN tab), else the next surviving
-   * page in document order — never back to the first page of the document.
+   * Deleting the active page returns to the last visited surviving page.
+   * Use the existing page fallback when the strip has no matching history.
    */
   const removePages = useCallback(
     (ids: readonly string[], preferredNextId?: string | null) => {
       const removing = new Set(ids);
       const activeId = ports.page.getState().activePageId;
       runWorkspaceAction(doc, 'Delete pages', () => {
+        const snapshot = tabs?.getSnapshot();
+        const workspace =
+          snapshot?.contextWorkspaceKey ?? snapshot?.contextWorkspaceId;
+        const remaining =
+          snapshot?.tabs.flatMap((tab) =>
+            tab.resource.kind === 'canvas' &&
+            isWorkspacePage(tab, workspace ?? undefined) &&
+            doc.getPage(tab.resource.pageId) &&
+            !removing.has(tab.resource.pageId)
+              ? [{ id: tab.id, pageId: tab.resource.pageId }]
+              : [],
+          ) ?? [];
+        const recent = tabAfterLeaving(
+          snapshot?.tabActivationHistory,
+          remaining.map(({ id }) => id),
+          undefined,
+        );
         const nextId =
-          preferredNextId && !removing.has(preferredNextId)
+          remaining.find(({ id }) => id === recent)?.pageId ??
+          (preferredNextId && !removing.has(preferredNextId)
             ? preferredNextId
             : activeId === null
               ? null
@@ -73,13 +94,13 @@ export function usePageActions() {
                   doc.getPages().map((page) => page.id),
                   activeId,
                   removing,
-                );
+                ));
         doc.removePages(ids);
         if (activeId !== null && removing.has(activeId))
           setActivePageId(nextId);
       }).catch((e) => console.error('Delete pages failed:', e));
     },
-    [doc, setActivePageId, ports],
+    [doc, setActivePageId, ports, tabs],
   );
 
   const removePage = useCallback(

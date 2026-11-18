@@ -17,14 +17,21 @@ export function mountEmptyCanvasMark(session: CanvasSession): () => void {
   const { viewport, viewportSize } = session.binding.state;
   let scene: LocalScene | null = null;
   let owned: OwnedLocalScene | null = null;
+  let offScene: (() => void) | undefined;
 
   const draw = () => {
     if (session.signal.aborted) return;
     const current = session.getLocalScene();
     if (current !== scene) {
+      offScene?.();
       owned?.clear();
       owned = null;
       scene = current;
+      offScene = scene?.subscribe((change) => {
+        if (change.kind !== 'rebind') return;
+        owned = null;
+        draw();
+      });
     }
     if (!scene) return;
     const size = viewportSize.getState();
@@ -52,6 +59,7 @@ export function mountEmptyCanvasMark(session: CanvasSession): () => void {
   draw();
   return () => {
     for (const unsubscribe of unsubscribers) unsubscribe();
+    offScene?.();
     owned?.clear();
     owned = null;
     scene = null;
