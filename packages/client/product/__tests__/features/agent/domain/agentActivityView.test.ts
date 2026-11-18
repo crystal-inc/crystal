@@ -627,7 +627,7 @@ describe('agent activity view', () => {
     expect(view(events).current?.label).toBe('Editing');
   });
 
-  it('returns to thinking when an image tool fails, retaining its failed card', () => {
+  it('returns to thinking and hides the card when an image tool fails', () => {
     const events = [
       started,
       event(2, {
@@ -650,9 +650,7 @@ describe('agent activity view', () => {
       }),
     ]);
     expect(failed.current?.label).toBe('Thinking…');
-    expect(workItems(failed)).toMatchObject([
-      { kind: 'tool', status: 'failed' },
-    ]);
+    expect(workItems(failed)).toEqual([]);
   });
 
   it.each(['read', 'native:claude:Write', 'native:codex:exec_command'])(
@@ -927,7 +925,7 @@ describe('activity phase continuity', () => {
     );
   });
 
-  it('does not retain a failed priority tool', () => {
+  it('clears the phase and hides the card when a priority tool fails', () => {
     const activity = view([
       started,
       reading,
@@ -939,9 +937,7 @@ describe('activity phase continuity', () => {
       }),
     ]);
     expect(activity.current?.label).toBe('Thinking…');
-    expect(workItems(activity)).toContainEqual(
-      expect.objectContaining({ name: 'read', status: 'failed' }),
-    );
+    expect(workItems(activity)).toEqual([]);
   });
 
   it.each<AgentSessionEventPayload>([

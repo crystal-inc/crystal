@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::modifiers::Modifiers;
-use super::paint_data::Paint;
+use super::paint_data::{BlendMode, EffectKind, Paint};
 use super::shape::{Kind, Shape};
 use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
@@ -106,7 +106,9 @@ pub struct ShapesPool {
     text_count: usize,
     image_count: usize,
     instance_count: usize,
+    slice_count: usize,
     effect_node_count: usize,
+    backdrop_or_spatial_filter_count: usize,
     // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: O(nodes-per-kind), not O(scene) idle pre-pass).
     // The counts above answer "does the scene have ANY node of this category?" in O(1)
     // — but when the answer is yes, the pre-pass still needed `pool.ids()` (whole-pool
@@ -149,6 +151,28 @@ fn has_visible_effect(shape: &Shape) -> bool {
     shape.effects.iter().any(|e| e.visible)
 }
 
+fn has_backdrop_or_spatial_filter(shape: &Shape) -> bool {
+    let reads_backdrop = |mode| !matches!(mode, BlendMode::Normal | BlendMode::PassThrough);
+    let span_fills = shape
+        .text
+        .iter()
+        .flat_map(|text| &text.paragraphs)
+        .flat_map(|paragraph| &paragraph.spans)
+        .flat_map(|span| &span.fills);
+    reads_backdrop(shape.blend_mode)
+        || shape
+            .fills
+            .iter()
+            .chain(span_fills)
+            .any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
+        || shape.strokes.iter().any(|stroke| stroke.visible && reads_backdrop(stroke.blend_mode))
+        || shape.effects.iter().any(|effect| {
+            effect.visible
+                && (reads_backdrop(effect.blend_mode)
+                    || matches!(effect.kind, EffectKind::Blur | EffectKind::BackgroundBlur | EffectKind::Program))
+        })
+}
+
 fn has_visible_image_fill(shape: &Shape) -> bool {
     shape
         .fills
@@ -174,7 +198,9 @@ impl ShapesPool {
             text_count: 0,
             image_count: 0,
             instance_count: 0,
+            slice_count: 0,
             effect_node_count: 0,
+            backdrop_or_spatial_filter_count: 0,
             text_ids: HashSet::new(),
             image_ids: HashSet::new(),
             image_fill_ids: HashSet::new(),
@@ -219,7 +245,9 @@ impl ShapesPool {
         self.text_count = 0;
         self.image_count = 0;
         self.instance_count = 0;
+        self.slice_count = 0;
         self.effect_node_count = 0;
+        self.backdrop_or_spatial_filter_count = 0;
         self.text_ids.clear();
         self.image_ids.clear();
         self.image_fill_ids.clear();
@@ -443,14 +471,15 @@ impl ShapesPool {
             // reflected exactly (the kind/effects may differ between versions).
             let new_kind = shape.kind.clone();
             let new_has_effect = has_visible_effect(&shape);
+            let new_filter = has_backdrop_or_spatial_filter(&shape);
             let new_variants = shape.drawn_variants();
             let new_has_image_fill = has_visible_image_fill(&shape);
             let old = std::mem::replace(&mut self.shapes[idx], shape);
             let old_kind = old.kind.clone();
             let old_has_effect = has_visible_effect(&old);
             let old_has_image_fill = has_visible_image_fill(&old);
-            self.adjust_counts(&old_kind, old_has_effect, -1);
-            self.adjust_counts(&new_kind, new_has_effect, 1);
+            self.adjust_counts(&old_kind, old_has_effect, has_backdrop_or_spatial_filter(&old), -1);
+            self.adjust_counts(&new_kind, new_has_effect, new_filter, 1);
             self.adjust_buckets(id, &old_kind, old_has_effect, -1);
             self.adjust_buckets(id, &new_kind, new_has_effect, 1);
             self.adjust_image_fill_bucket(id, old_has_image_fill, -1);
@@ -462,7 +491,7 @@ impl ShapesPool {
             let ins_has_effect = has_visible_effect(&shape);
             let ins_variants = shape.drawn_variants();
             let ins_has_image_fill = has_visible_image_fill(&shape);
-            self.adjust_counts(&ins_kind, ins_has_effect, 1);
+            self.adjust_counts(&ins_kind, ins_has_effect, has_backdrop_or_spatial_filter(&shape), 1);
             self.adjust_buckets(id, &ins_kind, ins_has_effect, 1);
             self.adjust_image_fill_bucket(id, ins_has_image_fill, 1);
             self.adjust_variant_index(id, &ins_variants, 1);
@@ -548,13 +577,14 @@ impl ShapesPool {
         // Drop this shape's contribution to the per-kind / per-feature counts +
         // buckets (both in lockstep — the bucket must never retain a removed id).
         let victim = &self.shapes[idx];
-        let (vkind, vhas_effect, vhas_image_fill, vvariants) = (
+        let (vkind, vhas_effect, vhas_image_fill, vfilter, vvariants) = (
             victim.kind.clone(),
             has_visible_effect(victim),
             has_visible_image_fill(victim),
+            has_backdrop_or_spatial_filter(victim),
             victim.drawn_variants(),
         );
-        self.adjust_counts(&vkind, vhas_effect, -1);
+        self.adjust_counts(&vkind, vhas_effect, vfilter, -1);
         self.adjust_buckets(id, &vkind, vhas_effect, -1);
         self.adjust_image_fill_bucket(id, vhas_image_fill, -1);
         self.adjust_variant_index(id, &vvariants, -1);
