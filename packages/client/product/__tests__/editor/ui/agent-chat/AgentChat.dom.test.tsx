@@ -1040,67 +1040,70 @@ describe('AgentChat compounds', () => {
     expect(actions.stop).toHaveBeenCalledOnce();
   });
 
-  it.each(['button', 'Enter'] as const)('sends a draft after Stop via %s', async (via) => {
-    const user = userEvent.setup();
-    const chat = value();
-    let acceptSend!: () => void;
-    const sendAccepted = new Promise<void>((resolve) => {
-      acceptSend = resolve;
-    });
-    const resume = vi.fn();
-    const send = vi.fn(async (_text: string) => sendAccepted);
-    function Conversation() {
-      const [paused, setPaused] = useState(false);
-      const [sending, setSending] = useState(false);
-      const [draft, setDraft] = useState('');
-      const state = {
-        ...chat.state,
-        running: !paused,
-        paused,
-        sending,
-        draft,
-        selectedModelId: 'model',
-      };
-      const chatActions = {
-        ...chat.actions,
-        setDraft,
-        stop: () => setPaused(true),
-        resume,
-        send: async (text: string) => {
-          setSending(true);
-          await send(text);
-          setSending(false);
-          setPaused(false);
-          setDraft('');
-          return true;
-        },
-      };
-      return (
-        <AgentChat.Provider value={{ ...chat, state, actions: chatActions }}>
-          <AgentChat.Composer />
-        </AgentChat.Provider>
+  it.each(['button', 'Enter'] as const)(
+    'sends a draft after Stop via %s',
+    async (via) => {
+      const user = userEvent.setup();
+      const chat = value();
+      let acceptSend!: () => void;
+      const sendAccepted = new Promise<void>((resolve) => {
+        acceptSend = resolve;
+      });
+      const resume = vi.fn();
+      const send = vi.fn(async (_text: string) => sendAccepted);
+      function Conversation() {
+        const [paused, setPaused] = useState(false);
+        const [sending, setSending] = useState(false);
+        const [draft, setDraft] = useState('');
+        const state = {
+          ...chat.state,
+          running: !paused,
+          paused,
+          sending,
+          draft,
+          selectedModelId: 'model',
+        };
+        const chatActions = {
+          ...chat.actions,
+          setDraft,
+          stop: () => setPaused(true),
+          resume,
+          send: async (text: string) => {
+            setSending(true);
+            await send(text);
+            setSending(false);
+            setPaused(false);
+            setDraft('');
+            return true;
+          },
+        };
+        return (
+          <AgentChat.Provider value={{ ...chat, state, actions: chatActions }}>
+            <AgentChat.Composer />
+          </AgentChat.Provider>
+        );
+      }
+      render(<Conversation />);
+
+      const primary = screen.getByRole('button', { name: 'Stop generation' });
+      await user.click(primary);
+      expect(screen.getByRole('button', { name: 'Resume generation' })).toBe(
+        primary,
       );
-    }
-    render(<Conversation />);
+      expect(primary.querySelector('path[fill="currentColor"]')).not.toBeNull();
 
-    const primary = screen.getByRole('button', { name: 'Stop generation' });
-    await user.click(primary);
-    expect(screen.getByRole('button', { name: 'Resume generation' })).toBe(
-      primary,
-    );
-    expect(primary.querySelector('path[fill="currentColor"]')).not.toBeNull();
-
-    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
-    await user.type(prompt, 'Follow-up request');
-    expect(screen.getByRole('button', { name: 'Send' })).toBe(primary);
-    if (via === 'Enter') await user.keyboard('{Enter}');
-    else await user.click(primary);
-    expect(send).toHaveBeenCalledExactlyOnceWith('Follow-up request');
-    expect(resume).not.toHaveBeenCalled();
-    expect(primary).toHaveProperty('disabled', true);
-    await act(async () => acceptSend());
-    expect(prompt.textContent).toBe('');
-  });
+      const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
+      await user.type(prompt, 'Follow-up request');
+      expect(screen.getByRole('button', { name: 'Send' })).toBe(primary);
+      if (via === 'Enter') await user.keyboard('{Enter}');
+      else await user.click(primary);
+      expect(send).toHaveBeenCalledExactlyOnceWith('Follow-up request');
+      expect(resume).not.toHaveBeenCalled();
+      expect(primary).toHaveProperty('disabled', true);
+      await act(async () => acceptSend());
+      expect(prompt.textContent).toBe('');
+    },
+  );
 
   it('shows stopped time and keeps paused history visible without a live indicator', () => {
     const chat = value();
@@ -1131,7 +1134,9 @@ describe('AgentChat compounds', () => {
 
     expect(screen.getByRole('timer').textContent).toContain('Stopped after 6s');
     expect(screen.getByText('Partial answer.').closest('details')).toBeNull();
-    expect(screen.queryByRole('status', { name: 'Current activity' })).toBeNull();
+    expect(
+      screen.queryByRole('status', { name: 'Current activity' }),
+    ).toBeNull();
   });
 
   it('keeps main messages outside the dotted activity history and shows only the latest live action', () => {
@@ -1554,42 +1559,75 @@ describe('AgentChat compounds', () => {
   it('shows the stopped time and partial response inline after switching models', () => {
     const chat = value();
     const log: [string, AgentSessionEventPayload][] = [
-      ['previous', {
-        kind: 'turn.queued', ordinal: 1, text: 'Original request', attachmentIds: [],
-      }],
+      [
+        'previous',
+        {
+          kind: 'turn.queued',
+          ordinal: 1,
+          text: 'Original request',
+          attachmentIds: [],
+        },
+      ],
       ['previous', { kind: 'turn.started', ordinal: 1 }],
-      ['previous', { kind: 'message.delta', step: 0, attempt: 1, delta: 'Partial response' }],
+      [
+        'previous',
+        {
+          kind: 'message.delta',
+          step: 0,
+          attempt: 1,
+          delta: 'Partial response',
+        },
+      ],
       ['previous', { kind: 'turn.paused' }],
       ['previous', { kind: 'turn.cancelled' }],
-      ['next', {
-        kind: 'turn.queued', ordinal: 2, text: 'Continue with the new model', attachmentIds: [],
-      }],
+      [
+        'next',
+        {
+          kind: 'turn.queued',
+          ordinal: 2,
+          text: 'Continue with the new model',
+          attachmentIds: [],
+        },
+      ],
       ['next', { kind: 'turn.started', ordinal: 2 }],
       ['next', { kind: 'turn.cancelled' }],
     ];
-    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, log.map(([turnId, payload], index) => ({
-      seq: index + 1,
-      turnId,
-      sessionPath: [],
-      createdAt: new Date(Date.UTC(2026, 10, 13, 13, 0, index)).toISOString(),
-      payload,
-    })));
+    const timeline = foldAgentEvents(
+      EMPTY_AGENT_TIMELINE,
+      log.map(([turnId, payload], index) => ({
+        seq: index + 1,
+        turnId,
+        sessionPath: [],
+        createdAt: new Date(Date.UTC(2026, 10, 13, 13, 0, index)).toISOString(),
+        payload,
+      })),
+    );
     const turns = buildAgentChatView({ timeline, pending: [] });
     const { container } = render(
       <AgentChat.Provider value={{ ...chat, state: { ...chat.state, turns } }}>
         <AgentChat.Timeline />
       </AgentChat.Provider>,
     );
-    const previous = within(container.querySelector('[data-agent-turn="previous"]')!);
+    const previous = within(
+      container.querySelector('[data-agent-turn="previous"]')!,
+    );
     expect(previous.getByText('Original request')).toBeTruthy();
-    expect(previous.getByText('Partial response').closest('details')).toBeNull();
+    expect(
+      previous.getByText('Partial response').closest('details'),
+    ).toBeNull();
     expect(previous.queryByText(/The agent was stopped/)).toBeNull();
-    expect(previous.getByRole('timer').textContent).toContain('Stopped after 2s');
+    expect(previous.getByRole('timer').textContent).toContain(
+      'Stopped after 2s',
+    );
 
     const next = within(container.querySelector('[data-agent-turn="next"]')!);
     expect(next.queryByText(/The agent was stopped/)).toBeNull();
     expect(next.getByRole('timer').textContent).toContain('Stopped after 1s');
-    expect(next.queryByRole('group', { name: 'Agent activity' })?.querySelector('details')).toBeNull();
+    expect(
+      next
+        .queryByRole('group', { name: 'Agent activity' })
+        ?.querySelector('details'),
+    ).toBeNull();
   });
 
   it.each([
@@ -2301,7 +2339,10 @@ describe('AgentChat compounds', () => {
         <AgentChat.Composer />
       </AgentChat.Provider>,
     );
-    expect(screen.getByText('stripe.com/pricing')).toBeTruthy();
+    const attachment = screen.getByRole('button', {
+      name: 'Preview stripe.com/pricing',
+    });
+    expect(within(attachment).getByText('#1')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Attach link' })).toBeNull();
     await user.click(
       screen.getByRole('button', { name: 'Remove stripe.com/pricing' }),
@@ -3941,7 +3982,9 @@ it.each(['root', 'child'] as const)(
     expect(
       reply.compareDocumentPosition(moved) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
-    expect(screen.getAllByRole('button', { name: 'Open' })).toHaveLength(1);
+    expect(
+      screen.getAllByRole('button', { name: 'Show preview' }),
+    ).toHaveLength(1);
   },
 );
 
@@ -3998,7 +4041,9 @@ it.each([
       </AgentChat.Provider>,
     );
     expect(screen.getAllByText('Visit preview')).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Open' })).toHaveLength(1);
+    expect(
+      screen.getAllByRole('button', { name: 'Show preview' }),
+    ).toHaveLength(1);
     if (text?.includes('Done.')) {
       const position = screen
         .getByText('Done.')
@@ -4009,59 +4054,122 @@ it.each([
 );
 
 it.each([
-  ['device:claude-code-cli:claude-sonnet-5-5', 'device:claude-code-cli:claude-opus-5-5', true, false],
-  ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', true, true],
-  ['device:claude-code-cli:claude-sonnet-5-5', 'device:codex-cli:gpt-6.1-sol', false, false],
-  ['device:codex-cli:gpt-6.1-sol', 'device:codex-cli:gpt-6.1-terra', true, false],
-  ['crystal:google-vertex:gemini-4-argon', 'crystal:google-vertex:gemini-4-carbon', true, false],
-] as const)('handles confirmation for a model switch from %s to %s with history=%s', async (from, to, hasHistory, confirmation) => {
-  const user = userEvent.setup();
-  const chat = value();
-  const executionLocation = from.startsWith('device:') ? 'device' : 'crystal';
-  render(
-    <AgentChat.Provider value={{
-      ...chat,
-      state: {
-        ...chat.state,
-        turns: hasHistory ? [{
-          turnId: 'previous-turn', userText: 'Create a card',
-          attachmentCount: 0, pending: false, phase: 'completed',
-          timing: null, items: [], outcome: null,
-        }] : [],
-        selectedModelId: from,
-        models: [
-          { id: from, displayName: 'Current model', executionLocation, availability: 'available', vision: true },
-          { id: to, displayName: 'Next model', executionLocation, availability: 'available', vision: true },
-        ],
-      },
-    }}>
-      <AgentChat.Composer />
-    </AgentChat.Provider>,
-  );
-  const pick = async () => {
-    await user.click(screen.getByRole('combobox', { name: 'AI model' }));
-    await user.click(await screen.findByRole('option', { name: /^Next model/ }));
-  };
-  await pick();
-  if (confirmation) {
-    expect(actions.selectModel).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole('dialog', { name: 'Switch to Next model?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Keep current' }));
-    expect(actions.selectModel).not.toHaveBeenCalled();
+  [
+    'device:claude-code-cli:claude-sonnet-5-5',
+    'device:claude-code-cli:claude-opus-5-5',
+    true,
+    false,
+  ],
+  [
+    'device:claude-code-cli:claude-sonnet-5-5',
+    'device:codex-cli:gpt-6.1-sol',
+    true,
+    true,
+  ],
+  [
+    'device:claude-code-cli:claude-sonnet-5-5',
+    'device:codex-cli:gpt-6.1-sol',
+    false,
+    false,
+  ],
+  [
+    'device:codex-cli:gpt-6.1-sol',
+    'device:codex-cli:gpt-6.1-terra',
+    true,
+    false,
+  ],
+  [
+    'crystal:google-vertex:gemini-4-argon',
+    'crystal:google-vertex:gemini-4-carbon',
+    true,
+    false,
+  ],
+] as const)(
+  'handles confirmation for a model switch from %s to %s with history=%s',
+  async (from, to, hasHistory, confirmation) => {
+    const user = userEvent.setup();
+    const chat = value();
+    const executionLocation = from.startsWith('device:') ? 'device' : 'crystal';
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: {
+            ...chat.state,
+            turns: hasHistory
+              ? [
+                  {
+                    turnId: 'previous-turn',
+                    userText: 'Create a card',
+                    attachmentCount: 0,
+                    pending: false,
+                    phase: 'completed',
+                    timing: null,
+                    items: [],
+                    outcome: null,
+                  },
+                ]
+              : [],
+            selectedModelId: from,
+            models: [
+              {
+                id: from,
+                displayName: 'Current model',
+                executionLocation,
+                availability: 'available',
+                vision: true,
+              },
+              {
+                id: to,
+                displayName: 'Next model',
+                executionLocation,
+                availability: 'available',
+                vision: true,
+              },
+            ],
+          },
+        }}
+      >
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    const pick = async () => {
+      await user.click(screen.getByRole('combobox', { name: 'AI model' }));
+      await user.click(
+        await screen.findByRole('option', { name: /^Next model/ }),
+      );
+    };
     await pick();
-    const reopenedDialog = await screen.findByRole('dialog', {
-      name: 'Switch to Next model?',
-    });
-    await user.click(within(reopenedDialog).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(actions.selectModel).not.toHaveBeenCalled();
-    await pick();
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Switch model' }));
-  } else {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  }
-  expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
-});
+    if (confirmation) {
+      expect(actions.selectModel).not.toHaveBeenCalled();
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Switch to Next model?',
+      });
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Keep current' }),
+      );
+      expect(actions.selectModel).not.toHaveBeenCalled();
+      await pick();
+      const reopenedDialog = await screen.findByRole('dialog', {
+        name: 'Switch to Next model?',
+      });
+      await user.click(
+        within(reopenedDialog).getByRole('button', { name: 'Close' }),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(actions.selectModel).not.toHaveBeenCalled();
+      await pick();
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Switch model',
+        }),
+      );
+    } else {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
+  },
+);
 
 it('shows preview progress in chat and keeps project checks inside the disclosure', async () => {
   const chat = value();

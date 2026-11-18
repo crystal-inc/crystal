@@ -23,17 +23,10 @@ import { AiOfferingIdSchema } from './offering';
 import { LocalAiIdSchema } from './id';
 import { LocalAiCanvasRequestSchema } from './canvas';
 import { ManagedProviderSchema } from './providers/identity';
+import { LOCAL_AI_LIMITS } from './limits';
 
 export { LocalAiIdSchema } from './id';
-
-export const LOCAL_AI_LIMITS = Object.freeze({
-  protocolVersion: 1,
-  envelopeBytes: 48 * 1024 * 1024,
-  chunkBytes: 64 * 1024,
-  textCharacters: 1_000_000,
-  // Shared design policy accompanies native turns; syntax and examples remain on demand.
-  nativeInstructionsCharacters: 32_000,
-});
+export { LOCAL_AI_LIMITS } from './limits';
 const counter = z.number().int().nonnegative().safe();
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(LOCAL_AI_LIMITS.textCharacters);

@@ -268,5 +268,6 @@ describe('Dashboard page', () => {
     expect(
       within(actions).getByRole('button', { name: /Import a file/ }),
     ).toBeTruthy();
+    expect(within(actions).getByText('Figma, .crystal, web')).toBeTruthy();
   });
 });

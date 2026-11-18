@@ -1,5 +1,10 @@
-import type { BrowserScreenshotOptions } from '@repo/api-contracts';
+import type {
+  BrowserImage,
+  BrowserScreenshotOptions,
+} from '@repo/api-contracts';
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
+
+export type { BrowserImage };
 
 export interface BrowserHtmlDocument {
   readonly html: string;
@@ -154,11 +159,6 @@ export interface BrowserViewRect {
 /** What the picker's in-page action pill asks the editor to do with the selection. */
 export type BrowserPickerAction = 'insert' | 'copy';
 
-export interface BrowserImage {
-  readonly mediaType: 'image/png' | 'image/jpeg';
-  readonly base64: string;
-}
-
 export interface BrowserSession {
   /** Rejects if native creation fails; the snapshot also reports the error. */
   readonly readiness: Promise<void>;
@@ -245,12 +245,12 @@ export interface BrowserHost {
    * already running as many captures as it allows.
    */
   capturePage?(request: BrowserCaptureRequest): Promise<BrowserCaptureResult>;
-  /** Captures a fresh hidden viewport without adding a browser tab. */
-  screenshotUrl?(
-    url: string,
-    viewport?: { width: number; height: number },
-    signal?: AbortSignal,
-  ): Promise<BrowserImage>;
+  /** Loads a hidden viewport and captures pixels without importing the page. */
+  captureScreenshot?(
+    request: BrowserPrepareRequest,
+  ): Promise<
+    { readonly ok: true; readonly image: BrowserImage } | BrowserCaptureFailure
+  >;
   /**
    * Opens and prepares a fresh, hidden load of a page for element captures. Present with
    * `capturePage`, where the host can keep a prepared page. Never rejects.

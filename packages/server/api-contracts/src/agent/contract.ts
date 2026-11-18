@@ -33,10 +33,23 @@ export const AgentTurnIdSchema = z.string().regex(AGENT_ID_PATTERN);
 /** An attachment of this session, created by completing an upload or attaching a URL. */
 export const AgentAttachmentIdSchema = z.string().regex(AGENT_ID_PATTERN);
 
-export const AGENT_MESSAGE_MAX_CHARS = 20_000;
+export const AGENT_MESSAGE_MAX_CHARS = 1_048_576;
 export const AGENT_MAX_ATTACHMENTS = 8;
 export const AGENT_MAX_SELECTED_IDS = 256;
 export const AGENT_MAX_UNDOABLE_TURNS = 10_000;
+
+export function hasAtMostCodePoints(text: string, limit: number): boolean {
+  if (text.length <= limit) return true;
+  if (text.length > limit * 2) return false;
+  let count = 0;
+  for (const _character of text) {
+    if (++count > limit) return false;
+  }
+  return true;
+}
+
+const messageTextFits = (text: string) =>
+  hasAtMostCodePoints(text, AGENT_MESSAGE_MAX_CHARS);
 
 const DocumentIdSchema = z.string().trim().min(1).max(512);
 const NodeIdSchema = z.string().min(1).max(512);
@@ -290,7 +303,7 @@ export const AgentSendMessageInputSchema = z
   .object({
     sessionId: AgentSessionIdSchema,
     model: AgentSessionModelChoiceSchema.optional(),
-    text: z.string().trim().min(1).max(AGENT_MESSAGE_MAX_CHARS),
+    text: z.string().trim().min(1).refine(messageTextFits),
     presentation: AgentMessagePresentationSchema.optional(),
     attachmentIds: z
       .array(AgentAttachmentIdSchema)
@@ -347,7 +360,7 @@ export const AgentSessionEventPayloadSchema = z
         kind: z.literal('turn.queued'),
         editorContext: AgentEditorContextSchema.optional(),
         ordinal: z.number().int().min(1),
-        text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
+        text: z.string().refine(messageTextFits),
         presentation: AgentMessagePresentationSchema.optional(),
         fileMentions: z
           .array(AgentFileMentionSchema)
@@ -368,7 +381,7 @@ export const AgentSessionEventPayloadSchema = z
         kind: z.literal('message.received'),
         pending: z.literal(true).optional(),
         messageId: AgentTurnIdSchema,
-        text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
+        text: z.string().refine(messageTextFits),
         presentation: AgentMessagePresentationSchema.optional(),
         fileMentions: z
           .array(AgentFileMentionSchema)

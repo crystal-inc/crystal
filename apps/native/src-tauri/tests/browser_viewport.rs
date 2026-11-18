@@ -6,7 +6,7 @@ mod types;
 #[cfg(target_os = "macos")]
 use types::{
     BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect, BrowserScreenshotOptions, BrowserState,
-    DocumentRect, PickedElement, PickerAction,
+    DocumentRect, PickedElement, PickerAction, ScreenshotViewport, UserViewport,
 };
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/asset_fetch.rs"]
@@ -111,18 +111,6 @@ fn main() {
         html: "<!doctype html><title>Live viewport</title><style>html,body{margin:0;background:rgb(255,0,0)}</style><script>window.captureState=1</script>".into(),
         title: "Live viewport".into(),
     }).unwrap();
-    native::update_view(
-        "live",
-        BrowserRect {
-            x: 0.,
-            y: 0.,
-            width: 800.,
-            height: 600.,
-            bottom_corner_radius: 0.,
-        },
-        true,
-    )
-    .unwrap();
     pump(&|| *loaded.lock().unwrap());
     let guest: Retained<WKWebView> = window
         .contentView()
@@ -141,8 +129,7 @@ fn main() {
             "test-shot".into(),
             options,
             Box::new(move |value| *output.lock().unwrap() = Some(value)),
-        )
-        .unwrap();
+        )?;
         pump(&|| result.lock().unwrap().is_some());
         let value = result.lock().unwrap().take().unwrap();
         value
@@ -172,6 +159,45 @@ fn main() {
             color.blueComponent(),
         ]
     };
+    let unplaced_container = unsafe { guest.superview() }.unwrap();
+    assert!(unplaced_container.isHidden());
+    let user_viewport = BrowserScreenshotOptions {
+        viewport: Some(ScreenshotViewport::Named(UserViewport::User)),
+        ..Default::default()
+    };
+    assert!(capture_raw(user_viewport.clone())
+        .unwrap_err()
+        .contains("the tab has no pane bounds"));
+    assert_eq!(
+        capture(),
+        [1., 0., 0.],
+        "a cold hidden tab paints at the default viewport without having a pane"
+    );
+    assert!(unplaced_container.isHidden());
+    assert_eq!(
+        unplaced_container.bounds().size,
+        CGSize::new(1., 1.),
+        "the capture does not assign the tab a pane"
+    );
+    assert!(std::ptr::eq(
+        &*unsafe { guest.superview() }.unwrap(),
+        &*unplaced_container
+    ));
+    let pane = BrowserRect {
+        x: 0.,
+        y: 0.,
+        width: 800.,
+        height: 600.,
+        bottom_corner_radius: 0.,
+    };
+    native::update_view("live", pane, false).unwrap();
+    assert_eq!(
+        decode(capture_raw(user_viewport.clone()).unwrap()).size(),
+        CGSize::new(800., 600.),
+        "the user viewport is available in a hidden tab with pane bounds"
+    );
+    assert!(unplaced_container.isHidden());
+    native::update_view("live", pane, true).unwrap();
     assert_eq!(
         capture(),
         [1., 0., 0.],
@@ -247,6 +273,12 @@ fn main() {
         serde_json::json!([800, 600, true]),
         "a scaled Space browser keeps its full-size viewport and media queries"
     );
+    assert_eq!(
+        decode(capture_raw(user_viewport).unwrap()).size(),
+        CGSize::new(800., 600.),
+        "the user screenshot viewport uses the pane's unscaled CSS size"
+    );
+    assert_eq!(unsafe { guest.pageZoom() }, 0.25);
     native::update_view(
         "live",
         BrowserRect { width: 800., height: 600., ..miniature },

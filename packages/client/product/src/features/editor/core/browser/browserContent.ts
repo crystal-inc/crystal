@@ -208,6 +208,10 @@ function ownBrowserContent(
     });
     notify();
   };
+  const ensureSession = () => {
+    if (!runtime.session && !controller.signal.aborted)
+      createSession(initial.url ?? requestedUrl);
+  };
   const adapter: EditorContentAdapter = {
     descriptor,
     signal: controller.signal,
@@ -217,6 +221,7 @@ function ownBrowserContent(
       codeProject: state.codeProject,
       getSnapshot,
       getSession: () => runtime.session,
+      ensureSession,
       ...(initialHtml
         ? {
             refreshPreview: (document: BrowserHtmlDocument) => {
@@ -300,10 +305,9 @@ function ownBrowserContent(
       else await runtime.session?.reload();
     },
     start(onOpenUrl) {
-      if (runtime.session || controller.signal.aborted) return;
-      // Native creation is a mount event, never a side effect of restoring during render.
+      if (controller.signal.aborted) return;
       popup = onOpenUrl;
-      createSession(initial.url ?? requestedUrl);
+      ensureSession();
     },
   };
   return {

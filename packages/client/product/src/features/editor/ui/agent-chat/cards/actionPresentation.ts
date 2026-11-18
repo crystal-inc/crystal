@@ -21,7 +21,11 @@ export const ACTION_PRESENTATION = {
   },
   'open-code-mode': { icon: Code, label: 'Open', pendingLabel: 'Opening…' },
   'open-design-mode': { icon: Frame, label: 'Open', pendingLabel: 'Opening…' },
-  'open-browser': { icon: Globe, label: 'Open', pendingLabel: 'Opening…' },
+  'open-browser': {
+    icon: Globe,
+    label: 'Show preview',
+    pendingLabel: 'Opening…',
+  },
 } satisfies Record<
   CurrentChatComponentArtifact['action']['type'],
   ActionPresentation

@@ -1,16 +1,16 @@
 import { z } from 'zod';
 import {
-  BrowserInputSchema,
+  BrowserWorkspaceInputSchema,
   BrowserExecutionSchema,
-  type BrowserInput,
+  type BrowserWorkspaceInput,
   type BrowserExecution,
 } from '../browser';
 export const BrowserCallSchema = z
   .object({
     workspaceId: z.string().min(1).max(512),
     operationId: z.string().min(1).max(512),
-    input: z.custom<BrowserInput>(
-      (value) => BrowserInputSchema.safeParse(value).success,
+    input: z.custom<BrowserWorkspaceInput>(
+      (value) => BrowserWorkspaceInputSchema.safeParse(value).success,
     ),
   })
   .strict();

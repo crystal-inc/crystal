@@ -78,4 +78,16 @@ describe('component placement', () => {
     };
     expect(placeAgentComponents([child], null).components).toEqual([card]);
   });
+  it('keeps the project action when the same URL is inspected again', () => {
+    const project: Component = {
+      ...card,
+      artifact: { ...card.artifact, references: ['code-project:project-1'] },
+    };
+    expect(placeAgentComponents([project, card], null).components).toEqual([
+      project,
+    ]);
+    expect(placeAgentComponents([card, project], null).components).toEqual([
+      project,
+    ]);
+  });
 });

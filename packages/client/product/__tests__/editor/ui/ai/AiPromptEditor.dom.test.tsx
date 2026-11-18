@@ -164,6 +164,147 @@ it('adds a video copied from Finder through the same attachment path as a picked
   }
 });
 
+it.each(['browser', 'native'] as const)(
+  'shows pasted text as a regular TXT attachment in the %s composer',
+  async (host) => {
+    const restore = host === 'native' ? stubClipboardFiles(async () => []) : undefined;
+    const attach = vi.fn((files: readonly PickedFile[]) => files.map(attachmentFromPickedFile));
+    const text = ' 💪'.repeat(5_000) + 'ą';
+    const onSubmit = vi.fn();
+    function Composer() {
+      const [value, setValue] = useState('');
+      const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>([]);
+      return (
+        <AiChatInput
+          id='composer'
+          value={value}
+          onValueChange={setValue}
+          onSubmit={onSubmit}
+          attachments={attachments}
+          onDraftAttachmentsChange={setAttachments}
+          onAttachFiles={attach}
+        />
+      );
+    }
+    try {
+      render(<Composer />);
+      const input = screen.getByRole('textbox', { name: 'Ask AI' });
+      fireEvent.paste(input, {
+        clipboardData: {
+          files: [],
+          getData: (type: string) => (type === 'text/plain' ? text : ''),
+        },
+      });
+      const fileButton = await within(input).findByRole('button', {
+        name: 'Preview Pasted text.txt',
+      });
+      expect(fileButton.textContent).toBe('TXT #1');
+      const file = await attach.mock.calls[0]![0][0]!.toFile();
+      const contents = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(file);
+      });
+      expect(contents).toBe(text);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\[\[attachment:/));
+    } finally {
+      restore?.();
+    }
+  },
+);
+
+it('keeps a 10,000-code-point clipboard paste in the text field', async () => {
+  const text = '💪'.repeat(10_000);
+  const attach = vi.fn(() => []);
+  const onValueChange = vi.fn();
+  render(<AiChatInput id='composer' value='' onValueChange={onValueChange} onAttachFiles={attach} />);
+  fireEvent.paste(screen.getByRole('textbox', { name: 'Ask AI' }), {
+    clipboardData: {
+      files: [],
+      getData: (type: string) => (type === 'text/plain' ? text : ''),
+    },
+  });
+  await waitFor(() => expect(onValueChange).toHaveBeenCalledWith(text));
+  expect(attach).not.toHaveBeenCalled();
+});
+
+it('stops typing at a million Unicode characters and still accepts file attachments', async () => {
+  const almostFull = '💪'.repeat(999_999);
+  const full = `${almostFull}ą`;
+  const onSubmit = vi.fn();
+  render(<Harness initial={almostFull} onSubmit={onSubmit} attachments={[]} />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  // Simulate the native text mutation observed by the contenteditable editor.
+  async function type(text: string) {
+    await act(async () => {
+      const paragraph = input.querySelector('p')!;
+      paragraph.firstChild!.textContent += text;
+      fireEvent.input(input, { inputType: 'insertText', data: text });
+    });
+  }
+
+  await type('ą');
+  expect(input.textContent?.length).toBe(full.length);
+  await type('b');
+  expect(input.textContent?.length).toBe(full.length);
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(full);
+
+  fireEvent.paste(input, {
+    clipboardData: {
+      files: [],
+      getData: (type: string) => (type === 'text/plain' ? 'x'.repeat(10_001) : ''),
+    },
+  });
+  expect(within(input).getByRole('button', { name: 'Preview photo.png' })).toBeTruthy();
+});
+
+it('enforces the same invisible limit in the plain prompt field', () => {
+  const full = '💪'.repeat(1_000_000);
+  const onValueChange = vi.fn();
+  const inputProps = { id: 'composer', onValueChange };
+  const { rerender } = render(<AiChatInput {...inputProps} value='' />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  fireEvent.change(input, { target: { value: full } });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith(full);
+  rerender(<AiChatInput {...inputProps} value={full} />);
+  fireEvent.change(input, { target: { value: `${full}x` } });
+  expect(onValueChange).toHaveBeenCalledTimes(1);
+  expect(input).toHaveProperty('value', full);
+});
+
+it('lets a restored rich-text draft shrink while still over the limit', async () => {
+  const oversized = '💪'.repeat(1_000_002);
+  render(<Harness initial={oversized} attachments={[]} />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  const shorter = oversized.slice(2);
+  const editText = async (text: string) => {
+    await act(async () => {
+      input.querySelector('p')!.firstChild!.textContent = text;
+      fireEvent.input(input);
+    });
+  };
+
+  await editText(shorter);
+  expect(input.textContent?.length).toBe(shorter.length);
+  expect(input.textContent === shorter).toBe(true);
+  await editText(shorter.slice(2) + 'ab');
+  expect(input.textContent === shorter).toBe(true);
+});
+
+it('allows shortening a restored oversized plain draft one character at a time', () => {
+  const text = 'x'.repeat(1_000_002);
+  const onValueChange = vi.fn();
+  render(<AiChatInput id='composer' value={text} onValueChange={onValueChange} />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  fireEvent.change(input, { target: { value: text + 'x' } });
+  expect(onValueChange).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: text.slice(1) } });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith(text.slice(1));
+});
+
 it('keeps ordinary text pastes in order when the native clipboard reads finish out of order', async () => {
   let finishFirst!: (files: readonly PickedFile[]) => void;
   const first = new Promise<readonly PickedFile[]>((resolve) => {

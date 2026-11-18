@@ -9,9 +9,11 @@ import {
   LocalFileRequestSchema,
   AgentModelDiscoverySchema,
   BrowserExecutionSchema,
-  BrowserInputSchema,
+  BrowserWorkspaceInputSchema,
   type BrowserExecute,
-  type BrowserInput,
+  type BrowserExecution,
+  type BrowserWorkspaceInspect,
+  type BrowserWorkspaceInput,
   type CodeProject,
   type CodeProjectResult,
   type LocalAiAssignmentFence,
@@ -47,8 +49,19 @@ function nativeError(code: string): Error {
 }
 
 /** IPC serialization may reorder fields; compare the validated command values. */
-function sameBrowserInput(left: BrowserInput, right: BrowserInput): boolean {
+function sameBrowserInput(
+  left: BrowserWorkspaceInput,
+  right: BrowserWorkspaceInput,
+): boolean {
   if (left.action !== right.action) return false;
+  if (left.action === 'inspect' && right.action === 'inspect')
+    return left.url === right.url;
+  if (left.action === 'screenshot_url' && right.action === 'screenshot_url')
+    return (
+      left.url === right.url &&
+      left.viewport?.width === right.viewport?.width &&
+      left.viewport?.height === right.viewport?.height
+    );
   if (left.action === 'open' && right.action === 'open')
     return (
       left.url === right.url &&
@@ -100,7 +113,12 @@ export function createNativeLocalAiHost(
   let identityLifetime = new AbortController();
   const browsers = new Map<
     string,
-    { principalId: string; execute: BrowserExecute; lifetime: AbortController }
+    {
+      principalId: string;
+      execute: BrowserExecute;
+      inspect?: BrowserWorkspaceInspect;
+      lifetime: AbortController;
+    }
   >();
   const projectWorkspaces = new Map<string, CodeProjectWorkspace>();
   const projectListeners = new Set<(ownerId: string) => void>();
@@ -124,7 +142,7 @@ export function createNativeLocalAiHost(
   const executeBrowserWorkspace = async (
     workspaceId: string,
     ownerId: string,
-    input: BrowserInput,
+    input: BrowserWorkspaceInput,
     operationId: string,
     signal?: AbortSignal,
   ) => {
@@ -135,7 +153,7 @@ export function createNativeLocalAiHost(
         'workspace-unavailable: open this workspace in Crystal with this account',
       );
     LocalAiIdSchema.parse(operationId);
-    const checked = BrowserInputSchema.parse(input);
+    const checked = BrowserWorkspaceInputSchema.parse(input);
     const active = AbortSignal.any([
       identityLifetime.signal,
       entry.lifetime.signal,
@@ -143,10 +161,15 @@ export function createNativeLocalAiHost(
       ...(signal ? [signal] : []),
     ]);
     active.throwIfAborted();
-    const result = await untilAborted(
-      entry.execute(checked, operationId, active),
-      active,
-    );
+    const work =
+      checked.action === 'inspect'
+        ? entry.inspect?.(checked.url, operationId, active)
+        : entry.execute(checked, operationId, active);
+    if (!work)
+      throw new Error(
+        'capture-unavailable: the workspace cannot inspect previews',
+      );
+    const result = await untilAborted(work, active);
     active.throwIfAborted();
     available();
     return BrowserExecutionSchema.parse(result);
@@ -269,7 +292,7 @@ export function createNativeLocalAiHost(
           projectWorkspaces.delete(workspaceId);
       };
     },
-    registerBrowserWorkspace(workspaceId, principalId, execute) {
+    registerBrowserWorkspace(workspaceId, principalId, execute, inspect) {
       available();
       LocalAiIdSchema.parse(workspaceId);
       const ownerId = LocalAiIdSchema.parse(principalId);
@@ -280,6 +303,7 @@ export function createNativeLocalAiHost(
       const entry = {
         principalId: ownerId,
         execute,
+        inspect,
         lifetime: new AbortController(),
       };
       browsers.set(workspaceId, entry);
@@ -577,9 +601,7 @@ export function createNativeLocalAiHost(
               throw nativeError('INVALID_BROWSER_REQUEST');
             browserTokens.add(request.requestToken);
             void (async () => {
-              let result:
-                | import('@repo/api-contracts').BrowserExecution
-                | null = null;
+              let result: BrowserExecution | null = null;
               let failure: string | null = null;
               try {
                 result = await executeBrowserWorkspace(

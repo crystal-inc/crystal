@@ -307,7 +307,6 @@ export function useTabPalette({
       void actions
         .openCodeProject({
           id: item.projectId,
-          name: item.title,
           workspaceId: item.workspaceId,
         })
         .then((opened) => {

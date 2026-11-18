@@ -20,6 +20,7 @@ type ComponentProps<
   onAction?: (action: ComponentArtifacts[Component]['action']) => Promise<void>;
   connected?: boolean;
   errorAction?: Readonly<{ label: string; onClick: () => void }>;
+  resolveBrowserUrl?: () => Promise<string>;
 }>;
 type ComponentExecution = Readonly<{
   pending: boolean;

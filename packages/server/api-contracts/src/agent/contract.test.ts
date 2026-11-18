@@ -647,6 +647,7 @@ describe('agent event vocabulary', () => {
 describe('agent procedures', () => {
   it('exposes the exact agent procedure namespace', () => {
     expect(Object.keys(agentContract).sort()).toEqual([
+      'acknowledgeAnalytics',
       'attachUrl',
       'cancelTurn',
       'completeAttachmentUpload',
@@ -657,6 +658,7 @@ describe('agent procedures', () => {
       'listSessions',
       'listUndoableTurns',
       'pauseTurn',
+      'pendingAnalytics',
       'prepareAttachmentUpload',
       'readAttachment',
       'readLookImage',
@@ -780,7 +782,7 @@ describe('agent procedures', () => {
     expect(
       AgentSendMessageInputSchema.safeParse({
         ...parsed,
-        text: 'x'.repeat(20_001),
+        text: 'x'.repeat(1_048_577),
       }).success,
     ).toBe(false);
     expect(
@@ -789,6 +791,20 @@ describe('agent procedures', () => {
         attachmentIds: ['a:b'],
       }).success,
     ).toBe(false);
+  });
+
+  it('carries a full Unicode user message in send, queue and steering payloads', () => {
+    const text = '💪'.repeat(1_048_576);
+    const send = { sessionId: 's1', editorContext: { pageId: 'p1', selectedIds: [] } };
+    const queued = { kind: 'turn.queued', ordinal: 1, attachmentIds: [] };
+    const received = { kind: 'message.received', messageId: 't1', attachmentIds: [] };
+
+    expect(AgentSendMessageInputSchema.parse({ ...send, text }).text).toBe(text);
+    for (const event of [queued, received]) {
+      expect(AgentSessionEventPayloadSchema.safeParse({ ...event, text }).success).toBe(true);
+      expect(AgentSessionEventPayloadSchema.safeParse({ ...event, text: text + 'x' }).success).toBe(false);
+    }
+    expect(AgentSendMessageInputSchema.safeParse({ ...send, text: text + 'x' }).success).toBe(false);
   });
 
   it('names a device model by offering and connection, a Crystal model by id', () => {

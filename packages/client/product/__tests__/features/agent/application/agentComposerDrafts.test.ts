@@ -103,6 +103,34 @@ it('expires a draft after 24 hours without edits and removes expired storage eve
 });
 
 describe('composer draft file lifecycle', () => {
+  it('restores text around a pasted TXT after restarting the composer service', () => {
+    installDraftStorage();
+    const drafts = createAgentComposerDrafts('account');
+    const draft = drafts.get('doc', 'chat');
+    const text = 'ą'.repeat(10_001);
+    draft.setAttachments([
+      {
+        id: 'paste',
+        name: 'Pasted text.txt',
+        kind: 'file',
+        file: {
+          name: 'Pasted text.txt',
+          toFile: async () =>
+            new File([text], 'Pasted text.txt', { type: 'text/plain' }),
+        },
+      },
+    ]);
+    draft.setText('Read [[attachment:paste]]before replying');
+    drafts.clear();
+
+    const reopened = createAgentComposerDrafts('account');
+    expect(reopened.get('doc', 'chat').store.getState()).toEqual({
+      text: 'Read before replying',
+      attachments: [],
+    });
+    reopened.clear();
+  });
+
   it('retains a pasted file preview on navigation, releases it on removal and recreates it on undo', async () => {
     const create = vi
       .spyOn(URL, 'createObjectURL')

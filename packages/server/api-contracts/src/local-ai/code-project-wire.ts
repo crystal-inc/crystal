@@ -11,9 +11,17 @@ export const CodeProjectCallSchema = z
   .object({
     workspaceId: z.string().min(1).max(512),
     operationId: z.string().min(1).max(512),
-    input: z.custom<CodeProjectInput>(
-      (value) => CodeProjectInputSchema.safeParse(value).success,
-    ),
+    input: z.union([
+      z.custom<CodeProjectInput>(
+        (value) => CodeProjectInputSchema.safeParse(value).success,
+      ),
+      z
+        .object({
+          action: z.literal('start_preview'),
+          projectId: z.string().min(1).max(200),
+        })
+        .strict(),
+    ]),
   })
   .strict();
 export const CodeProjectWireResultSchema = z.custom<CodeProjectResult>(

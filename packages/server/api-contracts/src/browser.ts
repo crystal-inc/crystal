@@ -101,6 +101,7 @@ export const BrowserImageSchema = z.strictObject({
     .max(5_592_408)
     .regex(/^[A-Za-z0-9+/]+={0,2}$/),
 });
+export type BrowserImage = z.infer<typeof BrowserImageSchema>;
 export const BrowserExecutionSchema = z.strictObject({
   result: BrowserResultSchema,
   image: BrowserImageSchema.optional(),
@@ -111,6 +112,22 @@ export type BrowserExecute = (
   operationId: string,
   signal?: AbortSignal,
 ) => Promise<BrowserExecution>;
+
+/** Device/editor transport only. The agent's public browser tool still uses open. */
+export const BrowserWorkspaceInputSchema = z.union([
+  BrowserInputSchema,
+  z.strictObject({
+    action: z.literal('inspect'),
+    url: z.string().min(1).max(8192),
+  }),
+]);
+export type BrowserWorkspaceInput = z.infer<typeof BrowserWorkspaceInputSchema>;
+export type BrowserWorkspaceInspect = (
+  url: string,
+  operationId: string,
+  signal?: AbortSignal,
+) => Promise<BrowserExecution>;
+
 export const BROWSER_DESCRIPTION =
   'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. A tab with visible=false is hidden from the user, including when the app preview is tucked away. You can still take a screenshot of a live hidden tab. Omit viewId only when opening a new tab. In Code mode, new tabs always open in the Code preview. MUST use code_project open_preview to display the project in Code mode. MUST NOT open the project preview in a separate browser tab unless the user explicitly asks for one. To show a URL to the user, offer a show_in_chat action card. You may use browser open for standalone URLs when the user asks to open them or when testing requires a new tab. For visual checks, reuse an existing preview by viewId. If no view exists, use screenshot_url on the ready preview URL. It captures a hidden page without opening a tab. Use browser list, screenshot, and reload to inspect an existing preview. In Design mode, new tabs open in the right pane of the active Space, or in a new Space if none is active. Use placement in Design mode to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(

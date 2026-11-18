@@ -400,34 +400,32 @@ export function createNativeBrowserHost(
       await openExternal(normalizeBrowserUrl(url));
     },
     maxCaptureSessions: MAX_CAPTURE_SESSIONS,
-    async screenshotUrl(url, viewport = { width: 1440, height: 900 }, signal) {
-      signal?.throwIfAborted();
-      const session = await openSession(
-        url,
-        { ...viewport, pixelRatio: 1 },
-        signal,
-      );
-      if (!session.ok) {
-        signal?.throwIfAborted();
-        throw new Error(`${session.error}: ${session.message}`);
-      }
+    async captureScreenshot({ url, viewport, signal }) {
+      const opened = await openSession(url, viewport, signal);
+      if (!opened.ok) return opened;
+      const { sessionId, viewport: loadedViewport, release } = opened;
       try {
-        const image = await untilCaptureAborted(
+        const snapshot = await untilCaptureAborted(
           invoke('capture_session_snapshot', {
-            sessionId: session.sessionId,
+            sessionId,
             rect: {
               x: 0,
               y: 0,
-              width: session.viewport.width,
-              height: session.viewport.height,
+              width: loadedViewport.width,
+              height: loadedViewport.height,
             },
           }),
           signal,
         );
         signal?.throwIfAborted();
-        return diagnosticImage(image);
+        const image = BrowserImageSchema.safeParse(diagnosticImage(snapshot));
+        return image.success
+          ? { ok: true, image: image.data }
+          : captureFailure('capture-too-large');
+      } catch (error) {
+        return pageCaptureFailure(error, signal);
       } finally {
-        await session.release();
+        await release();
       }
     },
     // A fresh hidden load of the page, never the visible session: the user's scroll, state and
@@ -623,8 +621,6 @@ export function createNativeBrowserHost(
       };
       const listeners = new Set<() => void>();
       const actionListeners = new Set<(action: BrowserPickerAction) => void>();
-      const surfaceListeners = new Set<() => void>();
-      let surfaceVisible = false;
       const captureLifetime = new AbortController();
       let captures: Promise<unknown> = Promise.resolve();
       let closed = false;
@@ -766,25 +762,7 @@ export function createNativeBrowserHost(
           const work = captures.then(async () => {
             await until(readiness);
             if (closed) throw new Error('unknown-view: browser tab was closed');
-            await until(
-              new Promise<void>((resolve, reject) => {
-                const check = () => {
-                  if (!surfaceVisible && !closed && !bounded.aborted) return;
-                  surfaceListeners.delete(check);
-                  bounded.removeEventListener('abort', check);
-                  if (closed || bounded.aborted)
-                    reject(
-                      new Error(
-                        'screenshot-unavailable: browser viewport is unavailable',
-                      ),
-                    );
-                  else resolve();
-                };
-                surfaceListeners.add(check);
-                bounded.addEventListener('abort', check, { once: true });
-                check();
-              }),
-            );
+            // Native moves hidden guests to an offscreen surface for this exact document capture.
             await until(pending);
             const before = state;
             bounded.throwIfAborted();
@@ -865,11 +843,7 @@ export function createNativeBrowserHost(
                 throw new Error('Invalid browser backdrop color.');
               return { ...clip };
             }),
-          })).then(() => {
-            surfaceVisible =
-              !closed && visible && bounds.width > 0 && bounds.height > 0;
-            for (const listener of surfaceListeners) listener();
-          });
+          }));
         },
         setPicking: (on) => command('browser_set_picking', { on }),
         clearSelection: () => command('browser_clear_selection'),
@@ -899,8 +873,6 @@ export function createNativeBrowserHost(
           captureLifetime.abort(
             new Error('unknown-view: browser tab was closed'),
           );
-          for (const listener of surfaceListeners) listener();
-          surfaceListeners.clear();
           listeners.clear();
           actionListeners.clear();
           closing = pending
