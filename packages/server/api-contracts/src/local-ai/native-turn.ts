@@ -72,6 +72,8 @@ export const NativeTurnEventSchema = z.union([
           completionTokens: counter,
           totalTokens: counter,
           reasoningTokens: counter.optional(),
+          cacheReadTokens: counter.optional(),
+          cacheWriteTokens: counter.optional(),
         })
         .strict(),
     })

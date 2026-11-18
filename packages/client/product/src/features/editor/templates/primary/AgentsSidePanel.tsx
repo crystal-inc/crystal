@@ -268,7 +268,7 @@ function AgentsChat({
               <X aria-hidden='true' size={16} strokeWidth={1.5} />
             </button>
           </Tooltip>
-          <h2 className='min-w-0 max-w-[280px] text-label font-[420] text-app-label-muted'>
+          <h2 className='min-w-0 text-label font-[420] text-app-label-muted'>
             <OverflowFadeText title={title}>{title}</OverflowFadeText>
           </h2>
         </header>

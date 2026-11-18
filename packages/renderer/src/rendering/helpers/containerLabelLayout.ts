@@ -411,9 +411,20 @@ export function layoutPreparedContainerLabels(
         : null;
     const isHovered = hoveredId === id;
     const working = workingIds?.has(id) ?? false;
-    const hasStatusControl = statusIds?.has(id) ?? false;
+    const name = node.name.trim() ? node.name : '';
+    const ellipsisWidth = name ? measure(LABEL_ELLIPSIS, fontSize).width : 0;
+    const nameBudget = screen.edgeLengthPx - (pill ? 2 * pill.padXPx : 0);
+    const statusSize = CONTAINER_LABEL_STATUS_CONTROL_SIZE_PX;
+    const hasStatusControl =
+      statusIds?.has(id) &&
+      (sectionStyle ||
+        (screen.edgeLengthPx >= statusSize &&
+          (working ||
+            !name ||
+            nameBudget - statusSize - CONTAINER_WORKING_INDICATOR_GAP_PX >=
+              ellipsisWidth)));
     const accessorySize = hasStatusControl
-      ? CONTAINER_LABEL_STATUS_CONTROL_SIZE_PX
+      ? statusSize
       : CONTAINER_WORKING_INDICATOR_SIZE_PX;
     const lineHeight = pill
       ? fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * pill.padYPx
@@ -435,8 +446,7 @@ export function layoutPreparedContainerLabels(
         ? candidateAccessory
         : undefined;
     const textBudget =
-      screen.edgeLengthPx -
-      (pill ? 2 * pill.padXPx : 0) -
+      nameBudget -
       (accessory ? accessorySize + CONTAINER_WORKING_INDICATOR_GAP_PX : 0);
 
     // A name is drawn whenever its edge can hold at least an ellipsis, and
@@ -452,15 +462,15 @@ export function layoutPreparedContainerLabels(
     // canvas because of its rotation is a frame that has lost a control.
     //
     let text = '';
-    if (textBudget > 0 && node.name.trim()) {
-      if (textBudget >= measure(LABEL_ELLIPSIS, fontSize).width) {
+    if (textBudget > 0 && name) {
+      if (textBudget >= ellipsisWidth) {
         text = truncateToWidth(
-          node.name,
+          name,
           textBudget,
           (s) => measure(s, fontSize).width,
         );
-      } else if (measure(node.name, fontSize).width <= textBudget) {
-        text = node.name;
+      } else if (measure(name, fontSize).width <= textBudget) {
+        text = name;
       }
     }
     if (!text && !accessory) continue;

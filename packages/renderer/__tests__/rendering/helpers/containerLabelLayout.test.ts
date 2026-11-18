@@ -453,6 +453,24 @@ describe('layoutContainerLabels', () => {
     expect(working.workingIndicator).toBeUndefined();
   });
 
+  it('preserves the name and the original working indicator on narrow Design frames', () => {
+    const idle = lframe('idle', 'Narrow frame', { width: 26 });
+    const working = lframe('working', 'Working frame', { x: 100, width: 16 });
+    const labels = layoutContainerLabels(
+      layoutInputs({
+        graph: lgraph({ idle, working }),
+        statusIds: new Set(['idle', 'working']),
+        workingFrameIds: new Set(['working']),
+      }),
+    );
+    const idleLabel = labels.find((label) => label.nodeId === 'idle');
+    const workingLabel = labels.find((label) => label.nodeId === 'working');
+    expect(idleLabel?.text).toBe('Na…');
+    expect(idleLabel?.statusControl).toBeUndefined();
+    expect(workingLabel?.workingIndicator).toBeDefined();
+    expect(workingLabel?.statusControl).toBeUndefined();
+  });
+
   it('names a section in a pill whose padded tag is its footprint', () => {
     const section = {
       ...lframe('s', 'Section 5', { x: 10, y: 20, width: 300, height: 200 }),

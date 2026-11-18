@@ -26,6 +26,7 @@ import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { CONTROL_HEIGHT } from '@/shared/app-shell/metrics';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import {
   attachSceneGraph,
@@ -269,6 +270,7 @@ describe('SidebarHomeView — module widths', () => {
     await user.click(toggle);
 
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.style.height).toBe(`${CONTROL_HEIGHT}px`);
     expect(regionOf('Layers').style.width).toBe('fit-content');
     expect(card('Layers').style.height).toBe('');
     expect(
@@ -278,6 +280,7 @@ describe('SidebarHomeView — module widths', () => {
     await user.click(toggle);
 
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.style.height).toBe('');
     expect(regionOf('Layers').style.width).toBe('280px');
     expect(card('Layers').style.height).toBe(chosenHeight);
     expect(rule('Resize Layers width')).toBeTruthy();

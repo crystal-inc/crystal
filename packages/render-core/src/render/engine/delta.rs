@@ -308,6 +308,7 @@ impl RenderState {
             // the grid is rebuilt below, so the new page bakes fresh from blank.
             self.textures.clear();
             self.bake_factors.clear();
+            self.fast_baked_tiles.clear();
             self.tile_content_versions.clear();
             self.content_hash_cache.clear();
             // Drop any retained previous-generation snapshots too — they belong to the

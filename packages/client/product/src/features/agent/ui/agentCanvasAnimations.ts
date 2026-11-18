@@ -1,4 +1,4 @@
-import { createCacheScope } from '@repo/shared';
+import { createCacheScope, devTrace } from '@repo/shared';
 import { cssToRgba32 } from '@repo/paint';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { readCanvasSelectionToken } from '@/features/editor/core/engine/canvasStyles';
@@ -87,6 +87,12 @@ export function createAgentCanvasAnimations(
     agentCanvasAnimationCatalog,
     now,
     invalidated,
+    (durationMs, values) =>
+      devTrace('design-agent.animation-publish', () => ({
+        durationMs,
+        instances: values.length,
+        clips: [...new Set(values.map(({ clipId }) => clipId))],
+      })),
   );
 }
 

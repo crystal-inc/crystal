@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { ChevronDown } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { CONTROL_HEIGHT } from '@/shared/app-shell/metrics';
 
 /**
  * The card's sections speak the inspector's section language — the medium
@@ -22,12 +23,14 @@ export function CardSectionHeading({
   elementRef,
   open,
   fullWidth = false,
+  compact = false,
   onToggle,
   children,
 }: {
   id: string;
   elementRef?: Ref<HTMLDivElement>;
   fullWidth?: boolean;
+  compact?: boolean;
   children: ReactNode;
 } & (
   | { open: boolean; onToggle(): void }
@@ -49,9 +52,11 @@ export function CardSectionHeading({
           type='button'
           aria-expanded={open}
           onClick={onToggle}
+          style={compact ? { height: CONTROL_HEIGHT } : undefined}
           className={cn(
             'flex min-w-0 cursor-pointer items-center gap-1 text-left',
-            fullWidth && 'w-full px-4 pt-2 pb-2.5',
+            fullWidth && 'w-full px-4',
+            fullWidth && !compact && 'pt-2 pb-2.5',
           )}
         >
           <span className='truncate'>{children}</span>

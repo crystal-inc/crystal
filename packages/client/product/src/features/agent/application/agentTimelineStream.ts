@@ -2,7 +2,7 @@ import type {
   AgentSessionEvent as PersistedAgentSessionEvent,
   AgentSessionStreamItem,
 } from '@repo/api-contracts';
-import { devTrace } from '@repo/shared';
+import { devTrace, getDevTraceStore } from '@repo/shared';
 import { AGENT_RECONNECT_DELAYS_MS, LOST_AGENT_RECONNECT_DELAY_MS } from '@/features/ai-agent/agentReconnectDelays';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { consumeStream } from './eventStreamIteration';
@@ -310,10 +310,15 @@ export function createAgentTimelineStream(input: {
       return;
     }
     if (event.seq <= snapshot.timeline.lastSeq) return;
+    const tracing = getDevTraceStore() !== null;
+    const started = tracing ? performance.now() : 0;
     track(event);
-    notify({ kind: 'event', event, delivery: caughtUp ? 'live' : 'history' });
+    const delivery = caughtUp ? 'live' : 'history';
+    notify({ kind: 'event', event, delivery });
+    const beforeFold = tracing ? performance.now() : 0;
     const timeline = foldAgentEvent(snapshot.timeline, event);
     if (timeline === snapshot.timeline) return;
+    const afterFold = tracing ? performance.now() : 0;
     publish({
       ...snapshot,
       timeline,
@@ -325,6 +330,21 @@ export function createAgentTimelineStream(input: {
       ),
     });
     for (const listener of [...eventListeners]) listener(event);
+    if (tracing) {
+      const finished = performance.now();
+      devTrace('design-agent.stream-event', () => ({
+        kind: event.payload.kind,
+        seq: event.seq,
+        delivery,
+        observeMs: beforeFold - started,
+        foldMs: afterFold - beforeFold,
+        publishMs: finished - afterFold,
+        turnCount: timeline.turns.length,
+        observers: observers.size,
+        subscribers: listeners.size,
+        eventSubscribers: eventListeners.size,
+      }));
+    }
   };
 
   let failures = 0;

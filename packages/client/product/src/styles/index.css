@@ -786,6 +786,10 @@
     0 0 0 3.5px
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   --app-toolbar-active-bg: #303030;
+  --app-switch-track-off: #747474;
+  --app-switch-track-on: #909090;
+  --app-switch-thumb-off: #f4f4f4;
+  --app-switch-thumb-on: #252525;
   --page-group-bg: var(--panel-input-bg);
   --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: color-mix(

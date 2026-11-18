@@ -7,6 +7,7 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { CONTROL_HEIGHT } from '@/shared/app-shell/metrics';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { renderWithProductData } from '../../../_test-utils';
 import {
@@ -67,18 +68,21 @@ describe('editor sidebar', () => {
     const heading = within(card).getByRole('button', { name: 'Layers' });
 
     expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(heading.style.height).toBe(`${CONTROL_HEIGHT}px`);
     expect(region.style.width).toBe('fit-content');
     expect(within(region).queryAllByRole('separator')).toHaveLength(0);
 
     const layer = { ...createTestNode('rect'), name: 'First layer' };
     act(() => graph.addNode(layer));
     expect(await within(card).findByText('First layer')).toBeTruthy();
+    expect(heading.style.height).toBe('');
     expect(region.style.width).toMatch(/^\d+px$/);
     expect(within(region).getAllByRole('separator')).toHaveLength(2);
 
     act(() => graph.removeNode(layer.id));
     expect(within(card).queryByText('First layer')).toBeNull();
     expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(heading.style.height).toBe(`${CONTROL_HEIGHT}px`);
     expect(region.style.width).toBe('fit-content');
     expect(within(region).queryAllByRole('separator')).toHaveLength(0);
   });

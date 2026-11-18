@@ -1,3 +1,4 @@
+import { getDevTraceStore } from '@repo/shared';
 import type {
   CanvasAnimationCatalog,
   CanvasAnimationInstance,
@@ -11,6 +12,10 @@ export function createCanvasAnimationPresentation(
   catalog: CanvasAnimationCatalog,
   now = () => performance.now(),
   invalidated?: () => void,
+  onPublish?: (
+    durationMs: number,
+    instances: readonly CanvasAnimationInstance[],
+  ) => void,
 ) {
   let port: CanvasAnimationPort | undefined;
   let lease: CanvasAnimationLease | undefined;
@@ -21,6 +26,8 @@ export function createCanvasAnimationPresentation(
   let published = '';
   const publish = () => {
     if (!lease) return;
+    const started =
+      onPublish && getDevTraceStore() ? performance.now() : undefined;
     const identity = JSON.stringify(
       values.map(({ elapsedMs: _elapsed, ...value }) => value),
     );
@@ -32,6 +39,7 @@ export function createCanvasAnimationPresentation(
         elapsedMs: value.elapsedMs + Math.max(0, now() - acceptedAt),
       })),
     );
+    if (started !== undefined) onPublish?.(performance.now() - started, values);
   };
   const rebind = (force = false) => {
     if (disposed) return;

@@ -255,6 +255,7 @@ it.each([
         );
       }
     }, 'after-presentation');
+    const readPresentation = vi.fn();
     const dispose = mountAgentCanvasPresentation(root, {
       getAnimationPort: () => animationPort,
       getTints: () => [0x123456ff, 0xdcecffff, 0xf3f7ffff],
@@ -263,8 +264,13 @@ it.each([
       store,
       getGeometry: (id) => readAgentCanvasGeometry(view.session, id),
       captureGeometry: () => captureAgentCanvasGeometry(view.session),
-      captureChanges: (isGrowing) =>
-        captureScenePresentation(view.session, isGrowing),
+      captureChanges: (isGrowing) => {
+        const read = captureScenePresentation(view.session, isGrowing);
+        return (ids) => {
+          readPresentation(ids);
+          return read(ids);
+        };
+      },
       getAncestorIds: (id) =>
         page.sceneGraph.getAncestors(id).map((node) => node.id),
       setReveals: (value) => {
@@ -336,7 +342,9 @@ it.each([
       );
       expect(paint.find((item) => item.nodeId === 'content')!.opacity).toBe(0);
       expect(paint.some((item) => item.nodeId === 'hero')).toBe(false);
+      expect(readPresentation).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(150);
+      expect(readPresentation).toHaveBeenCalledTimes(1);
       expect(paint[0]!.clip).toBeGreaterThan(0);
       expect(paint[0]!.clip).toBeLessThan(1);
       expect(paint.find((item) => item.nodeId === 'content')!.opacity).toBe(0);

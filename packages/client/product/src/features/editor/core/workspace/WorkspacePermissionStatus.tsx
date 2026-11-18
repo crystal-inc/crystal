@@ -22,41 +22,43 @@ export function WorkspacePermissionStatus({
     (listener) => sync?.subscribeStatus?.(listener) ?? (() => undefined),
     () => sync?.getStatus?.(documentId) ?? SYNCED,
   );
-  if (snapshot.status === 'revoked' && status.status === 'synced') return null;
-  const viewOnly = snapshot.status === 'view' && !accessPending;
-  if (
-    (snapshot.status === 'edit' || (snapshot.status === 'view' && !viewOnly)) &&
-    !permissionError &&
-    status.status === 'synced'
-  )
-    return null;
+  // TODO: Give sync failures a dedicated status that distinguishes local
+  // persistence failures from remote failures that require user action.
+  const syncError = status.status === 'unsynced' ? status.error : null;
+  const retrying = status.status === 'retrying';
+  const accessRevoked = snapshot.status === 'revoked';
+  const showRetry =
+    sync?.retryWorkspace &&
+    (syncError !== null ||
+      retrying ||
+      (accessRevoked && status.status === 'unsynced'));
+  const permissionMessage =
+    accessRevoked
+      ? null
+      : permissionError ??
+        (snapshot.status === 'view' && !accessPending
+          ? 'View only. You can select, inspect and navigate this file.'
+          : null);
+  if (!syncError && !showRetry && !permissionMessage) return null;
   return (
     <aside
       role='status'
       className='fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md border border-border bg-bg px-4 py-2 text-label text-foreground shadow-sm'
     >
-      {status.status !== 'synced' ? (
-        <>
-          <p>Unsynced changes.</p>
-          {status.error ? <p>{status.error}</p> : null}
-          <button
-            type='button'
-            disabled={status.status === 'retrying'}
-            className='underline focus-visible:outline focus-visible:outline-2'
-            onClick={() => {
-              void sync?.retryWorkspace?.(documentId).catch(() => undefined);
-            }}
-          >
-            {status.status === 'retrying'
-              ? 'Checking access…'
-              : 'Check access and retry sync'}
-          </button>
-        </>
+      {syncError ? <p>{syncError}</p> : null}
+      {showRetry ? (
+        <button
+          type='button'
+          disabled={retrying}
+          className='underline focus-visible:outline focus-visible:outline-2'
+          onClick={() => {
+            void sync?.retryWorkspace?.(documentId).catch(() => undefined);
+          }}
+        >
+          {retrying ? 'Checking access…' : 'Check access and retry sync'}
+        </button>
       ) : null}
-      {permissionError ??
-        (viewOnly
-          ? 'View only. You can select, inspect and navigate this file.'
-          : null)}
+      {permissionMessage}
     </aside>
   );
 }
