@@ -32,6 +32,7 @@ import {
   codeProjectPreviewFromStatus,
   sameCodeProjectPreview,
 } from '../code-projects/codeProjectPreviews';
+import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { browserMatchesAddress } from '../browser/browserContent';
 import {
   persistWorkspaceRef,
@@ -414,14 +415,16 @@ export function useEditorTabActions() {
     target: 'main' | 'side' | PanelSpacePaneId | SpaceTabTarget = 'main',
     url: string | null = null,
     drop?: SpaceTabDrop,
+    focusFallback?: () => boolean,
   ) => {
     if (!getClientHost().browser || !editor) return false;
     if (
       target === 'main' &&
-      editor.focusBrowserSpace(
+      (editor.focusBrowserSpace(
         (adapter) => browserMatchesAddress(adapter, url),
         { single: url === null },
-      )
+      ) ||
+        focusFallback?.())
     )
       return true;
     const replace = typeof target === 'object' ? target : undefined;
@@ -440,14 +443,41 @@ export function useEditorTabActions() {
     }
     return !!editor.open(content, { drop, replace });
   };
+  const openBrowserPreview = (url: string) => {
+    const address = normalizeBrowserUrl(url);
+    const focusProject = () => {
+      if (!editor) return false;
+      // Older cards only stored a URL. Reuse a project only when it is an unambiguous live match.
+      const matches = editor
+        .getContents(identity.key)
+        .filter(
+          ({ adapter: { browser, signal } }) =>
+            !signal.aborted &&
+            browser?.workspaceId === doc.id &&
+            browser.codeProject &&
+            browser.getSnapshot().url === address,
+        );
+      const view = matches.length === 1 ? matches[0] : undefined;
+      if (!view) return false;
+      const { viewId } = view.adapter.descriptor;
+      return editor.isCodePresentationActive()
+        ? editor.selectCodeBrowser(viewId)
+        : editor.revealSpaceView(viewId);
+    };
+    return editor?.isCodePresentationActive()
+      ? editor.openCodeBrowserAddress(address, focusProject)
+      : openBrowser('main', address, undefined, focusProject);
+  };
   const openCodeProject = async (
-    selected: { id: string; name: string; workspaceId: string },
+    selected: { id: string; workspaceId: string },
     target?: SpaceTabTarget,
+    assertAdmission?: () => void,
   ) => {
     const { browser, localAi } = getClientHost();
     if (!browser || !localAi?.codeProject || !editor) return false;
     const isCurrent = controller.captureIntent();
     const codeActivation = editor.getCodeActivationRevision();
+    assertAdmission?.();
     const result = await localAi
       .codeProject(
         selected.workspaceId,
@@ -459,6 +489,7 @@ export function useEditorTabActions() {
         crypto.randomUUID(),
       )
       .catch(() => undefined);
+    assertAdmission?.();
     if (
       !result ||
       !('project' in result) ||
@@ -483,6 +514,13 @@ export function useEditorTabActions() {
         project,
         resolved.connected === true,
         true,
+        undefined,
+        assertAdmission
+          ? async () => {
+              assertAdmission();
+              return true;
+            }
+          : undefined,
       );
     const existing =
       !target &&
@@ -519,7 +557,7 @@ export function useEditorTabActions() {
       );
     if (view.kind === 'web') return openBrowser(target, view.url);
     return openCodeProject(
-      { id: view.projectId, name: view.title, workspaceId: view.workspaceId },
+      { id: view.projectId, workspaceId: view.workspaceId },
       target,
     );
   };
@@ -594,6 +632,7 @@ export function useEditorTabActions() {
     },
     createPage,
     openBrowser,
+    openBrowserPreview,
     openCodeProject,
     close,
     closeSpaceTab,

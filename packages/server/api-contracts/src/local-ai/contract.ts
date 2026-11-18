@@ -10,6 +10,37 @@ import {
 } from './execution';
 
 const counter = z.number().int().nonnegative().safe();
+export const LOCAL_AI_BACKGROUND_PREVIEW = 'background-preview.v1';
+export const LOCAL_AI_LONG_NATIVE_INPUT = 'long-native-input.v1';
+
+const LocalAiCapabilitiesSchema = z.object({
+  backgroundPreview: z.literal(LOCAL_AI_BACKGROUND_PREVIEW).optional(),
+  longNativeInput: z.literal(LOCAL_AI_LONG_NATIVE_INPUT).optional(),
+});
+export type LocalAiCapabilities = Readonly<z.infer<typeof LocalAiCapabilitiesSchema>>;
+
+/** The released client signs these opaque bytes without reading the capability fields. */
+export function readLocalAiCapabilities(bytes: string): LocalAiCapabilities {
+  try {
+    const advertised: unknown = JSON.parse(atob(bytes));
+    if (!advertised || typeof advertised !== 'object') return {};
+    return {
+      ...('backgroundPreview' in advertised && advertised.backgroundPreview === LOCAL_AI_BACKGROUND_PREVIEW
+        ? { backgroundPreview: LOCAL_AI_BACKGROUND_PREVIEW }
+        : {}),
+      ...('longNativeInput' in advertised && advertised.longNativeInput === LOCAL_AI_LONG_NATIVE_INPUT
+        ? { longNativeInput: LOCAL_AI_LONG_NATIVE_INPUT }
+        : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+export function advertisesLocalAiBackgroundPreview(bytes: string): boolean {
+  return readLocalAiCapabilities(bytes).backgroundPreview === LOCAL_AI_BACKGROUND_PREVIEW;
+}
+
 export const LocalAiConnectInputSchema = z
   .object({
     version: z.literal(1),
@@ -19,6 +50,7 @@ export const LocalAiConnectInputSchema = z
     signature: z.string().min(1).max(1024),
     discovery: AgentModelDiscoverySchema,
     lastAcknowledgedCursor: counter,
+    ...LocalAiCapabilitiesSchema.shape,
   })
   .strict();
 export type LocalAiConnectInput = z.infer<typeof LocalAiConnectInputSchema>;

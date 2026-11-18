@@ -1,3 +1,4 @@
+import { readCodeProjectPreviewReference } from '@repo/api-contracts';
 import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 import type { ExternalBrowserHost } from '@/platform';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
@@ -14,6 +15,7 @@ export type ChatActionArtifact = Extract<
 export function AgentChatActionCard({
   artifact,
   onAction,
+  resolveBrowserUrl,
   externalBrowsers,
   connected,
   pending,
@@ -21,6 +23,7 @@ export function AgentChatActionCard({
 }: Readonly<{
   artifact: ChatActionArtifact;
   onAction?: (action: ChatActionArtifact['action']) => Promise<void>;
+  resolveBrowserUrl?: () => Promise<string>;
   externalBrowsers?: ExternalBrowserHost;
   connected?: boolean;
   pending: boolean;
@@ -33,7 +36,10 @@ export function AgentChatActionCard({
   const repositoryLink = isConnection && 'repositoryUrl' in action;
   const missingTarget =
     isConnection && !('directory' in action) && !('repositoryUrl' in action);
-  const destination = actionDestination(action);
+  const projectPreview =
+    action.type === 'open-browser' &&
+    readCodeProjectPreviewReference(artifact.references) !== undefined;
+  const destination = projectPreview ? undefined : actionDestination(action);
   const description = isConnection
     ? destination
     : artifact.description || destination;
@@ -78,6 +84,7 @@ export function AgentChatActionCard({
         {artifact.action.type === 'open-browser' ? (
           <AgentChatBrowserMenu
             url={artifact.action.url}
+            resolveUrl={resolveBrowserUrl}
             browsers={externalBrowsers}
             disabled={disabled}
             run={run}

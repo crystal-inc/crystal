@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { getClientHost } from '@/platform';
+import { normalizeBrowserUrl } from '@/platform/BrowserHost';
+import { readCodeProjectPreviewReference } from '@repo/api-contracts';
 import {
   useOptionalWorkspaceDoc,
   useWorkspaceDoc,
@@ -17,6 +19,8 @@ import {
 } from '@/features/editor/core/code-projects/codeProjectPreviews';
 import { repositoryKey } from '@/features/editor/core/code-projects/workspaceProjectSource';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
+import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import {
   AgentChatComponent,
   type ChatComponentArtifact,
@@ -70,15 +74,66 @@ function WorkspaceAction({
   connectedProjects = [],
 }: Readonly<{ artifact: ChatComponentArtifact } & WorkspaceActionHandlers>) {
   const document = useWorkspaceDoc();
-  const tabs = useEditorTabActions();
+  const identity = useWorkspaceViewIdentity();
   const owner = useEditorTabsOwner();
   const editor = useEditorSpace();
   const [connectedProjectId, setConnectedProjectId] = useState<string>();
+  const auth = useOptionalAuthServices();
+  const tabs = useEditorTabActions();
+  const projectId =
+    artifact.action.type === 'open-browser'
+      ? readCodeProjectPreviewReference(artifact.references)
+      : undefined;
+  const assertCurrentDocument = () => {
+    const workspace = owner.controller.getSnapshot();
+    if (
+      getCurrentDoc() !== document ||
+      (workspace.contextWorkspaceKey ?? workspace.contextWorkspaceId) !==
+        identity.key
+    )
+      throw new Error('This document is no longer active.');
+  };
+  const currentProjectSession = () => {
+    const session = auth?.session.getSnapshot();
+    if (!session) return;
+    if (
+      session.status !== 'authenticated' ||
+      session.principal.userId !== owner.ownerId
+    )
+      throw new Error('This account is no longer active.');
+    return session.principal.sessionId;
+  };
+  const assertProjectSession = (session: string | undefined) => {
+    assertCurrentDocument();
+    if (currentProjectSession() !== session)
+      throw new Error('This account is no longer active.');
+  };
+  const resolveProject = async (id: string) => {
+    assertCurrentDocument();
+    const session = currentProjectSession();
+    const result = await getClientHost().localAi?.codeProject?.(
+      document.id,
+      { action: 'get', projectId: id },
+      crypto.randomUUID(),
+    );
+    assertProjectSession(session);
+    const project = result && 'project' in result ? result.project : undefined;
+    if (project?.id !== id || project.workspaceId !== document.id)
+      throw new Error('This project preview is unavailable on this device.');
+    return project;
+  };
+  const resolveBrowserUrl = projectId
+    ? async () => {
+        const { runtime } = await resolveProject(projectId);
+        if (runtime?.phase !== 'ready' || !runtime.url)
+          throw new Error('Open the project preview in Crystal first.');
+        return normalizeBrowserUrl(runtime.url);
+      }
+    : undefined;
   const execute = async (
     action: ChatComponentArtifact['action'],
   ): Promise<void> => {
-    if (getCurrentDoc() !== document)
-      throw new Error('This document is no longer active.');
+    assertCurrentDocument();
     switch (action.type) {
       case 'open-code-mode': {
         const { projectId, previewAttemptId } = action;
@@ -158,10 +213,18 @@ function WorkspaceAction({
         return;
       }
       case 'open-browser': {
-        const opened = editor?.isCodePresentationActive()
-          ? editor.openCodeBrowserAddress(action.url)
-          : tabs.openBrowser('main', action.url);
-        if (!opened) throw new Error('The browser is unavailable.');
+        if (projectId) {
+          const session = currentProjectSession();
+          const opened = await tabs.openCodeProject(
+            { id: projectId, workspaceId: document.id },
+            undefined,
+            () => assertProjectSession(session),
+          );
+          if (!opened)
+            throw new Error('The project preview could not be opened.');
+        } else if (!tabs.openBrowserPreview(action.url)) {
+          throw new Error('The browser is unavailable.');
+        }
         return;
       }
     }
@@ -182,6 +245,7 @@ function WorkspaceAction({
           ? { label: 'Choose folder', onClick: onChooseProject }
           : undefined
       }
+      resolveBrowserUrl={resolveBrowserUrl}
       externalBrowsers={getClientHost().browser?.externalBrowsers}
     />
   );

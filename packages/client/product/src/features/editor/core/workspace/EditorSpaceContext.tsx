@@ -910,9 +910,25 @@ function useOwnedEditorSpace(
       ? tabOwnerWorkspaceKey(tab)
       : contentWorkspaceKey(tab);
   };
-  const revealSpaceView = (viewId: string) => {
-    if (!tabsOwner) return false;
+  const currentWorkspaceTabs = () => {
+    if (!tabsOwner) return [];
     const snapshot = tabsOwner.controller.getSnapshot();
+    const workspaceKey = getWorkspaceKey();
+    const tabs = snapshot.tabs.filter(
+      (tab) => tabOwnerWorkspaceKey(tab) === workspaceKey,
+    );
+    const active = tabs.find((tab) => tab.id === snapshot.activeTabId);
+    return active ? [active, ...tabs.filter((tab) => tab !== active)] : tabs;
+  };
+  const paneBelongsToTab = (pane: EditorPane, tab: EditorTab) =>
+    pane.anchor ===
+    (pane.id === 'main' ? mainViewAnchor(tab) : editorTabAnchor(tab));
+  const showTabView = (tab: EditorTab, viewId: string) => {
+    if (tab.id !== currentTab()?.id) tabsOwner?.controller.activate(tab.id);
+    layoutOwner.restore();
+    select(viewId);
+  };
+  const revealSpaceView = (viewId: string) => {
     const pane = panesRef.current.find((pane) =>
       pane.tabs.some(
         (content) =>
@@ -921,34 +937,20 @@ function useOwnedEditorSpace(
       ),
     );
     const tab =
-      pane &&
-      snapshot.tabs.find(
-        (tab) =>
-          editorTabAnchor(tab) === pane.anchor &&
-          tabOwnerWorkspaceKey(tab) === getWorkspaceKey(),
-      );
+      pane && currentWorkspaceTabs().find((tab) => paneBelongsToTab(pane, tab));
     if (!tab) return false;
-    if (tab.id !== snapshot.activeTabId) tabsOwner.controller.activate(tab.id);
-    layoutOwner.restore();
-    select(viewId);
+    showTabView(tab, viewId);
     return true;
   };
   const focusBrowserSpace = (
     matches: (adapter: EditorContentAdapter) => boolean,
     { single = false }: { single?: boolean } = {},
   ) => {
-    if (!tabsOwner) return null;
-    const snapshot = tabsOwner.controller.getSnapshot();
-    const workspaceKey = getWorkspaceKey();
-    for (const tab of snapshot.tabs) {
-      if (
-        !isPanelSpace(tab.resource) ||
-        tabOwnerWorkspaceKey(tab) !== workspaceKey
-      )
-        continue;
+    for (const tab of currentWorkspaceTabs()) {
+      if (single && !isPanelSpace(tab.resource)) continue;
       const panes = panesRef.current.filter(
         (pane) =>
-          isPanelSpacePane(pane.id) && pane.anchor === editorTabAnchor(tab),
+          paneBelongsToTab(pane, tab) && (!single || isPanelSpacePane(pane.id)),
       );
       if (single && (panes.length !== 1 || panes[0]?.tabs.length !== 1))
         continue;
@@ -958,8 +960,10 @@ function useOwnedEditorSpace(
           ({ adapter }) =>
             !!adapter.browser && !adapter.signal.aborted && matches(adapter),
         );
-      if (content && revealSpaceView(content.adapter.descriptor.viewId))
+      if (content) {
+        showTabView(tab, content.adapter.descriptor.viewId);
         return content;
+      }
     }
     return null;
   };
@@ -1681,7 +1685,7 @@ function useOwnedEditorSpace(
     isCodePresentationActive,
     getCodeActivationRevision: () =>
       currentPresentation()?.codeMode?.getActivationRevision(),
-    openCodeBrowserAddress(url: string) {
+    openCodeBrowserAddress(url: string, focusFallback?: () => boolean) {
       if (!isCodePresentationActive() || !tabsOwner) return false;
       const existing = currentCodeBrowsers()?.tabs.find(
         ({ adapter }) =>
@@ -1689,6 +1693,7 @@ function useOwnedEditorSpace(
       );
       if (existing)
         return selectCodeBrowser(existing.adapter.descriptor.viewId);
+      if (focusFallback?.()) return true;
       const workspaceId = tabController?.getSnapshot().contextWorkspaceId;
       if (!workspaceId) return false;
       const target = getBrowserOpenTarget();

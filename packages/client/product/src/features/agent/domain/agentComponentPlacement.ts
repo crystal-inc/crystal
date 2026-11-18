@@ -1,3 +1,4 @@
+import { readCodeProjectPreviewReference } from '@repo/api-contracts';
 import type { AgentChatItemView } from './agentChatView';
 
 type Text = Extract<AgentChatItemView, { kind: 'text' }>;
@@ -12,9 +13,17 @@ export function placeAgentComponents(
   const collect = (items: readonly AgentChatItemView[]): void => {
     for (const item of items) {
       switch (item.kind) {
-        case 'ui':
+        case 'ui': {
+          const previous = components.get(item.artifact.id);
+          if (
+            previous &&
+            readCodeProjectPreviewReference(previous.artifact.references) &&
+            !readCodeProjectPreviewReference(item.artifact.references)
+          )
+            break;
           components.set(item.artifact.id, item);
           break;
+        }
         case 'child':
           collect(item.items);
           break;

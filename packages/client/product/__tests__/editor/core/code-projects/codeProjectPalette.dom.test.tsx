@@ -83,6 +83,7 @@ const actions: TabActions = {
   openLastCanvasPage: vi.fn(),
   createPage: vi.fn(async () => {}),
   openBrowser: vi.fn(() => true),
+  openBrowserPreview: vi.fn(() => true),
   openCodeProject,
   close: vi.fn(),
   closeSpaceTab: vi.fn(),
@@ -191,7 +192,6 @@ describe('local projects in the tab palette', () => {
     await user.click(screen.getByRole('button', { name: 'Alpha app' }));
     expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
       id: 'remote-alpha',
-      name: 'Alpha app',
       workspaceId: 'remote',
     });
     expect(onClose).toHaveBeenCalledOnce();
@@ -205,7 +205,6 @@ describe('local projects in the tab palette', () => {
     await user.click(screen.getByRole('button', { name: 'Beta app' }));
     expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
       id: 'current-beta',
-      name: 'Beta app',
       workspaceId: 'current',
     });
     expect(onClose).not.toHaveBeenCalled();

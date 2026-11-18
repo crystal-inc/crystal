@@ -622,6 +622,13 @@ it.each([
     placement: 'right-bottom' as const,
     action: 'open' as const,
   },
+  { url: 'http://localhost:5173/', action: 'open' as const },
+  { url: 'http://localhost:5173/', action: 'inspect' as const },
+  {
+    url: 'http://localhost:5173/',
+    action: 'screenshot_url' as const,
+    viewport: { width: 390, height: 844 },
+  },
   { viewId: 'v1', action: 'reload' as const },
   { viewId: 'v1', action: 'screenshot' as const },
   {
@@ -640,18 +647,30 @@ it.each([
       input,
     };
     const browserAssignment = { ...assignment, command };
-    const result = {
-      result: {
-        views: [
-          {
-            viewId: 'v1',
-            title: 'App',
-            url: 'http://localhost:5173/',
-            loading: false,
-          },
-        ],
-      },
-    };
+    const result =
+      input.action === 'inspect'
+        ? {
+            result: {
+              viewId: command.operationId,
+              url: input.url,
+              title: 'localhost',
+              loading: false,
+              visible: false,
+            },
+            image: { mediaType: 'image/png' as const, base64: 'aGVsbG8=' },
+          }
+        : {
+            result: {
+              views: [
+                {
+                  viewId: 'v1',
+                  title: 'App',
+                  url: 'http://localhost:5173/',
+                  loading: false,
+                },
+              ],
+            },
+          };
     let respond!: (value: unknown) => void;
     let requestId: unknown;
     const invoke = vi.fn(
@@ -702,6 +721,7 @@ it.each([
     const unregister = host.registerBrowserWorkspace!(
       'workspace',
       'user-1',
+      async () => result,
       async () => result,
     );
     try {
@@ -1014,7 +1034,11 @@ it('returns directory metadata without a preview URL or external-open affordance
   const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
   await host.bindPrincipal('user-1');
   expect(
-    await host.localFile!({ action: 'register', path: file.path, kind: 'directory' }),
+    await host.localFile!({
+      action: 'register',
+      path: file.path,
+      kind: 'directory',
+    }),
   ).toEqual(file);
 });
 

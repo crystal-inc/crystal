@@ -153,6 +153,7 @@ export {
   agentTurnIdFromModelInputId,
 } from './agent/modelInputIdentity';
 export {
+  LOCAL_AI_LEGACY_NATIVE_INPUT_MAX_UNITS,
   NativeTurnEventSchema,
   NativeUserContentPartSchema,
   UsageLimitResetsAtSchema,

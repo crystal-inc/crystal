@@ -24,12 +24,17 @@ import { getClientHost, type PickedFile } from '@/platform';
 import { getOptionalClientHost } from '@/platform/clientHostRegistry';
 import { pickedFilesFromFileList } from '@/platform/pickedFilesFromFileList';
 import {
+  AGENT_DRAFT_MAX_CHARS,
+  acceptsAgentDraftEdit,
   agentDraftText,
   attachmentReference,
   splitAgentDraft,
   type CanvasReferenceDraftState,
 } from '@/features/agent/domain/agentDraft';
-import { canvasReference, type CanvasReference } from '@repo/api-contracts';
+import {
+  canvasReference,
+  type CanvasReference,
+} from '@repo/api-contracts';
 import { AiInlineCanvasReference } from '../inline/AiInlineCanvasReference';
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -45,9 +50,11 @@ import {
   captureComposerClipboard,
   restoreComposerClipboard,
 } from '../clipboard/composerClipboard';
+import { pickedPastedTextFile } from '../clipboard/pickedPastedTextFile';
 import './AiPromptEditor.css';
 
 const PROVISIONAL_CANVAS_REFERENCE = 'provisionalCanvasReference';
+const SYNC_CONTROLLED_DRAFT = 'syncControlledDraft';
 
 export interface AiPromptEditorHandle {
   focus(position?: 'end'): void;
@@ -586,6 +593,24 @@ export function AiPromptEditor(props: Props) {
       }),
       dispatchTransaction(transaction) {
         if (transaction.docChanged) {
+          const { doc } = transaction;
+          if (
+            doc.content.size > AGENT_DRAFT_MAX_CHARS &&
+            !transaction.getMeta(SYNC_CONTROLLED_DRAFT) &&
+            !acceptsAgentDraftEdit(
+              transaction.before.textBetween(
+                0,
+                transaction.before.content.size,
+                '\n',
+                '',
+              ),
+              doc.textBetween(0, doc.content.size, '\n', ''),
+            )
+          ) {
+            // Restore the DOM if the browser applied the edit before dispatch.
+            view.updateState(view.state);
+            return;
+          }
           let previousReferences = 0;
           let nextReferences = 0;
           view.state.doc.descendants((node) => {
@@ -664,7 +689,6 @@ export function AiPromptEditor(props: Props) {
           const fileHost = getOptionalClientHost()?.files;
           const { documentKey, onAttachFiles, disabled } = latest.current;
           if (
-            !fileHost?.readClipboardFiles ||
             !onAttachFiles ||
             disabled ||
             view.composing ||
@@ -678,13 +702,20 @@ export function AiPromptEditor(props: Props) {
             event.clipboardData?.files,
           );
           const text = event.clipboardData?.getData('text/plain');
+          if (!fileHost?.readClipboardFiles) {
+            // Handle large plain-text pastes before ProseMirror parses them.
+            const pastedFile = browserFiles.length ? null : pickedPastedTextFile(text);
+            if (!pastedFile) return false;
+            event.preventDefault();
+            insertAttachments(onAttachFiles([pastedFile]));
+            return true;
+          }
           event.preventDefault();
           const target = { selection: nativePasteBookmark(view.state) };
           nativePasteTargets.current.add(target);
           const nativeFiles = fileHost.readClipboardFiles().catch(() => []);
           pendingNativePaste = pendingNativePaste.then(async () => {
             const read = await nativeFiles;
-            const files = read.length ? read : browserFiles;
             const current = latest.current;
             if (
               !nativePasteTargets.current.delete(target) ||
@@ -693,9 +724,12 @@ export function AiPromptEditor(props: Props) {
               current.disabled
             )
               return;
-            if (files.length && current.onAttachFiles) {
+            const files = read.length ? read : browserFiles;
+            const pastedFile = files.length ? null : pickedPastedTextFile(text);
+            const attachments = pastedFile ? [pastedFile] : files;
+            if (attachments.length && current.onAttachFiles) {
               insertAttachments(
-                current.onAttachFiles(files),
+                current.onAttachFiles(attachments),
                 undefined,
                 target.selection,
               );
@@ -775,7 +809,8 @@ export function AiPromptEditor(props: Props) {
               Math.max(from, end.a),
               doc.slice(from, Math.max(from, end.b)),
             )
-            .setMeta('addToHistory', false);
+            .setMeta('addToHistory', false)
+            .setMeta(SYNC_CONTROLLED_DRAFT, true);
           const provisional = canvasState().provisional;
           if (provisional) {
             const offset = provisional.offsetFromEnd;

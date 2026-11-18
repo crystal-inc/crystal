@@ -19,13 +19,15 @@ import {
   WorkspaceEditDeniedError,
   getWorkspaceEditAuthority,
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
-import type {
-  AgentAvailabilityDiagnostic,
-  AgentEditorContext,
-  AgentLookImage,
-  AgentSessionModelOption,
-  AgentSessionSummary,
-  AgentUndoTurnResult,
+import {
+  AGENT_MESSAGE_MAX_CHARS,
+  hasAtMostCodePoints,
+  type AgentAvailabilityDiagnostic,
+  type AgentEditorContext,
+  type AgentLookImage,
+  type AgentSessionModelOption,
+  type AgentSessionSummary,
+  type AgentUndoTurnResult,
 } from '@repo/api-contracts';
 import {
   LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC,
@@ -878,6 +880,8 @@ export function createAgentSessionService(
     request: AgentRequestCapture,
   ) => {
     assertMutation(request);
+    if (!hasAtMostCodePoints(text.trim(), AGENT_MESSAGE_MAX_CHARS))
+      throw new Error('AGENT_DRAFT_TOO_LONG');
     let complete!: (success: boolean) => void;
     const settled = new Promise<boolean>((resolve) => {
       complete = resolve;
@@ -1005,30 +1009,29 @@ export function createAgentSessionService(
         });
       }
       // TODO(web): verify File transfer, object-URL lifetime and history after reload when enabling web agents.
-      const attachmentIds =
-        existingAttachmentIds.length > 0
-          ? [...existingAttachmentIds]
-          : remote.length === 0
-            ? []
-            : await uploadAgentAttachments({
-                sessionId,
-                attachments: remote,
-                gateway: request.api.agent,
-                baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
-                getAuthorization: request.getAuthorization,
-                ...((request.upload ?? deps.upload)
-                  ? { upload: request.upload ?? deps.upload }
-                  : {}),
-                signal: request.signal
-                  ? AbortSignal.any([request.signal, serviceLifetime.signal])
-                  : serviceLifetime.signal,
-                assertActive: () => assertMutation(request),
-              });
+      const uploadedIds =
+        remote.length === 0
+          ? []
+          : await uploadAgentAttachments({
+              sessionId,
+              attachments: remote,
+              gateway: request.api.agent,
+              baseUrl: request.uploadBaseUrl ?? deps.uploadBaseUrl,
+              getAuthorization: request.getAuthorization,
+              ...((request.upload ?? deps.upload)
+                ? { upload: request.upload ?? deps.upload }
+                : {}),
+              signal: request.signal
+                ? AbortSignal.any([request.signal, serviceLifetime.signal])
+                : serviceLifetime.signal,
+              assertActive: () => assertMutation(request),
+            });
+      const attachmentIds = [...existingAttachmentIds, ...uploadedIds];
       const fileMentions: import('@repo/api-contracts').AgentFileMention[] =
         attachments.length
           ? attachments.map((attachment, index) => {
               const path = localPaths.get(attachment.id);
-              const attachmentId = attachmentIds[remote.indexOf(attachment)];
+              const attachmentId = uploadedIds[remote.indexOf(attachment)];
               let source: import('@repo/api-contracts').AgentFileMention['source'];
               if (path) source = { kind: 'local-file', path };
               else if (attachmentId)

@@ -1,7 +1,7 @@
 import {
   BrowserExecutionSchema,
   BrowserInputSchema,
-  type BrowserExecute,
+  type BrowserInput,
   type BrowserOpenPlacement,
   type BrowserPage,
 } from '@repo/api-contracts';
@@ -47,8 +47,8 @@ export function createBrowserToolExecution(deps: {
   editor: BrowserEditor;
   create(url: string, viewId: string, paneId: string): EditorPaneContent | null;
   assertAccess(): void;
-  screenshotUrl?: BrowserHost['screenshotUrl'];
-}): BrowserExecute {
+  captureScreenshot?: BrowserHost['captureScreenshot'];
+}) {
   const { editor, workspaceId } = deps;
   const workspaceKey = deps.workspaceKey ?? workspaceId;
   const pagePrefix = pageEditorSpaceAnchor(workspaceKey, '');
@@ -101,7 +101,12 @@ export function createBrowserToolExecution(deps: {
       ...(browser.codeProject ? { codeProject: browser.codeProject } : {}),
     };
   };
-  return async (raw, operationId, signal) => {
+  return async (
+    raw: BrowserInput,
+    operationId: string,
+    signal?: AbortSignal,
+    presentation: 'foreground' | 'background' = 'foreground',
+  ) => {
     const input = BrowserInputSchema.parse(raw);
     const bounded = AbortSignal.any([
       AbortSignal.timeout(25_000),
@@ -130,18 +135,35 @@ export function createBrowserToolExecution(deps: {
     guard();
     if (input.action === 'list') return { result: { views: tabs().map(page) } };
     if (input.action === 'screenshot_url') {
-      if (!deps.screenshotUrl)
+      if (!deps.captureScreenshot)
         throw new Error(
           'screenshot-unavailable: hidden browser capture is unavailable',
         );
       const url = normalizeBrowserUrl(input.url);
-      const image = await deps.screenshotUrl(url, input.viewport, bounded);
+      const screenshot = await deps.captureScreenshot({
+        url,
+        viewport: {
+          ...(input.viewport ?? { width: 1440, height: 900 }),
+          pixelRatio: 1,
+        },
+        signal: bounded,
+      });
       guard();
+      if (!screenshot.ok)
+        throw new Error(`${screenshot.error}: ${screenshot.message}`);
       return BrowserExecutionSchema.parse({
         result: { url, visible: false },
-        image,
+        image: screenshot.image,
       });
     }
+    if (
+      presentation === 'background' &&
+      input.action === 'open' &&
+      !input.viewId
+    )
+      throw new Error(
+        'browser-unavailable: a background tab action needs an existing viewId',
+      );
     const url =
       input.action === 'open' ? normalizeBrowserUrl(input.url) : undefined;
     // A repeated durable invocation finds its original tab, rather than opening a duplicate.
@@ -226,14 +248,37 @@ export function createBrowserToolExecution(deps: {
     const shown =
       editor.getPresentedContent?.() === owned ||
       editor.getVisibleContents().includes(owned);
-    if (input.action === 'reload' && !hasSession && !shown)
-      throw new Error('browser-unavailable: the browser tab has not loaded yet');
+    const initialScreenshot =
+      presentation === 'background' &&
+      input.action === 'screenshot' &&
+      !hasSession &&
+      Boolean(browser.getSnapshot().url ?? browser.getSnapshot().previewTitle);
     const reveal =
       (created && editor.tabsOwned) ||
       (!shown &&
         input.action !== 'reload' &&
         !(input.action === 'screenshot' && hasSession));
-    if (reveal && !editor.revealSpaceView(id)) {
+    if (presentation === 'background') {
+      if (!hasSession) {
+        if (
+          browser.codeProject &&
+          !browser.getSnapshot().url &&
+          input.action !== 'open'
+        )
+          throw new Error(
+            'browser-unavailable: the project tab has no loaded URL; use code_project to start its preview',
+          );
+        browser.ensureSession?.();
+        if (!browser.getSession())
+          throw new Error(
+            'browser-unavailable: the tab could not start in the background',
+          );
+      }
+    } else if (input.action === 'reload' && !hasSession && !shown) {
+      throw new Error(
+        'browser-unavailable: the browser tab has not loaded yet',
+      );
+    } else if (reveal && !editor.revealSpaceView(id)) {
       const pane = paneFor(owned);
       if (!pane || !isCurrentPane(pane))
         throw new Error('browser-unavailable: could not show this browser tab');
@@ -245,9 +290,14 @@ export function createBrowserToolExecution(deps: {
     await until(session.readiness);
     guard();
     active.throwIfAborted();
+    if (!session.screenshot)
+      throw new Error(
+        'screenshot-unavailable: this browser cannot capture its viewport',
+      );
     const before = session.getSnapshot();
     let navigationObserved =
       created ||
+      initialScreenshot ||
       (input.action === 'open' && before.url === url && !before.error);
     const observe = () => {
       const current = session.getSnapshot();
@@ -268,7 +318,7 @@ export function createBrowserToolExecution(deps: {
       else if (input.action === 'reload') await until(session.reload());
       guard();
       active.throwIfAborted();
-      if (input.action !== 'screenshot')
+      if (input.action !== 'screenshot' || initialScreenshot)
         await wait(() => {
           observe();
           const current = session.getSnapshot();
@@ -284,10 +334,6 @@ export function createBrowserToolExecution(deps: {
     }
     const state = session.getSnapshot();
     if (state.error) throw new Error(`navigation-failed: ${state.error}`);
-    if (!session.screenshot)
-      throw new Error(
-        'screenshot-unavailable: this browser cannot capture its viewport',
-      );
     const image = await until(
       session.screenshot(
         input.action === 'screenshot'

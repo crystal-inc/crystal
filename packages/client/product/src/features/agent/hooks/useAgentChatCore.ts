@@ -1,6 +1,7 @@
 import {
   AGENT_MAX_SELECTED_IDS,
   AGENT_MESSAGE_MAX_CHARS,
+  hasAtMostCodePoints,
   splitCanvasReferences,
   type AgentEditorContext,
 } from '@repo/api-contracts';
@@ -488,8 +489,9 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           const prompt = original
             ? `${continuation}\n\nOriginal request:\n${original}`
             : continuation;
-          const text =
-            prompt.length > AGENT_MESSAGE_MAX_CHARS ? original : prompt;
+          const text = hasAtMostCodePoints(prompt, AGENT_MESSAGE_MAX_CHARS)
+            ? prompt
+            : original;
           void deliver(
             text,
             [],
