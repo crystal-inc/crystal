@@ -655,6 +655,47 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     },
   );
 
+  it.each([
+    { reason: 'pointer-cancel', retryAt: 1250, edits: true },
+    { reason: 'lost-capture', retryAt: 1250, edits: true },
+    { reason: 'pointer-cancel', retryAt: 1350, edits: false },
+  ] as const)(
+    'keeps the original double-click window after $reason and retry at $retryAt',
+    async ({ reason, retryAt, edits }) => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const s = setup(['loose']);
+      const enterEditing = vi.fn();
+      s.ctx.textEditing = {
+        enterEditing,
+        exitEditing: vi.fn(),
+        destroy: vi.fn(),
+      };
+      const at = { clientX: PRESS.label.x, clientY: PRESS.label.y };
+      try {
+        await click(s, PRESS.label, { shiftKey: true });
+        clock.mockReturnValue(1175);
+        s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
+        await s.handler.onCancel(
+          reason,
+          pointerEvent('pointercancel', at),
+          s.canvas,
+        );
+        expect(s.selectedIds).toEqual(new Set(['loose', 'label']));
+        expect(enterEditing).not.toHaveBeenCalled();
+
+        clock.mockReturnValue(retryAt);
+        await click(s, PRESS.label);
+        if (edits) expect(enterEditing).toHaveBeenCalledExactlyOnceWith('label');
+        else expect(enterEditing).not.toHaveBeenCalled();
+        expect(s.selectedIds).toEqual(new Set(['label']));
+        expect(transformOf(s, 'loose')).toMatchObject({ x: 400, y: 0 });
+      } finally {
+        clock.mockRestore();
+        s.handler.destroy();
+      }
+    },
+  );
+
   it('selects the parent frame on the first click over a full-size child', async () => {
     const s = setup();
 

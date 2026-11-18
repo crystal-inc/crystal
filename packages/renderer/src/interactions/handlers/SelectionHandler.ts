@@ -97,7 +97,7 @@ import { EVALUATED_SCENE_PRESENCE } from '../../rendering/helpers/visibleSceneRe
  */
 interface DeferredBoxClick {
   target: SceneTarget | null;
-  doubleClick?: boolean;
+  doubleClickAt?: number;
 }
 
 interface InstanceBodyHit {
@@ -908,10 +908,11 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Track click count for double/triple click on the effective hit.
     const now = Date.now();
+    const previousPressAt = this.lastPointerDownTime;
     if (
       hitKey &&
       hitKey === this.lastPointerDownTargetKey &&
-      now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD
+      now - previousPressAt < DOUBLE_CLICK_THRESHOLD
     ) {
       this.clickCount++;
     } else {
@@ -1016,11 +1017,16 @@ export class SelectionHandler extends BaseInputHandler {
       this.tryGrabSelectionBox(
         worldPoint,
         modifiers,
-        { target: doubleClickTarget, doubleClick: true },
+        { target: doubleClickTarget, doubleClickAt: now },
         rawHitId === hitNodeId,
       )
-    )
+    ) {
+      // The second press only counts after release without movement. Keep the
+      // original click available for a retry without extending its window.
+      this.clickCount = 1;
+      this.lastPointerDownTime = previousPressAt;
       return;
+    }
 
     if (
       doubleClickTarget && this.selectDoubleClickTarget(doubleClickTarget, graph)
@@ -1695,13 +1701,15 @@ export class SelectionHandler extends BaseInputHandler {
   /** Deliver the click resolved at the press, once movement has been ruled out. */
   private applyDeferredBoxClick({
     target,
-    doubleClick,
+    doubleClickAt,
   }: DeferredBoxClick): void {
     if (target === null) {
       this.context.state.clearSelection('preview');
       return;
     }
-    if (doubleClick) {
+    if (doubleClickAt !== undefined) {
+      this.clickCount = 2;
+      this.lastPointerDownTime = doubleClickAt;
       this.selectDoubleClickTarget(target, this.pointingScene().graph);
       return;
     }

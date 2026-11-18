@@ -1,4 +1,7 @@
-import type { AgentChatAction } from '@repo/api-contracts';
+import {
+  readCodeProjectPreviewReference,
+  type AgentChatAction,
+} from '@repo/api-contracts';
 import type { CurrentChatComponentArtifact } from '@/features/agent/domain/agentArtifacts';
 import type { ExternalBrowserHost } from '@/platform';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
@@ -30,7 +33,12 @@ export function AgentChatActionCard({
   const action = artifact.action;
   const presentation = ACTION_PRESENTATION[action.type];
   const Icon = presentation.icon;
-  const description = artifact.description || actionDestination(action);
+  const projectPreview =
+    action.type === 'open-browser' &&
+    readCodeProjectPreviewReference(artifact.references) !== undefined;
+  const description =
+    artifact.description ||
+    (projectPreview ? undefined : actionDestination(action));
   const disabled = !onAction || pending;
   const openCard = () => {
     if (onAction) void run(() => onAction(action));

@@ -25,6 +25,7 @@ import { getOptionalClientHost } from '@/platform/clientHostRegistry';
 import { pickedFilesFromFileList } from '@/platform/pickedFilesFromFileList';
 import {
   AGENT_DRAFT_MAX_CHARS,
+  acceptsAgentDraftEdit,
   agentDraftText,
   attachmentReference,
   splitAgentDraft,
@@ -32,7 +33,6 @@ import {
 } from '@/features/agent/domain/agentDraft';
 import {
   canvasReference,
-  hasAtMostCodePoints,
   type CanvasReference,
 } from '@repo/api-contracts';
 import { AiInlineCanvasReference } from '../inline/AiInlineCanvasReference';
@@ -597,9 +597,14 @@ export function AiPromptEditor(props: Props) {
           if (
             doc.content.size > AGENT_DRAFT_MAX_CHARS &&
             !transaction.getMeta(SYNC_CONTROLLED_DRAFT) &&
-            !hasAtMostCodePoints(
+            !acceptsAgentDraftEdit(
+              transaction.before.textBetween(
+                0,
+                transaction.before.content.size,
+                '\n',
+                '',
+              ),
               doc.textBetween(0, doc.content.size, '\n', ''),
-              AGENT_DRAFT_MAX_CHARS,
             )
           ) {
             // Restore the DOM if the browser applied the edit before dispatch.

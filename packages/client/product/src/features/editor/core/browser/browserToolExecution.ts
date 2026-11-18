@@ -266,6 +266,10 @@ export function createBrowserToolExecution(deps: {
     await until(session.readiness);
     guard();
     active.throwIfAborted();
+    if (!session.screenshot)
+      throw new Error(
+        'screenshot-unavailable: this browser cannot capture its viewport',
+      );
     const before = session.getSnapshot();
     let navigationObserved =
       created ||
@@ -306,10 +310,6 @@ export function createBrowserToolExecution(deps: {
     }
     const state = session.getSnapshot();
     if (state.error) throw new Error(`navigation-failed: ${state.error}`);
-    if (!session.screenshot)
-      throw new Error(
-        'screenshot-unavailable: this browser cannot capture its viewport',
-      );
     const image = await until(
       session.screenshot(
         input.action === 'screenshot'

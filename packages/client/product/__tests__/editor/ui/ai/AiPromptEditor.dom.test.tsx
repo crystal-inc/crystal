@@ -228,6 +228,36 @@ it('enforces the same invisible limit in the plain prompt field', () => {
   expect(input).toHaveProperty('value', full);
 });
 
+it('lets a restored rich-text draft shrink while still over the limit', async () => {
+  const oversized = '💪'.repeat(1_000_002);
+  render(<Harness initial={oversized} attachments={[]} />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  const shorter = oversized.slice(2);
+  const editText = async (text: string) => {
+    await act(async () => {
+      input.querySelector('p')!.firstChild!.textContent = text;
+      fireEvent.input(input);
+    });
+  };
+
+  await editText(shorter);
+  expect(input.textContent?.length).toBe(shorter.length);
+  expect(input.textContent === shorter).toBe(true);
+  await editText(shorter.slice(2) + 'ab');
+  expect(input.textContent === shorter).toBe(true);
+});
+
+it('allows shortening a restored oversized plain draft one character at a time', () => {
+  const text = 'x'.repeat(1_000_002);
+  const onValueChange = vi.fn();
+  render(<AiChatInput id='composer' value={text} onValueChange={onValueChange} />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  fireEvent.change(input, { target: { value: text + 'x' } });
+  expect(onValueChange).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: text.slice(1) } });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith(text.slice(1));
+});
+
 it('keeps ordinary text pastes in order when the native clipboard reads finish out of order', async () => {
   let finishFirst!: (files: readonly PickedFile[]) => void;
   const first = new Promise<readonly PickedFile[]>((resolve) => {

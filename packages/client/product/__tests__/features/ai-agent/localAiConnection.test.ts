@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/client';
-import { agentTurnIdFromModelInputId, LOCAL_AI_BACKGROUND_PREVIEW, LocalAiConnectInputSchema, type LocalAiConnectInput } from '@repo/api-contracts';
+import { agentTurnIdFromModelInputId, LOCAL_AI_BACKGROUND_PREVIEW, LOCAL_AI_LONG_NATIVE_INPUT, LocalAiConnectInputSchema, type LocalAiConnectInput } from '@repo/api-contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
@@ -8,16 +8,25 @@ import { createLocalAiConnection } from '@/features/ai-agent/localAiConnection';
 
 afterEach(() => vi.restoreAllMocks());
 
+const preview = { backgroundPreview: LOCAL_AI_BACKGROUND_PREVIEW };
+const longInput = { longNativeInput: LOCAL_AI_LONG_NATIVE_INPUT };
+
 it.each([
-  { advertised: false, released: true, attempts: [undefined] },
-  { advertised: true, released: false, attempts: [LOCAL_AI_BACKGROUND_PREVIEW] },
-  { advertised: true, released: true, attempts: [LOCAL_AI_BACKGROUND_PREVIEW, undefined] },
-])('negotiates background preview with a released=$released server and advertised=$advertised', async ({ advertised, released, attempts }) => {
-  // The released input was strict and rejected unknown fields.
-  const releasedSchema = LocalAiConnectInputSchema.omit({ backgroundPreview: true });
+  { server: 'released', advertised: {}, attempts: [{}] },
+  { server: 'preview-only', advertised: preview, attempts: [preview] },
+  { server: 'preview-only', advertised: { ...preview, longNativeInput: 'long-native-input.v2' }, attempts: [preview] },
+  { server: 'current', advertised: longInput, attempts: [longInput] },
+  { server: 'current', advertised: { ...preview, ...longInput }, attempts: [{ ...preview, ...longInput }] },
+  { server: 'released', advertised: { ...preview, ...longInput }, attempts: [{ ...preview, ...longInput }, {}] },
+])('negotiates local capabilities with a $server server advertising $advertised', async ({ advertised, server, attempts }) => {
+  const inputSchema = server === 'released'
+    ? LocalAiConnectInputSchema.omit({ backgroundPreview: true, longNativeInput: true })
+    : server === 'preview-only'
+      ? LocalAiConnectInputSchema.omit({ longNativeInput: true })
+      : LocalAiConnectInputSchema;
   const bytes = btoa(JSON.stringify({
     purpose: 'crystal.local-ai.device.v1',
-    ...(advertised ? { backgroundPreview: LOCAL_AI_BACKGROUND_PREVIEW } : {}),
+    ...advertised,
   }));
   const signDeviceChallenge = vi.fn(async () => 'signature');
   const host = {
@@ -30,7 +39,7 @@ it.each([
     getSnapshot: () => ({ status: 'authenticated', principal: { userId: 'user', sessionId: 'session' } }),
   } as unknown as BrowserAuthSession;
   const connect = vi.fn(async function* (input: LocalAiConnectInput) {
-    if (released && !releasedSchema.safeParse(input).success) throw new ORPCError('BAD_REQUEST');
+    if (!inputSchema.safeParse(input).success) throw new ORPCError('BAD_REQUEST');
     yield { kind: 'connected', connectionId: 'connection', generation: 1 };
   });
   const api = { localAi: {
@@ -39,7 +48,10 @@ it.each([
   } } as unknown as ApiClient;
   const connection = createLocalAiConnection({ host, session, api });
   await expect(connection.start()).resolves.toEqual({ deviceId: 'device', connectionId: 'connection' });
-  expect(connect.mock.calls.map(([input]) => input.backgroundPreview)).toEqual(attempts);
+  expect(connect.mock.calls.map(([input]) => ({
+    ...(input.backgroundPreview && { backgroundPreview: input.backgroundPreview }),
+    ...(input.longNativeInput && { longNativeInput: input.longNativeInput }),
+  }))).toEqual(attempts);
   expect(signDeviceChallenge).toHaveBeenCalledExactlyOnceWith(bytes);
   await connection.dispose();
 });

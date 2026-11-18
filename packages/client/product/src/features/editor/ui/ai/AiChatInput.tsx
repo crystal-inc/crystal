@@ -1,5 +1,4 @@
 import { Tooltip } from '@repo/ui-kit/overlays';
-import { hasAtMostCodePoints } from '@repo/api-contracts';
 import {
   useCallback,
   useImperativeHandle,
@@ -15,7 +14,7 @@ import './AiChatInput.css';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { PickedFile } from '@/platform';
 import {
-  AGENT_DRAFT_MAX_CHARS,
+  acceptsAgentDraftEdit,
   type CanvasReferenceDraftState,
 } from '@/features/agent/domain/agentDraft';
 import {
@@ -239,7 +238,7 @@ export function AiChatInput({
         value={value}
         onChange={(event) => {
           const text = event.currentTarget.value;
-          if (hasAtMostCodePoints(text, AGENT_DRAFT_MAX_CHARS)) onValueChange(text);
+          if (acceptsAgentDraftEdit(value, text)) onValueChange(text);
         }}
         onBlur={() => {
           lastEscapeAtRef.current = null;

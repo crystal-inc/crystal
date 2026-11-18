@@ -1154,7 +1154,54 @@ it('rejects a viewport image when the guest navigated during its capture', async
   await rejected;
 });
 
-it('ends a capture waiting for the viewport when its tab closes', async () => {
+it('captures the exact hidden guest before it has ever been shown', async () => {
+  const native = transport(
+    vi.fn(async (command: string) =>
+      command === 'browser_screenshot'
+        ? 'data:image/png;base64,iVBORw0KGgo='
+        : undefined,
+    ),
+  );
+  const session = native.host.create({
+    id: 'hidden-live-guest',
+    initialUrl: committed.url,
+  });
+  await session.readiness;
+  native.send({ type: 'state', state: committed });
+  const options = { target: { selector: 'main' } };
+  await expect(
+    session.screenshot!(options, AbortSignal.timeout(1_000)),
+  ).resolves.toEqual({ mediaType: 'image/png', base64: 'iVBORw0KGgo=' });
+  expect(native.invoke.mock.calls.map(([command]) => command)).toEqual([
+    'browser_create',
+    'browser_screenshot',
+  ]);
+  expect(native.invoke).toHaveBeenLastCalledWith('browser_screenshot', {
+    id: 'hidden-live-guest',
+    captureId: expect.any(String),
+    options,
+  });
+});
+
+it('propagates the native viewport error without waiting for the tab to be shown', async () => {
+  const native = transport(
+    vi.fn(async (command: string) => {
+      if (command === 'browser_screenshot')
+        throw new Error('screenshot-unavailable: the tab has no pane bounds');
+    }),
+  );
+  const session = native.host.create({ id: 'no-pane-viewport' });
+  await session.readiness;
+  await expect(
+    session.screenshot!({ viewport: 'user' }, AbortSignal.timeout(1_000)),
+  ).rejects.toThrow('screenshot-unavailable: the tab has no pane bounds');
+  expect(native.invoke.mock.calls.map(([command]) => command)).toEqual([
+    'browser_create',
+    'browser_screenshot',
+  ]);
+});
+
+it('does not start a capture after its tab closes', async () => {
   const native = transport();
   const session = native.host.create({ id: 'closing-capture' });
   await session.readiness;

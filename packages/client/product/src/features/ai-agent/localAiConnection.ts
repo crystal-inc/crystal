@@ -5,8 +5,7 @@ import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { LocalAiHost } from '@/platform';
 import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import {
-  advertisesLocalAiBackgroundPreview,
-  LOCAL_AI_BACKGROUND_PREVIEW,
+  readLocalAiCapabilities,
   LocalAiAssignmentSchema,
   LocalAiDeviceFrameSchema,
   type LocalAiAssignment,
@@ -205,8 +204,9 @@ export function createLocalAiConnection({
             const nextFrame = () => nextUntilAborted(iterator, abort.signal);
             return { first: await nextFrame(), nextFrame };
           };
-          const { first, nextFrame } = advertisesLocalAiBackgroundPreview(challenge.bytes)
-            ? await open({ ...input, backgroundPreview: LOCAL_AI_BACKGROUND_PREVIEW }).catch(error => {
+          const capabilities = readLocalAiCapabilities(challenge.bytes);
+          const { first, nextFrame } = Object.keys(capabilities).length
+            ? await open({ ...input, ...capabilities }).catch(error => {
                 // A rolling deployment can route connect to a server with the released input schema.
                 if (error instanceof ORPCError && error.code === 'BAD_REQUEST') return open(input);
                 throw error;

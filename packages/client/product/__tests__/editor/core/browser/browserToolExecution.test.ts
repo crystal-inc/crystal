@@ -601,6 +601,26 @@ it('starts a cold tab and reloads or navigates it without selecting it for the c
   expect(f.guests).toHaveLength(2);
 });
 
+it('leaves a hidden tab on its current URL when the host cannot capture it', async () => {
+  const f = fixture({ managed: true });
+  const url = 'http://localhost:5173/';
+  await f.execute({ action: 'open', url }, 'hidden');
+  const pane = { ...f.panes[0]!, hidden: true };
+  f.panes[0] = pane;
+  delete pane.tabs[0]!.adapter.browser!.getSession()!.screenshot;
+
+  await expect(
+    f.execute(
+      { action: 'open', viewId: 'browser:hidden', url: `${url}details` },
+      'navigate',
+      undefined,
+      'background',
+    ),
+  ).rejects.toThrow('screenshot-unavailable');
+  expect(f.guests[0]!.state.url).toBe(url);
+  expect(f.panes[0]).toBe(pane);
+});
+
 it('rejects a completed capture after its tab leaves the workspace', async () => {
   const f = fixture();
   const tab = f.create('http://localhost:5173/', 'own')!;

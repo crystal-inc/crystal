@@ -1,11 +1,22 @@
 import {
   canvasReference,
+  hasAtMostCodePoints,
   splitCanvasReferences,
   type CanvasReference,
 } from '@repo/api-contracts';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 export const AGENT_DRAFT_MAX_CHARS = 1_000_000;
+
+/** A restored draft can be edited back within the limit without losing text. */
+export function acceptsAgentDraftEdit(current: string, next: string): boolean {
+  if (hasAtMostCodePoints(next, AGENT_DRAFT_MAX_CHARS) || next === current)
+    return true;
+  if (current.length <= AGENT_DRAFT_MAX_CHARS) return false;
+  let currentLength = 0;
+  for (const _character of current) currentLength++;
+  return hasAtMostCodePoints(next, currentLength);
+}
 
 export interface CanvasReferenceDraftState {
   submittedIds: ReadonlySet<string> | null;
