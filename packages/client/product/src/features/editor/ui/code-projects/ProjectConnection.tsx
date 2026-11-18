@@ -171,8 +171,8 @@ export function ProjectConnection({
       )}
       <Button
         variant='ghost'
-        className='mt-2'
-        icon={<Folder size={14} aria-hidden='true' />}
+        className='mt-2 gap-2 pl-0'
+        icon={<Folder size={15} aria-hidden='true' />}
         disabled={picking}
         onClick={() => void pickFolders()}
       >

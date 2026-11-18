@@ -1,6 +1,7 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { ChevronDown, Folder, Plus, X } from '@repo/ui-kit/icons';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { type WorkspaceProjectFolder } from '@/features/editor/core/code-projects/workspaceProjectSource';
 
@@ -44,15 +45,16 @@ export function AgentChatProjects({
               className='flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-app-control-hover'
             >
               <Folder size={13} className='shrink-0' aria-hidden='true' />
-              <span className='truncate'>{names.join(', ')}</span>
+              <OverflowFadeText>{names.join(', ')}</OverflowFadeText>
               <ChevronDown size={11} className='shrink-0' aria-hidden='true' />
             </ContextMenu.ButtonTrigger>
-            <ContextMenu.Content>
+            <ContextMenu.Content className='max-w-[min(320px,calc(100vw-16px))]'>
               {orderedProjects.map((project) => (
                 <div key={project.id} className='flex items-center gap-1'>
                   <ContextMenu.Item
                     className='min-w-0 flex-1'
                     icon={<Folder size={14} />}
+                    fadeLabel
                     disabled={project.unavailable}
                     shortcut={
                       project.legacyConnection
@@ -83,6 +85,7 @@ export function AgentChatProjects({
                 <ContextMenu.Item
                   key={directory}
                   icon={<Folder size={14} />}
+                  fadeLabel
                   disabled
                   onSelect={() => {}}
                 >
@@ -90,15 +93,12 @@ export function AgentChatProjects({
                 </ContextMenu.Item>
               ))}
               {onConnect ? (
-                <>
-                  <ContextMenu.Separator />
-                  <ContextMenu.Item
-                    icon={<Plus size={14} />}
-                    onSelect={onConnect}
-                  >
-                    Add another project
-                  </ContextMenu.Item>
-                </>
+                <ContextMenu.Item
+                  icon={<Plus size={14} />}
+                  onSelect={onConnect}
+                >
+                  Add another project
+                </ContextMenu.Item>
               ) : null}
             </ContextMenu.Content>
           </ContextMenu>

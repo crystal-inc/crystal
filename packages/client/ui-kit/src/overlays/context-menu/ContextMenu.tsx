@@ -37,6 +37,7 @@ import {
 import { overlayMiddleware } from '../overlayMiddleware';
 import { useOverlayInteractions } from '../useOverlayInteractions';
 import { FloatingContainer } from '../../containers/FloatingContainer';
+import { OverflowFadeText } from '../../layout/OverflowFadeText';
 import { menuItemClassName } from '../menuItemClassName';
 import {
   MENU_SURFACE_PADDING_CLASS_NAME,
@@ -702,6 +703,8 @@ interface ItemProps {
   destructive?: boolean;
   disabled?: boolean;
   className?: string;
+  /** Fade a clipped text label while retaining the full label for typeahead. */
+  fadeLabel?: boolean;
   /**
    * A keyboard-shortcut hint painted at the trailing edge of the row. Purely
    * decorative: it is hidden from the accessibility tree so the row keeps being
@@ -719,6 +722,7 @@ function Item({
   destructive,
   disabled,
   className,
+  fadeLabel,
   shortcut,
   icon,
 }: ItemProps): JSX.Element {
@@ -754,16 +758,21 @@ function Item({
           {icon}
         </span>
       )}
-      {children}
+      {fadeLabel && typeof children === 'string' ? (
+        <OverflowFadeText>{children}</OverflowFadeText>
+      ) : (
+        children
+      )}
       {shortcut !== undefined && (
         <span
-          className={
+          className={cn(
             appearance === 'toolbar'
               ? 'ml-auto'
               : appearance === 'inverted'
                 ? 'ml-auto pl-6 text-app-inverted-foreground/50'
-                : 'ml-auto pl-6 text-foreground-muted'
-          }
+                : 'ml-auto pl-6 text-foreground-muted',
+            fadeLabel && 'shrink-0 whitespace-nowrap',
+          )}
           aria-hidden
         >
           {shortcut}
