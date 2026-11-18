@@ -22,7 +22,7 @@ const actionCards: ReadonlyArray<{
   {
     title: 'Preview site',
     action: { type: 'open-browser', url: 'https://example.com' },
-    label: 'Open',
+    label: 'Show preview',
   },
 ];
 
@@ -91,7 +91,7 @@ it('keeps links in shared component errors clickable in the external browser', a
     />,
   );
 
-  await user.click(screen.getByRole('button', { name: 'Open' }));
+  await user.click(screen.getByRole('button', { name: 'Show preview' }));
   const link = await screen.findByRole('link', {
     name: 'https://example.com/help',
   });
@@ -138,7 +138,7 @@ it('retires an action error when a different artifact replaces the component', a
   const view = render(
     <AgentChatComponent artifact={artifact} onAction={execute} />,
   );
-  await user.click(screen.getByRole('button', { name: 'Open' }));
+  await user.click(screen.getByRole('button', { name: 'Show preview' }));
   expect((await screen.findByRole('alert')).textContent).toBe(
     'Frame no longer exists',
   );
@@ -157,7 +157,8 @@ it('retires an action error when a different artifact replaces the component', a
   expect(screen.getByText('Open the new frame')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(
-    screen.getByRole<HTMLButtonElement>('button', { name: 'Open' }).disabled,
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Show preview' })
+      .disabled,
   ).toBe(false);
 });
 
@@ -212,7 +213,7 @@ it.each([new Error(''), undefined])(
         }}
       />,
     );
-    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Show preview' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'This action is unavailable.',
     );

@@ -2484,6 +2484,36 @@ describe('SelectionHandler Auto Layout spacing', () => {
       test.canvas,
     );
   }
+  it.each(['vertical', 'horizontal'] as const)(
+    'moves the whole selection from a %s spacing knob position',
+    async (direction) => {
+      const t = spacing(20, direction);
+      const gap = resolveAutoLayoutCanvasState(t.ctx, { x: 450, y: 450 })!
+        .geometry.gapHandles[0]!;
+      const { x, y } = gap.position;
+      expect(resolveAutoLayoutCanvasState(t.ctx, gap.position)?.editHit?.handle.id)
+        .toBe(gap.id);
+      t.state.select([nodeSceneTarget('a'), nodeSceneTarget('f')], 'preview');
+
+      await send(t, 'pointermove', x, y);
+      expect(t.handler.autoLayoutPointer?.target ?? null).toBeNull();
+      await send(t, 'pointerdown', x, y);
+      expect(t.handler.autoLayoutPointer?.activeHit ?? null).toBeNull();
+      await send(t, 'pointermove', x + 67, y + 52);
+      await send(t, 'pointerup', x + 67, y + 52);
+
+      const a = t.graph.getNode('a')!.components.transform;
+      const f = t.graph.getNode('f')!.components.transform;
+      expect(a.x).toBeGreaterThan(0);
+      expect(a.y).toBeGreaterThan(0);
+      expect({ x: f.x - 400, y: f.y - 400 }).toEqual({ x: a.x, y: a.y });
+      expect(t.selectedIds).toEqual(new Set(['a', 'f']));
+      expect(padding(t)).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+      expect(t.graph.getChildIds('f')).toEqual(['c', 'd']);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      t.handler.destroy();
+    },
+  );
   it.each([
     ['padding:left', 410, 425],
     ['gap:main:0:1', 500, 425],

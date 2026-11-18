@@ -13,6 +13,8 @@ import type {
   BrowserExecute,
   BrowserOpenPlacement,
   BrowserPage,
+  CodeProject,
+  CodeProjectPreviewState,
 } from '@repo/api-contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { __resetForMeasurement } from '@/testing';
@@ -26,6 +28,7 @@ import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/car
 import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
 import { useEditorTabActions } from '@/features/editor/core/hooks/useEditorTabActions';
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createEditorSpaceStorage } from '@/features/editor/core/storage/editorSpaceStorage';
 import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
@@ -1017,7 +1020,7 @@ it('opens a chat preview card in its own Space and revisits it on repeat', async
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
   const original = spaceTab();
-  const open = screen.getByRole('button', { name: 'Open' });
+  const open = screen.getByRole('button', { name: 'Show preview' });
   fireEvent.click(open);
 
   const preview = spaceTab('Browser');
@@ -1035,6 +1038,224 @@ it('opens a chat preview card in its own Space and revisits it on repeat', async
   expect(spaceTab('Browser')).toBe(preview);
   expect(preview.getAttribute('aria-selected')).toBe('true');
   expect(create).toHaveBeenCalledTimes(1);
+});
+
+it('reveals a chat preview already open beside the canvas', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const { create, restore } = installEmbeddedBrowserFixture(getClientHost());
+  restoreBrowser = restore;
+  const url = 'https://example.com/preview';
+  function PreviewActions() {
+    const actions = useEditorTabActions();
+    const editor = useEditorSpace();
+    return (
+      <>
+        <button onClick={() => actions.openBrowser('side', url)}>
+          Open beside canvas
+        </button>
+        <button onClick={() => editor?.hide()}>Hide preview pane</button>
+        <AgentChatWorkspaceComponent
+          documentId={doc.id}
+          artifact={{
+            id: 'side-preview-card',
+            kind: 'ui',
+            component: 'action-card',
+            title: 'Visit preview',
+            action: { type: 'open-browser', url },
+            references: [],
+          }}
+        />
+      </>
+    );
+  }
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(persistedProduct([doc], { children: <PreviewActions /> }));
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Open beside canvas' }),
+  );
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  const views = within(screen.getByRole('tablist', { name: 'Open views' }));
+  const split = views.getByRole('tab', { selected: true });
+  const viewCount = views.getAllByRole('tab').length;
+  fireEvent.click(screen.getByRole('button', { name: 'Hide preview pane' }));
+  expect(
+    screen.queryByRole('textbox', { name: 'Search or enter a URL' }),
+  ).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Show preview' }));
+  expect(views.getAllByRole('tab')).toHaveLength(viewCount);
+  expect(views.getByRole('tab', { selected: true })).toBe(split);
+  expect(
+    await screen.findByRole('textbox', { name: 'Search or enter a URL' }),
+  ).toBeTruthy();
+});
+
+it('opens the linked code project after a preview card click, using its current project identity', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const host = getClientHost();
+  const { create, restore } = installEmbeddedBrowserFixture(host);
+  const original = Object.getOwnPropertyDescriptor(host, 'localAi');
+  restoreBrowser = () => {
+    restore();
+    if (original) Object.defineProperty(host, 'localAi', original);
+    else Reflect.deleteProperty(host, 'localAi');
+  };
+  const initialUrl = 'http://127.0.0.1:6101/';
+  const project: CodeProject & { runtime: CodeProjectPreviewState } = {
+    id: 'project-1',
+    name: 'Demo project',
+    directory: '/src/demo',
+    workspaceId: doc.id,
+    status: 'ready',
+    runtime: {
+      phase: 'ready',
+      url: initialUrl,
+      attemptId: 'preview-1',
+      step: null,
+      error: null,
+      logs: '',
+      pid: null,
+      processGroupId: null,
+      logFile: null,
+    },
+  };
+  const codeProject = vi.fn(async () => ({
+    project: { ...project, runtime: { ...project.runtime } },
+  }));
+  Object.defineProperty(host, 'localAi', {
+    configurable: true,
+    value: { ...host.localAi, codeProject },
+  });
+  const user = userEvent.setup();
+  const writeLink = vi.spyOn(navigator.clipboard, 'writeText');
+  const externalBrowsers = {
+    list: vi.fn(async () => [{ id: 'safari', name: 'Safari' }]),
+    open: vi.fn(async () => undefined),
+  };
+  const onNavigate = vi.fn();
+  host.browser = {
+    create(options) {
+      const session = create(options);
+      let snapshot = session.getSnapshot();
+      return {
+        ...session,
+        getSnapshot: () => snapshot,
+        async navigate(url) {
+          snapshot = { ...snapshot, url };
+          onNavigate(url);
+        },
+      };
+    },
+    openExternal: vi.fn(),
+    externalBrowsers,
+  };
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  render(
+    persistedProduct([doc], {
+      children: (
+        <>
+          <section aria-label='Linked project card'>
+            <AgentChatWorkspaceComponent
+              documentId={doc.id}
+              artifact={{
+                id: 'project-preview-card',
+                kind: 'ui',
+                component: 'action-card',
+                title: project.name,
+                references: [`code-project:${project.id}`],
+                action: { type: 'open-browser', url: 'http://127.0.0.1:5173/' },
+              }}
+            />
+          </section>
+          <section aria-label='Historical project card'>
+            <AgentChatWorkspaceComponent
+              documentId={doc.id}
+              artifact={{
+                id: 'historical-preview-card',
+                kind: 'ui',
+                component: 'action-card',
+                title: project.name,
+                references: [],
+                action: { type: 'open-browser', url: initialUrl },
+              }}
+            />
+          </section>
+        </>
+      ),
+    }),
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  const originalSpace = spaceTab();
+  const linked = within(
+    screen.getByRole('region', { name: 'Linked project card' }),
+  );
+  expect(linked.queryByText('127.0.0.1:5173')).toBeNull();
+  expect(codeProject).not.toHaveBeenCalledWith(
+    doc.id,
+    expect.objectContaining({ action: 'get' }),
+    expect.any(String),
+  );
+  const open = linked.getByRole('button', { name: 'Show preview' });
+  expect(create).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  await waitFor(() => expect(spaceTab(project.name)).toBeTruthy());
+  const projectSpace = spaceTab(project.name);
+  expect(codeProject).toHaveBeenCalledWith(
+    doc.id,
+    { action: 'get', projectId: project.id },
+    expect.any(String),
+  );
+  expect(create).not.toHaveBeenCalledWith(
+    expect.objectContaining({ initialUrl: 'http://127.0.0.1:5173/' }),
+  );
+  fireEvent.click(originalSpace);
+  fireEvent.click(open);
+  await waitFor(() =>
+    expect(projectSpace.getAttribute('aria-selected')).toBe('true'),
+  );
+  expect(spaceTab(project.name)).toBe(projectSpace);
+
+  await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(initialUrl));
+  fireEvent.click(originalSpace);
+  const historical = within(
+    screen.getByRole('region', { name: 'Historical project card' }),
+  );
+  fireEvent.click(historical.getByRole('button', { name: 'Show preview' }));
+  expect(projectSpace.getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('tab', { name: 'Browser' })).toBeNull();
+
+  await user.click(
+    linked.getByRole('button', { name: 'Open in another browser' }),
+  );
+  await user.click(screen.getByRole('menuitem', { name: 'Copy link' }));
+  await waitFor(() => expect(writeLink).toHaveBeenCalledWith(initialUrl));
+
+  project.runtime.url = 'http://127.0.0.1:6102/';
+  await user.click(
+    linked.getByRole('button', { name: 'Open in another browser' }),
+  );
+  await user.click(await screen.findByRole('menuitem', { name: 'Safari' }));
+  await waitFor(() =>
+    expect(externalBrowsers.open).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:6102/',
+      'safari',
+    ),
+  );
+
+  project.runtime.phase = 'stopped';
+  await user.click(
+    linked.getByRole('button', { name: 'Open in another browser' }),
+  );
+  await user.click(screen.getByRole('menuitem', { name: 'Copy link' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Open the project preview in Crystal first.',
+  );
+  expect(writeLink).toHaveBeenCalledOnce();
+  writeLink.mockRestore();
 });
 
 it('opens a fresh two-pane Space with Command T from Canvas and Browser', async () => {

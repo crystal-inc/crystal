@@ -20,6 +20,31 @@ export const AgentChatActionSchema = z.discriminatedUnion('type', [
     .strict(),
 ]);
 export type AgentChatAction = z.infer<typeof AgentChatActionSchema>;
+
+const CODE_PROJECT_REFERENCE = 'code-project:';
+
+/** An existing action card can carry project identity in its artifact references. */
+export function codeProjectPreviewReference(projectId: string): string {
+  return `${CODE_PROJECT_REFERENCE}${encodeURIComponent(projectId)}`;
+}
+
+export function readCodeProjectPreviewReference(
+  references: readonly string[],
+): string | undefined {
+  const reference = references.find((value) =>
+    value.startsWith(CODE_PROJECT_REFERENCE),
+  );
+  if (!reference) return undefined;
+  try {
+    const id = decodeURIComponent(
+      reference.slice(CODE_PROJECT_REFERENCE.length),
+    );
+    return id.length > 0 && id.length <= 200 ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export const AgentChatActionCardSchema = z
   .object({
     component: z.literal('action-card'),

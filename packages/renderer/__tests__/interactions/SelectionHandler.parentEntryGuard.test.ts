@@ -610,6 +610,92 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     expect(transformOf(s, 'small')).toMatchObject({ x: 50, y: 50 });
   });
 
+  it.each(['click', 'cancel', 'drag'] as const)(
+    'settles a quick follow-up on multiselected text as a %s',
+    async (outcome) => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const s = setup(['loose']);
+      const enterEditing = vi.fn();
+      s.ctx.textEditing = {
+        enterEditing,
+        exitEditing: vi.fn(),
+        destroy: vi.fn(),
+      };
+      try {
+        await click(s, PRESS.label, { shiftKey: true });
+        expect(s.selectedIds).toEqual(new Set(['loose', 'label']));
+
+        if (outcome === 'drag') {
+          await drag(s, PRESS.label, { x: -230, y: 37 });
+        } else {
+          const at = { clientX: PRESS.label.x, clientY: PRESS.label.y };
+          s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
+          expect(enterEditing).not.toHaveBeenCalled();
+          expect(s.selectedIds).toEqual(new Set(['loose', 'label']));
+          const release = outcome === 'click' ? 'pointerup' : 'pointercancel';
+          await s.handler.onPointerUp(pointerEvent(release, at), s.canvas);
+        }
+
+        if (outcome === 'click') {
+          expect(enterEditing).toHaveBeenCalledExactlyOnceWith('label');
+          expect(s.selectedIds).toEqual(new Set(['label']));
+        } else {
+          expect(enterEditing).not.toHaveBeenCalled();
+          expect(s.selectedIds).toEqual(new Set(['loose', 'label']));
+        }
+        if (outcome === 'drag') {
+          expect(transformOf(s, 'loose')).toMatchObject({ x: 170, y: 37 });
+        } else {
+          expect(transformOf(s, 'loose')).toMatchObject({ x: 400, y: 0 });
+        }
+      } finally {
+        clock.mockRestore();
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it.each([
+    { reason: 'pointer-cancel', retryAt: 1250, edits: true },
+    { reason: 'lost-capture', retryAt: 1250, edits: true },
+    { reason: 'pointer-cancel', retryAt: 1350, edits: false },
+  ] as const)(
+    'keeps the original double-click window after $reason and retry at $retryAt',
+    async ({ reason, retryAt, edits }) => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const s = setup(['loose']);
+      const enterEditing = vi.fn();
+      s.ctx.textEditing = {
+        enterEditing,
+        exitEditing: vi.fn(),
+        destroy: vi.fn(),
+      };
+      const at = { clientX: PRESS.label.x, clientY: PRESS.label.y };
+      try {
+        await click(s, PRESS.label, { shiftKey: true });
+        clock.mockReturnValue(1175);
+        s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
+        await s.handler.onCancel(
+          reason,
+          pointerEvent('pointercancel', at),
+          s.canvas,
+        );
+        expect(s.selectedIds).toEqual(new Set(['loose', 'label']));
+        expect(enterEditing).not.toHaveBeenCalled();
+
+        clock.mockReturnValue(retryAt);
+        await click(s, PRESS.label);
+        if (edits) expect(enterEditing).toHaveBeenCalledExactlyOnceWith('label');
+        else expect(enterEditing).not.toHaveBeenCalled();
+        expect(s.selectedIds).toEqual(new Set(['label']));
+        expect(transformOf(s, 'loose')).toMatchObject({ x: 400, y: 0 });
+      } finally {
+        clock.mockRestore();
+        s.handler.destroy();
+      }
+    },
+  );
+
   it('selects the parent frame on the first click over a full-size child', async () => {
     const s = setup();
 
@@ -1179,6 +1265,20 @@ describe('SelectionHandler — the guard reaches logical instance layers', () =>
     expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
     await click(s, PRESS.small);
     expect(s.selectedTargets).toEqual([nodeSceneTarget('small')]);
+  });
+
+  it('does not move a subset of a mixed selection from over an entered instance sibling', async () => {
+    const s = setup(['outer', 'soloVariant']);
+    // The instance is inside the concrete selection box, but adding a logical
+    // layer makes the overall selection ineligible for canvas movement.
+    s.selectedTargets.push(instanceLayer('badge'));
+
+    await drag(s, PRESS.instanceCover, { x: 40, y: 20 });
+
+    expect(transformOf(s, 'outer')).toMatchObject({ x: 400, y: 400 });
+    expect(transformOf(s, 'soloVariant')).toMatchObject({ x: 0, y: 0 });
+    expect(transformOf(s, 'instance')).toMatchObject({ x: 800, y: 400 });
+    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
   });
 });
 
