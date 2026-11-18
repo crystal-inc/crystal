@@ -15,12 +15,14 @@ export type ChatActionArtifact = Extract<
 export function AgentChatActionCard({
   artifact,
   onAction,
+  resolveBrowserUrl,
   externalBrowsers,
   pending,
   run,
 }: Readonly<{
   artifact: ChatActionArtifact;
   onAction?: (action: AgentChatAction) => Promise<void>;
+  resolveBrowserUrl?: () => Promise<string>;
   externalBrowsers?: ExternalBrowserHost;
   pending: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
@@ -63,6 +65,7 @@ export function AgentChatActionCard({
         {artifact.action.type === 'open-browser' ? (
           <AgentChatBrowserMenu
             url={artifact.action.url}
+            resolveUrl={resolveBrowserUrl}
             browsers={externalBrowsers}
             disabled={disabled}
             run={run}

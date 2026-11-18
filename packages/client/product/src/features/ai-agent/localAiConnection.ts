@@ -1,12 +1,16 @@
 import { devTrace, nextUntilAborted, traceAgentTransport } from '@repo/shared';
+import { ORPCError } from '@orpc/client';
 import type { ApiClient } from '@/shared/api/client';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { LocalAiHost } from '@/platform';
 import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
 import {
+  advertisesLocalAiBackgroundPreview,
+  LOCAL_AI_BACKGROUND_PREVIEW,
   LocalAiAssignmentSchema,
   LocalAiDeviceFrameSchema,
   type LocalAiAssignment,
+  type LocalAiConnectInput,
 } from '@repo/api-contracts';
 
 type ConnectionBinding = { deviceId: string; connectionId: string };
@@ -186,21 +190,28 @@ export function createLocalAiConnection({
             throw new Error('LOCAL_AI_SESSION_CHANGED');
           const abort = new AbortController();
           controller = abort;
-          const stream = await api.localAi.connect(
-            {
-              version: 1,
-              deviceId,
-              publicKey,
-              challengeId: challenge.challengeId,
-              signature,
-              discovery,
-              lastAcknowledgedCursor: 0,
-            },
-            { signal: abort.signal },
-          );
-          const iterator = stream[Symbol.asyncIterator]();
-          const nextFrame = () => nextUntilAborted(iterator, abort.signal);
-          const first = await nextFrame();
+          const input: LocalAiConnectInput = {
+            version: 1,
+            deviceId,
+            publicKey,
+            challengeId: challenge.challengeId,
+            signature,
+            discovery,
+            lastAcknowledgedCursor: 0,
+          };
+          const open = async (request: LocalAiConnectInput) => {
+            const stream = await api.localAi.connect(request, { signal: abort.signal });
+            const iterator = stream[Symbol.asyncIterator]();
+            const nextFrame = () => nextUntilAborted(iterator, abort.signal);
+            return { first: await nextFrame(), nextFrame };
+          };
+          const { first, nextFrame } = advertisesLocalAiBackgroundPreview(challenge.bytes)
+            ? await open({ ...input, backgroundPreview: LOCAL_AI_BACKGROUND_PREVIEW }).catch(error => {
+                // A rolling deployment can route connect to a server with the released input schema.
+                if (error instanceof ORPCError && error.code === 'BAD_REQUEST') return open(input);
+                throw error;
+              })
+            : await open(input);
           const connected = first.done
             ? null
             : LocalAiDeviceFrameSchema.parse(first.value);

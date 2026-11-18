@@ -394,6 +394,34 @@ export function createNativeBrowserHost(
       await openExternal(normalizeBrowserUrl(url));
     },
     maxCaptureSessions: MAX_CAPTURE_SESSIONS,
+    async captureScreenshot({ url, viewport, signal }) {
+      const opened = await openSession(url, viewport, signal);
+      if (!opened.ok) return opened;
+      const { sessionId, viewport: loadedViewport, release } = opened;
+      try {
+        const snapshot = await untilCaptureAborted(
+          invoke('capture_session_snapshot', {
+            sessionId,
+            rect: {
+              x: 0,
+              y: 0,
+              width: loadedViewport.width,
+              height: loadedViewport.height,
+            },
+          }),
+          signal,
+        );
+        signal?.throwIfAborted();
+        const image = BrowserImageSchema.safeParse(diagnosticImage(snapshot));
+        return image.success
+          ? { ok: true, image: image.data }
+          : captureFailure('capture-too-large');
+      } catch (error) {
+        return pageCaptureFailure(error, signal);
+      } finally {
+        await release();
+      }
+    },
     // A fresh hidden load of the page, never the visible session: the user's scroll, state and
     // open overlays stay out of the capture, and the guest is never restyled under them.
     async capturePage(request: BrowserCaptureRequest) {

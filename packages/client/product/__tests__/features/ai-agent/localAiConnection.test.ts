@@ -1,4 +1,5 @@
-import { agentTurnIdFromModelInputId } from '@repo/api-contracts';
+import { ORPCError } from '@orpc/client';
+import { agentTurnIdFromModelInputId, LOCAL_AI_BACKGROUND_PREVIEW, LocalAiConnectInputSchema, type LocalAiConnectInput } from '@repo/api-contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
@@ -6,6 +7,42 @@ import type { ApiClient } from '@/shared/api/client';
 import { createLocalAiConnection } from '@/features/ai-agent/localAiConnection';
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each([
+  { advertised: false, released: true, attempts: [undefined] },
+  { advertised: true, released: false, attempts: [LOCAL_AI_BACKGROUND_PREVIEW] },
+  { advertised: true, released: true, attempts: [LOCAL_AI_BACKGROUND_PREVIEW, undefined] },
+])('negotiates background preview with a released=$released server and advertised=$advertised', async ({ advertised, released, attempts }) => {
+  // The released input was strict and rejected unknown fields.
+  const releasedSchema = LocalAiConnectInputSchema.omit({ backgroundPreview: true });
+  const bytes = btoa(JSON.stringify({
+    purpose: 'crystal.local-ai.device.v1',
+    ...(advertised ? { backgroundPreview: LOCAL_AI_BACKGROUND_PREVIEW } : {}),
+  }));
+  const signDeviceChallenge = vi.fn(async () => 'signature');
+  const host = {
+    bindPrincipal: async () => undefined,
+    deviceId: async () => 'device',
+    publicKey: async () => 'key',
+    signDeviceChallenge,
+  } as unknown as LocalAiHost;
+  const session = {
+    getSnapshot: () => ({ status: 'authenticated', principal: { userId: 'user', sessionId: 'session' } }),
+  } as unknown as BrowserAuthSession;
+  const connect = vi.fn(async function* (input: LocalAiConnectInput) {
+    if (released && !releasedSchema.safeParse(input).success) throw new ORPCError('BAD_REQUEST');
+    yield { kind: 'connected', connectionId: 'connection', generation: 1 };
+  });
+  const api = { localAi: {
+    deviceChallenge: async () => ({ challengeId: 'challenge', bytes, expiresAtMs: 1 }),
+    connect,
+  } } as unknown as ApiClient;
+  const connection = createLocalAiConnection({ host, session, api });
+  await expect(connection.start()).resolves.toEqual({ deviceId: 'device', connectionId: 'connection' });
+  expect(connect.mock.calls.map(([input]) => input.backgroundPreview)).toEqual(attempts);
+  expect(signDeviceChallenge).toHaveBeenCalledExactlyOnceWith(bytes);
+  await connection.dispose();
+});
 
 it.each([
   { failure: null, code: null, reportFailure: false },

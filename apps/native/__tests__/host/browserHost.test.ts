@@ -573,6 +573,40 @@ describe('native page capture', () => {
     capture.mockReset();
   });
 
+  it('captures localhost pixels and closes the hidden session without importing the page', async () => {
+    const native = captureTransport();
+    native.invoke.mockImplementation(async (command) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_snapshot')
+        return 'data:image/png;base64,aGVsbG8=';
+      return undefined;
+    });
+    await expect(
+      native.host.captureScreenshot!({
+        ...REQUEST,
+        url: 'http://localhost:5173',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      image: { mediaType: 'image/png', base64: 'aGVsbG8=' },
+    });
+    expect(native.invoke.mock.calls).toEqual([
+      [
+        'capture_session_open',
+        { url: 'http://localhost:5173/', ...REQUEST.viewport },
+      ],
+      [
+        'capture_session_snapshot',
+        {
+          sessionId: 's1',
+          rect: { x: 0, y: 0, width: 1440, height: 900 },
+        },
+      ],
+      ['capture_session_close', { sessionId: 's1' }],
+    ]);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   it('opens a hidden session at the request viewport, captures from it and closes it', async () => {
     const native = captureTransport();
     const layerTree = { root: { kind: 'frame' } };

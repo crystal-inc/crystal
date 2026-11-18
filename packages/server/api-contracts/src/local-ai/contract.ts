@@ -10,6 +10,23 @@ import {
 } from './execution';
 
 const counter = z.number().int().nonnegative().safe();
+export const LOCAL_AI_BACKGROUND_PREVIEW = 'background-preview.v1';
+
+/** The released client signs these opaque bytes without interpreting this field. */
+export function advertisesLocalAiBackgroundPreview(bytes: string): boolean {
+  try {
+    const challenge: unknown = JSON.parse(atob(bytes));
+    return (
+      typeof challenge === 'object' &&
+      challenge !== null &&
+      'backgroundPreview' in challenge &&
+      challenge.backgroundPreview === LOCAL_AI_BACKGROUND_PREVIEW
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const LocalAiConnectInputSchema = z
   .object({
     version: z.literal(1),
@@ -19,6 +36,7 @@ export const LocalAiConnectInputSchema = z
     signature: z.string().min(1).max(1024),
     discovery: AgentModelDiscoverySchema,
     lastAcknowledgedCursor: counter,
+    backgroundPreview: z.literal(LOCAL_AI_BACKGROUND_PREVIEW).optional(),
   })
   .strict();
 export type LocalAiConnectInput = z.infer<typeof LocalAiConnectInputSchema>;
