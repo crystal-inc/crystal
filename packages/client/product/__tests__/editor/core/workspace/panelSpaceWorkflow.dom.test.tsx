@@ -2004,6 +2004,24 @@ it.each([
     view: 'Preview',
   },
   {
+    label: 'a compatible browser card for a matching ready attempt',
+    attemptId: 'ready-attempt',
+    connected: true,
+    sameAttempt: true,
+    replacement: false,
+    browserCard: true,
+    view: 'Preview',
+  },
+  {
+    label: 'a compatible browser card for an expired attempt',
+    attemptId: 'old-attempt',
+    connected: true,
+    sameAttempt: false,
+    replacement: false,
+    browserCard: true,
+    view: 'Canvas',
+  },
+  {
     label: 'a matching ready main-project attempt',
     attemptId: 'ready-attempt',
     connected: true,
@@ -2036,6 +2054,7 @@ it.each([
     sameAttempt,
     replacement,
     alreadyInCode,
+    browserCard,
     view,
   }) => {
     const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
@@ -2189,12 +2208,22 @@ it.each([
               kind: 'ui',
               component: 'action-card',
               title: 'Open Admin in Code',
-              action: {
-                type: 'open-code-mode',
-                projectId: 'admin',
-                ...(attemptId ? { previewAttemptId: attemptId } : {}),
-              },
-              references: [],
+              action: browserCard
+                ? {
+                    type: 'open-browser',
+                    url: 'http://localhost:5173/apps/admin',
+                  }
+                : {
+                    type: 'open-code-mode',
+                    projectId: 'admin',
+                    ...(attemptId ? { previewAttemptId: attemptId } : {}),
+                  },
+              references: browserCard
+                ? [
+                    'code-project:admin',
+                    `code-project-preview-attempt:${attemptId}`,
+                  ]
+                : [],
             }}
           />
           <output aria-label='Code view'>
@@ -2224,7 +2253,8 @@ it.each([
         .click(screen.getByRole('button', { name: 'Save previous preview' }));
       await waitFor(() => expect(create).toHaveBeenCalledOnce());
     }
-    await screen.findByRole('button', { name: 'Open' });
+    const openLabel = browserCard ? 'Show preview' : 'Open';
+    await screen.findByRole('button', { name: openLabel });
     if (alreadyInCode)
       await userEvent
         .setup()
@@ -2232,7 +2262,9 @@ it.each([
     expect(screen.getByLabelText('Code view').textContent).toBe(
       alreadyInCode ? 'Canvas' : 'Design',
     );
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }));
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: openLabel }));
     if (attemptId && (!sameAttempt || replacement)) {
       const status = await screen.findByText(
         'This preview attempt is no longer running.',

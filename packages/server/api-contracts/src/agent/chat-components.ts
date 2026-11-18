@@ -39,6 +39,7 @@ export const AgentChatActionSchema = z.discriminatedUnion('type', [
 export type AgentChatAction = z.infer<typeof AgentChatActionSchema>;
 
 const CODE_PROJECT_REFERENCE = 'code-project:';
+const PREVIEW_ATTEMPT_REFERENCE = 'code-project-preview-attempt:';
 
 /** An existing action card can carry project identity in its artifact references. */
 export function codeProjectPreviewReference(projectId: string): string {
@@ -48,14 +49,27 @@ export function codeProjectPreviewReference(projectId: string): string {
 export function readCodeProjectPreviewReference(
   references: readonly string[],
 ): string | undefined {
-  const reference = references.find((value) =>
-    value.startsWith(CODE_PROJECT_REFERENCE),
-  );
+  return readReference(references, CODE_PROJECT_REFERENCE);
+}
+
+export function codeProjectPreviewAttemptReference(attemptId: string): string {
+  return `${PREVIEW_ATTEMPT_REFERENCE}${encodeURIComponent(attemptId)}`;
+}
+
+export function readCodeProjectPreviewAttemptReference(
+  references: readonly string[],
+): string | undefined {
+  return readReference(references, PREVIEW_ATTEMPT_REFERENCE);
+}
+
+function readReference(
+  references: readonly string[],
+  prefix: string,
+): string | undefined {
+  const reference = references.find((value) => value.startsWith(prefix));
   if (!reference) return undefined;
   try {
-    const id = decodeURIComponent(
-      reference.slice(CODE_PROJECT_REFERENCE.length),
-    );
+    const id = decodeURIComponent(reference.slice(prefix.length));
     return id.length > 0 && id.length <= 200 ? id : undefined;
   } catch {
     return undefined;

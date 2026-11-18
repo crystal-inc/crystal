@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { getClientHost } from '@/platform';
 import { normalizeBrowserUrl } from '@/platform/BrowserHost';
-import { readCodeProjectPreviewReference } from '@repo/api-contracts';
+import {
+  readCodeProjectPreviewAttemptReference,
+  readCodeProjectPreviewReference,
+} from '@repo/api-contracts';
 import {
   useOptionalWorkspaceDoc,
   useWorkspaceDoc,
@@ -84,6 +87,9 @@ function WorkspaceAction({
     artifact.action.type === 'open-browser'
       ? readCodeProjectPreviewReference(artifact.references)
       : undefined;
+  const previewAttemptId = projectId
+    ? readCodeProjectPreviewAttemptReference(artifact.references)
+    : undefined;
   const assertCurrentDocument = () => {
     const workspace = owner.controller.getSnapshot();
     if (
@@ -127,79 +133,83 @@ function WorkspaceAction({
         const { runtime } = await resolveProject(projectId);
         if (runtime?.phase !== 'ready' || !runtime.url)
           throw new Error('Open the project preview in Crystal first.');
+        if (previewAttemptId && runtime.attemptId !== previewAttemptId)
+          throw new Error('This preview attempt is no longer running.');
         return normalizeBrowserUrl(runtime.url);
       }
     : undefined;
+  const openCodePreview = async (
+    projectId?: string,
+    previewAttemptId?: string,
+  ) => {
+    if (!editor?.isCodePresentationActive() || !projectId || !previewAttemptId)
+      onOpenCodeMode?.();
+    const host = getClientHost().localAi;
+    if (!editor || !projectId || !previewAttemptId || !host?.codeProject)
+      return;
+    const session = currentProjectSession();
+    const activation = editor.getCodeActivationRevision();
+    const isCurrent = () =>
+      getCurrentDoc() === document &&
+      editor.isCodePresentationActive() &&
+      editor.getCodeActivationRevision() === activation;
+    const readReadyAttempt = async () => {
+      const result = await host.codeProject!(
+        document.id,
+        { action: 'preview_status', projectId, includeRecipe: true },
+        crypto.randomUUID(),
+      ).catch(() => undefined);
+      assertProjectSession(session);
+      if (!result || !('project' in result)) return undefined;
+      const { project } = result;
+      if (
+        project.id !== projectId ||
+        project.workspaceId !== document.id ||
+        project.status !== 'ready' ||
+        project.runtime?.phase !== 'ready' ||
+        project.runtime.attemptId !== previewAttemptId ||
+        !project.runtime.url
+      )
+        return undefined;
+      return {
+        project,
+        reference: codeProjectPreviewFromStatus(result, document.id),
+      };
+    };
+    const ready = await readReadyAttempt();
+    if (!isCurrent()) return;
+    const opened =
+      ready &&
+      (await editor.openCodeProjectPreview(
+        ready.reference,
+        ready.project.connected === true,
+        true,
+        undefined,
+        async () => {
+          const latest = await readReadyAttempt();
+          if (
+            !isCurrent() ||
+            !latest ||
+            !sameCodeProjectPreview(latest.reference, ready.reference)
+          )
+            return false;
+          owner.previews
+            .entry(ready.reference)
+            .expectReadyAttempt(previewAttemptId);
+          return true;
+        },
+      ));
+    if (!opened && isCurrent())
+      throw new Error('This preview attempt is no longer running.');
+  };
   const execute = async (
     action: ChatComponentArtifact['action'],
   ): Promise<void> => {
     assertCurrentDocument();
     switch (action.type) {
-      case 'open-code-mode': {
-        const { projectId, previewAttemptId } = action;
-        if (
-          !editor?.isCodePresentationActive() ||
-          !projectId ||
-          !previewAttemptId
-        )
-          onOpenCodeMode?.();
-        const host = getClientHost().localAi;
-        if (!editor || !projectId || !previewAttemptId || !host?.codeProject)
-          return;
-        const activation = editor.getCodeActivationRevision();
-        const isCurrent = () =>
-          getCurrentDoc() === document &&
-          editor.isCodePresentationActive() &&
-          editor.getCodeActivationRevision() === activation;
-        const readReadyAttempt = async () => {
-          const result = await host.codeProject!(
-            document.id,
-            { action: 'preview_status', projectId, includeRecipe: true },
-            crypto.randomUUID(),
-          ).catch(() => undefined);
-          if (!result || !('project' in result)) return undefined;
-          const { project } = result;
-          if (
-            project.id !== projectId ||
-            project.workspaceId !== document.id ||
-            project.status !== 'ready' ||
-            project.runtime?.phase !== 'ready' ||
-            project.runtime.attemptId !== previewAttemptId ||
-            !project.runtime.url
-          )
-            return undefined;
-          return {
-            project,
-            reference: codeProjectPreviewFromStatus(result, document.id),
-          };
-        };
-        const ready = await readReadyAttempt();
-        if (!isCurrent()) return;
-        const opened =
-          ready &&
-          (await editor.openCodeProjectPreview(
-            ready.reference,
-            ready.project.connected === true,
-            true,
-            undefined,
-            async () => {
-              const latest = await readReadyAttempt();
-              if (
-                !isCurrent() ||
-                !latest ||
-                !sameCodeProjectPreview(latest.reference, ready.reference)
-              )
-                return false;
-              owner.previews
-                .entry(ready.reference)
-                .expectReadyAttempt(previewAttemptId);
-              return true;
-            },
-          ));
-        if (!opened && isCurrent())
-          throw new Error('This preview attempt is no longer running.');
+      case 'open-code-mode':
+        await openCodePreview(action.projectId, action.previewAttemptId);
         return;
-      }
       case 'open-design-mode':
         onOpenDesignMode?.();
         return;
@@ -213,6 +223,12 @@ function WorkspaceAction({
         return;
       }
       case 'open-browser': {
+        if (projectId && previewAttemptId) {
+          if (!onOpenCodeMode)
+            throw new Error('Open this project in Code to view the preview.');
+          await openCodePreview(projectId, previewAttemptId);
+          return;
+        }
         if (projectId) {
           const session = currentProjectSession();
           const opened = await tabs.openCodeProject(
