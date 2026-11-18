@@ -24,6 +24,11 @@ import {
 import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projection';
 import { findScenePage } from '../engine/scenePage';
 import { materializeClipboardComponents } from './materializeClipboardComponents';
+import {
+  freezeClipboardSource,
+  frozenClipboardWorkspace,
+  frozenComponentNodes,
+} from './frozenClipboardSource';
 import { materializeClipboardImages } from './materializeClipboardImages';
 import { materializeClipboardPrograms } from './materializeClipboardPrograms';
 import { programSourceHash, referencedProgramIds } from '@repo/engine/programs';
@@ -64,26 +69,8 @@ export function createWorkspaceClipboardTransfer(
   return {
     capture(state, items, sourceNodeIds) {
       const doc = documentFor(state);
-      const page = findScenePage(doc, state.getGraph())!;
-      let literalFailure: unknown;
-      let literals = items;
-      try {
-        literals = materializeClipboardComponents(
-          doc,
-          page.id,
-          state,
-          items,
-          sourceNodeIds,
-          getTextLayoutMetrics?.(),
-        );
-      } catch (error) {
-        literalFailure = error;
-      }
-      const nodes = [...items, ...literals].flatMap((item) =>
-        item.kind === 'subtree' ? item.nodes : [],
-      );
-      const resources = captureResources(doc, nodes);
-      const programs = capturePrograms(doc, nodes);
+      const pageId = findScenePage(doc, state.getGraph())!.id;
+      const nodes = subtreeNodes(items);
       // A clipboard snapshot must not pin the source's entire scene graph.
       // Closed sources use their captured origin's authorized read lease.
       const source = new WeakRef(doc);
@@ -104,20 +91,51 @@ export function createWorkspaceClipboardTransfer(
         }
         return reader ? reader(key) : null;
       };
-      return new WorkspaceClipboardSnapshot(
+      // The form another file receives (every instance frozen into its own
+      // local component) costs work per copied instance, and only a paste into
+      // ANOTHER file reads it. The copy freezes only what that form is derived
+      // from — the component sets and Tokens it uses — and derives it there.
+      const metrics = getTextLayoutMetrics?.() ?? null;
+      const frozen = freezeClipboardSource(
+        doc,
+        pageId,
+        state.getGraph(),
+        items,
+        sourceNodeIds,
+      );
+      const definitionNodes = frozenComponentNodes(frozen);
+      const resources = captureResources(doc, [...nodes, ...definitionNodes]);
+      const programs = capturePrograms(doc, [...nodes, ...definitionNodes]);
+      const prepareForeignForm = async (): Promise<ClipboardItems> => {
+        const source = await frozenClipboardWorkspace(frozen, items);
+        try {
+          return materializeClipboardComponents(
+            source.doc,
+            source.pageId,
+            source.graph,
+            items,
+            new Map(subtreeNodes(items).map((node) => [node.id, node.id])),
+            metrics,
+          );
+        } finally {
+          await source.doc.destroy();
+        }
+      };
+      const snapshot = new WorkspaceClipboardSnapshot(
         clipboardWorkspaceKey(doc),
         items,
-        literals,
-        literalFailure,
+        prepareForeignForm,
         resources,
         loadImage,
         programs,
       );
+      return snapshot;
     },
     async preparePaste(state, captured) {
       if (!(captured instanceof WorkspaceClipboardSnapshot))
         throw new Error('Unsupported clipboard snapshot');
       const doc = documentFor(state);
+      if (captured.isForeign(doc)) await captured.ensureForeignForm();
       await captured.loadStoredImages();
       const { items, resources } = captured.prepareFor(
         clipboardWorkspaceKey(doc),
@@ -129,7 +147,10 @@ export function createWorkspaceClipboardTransfer(
       // Foreign imports restore captured bodies. Authored paste follows current
       // resources in its bound workspace, including later logical font updates.
       const preparedFonts = captured.fontsFor(doc);
-      for (const font of preparedFonts) {
+      const registrations = captured.isForeign(doc)
+        ? preparedFonts
+        : changedRegistrations(preparedFonts);
+      for (const font of registrations) {
         const { family, bytes } = font.resource;
         await registerFont(family, new Uint8Array(bytes).buffer, {
           ...font.options,
@@ -186,16 +207,17 @@ export function createWorkspaceClipboardTransfer(
 class WorkspaceClipboardSnapshot {
   private readonly workspaceKey: string;
   private readonly authored: ClipboardItems;
-  private readonly literals: ClipboardItems;
-  private readonly literalFailure: unknown;
+  private literals: ClipboardItems | undefined;
+  private literalFailure: unknown;
+  private prepareForeign: (() => Promise<ClipboardItems>) | null;
   private readonly resources: ReturnType<typeof captureResources>;
   private readonly loadImage: (key: string) => Promise<Uint8Array | null>;
   private readonly programs: readonly ProgramDefinition[];
   constructor(
     workspaceKey: string,
     authored: ClipboardItems,
-    literals: ClipboardItems,
-    literalFailure: unknown,
+    /** The items another file receives, or how to derive them on demand. */
+    foreign: ClipboardItems | (() => Promise<ClipboardItems>),
     resources: ReturnType<typeof captureResources>,
     loadImage: (key: string) => Promise<Uint8Array | null>,
     programs: readonly ProgramDefinition[] = [],
@@ -203,10 +225,29 @@ class WorkspaceClipboardSnapshot {
     this.programs = programs;
     this.workspaceKey = workspaceKey;
     this.authored = authored;
-    this.literals = literals;
-    this.literalFailure = literalFailure;
+    if (typeof foreign === 'function') {
+      this.literals = undefined;
+      this.prepareForeign = foreign;
+    } else {
+      this.literals = foreign;
+      this.prepareForeign = null;
+    }
     this.resources = resources;
     this.loadImage = loadImage;
+  }
+  /**
+   * Derive the form another file receives, once, from what the copy froze.
+   * A failure is kept and thrown by the foreign paste that needs it.
+   */
+  async ensureForeignForm(): Promise<void> {
+    const prepare = this.prepareForeign;
+    if (!prepare) return;
+    this.prepareForeign = null;
+    try {
+      this.literals = await prepare();
+    } catch (error) {
+      this.literalFailure = error;
+    }
   }
   /**
    * Images the copy could not read synchronously live outside the source
@@ -303,12 +344,14 @@ class WorkspaceClipboardSnapshot {
   }
   itemsFor(targetWorkspaceKey: string): ClipboardItems {
     if (this.workspaceKey === targetWorkspaceKey) return this.authored;
+    if (this.prepareForeign)
+      throw new Error('The copy was not prepared for another file');
     if (this.literalFailure) throw this.literalFailure;
     if (this.resources.missingImages.length > 0)
       throw new Error(
         `Copied image resource is unavailable: ${this.resources.missingImages.join(', ')}`,
       );
-    return this.literals;
+    return this.literals ?? [];
   }
   prepareFor(targetWorkspaceKey: string): {
     items: ClipboardItems;
@@ -476,7 +519,6 @@ export function createForeignClipboardSnapshot(
     FOREIGN_SOURCE,
     items,
     items,
-    undefined,
     {
       images: [...resources.images],
       fonts: resources.fonts.map((resource) => ({
@@ -488,6 +530,49 @@ export function createForeignClipboardSnapshot(
     },
     async () => null,
   );
+}
+
+/**
+ * The registrations an authored paste would make that change the registry.
+ * Registering a slot replaces what it holds, so of several bodies for one slot
+ * only the last decides; a body the slot already holds changes nothing. A
+ * document holding two bodies for one slot (a variable face and a static one
+ * for the same weight) made every paste replace one with the other and back,
+ * and each replacement re-scanned every text node of the page for the face.
+ */
+function changedRegistrations(
+  fonts: readonly CapturedFont[],
+): readonly CapturedFont[] {
+  const slot = ({ resource, options }: CapturedFont) =>
+    JSON.stringify([
+      resource.family,
+      options.weight ?? resource.weight,
+      options.italic ?? resource.italic,
+      options.subsetTag ?? null,
+    ]);
+  const lastBySlot = new Map<string, CapturedFont>();
+  for (const font of fonts) {
+    const key = slot(font);
+    lastBySlot.delete(key);
+    lastBySlot.set(key, font);
+  }
+  const registered = lastBySlot.size > 0 ? getAllRegistered() : [];
+  return [...lastBySlot.values()].filter(
+    (font) =>
+      !registered.some(
+        (entry) =>
+          entry.family === font.resource.family &&
+          entry.weight === (font.options.weight ?? font.resource.weight) &&
+          entry.italic === (font.options.italic ?? font.resource.italic) &&
+          entry.subsetTag === font.options.subsetTag &&
+          Boolean(entry.isFallback) === Boolean(font.options.isFallback) &&
+          equalBytes(new Uint8Array(entry.buffer), font.resource.bytes),
+      ),
+  );
+}
+
+function subtreeNodes(items: ClipboardItems): BaseNode[] {
+  return items.flatMap((item) => (item.kind === 'subtree' ? item.nodes : []));
 }
 
 /**

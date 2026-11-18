@@ -407,3 +407,5 @@ picker/plugin and native provider-return bodies still need implementation after
 E2E resumes. E2E-only provider capture and safe handoff transport are implemented
 and independently tested, but are not proof of native UI or OS callback delivery.
 No suite eligibility, Node check or skipped profile is reported as a runtime pass.
+
+`editor/perf/canvas-perf.gate.e2e.ts` is an explicit-only measurement rig on `macos-embedded`, not a product rule: it loads a huge scene (`modern-100k`, `mixed-100k`) into the E2E workspace, drives pan, zoom, hover, single and multi-select drag, Option-drag, copy/paste, delete/undo and select-all with the real native pointer and keyboard, and writes what the in-page probe measured (frame gaps, TS engine stage time, render-core time, input dispatch time) to `CRYSTAL_PERF_OUT`. It asserts nothing about speed. `CRYSTAL_E2E_ACCOUNT_EDITION=free` runs it on a local-library document. Read a report with `node scripts/summarizeCanvasPerf.mjs`.

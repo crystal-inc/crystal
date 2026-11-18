@@ -119,7 +119,16 @@ describe('geometry quantity dependency graph', () => {
     expect(touched('group-a')).toContain('group');
   });
 
-  it('re-indexes only the page roots a structural change touched', () => {
+  it.each([
+    ['built over the page', (read: ReturnType<typeof graphGeometryRead>) =>
+      GeometryDependencyForest.build(read)],
+    // What the first structural edit after a whole-scene projection gets:
+    // the page's own index, taken over instead of derived again.
+    ['adopted from a whole-page graph', (read: ReturnType<typeof graphGeometryRead>) =>
+      GeometryDependencyForest.adopt(
+        buildGeometryDependencyGraph(read, compareCodeUnits),
+      )!],
+  ])('re-indexes only the page roots a structural change touched (%s)', (_name, create) => {
     const graph = createStandaloneSceneGraph();
     const add = (
       id: string,
@@ -140,7 +149,8 @@ describe('geometry quantity dependency graph', () => {
     add('b11', 'rect', 'b1');
     add('c', 'frame');
     const read = graphGeometryRead(graph);
-    const forest = GeometryDependencyForest.build(read);
+    const forest = create(read);
+    expect(forest.rootOf('b11')).toBe('b');
     const apply = (changed: readonly string[]) => {
       const roots = new Set<string>();
       for (const id of changed) {
@@ -179,6 +189,75 @@ describe('geometry quantity dependency graph', () => {
         expect(orderWithin(forest.index, ids)).toEqual(orderWithin(fresh, ids));
       }
     }
+  });
+
+  it('answers every source task with exactly its edges, in their order', () => {
+    const graph = createStandaloneSceneGraph();
+    const add = (
+      id: string,
+      type: 'frame' | 'text' | 'rect',
+      parentId?: string,
+      init: Parameters<typeof createNode>[1] = {},
+    ) => {
+      const node = createNode(type, init);
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    add('wide', 'frame', undefined, {
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+        },
+      },
+    });
+    // Enough children that a target slot needs more than a few bits.
+    for (let index = 0; index < 300; index += 1)
+      add(`c${index}`, index % 3 === 0 ? 'text' : 'rect', 'wide', {
+        ...(index % 7 === 0
+          ? {
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                participation: 'absolute',
+              },
+            }
+          : {}),
+      });
+    add('loose', 'frame');
+    add('inner', 'text', 'loose');
+    const read = graphGeometryRead(graph);
+    const full = buildGeometryDependencyGraph(read, compareCodeUnits);
+
+    const expected = new Map<string, string[]>();
+    for (const edge of full.edges) {
+      const key = `${edge.from.nodeId}\u0000${edge.from.quantity}`;
+      expected.set(key, [...(expected.get(key) ?? []), JSON.stringify(edge)]);
+    }
+    const stored = [...full.outgoing].map(
+      ([key, edges]) => [key, edges.map((edge) => JSON.stringify(edge))] as const,
+    );
+    expect(new Map(stored)).toEqual(expected);
+    expect(full.outgoing.size).toBe(expected.size);
+    for (const [key, edges] of expected)
+      expect(full.outgoing.get(key)?.map((edge) => JSON.stringify(edge))).toEqual(
+        edges,
+      );
+    expect(full.outgoing.get('c1\u0000baseline')).toBeUndefined();
+    expect(full.outgoing.get('absent\u0000final-transform')).toBeUndefined();
+
+    // A rebuilt subtree answers the same as a freshly indexed page.
+    const forest = GeometryDependencyForest.build(read);
+    graph.moveNode('c5', 'loose');
+    forest.replaceRoots(read, ['wide', 'loose']);
+    const fresh = buildGeometryDependencyIndex(read);
+    const asStrings = (index: typeof fresh) =>
+      new Map(
+        [...index.outgoing].map(([key, edges]) => [
+          key,
+          edges.map((edge) => JSON.stringify(edge)),
+        ]),
+      );
+    expect(asStrings(forest.index)).toEqual(asStrings(fresh));
   });
 
   it('plans the same work from the unsorted index as from the full graph', () => {

@@ -81,6 +81,8 @@ export default defineConfig({
   // Module workers (the page preview worker's); they may split chunks.
   worker: { format: 'es' },
   build: {
+    // CRYSTAL_BUILD_READABLE=1 keeps names for a CPU profile of a built app.
+    ...(process.env.CRYSTAL_BUILD_READABLE === '1' ? { minify: false } : {}),
     rollupOptions: {
       output: {
         assetFileNames: (assetInfo) =>

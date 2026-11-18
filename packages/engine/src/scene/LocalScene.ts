@@ -106,8 +106,9 @@ export class LocalScene implements LocalSceneView {
    * Merged effective nodes for the unfiltered read. Owner: this projection.
    * Valid while no overlay state changed (every mutation clears it through
    * `record` / `emit`) and while the canonical node it was merged from is
-   * still the graph's node. Capacity: one entry per node read since the last
-   * overlay change. A permanent derived-background layer made every read of
+   * still the graph's node. Capacity: one entry per node an owner touches and
+   * something read since the last overlay change; an untouched node's read is
+   * the committed node and is not cached. A permanent derived-background layer made every read of
    * a derived node re-merge its patch, and chrome and geometry read the whole
    * page that way on every edit.
    */
@@ -302,6 +303,15 @@ export class LocalScene implements LocalSceneView {
       return;
     }
     this.emit(owner, kind, affectedIds);
+  }
+
+  /**
+   * Advances with every announced overlay change. A reader holding derived
+   * state compares it instead of subscribing; a write inside an open batch is
+   * announced, and counted, when that batch closes.
+   */
+  getRevision(): number {
+    return this.revision;
   }
 
   private emit(
@@ -570,8 +580,39 @@ export class LocalScene implements LocalSceneView {
     }
   }
 
+  getEffectiveNodeMap(): Map<NodeId, BaseNode> {
+    // A committed node reads differently through the overlay only when an
+    // owner hides it, overrides it or ghosts over it; every other entry is
+    // the committed node itself.
+    const nodes = new Map(this.mainScene.getAllNodes());
+    const touched = new Set<NodeId>();
+    const ghosts = new Set<NodeId>();
+    for (const state of this.statesExcluding()) {
+      for (const id of state.hidden.keys()) touched.add(id);
+      for (const id of state.overrides.keys()) touched.add(id);
+      for (const id of state.ghosts.keys()) ghosts.add(id);
+    }
+    for (const id of touched) {
+      if (ghosts.has(id) || !nodes.has(id)) continue;
+      const node = this.getEffectiveNode(id);
+      if (node) nodes.set(id, node);
+      else nodes.delete(id);
+    }
+    // A ghost over a committed id keeps that place; the others follow.
+    for (const id of ghosts) {
+      const node = this.getEffectiveNode(id);
+      if (node) nodes.set(id, node);
+      else nodes.delete(id);
+    }
+    return nodes;
+  }
+
   getEffectiveNode(id: NodeId): BaseNode | undefined {
     const real = this.mainScene.getNode(id);
+    // A node no owner ghosts, hides or overrides IS the committed node; its
+    // read is not cached. Cached, every node of a page read once kept an entry
+    // for as long as the overlay stood still — live objects a full GC walks.
+    if (!this.nodeTouched(id)) return real;
     const cached = this.effectiveReads.get(id);
     if (cached && cached.real === real) return cached.node;
     const node = this.getEffectiveNodeInternal(id);
@@ -589,6 +630,8 @@ export class LocalScene implements LocalSceneView {
 
   getEffectiveParent(id: NodeId): NodeId | null | undefined {
     const real = this.mainScene.getNode(id);
+    // Without a ghost or a reparent claim the parent is the committed one.
+    if (!this.parentTouched(id)) return real?.parentId;
     const cached = this.effectiveParents.get(id);
     if (cached && cached.real === real) return cached.parentId;
     const parentId = this.getEffectiveParentInternal(id);
@@ -607,6 +650,25 @@ export class LocalScene implements LocalSceneView {
   /** Renderer-facing name retained because the return value is explicitly an id. */
   getEffectiveParentId(id: NodeId): NodeId | null | undefined {
     return this.getEffectiveParent(id);
+  }
+
+  /** Whether any owner ghosts, hides or overrides `id`. */
+  private nodeTouched(id: NodeId): boolean {
+    for (const state of this.owners.values())
+      if (
+        state.overrides.has(id) ||
+        state.ghosts.has(id) ||
+        state.hidden.has(id)
+      )
+        return true;
+    return false;
+  }
+
+  /** Whether any owner ghosts `id` or claims its parent. */
+  private parentTouched(id: NodeId): boolean {
+    for (const state of this.owners.values())
+      if (state.ghosts.has(id) || state.reparents.has(id)) return true;
+    return false;
   }
 
   private getEffectiveParentInternal(

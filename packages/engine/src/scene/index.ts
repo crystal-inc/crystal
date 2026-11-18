@@ -77,6 +77,7 @@ export { isComponentSourcePlacementChange } from './componentSourcePlacement';
 export {
   resolveEffectiveInstanceRoot,
   createInstanceTreeWorkBudget,
+  instanceTreeWorkLimitForPage,
   resolveInstanceLayer,
   resolveInstanceTree,
   resolveInstanceTreeResult,

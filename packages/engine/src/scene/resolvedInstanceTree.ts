@@ -738,6 +738,23 @@ interface InstanceTreeWalkControl {
 }
 
 const DEFAULT_INSTANCE_TREE_WORK_LIMIT = 1_000_000;
+/** Work units a page may spend per physical node it holds. */
+const INSTANCE_TREE_WORK_UNITS_PER_NODE = 64;
+
+/**
+ * The work one view over a whole page may spend resolving its instances: the
+ * default, or the page's size times a fixed allowance when that is larger.
+ * The limit exists to refuse an instance tree that multiplies (nested
+ * instances fan out exponentially from a few nodes); a page that is simply
+ * large asks for work in proportion to its size and is not that case. Measured:
+ * a 100 000-node page of boards with component cards needs 1.19M units.
+ */
+export function instanceTreeWorkLimitForPage(nodeCount: number): number {
+  return Math.max(
+    DEFAULT_INSTANCE_TREE_WORK_LIMIT,
+    Math.floor(nodeCount) * INSTANCE_TREE_WORK_UNITS_PER_NODE,
+  );
+}
 
 class InstanceTreeProjectionRejected extends Error {}
 

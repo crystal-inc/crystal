@@ -51,6 +51,8 @@ export interface PendingNodeWrite {
   readonly collectionItems: Map<CollectionKey, Set<string>>;
 }
 
+const NO_IDS: ReadonlySet<string> = new Set();
+
 export class SceneTransaction {
   /** Identity of the backing transaction this overlay records. */
   readonly token: object;
@@ -77,6 +79,9 @@ export class SceneTransaction {
    */
   private readonly cacheScope = createCacheScope();
   private readonly decodedNodes = this.cacheScope.map<string, BaseNode | null>();
+  /** Pending placements by the parent they name; an index of `writes`, kept
+   * by every placement record. */
+  private readonly placedUnder = new Map<string | null, Set<string>>();
   private readonly projection = this.cacheScope.slot<{
     readonly revision: number;
     readonly parents: ReadonlyMap<string, string | null>;
@@ -111,7 +116,7 @@ export class SceneTransaction {
     const write = this.touch(id);
     write.lifecycle = 'created';
     write.identity = true;
-    write.placement = placement;
+    this.place(id, write, placement);
     this.structuralWrites = true;
     this.placementWrites = true;
   }
@@ -119,13 +124,41 @@ export class SceneTransaction {
   recordRemoved(id: string): void {
     const write = this.touch(id);
     write.lifecycle = 'removed';
-    write.placement = undefined;
+    this.place(id, write, undefined);
     this.structuralWrites = true;
   }
 
   recordPlacement(id: string, placement: PendingPlacement): void {
-    this.touch(id).placement = placement;
+    this.place(id, this.touch(id), placement);
     this.placementWrites = true;
+  }
+
+  /**
+   * The ids whose pending placement names `parentId` as their parent, in
+   * first-placement order. A child-order read inside a transaction merges
+   * them into the committed children; scanning every pending write instead
+   * made each such read cost the whole transaction, quadratic for a large
+   * paste written in one batch.
+   */
+  pendingPlacedUnder(parentId: string | null): ReadonlySet<string> {
+    return this.placedUnder.get(parentId) ?? NO_IDS;
+  }
+
+  private place(
+    id: string,
+    write: PendingNodeWrite,
+    placement: PendingPlacement | undefined,
+  ): void {
+    if (write.placement)
+      this.placedUnder.get(write.placement.parentId)?.delete(id);
+    write.placement = placement;
+    if (!placement) return;
+    let ids = this.placedUnder.get(placement.parentId);
+    if (!ids) {
+      ids = new Set();
+      this.placedUnder.set(placement.parentId, ids);
+    }
+    ids.add(id);
   }
 
   recordComponent(id: string, component: keyof NodeComponents): void {

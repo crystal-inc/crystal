@@ -1,6 +1,8 @@
 import { ChromeSourceSubscriptions } from './ChromeSourceSubscriptions';
 import { createCacheScope } from '@repo/shared';
 import {
+  getDisplayConfig,
+  getParentingConfigByType,
   hasComponent,
   type BaseNode,
   type TransformComponent,
@@ -90,6 +92,14 @@ function equal(
         FIELDS.every((k, i) => Object.is(t[k], old[i]));
 }
 
+/** Whether a node's TYPE lets it carry a container label at all. */
+function labelCapableType(node: BaseNode): boolean {
+  return (
+    getParentingConfigByType(node.type).acceptsChildren &&
+    getDisplayConfig(node).showsContainerLabel
+  );
+}
+
 /** Source topology and live transform pose have separate validity domains. */
 export class ContainerLabelPreparation {
   // One latest source + pose; O(Nlabels + unique label ancestry nodes/edges),
@@ -151,7 +161,29 @@ export class ContainerLabelPreparation {
             forest.get(dependency.parent)!.children.push(dependency.id);
       };
       let hasInstances = false;
-      for (const [id, concrete] of effective.getAllNodes()) {
+      // The same nodes, in the same order, as the effective scene's — without
+      // projecting a large page through the overlay first. A node's type is
+      // the committed one whatever the overlay says, and only a type that
+      // holds children and shows a label can be a candidate; only an instance
+      // contributes a component source. Everything else is skipped on its
+      // committed value alone, unless the overlay patches it (a patch may add
+      // a component). Ghosts follow, as the overlay enumerates them.
+      const overridden = new Set(ctx.localScene.overriddenIds());
+      const committedNodes = committed.getAllNodes();
+      const examined = function* (): Iterable<string> {
+        for (const [id, node] of committedNodes)
+          if (
+            labelCapableType(node) ||
+            hasComponent(node, 'instance') ||
+            overridden.has(id)
+          )
+            yield id;
+        for (const id of ctx.localScene.ghostIds())
+          if (!committedNodes.has(id)) yield id;
+      };
+      for (const id of examined()) {
+        const concrete = effective.getNode(id);
+        if (concrete === undefined) continue;
         if (hasComponent(concrete, 'instance')) {
           hasInstances = true;
           const source = components.resolveComponentSet({
