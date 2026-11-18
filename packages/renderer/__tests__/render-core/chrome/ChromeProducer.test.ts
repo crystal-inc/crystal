@@ -132,6 +132,7 @@ interface Plugins {
 
 interface ContextOptions {
   editable?: boolean;
+  multiSelectionBoxVisible?: boolean;
   graph?: SceneGraph;
   componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
@@ -177,6 +178,7 @@ function makeContext(
 
   const state = {
     isEditable: () => opts.editable ?? true,
+    isMultiSelectionBoxVisible: () => opts.multiSelectionBoxVisible ?? true,
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
@@ -1604,6 +1606,35 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     expect(chrome.hover).not.toBeNull();
   });
 
+  it('can hide the shared multi-selection box while keeping member outlines and single selections', () => {
+    const { graph, id } = selectedRect();
+    const second = addRect(graph, { x: 120, y: 20, width: 80, height: 40 });
+    const opts: ContextOptions = { graph, selectedIds: new Set([id, second]) };
+    const context = makeContext({}, opts);
+    const producer = new ChromeProducer(context);
+    try {
+      expect(producer.build().selection).toHaveLength(3);
+      opts.multiSelectionBoxVisible = false;
+      const hidden = producer.build();
+      expect(hidden.selection.map((record) => record.isPrimary)).toEqual([
+        false,
+        false,
+      ]);
+      expect(sizeBadges(hidden)).toEqual([]);
+      expect(context.readSelectionWorldSummary?.()).toBeNull();
+
+      opts.selectedIds = new Set([id]);
+      expect(producer.build().selection[0]?.isPrimary).toBe(true);
+
+      opts.selectedIds = new Set([id, second]);
+      opts.multiSelectionBoxVisible = true;
+      expect(producer.build().selection).toHaveLength(3);
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
+  });
+
   it.each(['rect', 'frame'] as const)(
     'keeps the selected %s outline stable during a repeat click and only hides it after movement',
     async (type) => {
@@ -2534,6 +2565,51 @@ describe('ChromeProducer — container labels (frame names)', () => {
     producer.setWorkingFrames([working]);
     expect(producer.build().labels.map((label) => label.text)).toEqual(['Work']);
     expect(producer.readWorkingIndicator(working)).not.toBeNull();
+  });
+
+  it('uses the targeted child status instead of the inferred parent loader', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = addFrame(graph, 'Screen', {
+      x: 0,
+      y: 100,
+      width: 320,
+      height: 220,
+    });
+    const nested = createTestNode('frame', {
+      transform: { x: 100, y: 50, width: 180, height: 100, rotation: 0 },
+    });
+    graph.addNode({ ...nested, name: 'Modal' }, outer);
+    const another = addFrame(graph, 'Another screen', {
+      x: 400,
+      y: 100,
+      width: 200,
+      height: 200,
+    });
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    try {
+      producer.setWorkingFrames([outer, another]);
+      producer.build();
+      expect(producer.readWorkingIndicator(outer)).not.toBeNull();
+
+      producer.setLabelControls(
+        [outer, nested.id],
+        [outer, nested.id],
+        [nested.id],
+      );
+      producer.build();
+      expect(producer.readLabelStatus(outer)?.working).toBe(false);
+      expect(producer.readLabelStatus(nested.id)?.working).toBe(true);
+      expect(producer.readWorkingIndicator(outer)).toBeNull();
+      expect(producer.readWorkingIndicator(nested.id)).toBeNull();
+      expect(producer.readWorkingIndicator(another)).not.toBeNull();
+
+      producer.setLabelControls([], []);
+      producer.build();
+      expect(producer.readWorkingIndicator(outer)).not.toBeNull();
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
   });
 
   it('uses the rotated indicator quad for hover', () => {

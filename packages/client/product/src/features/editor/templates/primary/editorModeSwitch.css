@@ -6,6 +6,10 @@
   display: none;
 }
 
+:is(.editor-mode-switch, .editor-mode-select):not(:where(.dark, .dark *)) {
+  background-color: var(--panel-input-bg);
+}
+
 @container editor-titlebar (width < 760px) {
   .editor-mode-switch {
     display: none;

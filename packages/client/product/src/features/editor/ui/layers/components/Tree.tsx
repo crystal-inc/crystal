@@ -22,6 +22,7 @@ import { SelectionReveal } from './SelectionReveal';
 import {
   buildLayerTreeProjection,
   buildMatchingLayerTreeProjection,
+  type LayerTreeBranchFilter,
 } from '../layerTreeProjection';
 import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 
@@ -39,12 +40,14 @@ interface LayersTreeProps {
   label?: string;
   contentRef?: Ref<HTMLDivElement>;
   matchingNodeIds?: ReadonlySet<string>;
+  branchFilter?: LayerTreeBranchFilter;
 }
 
 export function LayersTree({
   label = 'Layer tree',
   contentRef,
   matchingNodeIds,
+  branchFilter,
 }: LayersTreeProps) {
   const graph = useCanvasSceneStore((state) => state.graph);
   return graph ? (
@@ -53,6 +56,7 @@ export function LayersTree({
       contentRef={contentRef}
       graph={graph}
       matchingNodeIds={matchingNodeIds}
+      branchFilter={branchFilter}
     />
   ) : (
     <EmptyLayers contentRef={contentRef} />
@@ -80,6 +84,7 @@ function LayersTreeContent({
   contentRef,
   graph,
   matchingNodeIds,
+  branchFilter,
 }: LayersTreeProps & { graph: SceneGraph }) {
   const {
     state: { collapsedKeys },
@@ -118,6 +123,7 @@ function LayersTreeContent({
             components: doc.componentIndex,
             rootIds,
             collapsedKeys,
+            branchFilter,
           }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -128,6 +134,7 @@ function LayersTreeContent({
       graph,
       pageId,
       matchingNodeIds,
+      branchFilter,
     ],
   );
 
@@ -147,7 +154,7 @@ function LayersTreeContent({
       ? flatItems.findIndex((item) => item.key === selectionReveal.key)
       : -1;
 
-  if (matchingNodeIds ? flatItems.length === 0 : rootIds.length === 0)
+  if (flatItems.length === 0)
     return (
       <EmptyLayers
         contentRef={contentRef}

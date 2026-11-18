@@ -38,7 +38,9 @@ export function actionDestination(
         return action.repositoryUrl.slice('https://github.com/'.length);
       return 'Choose a project from the chat menu';
     case 'open-code-mode':
-      return 'Work on code and preview changes';
+      return action.projectId && action.previewAttemptId
+        ? 'Open the running project preview'
+        : 'Work on code and preview changes';
     case 'open-design-mode':
       return 'Work on the canvas';
     case 'open-browser': {

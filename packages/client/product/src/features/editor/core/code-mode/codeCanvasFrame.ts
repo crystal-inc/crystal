@@ -2,11 +2,11 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { isComponentSetVariant, type SceneGraphLike } from '@repo/engine/scene';
 
 /** Bring to code uses concrete nodes. Other selections still reach chat. */
-export function isCodeCanvasTarget(
-  graph: SceneGraphLike | null,
+function isCodeCanvasTarget(
+  graph: SceneGraphLike,
   node: BaseNode | undefined,
 ): boolean {
-  if (!graph || !node || !node.components.appearance.visible) return false;
+  if (!node?.components.appearance.visible) return false;
   if (
     node.type === 'frame' &&
     node.parentId === null &&

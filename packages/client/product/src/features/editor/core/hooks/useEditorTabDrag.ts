@@ -15,13 +15,12 @@ import {
   codeDockCards,
   codeDockTarget,
   findSpaceCanvasTab,
-  pointInRect,
   type ClientRect,
   type CodeDockTarget,
   type SpaceDockCard,
   spaceDockCards,
   spaceDockCardScale,
-  SpaceTabStripDrag,
+  PaneTabStripDrag,
   type SpaceDockTab,
 } from '../editor-space/panelSpaceDock';
 import { sameStripList } from '../editor-tabs/tabStripProjection';
@@ -44,20 +43,6 @@ import { useSpaceDockFlight } from './useSpaceDockFlight';
 export const EDITOR_TAB_SLOT_CLASS_NAME = 'editor-tab-slot';
 const NO_DOCK_CARDS: ReturnType<typeof spaceDockCards> = [];
 
-function codeTabStripAt(x: number, y: number) {
-  const strip = document.querySelector('[data-code-preview-strip]');
-  const rect = strip?.getBoundingClientRect();
-  return rect && rect.width > 0 && rect.height > 0 && pointInRect(rect, x, y)
-    ? strip
-    : null;
-}
-
-function clearCodeSlot(slot?: HTMLElement) {
-  if (!slot) return;
-  slot.hidden = true;
-  slot.textContent = '';
-}
-
 export function useEditorTabDrag() {
   const { controller } = useEditorTabsOwner();
   const actions = useEditorTabActions();
@@ -77,8 +62,7 @@ export function useEditorTabDrag() {
     origin: DOMRect;
     startX: number;
     startY: number;
-    strip: SpaceTabStripDrag;
-    codeSlot?: HTMLElement;
+    strip: PaneTabStripDrag;
     state: StripReorderState | null;
     x: number;
     y: number;
@@ -113,7 +97,7 @@ export function useEditorTabDrag() {
     isCodeDesignTab(tab) &&
     editorTabWorkspaceKey(mainViewResource(tab)) === identity.key;
   const targetStripAt = (
-    strip: SpaceTabStripDrag,
+    strip: PaneTabStripDrag,
     tab: NonNullable<ReturnType<typeof tabOf>>,
     x: number,
     y: number,
@@ -124,7 +108,7 @@ export function useEditorTabDrag() {
       strip.clear();
       return null;
     }
-    return strip.move(x, y, {
+    return strip.moveToSpace(x, y, {
       id: tab.id,
       title: tab.title,
       existingIn: (id) =>
@@ -170,41 +154,21 @@ export function useEditorTabDrag() {
     current.state = current.session.move(current.x, current.y);
     const tab = tabOf(current.id);
     const code = usesCodeDock(tab);
-    const codeStrip = code ? codeTabStripAt(current.x, current.y) : null;
-    const codeSlot = codeStrip?.querySelector<HTMLElement>(
-      '[data-panel-space-tab-slot]',
-    );
-    if (codeSlot !== current.codeSlot) {
-      clearCodeSlot(current.codeSlot);
-      current.codeSlot = codeSlot ?? undefined;
-      if (codeSlot && tab) {
-        const dock = codeMode?.getDockLayout();
-        if (
-          dock?.canvasSourceId !== tab.id &&
-          !dock?.designTabs.includes(tab.id)
-        ) {
-          codeSlot.hidden = false;
-          codeSlot.textContent = tab.title;
-        }
-      }
-    }
-    const codeSlotRect =
-      codeSlot && !codeSlot.hidden
-        ? codeSlot.getBoundingClientRect()
-        : undefined;
+    const codeStrip =
+      code && tab ? current.strip.moveToCode(current.x, current.y, tab) : null;
     const torn = current.state.detached || !!codeStrip;
     const strip =
       torn && tab && !code
         ? targetStripAt(current.strip, tab, current.x, current.y)
         : null;
-    if (!torn || code) current.strip.clear();
+    if (!torn || !tab) current.strip.clear();
+    const slot = codeStrip?.rect ?? strip?.rect;
     setDetached(
       torn && tab
         ? {
             sourceId: tab.id,
             title: tab.title,
-            slot:
-              strip?.rect ?? (codeSlotRect?.width ? codeSlotRect : undefined),
+            slot,
             browser: tab.resource.kind === 'browser',
             rect: {
               x: current.origin.x + current.x - current.startX,
@@ -212,7 +176,7 @@ export function useEditorTabDrag() {
               width: current.origin.width,
               height: current.origin.height,
             },
-            from: !strip ? liftOrigin : undefined,
+            from: !slot ? liftOrigin : undefined,
           }
         : null,
     );
@@ -304,7 +268,7 @@ export function useEditorTabDrag() {
       flight.cancel();
       drag.current = {
         id: event.sourceId,
-        strip: new SpaceTabStripDrag(),
+        strip: new PaneTabStripDrag(),
         session: new StripReorderSession({
           items,
           sourceId: event.sourceId,
@@ -330,7 +294,6 @@ export function useEditorTabDrag() {
       setDetached(null);
       setPipHit(null);
       if (!current) return;
-      clearCodeSlot(current.codeSlot);
       const { session, state } = current;
       const tab = tabOf(current.id);
       const release = () => {
@@ -346,7 +309,7 @@ export function useEditorTabDrag() {
       if (
         usesCodeDock(tab) &&
         isCodeDesignTab(tab) &&
-        codeTabStripAt(current.x, current.y)
+        current.strip.moveToCode(current.x, current.y, tab)
       ) {
         current.strip.clear();
         session.reset();

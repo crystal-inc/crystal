@@ -818,6 +818,7 @@ export class SelectionHandler extends BaseInputHandler {
     //    Shift-label-click defers to pointerup for the toggle path.
     if (labelHitId) {
       const labelTarget = nodeSceneTarget(labelHitId);
+      if (this.context.state.canSelectTarget?.(labelTarget) === false) return;
       if (event.shiftKey) {
         this.pendingShiftToggleTarget = labelTarget;
         this.pendingShiftStartPoint = worldPoint;
@@ -892,8 +893,14 @@ export class SelectionHandler extends BaseInputHandler {
             drawnSceneRead(this.context),
             this.context.state.getSelection().targets,
           );
-    const pendingChild = guarded?.guardedChild ?? null;
+    const child = guarded?.guardedChild ?? null;
+    const pendingChild =
+      child && this.context.state.canSelectTarget?.(child) !== false
+        ? child
+        : null;
     const hitTarget = guarded?.target ?? null;
+    if (hitTarget && this.context.state.canSelectTarget?.(hitTarget) === false)
+      return;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
 
@@ -1089,13 +1096,15 @@ export class SelectionHandler extends BaseInputHandler {
           pointingScopeIds(state.getSelection()),
         );
     if (nodeId === null) return false;
+    const target = nodeSceneTarget(nodeId);
+    if (state.canSelectTarget?.(target) === false) return true;
 
     // Shift only reaches here for a hit the guarded branch above left unclaimed
     // (it returns for every `hitTarget`), and it keeps its toggle meaning.
     if (modifiers.axisLock) {
-      state.toggleSelect(nodeSceneTarget(nodeId), 'preview');
+      state.toggleSelect(target, 'preview');
     } else if (!selectedIds.has(nodeId)) {
-      state.select([nodeSceneTarget(nodeId)], 'preview');
+      state.select([target], 'preview');
     }
 
     if (!graph.getNode(nodeId)) return false;
@@ -1137,14 +1146,17 @@ export class SelectionHandler extends BaseInputHandler {
     if (modifiers.axisLock) return false;
     if (this.context.state.getActiveTool().activeTool !== 'move') return false;
 
-    const selectedIds = new Set(
-      selectedNodeIds(this.context.state.getSelection()),
-    );
+    const selection = this.context.state.getSelection();
+    if (
+      selection.targets.size > 1 &&
+      this.context.state.isMultiSelectionBoxVisible?.() === false
+    )
+      return false;
+    const selectedIds = new Set(selectedNodeIds(selection));
     if (selectedIds.size === 0) return false;
 
     // The very derivation the chrome draws and the handles ride, so the surface
     // the user can grab is the box the user can see.
-    const selection = this.context.state.getSelection();
     const resolvedTargets = resolveSelectedInstanceTargets(
       selection,
       drawnSceneRead(this.context),

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import {
   CodeSyncMappingSchema,
   type CodeSyncDesign,
@@ -9,11 +9,11 @@ import {
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { AlertCircle, Check } from '@repo/ui-kit/icons';
 import { ContextMenu, Tooltip } from '@repo/ui-kit/overlays';
-import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { useCodeSyncDocument } from '@/features/editor/core/code-mode/CodeSyncContext';
 
 const iconButton =
-  'grid h-6 w-6 shrink-0 cursor-pointer place-items-center text-app-label-muted hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2';
+  'grid size-6 shrink-0 cursor-pointer place-items-center text-app-label-muted hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2';
 const inputClass =
   'w-full rounded-md border border-border bg-background px-2 py-1.5 text-label';
 const reasonLabels: Record<CodeSyncReason, string> = {
@@ -33,25 +33,17 @@ export function CodeSyncWorking({
   name: string;
   openChat?: () => void;
 }) {
-  const icon = <AgentWorkIndicator aria-hidden='true' />;
   return (
     <Tooltip description='Agent is working'>
       {openChat ? (
         <button
           type='button'
           aria-label={`Working · ${name} · Open chat`}
-          className={iconButton}
+          className='size-5 cursor-pointer'
           onClick={openChat}
-        >
-          {icon}
-        </button>
+        />
       ) : (
-        <span
-          aria-label={`Working · ${name}`}
-          className='grid size-6 place-items-center text-app-label-muted'
-        >
-          {icon}
-        </span>
+        <span aria-label={`Working · ${name}`} className='size-5' />
       )}
     </Tooltip>
   );
@@ -61,10 +53,18 @@ export function CodeSyncStatus({
   name,
   design,
   result,
+  className,
+  presentation = 'inline',
+  openChat,
+  selectionControl,
 }: {
   name: string;
   design: CodeSyncDesign;
   result: CodeSyncResult;
+  className?: string;
+  presentation?: 'inline' | 'canvas';
+  openChat?: () => void;
+  selectionControl?: ReactNode;
 }) {
   const sync = useCodeSyncDocument();
   const [editing, setEditing] = useState<CodeSyncTarget | null>(null);
@@ -145,16 +145,32 @@ export function CodeSyncStatus({
     <>
       <ContextMenu>
         <Tooltip description={description}>
-          <span className='inline-flex shrink-0'>
-            <ContextMenu.ButtonTrigger
-              label={`${label} · ${name}`}
-              className={iconButton}
-            >
-              <Icon aria-hidden='true' size={13} />
-            </ContextMenu.ButtonTrigger>
-          </span>
+          <div className='inline-flex shrink-0'>
+            {selectionControl ? (
+              <ContextMenu.Trigger className={className}>
+                {selectionControl}
+              </ContextMenu.Trigger>
+            ) : (
+              <ContextMenu.ButtonTrigger
+                label={`${label} · ${name}`}
+                className={cn(
+                  presentation === 'inline' ? iconButton : 'cursor-pointer',
+                  className,
+                )}
+              >
+                {presentation === 'inline' ? (
+                  <Icon aria-hidden='true' size={13} />
+                ) : null}
+              </ContextMenu.ButtonTrigger>
+            )}
+          </div>
         </Tooltip>
         <ContextMenu.Content>
+          {openChat ? (
+            <ContextMenu.Item onSelect={openChat}>
+              Open agent chat
+            </ContextMenu.Item>
+          ) : null}
           {result.targets.length === 1
             ? targetActions(result.targets[0]!)
             : result.targets.map((target) => (

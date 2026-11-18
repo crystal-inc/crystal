@@ -485,7 +485,6 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
       {code && editor?.presentation ? (
         <div
           className='pointer-events-auto absolute z-[52]'
-          data-code-preview-strip=''
           style={{
             left: mainRect.x,
             top: mainRect.y,
@@ -609,7 +608,7 @@ function CodeCanvasPageView({
       });
     };
   });
-  return <PageCanvas owned={owned} />;
+  return <PageCanvas owned={owned} codeView />;
 }
 
 function CodeBrowserPanel({

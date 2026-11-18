@@ -13,29 +13,42 @@ const EMPTY_CANVAS_MARK_OWNER: unique symbol = Symbol('empty-canvas-mark');
  * it has no id in the document, so pointing, selection and the layers never see it. A renderer
  * that is replaced (a new engine, a context loss) gets the mark again. Returns the teardown.
  */
-export function mountEmptyCanvasMark(session: CanvasSession): () => void {
+export function mountEmptyCanvasMark(
+  session: CanvasSession,
+  offsetY = 0,
+): () => void {
   const { viewport, viewportSize } = session.binding.state;
   let scene: LocalScene | null = null;
   let owned: OwnedLocalScene | null = null;
+  let offScene: (() => void) | undefined;
 
   const draw = () => {
     if (session.signal.aborted) return;
     const current = session.getLocalScene();
     if (current !== scene) {
+      offScene?.();
       owned?.clear();
       owned = null;
       scene = current;
+      offScene = scene?.subscribe((change) => {
+        if (change.kind !== 'rebind') return;
+        owned = null;
+        draw();
+      });
     }
     if (!scene) return;
     const size = viewportSize.getState();
     if (size.width <= 0 || size.visible.width <= 0) return;
     const camera = viewport.getState();
-    const node = emptyCanvasMarkNode({
-      viewport: { x: camera.x, y: camera.y, scale: camera.scale },
-      surfaceWidth: size.width,
-      visible: size.visible,
-      theme: useAppThemeStore.getState().theme,
-    });
+    const node = emptyCanvasMarkNode(
+      {
+        viewport: { x: camera.x, y: camera.y, scale: camera.scale },
+        surfaceWidth: size.width,
+        visible: size.visible,
+        theme: useAppThemeStore.getState().theme,
+      },
+      offsetY,
+    );
     if (owned) owned.remove(EMPTY_CANVAS_MARK_ID);
     else owned = scene.forOwner(EMPTY_CANVAS_MARK_OWNER);
     owned.addGhost(node, null);
@@ -52,6 +65,7 @@ export function mountEmptyCanvasMark(session: CanvasSession): () => void {
   draw();
   return () => {
     for (const unsubscribe of unsubscribers) unsubscribe();
+    offScene?.();
     owned?.clear();
     owned = null;
     scene = null;

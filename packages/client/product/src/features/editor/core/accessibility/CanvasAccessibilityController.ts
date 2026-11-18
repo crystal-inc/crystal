@@ -31,6 +31,7 @@ export type AccessibilityStateProvider = Pick<
   CanvasStateProvider,
   | 'getViewport'
   | 'getSelection'
+  | 'isMultiSelectionBoxVisible'
   | 'getEditingState'
   | 'getEditingPathId'
   | 'getComponentIndex'
@@ -93,6 +94,7 @@ export class CanvasAccessibilityController {
     AccessibilityStateProvider['getSelection']
   >['targets'] = new Map();
   private hoveredTargetKey: string | null = null;
+  private multiSelectionBoxVisible = true;
   private editingId: string | null = null;
   private editingPathId: string | null = null;
   private activeTool: string | null = null;
@@ -220,7 +222,12 @@ export class CanvasAccessibilityController {
       shouldReproject = true;
     }
 
-    if (shouldReproject) this.reprojectContextualControls();
+    if (
+      shouldReproject ||
+      this.multiSelectionBoxVisible !==
+        (this.provider.isMultiSelectionBoxVisible?.() ?? true)
+    )
+      this.reprojectContextualControls();
   };
 
   private connectGraph(graph: ObservableGraph): void {
@@ -430,6 +437,8 @@ export class CanvasAccessibilityController {
   }
 
   private reprojectContextualControls(): void {
+    this.multiSelectionBoxVisible =
+      this.provider.isMultiSelectionBoxVisible?.() ?? true;
     if (!this.started || this.destroyed || !this.mirror) return;
     this.mirror.setContextualControls(
       projectContextualControls(

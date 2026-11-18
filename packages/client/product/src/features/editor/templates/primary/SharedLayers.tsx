@@ -8,6 +8,7 @@ import {
 } from '../../core/workspace/CanvasSessionContext';
 import { WorkspaceDocProvider } from '../../core/workspace/WorkspaceDocContext';
 import { useSharedLayers } from '../../core/hooks/useSharedLayers';
+import { useCodeCanvasReadyScope } from '../../core/code-mode/CodeCanvasReadyScope';
 import { usePages } from '../../core/hooks/usePage';
 import type { CanvasSession } from '../../core/workspace/canvasSession';
 import {
@@ -57,11 +58,13 @@ function CodeSyncLayersTree({
   contentRef,
 }: LayersContentProps & { filter: CodeSyncLayerFilter; label?: string }) {
   const matchingNodeIds = useCodeSyncLayerMatches(filter);
+  const branchFilter = useCodeCanvasReadyScope() ?? undefined;
   return (
     <Layers.Tree
       label={label}
       contentRef={contentRef}
       matchingNodeIds={matchingNodeIds}
+      branchFilter={branchFilter}
     />
   );
 }

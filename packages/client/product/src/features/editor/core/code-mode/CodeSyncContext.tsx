@@ -49,11 +49,15 @@ type CodeSyncContext = {
 };
 
 const Context = createContext<CodeSyncContext | null>(null);
+const StatusesReady = createContext(true);
 
 export function useCodeSyncDocument() {
   return use(Context);
 }
 
+export function useCodeSyncStatusesReady() {
+  return use(StatusesReady);
+}
 export function CodeSyncProvider({
   document,
   active,
@@ -199,6 +203,13 @@ function CodeSyncConnection({
   const observedDesigns = JSON.stringify(
     [...entries.values()].map(({ design }) => design),
   );
+  const statusesReady =
+    !active ||
+    ownerId === null ||
+    (scope.ready &&
+      !!scope.binding &&
+      projects.data !== undefined &&
+      (!attachment || mappings.data !== undefined));
   return (
     <Context
       value={
@@ -258,7 +269,7 @@ function CodeSyncConnection({
           }}
         />
       ) : null}
-      {children}
+      <StatusesReady value={statusesReady}>{children}</StatusesReady>
     </Context>
   );
 }

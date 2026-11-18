@@ -80,7 +80,11 @@ export function projectContextualControls(
 
   // Resize + rotation boxes: per-node for a single selection, one set per
   // transform scope for a multi-selection (mirrors the renderer's drawing).
-  if (selection.targets.size > 1 && selectedIds.size > 0) {
+  if (
+    selection.targets.size > 1 &&
+    selectedIds.size > 0 &&
+    provider.isMultiSelectionBoxVisible?.() !== false
+  ) {
     controls.push(
       ...projectScopeSelectionHandleControls(
         graph,

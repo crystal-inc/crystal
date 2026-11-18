@@ -18,12 +18,12 @@ export function resetE2EEditorStorageBaseline(): void {
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorWidth);
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorCollapsed);
   editorStorage.remove(EDITOR_STORAGE_KEYS.workSpaceWidth);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.codeWorkSpaceWidth);
   editorStorage.remove(EDITOR_STORAGE_KEYS.agentsPanelWidth);
   editorStorage.removePrefix(EDITOR_STORAGE_KEYS.tokensPanelCollapsed);
   editorStorage.removePrefix(EDITOR_STORAGE_KEYS.workSpaceView);
   editorStorage.removePrefix(EDITOR_STORAGE_KEYS.codePresentation);
   editorStorage.removePrefix(EDITOR_STORAGE_KEYS.layersDisclosure);
+  editorStorage.removePrefix(EDITOR_STORAGE_KEYS.codeCanvasDeselections);
   editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarCollapsed);
   editorStorage.set(
     EDITOR_STORAGE_KEYS.canvasPreferences,

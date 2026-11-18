@@ -2,10 +2,6 @@ import { useMemo } from 'react';
 import type { CodeSyncResult } from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useAgentCanvasRuns } from '@/features/agent/hooks/useAgentCanvasRuns';
-import {
-  isCodeCanvasBuildInProgress,
-  type CodeCanvasBuild,
-} from './codeCanvasBuilds';
 
 interface CodeCanvasWork {
   readonly sessionId?: string;
@@ -26,7 +22,6 @@ export function getCodeCanvasSyncStatus(
 export function useCodeCanvasWork(
   document: WorkspaceDoc,
   pageId: string | null,
-  builds: ReadonlyMap<string, CodeCanvasBuild>,
 ): ReadonlyMap<string, CodeCanvasWork> {
   const runs = useAgentCanvasRuns(pageId === null ? null : document);
   return useMemo(() => {
@@ -45,10 +40,6 @@ export function useCodeCanvasWork(
       for (const id of ids) work.set(id, { sessionId });
     }
 
-    for (const [id, build] of builds) {
-      if (build.phase !== 'paused' && isCodeCanvasBuildInProgress(build.phase))
-        work.set(id, { sessionId: build.sessionId ?? undefined });
-    }
     return work;
-  }, [builds, pageId, runs]);
+  }, [pageId, runs]);
 }

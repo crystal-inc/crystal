@@ -107,6 +107,9 @@ describe('mountEmptyCanvasMark', () => {
       scene.getNode(EMPTY_CANVAS_MARK_ID)!.components.fills?.fills[0]?.paint,
     ).toMatchObject({ color: { r: 65 / 255 } });
 
+    scene.rebind(createStandaloneSceneGraph());
+    expect([...scene.ghostIds()]).toEqual([EMPTY_CANVAS_MARK_ID]);
+
     unmount();
     expect([...scene.ghostIds()]).toEqual([]);
     expect(scene.isEmpty()).toBe(true);

@@ -5,10 +5,7 @@ import {
   CODE_PROJECT_TAB,
   createCodeModePresentation,
 } from '@/features/editor/core/code-mode/codeModePresentation';
-import {
-  fitPipViewport,
-  PIP_ANCHORS,
-} from '@/features/editor/core/code-mode/codeModeGeometry';
+import { PIP_ANCHORS } from '@/features/editor/core/code-mode/codeModeGeometry';
 import {
   clampPipRect,
   nearestPipAnchor,
@@ -168,16 +165,6 @@ describe('code mode presentation', () => {
     expect(rect.x + rect.width).toBeLessThanOrEqual(188);
     expect(rect.y + rect.height).toBeLessThanOrEqual(128);
     expect(rect.width / rect.height).toBeCloseTo(1.5);
-  });
-
-  it('fits the same design view into the smaller viewport without moving document content', () => {
-    expect(
-      fitPipViewport(
-        { x: 100, y: 50, scale: 2 },
-        { x: 100, y: 50, width: 900, height: 600 },
-        { width: 300, height: 200 },
-      ),
-    ).toEqual({ x: 0, y: 0, scale: 2 / 3 });
   });
 });
 

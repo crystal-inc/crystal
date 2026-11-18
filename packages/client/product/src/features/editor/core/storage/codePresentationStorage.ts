@@ -47,16 +47,7 @@ const schema = z.object({
     })
     .optional()
     .catch(undefined),
-  camera: z
-    .object({
-      pageId: id,
-      viewport: point.extend({ scale: z.number().positive() }),
-      size,
-    })
-    .optional(),
 });
-
-export type SavedCodeCamera = NonNullable<z.infer<typeof schema>['camera']>;
 
 export function createCodePresentationStorage(
   ownerId: string,
@@ -70,13 +61,11 @@ export function createCodePresentationStorage(
     },
     write(
       snapshot: SavedCodePresentation,
-      camera?: SavedCodeCamera,
       projectPreview?: CodeProjectReference,
     ) {
       editorStorage.set(key, {
         version: 1,
         ...snapshot,
-        camera,
         projectPreview,
       });
     },

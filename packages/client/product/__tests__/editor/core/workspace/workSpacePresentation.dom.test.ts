@@ -15,7 +15,6 @@ it('restores chat and Agents visibility for the same document without leaking to
   const owner = createWorkSpacePresentation({
     documentKey: 'library-a:doc',
     documentId: 'doc',
-    mode: 'design',
     listOpen: false,
     chatOpen: false,
     view: { kind: 'new-chat', modelId: null },
@@ -26,7 +25,7 @@ it('restores chat and Agents visibility for the same document without leaking to
     chatOpen: true,
     view: { kind: 'chat', sessionId: 'selected' },
   }));
-  expect(restoreAgentsPanels('library-a:doc', 'design', true)).toEqual({
+  expect(restoreAgentsPanels('library-a:doc')).toEqual({
     listOpen: true,
     chatOpen: true,
   });
@@ -38,11 +37,7 @@ it('restores chat and Agents visibility for the same document without leaking to
     kind: 'new-chat',
     modelId: null,
   });
-  expect(restoreAgentsPanels('library-b:doc', 'design', true)).toEqual({
-    listOpen: false,
-    chatOpen: false,
-  });
-  expect(restoreAgentsPanels('library-a:doc', 'design', false)).toEqual({
+  expect(restoreAgentsPanels('library-b:doc')).toEqual({
     listOpen: false,
     chatOpen: false,
   });
@@ -52,7 +47,6 @@ it('remembers an empty new chat, excluding transient delivery errors and prompt 
   const owner = createWorkSpacePresentation({
     documentKey: 'doc',
     documentId: 'doc',
-    mode: 'design',
     listOpen: false,
     chatOpen: true,
     view: { kind: 'chat', sessionId: 'old' },
@@ -84,7 +78,7 @@ it('falls back safely when stored preferences are invalid', () => {
     kind: 'new-chat',
     modelId: null,
   });
-  expect(restoreAgentsPanels('doc', 'design', true)).toEqual({
+  expect(restoreAgentsPanels('doc')).toEqual({
     listOpen: false,
     chatOpen: false,
   });

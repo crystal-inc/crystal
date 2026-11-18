@@ -1,15 +1,10 @@
 import { useCallback, useId, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Check } from '@repo/ui-kit/icons';
 import { codeSyncDesignKey } from '@repo/api-contracts';
 import type { ViewportState } from '@repo/engine/geometry';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { readAgentCanvasGeometry } from '@/features/agent/ui/agentCanvasGeometry';
-import {
-  getCodeCanvasTargetIds,
-  isCodeCanvasTarget,
-} from '@/features/editor/core/code-mode/codeCanvasFrame';
-import { isCodeCanvasBuildInProgress } from '@/features/editor/core/code-mode/codeCanvasBuilds';
+import { getCodeCanvasTargetIds } from '@/features/editor/core/code-mode/codeCanvasFrame';
 import { useCodeSyncDocument } from '@/features/editor/core/code-mode/CodeSyncContext';
 import { useCodeCanvasFrames } from '@/features/editor/core/code-mode/useCodeCanvasFrames';
 import {
@@ -20,6 +15,11 @@ import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState
 import { useEffectiveSceneRevision } from '@/features/editor/core/hooks/useEffectiveScene';
 
 import { CodeSyncStatus, CodeSyncWorking } from './CodeSyncStatus';
+import {
+  CanvasLabelControl,
+  CanvasLabelStatusSlot,
+  CanvasLabelControls,
+} from './CanvasLabelControls';
 
 /** Presentation only. The existing renderer still owns the canvas and hit testing. */
 export function CodeCanvasOverlay({
@@ -27,8 +27,8 @@ export function CodeCanvasOverlay({
 }: {
   onOpenChat(sessionId: string): void;
 }) {
-  const maskId = useId();
-  const { session, selectedIds, frameBuilds, pageId } = useCodeCanvasFrames();
+  const { session, selectedIds, pageId, readyScope } = useCodeCanvasFrames();
+  const outOfSyncDescription = useId();
   const sync = useCodeSyncDocument();
   const entries =
     sync?.documentId === session.document.id ? sync.entries : undefined;
@@ -36,50 +36,43 @@ export function CodeCanvasOverlay({
   const sceneVersion = useCanvasSceneStore((state) => state.version);
   const availableIds = useCanvasSceneStore(
     useShallow(({ graph }) =>
-      getCodeCanvasTargetIds(
-        graph,
-        session.document.componentRegistry.getComponentSetIds(pageId ?? ''),
-      ),
+      readyScope
+        ? [...readyScope.selectableIds]
+        : getCodeCanvasTargetIds(
+            graph,
+            session.document.componentRegistry.getComponentSetIds(pageId ?? ''),
+          ),
     ),
   );
-  const attachLabels = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!element) return;
-      let labels: NonNullable<
-        ReturnType<typeof session.getEngine>
-      >['containerLabels'];
-      const bind = () => {
-        const next = session.getEngine()?.containerLabels;
-        if (next === labels) return;
-        labels?.setReplacedLabels?.([]);
-        labels = next;
-        labels?.setReplacedLabels?.(availableIds);
-      };
-      const unsubscribe = session.subscribeRenderer(bind);
-      bind();
-      return () => {
-        unsubscribe();
-        labels?.setReplacedLabels?.([]);
-      };
-    },
-    [session, availableIds],
-  );
-  const work = useCodeCanvasWork(session.document, pageId, frameBuilds);
+  const work = useCodeCanvasWork(session.document, pageId);
   const positionedIds = useCanvasSceneStore(
     useShallow(({ graph }) => {
       const ids = new Set(availableIds);
       for (const id of work.keys()) {
-        if (graph?.getNode(id)) ids.add(id);
+        if (graph?.getNode(id) && (!readyScope || readyScope.includes(id)))
+          ids.add(id);
       }
       for (const entry of entries?.values() ?? []) {
-        if (entry.design.kind === 'node' && graph?.getNode(entry.design.nodeId))
+        if (
+          entry.design.kind === 'node' &&
+          entry.design.pageId === pageId &&
+          graph?.getNode(entry.design.nodeId) &&
+          (!readyScope || readyScope.includes(entry.design.nodeId))
+        )
           ids.add(entry.design.nodeId);
       }
       return [...ids];
     }),
   );
+  const geometryIds = useMemo(() => {
+    const ids = new Set(positionedIds);
+    for (const id of selectedIds) {
+      if (!readyScope || readyScope.includes(id)) ids.add(id);
+    }
+    return ids.size === positionedIds.length ? positionedIds : [...ids];
+  }, [positionedIds, readyScope, selectedIds]);
   const effectiveRevision = useEffectiveSceneRevision(
-    positionedIds,
+    geometryIds,
     session.presence,
     graph,
   );
@@ -105,7 +98,7 @@ export function CodeCanvasOverlay({
   const frames = useMemo(
     () => {
       const available = new Set(availableIds);
-      return positionedIds.flatMap((id) => {
+      return geometryIds.flatMap((id) => {
         const node = graph?.getNode(id);
         const quad = readAgentCanvasGeometry(session, id);
         return node && quad
@@ -121,10 +114,8 @@ export function CodeCanvasOverlay({
                       : node.type === 'frame'
                         ? 'Frame'
                         : 'Layer'),
-                checkbox: available.has(id),
-                // A single-variant definition can share the variant's exact origin.
-                badgeGap: node.components.componentSet ? 33 : 5,
-                at: quad[0],
+                readyRoot: available.has(id),
+                trailingAt: quad[1],
                 points: quad.map((point) => `${point.x},${point.y}`).join(' '),
               },
             ]
@@ -136,7 +127,7 @@ export function CodeCanvasOverlay({
     [
       session,
       graph,
-      positionedIds,
+      geometryIds,
       availableIds,
       sceneVersion,
       effectiveRevision,
@@ -145,7 +136,14 @@ export function CodeCanvasOverlay({
   const highlighted = frames.filter(
     ({ id }) =>
       selectedIds.has(id) ||
-      isCodeCanvasBuildInProgress(frameBuilds.get(id)?.phase),
+      work.has(id) ||
+      (pageId !== null &&
+        !!entries?.get(codeSyncDesignKey({ kind: 'node', pageId, nodeId: id }))
+          ?.status),
+  );
+  const workingStatusIds = useMemo(
+    () => positionedIds.filter((id) => work.has(id)),
+    [positionedIds, work],
   );
 
   return (
@@ -154,47 +152,26 @@ export function CodeCanvasOverlay({
       className='pointer-events-none absolute inset-0 z-20 overflow-hidden'
       data-code-canvas-overlay
     >
-      <svg className='absolute inset-0 size-full' aria-hidden='true'>
-        <defs>
-          <mask
-            id={maskId}
-            maskUnits='userSpaceOnUse'
-            maskContentUnits='userSpaceOnUse'
-            x='0'
-            y='0'
-            width='100%'
-            height='100%'
-          >
-            <rect width='100%' height='100%' fill='white' />
-            <g
-              fill='black'
-              style={{
-                transform:
-                  'translate(var(--code-canvas-x), var(--code-canvas-y)) scale(var(--code-canvas-scale))',
-                transformOrigin: '0 0',
-              }}
-            >
-              {highlighted.map(({ id, points }) => (
-                <polygon key={id} points={points} />
-              ))}
-            </g>
-          </mask>
-        </defs>
-        <rect
-          width='100%'
-          height='100%'
-          fill='var(--app-surface-bg)'
-          opacity={0.46}
-          mask={`url(#${maskId})`}
-        />
-      </svg>
-      <div ref={attachLabels} className='absolute inset-0'>
-        {frames.map(({ id, name, at, checkbox: eligible, badgeGap }) => {
-          const build = frameBuilds.get(id);
-          const busy = isCodeCanvasBuildInProgress(build?.phase);
+      <span id={outOfSyncDescription} hidden>
+        Out of sync
+      </span>
+      {/* WebKit can keep painting an SVG mask after a polygon is removed. */}
+      <CodeCanvasDimming
+        key={JSON.stringify(highlighted.map(({ id }) => id))}
+        highlighted={highlighted}
+      />
+      <CanvasLabelControls
+        statusIds={positionedIds}
+        sectionStyleIds={positionedIds}
+        workingStatusIds={
+          workingStatusIds.length ? workingStatusIds : undefined
+        }
+        className='absolute inset-0'
+      >
+        {frames.map(({ id, name, trailingAt, readyRoot }) => {
           const activity = work.get(id);
           const activitySession = activity?.sessionId;
-          const checked = busy || selectedIds.has(id);
+          const checked = selectedIds.has(id);
           const design =
             pageId === null
               ? null
@@ -202,75 +179,147 @@ export function CodeCanvasOverlay({
           const mapping = design
             ? entries?.get(codeSyncDesignKey(design))
             : undefined;
-          const checkbox = eligible && mapping?.status !== 'in_sync';
           const status = getCodeCanvasSyncStatus(activity, mapping);
-          if (!checkbox && !status) return null;
-          return (
-            <div
-              key={id}
-              data-code-canvas-frame-control={checkbox ? id : undefined}
-              data-build-phase={build?.phase}
-              className='pointer-events-auto absolute flex items-stretch overflow-hidden whitespace-nowrap rounded-[7px] bg-app-surface text-foreground shadow-[var(--app-surface-shadow)] ring-1 ring-border'
-              style={{
-                left: 0,
-                top: 0,
-                transform: `translate(
-                  calc(var(--code-canvas-x) + ${at.x}px * var(--code-canvas-scale)),
-                  calc(var(--code-canvas-y) + ${at.y}px * var(--code-canvas-scale))
-                ) translateY(calc(-100% - ${badgeGap}px))`,
-              }}
-            >
-              {checkbox ? (
-                <label
-                  className={`relative flex min-h-6 min-w-0 max-w-[220px] items-center gap-1.5 px-1.5 text-caption has-focus-visible:bg-app-control-hover ${busy ? '' : 'cursor-pointer hover:bg-app-control-hover'}`}
-                >
-                  <input
-                    type='checkbox'
-                    aria-label={`Select ${name} for code`}
-                    checked={checked}
-                    disabled={busy}
-                    className='peer sr-only'
-                    onChange={() => {
-                      const state = session.binding.state;
-                      const graph = state.scene.getState().graph;
-                      if (
-                        session.binding.isCurrent() &&
-                        isCodeCanvasTarget(graph, graph?.getNode(id))
-                      )
-                        state.selection
-                          .getState()
-                          .toggleSelect(nodeSceneTarget(id));
-                    }}
-                  />
-                  <span
-                    aria-hidden='true'
-                    className={`grid size-3.5 shrink-0 place-items-center rounded-[4px] ring-1 ring-inset peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-foreground ${checked ? 'bg-foreground text-primary-foreground ring-foreground' : 'bg-app-surface ring-app-label-muted'}`}
-                  >
-                    {checked ? <Check size={11} strokeWidth={2} /> : null}
-                  </span>
-                  <span className='truncate'>{name}</span>
-                </label>
-              ) : eligible ? (
-                <span className='flex min-h-6 items-center px-1.5 text-caption'>
-                  {name}
-                </span>
-              ) : null}
-              {status === 'working' ? (
-                <CodeSyncWorking
-                  name={name}
-                  openChat={
-                    activitySession
-                      ? () => onOpenChat(activitySession)
-                      : undefined
+          const canCheck =
+            status === 'out_of_sync' || (readyRoot && status === null);
+          if (!canCheck && !status) return null;
+          const openChat = activitySession
+            ? () => onOpenChat(activitySession)
+            : undefined;
+          const checkbox = canCheck ? (
+            <label className='relative block size-5 cursor-pointer'>
+              <input
+                type='checkbox'
+                aria-label={`Select ${name} for code`}
+                aria-describedby={
+                  status === 'out_of_sync' ? outOfSyncDescription : undefined
+                }
+                checked={checked}
+                className='sr-only'
+                onChange={() => {
+                  const { state } = session.binding;
+                  const graph = state.scene.getState().graph;
+                  if (
+                    !session.binding.isCurrent() ||
+                    !graph?.getNode(id) ||
+                    (readyScope && !readyScope.includes(id))
+                  )
+                    return;
+                  const target = nodeSceneTarget(id);
+                  const selection = state.selection.getState();
+                  if (checked) {
+                    selection.deselect(target);
+                    return;
                   }
+                  // A nested checkbox takes precedence over its selected container.
+                  const ancestors = new Set(
+                    graph.getAncestors(id).map(({ id }) => id),
+                  );
+                  const previous = selection.selection.targets.values();
+                  selection.setSelection([
+                    ...Array.from(previous).filter(
+                      (item) =>
+                        item.kind !== 'node' || !ancestors.has(item.nodeId),
+                    ),
+                    target,
+                  ]);
+                }}
+              />
+            </label>
+          ) : undefined;
+          return (
+            <div key={id} data-code-canvas-frame-control={id}>
+              <CanvasLabelControl
+                nodeId={id}
+                visual={
+                  canCheck
+                    ? {
+                        kind: 'checkbox',
+                        checked,
+                        outOfSync: status === 'out_of_sync',
+                      }
+                    : {
+                        kind: 'status',
+                        alwaysVisible: true,
+                        icon:
+                          mapping?.status === 'in_sync'
+                            ? 'in-sync'
+                            : mapping?.status === 'out_of_sync'
+                              ? 'out-of-sync'
+                              : undefined,
+                        forceWorking: status === 'working',
+                      }
+                }
+                fallback={{ anchor: trailingAt, offsetY: -10 }}
+              >
+                <CanvasLabelStatusSlot
+                  forceWorking={status === 'working'}
+                  status={
+                    mapping?.status && design ? (
+                      <CodeSyncStatus
+                        name={name}
+                        design={design}
+                        result={mapping}
+                        presentation='canvas'
+                        className='size-5'
+                        openChat={openChat}
+                        selectionControl={checkbox}
+                      />
+                    ) : (
+                      checkbox
+                    )
+                  }
+                  working={<CodeSyncWorking name={name} openChat={openChat} />}
                 />
-              ) : mapping && design ? (
-                <CodeSyncStatus name={name} design={design} result={mapping} />
-              ) : null}
+              </CanvasLabelControl>
             </div>
           );
         })}
-      </div>
+      </CanvasLabelControls>
     </div>
+  );
+}
+
+function CodeCanvasDimming({
+  highlighted,
+}: {
+  highlighted: readonly { id: string; points: string }[];
+}) {
+  const maskId = useId();
+  return (
+    <svg className='absolute inset-0 size-full' aria-hidden='true'>
+      <defs>
+        <mask
+          id={maskId}
+          maskUnits='userSpaceOnUse'
+          maskContentUnits='userSpaceOnUse'
+          x='0'
+          y='0'
+          width='100%'
+          height='100%'
+        >
+          <rect width='100%' height='100%' fill='white' />
+          <g
+            fill='black'
+            style={{
+              transform:
+                'translate(var(--code-canvas-x), var(--code-canvas-y)) scale(var(--code-canvas-scale))',
+              transformOrigin: '0 0',
+            }}
+          >
+            {highlighted.map(({ id, points }) => (
+              <polygon key={id} points={points} />
+            ))}
+          </g>
+        </mask>
+      </defs>
+      <rect
+        width='100%'
+        height='100%'
+        fill='var(--app-surface-bg)'
+        opacity={0.46}
+        mask={`url(#${maskId})`}
+      />
+    </svg>
   );
 }

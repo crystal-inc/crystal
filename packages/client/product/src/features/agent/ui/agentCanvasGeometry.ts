@@ -22,7 +22,13 @@ export function readAgentCanvasGeometry(
     components: session.state.getComponentIndex(),
     target: { kind: 'node', nodeId: id },
   });
-  if (!resolved || !resolved.node.components.appearance.visible) return null;
+  if (
+    !resolved?.node.components.appearance.visible ||
+    effective
+      .getAncestors(id)
+      .some((node) => !node.components.appearance.visible)
+  )
+    return null;
   const corners = resolvedTargetWorldCorners(resolved);
   return corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
     ? corners
@@ -105,7 +111,13 @@ export function captureAgentCanvasGeometry(
       components,
       target: { kind: 'node', nodeId: id },
     });
-    if (!resolved || !resolved.node.components.appearance.visible) return null;
+    if (
+      !resolved?.node.components.appearance.visible ||
+      frozen
+        .getAncestors(id)
+        .some((node) => !node.components.appearance.visible)
+    )
+      return null;
     const corners = resolvedTargetWorldCorners(resolved);
     return corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
       ? corners

@@ -47,15 +47,13 @@ function observeTabStrip(strip: HTMLDivElement | null) {
 
 export function PaneTabs({
   label,
-  space,
-  acceptsPageDrop = space,
+  kind,
   tabs,
   add,
   actions,
 }: {
   label: string;
-  space?: boolean;
-  acceptsPageDrop?: boolean;
+  kind: 'space' | 'code';
   tabs: readonly PaneTabItem[];
   add?: { label: string; onClick(): void };
   actions?: ReactNode;
@@ -63,7 +61,8 @@ export function PaneTabs({
   return (
     <TooltipSizeProvider size='compact'>
       <div
-        data-panel-space-tab-strip={space ? '' : undefined}
+        data-panel-space-tab-strip={kind === 'space' ? '' : undefined}
+        data-code-preview-strip={kind === 'code' ? '' : undefined}
         className='flex shrink-0 items-center gap-1 px-0.5'
         style={{
           height: PANEL_SPACE_TAB_HEIGHT,
@@ -82,14 +81,12 @@ export function PaneTabs({
             {tabs.map((tab) => (
               <PaneTab key={tab.id} {...tab} />
             ))}
-            {acceptsPageDrop ? (
-              <span
-                data-panel-space-tab-slot
-                aria-hidden='true'
-                hidden
-                className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
-              />
-            ) : null}
+            <span
+              data-panel-space-tab-slot
+              aria-hidden='true'
+              hidden
+              className='invisible h-[22px] max-w-44 shrink-0 truncate px-[26px] text-label font-[420]'
+            />
           </div>
         </div>
         {add ? <PaneTabAddButton {...add} /> : null}
@@ -129,6 +126,7 @@ interface PaneTabItem {
   id: string;
   tab?: EditorPaneContent;
   label?: string;
+  sourceTabId?: string;
   panelId: string;
   active: boolean;
   draggable?: boolean;
@@ -153,6 +151,7 @@ function PaneTab({
   id,
   tab,
   label,
+  sourceTabId,
   panelId,
   active,
   draggable = true,
@@ -170,6 +169,7 @@ function PaneTab({
   const actionClassName = `${paneTabCloseClassName} hover:bg-app-control-hover hover:text-foreground`;
   const shell = {
     'data-panel-space-tab': id,
+    'data-pane-tab-source-id': sourceTabId,
     className: `${paneTabShellClassName(active)}
         data-[panel-space-tab-parked]:invisible data-[space-tab-aloft]:opacity-0`,
   };

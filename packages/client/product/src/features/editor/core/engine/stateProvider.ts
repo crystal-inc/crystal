@@ -307,6 +307,10 @@ export function createStateProvider(
     },
 
     // Selection reads
+    isMultiSelectionBoxVisible: () =>
+      state.selection.getState().multiSelectionBoxVisible,
+    canSelectTarget: (target) =>
+      viewSelection().getState().acceptsTarget(target),
     getSelection: () => {
       const s = viewSelection().getState();
       return {
@@ -703,6 +707,8 @@ export function createStateProvider(
           // Layers-only completion is not a canvas selection/hover mutation.
           if (
             state.selection !== previous.selection ||
+            state.multiSelectionBoxVisible !==
+              previous.multiSelectionBoxVisible ||
             state.hoveredTarget !== previous.hoveredTarget ||
             state.dropTargetFrameId !== previous.dropTargetFrameId ||
             state.editingPathId !== previous.editingPathId
