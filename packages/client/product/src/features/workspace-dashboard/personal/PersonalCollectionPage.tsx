@@ -23,7 +23,7 @@ const empty = {
   drafts: {
     title: 'No drafts yet',
     description:
-      'Describe what you want above to start one, or import a Figma, Penpot or .crystal file from Import.',
+      'Describe what you want above to start one, or use Import to bring in Figma, .crystal, or web content.',
   },
   'shared-with-me': {
     title: 'Nothing shared with you yet',

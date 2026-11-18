@@ -27,6 +27,7 @@ import {
 import type { CanvasResourceDescriptor } from '../editor-space/editorSpace';
 import type { RecentEditorView } from '../editor-tabs/recentEditorViews';
 import { getClientHost } from '@/platform';
+import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { browserMatchesAddress } from '../browser/browserContent';
 import {
   persistWorkspaceRef,
@@ -395,14 +396,16 @@ export function useEditorTabActions() {
     target: 'main' | 'side' | PanelSpacePaneId | SpaceTabTarget = 'main',
     url: string | null = null,
     drop?: SpaceTabDrop,
+    focusFallback?: () => boolean,
   ) => {
     if (!getClientHost().browser || !editor) return false;
     if (
       target === 'main' &&
-      editor.focusBrowserSpace(
+      (editor.focusBrowserSpace(
         (adapter) => browserMatchesAddress(adapter, url),
         { single: url === null },
-      )
+      ) ||
+        focusFallback?.())
     )
       return true;
     const replace = typeof target === 'object' ? target : undefined;
@@ -420,6 +423,27 @@ export function useEditorTabActions() {
       return false;
     }
     return !!editor.open(content, { drop, replace });
+  };
+  const openBrowserPreview = (url: string) => {
+    const address = normalizeBrowserUrl(url);
+    return openBrowser('main', address, undefined, () => {
+      if (!editor) return false;
+      // Older preview cards only stored the address. A unique live match can
+      // reveal the existing project tab without treating it as an ordinary URL tab.
+      const matches = editor
+        .getPanes()
+        .filter((pane) => editor.getPaneWorkspaceKey(pane) === identity.key)
+        .flatMap((pane) => pane.tabs)
+        .filter(
+          ({ adapter: { browser, signal } }) =>
+            !signal.aborted &&
+            browser?.workspaceId === doc.id &&
+            browser.codeProject &&
+            browser.getSnapshot().url === address,
+        );
+      const view = matches.length === 1 ? matches[0] : undefined;
+      return !!view && editor.revealSpaceView(view.adapter.descriptor.viewId);
+    });
   };
   const openCodeProject = (
     project: { id: string; name: string; workspaceId: string },
@@ -516,6 +540,7 @@ export function useEditorTabActions() {
     },
     createPage,
     openBrowser,
+    openBrowserPreview,
     openCodeProject,
     close,
     closeSpaceTab,

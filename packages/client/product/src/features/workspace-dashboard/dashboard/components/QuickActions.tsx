@@ -58,7 +58,7 @@ function ImportTile() {
     <>
       <ActionTile
         label='Import a file'
-        description='Figma, Penpot or .crystal'
+        description='Figma, .crystal, web'
         aria-haspopup='dialog'
         aria-expanded={anchor !== null}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}

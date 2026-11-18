@@ -30,6 +30,40 @@ const command = {
   interaction: 'bounded-turn',
 };
 describe('local AI execution boundary', () => {
+  it.each([
+    ['a million typed ASCII characters and workspace context', () => 'x'.repeat(1_000_000) + '\n\nWorkspace: page 1'],
+    ['a million typed emoji', () => '😀'.repeat(1_000_000)],
+  ] as const)('carries %s verbatim in native turns and steering', (_label, buildText) => {
+    const text = buildText();
+    const userContent = [{ kind: 'text', text }];
+    const initial = {
+      kind: 'agent-turn',
+      workspaceId: 'workspace',
+      sessionId: 'session',
+      inputId: 'input',
+      model: 'model',
+      appendInstructions: '',
+      toolSession: { url: 'https://api.example.com/tools', bearer: 'token' },
+      userContent,
+    };
+    const steer = { kind: 'agent-turn.steer', inputId: 'input', messageId: 'message', userContent };
+    for (const command of [initial, steer]) {
+      const assignment = {
+        fence: { assignmentId: 'a', connectionId: 'c', generation: 1 },
+        principalId: 'u', deviceId: 'd', offeringId: 'offering', command,
+      };
+      const frame = { kind: 'assignment', assignment };
+      const decoded = LocalAiDeviceFrameSchema.safeParse(JSON.parse(JSON.stringify(frame)));
+      expect(decoded.success).toBe(true);
+      if (!decoded.success || decoded.data.kind !== 'assignment')
+        throw new Error('The native assignment could not round-trip');
+      expect(decoded.data.assignment.command).toEqual(command);
+      expect(LocalAiEnvelopeSchema.safeParse({
+        version: 1, requestId: 'a', sequence: 0,
+        payload: { kind: 'execute', assignment: decoded.data.assignment },
+      }).success).toBe(true);
+    }
+  });
   it('accepts both complete and provider-scoped discovery requests', () => {
     const frame = { version: 1, requestId: 'discover', sequence: 0 };
     expect(LocalAiEnvelopeSchema.safeParse({ ...frame, payload: { kind: 'discover' } }).success).toBe(true);

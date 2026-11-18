@@ -3754,7 +3754,7 @@ it.each([
     );
     expect(screen.getAllByText('Visit preview')).toHaveLength(1);
     expect(
-      screen.getAllByRole('button', { name: 'Open' }),
+      screen.getAllByRole('button', { name: 'Show preview' }),
     ).toHaveLength(1);
     if (text?.includes('Done.')) {
       const position = screen

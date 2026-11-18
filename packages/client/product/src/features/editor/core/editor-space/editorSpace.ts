@@ -38,6 +38,7 @@ export interface EditorContentAdapter {
     readonly codeProject?: { readonly id: string; readonly name: string };
     getSnapshot(): import('@/platform/BrowserHost').BrowserState;
     getSession(): import('@/platform/BrowserHost').BrowserSession | null;
+    ensureSession?(): void;
     refreshPreview?(
       document: import('@/platform/BrowserHost').BrowserHtmlDocument,
     ): void;

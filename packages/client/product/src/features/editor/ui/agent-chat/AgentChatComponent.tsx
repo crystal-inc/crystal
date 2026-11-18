@@ -19,6 +19,7 @@ type ComponentProps<
   artifact: ComponentArtifacts[Component];
   externalBrowsers?: ExternalBrowserHost;
   onAction?: (action: AgentChatAction) => Promise<void>;
+  resolveBrowserUrl?: () => Promise<string>;
 }>;
 type ComponentExecution = Readonly<{
   pending: boolean;

@@ -95,6 +95,9 @@ pub(super) fn start(
         return Err("screenshot-busy: this tab is already being captured".into());
     }
     let viewport = match &options.viewport {
+        Some(ScreenshotViewport::Named(_)) if !guest.has_pane_viewport.get() => {
+            return Err("screenshot-unavailable: the tab has no pane bounds; choose a screenshot size or use the default viewport".into());
+        }
         Some(ScreenshotViewport::Named(_)) => guest.container.bounds().size,
         Some(ScreenshotViewport::Size { width, height }) => {
             CGSize::new(*width as f64, *height as f64)
@@ -216,8 +219,16 @@ impl Capture {
     }
     fn resize(self: &Rc<Self>) {
         self.resized.set(true);
-        self.view.setFrameSize(self.viewport);
+        self.resize_surface(self.viewport);
         self.presentation(|this| this.measure());
+    }
+    fn resize_surface(&self, size: CGSize) {
+        if let CaptureSurface::Offscreen(window) = &self.surface {
+            // A freshly opened hidden guest starts at 1×1. Give the borrowed
+            // guest a window as large as the requested pixels after saving scroll.
+            window.setContentSize(size);
+        }
+        self.view.setFrameSize(size);
     }
     fn live(&self, epoch: u64) -> bool {
         self.done.borrow().is_some() && self.epoch.get() == epoch
@@ -373,7 +384,7 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
                     let _: () = msg_send![&*this.view, _setLayoutMode: 1usize];
                 }
             }
-            this.view.setFrameSize(size);
+            this.resize_surface(size);
             this.presentation(move |this| {
                 this.snapshot(Some(CGRect::new(CGPoint::new(rect.x, rect.y), CGSize::new(rect.width, rect.height))), |this, image| {
                     let result = super::super::snapshot::encode(&image).ok_or_else(|| "screenshot-too-large: image exceeds transport budget".into());
