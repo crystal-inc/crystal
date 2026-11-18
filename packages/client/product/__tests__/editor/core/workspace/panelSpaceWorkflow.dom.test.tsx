@@ -1194,8 +1194,10 @@ it('opens the linked code project after a preview card click, using its current 
     screen.getByRole('region', { name: 'Linked project card' }),
   );
   expect(linked.queryByText('127.0.0.1:5173')).toBeNull();
-  expect(codeProject.mock.calls.map(([, input]) => input.action)).not.toContain(
-    'get',
+  expect(codeProject).not.toHaveBeenCalledWith(
+    doc.id,
+    expect.objectContaining({ action: 'get' }),
+    expect.any(String),
   );
   const open = linked.getByRole('button', { name: 'Show preview' });
   expect(create).not.toHaveBeenCalled();
