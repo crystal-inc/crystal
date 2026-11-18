@@ -340,10 +340,6 @@ export class RenderCoreGraphBinding {
             },
           }
         : undefined,
-      (nodeIds) => {
-        if (!this.host.isDestroyed())
-          this.host.markNodesDirty(nodeIds, 'resource-push');
-      },
     );
     serializer.setSceneStreamFocus(() => this.nodesNearView());
     this.serializer = serializer;
