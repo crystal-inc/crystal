@@ -17,6 +17,7 @@ export function AiInlineAttachment({
   number: number;
   resolvePreview?: ResolveAttachmentPreview;
 }) {
+  const isTextFile = attachment.kind === 'file' && /\.txt$/i.test(attachment.name);
   return (
     <ChatInlineNode>
       <ChatClipboardAttachment
@@ -33,8 +34,7 @@ export function AiInlineAttachment({
             size={12}
             className='self-center'
           />
-          {/* The same mark the tray's thumbnail carries. */}
-          <span>#{number}</span>
+          <span>{isTextFile ? 'TXT ' : ''}#{number}</span>
         </AiAttachmentTrigger>
       </ChatClipboardAttachment>
     </ChatInlineNode>

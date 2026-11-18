@@ -201,6 +201,8 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
  * for conditions a user can meet.
  */
 const KNOWN_FAILURES: Readonly<Record<string, string>> = {
+  AGENT_DRAFT_TOO_LONG:
+    'This message is too long to send. Attach it as a text file.',
   ATTACHMENT_UPLOAD_UNREADABLE: 'Could not read the attachment. Add it again.',
   ATTACHMENT_UPLOAD_TOO_LARGE: 'The attachment is too large (10 MB limit).',
   ATTACHMENT_UPLOAD_UNSUPPORTED:

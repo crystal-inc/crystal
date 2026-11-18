@@ -13,7 +13,10 @@ import { bindComposerFocus } from './composer/bindComposerFocus';
 import './AiChatInput.css';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import type { PickedFile } from '@/platform';
-import type { CanvasReferenceDraftState } from '@/features/agent/domain/agentDraft';
+import {
+  acceptsAgentDraftEdit,
+  type CanvasReferenceDraftState,
+} from '@/features/agent/domain/agentDraft';
 import {
   AiPromptEditor,
   type AiPromptEditorHandle,
@@ -233,7 +236,10 @@ export function AiChatInput({
         aria-describedby={descriptionId}
         placeholder={inputPlaceholder}
         value={value}
-        onChange={(event) => onValueChange(event.currentTarget.value)}
+        onChange={(event) => {
+          const text = event.currentTarget.value;
+          if (acceptsAgentDraftEdit(value, text)) onValueChange(text);
+        }}
         onBlur={() => {
           lastEscapeAtRef.current = null;
         }}

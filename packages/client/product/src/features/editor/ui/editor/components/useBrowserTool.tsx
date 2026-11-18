@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { getClientHost } from '@/platform';
+import { getClientHost, normalizeBrowserUrl } from '@/platform';
 import { useOptionalAuthServices } from '@/features/auth/core/authServices';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
@@ -20,24 +20,26 @@ export function useBrowserTool(document: WorkspaceDoc) {
   const binding = useOptionalWorkspaceDocumentBinding();
   const canvas = useOptionalCanvasSession();
   const browserHost = getClientHost().browser;
-  const [execute] = useState(() => {
+  const [tools] = useState(() => {
     if (!editor || !browserHost) return;
     const reference = binding?.ref ?? getWorkspaceDocumentRef(document);
     if (reference && reference.workspaceId !== document.id) return;
-    return createBrowserToolExecution({
+    const workspaceKey = workspaceViewIdentity(document.id, reference).key;
+    const assertAccess = () => {
+      if (document.ydoc.isDestroyed || canvas?.signal.aborted)
+        throw new Error('workspace-unavailable: browser workspace closed');
+      assertWorkspaceCanEdit(document);
+    };
+    const execute = createBrowserToolExecution({
       workspaceId: document.id,
-      workspaceKey: workspaceViewIdentity(document.id, reference).key,
+      workspaceKey,
       editor: {
         ...editor,
         getMaximizedPaneId: () =>
           editor.layoutOwner.getSnapshot().maximizedPaneId,
         getFocusedViewId: () => editor.space.getFocusedViewId(),
       },
-      assertAccess: () => {
-        if (document.ydoc.isDestroyed || canvas?.signal.aborted)
-          throw new Error('workspace-unavailable: browser workspace closed');
-        assertWorkspaceCanEdit(document);
-      },
+      assertAccess,
       create: (url, viewId, paneId) =>
         createBrowserContent(
           browserHost,
@@ -50,24 +52,76 @@ export function useBrowserTool(document: WorkspaceDoc) {
           },
         ),
     });
+    return {
+      execute,
+      async inspect(rawUrl: string, operationId: string, signal?: AbortSignal) {
+        const assertCurrent = () => {
+          signal?.throwIfAborted();
+          assertAccess();
+          if (editor.getWorkspaceKey() !== workspaceKey)
+            throw new Error(
+              'workspace-unavailable: open this workspace before using browser',
+            );
+        };
+        assertCurrent();
+        if (!browserHost.captureScreenshot)
+          throw new Error(
+            'capture-unavailable: this browser cannot inspect a hidden page',
+          );
+        const url = normalizeBrowserUrl(rawUrl);
+        const screenshot = await browserHost.captureScreenshot({
+          url,
+          viewport: { width: 1440, height: 900, pixelRatio: 1 },
+          ...(signal ? { signal } : {}),
+        });
+        assertCurrent();
+        if (!screenshot.ok)
+          throw new Error(`${screenshot.error}: ${screenshot.message}`);
+        return {
+          result: {
+            viewId: operationId,
+            url,
+            title: new URL(url).host,
+            loading: false,
+            visible: false,
+            focused: false,
+          },
+          image: screenshot.image,
+        };
+      },
+    };
   });
   useMountEffect(() => {
     const snapshot = auth?.session.getSnapshot();
-    if (!execute || snapshot?.status !== 'authenticated') return;
+    if (!tools || snapshot?.status !== 'authenticated') return;
     const principalId = snapshot.principal.userId;
+    const assertCurrentPrincipal = () => {
+      const current = auth?.session.getSnapshot();
+      if (
+        current?.status !== 'authenticated' ||
+        current.principal.userId !== principalId
+      )
+        throw new Error('workspace-unavailable: browser account changed');
+    };
     return getClientHost().localAi?.registerBrowserWorkspace?.(
       document.id,
       principalId,
       (input, operationId, signal) => {
-        const current = auth?.session.getSnapshot();
-        if (
-          current?.status !== 'authenticated' ||
-          current.principal.userId !== principalId
-        )
-          throw new Error('workspace-unavailable: browser account changed');
-        return execute(input, operationId, signal);
+        assertCurrentPrincipal();
+        // Legacy requests can still open a new tab explicitly.
+        const legacyNewTab = input.action === 'open' && !input.viewId;
+        return tools.execute(
+          input,
+          operationId,
+          signal,
+          legacyNewTab ? 'foreground' : 'background',
+        );
+      },
+      (url, operationId, signal) => {
+        assertCurrentPrincipal();
+        return tools.inspect(url, operationId, signal);
       },
     );
   });
-  return execute;
+  return tools?.execute;
 }

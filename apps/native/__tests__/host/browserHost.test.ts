@@ -573,6 +573,40 @@ describe('native page capture', () => {
     capture.mockReset();
   });
 
+  it('captures localhost pixels and closes the hidden session without importing the page', async () => {
+    const native = captureTransport();
+    native.invoke.mockImplementation(async (command) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_snapshot')
+        return 'data:image/png;base64,aGVsbG8=';
+      return undefined;
+    });
+    await expect(
+      native.host.captureScreenshot!({
+        ...REQUEST,
+        url: 'http://localhost:5173',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      image: { mediaType: 'image/png', base64: 'aGVsbG8=' },
+    });
+    expect(native.invoke.mock.calls).toEqual([
+      [
+        'capture_session_open',
+        { url: 'http://localhost:5173/', ...REQUEST.viewport },
+      ],
+      [
+        'capture_session_snapshot',
+        {
+          sessionId: 's1',
+          rect: { x: 0, y: 0, width: 1440, height: 900 },
+        },
+      ],
+      ['capture_session_close', { sessionId: 's1' }],
+    ]);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   it('opens a hidden session at the request viewport, captures from it and closes it', async () => {
     const native = captureTransport();
     const layerTree = { root: { kind: 'frame' } };
@@ -1120,7 +1154,54 @@ it('rejects a viewport image when the guest navigated during its capture', async
   await rejected;
 });
 
-it('ends a capture waiting for the viewport when its tab closes', async () => {
+it('captures the exact hidden guest before it has ever been shown', async () => {
+  const native = transport(
+    vi.fn(async (command: string) =>
+      command === 'browser_screenshot'
+        ? 'data:image/png;base64,iVBORw0KGgo='
+        : undefined,
+    ),
+  );
+  const session = native.host.create({
+    id: 'hidden-live-guest',
+    initialUrl: committed.url,
+  });
+  await session.readiness;
+  native.send({ type: 'state', state: committed });
+  const options = { target: { selector: 'main' } };
+  await expect(
+    session.screenshot!(options, AbortSignal.timeout(1_000)),
+  ).resolves.toEqual({ mediaType: 'image/png', base64: 'iVBORw0KGgo=' });
+  expect(native.invoke.mock.calls.map(([command]) => command)).toEqual([
+    'browser_create',
+    'browser_screenshot',
+  ]);
+  expect(native.invoke).toHaveBeenLastCalledWith('browser_screenshot', {
+    id: 'hidden-live-guest',
+    captureId: expect.any(String),
+    options,
+  });
+});
+
+it('propagates the native viewport error without waiting for the tab to be shown', async () => {
+  const native = transport(
+    vi.fn(async (command: string) => {
+      if (command === 'browser_screenshot')
+        throw new Error('screenshot-unavailable: the tab has no pane bounds');
+    }),
+  );
+  const session = native.host.create({ id: 'no-pane-viewport' });
+  await session.readiness;
+  await expect(
+    session.screenshot!({ viewport: 'user' }, AbortSignal.timeout(1_000)),
+  ).rejects.toThrow('screenshot-unavailable: the tab has no pane bounds');
+  expect(native.invoke.mock.calls.map(([command]) => command)).toEqual([
+    'browser_create',
+    'browser_screenshot',
+  ]);
+});
+
+it('does not start a capture after its tab closes', async () => {
   const native = transport();
   const session = native.host.create({ id: 'closing-capture' });
   await session.readiness;

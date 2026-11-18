@@ -52,6 +52,7 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+import { drawnSceneRead } from '../../src/interactions/helpers/drawnSceneRead';
 import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 /**
@@ -171,7 +172,10 @@ interface Setup {
   ctx: SharedEngineContext;
 }
 
-function setup(initialSelection: string[]): Setup {
+function setup(
+  initialSelection: string[],
+  label?: { id: string; point: Point },
+): Setup {
   const graph = createStandaloneSceneGraph();
   for (const [id, box] of [
     ['a', A],
@@ -180,7 +184,9 @@ function setup(initialSelection: string[]): Setup {
     ['d', D],
   ] as const) {
     graph.addNode({
-      ...createNode('rect', { transform: { ...box, rotation: 0 } }),
+      ...createNode(label?.id === id ? 'frame' : 'rect', {
+        transform: { ...box, rotation: 0 },
+      }),
       id,
     });
   }
@@ -235,7 +241,13 @@ function setup(initialSelection: string[]): Setup {
       onKeyup: vi.fn(() => () => {}),
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-    getPlugin: () => undefined,
+    getPlugin: (name: string) =>
+      name === 'containerLabels' && label
+        ? {
+            hitTestLabel: (x: number, y: number) =>
+              x === label.point.x && y === label.point.y ? label.id : null,
+          }
+        : undefined,
     requestRender: vi.fn(),
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
@@ -950,6 +962,24 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       expect(s.selectedIds).toEqual(new Set(['c']));
     });
 
+    it('selects a container by its label on release without moving the selection', async () => {
+      const point = { x: 170, y: 135 };
+      const s = setup(['a', 'b'], { id: 'c', point });
+
+      s.handler.onPointerDown(
+        pointerEvent('pointerdown', { clientX: point.x, clientY: point.y }),
+        s.canvas,
+      );
+      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+      await s.handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: point.x, clientY: point.y }),
+        s.canvas,
+      );
+
+      expect(s.selectedIds).toEqual(new Set(['c']));
+      expect(s.rec.commits).toEqual([]);
+    });
+
     it('a click inside the box commits nothing to the document', async () => {
       const s = setup(['a', 'b']);
       const before = [worldXY(s.graph, 'a'), worldXY(s.graph, 'b')];
@@ -1026,6 +1056,109 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
   });
 
   describe('a drag from inside the box moves the WHOLE selection', () => {
+    it.each([
+      { direction: 'vertical', scale: 1 },
+      { direction: 'vertical', scale: 0.75 },
+      { direction: 'horizontal', scale: 1 },
+      { direction: 'horizontal', scale: 0.75 },
+    ] as const)(
+      'grabs both children across settled $direction Auto Layout at zoom $scale',
+      async ({ direction, scale }) => {
+        const s = setup(['a', 'b']);
+        vi.spyOn(s.state, 'getViewport').mockReturnValue({ x: 0, y: 0, scale });
+        s.graph.addNode({
+          ...createNode('frame', {
+            transform: { x: 100, y: 100, width: 300, height: 300 },
+            children: {
+              flexLayout: {
+                ...DEFAULT_FLEX_LAYOUT,
+                direction,
+                sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                padding: { top: 20, right: 20, bottom: 20, left: 20 },
+                distribution: { mode: 'packed', gap: 30 },
+              },
+            },
+          }),
+          id: 'layout',
+        });
+        for (const id of ['a', 'c', 'b']) {
+          s.graph.moveNode(id, 'layout');
+          s.graph.updateComponent(id, 'transform', { x: 0, y: 0 });
+        }
+        const settled = new SceneGeometryProjection({
+          textLayoutMetrics: null,
+        }).project(graphGeometryRead(s.graph), { invalidatedIds: ['layout'] });
+        const background = s.ctx.localScene.forOwner(Symbol('settled-layout'), {
+          role: 'derived-background',
+        });
+        for (const [id, patch] of settled.patches) {
+          background.replaceOverride(id, patch);
+        }
+        const visible = drawnSceneRead(s.ctx).graph;
+        reconcileSpatialIndex(visible, s.ctx.spatialIndex, new Set(['__all__']));
+        const center = mapAffinePoint(nodeWorldAffine(visible, 'c'), {
+          x: 20,
+          y: 20,
+        });
+        const start = ['a', 'b'].map((id) =>
+          mapAffinePoint(nodeWorldAffine(visible, id), { x: 0, y: 0 }),
+        );
+        const axis = direction === 'vertical' ? 'y' : 'x';
+        expect(center[axis]).toBeGreaterThan(160);
+
+        await drag(
+          s,
+          { x: center.x * scale, y: center.y * scale },
+          { dx: 465 * scale, dy: 317 * scale },
+        );
+
+        expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+        expect(s.graph.getNode('a')!.parentId).toBeNull();
+        expect(s.graph.getNode('b')!.parentId).toBeNull();
+        expect(s.graph.getNode('c')!.parentId).toBe('layout');
+        for (const [index, id] of ['a', 'b'].entries()) {
+          expect(worldXY(s.graph, id)).toEqual({
+            x: start[index]!.x + 465,
+            y: start[index]!.y + 317,
+          });
+        }
+        expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+        s.handler.destroy();
+      },
+    );
+
+    it.each([
+      { id: 'a', point: { x: 30, y: -15 } },
+      { id: 'c', point: { x: 170, y: 135 } },
+    ])('keeps the whole selection when dragging label $id', async (label) => {
+      const s = setup(['a', 'b'], label);
+
+      await drag(s, label.point, { dx: 50, dy: 50 });
+
+      expect(worldXY(s.graph, 'a')).toEqual({ x: A.x + 50, y: A.y + 50 });
+      expect(worldXY(s.graph, 'b')).toEqual({ x: B.x + 50, y: B.y + 50 });
+      expect(worldXY(s.graph, 'c')).toEqual({ x: C.x, y: C.y });
+      expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+    });
+
+    it('drags the whole selection immediately after Shift-adding a member', async () => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const s = setup(['b']);
+      try {
+        await click(s, ON_A, { shiftKey: true });
+        expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+
+        await drag(s, ON_A, { dx: 50, dy: 50 });
+
+        expect(worldXY(s.graph, 'a')).toEqual({ x: A.x + 50, y: A.y + 50 });
+        expect(worldXY(s.graph, 'b')).toEqual({ x: B.x + 50, y: B.y + 50 });
+        expect(s.selectedIds).toEqual(new Set(['a', 'b']));
+      } finally {
+        clock.mockRestore();
+        s.handler.destroy();
+      }
+    });
+
     it('from empty space inside the box', async () => {
       const s = setup(['a', 'b']);
 
@@ -1131,6 +1264,23 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
       expect([...s.graph.getAllNodes().keys()]).toEqual([...before]);
       expect(s.selectedIds).toEqual(new Set(['a']));
+    });
+
+    it('Option-dragging a selected frame name duplicates every selected root', async () => {
+      const point = { x: 30, y: -15 };
+      const s = setup(['a', 'b'], { id: 'a', point });
+      const before = new Set(s.graph.getAllNodes().keys());
+
+      await drag(s, point, { dx: 50, dy: 50 }, { altKey: true });
+
+      const added = [...s.graph.getAllNodes().keys()].filter(
+        (id) => !before.has(id),
+      );
+      expect(added).toHaveLength(2);
+      expect(s.selectedIds).toEqual(new Set(added));
+      expect(worldXY(s.graph, 'a')).toEqual({ x: A.x, y: A.y });
+      expect(worldXY(s.graph, 'b')).toEqual({ x: B.x, y: B.y });
+      expect(s.rec.commits).toEqual([{ label: 'Duplicate' }]);
     });
 
     it('shift-click on a selected element inside the box still toggles it off', async () => {
