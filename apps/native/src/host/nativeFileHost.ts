@@ -93,9 +93,12 @@ export async function readNativeClipboardFiles(): Promise<
   return pickedNativeEntries(entries);
 }
 
-async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
+async function pickFiles(
+  request: PickFilesRequest,
+  enableMixedFilePicker: boolean,
+): Promise<PickFilesResult> {
   try {
-    if (request.kind === 'file-or-directory') {
+    if (request.kind === 'file-or-directory' && enableMixedFilePicker) {
       const entries = await invoke<NativeFileEntry[] | null>(
         'pick_file_entries',
         {
@@ -135,12 +138,11 @@ async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
   }
 }
 
-export function createNativeFileHost(): Pick<
-  ClientHost['files'],
-  'pickFiles' | 'save'
-> {
+export function createNativeFileHost(
+  enableMixedFilePicker = false,
+): Pick<ClientHost['files'], 'pickFiles' | 'save'> {
   return {
-    pickFiles,
+    pickFiles: (request) => pickFiles(request, enableMixedFilePicker),
     async save(data, filename) {
       try {
         const path = await save({ defaultPath: filename });

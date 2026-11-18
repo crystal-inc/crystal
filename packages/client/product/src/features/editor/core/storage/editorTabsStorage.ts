@@ -48,6 +48,7 @@ const schema = z
     activeTabId: id.nullable(),
     contextWorkspaceId: id.nullable().optional(),
     contextWorkspaceKey: id.nullable().optional(),
+    tabActivationHistory: z.array(id).optional().catch(undefined),
     lastPageByWorkspace: z.record(id, id).optional().catch(undefined),
     recentViews: z
       .record(
