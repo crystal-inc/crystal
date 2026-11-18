@@ -29,10 +29,7 @@ import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useOptionalWorkspaceDocumentBinding } from '../workspace/WorkspaceDocContext';
 import { workspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import {
-  createCodePresentationStorage,
-  type SavedCodeCamera,
-} from '../storage/codePresentationStorage';
+import { createCodePresentationStorage } from '../storage/codePresentationStorage';
 import { connectCodeModeCanvas } from './codeModeCanvas';
 import { codeModeCanvasTransform } from './codeModeGeometry';
 import {
@@ -62,7 +59,7 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
     const active = current?.tabs.find(({ id }) => id === current.activeTabId);
     return !isPanelSpace(active?.resource);
   };
-  const [{ owner, storage, initialCamera, initialPreview }] = useState(() => {
+  const [{ owner, storage, initialPreview }] = useState(() => {
     const storage =
       tabs && createCodePresentationStorage(tabs.ownerId, identity.key);
     const saved = storage?.read();
@@ -74,11 +71,9 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
         false,
       ),
       storage,
-      initialCamera: saved?.camera,
       initialPreview: saved?.projectPreview,
     };
   });
-  const camera = useRef(initialCamera);
   const projectPreview = useRef(initialPreview);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -87,7 +82,7 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
     if (saveTimer.current === undefined) return;
     clearTimeout(saveTimer.current);
     saveTimer.current = undefined;
-    storage?.write(owner.capture(), camera.current, projectPreview.current);
+    storage?.write(owner.capture(), projectPreview.current);
   };
   const scheduleSave = () => {
     if (!storage) return;
@@ -217,7 +212,6 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
     };
   });
   useMountEffect(() => {
-    const getPage = () => session.binding.state.page.getState().activePageId;
     const disconnect =
       editor &&
       connectCodeModeCanvas(
@@ -226,24 +220,6 @@ export function CodeModeProvider({ children }: { children: ReactNode }) {
         editor.space,
         session.binding.isCurrent,
         () => session.binding.state.editing.getState().exitEditing(),
-        storage
-          ? {
-              read() {
-                const saved = camera.current;
-                return saved?.pageId === getPage() ? saved : undefined;
-              },
-              write(viewport, size) {
-                const pageId = getPage();
-                if (!pageId) return;
-                camera.current = {
-                  pageId,
-                  viewport,
-                  size,
-                } satisfies SavedCodeCamera;
-                scheduleSave();
-              },
-            }
-          : undefined,
       );
     owner.refreshMode();
     return disconnect ?? undefined;

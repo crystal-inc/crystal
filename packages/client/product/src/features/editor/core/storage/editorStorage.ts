@@ -18,6 +18,7 @@ export const EDITOR_STORAGE_KEYS = {
   editorSpace: 'editorSpace',
   editorTabs: 'editorTabs',
   codePresentation: 'codePresentation',
+  codeCanvasDeselections: 'codeCanvasDeselections',
   layersDisclosure: 'layersDisclosure',
   canvasAccessibility: 'canvasAccessibility',
   chatRecovery: 'chatRecovery',
@@ -36,7 +37,6 @@ export const EDITOR_STORAGE_KEYS = {
   workSpaceWidth: 'panel:workSpace:width',
   tokensPanelCollapsed: 'panel:tokens:collapsed',
   workSpaceView: 'panel:workSpace:view',
-  codeWorkSpaceWidth: 'panel:workSpace:code:width',
   agentsPanelWidth: 'panel:agents:width',
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',

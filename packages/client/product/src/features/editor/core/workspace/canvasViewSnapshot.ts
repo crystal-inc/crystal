@@ -7,25 +7,6 @@ import {
   type SceneSelectionSnapshot,
 } from '../selection/sceneSelection';
 import type { CanvasSession } from './canvasSession';
-import type { CanvasViewStatePorts } from '../engine/canvasStateBinding';
-
-const retainedCameras = new WeakMap<
-  CanvasViewStatePorts['viewport'],
-  ViewportState
->();
-
-/** A temporary presentation may navigate the live renderer without replacing the view's saved camera. */
-export function retainCanvasSnapshotCamera(
-  viewport: CanvasViewStatePorts['viewport'],
-) {
-  const camera = viewport.getState();
-  const retained = { x: camera.x, y: camera.y, scale: camera.scale };
-  retainedCameras.set(viewport, retained);
-  return () => {
-    if (retainedCameras.get(viewport) === retained)
-      retainedCameras.delete(viewport);
-  };
-}
 
 /** Restorable UI state belongs to the view, independent of any loaded Page instance. */
 export interface CanvasViewSnapshot {
@@ -37,13 +18,10 @@ export interface CanvasViewSnapshot {
 export function captureCanvasViewSnapshot(
   session: CanvasSession,
 ): CanvasViewSnapshot {
-  const camera =
-    retainedCameras.get(session.binding.state.viewport) ??
-    session.binding.state.viewport.getState();
   return {
     workspaceId: session.document.id,
     pageId: session.binding.state.page.getState().activePageId ?? '',
-    camera: { x: camera.x, y: camera.y, scale: camera.scale },
+    camera: session.binding.state.viewport.getState().captureViewport(),
     selection: captureSceneSelection(
       session.binding.state.selection.getState().selection,
     ),

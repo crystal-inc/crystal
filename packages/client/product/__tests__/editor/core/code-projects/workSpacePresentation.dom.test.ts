@@ -1,5 +1,9 @@
 import { afterEach, expect, it } from 'vitest';
 import {
+  editorStorage,
+  EDITOR_STORAGE_KEYS,
+} from '@/features/editor/core/storage/editorStorage';
+import {
   createWorkSpacePresentation,
   restoreAgentsPanels,
   restoreWorkSpaceView,
@@ -7,46 +11,35 @@ import {
 
 afterEach(() => localStorage.clear());
 
-it('restores the selected chat per document while remembering Agents visibility per mode', () => {
-  const owner = createWorkSpacePresentation({
-    documentKey: 'library-a:doc',
-    documentId: 'doc',
-    mode: 'design',
-    listOpen: false,
+it('restores legacy visibility once and prioritizes the shared preference', () => {
+  const documentKey = 'library-a:doc';
+  const prefix = `${EDITOR_STORAGE_KEYS.workSpaceView}:agents`;
+  editorStorage.set(`${prefix}:code:${documentKey}`, {
+    listOpen: true,
+    chatOpen: true,
+  });
+  expect(restoreAgentsPanels(documentKey)).toEqual({
+    listOpen: true,
+    chatOpen: true,
+  });
+  editorStorage.set(`${prefix}:design:${documentKey}`, {
+    listOpen: true,
     chatOpen: false,
+  });
+  expect(restoreAgentsPanels(documentKey)).toEqual({
+    listOpen: true,
+    chatOpen: false,
+  });
+  const owner = createWorkSpacePresentation({
+    documentKey,
+    documentId: 'doc',
+    ...restoreAgentsPanels(documentKey),
     view: { kind: 'new-chat', modelId: null },
   });
-  owner.set((current) => ({
-    ...current,
-    listOpen: true,
-    chatOpen: true,
-    view: { kind: 'chat', sessionId: 'selected' },
-  }));
-  owner.set((current) => ({
-    ...current,
-    mode: 'code',
+  owner.set((current) => ({ ...current, listOpen: false, chatOpen: false }));
+  expect(restoreAgentsPanels(documentKey)).toEqual({
     listOpen: false,
     chatOpen: false,
-  }));
-  expect(restoreAgentsPanels('library-a:doc', 'design', true)).toEqual({
-    listOpen: true,
-    chatOpen: true,
-  });
-  expect(restoreAgentsPanels('library-a:doc', 'code', true)).toEqual({
-    listOpen: false,
-    chatOpen: false,
-  });
-  expect(restoreWorkSpaceView('library-a:doc')).toEqual({
-    kind: 'chat',
-    sessionId: 'selected',
-  });
-  expect(restoreWorkSpaceView('library-b:doc')).toEqual({
-    kind: 'new-chat',
-    modelId: null,
-  });
-  expect(restoreAgentsPanels('library-b:doc', 'code', true, true)).toEqual({
-    listOpen: false,
-    chatOpen: true,
   });
 });
 
@@ -54,7 +47,6 @@ it('restores an empty chat without persisting failed hidden prompt contents', ()
   const owner = createWorkSpacePresentation({
     documentKey: 'doc',
     documentId: 'doc',
-    mode: 'code',
     listOpen: false,
     chatOpen: true,
     view: { kind: 'chat', sessionId: 'old' },

@@ -79,6 +79,7 @@ import {
 } from '../../rendering/helpers/boxLabelPlacement';
 import type {
   ContainerLabelPresentation,
+  ContainerLabelStatus,
   ContainerWorkingIndicator,
 } from '../../rendering/helpers/containerLabelPresentation';
 import { CONTAINER_LABEL_HOVER_ALPHA } from '../../config';
@@ -93,6 +94,13 @@ import {
   effectiveInstanceRootGraph,
   effectiveSceneGraph,
 } from '../../rendering/helpers/effectiveSceneGraph';
+
+function sameIds(
+  current: ReadonlySet<string>,
+  next: readonly string[],
+): boolean {
+  return current.size === next.length && next.every((id) => current.has(id));
+}
 
 /** Live interaction state exposed by the selection handler. */
 interface SelectionInteractionSource {
@@ -269,9 +277,10 @@ export class ChromeProducer {
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
   // Owner: this producer; one latest layout, invalidated with cachedLabels on
   // label-relevant inputs and cleared with its cache scope on disposal.
-  private readonly laidOutLabels = this.cacheScope.slot<
-    readonly LaidOutContainerLabel[]
-  >([]);
+  private readonly laidOutLabels = this.cacheScope.map<
+    string,
+    LaidOutContainerLabel
+  >();
   private readonly workingIndicators = this.cacheScope.map<
     string,
     ContainerWorkingIndicator
@@ -288,7 +297,11 @@ export class ChromeProducer {
    * boxes that render-core re-projects to the live pan at blit time.
    */
   private lastScale = Number.NaN;
-  private replacedLabelIds = new Set<string>();
+  labelLayoutVersion = 0;
+  private sectionStyleIds = new Set<string>();
+  private statusIds = new Set<string>();
+  private workingStatusIds = new Set<string>();
+  private excludedLabelIds: ReadonlySet<string> = new Set();
   /**
    * Cached output of the SECOND O(scene) collector (`collectLayoutGridsChrome`).
    * Recomputed only when a grid-relevant input changed (see `build`); reused by
@@ -340,7 +353,7 @@ export class ChromeProducer {
     this.labelPreparation = new ContainerLabelPreparation(context);
     this.cacheScope.own(() => {
       this.cachedLabels = null;
-      this.laidOutLabels.current = [];
+      this.laidOutLabels.clear();
       this.cachedLabelSource = null;
       this.lastScale = Number.NaN;
       this.cachedGrids = null;
@@ -461,16 +474,28 @@ export class ChromeProducer {
             worldTransformCache: chromeTransformCache,
           });
     const heldSelection = preparedSelection.selectionChrome;
+    const hideSharedBox =
+      sceneSelection.targets.size > 1 &&
+      ctx.state.isMultiSelectionBoxVisible?.() === false;
+    const heldOutlines = heldSelection?.selection ?? [];
+    // A selection can mix a single concrete node with virtual instance layers.
+    // In that case the primary outline surrounds just that node.
+    const visibleOutlines = hideSharedBox
+      ? selectedIds.size === 1
+        ? heldOutlines.map((record) =>
+            record.isPrimary
+              ? { ...record, showHandles: false, handleMask: 0 }
+              : record,
+          )
+        : heldOutlines.filter((record) => !record.isPrimary)
+      : heldOutlines;
     const selection =
       heldSelection !== null || destination !== null
         ? {
             // Keep the destination before member/shared records, exactly as the
             // original combined collector emitted it.
-            selection: [
-              ...(destination?.selection ?? []),
-              ...(heldSelection?.selection ?? []),
-            ],
-            sizeBadges: heldSelection?.sizeBadges ?? [],
+            selection: [...(destination?.selection ?? []), ...visibleOutlines],
+            sizeBadges: hideSharedBox ? [] : (heldSelection?.sizeBadges ?? []),
           }
         : null;
 
@@ -663,7 +688,7 @@ export class ChromeProducer {
     if (dirty !== undefined && (dirty.tokens || dirty.nodes.size > 0)) {
       this.labelPreparation.invalidate();
     }
-    const labelSource = this.labelPreparation.read();
+    const labelSource = this.labelPreparation.read(this.sectionStyleIds);
     const scaleChanged = viewport.scale !== this.lastScale;
     let rebuildLabels =
       this.cachedLabels === null ||
@@ -677,14 +702,16 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
     if (rebuildLabels) {
-      this.laidOutLabels.current = laidOutContainerLabels(
+      this.labelLayoutVersion++;
+      const laidOut = laidOutContainerLabels(
         this.labelInputs(labelSource.graph),
         labelSource.labels,
       );
       this.workingIndicators.clear();
+      this.laidOutLabels.clear();
       const labels: FlatChromeLabel[] = [];
-      for (const label of this.laidOutLabels.current) {
-        if (this.replacedLabelIds.has(label.nodeId)) continue;
+      for (const label of laidOut) {
+        this.laidOutLabels.set(label.nodeId, label);
         if (label.text) labels.push(containerLabelChrome(label));
         if (label.workingIndicator)
           this.workingIndicators.set(label.nodeId, label.workingIndicator);
@@ -830,6 +857,10 @@ export class ChromeProducer {
       hoveredId,
       theme,
       workingFrameIds: this.workingFrameIds,
+      sectionStyleIds: this.sectionStyleIds,
+      statusIds: this.statusIds,
+      workingStatusIds: this.workingStatusIds,
+      excludedIds: this.excludedLabelIds,
       measure: this.measure,
     };
   }
@@ -846,7 +877,7 @@ export class ChromeProducer {
    * Returns the node id under the point, or null.
    */
   private labelHitQuads(): LabelHitInfo[] {
-    const source = this.labelPreparation.read();
+    const source = this.labelPreparation.read(this.sectionStyleIds);
     const laid = laidOutContainerLabels(
       this.labelInputs(source?.graph),
       source?.labels,
@@ -856,17 +887,14 @@ export class ChromeProducer {
     const quads: LabelHitInfo[] = [];
     for (let i = laid.length - 1; i >= 0; i--) {
       const l = laid[i]!;
-      if (l.text && !this.replacedLabelIds.has(l.nodeId))
-        quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
+      if (l.text) quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
     return quads;
   }
 
   readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
-    if (this.disposed || this.replacedLabelIds.has(nodeId)) return null;
-    const label = this.laidOutLabels.current.find(
-      (item) => item.nodeId === nodeId,
-    );
+    if (this.disposed) return null;
+    const label = this.laidOutLabels.get(nodeId);
     if (!label?.text) return null;
     const quad = label.bounds.quad;
     const placement = projectBoxLabelPlacement(
@@ -897,16 +925,41 @@ export class ChromeProducer {
     return true;
   }
 
-  setReplacedLabels(nodeIds: readonly string[]): boolean {
-    const next = new Set(nodeIds);
-    if (
-      next.size === this.replacedLabelIds.size &&
-      [...next].every((id) => this.replacedLabelIds.has(id))
-    )
-      return false;
-    this.replacedLabelIds = next;
+  setLabelControls(
+    sectionStyleIds: readonly string[],
+    statusIds: readonly string[],
+    workingStatusIds: readonly string[] = [],
+  ): boolean {
+    const sectionsChanged = !sameIds(this.sectionStyleIds, sectionStyleIds);
+    const statusChanged = !sameIds(this.statusIds, statusIds);
+    const workChanged = !sameIds(this.workingStatusIds, workingStatusIds);
+    if (!sectionsChanged && !statusChanged && !workChanged) return false;
+    if (sectionsChanged) {
+      this.sectionStyleIds = new Set(sectionStyleIds);
+      this.labelPreparation.invalidate();
+    }
+    if (statusChanged) this.statusIds = new Set(statusIds);
+    if (workChanged) this.workingStatusIds = new Set(workingStatusIds);
     this.cachedLabels = null;
     return true;
+  }
+
+  setExcludedLabels(ids: ReadonlySet<string>): boolean {
+    if (
+      ids === this.excludedLabelIds ||
+      (ids.size === this.excludedLabelIds.size &&
+        [...ids].every((id) => this.excludedLabelIds.has(id)))
+    )
+      return false;
+    this.excludedLabelIds = ids;
+    this.cachedLabels = null;
+    return true;
+  }
+
+  readLabelStatus(nodeId: string): ContainerLabelStatus | null {
+    return this.disposed
+      ? null
+      : (this.laidOutLabels.get(nodeId)?.statusControl ?? null);
   }
 
   readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null {

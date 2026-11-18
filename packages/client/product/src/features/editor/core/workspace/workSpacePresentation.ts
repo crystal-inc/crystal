@@ -1,5 +1,4 @@
 import { z } from 'zod/v4';
-import type { EditorMode } from '../code-mode/codeModePresentation';
 import { editorStorage, EDITOR_STORAGE_KEYS } from '../storage/editorStorage';
 
 /** A draft has no agent session until its first message is sent. Tokens is an independent panel. */
@@ -15,7 +14,6 @@ export type WorkSpaceView =
 export interface WorkSpacePresentation {
   readonly documentKey: string;
   readonly documentId: string;
-  readonly mode: EditorMode;
   readonly listOpen: boolean;
   readonly chatOpen: boolean;
   readonly view: WorkSpaceView;
@@ -28,8 +26,8 @@ const storedView = z.discriminatedUnion('kind', [
 const storedPanels = z.object({ listOpen: z.boolean(), chatOpen: z.boolean() });
 const viewKey = (documentKey: string) =>
   `${EDITOR_STORAGE_KEYS.workSpaceView}:${documentKey}`;
-const panelKey = (documentKey: string, mode: EditorMode) =>
-  `${EDITOR_STORAGE_KEYS.workSpaceView}:agents:${mode}:${documentKey}`;
+const panelKey = (documentKey: string) =>
+  `${EDITOR_STORAGE_KEYS.workSpaceView}:agents:${documentKey}`;
 
 export function restoreWorkSpaceView(documentKey: string): WorkSpaceView {
   const result = storedView.safeParse(
@@ -38,19 +36,20 @@ export function restoreWorkSpaceView(documentKey: string): WorkSpaceView {
   return result.success ? result.data : { kind: 'new-chat', modelId: null };
 }
 
-export function restoreAgentsPanels(
-  documentKey: string,
-  mode: EditorMode,
-  available: boolean,
-  initiallyOpen = false,
-) {
-  if (!available) return { listOpen: false, chatOpen: false };
-  const result = storedPanels.safeParse(
-    editorStorage.get<unknown>(panelKey(documentKey, mode), null),
-  );
-  return result.success
-    ? result.data
-    : { listOpen: false, chatOpen: initiallyOpen };
+export function restoreAgentsPanels(documentKey: string) {
+  // Legacy entries have no timestamps. Prefer the prior Design preference
+  // when both modes saved one, and keep the Code preference if it is alone.
+  for (const key of [
+    panelKey(documentKey),
+    panelKey(`design:${documentKey}`),
+    panelKey(`code:${documentKey}`),
+  ]) {
+    const result = storedPanels.safeParse(
+      editorStorage.get<unknown>(key, null),
+    );
+    if (result.success) return result.data;
+  }
+  return { listOpen: false, chatOpen: false };
 }
 
 /** Publish and persist one generation; abandoned launches cannot replace a newer panel choice. */
@@ -77,7 +76,6 @@ export function createWorkSpacePresentation(initial: WorkSpacePresentation) {
         value.view !== current.view;
       const panelsChanged =
         value.documentKey !== current.documentKey ||
-        value.mode !== current.mode ||
         value.chatOpen !== current.chatOpen ||
         value.listOpen !== current.listOpen;
       current = value;
@@ -88,7 +86,7 @@ export function createWorkSpacePresentation(initial: WorkSpacePresentation) {
         );
       if (panelsChanged)
         editorStorage.set(
-          panelKey(value.documentKey, value.mode),
+          panelKey(value.documentKey),
           storedPanels.parse(value),
         );
       for (const listener of listeners) listener();

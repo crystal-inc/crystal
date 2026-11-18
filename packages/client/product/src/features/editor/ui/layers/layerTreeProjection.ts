@@ -36,6 +36,12 @@ export interface BuildLayerTreeProjectionInput {
   readonly components: ComponentIndexReader;
   readonly rootIds: readonly string[];
   readonly collapsedKeys: ReadonlySet<SceneTargetKey>;
+  readonly branchFilter?: LayerTreeBranchFilter;
+}
+
+export interface LayerTreeBranchFilter {
+  readonly hiddenBranches: ReadonlySet<string>;
+  readonly supportingSections: ReadonlySet<string>;
 }
 
 function groupLogicalChildren(
@@ -56,10 +62,12 @@ function physicalChildren(
   graph: SceneGraphLike,
   node: BaseNode,
   depth: number,
+  hiddenBranches?: ReadonlySet<string>,
 ): PendingItem[] {
   if (!hasComponent(node, 'children')) return [];
   const children: PendingItem[] = [];
   for (const childId of graph.getChildIds(node.id)) {
+    if (hiddenBranches?.has(childId)) continue;
     const child = graph.getNode(childId);
     if (child) {
       children.push({
@@ -95,11 +103,13 @@ export function buildLayerTreeProjection({
   components,
   rootIds,
   collapsedKeys,
+  branchFilter,
 }: BuildLayerTreeProjectionInput): LayerTreeItem[] {
   const result: LayerTreeItem[] = [];
   const stack: PendingItem[] = [];
 
   for (const rootId of rootIds) {
+    if (branchFilter?.hiddenBranches.has(rootId)) continue;
     const root = graph.getNode(rootId);
     if (root) {
       stack.push({
@@ -112,6 +122,20 @@ export function buildLayerTreeProjection({
 
   while (stack.length > 0) {
     const current = stack.pop()!;
+    if (
+      current.target.kind === 'node' &&
+      branchFilter?.supportingSections.has(current.node.id)
+    ) {
+      for (const child of physicalChildren(
+        graph,
+        current.node,
+        current.depth,
+        branchFilter.hiddenBranches,
+      )) {
+        stack.push(child);
+      }
+      continue;
+    }
     const key = sceneTargetKey(current.target);
     let projectedNode = current.node;
     let children: PendingItem[];
@@ -134,7 +158,12 @@ export function buildLayerTreeProjection({
         logicalChildren: grouped,
       }));
     } else {
-      children = physicalChildren(graph, current.node, current.depth + 1);
+      children = physicalChildren(
+        graph,
+        current.node,
+        current.depth + 1,
+        branchFilter?.hiddenBranches,
+      );
     }
 
     result.push({

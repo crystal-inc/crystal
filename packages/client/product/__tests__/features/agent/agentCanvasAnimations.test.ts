@@ -11,6 +11,7 @@ import {
   agentCanvasWorldPlacement,
   agentCanvasTintAlpha,
 } from '@/features/agent/ui/agentCanvasAnimations';
+import { canvasLabelGlyphCatalog } from '@/features/editor/ui/editor/components/canvasLabelGlyphs';
 
 const quad = [
   { x: 1, y: 2 },
@@ -47,7 +48,12 @@ describe('agent canvas animation lease', () => {
   it('loads every bundled mask through the shared registry on either host', async () => {
     const registry = new AssetRegistry();
     try {
-      expect(agentCanvasAnimationCatalog.images).toHaveLength(3);
+      expect(agentCanvasAnimationCatalog.images.map(({ id }) => id)).toEqual([
+        'read-mask',
+        'look-mask',
+        'review-mask',
+        'photo-loading-gradient',
+      ]);
       for (const image of agentCanvasAnimationCatalog.images) {
         await registry.ensureLoaded(image.src);
         const bytes = registry.get(image.src);
@@ -72,10 +78,22 @@ describe('agent canvas animation lease', () => {
     for (const clip of agentCanvasAnimationCatalog.clips) {
       expect(() =>
         encodeAnimationClip(clip, (id) => ({
-          ...agentCanvasAnimationCatalog.images.find((image) => image.id === id)!,
+          ...agentCanvasAnimationCatalog.images.find(
+            (image) => image.id === id,
+          )!,
           assetId: 1,
         })),
       ).not.toThrow();
+    }
+  });
+  it('encodes the editor label controls as screen-space vectors through the renderer', () => {
+    for (const clip of canvasLabelGlyphCatalog.clips) {
+      expect(clip.space).toBe('screen');
+      expect(
+        encodeAnimationClip(clip, () => {
+          throw new Error('Label controls require no images');
+        }).byteLength,
+      ).toBeGreaterThan(0);
     }
   });
   it('replaces the renderer lease while catching up independent stable instance clocks', () => {

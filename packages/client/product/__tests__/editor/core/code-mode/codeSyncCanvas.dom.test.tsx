@@ -24,6 +24,11 @@ import { AgentSessionProvider } from '@/features/agent/context/AgentSessionConte
 import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { CodeSyncProvider } from '@/features/editor/core/code-mode/CodeSyncContext';
+import {
+  CodeCanvasReadyScope,
+  useReadyForDevScope,
+} from '@/features/editor/core/code-mode/CodeCanvasReadyScope';
+import { toggleReadyForDev } from '@/features/editor/core/code-mode/readyForDev';
 import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
 import { CodeCanvasToolbar } from '@/features/editor/templates/primary/CodeCanvasToolbar';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
@@ -35,6 +40,7 @@ import {
   WorkspaceDocumentBindingProvider,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { CodeCanvasOverlay } from '@/features/editor/ui/editor/components/CodeCanvasOverlay';
+import { CodeCanvasReadyView } from '@/features/editor/ui/editor/components/CodeCanvasReadyView';
 import { WorkspaceCatalogContext } from '@/features/workspace-catalog/context/WorkspaceCatalogContext';
 import * as platform from '@/platform';
 import type { LocalAiHost } from '@/platform/ClientHost';
@@ -47,7 +53,8 @@ import {
   fakeUserId,
 } from '@test/features/workspace-catalog/_fakeCatalog';
 
-const { startChat } = vi.hoisted(() => ({
+const { prepareChatDraft, startChat } = vi.hoisted(() => ({
+  prepareChatDraft: vi.fn<WorkSpaceValue['prepareChatDraft']>(),
   startChat: vi.fn<WorkSpaceValue['startChat']>(),
 }));
 vi.mock(
@@ -56,7 +63,11 @@ vi.mock(
     ...(await importOriginal<
       typeof import('@/features/editor/templates/primary/WorkSpaceContext')
     >()),
-    useWorkSpace: () => ({ codeModelId: 'local-model', startChat }),
+    useWorkSpace: () => ({
+      hasChatComposer: true,
+      prepareChatDraft,
+      startChat,
+    }),
   }),
 );
 
@@ -78,13 +89,29 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+function ReadyCanvas({ onOpenChat }: { onOpenChat(sessionId: string): void }) {
+  const scope = useReadyForDevScope(true);
+  if (!scope) return null;
+  return (
+    <CodeCanvasReadyScope value={scope}>
+      <CodeCanvasReadyView
+        scope={scope}
+        onOpenChat={onOpenChat}
+        selectOnEntry
+      />
+    </CodeCanvasReadyScope>
+  );
+}
+
 async function mount({
   withToolbar = false,
   withLegacyProject = false,
   withLayers = false,
   initiallyConnected = true,
+  withReadyCanvas = false,
 } = {}) {
   startChat.mockReset();
+  prepareChatDraft.mockReset();
   ordinaryChatSelection.mockReset();
   const workspaceId = crypto.randomUUID() as WorkspaceId;
   const workspace = await WorkspaceTesting.open({ workspaceId });
@@ -94,6 +121,16 @@ async function mount({
   const nested = { ...createTestNode('frame'), name: 'Checkout' };
   page.sceneGraph.addNode(frame);
   page.sceneGraph.addNode(nested, frame.id);
+  if (withReadyCanvas) {
+    const section = createTestNode('section');
+    page.sceneGraph.addNode(section);
+    page.sceneGraph.moveNode(frame.id, section.id);
+    page.sceneGraph.addNode(
+      { ...createTestNode('frame'), name: 'New screen' },
+      section.id,
+    );
+    toggleReadyForDev(workspace, section.id);
+  }
   const canvas = createPageCanvasSession(
     workspace,
     page,
@@ -165,6 +202,15 @@ async function mount({
     if (status) mappings.push({ design: address, targets, status });
     return { targets, status } as const;
   };
+  if (withReadyCanvas)
+    store(design, [
+      {
+        targetId: 'web/home',
+        location: 'Home',
+        files: ['Home.tsx'],
+        verification: 'differs',
+      },
+    ]);
   const codeProject = vi.fn<NonNullable<LocalAiHost['codeProject']>>(
     async (_documentId, input) => {
       switch (input.action) {
@@ -266,6 +312,7 @@ async function mount({
   });
   const user = userEvent.setup();
   const onOpenChat = vi.fn();
+  const focus = vi.fn();
   render(
     <QueryClientProvider client={client}>
       <AuthServicesProvider {...auth}>
@@ -293,7 +340,11 @@ async function mount({
               <CanvasSessionProvider value={canvas.session}>
                 <OverlayProvider>
                   <CodeSyncProvider document={workspace} active>
-                    <CodeCanvasOverlay onOpenChat={onOpenChat} />
+                    {withReadyCanvas ? (
+                      <ReadyCanvas onOpenChat={onOpenChat} />
+                    ) : (
+                      <CodeCanvasOverlay onOpenChat={onOpenChat} />
+                    )}
                     {withLayers ? (
                       <WorkspaceDocProvider value={workspace}>
                         <SidebarHomeView mode='code' />
@@ -301,7 +352,7 @@ async function mount({
                     ) : null}
                     {withToolbar ? (
                       <>
-                        <CodeCanvasToolbar />
+                        <CodeCanvasToolbar onFocusChat={focus} />
                         <ChatSelectionProbe />
                       </>
                     ) : null}
@@ -325,6 +376,7 @@ async function mount({
     projectId,
     codeProject,
     onOpenChat,
+    focus,
     async startScopedWork() {
       await act(async () =>
         fake.service.canvas.notePending(
@@ -362,8 +414,33 @@ async function mount({
   };
 }
 
-it('shows mappings for a newly connected project when the agent works with chat closed', async () => {
-  const { agentConnected, codeProject, design } = await mount({
+it('defaults to unmapped frames inside a ready section and allows selecting an out-of-sync frame', async () => {
+  const { canvas, user } = await mount({ withReadyCanvas: true });
+  const selection = canvas.session.binding.state.selection;
+  expect(selection.getState().selection.targets.size).toBe(0);
+  const fresh = await screen.findByRole('checkbox', {
+    name: 'Select New screen for code',
+  });
+  const mapped = await screen.findByRole('checkbox', {
+    name: 'Select Home for code',
+    description: 'Out of sync',
+  });
+  await waitFor(() => expect(fresh).toHaveProperty('checked', true));
+  expect(mapped).toHaveProperty('checked', false);
+  await user.click(mapped);
+  expect(mapped).toHaveProperty('checked', true);
+  expect(selection.getState().selection.targets.size).toBe(2);
+});
+
+it('shows both mapped sync states at full opacity without selecting the screen', async () => {
+  const {
+    agentConnected,
+    agentSaved,
+    canvas,
+    codeProject,
+    design,
+    disconnect,
+  } = await mount({
     initiallyConnected: false,
   });
   await waitFor(() =>
@@ -376,25 +453,39 @@ it('shows mappings for a newly connected project when the agent works with chat 
     ),
   );
   expect(screen.queryByRole('button', { name: 'In sync · Home' })).toBeNull();
-  await agentConnected(design, [
-    {
-      targetId: 'native',
-      location: 'Home',
-      files: ['Home.swift'],
-      verification: 'matches',
-    },
-  ]);
+  const maskHoles = () =>
+    document.querySelectorAll('[data-code-canvas-overlay] mask polygon');
+  expect(maskHoles()).toHaveLength(0);
+  const target = {
+    targetId: 'native',
+    location: 'Home',
+    files: ['Home.swift'],
+  };
+  await agentConnected(design, [{ ...target, verification: 'matches' }]);
   expect(
     await screen.findByRole('button', { name: 'In sync · Home' }),
   ).toBeTruthy();
+  expect(maskHoles()).toHaveLength(1);
+  expect(
+    canvas.session.binding.state.selection.getState().selection.targets.size,
+  ).toBe(0);
+  await agentSaved(design, [{ ...target, verification: 'differs' }]);
+  await screen.findByRole('checkbox', {
+    name: 'Select Home for code',
+    description: 'Out of sync',
+  });
+  expect(maskHoles()).toHaveLength(1);
+  await disconnect();
+  await waitFor(() => expect(maskHoles()).toHaveLength(0));
   expect(
     codeProject.mock.calls.some(([, input]) => input.action === 'open_preview'),
   ).toBe(false);
 });
 
-it('brings component definitions and variants to the main project and keeps a nested modal available to chat', async () => {
-  const { agentSaved, canvas, nestedDesign, page, projectId, user } =
-    await mount({ withToolbar: true });
+it('uses ordinary chat selection for components, variants, and nested content', async () => {
+  const { agentSaved, canvas, focus, nestedDesign, page, user } = await mount({
+    withToolbar: true,
+  });
   const variant = {
     ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
     name: 'Pressed',
@@ -419,7 +510,7 @@ it('brings component definitions and variants to the main project and keeps a ne
   await act(async () =>
     selection.getState().select(nodeSceneTarget(nestedDesign.nodeId)),
   );
-  expect(bring.disabled).toBe(true);
+  expect(bring.disabled).toBe(false);
   await user.click(
     screen.getByRole('button', { name: 'Capture chat selection' }),
   );
@@ -455,7 +546,7 @@ it('brings component definitions and variants to the main project and keeps a ne
   await act(async () =>
     selection.getState().select(nodeSceneTarget(variant.id)),
   );
-  expect(bring.disabled).toBe(true);
+  expect(bring.disabled).toBe(false);
   await user.click(
     screen.getByRole('button', { name: 'Capture chat selection' }),
   );
@@ -468,30 +559,20 @@ it('brings component definitions and variants to the main project and keeps a ne
   await act(async () => selection.getState().clearSelection());
   await agentSaved(variantDesign, [{ ...target, verification: 'differs' }]);
   expect(
-    await screen.findByRole('button', { name: 'Out of sync · Pressed' }),
+    await screen.findByRole('checkbox', {
+      name: 'Select Pressed for code',
+      description: 'Out of sync',
+    }),
   ).toBeTruthy();
   await user.click(
     screen.getByRole('checkbox', { name: 'Select Pressed for code' }),
   );
-  startChat.mockImplementationOnce((_text, _model, settled) => {
-    settled?.(null);
-    return true;
-  });
   await user.click(bring);
-  await waitFor(() =>
-    expect(startChat).toHaveBeenCalledWith(
-      expect.stringContaining(`connected project with ID ${projectId}`),
-      'local-model',
-      expect.any(Function),
-      expect.objectContaining({
-        editorContext: {
-          mode: 'code',
-          pageId: page.id,
-          selectedIds: [variant.id],
-        },
-      }),
-    ),
+  expect(prepareChatDraft).toHaveBeenCalledExactlyOnceWith(
+    'Implement the selected canvas elements in code.',
   );
+  await waitFor(() => expect(focus).toHaveBeenCalledOnce());
+  expect(startChat).not.toHaveBeenCalled();
 });
 
 it('filters Layers by the canvas status and preserves canvas state and tree expansion', async () => {
@@ -543,8 +624,13 @@ it('filters Layers by the canvas status and preserves canvas state and tree expa
       verification: 'differs',
     },
   ]);
-  const badge = (status: string) =>
-    screen.findByRole('button', { name: `${status} · Checkout` });
+  const badge = (status: 'Out of sync' | 'In sync') =>
+    status === 'Out of sync'
+      ? screen.findByRole('checkbox', {
+          name: 'Select Checkout for code',
+          description: status,
+        })
+      : screen.findByRole('button', { name: `${status} · Checkout` });
   await badge('Out of sync');
   await choose('Out of sync');
   expect(layers.getAllByRole('treeitem')).toEqual([checkout()]);
@@ -583,7 +669,10 @@ it('filters Layers by the canvas status and preserves canvas state and tree expa
   );
 
   await choose('Out of sync');
-  await user.click(await badge('Out of sync'));
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: await badge('Out of sync'),
+  });
   await user.click(screen.getByRole('menuitem', { name: 'native' }));
   const confirm = await screen.findByRole('menuitem', { name: 'Mark in sync' });
   confirm.focus();
@@ -617,38 +706,21 @@ it('filters Layers by the canvas status and preserves canvas state and tree expa
   expect(canvas.session.state.getViewport()).toMatchObject(camera);
 });
 
-it('asks the user to promote a legacy connection and brings the frame to the scoped project it returns', async () => {
-  const { codeProject, projectId, user } = await mount({
+it('prepares the current draft even when no project is connected', async () => {
+  const { codeProject, user } = await mount({
     withToolbar: true,
-    withLegacyProject: true,
+    initiallyConnected: false,
   });
   await user.click(
     screen.getByRole('checkbox', { name: 'Select Home for code' }),
   );
-  const bring = screen.getByRole<HTMLButtonElement>('button', {
-    name: 'Bring to code',
-  });
-  await waitFor(() => expect(bring.disabled).toBe(false));
-  await user.click(bring);
+  await user.click(screen.getByRole('button', { name: 'Bring to code' }));
+  expect(prepareChatDraft).toHaveBeenCalledOnce();
   expect(startChat).not.toHaveBeenCalled();
-  startChat.mockImplementationOnce((_text, _model, settled) => {
-    settled?.(null);
-    return true;
-  });
-  await user.click(screen.getByRole('button', { name: 'Use App for Project' }));
-  await waitFor(() =>
-    expect(startChat).toHaveBeenCalledWith(
-      expect.stringContaining(`connected project with ID ${projectId}`),
-      'local-model',
-      expect.any(Function),
-      expect.objectContaining({
-        editorContext: expect.objectContaining({ mode: 'code' }),
-      }),
-    ),
-  );
+  expect(screen.queryByRole('dialog', { name: 'Choose a project' })).toBeNull();
   expect(
     codeProject.mock.calls.map(([_document, input]) => input.action),
-  ).toContain('set_main');
+  ).not.toContain('set_main');
 });
 
 it('keeps a moved object’s mapping and leaves its duplicate available for independent recognition', async () => {
@@ -660,7 +732,10 @@ it('keeps a moved object’s mapping and leaves its duplicate available for inde
   };
   await agentSaved(design, [target]);
   expect(
-    await screen.findByRole('button', { name: 'Out of sync · Home' }),
+    await screen.findByRole('checkbox', {
+      name: 'Select Home for code',
+      description: 'Out of sync',
+    }),
   ).toBeTruthy();
   const graph = page.sceneGraph;
   const section = createTestNode('section');
@@ -669,7 +744,10 @@ it('keeps a moved object’s mapping and leaves its duplicate available for inde
     graph.moveNode(design.nodeId, section.id);
   });
   expect(
-    screen.getByRole('button', { name: 'Out of sync · Home' }),
+    screen.getByRole('checkbox', {
+      name: 'Select Home for code',
+      description: 'Out of sync',
+    }),
   ).toBeTruthy();
   let copyId = '';
   await act(async () => {
@@ -684,16 +762,25 @@ it('keeps a moved object’s mapping and leaves its duplicate available for inde
     graph.updateNode(copyId, { name: 'Home copy' });
   });
   expect(
-    screen.queryByRole('button', { name: 'Out of sync · Home copy' }),
+    screen.queryByRole('checkbox', {
+      name: 'Select Home copy for code',
+      description: 'Out of sync',
+    }),
   ).toBeNull();
   await agentSaved({ ...design, nodeId: copyId }, [
     { ...target, location: 'Staging home' },
   ]);
   expect(
-    await screen.findByRole('button', { name: 'Out of sync · Home copy' }),
+    await screen.findByRole('checkbox', {
+      name: 'Select Home copy for code',
+      description: 'Out of sync',
+    }),
   ).toBeTruthy();
   expect(
-    screen.getByRole('button', { name: 'Out of sync · Home' }),
+    screen.getByRole('checkbox', {
+      name: 'Select Home for code',
+      description: 'Out of sync',
+    }),
   ).toBeTruthy();
 });
 
@@ -714,13 +801,14 @@ it('projects one badge per mapped canvas object and confirms, corrects, and remo
   expect(screen.queryByRole('button', { name: /sync · Home/ })).toBeNull();
 
   await agentSaved(design, [target]);
-  const badge = await screen.findByRole('button', {
-    name: 'Out of sync · Home',
+  const badge = await screen.findByRole('checkbox', {
+    name: 'Select Home for code',
+    description: 'Out of sync',
   });
   await user.hover(badge);
   expect(await screen.findByText('Needs verification')).toBeTruthy();
 
-  await user.click(badge);
+  await user.pointer({ keys: '[MouseRight]', target: badge });
   await user.click(screen.getByRole('menuitem', { name: 'Mark in sync' }));
   const confirmed = await screen.findByRole('button', {
     name: 'In sync · Home',
@@ -751,13 +839,20 @@ it('projects one badge per mapped canvas object and confirms, corrects, and remo
   );
   await user.click(screen.getByRole('button', { name: 'Save mapping' }));
 
-  await user.click(
-    await screen.findByRole('button', { name: 'Out of sync · Home' }),
-  );
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: await screen.findByRole('checkbox', {
+      name: 'Select Home for code',
+      description: 'Out of sync',
+    }),
+  });
   await user.click(screen.getByRole('menuitem', { name: 'Remove mapping' }));
   await waitFor(() =>
     expect(
-      screen.queryByRole('button', { name: 'Out of sync · Home' }),
+      screen.queryByRole('checkbox', {
+        name: 'Select Home for code',
+        description: 'Out of sync',
+      }),
     ).toBeNull(),
   );
   expect(
@@ -767,7 +862,9 @@ it('projects one badge per mapped canvas object and confirms, corrects, and remo
 
 it('shows one confirmed difference for multiple targets and clears it when the current connection is removed', async () => {
   const {
+    canvas,
     codeProject,
+    design,
     user,
     nestedDesign,
     agentSaved,
@@ -797,14 +894,24 @@ it('shows one confirmed difference for multiple targets and clears it when the c
       verification: 'differs',
     },
   ]);
-  const badge = await screen.findByRole('button', {
-    name: 'Out of sync · Checkout',
+  const badge = await screen.findByRole('checkbox', {
+    name: 'Select Checkout for code',
+    description: 'Out of sync',
   });
   expect(
-    screen.getAllByRole('button', { name: /sync · Checkout/ }),
+    screen.getAllByRole('checkbox', { name: 'Select Checkout for code' }),
   ).toHaveLength(1);
   await user.hover(badge);
-  expect(await screen.findByText('Confirmed difference')).toBeTruthy();
+  expect(
+    (await screen.findByRole('tooltip', { hidden: true })).textContent,
+  ).toBe('Confirmed difference');
+  const selection = canvas.session.binding.state.selection;
+  act(() => selection.getState().select(nodeSceneTarget(design.nodeId)));
+  await user.click(badge);
+  expect([...selection.getState().selection.targets.values()]).toEqual([
+    nodeSceneTarget(nestedDesign.nodeId),
+  ]);
+  expect((badge as HTMLInputElement).checked).toBe(true);
   await startScopedWork();
   await user.click(
     await screen.findByRole('button', {
@@ -813,14 +920,26 @@ it('shows one confirmed difference for multiple targets and clears it when the c
   );
   expect(onOpenChat).toHaveBeenCalledWith('code-chat');
   expect(
-    screen.queryByRole('button', { name: 'Out of sync · Checkout' }),
+    screen
+      .getByRole('button', { name: 'Out of sync · Checkout' })
+      .closest('[data-has-status]')
+      ?.hasAttribute('data-working'),
+  ).toBe(true);
+  expect(
+    screen.queryByRole('checkbox', { name: 'Select Checkout for code' }),
   ).toBeNull();
   await finishScopedWork();
-  await screen.findByRole('button', { name: 'Out of sync · Checkout' });
+  await screen.findByRole('checkbox', {
+    name: 'Select Checkout for code',
+    description: 'Out of sync',
+  });
   await disconnect();
   await waitFor(() =>
     expect(
-      screen.queryByRole('button', { name: 'Out of sync · Checkout' }),
+      screen.queryByRole('checkbox', {
+        name: 'Select Checkout for code',
+        description: 'Out of sync',
+      }),
     ).toBeNull(),
   );
 });

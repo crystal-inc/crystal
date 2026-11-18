@@ -199,12 +199,11 @@ interface StripSource {
   id: string;
   title: string;
   width?: number;
-  existingIn?: (paneId: PanelSpacePaneId) => string | undefined;
   liveSource?: Element;
 }
 
 /** The same slot projection as the titlebar, with a temporary slot for incoming tabs. */
-export class SpaceTabStripDrag {
+export class PaneTabStripDrag {
   private active: {
     strip: Element;
     right: number;
@@ -215,10 +214,12 @@ export class SpaceTabStripDrag {
     session?: StripReorderSession;
   } | null = null;
 
-  move(
+  moveToSpace(
     x: number,
     y: number,
-    source: StripSource,
+    source: StripSource & {
+      existingIn?: (paneId: PanelSpacePaneId) => string | undefined;
+    },
   ): {
     target: SpaceTabStripDrop;
     rect: ClientRect;
@@ -229,8 +230,42 @@ export class SpaceTabStripDrag {
       ?.closest('[data-panel-space-tab-strip]');
     const paneId = strip?.closest<HTMLElement>('[data-panel-space-pane]')
       ?.dataset.panelSpacePane;
+    if (!paneId || !isPanelSpacePane(paneId)) {
+      this.clear();
+      return null;
+    }
+    const snap = this.moveInStrip(strip, x, y, source, {
+      existingIn: () => source.existingIn?.(paneId),
+    });
+    return (
+      snap && {
+        target: { kind: 'strip', paneId, before: snap.before },
+        showsSource: snap.showsSource,
+        rect: snap.rect,
+      }
+    );
+  }
+
+  moveToCode(x: number, y: number, source: StripSource) {
+    const strip = document
+      .elementFromPoint(x, y)
+      ?.closest('[data-code-preview-strip]');
+    // Code keeps the canvas and preview order and appends new pages.
+    return this.moveInStrip(strip, x, y, source, { reorder: false });
+  }
+
+  private moveInStrip(
+    strip: Element | null | undefined,
+    x: number,
+    y: number,
+    source: StripSource,
+    {
+      existingIn,
+      reorder = true,
+    }: { existingIn?: () => string | undefined; reorder?: boolean },
+  ) {
     if (this.active?.strip !== strip) this.clear();
-    if (!strip || !paneId || !isPanelSpacePane(paneId)) return null;
+    if (!strip) return null;
     if (this.active && x > this.active.right) {
       this.clear();
       return null;
@@ -244,9 +279,10 @@ export class SpaceTabStripDrag {
       const items = Array.from(
         strip.querySelectorAll<HTMLElement>('[data-panel-space-tab]'),
       ).map((element) => ({ id: element.dataset.panelSpaceTab!, element }));
-      const existingId = source.existingIn?.(paneId);
+      const existingId = existingIn?.();
       const existing = items.find(
-        (item) => item.id === (existingId ?? source.id),
+        ({ element, id }) =>
+          (element.dataset.paneTabSourceId ?? id) === (existingId ?? source.id),
       );
       const showsSource = !!existing && existing.element === source.liveSource;
       if (!showsSource) {
@@ -267,15 +303,18 @@ export class SpaceTabStripDrag {
       const slot = existing?.element ?? placeholder;
       const slotId = existing?.id ?? source.id;
       const bounds = slot.getBoundingClientRect();
-      const session = existingId
-        ? undefined
-        : new StripReorderSession({
-            items: existing ? items : [...items, { id: slotId, element: slot }],
-            sourceId: slotId,
-            startX: bounds.left + bounds.width / 2,
-            startY: y,
-            snapToSlot: true,
-          });
+      const session =
+        existingId || !reorder
+          ? undefined
+          : new StripReorderSession({
+              items: existing
+                ? items
+                : [...items, { id: slotId, element: slot }],
+              sourceId: slotId,
+              startX: bounds.left + bounds.width / 2,
+              startY: y,
+              snapToSlot: true,
+            });
       if (!showsSource) slot.setAttribute('data-panel-space-tab-parked', '');
       this.active = {
         strip,
@@ -293,7 +332,7 @@ export class SpaceTabStripDrag {
     const before = order?.[order.indexOf(slotId) + 1];
     const bounds = slot.getBoundingClientRect();
     return {
-      target: { kind: 'strip', paneId, before },
+      before,
       showsSource,
       rect: {
         x: bounds.x,

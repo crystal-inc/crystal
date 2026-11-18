@@ -106,7 +106,7 @@ export class ContainerLabelPreparation {
   constructor(ctx: SharedEngineContext) {
     this.ctx = ctx;
   }
-  read(): LabelSource {
+  read(sectionStyleIds?: ReadonlySet<string>): LabelSource {
     if (this.disposed || this.scope.disposed)
       throw new Error('Disposed label owner');
     const ctx = this.ctx,
@@ -168,9 +168,20 @@ export class ContainerLabelPreparation {
         }
         // Resolving an instance root keeps its type and parent: only a node
         // its type admits is worth resolving (most instances sit in a frame).
-        if (!structurallyEligibleForLabel(concrete, effective)) continue;
+        const sectionStyle = sectionStyleIds?.has(id);
+        if (!sectionStyle && !structurallyEligibleForLabel(concrete, effective))
+          continue;
         const node = graph.getNode(id);
-        if (node === undefined || !eligibleForLabel(node, graph)) continue;
+        if (
+          !node ||
+          (sectionStyle
+            ? !node.components.appearance.visible ||
+              graph
+                .getAncestors(id)
+                .some((parent) => !parent.components.appearance.visible)
+            : !eligibleForLabel(node, graph))
+        )
+          continue;
         const ordinal = candidates.length;
         candidates.push({ id, node, ordinal });
         // Keep collapsed/nonfinite candidates: a future pose may give them an edge.

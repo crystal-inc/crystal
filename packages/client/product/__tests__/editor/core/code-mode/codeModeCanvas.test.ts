@@ -3,7 +3,6 @@ import { createSelectionStore } from '@/features/editor/core/stores/selection';
 import { expect, it, vi } from 'vitest';
 import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
 import { createViewportStore } from '@/features/editor/core/stores/viewport';
-import { createCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import {
   createStandaloneSceneGraph,
   createTestNode,
@@ -40,7 +39,6 @@ it('permits ordinary nested selection in Code and restores the previous Design s
       selection,
       scene,
       viewport: createViewportStore(),
-      viewportSize: createCanvasViewportSizeStore(),
     },
     createEditorSpace(),
     () => true,
@@ -62,7 +60,7 @@ it('permits ordinary nested selection in Code and restores the previous Design s
   }
 });
 
-it('routes commands to the full canvas in Code, blocks its miniature and restores the Design camera', async () => {
+it('routes commands to the full canvas in Code and keeps navigation on return to Design', async () => {
   const owner = createCodeModePresentation();
   owner.setMode('code');
   owner.selectView(CODE_PROJECT_TAB);
@@ -73,13 +71,6 @@ it('routes commands to the full canvas in Code, blocks its miniature and restore
   });
   const viewport = createViewportStore();
   viewport.getState().setViewport({ x: 100, y: 50, scale: 2 });
-  const viewportSize = createCanvasViewportSizeStore();
-  viewportSize
-    .getState()
-    .setVisible(
-      { x: 400, y: 60, width: 780, height: 720 },
-      { x: 400, y: 60, width: 780, height: 720 },
-    );
   const space = createEditorSpace();
   let edits = 0;
   const unregister = space.register({
@@ -101,7 +92,6 @@ it('routes commands to the full canvas in Code, blocks its miniature and restore
     owner,
     {
       viewport,
-      viewportSize,
       selection: createSelectionStore(),
       scene: createSceneStore(),
     },
@@ -110,7 +100,7 @@ it('routes commands to the full canvas in Code, blocks its miniature and restore
     endTextEditing,
   );
   owner.setMode('code');
-  expect(viewport.getState().scale).toBe(2);
+  expect(viewport.getState()).toMatchObject({ x: -300, y: -10, scale: 2 });
   expect(owner.getCanvasTransform().scale).toBeLessThan(1);
   await space.history.undo();
   expect(edits).toBe(0);
@@ -124,9 +114,9 @@ it('routes commands to the full canvas in Code, blocks its miniature and restore
   await space.history.undo();
   expect(edits).toBe(1);
   expect(endTextEditing).toHaveBeenCalledTimes(2);
-  viewport.getState().setViewport({ x: -99 });
+  viewport.getState().setViewport({ x: -99, y: 44, scale: 0.75 });
   owner.setMode('design');
-  expect(viewport.getState()).toMatchObject({ x: 100, y: 50, scale: 2 });
+  expect(viewport.getState()).toMatchObject({ x: 301, y: 104, scale: 0.75 });
   expect(space.getFocusedViewId()).toBe('main-canvas');
   release();
   unregister();
@@ -136,12 +126,10 @@ it('does not steal Design focus when connected before the main view registers', 
   const owner = createCodeModePresentation();
   const space = createEditorSpace();
   const viewport = createViewportStore();
-  const viewportSize = createCanvasViewportSizeStore();
   const release = connectCodeModeCanvas(
     owner,
     {
       viewport,
-      viewportSize,
       selection: createSelectionStore(),
       scene: createSceneStore(),
     },
@@ -164,21 +152,19 @@ it('does not steal Design focus when connected before the main view registers', 
   unregister();
 });
 
-it('does not restore a retired document camera over its replacement', () => {
+it('does not rebase a retired document camera over its replacement', () => {
   const owner = createCodeModePresentation();
   owner.setBounds({
     application: { x: 0, y: 0, width: 1200, height: 800 },
     preview: { x: 400, y: 60, width: 780, height: 720 },
   });
   const viewport = createViewportStore();
-  const viewportSize = createCanvasViewportSizeStore();
   viewport.getState().setViewport({ x: 100, y: 50, scale: 2 });
   let current = true;
   const release = connectCodeModeCanvas(
     owner,
     {
       viewport,
-      viewportSize,
       selection: createSelectionStore(),
       scene: createSceneStore(),
     },
@@ -278,7 +264,6 @@ it('owns native preview selection through scene removal, page replacement and De
       scene,
       selection,
       viewport: createViewportStore(),
-      viewportSize: createCanvasViewportSizeStore(),
     },
     createEditorSpace(),
     () => true,
@@ -312,17 +297,10 @@ it('preserves canvas camera and transient selection through repeated screen swap
   });
   const viewport = createViewportStore();
   viewport.getState().setViewport({ x: 100, y: 50, scale: 2 });
-  const viewportSize = createCanvasViewportSizeStore();
-  viewportSize
-    .getState()
-    .setVisible(
-      { x: 400, y: 60, width: 780, height: 720 },
-      { x: 400, y: 60, width: 780, height: 720 },
-    );
   const selection = createSelectionStore();
   const release = connectCodeModeCanvas(
     owner,
-    { viewport, viewportSize, selection, scene: createSceneStore() },
+    { viewport, selection, scene: createSceneStore() },
     createEditorSpace(),
     () => true,
   );
@@ -342,7 +320,9 @@ it('preserves canvas camera and transient selection through repeated screen swap
     expect(viewport.getState().y).toBeCloseTo(pipCamera.y);
   }
   owner.setMode('design');
-  expect(readCamera()).toEqual({ x: 100, y: 50, scale: 2 });
+  expect(readCamera()).toEqual({ x: 431, y: 107, scale: 2 });
+  owner.setMode('code');
+  expect(readCamera()).toEqual(pipCamera);
   release();
 });
 
@@ -357,19 +337,11 @@ it('keeps the rendered camera fixed while the presentation wrapper swaps or resi
     preview: { x: 400, y: 60, width: 780, height: 720 },
   });
   const viewport = createViewportStore();
-  const viewportSize = createCanvasViewportSizeStore();
-  viewportSize
-    .getState()
-    .setVisible(
-      { x: 400, y: 60, width: 780, height: 720 },
-      { x: 400, y: 60, width: 780, height: 720 },
-    );
   viewport.getState().setViewport({ x: 31, y: 47, scale: 2 });
   const release = connectCodeModeCanvas(
     owner,
     {
       viewport,
-      viewportSize,
       selection: createSelectionStore(),
       scene: createSceneStore(),
     },
@@ -390,6 +362,17 @@ it('keeps the rendered camera fixed while the presentation wrapper swaps or resi
     owner.resize({ width: 360, height: 240 }, { x: 600, y: 500 });
     expect(changed).not.toHaveBeenCalled();
     expect(viewport.getState()).toBe(camera);
+    const shared = camera.captureViewport();
+    owner.setBounds({
+      application: { x: 0, y: 0, width: 1000, height: 800 },
+      preview: { x: 360, y: 80, width: 620, height: 680 },
+    });
+    expect(viewport.getState()).toMatchObject({
+      x: camera.x + 40,
+      y: camera.y - 20,
+      scale: camera.scale,
+    });
+    expect(camera.captureViewport()).toEqual(shared);
   } finally {
     unsubscribe();
     release();

@@ -101,6 +101,7 @@ export class RenderCoreGraphBinding {
     if (!this.resolvingChrome) this.host.requestComposition();
   }
   private readonly labelListeners = new Set<() => void>();
+  private readonly labelLayoutListeners = new Set<() => void>();
   readonly containerLabels: ContainerLabelSource = {
     read: (id) => this.chromeProducer?.readContainerLabel(id) ?? null,
     readWorkingIndicator: (id) =>
@@ -108,8 +109,24 @@ export class RenderCoreGraphBinding {
     setWorkingFrames: (ids) => {
       if (this.chromeProducer?.setWorkingFrames(ids)) this.requestComposition();
     },
-    setReplacedLabels: (ids) => {
-      if (this.chromeProducer?.setReplacedLabels(ids)) this.requestComposition();
+    setLabelControls: (sectionStyleIds, statusIds, workingStatusIds) => {
+      if (
+        this.chromeProducer?.setLabelControls(
+          sectionStyleIds,
+          statusIds,
+          workingStatusIds,
+        )
+      )
+        this.requestComposition();
+    },
+    setExcludedLabels: (ids) => {
+      if (this.chromeProducer?.setExcludedLabels(ids))
+        this.requestComposition();
+    },
+    readStatus: (id) => this.chromeProducer?.readLabelStatus(id) ?? null,
+    subscribeLayout: (listener) => {
+      this.labelLayoutListeners.add(listener);
+      return () => this.labelLayoutListeners.delete(listener);
     },
     subscribe: (listener) => {
       this.labelListeners.add(listener);
@@ -373,7 +390,10 @@ export class RenderCoreGraphBinding {
     // binding's font ids, so the measurements cached against it survive a page
     // switch; cleared in `destroy` beside the read-back source.
     const metricsCore = this.host.getCore();
-    if (this.textLayoutMetrics === null || metricsCore !== this.textLayoutMetricsCore) {
+    if (
+      this.textLayoutMetrics === null ||
+      metricsCore !== this.textLayoutMetricsCore
+    ) {
       this.textLayoutMetricsCore = metricsCore;
       this.textLayoutMetrics = installTextLayoutMetricsProvider(
         metricsCore,
@@ -515,11 +535,14 @@ export class RenderCoreGraphBinding {
         ? []
         : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
     });
+    const version = this.chromeProducer?.labelLayoutVersion;
     return (
       this.chromeProducer?.serialize(dirty, reveals, () => {
         // Resolve label collision/placement before accessories enter this same frame.
         this.resolvingChrome = true;
         try {
+          if (this.chromeProducer?.labelLayoutVersion !== version)
+            for (const listener of this.labelLayoutListeners) listener();
           for (const listener of this.labelListeners) listener();
           return this.canvasAnimations.snapshot();
         } finally {
@@ -663,6 +686,8 @@ export class RenderCoreGraphBinding {
     this.chromeProducer = null;
     for (const listener of this.labelListeners) listener();
     this.labelListeners.clear();
+    for (const listener of this.labelLayoutListeners) listener();
+    this.labelLayoutListeners.clear();
     this.graph = null;
     this.localScene = null;
     this.assetRegistry.dispose();

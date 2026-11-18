@@ -1,0 +1,91 @@
+.canvas-label-control {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.canvas-label-control:not([data-positioned]) {
+  visibility: hidden;
+}
+
+.canvas-label-control :is(button, label) {
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.canvas-label-status {
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+
+/* Proximity leaves canvas input alone. Only the exact control captures hover. */
+.canvas-label-status-target {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+
+.canvas-label-status:is([data-has-status], [data-working])
+  .canvas-label-status-target,
+.canvas-label-control[data-agent-working] .canvas-label-status-target {
+  pointer-events: auto;
+}
+
+.canvas-label-status-idle {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.canvas-label-status-working {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.canvas-label-status[data-has-status] .canvas-label-status-working {
+  pointer-events: none;
+}
+
+.canvas-label-control[data-over-status]
+  .canvas-label-status[data-has-status]
+  .canvas-label-status-working,
+.canvas-label-status[data-has-status]
+  .canvas-label-status-target:is(
+    :hover,
+    :has(.canvas-label-status-idle :focus-visible)
+  )
+  > .canvas-label-status-working,
+.canvas-label-status:has([aria-expanded='true']) .canvas-label-status-working {
+  visibility: hidden;
+}
+
+.canvas-label-control:not([data-agent-working])
+  .canvas-label-status:not([data-working])
+  .canvas-label-status-working {
+  display: none;
+}
+
+.canvas-label-control[data-placement='checkbox'][data-agent-working]
+  .canvas-label-status-idle {
+  display: none;
+}
+
+.canvas-label-control[data-placement='checkbox'][data-agent-working]
+  .canvas-label-status[data-has-status]
+  .canvas-label-status-working {
+  visibility: visible;
+  pointer-events: auto;
+}

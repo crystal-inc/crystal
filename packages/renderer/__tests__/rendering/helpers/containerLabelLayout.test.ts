@@ -426,6 +426,33 @@ function layoutInputs(
 const PILL = { background: 0xffffffff, border: 0x00000026, ink: 0x1f1f1f };
 
 describe('layoutContainerLabels', () => {
+  it('uses the section tag and the same trailing slot when a frame has code controls', () => {
+    const make = (sectionStyle: boolean, working: boolean) => {
+      const frame = lframe('f', 'Project', { x: 10, y: 100, width: 300 });
+      const section = { ...frame, type: 'section' as const };
+      return layoutContainerLabels(
+        layoutInputs({
+          graph: lgraph({ f: sectionStyle ? frame : section }),
+          sectionStyleIds: new Set(sectionStyle ? ['f'] : []),
+          statusIds: new Set(['f']),
+          workingFrameIds: new Set(working ? ['f'] : []),
+        }),
+      )[0]!;
+    };
+    const section = make(false, false);
+    const idle = make(true, false);
+    const working = make(true, true);
+    expect(idle.pill).toEqual(section.pill);
+    expect(idle.bounds).toEqual(section.bounds);
+    expect(idle.fontSize).toEqual(section.fontSize);
+    expect(idle.statusControl?.worldAnchor).toEqual({ x: 310, y: 100 });
+    expect(working.statusControl).toEqual({
+      ...idle.statusControl,
+      working: true,
+    });
+    expect(working.workingIndicator).toBeUndefined();
+  });
+
   it('names a section in a pill whose padded tag is its footprint', () => {
     const section = {
       ...lframe('s', 'Section 5', { x: 10, y: 20, width: 300, height: 200 }),

@@ -18,7 +18,11 @@ const BOX_SHARE_OF_WIDTH = 0.31;
 
 /** What the mark is placed from: the camera, and the canvas region it centres in (surface px). */
 export interface EmptyCanvasMarkView {
-  readonly viewport: { readonly x: number; readonly y: number; readonly scale: number };
+  readonly viewport: {
+    readonly x: number;
+    readonly y: number;
+    readonly scale: number;
+  };
   /** The surface's width — the window's, since the canvas spans it. */
   readonly surfaceWidth: number;
   /** The visible canvas the mark centres in, relative to the surface. */
@@ -32,8 +36,12 @@ export interface EmptyCanvasMarkView {
 }
 
 const contourBounds = (() => {
-  const xs = CRYSTAL_MARK_CONTOUR.flatMap((path) => path.vertices.map((v) => v.x));
-  const ys = CRYSTAL_MARK_CONTOUR.flatMap((path) => path.vertices.map((v) => v.y));
+  const xs = CRYSTAL_MARK_CONTOUR.flatMap((path) =>
+    path.vertices.map((v) => v.x),
+  );
+  const ys = CRYSTAL_MARK_CONTOUR.flatMap((path) =>
+    path.vertices.map((v) => v.y),
+  );
   return { width: Math.max(...xs), height: Math.max(...ys) };
 })();
 
@@ -44,17 +52,25 @@ const contourBounds = (() => {
  * preview — lands above it, exactly as over the page itself. Placement is in world units: one
  * screen px is `1 / scale`, so the node is rebuilt whenever the camera moves.
  */
-export function emptyCanvasMarkNode(view: EmptyCanvasMarkView): BaseNode {
-  const { viewport, visible } = view;
-  const boxPx = Math.min(
+export function emptyCanvasMarkSize(surfaceWidth: number): number {
+  return Math.min(
     MAX_BOX_PX,
-    Math.max(MIN_BOX_PX, view.surfaceWidth * BOX_SHARE_OF_WIDTH),
+    Math.max(MIN_BOX_PX, surfaceWidth * BOX_SHARE_OF_WIDTH),
   );
+}
+
+export function emptyCanvasMarkNode(
+  view: EmptyCanvasMarkView,
+  offsetY = 0,
+): BaseNode {
+  const { viewport, visible } = view;
+  const boxPx = emptyCanvasMarkSize(view.surfaceWidth);
   const pxPerUnit = boxPx / CRYSTAL_MARK_VIEW_BOX.width;
   const worldPerUnit = pxPerUnit / viewport.scale;
   const worldPerPx = 1 / viewport.scale;
   const centerX = (visible.x + visible.width / 2 - viewport.x) / viewport.scale;
-  const centerY = (visible.y + visible.height / 2 - viewport.y) / viewport.scale;
+  const centerY =
+    (visible.y + visible.height / 2 + offsetY - viewport.y) / viewport.scale;
   const boxCenter = {
     x: CRYSTAL_MARK_VIEW_BOX.x + CRYSTAL_MARK_VIEW_BOX.width / 2,
     y: CRYSTAL_MARK_VIEW_BOX.y + CRYSTAL_MARK_VIEW_BOX.height / 2,

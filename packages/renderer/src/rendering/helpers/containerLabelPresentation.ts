@@ -17,13 +17,24 @@ export interface ContainerLabelSource {
   read(nodeId: string): ContainerLabelPresentation | null;
   readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null;
   setWorkingFrames(nodeIds: readonly string[]): void;
-  /** Native names and activity marks replaced by controls on the same surface. */
-  setReplacedLabels?(nodeIds: readonly string[]): void;
+  setLabelControls?(
+    sectionStyleIds: readonly string[],
+    statusIds: readonly string[],
+    workingStatusIds?: readonly string[],
+  ): void;
+  setExcludedLabels?(ids: ReadonlySet<string>): void;
+  readStatus?(nodeId: string): ContainerLabelStatus | null;
   subscribe(listener: () => void): () => void;
+  subscribeLayout?(listener: () => void): () => void;
 }
 
 export const CONTAINER_WORKING_INDICATOR_SIZE_PX = 8;
+export const CONTAINER_LABEL_STATUS_CONTROL_SIZE_PX = 20;
 export const CONTAINER_WORKING_INDICATOR_GAP_PX = 3;
+
+export interface ContainerLabelStatus extends ContainerWorkingIndicator {
+  readonly working: boolean;
+}
 
 export interface ContainerWorkingIndicator {
   readonly angleRad: number;

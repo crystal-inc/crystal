@@ -1793,6 +1793,15 @@ it.each([
     view: 'Preview',
   },
   {
+    label: 'a matching ready attempt while Code is active',
+    attemptId: 'ready-attempt',
+    connected: true,
+    sameAttempt: true,
+    replacement: false,
+    alreadyInCode: true,
+    view: 'Preview',
+  },
+  {
     label: 'an attempt replaced while opening',
     attemptId: 'ready-attempt',
     connected: true,
@@ -1802,7 +1811,14 @@ it.each([
   },
 ])(
   'opens $view from $label without requesting startup',
-  async ({ attemptId, connected, sameAttempt, replacement, view }) => {
+  async ({
+    attemptId,
+    connected,
+    sameAttempt,
+    replacement,
+    alreadyInCode,
+    view,
+  }) => {
     const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
     documents.push(doc);
     const main: CodeProject = {
@@ -1902,11 +1918,15 @@ it.each([
     vi.mocked(getClientHost).mockReturnValue({ ...getClientHost(), localAi });
     const { create, restore } = installEmbeddedBrowserFixture(getClientHost());
     restoreBrowser = restore;
+    const onOpenCodeMode = vi.fn();
     function Card() {
       const mode = useCodeModeOwner()!;
       const editor = useEditorSpace();
       return (
         <>
+          {alreadyInCode ? (
+            <button onClick={() => mode.setMode('code')}>Enter Code</button>
+          ) : null}
           {replacement ? (
             <>
               <button
@@ -1941,6 +1961,7 @@ it.each([
           <AgentChatWorkspaceComponent
             documentId={doc.id}
             onOpenCodeMode={() => {
+              onOpenCodeMode();
               mode.setMode('code');
               mode.focusCanvas();
             }}
@@ -1985,7 +2006,13 @@ it.each([
       await waitFor(() => expect(create).toHaveBeenCalledOnce());
     }
     await screen.findByRole('button', { name: 'Open' });
-    expect(screen.getByLabelText('Code view').textContent).toBe('Design');
+    if (alreadyInCode)
+      await userEvent
+        .setup()
+        .click(screen.getByRole('button', { name: 'Enter Code' }));
+    expect(screen.getByLabelText('Code view').textContent).toBe(
+      alreadyInCode ? 'Canvas' : 'Design',
+    );
     await userEvent.setup().click(screen.getByRole('button', { name: 'Open' }));
     if (attemptId && (!sameAttempt || replacement)) {
       const status = await screen.findByText(
@@ -1996,6 +2023,7 @@ it.each([
     await waitFor(() =>
       expect(screen.getByLabelText('Code view').textContent).toBe(view),
     );
+    expect(onOpenCodeMode).toHaveBeenCalledTimes(alreadyInCode ? 0 : 1);
     if (sameAttempt && !replacement) {
       expect(reads).toBeGreaterThanOrEqual(2);
     } else if (attemptId) {
@@ -2658,22 +2686,27 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
         parseFloat(this.style.height),
       );
     }
+    if (this.matches('[data-panel-space-tab], [data-panel-space-tab-slot]')) {
+      const index = Array.from(this.parentElement?.children ?? []).indexOf(
+        this,
+      );
+      return new DOMRect(110 + index * 92, 52, 90, 22);
+    }
     return this.getAttribute('aria-label') === 'Code preview tabs' ||
       this.hasAttribute('data-code-preview-strip')
-      ? new DOMRect(100, 50, 350, 28)
+      ? new DOMRect(100, 50, 600, 28)
       : this.classList.contains('editor-tab-slot')
         ? new DOMRect(100, 0, 100, 42)
-        : this.matches('[data-panel-space-tab]')
-          ? new DOMRect(110, 52, 90, 22)
-          : measureElement.call(this);
+        : measureElement.call(this);
   });
   const browserTool = codeBrowserTool();
   render(persistedProduct([doc], { primaryLayout: true }));
   fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
   measure();
-  const strip = within(
-    await screen.findByRole('tablist', { name: 'Code preview tabs' }),
-  );
+  const codeStrip = await screen.findByRole('tablist', {
+    name: 'Code preview tabs',
+  });
+  const strip = within(codeStrip);
   await browserTool.open('drag-preview');
   const browserTab = await strip.findByRole('tab', { selected: true });
   await browserTool.open('setup-preview', 'https://setup.example/');
@@ -2692,17 +2725,48 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
 
   const references = top.getByRole('tab', { name: 'References' });
   expect(strip.queryByRole('tab', { name: 'References' })).toBeNull();
-  for (let pass = 0; pass < 2; pass++) {
-    fireEvent.pointerDown(references, { button: 0, clientX: 150, clientY: 20 });
-    fireEvent.pointerMove(window, { clientX: 150, clientY: 57 });
-    fireEvent.pointerMove(window, { clientX: 150, clientY: 57 });
-    const slot = document.querySelector<HTMLElement>(
-      '[data-code-preview-strip] [data-panel-space-tab-slot]',
+  const hitTest = vi
+    .spyOn(document, 'elementFromPoint')
+    .mockReturnValue(codeStrip);
+  try {
+    const slot = codeStrip.querySelector<HTMLElement>(
+      '[data-panel-space-tab-slot]',
     )!;
-    expect(slot.hidden).toBe(pass > 0);
-    if (pass === 0) expect(slot.textContent).toBe('References');
-    fireEvent.pointerUp(window, { clientX: 150, clientY: 57 });
+    const start = () =>
+      fireEvent.pointerDown(references, {
+        button: 0,
+        clientX: 150,
+        clientY: 20,
+      });
+    const move = (clientX: number) =>
+      fireEvent.pointerMove(window, { clientX, clientY: 57 });
+    const drop = (clientX: number) =>
+      fireEvent.pointerUp(window, { clientX, clientY: 57 });
+    start();
+    move(420);
+    move(420);
+    expect(slot.hidden).toBe(false);
+    expect(slot.textContent).toBe('References');
+    expect(document.querySelector('[data-space-tab-snap]')).not.toBeNull();
+    move(660);
     expect(slot.hidden).toBe(true);
+    expect(document.querySelector('[data-space-tab-snap]')).toBeNull();
+    move(420);
+    // The release can land outside the slot without an intervening pointermove.
+    drop(660);
+    expect(strip.queryByRole('tab', { name: 'References' })).toBeNull();
+    expect(slot.hidden).toBe(true);
+    for (let pass = 0; pass < 2; pass++) {
+      start();
+      move(420);
+      move(420);
+      expect(slot.hidden).toBe(pass > 0);
+      expect(document.querySelector('[data-space-tab-snap]')).not.toBeNull();
+      drop(420);
+      expect(slot.hidden).toBe(true);
+    }
+  } finally {
+    hitTest.mockRestore();
   }
   const referencesTab = strip.getByRole('tab', {
     name: 'References',

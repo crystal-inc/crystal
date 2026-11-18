@@ -23,7 +23,6 @@ import {
   captureAgentChatLaunch,
   startAgentChat,
 } from '@/features/agent/application/startAgentChat';
-import type { EditorMode } from '@/features/editor/core/code-mode/codeModePresentation';
 import {
   createWorkSpacePresentation,
   restoreWorkSpaceView,
@@ -73,11 +72,13 @@ export interface WorkSpaceValue {
   /** This document's agent sessions (server state), newest first as the server lists them. */
   readonly sessions: readonly WorkSpaceSessionItem[];
   readonly canCreateChat: boolean;
-  readonly codeModelId: string | null;
+  readonly hasChatComposer: boolean;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
   /** Show the chat column on the chat it last showed. */
   openChat(): void;
+  prepareChatDraft(text: string): void;
+  discardLiveChatReference(): void;
   /** The titlebar's Agents: close whatever of the panel is open, else show the list. */
   toggleAgents(): void;
   toggleList(): void;
@@ -129,7 +130,6 @@ interface WorkSpacePanelControls {
   toggle(): void;
   readonly documentId: string;
   readonly initialSessionId?: string;
-  readonly mode?: EditorMode;
 }
 
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
@@ -143,7 +143,6 @@ export function useWorkSpaceValue({
   toggle,
   documentId,
   initialSessionId,
-  mode = 'design',
 }: WorkSpacePanelControls): WorkSpaceValue {
   const documentKey = useAgentDocumentKey(documentId);
   const service = useOptionalAgentSessionService();
@@ -155,14 +154,11 @@ export function useWorkSpaceValue({
   // The view and its panel presentation form one publication generation.
   // Reconcile an external close/reopen during render, before children commit,
   // so pending requests cannot replace the reader's newer presentation.
-  const restore = () =>
-    restoreAgentsPanels(documentKey, mode, service !== null, mode === 'code');
   const [presentationOwner] = useState(() =>
     createWorkSpacePresentation({
-      ...restore(),
+      ...restoreAgentsPanels(documentKey),
       documentId,
       documentKey,
-      mode,
       ...(service && initialSessionId ? { chatOpen: true } : {}),
       view:
         service && initialSessionId
@@ -178,33 +174,15 @@ export function useWorkSpaceValue({
   const presentation = useMemo<WorkSpacePresentation>(() => {
     if (snapshot.documentKey !== documentKey)
       return {
-        ...restoreAgentsPanels(
-          documentKey,
-          mode,
-          service !== null,
-          mode === 'code',
-        ),
+        ...restoreAgentsPanels(documentKey),
         documentId,
         documentKey,
-        mode,
         view: restoreWorkSpaceView(documentKey),
-      };
-    if (snapshot.mode !== mode)
-      return {
-        ...snapshot,
-        ...restoreAgentsPanels(
-          documentKey,
-          mode,
-          service !== null,
-          mode === 'code',
-        ),
-        documentId,
-        mode,
       };
     return snapshot.documentId !== documentId
       ? { ...snapshot, documentId }
       : snapshot;
-  }, [snapshot, documentKey, documentId, mode, service]);
+  }, [snapshot, documentKey, documentId]);
   useLayoutEffect(() => {
     setPresentation(presentation);
   }, [presentation, setPresentation]);
@@ -212,7 +190,7 @@ export function useWorkSpaceValue({
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
     // Only the published recovery can restore a failed canvas prompt.
-    service.drafts.get(documentKey, null).restoreFailedPrompt(view.draft);
+    service.drafts.get(documentKey, null).prependText(view.draft);
   }, [documentKey, service, view]);
   /** Show `view` in the chat column, opening it. */
   const setView = useCallback(
@@ -246,14 +224,6 @@ export function useWorkSpaceValue({
         ? 'error'
         : 'loading';
     const available = modelPickerChoices(models);
-    const selectedModelId =
-      view.kind === 'new-chat'
-        ? view.modelId
-        : listed?.find(({ sessionId }) => sessionId === view.sessionId)?.model
-            .id;
-    const codeModels = available.filter(
-      (model) => model.executionLocation === 'device',
-    );
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       title: session.title
@@ -289,7 +259,6 @@ export function useWorkSpaceValue({
       const admission: WorkSpacePresentation = {
         listOpen,
         chatOpen: true,
-        mode,
         documentId,
         documentKey,
         view: { kind: 'new-chat', modelId: model.id },
@@ -334,7 +303,7 @@ export function useWorkSpaceValue({
           if (createdSessionId) {
             service.drafts
               .get(documentKey, createdSessionId)
-              .restoreFailedPrompt(content);
+              .prependText(content);
             publishView(admission, {
               kind: 'chat',
               sessionId: createdSessionId,
@@ -373,11 +342,7 @@ export function useWorkSpaceValue({
       documentId,
       sessions,
       canCreateChat: available.length > 0,
-      codeModelId:
-        (
-          codeModels.find((model) => model.id === selectedModelId) ??
-          codeModels[0]
-        )?.id ?? null,
+      hasChatComposer: !!service,
       modelCatalogNotice: service
         ? modelCatalogNotice({
             status: catalogStatus,
@@ -391,6 +356,20 @@ export function useWorkSpaceValue({
       openChat() {
         if (!service) return;
         setPresentation((current) => ({ ...current, chatOpen: true }));
+      },
+      prepareChatDraft(text) {
+        if (!service) return;
+        const sessionId = view.kind === 'chat' ? view.sessionId : null;
+        service.drafts.get(documentKey, sessionId).prependText(text);
+        setPresentation((current) =>
+          current.chatOpen ? current : { ...current, chatOpen: true },
+        );
+      },
+      discardLiveChatReference() {
+        const sessionId = view.kind === 'chat' ? view.sessionId : null;
+        service?.drafts
+          .get(documentKey, sessionId)
+          .discardProvisionalCanvasReference();
       },
       toggleAgents() {
         if (!service) return;
@@ -470,7 +449,6 @@ export function useWorkSpaceValue({
     };
   }, [
     documentKey,
-    mode,
     open,
     toggle,
     leftView,

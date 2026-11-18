@@ -88,7 +88,7 @@ export function CodePreviewTabs({
       ) : null}
       <PaneTabs
         label='Code preview tabs'
-        acceptsPageDrop
+        kind='code'
         tabs={views.map(({ id, view, tab, label }) => {
           const viewId = view.id;
           const closeProject = tab?.adapter.browser?.codeProject

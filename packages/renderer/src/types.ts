@@ -123,6 +123,8 @@ export interface CanvasPointing {
 }
 
 export interface CanvasStateProvider {
+  /** Reject a target before a press can arm a selection or edit gesture. */
+  canSelectTarget?(target: SceneTarget): boolean;
   /** Current host permission; read-only navigation and remote updates remain available. */
   isEditable(): boolean;
   /** Editor command ownership; pointer events remain local to the canvas. */
@@ -142,6 +144,8 @@ export interface CanvasStateProvider {
 
   // Selection reads
   getSelection(): RendererSceneSelection;
+  /** Whether to draw and hit-test the shared box for multiple selected targets. */
+  isMultiSelectionBoxVisible?(): boolean;
   getComponentIndex(): ComponentIndexReader;
   /**
    * The open document's program definitions. Omitted (or `null`) by a host

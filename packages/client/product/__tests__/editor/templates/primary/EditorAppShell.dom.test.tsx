@@ -30,7 +30,10 @@ vi.mock(
       typeof import('@/features/editor/core/workspace/CanvasSessionContext')
     >()),
     useCanvasSession: () => ({
-      document: { id: 'workspace-1' },
+      document: {
+        id: 'workspace-1',
+        pluginData: { subscribe: () => () => {} },
+      },
       binding: { state: mainCanvasViewState, isCurrent: () => true },
     }),
   }),
@@ -630,7 +633,8 @@ describe('primary editor AppShell composition', () => {
     expect(document.body.style.userSelect).toBe('');
   });
 
-  it('keeps inspector resize state when the selection is cleared and restored', () => {
+  it('keeps inspector width through selection changes and hides it in Code', async () => {
+    const user = userEvent.setup();
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
     const inspector = screen.getByRole('complementary', {
       name: 'Inspector',
@@ -662,6 +666,21 @@ describe('primary editor AppShell composition', () => {
     ).toBeNull();
     inspectorContent.current = 'selection';
     view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+    expect(
+      within(screen.getByRole('complementary', { name: 'Inspector' }))
+        .getByRole('separator', { name: 'Resize panel' })
+        .getAttribute('aria-valuenow'),
+    ).toBe('324');
+
+    const code = screen.getByRole('button', { name: 'Code' });
+    await user.click(code);
+    expect(code.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      screen.queryByRole('complementary', { name: 'Inspector' }),
+    ).toBeNull();
+    expect(screen.queryByText('Inspector content')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Design' }));
     expect(
       within(screen.getByRole('complementary', { name: 'Inspector' }))
         .getByRole('separator', { name: 'Resize panel' })

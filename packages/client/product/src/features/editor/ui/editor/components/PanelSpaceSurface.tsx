@@ -249,7 +249,7 @@ function SpacePane({
       }}
     >
       <PaneTabs
-        space
+        kind='space'
         label={`Pane ${index + 1} tabs`}
         tabs={pane.tabs.map((tab) => {
           const id = tab.adapter.descriptor.viewId;

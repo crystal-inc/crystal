@@ -48,6 +48,11 @@ function editingPathForSelection(
 
 export interface SelectionState {
   selection: SceneSelection;
+  multiSelectionBoxVisible: boolean;
+  hideMultiSelectionBox: () => () => void;
+  /** Apply a view-owned restriction without moving selection into another store. */
+  restrictTargets: (accept: (target: SceneTarget) => boolean) => () => void;
+  acceptsTarget: (target: SceneTarget) => boolean;
   /** Settled UI intent; live membership is published independently. */
   selectionCommitVersion: number;
   beginSelectionInteraction: () => SelectionInteractionCompletion;
@@ -99,11 +104,52 @@ export function createSelectionStore(
   > = useSceneStore,
 ) {
   let finishSelectionInteraction: ((committed: boolean) => void) | null = null;
+  let targetFilter: ((target: SceneTarget) => boolean) | undefined;
+  const multiSelectionBoxHiders = new Set<symbol>();
   const settleExplicitSelection = (presentation: SelectionPresentation) => {
     if (presentation !== 'preview') finishSelectionInteraction?.(false);
   };
   return create<SelectionState>((set, get) => ({
     selection: createSceneSelection(),
+    multiSelectionBoxVisible: true,
+    hideMultiSelectionBox() {
+      const owner = Symbol();
+      multiSelectionBoxHiders.add(owner);
+      if (multiSelectionBoxHiders.size === 1)
+        set({ multiSelectionBoxVisible: false });
+      return () => {
+        if (
+          multiSelectionBoxHiders.delete(owner) &&
+          !multiSelectionBoxHiders.size
+        )
+          set({ multiSelectionBoxVisible: true });
+      };
+    },
+    acceptsTarget: (target) => targetFilter?.(target) ?? true,
+    restrictTargets(accept) {
+      const previous = targetFilter;
+      targetFilter = accept;
+      const reconcile = () => {
+        const state = get();
+        state.setSelection(
+          [...state.selection.targets.values()].filter(accept),
+        );
+        if (state.hoveredTarget && !accept(state.hoveredTarget))
+          state.setHovered(null);
+      };
+      const unsubscribe = scenePort.subscribe((next, prior) => {
+        if (
+          next.graph !== prior.graph ||
+          next.structuralVersion !== prior.structuralVersion
+        )
+          reconcile();
+      });
+      reconcile();
+      return () => {
+        unsubscribe();
+        if (targetFilter === accept) targetFilter = previous;
+      };
+    },
     selectionCommitVersion: 0,
     hasPendingSelectionInteraction: () => finishSelectionInteraction !== null,
     cancelSelectionInteraction: () => finishSelectionInteraction?.(false),
@@ -151,6 +197,7 @@ export function createSelectionStore(
     editingPathId: null,
 
     select: (target, presentation = 'settled') => {
+      if (targetFilter && !targetFilter(target)) return;
       settleExplicitSelection(presentation);
       set((state) => {
         const key = sceneTargetKey(target);
@@ -175,6 +222,12 @@ export function createSelectionStore(
       capture(sceneSelectionTargets(get().selection));
     },
     setSelection: (targets, presentation = 'settled') => {
+      if (targetFilter) {
+        const requested = [...targets];
+        const accepted = requested.filter(targetFilter);
+        if (requested.length && !accepted.length) return;
+        targets = accepted;
+      }
       settleExplicitSelection(presentation);
       const selection = normalizeSelection(
         createSceneSelection(targets),
@@ -205,7 +258,11 @@ export function createSelectionStore(
       settleExplicitSelection('settled');
       set((state) => {
         const selection = normalizeSelection(
-          restoreSceneSelection(snapshot),
+          restoreSceneSelection(
+            targetFilter
+              ? { targets: snapshot.targets.filter(targetFilter) }
+              : snapshot,
+          ),
           getGraph(),
         );
         const editingPathId = editingPathForSelection(
@@ -252,6 +309,7 @@ export function createSelectionStore(
     },
 
     toggleSelect: (target, presentation = 'settled') => {
+      if (targetFilter && !targetFilter(target)) return;
       settleExplicitSelection(presentation);
       set((state) => {
         const selection = normalizeSelection(
@@ -272,6 +330,7 @@ export function createSelectionStore(
 
     setHovered: (target) =>
       set((state) => {
+        if (target && targetFilter && !targetFilter(target)) target = null;
         if (
           (state.hoveredTarget === null && target === null) ||
           (state.hoveredTarget !== null &&

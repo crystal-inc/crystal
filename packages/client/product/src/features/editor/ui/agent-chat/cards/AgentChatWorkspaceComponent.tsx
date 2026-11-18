@@ -81,8 +81,13 @@ function WorkspaceAction({
       throw new Error('This document is no longer active.');
     switch (action.type) {
       case 'open-code-mode': {
-        onOpenCodeMode?.();
         const { projectId, previewAttemptId } = action;
+        if (
+          !editor?.isCodePresentationActive() ||
+          !projectId ||
+          !previewAttemptId
+        )
+          onOpenCodeMode?.();
         const host = getClientHost().localAi;
         if (!editor || !projectId || !previewAttemptId || !host?.codeProject)
           return;

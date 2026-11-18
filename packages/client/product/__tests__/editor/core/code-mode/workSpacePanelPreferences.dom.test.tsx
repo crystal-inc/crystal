@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { useEditorAgentsPanels } from '@/features/editor/core/hooks/useEditorAgentsPanels';
+import { useEditorAgentsPanel } from '@/features/editor/core/hooks/useEditorAgentsPanel';
 import {
   editorStorage,
   EDITOR_STORAGE_KEYS,
@@ -12,36 +12,30 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('keeps separate right-side chat widths for Design and Code and shares them across documents', () => {
-  const mount = () =>
-    renderHook(
-      ({ mode }: { mode: EditorMode }) => useEditorAgentsPanels(mode),
-      { initialProps: { mode: 'design' as EditorMode } },
-    );
-  const first = mount();
-  expect(first.result.current.active.state.size).toBe(420);
-  act(() => first.result.current.active.actions.resize(480));
-  first.rerender({ mode: 'code' });
-  expect(first.result.current.active.state.size).toBe(560);
-  act(() => first.result.current.active.actions.resize(630));
-  first.rerender({ mode: 'design' });
-  expect(first.result.current.active.state.size).toBe(480);
+it('keeps and persists one Agents width through mode changes', () => {
+  const first = renderHook((_mode: EditorMode) => useEditorAgentsPanel(), {
+    initialProps: 'design' as EditorMode,
+  });
+  expect(first.result.current.state.size).toBe(420);
+  act(() => first.result.current.actions.resize(480));
+  first.rerender('code');
+  expect(first.result.current.state.size).toBe(480);
+  act(() => first.result.current.actions.resize(630));
+  first.rerender('design');
+  expect(first.result.current.state.size).toBe(630);
   first.unmount();
-  const second = mount();
-  expect(second.result.current.active.state.size).toBe(480);
-  second.rerender({ mode: 'code' });
-  expect(second.result.current.active.state.size).toBe(630);
+  const second = renderHook(() => useEditorAgentsPanel());
+  expect(second.result.current.state.size).toBe(630);
 });
 
-it('uses the existing Code width preference without narrowing the Tokens panel', () => {
+it('uses the saved Design width and persists changes independently of Tokens', () => {
   editorStorage.set(EDITOR_STORAGE_KEYS.workSpaceWidth, 720);
-  editorStorage.set(EDITOR_STORAGE_KEYS.codeWorkSpaceWidth, 640);
-  const hook = renderHook(() => useEditorAgentsPanels('code'));
-  expect(hook.result.current.active.state.size).toBe(640);
-  act(() => hook.result.current.active.actions.resize(810));
+  editorStorage.set('panel:workSpace:code:width', 640);
+  editorStorage.set(EDITOR_STORAGE_KEYS.agentsPanelWidth, 500);
+  const hook = renderHook(() => useEditorAgentsPanel());
+  expect(hook.result.current.state.size).toBe(500);
+  act(() => hook.result.current.actions.resize(810));
   hook.unmount();
   expect(editorStorage.get(EDITOR_STORAGE_KEYS.workSpaceWidth, 0)).toBe(720);
-  expect(editorStorage.get(EDITOR_STORAGE_KEYS.codeWorkSpaceWidth, 0)).toBe(
-    810,
-  );
+  expect(editorStorage.get(EDITOR_STORAGE_KEYS.agentsPanelWidth, 0)).toBe(810);
 });

@@ -1,65 +1,25 @@
 import { presentCanvasView } from '../engine/canvasViewPresentation';
 import { createSelectionStore } from '../stores/selection';
 import type { SceneTarget } from '@repo/engine/scene';
-import type { ViewportState } from '@repo/engine/geometry';
 import type { CanvasViewStatePorts } from '../engine/canvasStateBinding';
 import type { createEditorSpace } from '../editor-space/editorSpace';
 import type { CodeModePresentation } from './codeModePresentation';
-import { fitPipViewport, resizePreviewViewport } from './codeModeGeometry';
-import { retainCanvasSnapshotCamera } from '../workspace/canvasViewSnapshot';
 import { captureSceneSelection } from '../selection/sceneSelection';
 
-/** Borrow one live renderer; only its camera, chrome and command focus change with presentation. */
+/** Borrow the live renderer and its camera, and route focus for the current presentation. */
 export function connectCodeModeCanvas(
   owner: CodeModePresentation,
-  state: Pick<
-    CanvasViewStatePorts,
-    'viewport' | 'viewportSize' | 'selection' | 'scene'
-  >,
+  state: Pick<CanvasViewStatePorts, 'viewport' | 'selection' | 'scene'>,
   space: ReturnType<typeof createEditorSpace>,
   isCurrent: () => boolean,
   endTextEditing: () => void = () => {},
-  cameraMemory?: {
-    read():
-      | { viewport: ViewportState; size: { width: number; height: number } }
-      | undefined;
-    write(
-      viewport: ViewportState,
-      size: { width: number; height: number },
-    ): void;
-  },
 ) {
   const signal = new AbortController();
   const viewId = `code-mode-preview:${crypto.randomUUID()}`;
   let unregister: (() => void) | undefined;
   let releaseViewPresentation: (() => void) | undefined;
-  let releaseCamera: (() => void) | undefined;
   let restoreDesignSelection: (() => void) | undefined;
   let mode = 'design';
-  let saved: ViewportState | null = null;
-  let canvasSize: { width: number; height: number } =
-    owner.getCanvasViewportRect();
-  let visible = state.viewportSize.getState().visible;
-  const stopSize = state.viewportSize.subscribe((next) => {
-    if (owner.getMode() === 'design') visible = next.visible;
-  });
-  const rememberCamera = () => {
-    if (
-      owner.getMode() === 'code' &&
-      isCurrent() &&
-      canvasSize.width > 0 &&
-      canvasSize.height > 0
-    ) {
-      const { x, y, scale } = state.viewport.getState();
-      cameraMemory?.write(
-        { x, y, scale },
-        { width: canvasSize.width, height: canvasSize.height },
-      );
-    }
-  };
-  const stopCamera = cameraMemory
-    ? state.viewport.subscribe(rememberCamera)
-    : undefined;
   const focusPreview = () => {
     if (
       isCurrent() &&
@@ -72,23 +32,6 @@ export function connectCodeModeCanvas(
   const stopFocus = space.subscribe(focusPreview);
   const synchronizeSelection = () => {
     if (owner.isCanvasEditable()) {
-      if (!restoreDesignSelection) {
-        const scene = state.scene.getState().graph;
-        const designSelection = captureSceneSelection(
-          state.selection.getState().selection,
-        );
-        restoreDesignSelection = () => {
-          if (isCurrent() && state.scene.getState().graph === scene) {
-            state.selection.getState().restoreSelection({
-              targets: designSelection.targets.filter((target) =>
-                scene?.getNode(
-                  target.kind === 'node' ? target.nodeId : target.instanceId,
-                ),
-              ),
-            });
-          }
-        };
-      }
       if (!releaseViewPresentation) return;
       releaseViewPresentation();
       releaseViewPresentation = undefined;
@@ -135,30 +78,33 @@ export function connectCodeModeCanvas(
   const synchronize = () => {
     const next = owner.getMode();
     if (!isCurrent()) return;
-    const opening = owner.getCanvasViewportRect();
+    if (next === 'design') {
+      state.viewport.getState().setPresentationOrigin(0, 0);
+    } else {
+      const opening = owner.getCanvasViewportRect();
+      if (opening.width > 0 && opening.height > 0)
+        state.viewport.getState().setPresentationOrigin(opening.x, opening.y);
+    }
     if (mode === next) {
       if (next === 'code') synchronizeSelection();
-      if (
-        next === 'code' &&
-        opening.width > 0 &&
-        opening.height > 0 &&
-        (opening.width !== canvasSize.width ||
-          opening.height !== canvasSize.height)
-      ) {
-        const camera = state.viewport.getState();
-        // Only a real pane resize changes the rendered camera; PiP motion is compositing.
-        const viewport =
-          canvasSize.width > 0 && canvasSize.height > 0
-            ? resizePreviewViewport(camera, canvasSize, opening)
-            : fitPipViewport(camera, visible, opening);
-        canvasSize = opening;
-        camera.setViewport(viewport);
-        rememberCamera();
-      }
       return;
     }
     mode = next;
     if (next === 'code') {
+      const scene = state.scene.getState().graph;
+      const designSelection = captureSceneSelection(
+        state.selection.getState().selection,
+      );
+      restoreDesignSelection = () => {
+        if (!isCurrent() || state.scene.getState().graph !== scene) return;
+        state.selection.getState().restoreSelection({
+          targets: designSelection.targets.filter((target) =>
+            scene?.getNode(
+              target.kind === 'node' ? target.nodeId : target.instanceId,
+            ),
+          ),
+        });
+      };
       unregister = space.register({
         descriptor: {
           viewId,
@@ -169,29 +115,12 @@ export function connectCodeModeCanvas(
         commands: {},
         release() {},
       });
-      releaseCamera = retainCanvasSnapshotCamera(state.viewport);
-      const camera = state.viewport.getState();
-      saved = { x: camera.x, y: camera.y, scale: camera.scale };
-      const remembered = cameraMemory?.read();
-      const hasOpening = opening.width > 0 && opening.height > 0;
-      const viewport = remembered
-        ? hasOpening
-          ? resizePreviewViewport(remembered.viewport, remembered.size, opening)
-          : remembered.viewport
-        : fitPipViewport(saved, visible, opening);
-      canvasSize = hasOpening ? opening : (remembered?.size ?? opening);
-      camera.setViewport(viewport);
-      rememberCamera();
       synchronizeSelection();
-    } else if (saved) {
+    } else {
       restoreDesignSelection?.();
       restoreDesignSelection = undefined;
-      state.viewport.getState().setViewport(saved);
-      saved = null;
       releaseViewPresentation?.();
       releaseViewPresentation = undefined;
-      releaseCamera?.();
-      releaseCamera = undefined;
       space.focus('main-canvas', { awaitRegistration: true });
       unregister?.();
       unregister = undefined;
@@ -202,12 +131,9 @@ export function connectCodeModeCanvas(
   return () => {
     stopMode();
     stopFocus();
-    stopSize();
-    stopCamera?.();
-    if (saved && isCurrent()) state.viewport.getState().setViewport(saved);
+    if (isCurrent()) state.viewport.getState().setPresentationOrigin(0, 0);
     releaseViewPresentation?.();
     restoreDesignSelection?.();
-    releaseCamera?.();
     signal.abort();
     unregister?.();
   };
