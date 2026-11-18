@@ -14,6 +14,10 @@ import {
   type SplitSide,
 } from '../editor-tabs/editorTabs';
 import { recentViewOf } from '../editor-tabs/recentEditorViews';
+import {
+  rememberActiveTab,
+  tabAfterLeaving,
+} from '../editor-tabs/tabActivationHistory';
 import { createSharedResourceBudget } from '@repo/renderer';
 import {
   createContext,
@@ -70,6 +74,7 @@ export interface EditorPane {
   readonly id: string;
   readonly tabs: readonly EditorPaneContent[];
   readonly activeViewId: string | null;
+  readonly tabActivationHistory?: readonly string[];
   readonly hidden: boolean;
   /**
    * The place this pane belongs to — today, the Main page it was opened
@@ -79,6 +84,38 @@ export interface EditorPane {
    * compares keys and never interprets them.
    */
   readonly anchor: string | null;
+}
+
+function updatePaneTabs(
+  pane: EditorPane,
+  tabs: readonly EditorPaneContent[],
+  activeViewId: string | null,
+): EditorPane {
+  let history = pane.tabActivationHistory;
+  if (pane.activeViewId && pane.activeViewId !== activeViewId)
+    history = rememberActiveTab(history, pane.activeViewId);
+  if (activeViewId) history = rememberActiveTab(history, activeViewId);
+  const ids = new Set(tabs.map((tab) => tab.adapter.descriptor.viewId));
+  return {
+    ...pane,
+    tabs,
+    activeViewId,
+    tabActivationHistory: history?.filter((id) => ids.has(id)),
+  };
+}
+
+function paneTabAfterLeaving(
+  pane: EditorPane,
+  remaining: readonly EditorPaneContent[],
+  fallback: EditorPaneContent | undefined,
+) {
+  return (
+    tabAfterLeaving(
+      pane.tabActivationHistory,
+      remaining.map((tab) => tab.adapter.descriptor.viewId),
+      fallback?.adapter.descriptor.viewId,
+    ) ?? null
+  );
 }
 
 /** Where the space currently is, as an opaque key panes are anchored to. */
@@ -481,6 +518,7 @@ function useOwnedEditorSpace(
         tabs.splice(index < 0 ? tabs.length : index, 0, content);
       }
       const next: EditorPane = {
+        ...(pane ? updatePaneTabs(pane, tabs, viewId) : {}),
         id: paneId,
         tabs,
         activeViewId: viewId,
@@ -818,7 +856,7 @@ function useOwnedEditorSpace(
     setPanes((previous) =>
       previous.map((pane) =>
         pane.tabs.includes(content)
-          ? { ...pane, activeViewId: viewId, hidden: false }
+          ? { ...updatePaneTabs(pane, pane.tabs, viewId), hidden: false }
           : pane,
       ),
     );
@@ -854,11 +892,14 @@ function useOwnedEditorSpace(
       );
       const siblings = pane?.tabs.filter((tab) => tab !== content) ?? [];
       const replacement =
-        siblings[
-          Math.min(pane?.tabs.indexOf(content) ?? 0, siblings.length - 1)
-        ];
+        pane &&
+        paneTabAfterLeaving(
+          pane,
+          siblings,
+          siblings[Math.min(pane.tabs.indexOf(content), siblings.length - 1)],
+        );
       if (replacement && layoutOwner.getSnapshot().maximizedPaneId === pane?.id)
-        space.focus(replacement.adapter.descriptor.viewId, {
+        space.focus(replacement, {
           awaitRegistration: true,
         });
       else mainFocus();
@@ -870,15 +911,17 @@ function useOwnedEditorSpace(
           if (!pane.tabs.includes(content)) return pane;
           const index = pane.tabs.indexOf(content);
           const tabs = pane.tabs.filter((tab) => tab !== content);
-          return {
-            ...pane,
+          return updatePaneTabs(
+            pane,
             tabs,
-            activeViewId:
-              pane.activeViewId === id
-                ? (tabs[Math.min(index, tabs.length - 1)]?.adapter.descriptor
-                    .viewId ?? null)
-                : pane.activeViewId,
-          };
+            pane.activeViewId === id
+              ? paneTabAfterLeaving(
+                  pane,
+                  tabs,
+                  tabs[Math.min(index, tabs.length - 1)],
+                )
+              : pane.activeViewId,
+          );
         })
         .filter((pane) => pane.tabs.length > 0),
     );
@@ -929,16 +972,15 @@ function useOwnedEditorSpace(
     }
     setPanes((previous) => {
       const next = previous.map((pane) => {
-        if (pane === to) return { ...pane, tabs, activeViewId: viewId };
+        if (pane === to) return updatePaneTabs(pane, tabs, viewId);
         if (pane === from)
-          return {
-            ...pane,
-            tabs: remaining,
-            activeViewId:
-              pane.activeViewId === viewId
-                ? (remaining[0]?.adapter.descriptor.viewId ?? null)
-                : pane.activeViewId,
-          };
+          return updatePaneTabs(
+            pane,
+            remaining,
+            pane.activeViewId === viewId
+              ? paneTabAfterLeaving(pane, remaining, remaining[0])
+              : pane.activeViewId,
+          );
         return pane;
       });
       if (!placement) return next.filter((pane) => pane.tabs.length > 0);

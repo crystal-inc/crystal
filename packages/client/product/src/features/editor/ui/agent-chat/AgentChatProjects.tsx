@@ -1,5 +1,6 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { ChevronDown, Folder, X } from '@repo/ui-kit/icons';
 import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 
@@ -27,9 +28,9 @@ export function AgentChatProjects({
               className='flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-app-control-hover'
             >
               <Folder size={13} className='shrink-0' aria-hidden='true' />
-              <span className='truncate'>
+              <OverflowFadeText>
                 {projects.map((project) => project.name).join(', ')}
-              </span>
+              </OverflowFadeText>
               <ChevronDown size={11} className='shrink-0' aria-hidden='true' />
             </ContextMenu.ButtonTrigger>
             <ContextMenu.Content>

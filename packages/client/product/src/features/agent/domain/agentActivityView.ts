@@ -70,7 +70,9 @@ function currentActivity(
       ? { key: `activity:${turn.turnId}:response`, label: 'Thinking…' }
       : null;
   // Standalone entries seal previous work, including tools still running in parallel.
-  const boundary = turn.items.findLastIndex((item) => item.kind === 'activity');
+  const boundary = turn.items.findLastIndex(
+    (item) => item.kind === 'activity' || item.kind === 'ui',
+  );
   const items = turn.items.slice(boundary < 0 ? 0 : boundary + 1);
   // Writing is still ongoing work, represented by the same Thinking indicator.
   if (current?.kind === 'status' && current.status === 'writing')
@@ -108,6 +110,7 @@ function hasRunningActivity(items: readonly AgentChatItemView[]): boolean {
 export function buildAgentActivityView(
   turn: AgentChatTurnView,
 ): AgentActivityView {
+  const finished = isTerminalPhase(turn.phase);
   const stopped = turn.phase === 'cancelled';
   const items = stopped
     ? turn.items.filter((item) => item.kind !== 'text' || item.text.trim())
@@ -115,24 +118,24 @@ export function buildAgentActivityView(
   const lastMessage = items.findLast(
     (item) => item.kind === 'text' || item.kind === 'user-message',
   );
-  const originalFinalMessage =
+  const finalMessage =
     (turn.phase === 'completed' || stopped) && lastMessage?.kind === 'text'
       ? lastMessage
       : null;
-  const { components, finalMessage } = placeAgentComponents(
-    items,
-    originalFinalMessage,
-  );
+  const components = finished
+    ? placeAgentComponents(items, finalMessage).components
+    : [];
   const work = buildAgentChatBlocks(
-    items.filter(
-      (item) => item !== originalFinalMessage && item.kind !== 'ui',
-    ),
+    finished
+      ? items.filter((item) => item !== finalMessage && item.kind !== 'ui')
+      : items,
   );
   // User steering preserves an existing group, except across a standalone activity.
   const lastBoundary = work.findLastIndex(
     (block) =>
       block.kind === 'tool' ||
       block.kind === 'activity' ||
+      block.kind === 'ui' ||
       (block.kind === 'text' && block.text.trim().length > 0),
   );
   const lastWork = work.findLastIndex(
@@ -141,7 +144,7 @@ export function buildAgentActivityView(
       block.items.some((item) => item.kind === 'tool' || item.kind === 'child'),
   );
   const liveWorkKey =
-    !isTerminalPhase(turn.phase) && turn.phase !== 'paused' && lastWork > lastBoundary
+    !finished && turn.phase !== 'paused' && lastWork > lastBoundary
       ? work[lastWork]!.key
       : null;
   return {
