@@ -33,12 +33,6 @@ export type SceneStreamFocus = () => Iterable<string> | null;
  * one bulk, as it always did.
  */
 export const SCENE_STREAM_NODES_PER_FRAME = 2500;
-/** What one streamed frame may spend encoding arrivals, in milliseconds. */
-export const SCENE_STREAM_FRAME_BUDGET_MS = 8;
-/** The first streamed frame's portion, before any frame has been timed. */
-export const SCENE_STREAM_FIRST_PORTION = 256;
-/** A streamed frame always advances by at least this many nodes. */
-export const SCENE_STREAM_MIN_PORTION = 64;
 
 /** Resolve the page root a node belongs to (its own id for a root). */
 export function createRootResolver(

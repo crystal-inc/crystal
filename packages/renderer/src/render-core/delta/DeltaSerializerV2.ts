@@ -21,9 +21,6 @@ import {
 } from '../preview/mergeLocalScene';
 import {
   DeferredSceneRoots,
-  SCENE_STREAM_FIRST_PORTION,
-  SCENE_STREAM_FRAME_BUDGET_MS,
-  SCENE_STREAM_MIN_PORTION,
   SCENE_STREAM_NODES_PER_FRAME,
   createRootResolver,
   type SceneStreamFocus,
@@ -273,16 +270,6 @@ export class DeltaSerializerV2 {
   /** Where the canvas looks, for streaming a large page in (see `sceneStream.ts`). */
   private sceneStreamFocus: SceneStreamFocus | null = null;
   private sceneStreamNodesPerFrame = SCENE_STREAM_NODES_PER_FRAME;
-  /**
-   * How many nodes the next streamed frame takes. A first encode costs tens of
-   * microseconds a node (text bodies, wire layout, instance overrides), so a
-   * fixed portion of thousands made every streaming frame cost several frame
-   * budgets — for seconds, on a large page. The portion follows what the
-   * previous streamed frame actually cost, toward
-   * `SCENE_STREAM_FRAME_BUDGET_MS`, and never exceeds the configured one.
-   */
-  private sceneStreamPortion = SCENE_STREAM_FIRST_PORTION;
-  private streamedRootsThisFrame = 0;
   /** Page roots the last bulk left for later frames; empty once the mirror is complete. */
   private readonly deferredRoots = new DeferredSceneRoots();
 
@@ -306,12 +293,6 @@ export class DeltaSerializerV2 {
     maxInstanceTextMeasurementBytes?: number,
     fonts?: WireFontIds,
     programs?: SerializerPrograms,
-    /**
-     * Instances on this page whose component source changed. They are re-encoded
-     * by the next incremental delta; the host only needs to wake for exactly
-     * them. Absent, such a change falls back to `onForeignSourceChange`.
-     */
-    onLocalConsumersChange?: (nodeIds: readonly string[]) => void,
   ) {
     this.graph = graph;
     this.localScene = localScene;
@@ -352,15 +333,9 @@ export class DeltaSerializerV2 {
     this.unsubscribeComponents =
       components !== undefined && isComponentIndexChangeSource(components)
         ? components.subscribeComponentIndex((change) => {
-            const local = this.invalidateLocalConsumers(change);
-            if (this.invalidateComponentSources(change)) {
+            const localChanged = this.invalidateLocalConsumers(change);
+            if (this.invalidateComponentSources(change) || localChanged) {
               onForeignSourceChange?.();
-            } else if (local.length > 0) {
-              // A local source edit (or a pasted component set) changes its own
-              // instances and nothing else: a whole-scene resync re-projected
-              // and re-scanned the entire page on every such paste.
-              if (onLocalConsumersChange) onLocalConsumersChange(local);
-              else onForeignSourceChange?.();
             }
           })
         : () => {};
@@ -471,7 +446,6 @@ export class DeltaSerializerV2 {
   ): void {
     this.sceneStreamFocus = focus;
     this.sceneStreamNodesPerFrame = nodesPerFrame;
-    this.sceneStreamPortion = Math.min(nodesPerFrame, SCENE_STREAM_FIRST_PORTION);
   }
 
   /** Whether page roots are still owed to the mirror (the loop must keep running). */
@@ -825,11 +799,8 @@ export class DeltaSerializerV2 {
       required,
       all || !streamRoots ? [] : nearView(),
       all,
-      streamRoots
-        ? Math.min(this.sceneStreamNodesPerFrame, this.sceneStreamPortion)
-        : 0,
+      streamRoots ? this.sceneStreamNodesPerFrame : 0,
     );
-    if (streamRoots === true) this.streamedRootsThisFrame = roots.length;
     devTrace('delta-serializer.scene-stream', () => ({
       serializerId: this.debugId,
       roots: roots.length,
@@ -1128,13 +1099,10 @@ export class DeltaSerializerV2 {
 
   /** Capture active-page consumers while the component index still owns the
    * exact reverse relation (including source deletion notifications). */
-  /** Record this page's instances `change` reaches; returns the newly recorded. */
-  private invalidateLocalConsumers(
-    change: ComponentIndexChange,
-  ): readonly string[] {
+  private invalidateLocalConsumers(change: ComponentIndexChange): boolean {
     const resolution = this.instanceResolution;
-    if (resolution === undefined) return [];
-    const added: string[] = [];
+    if (resolution === undefined) return false;
+    let changed = false;
     for (const consumer of componentIndexChangeInstances(
       resolution.components,
       change,
@@ -1142,11 +1110,11 @@ export class DeltaSerializerV2 {
       if (consumer.pageId !== resolution.pageId) continue;
       const node = this.graph.getNode(consumer.nodeId);
       if (node?.components.instance === undefined) continue;
-      if (this.invalidatedLocalConsumers.has(consumer.nodeId)) continue;
+      const before = this.invalidatedLocalConsumers.size;
       this.invalidatedLocalConsumers.add(consumer.nodeId);
-      added.push(consumer.nodeId);
+      changed ||= this.invalidatedLocalConsumers.size !== before;
     }
-    return added;
+    return changed;
   }
 
   private withInvalidatedLocalConsumers(
@@ -1252,38 +1220,6 @@ export class DeltaSerializerV2 {
      * settled capture). Roots a change requires are emitted regardless.
      */
     streamRoots: boolean | 'all' = true,
-  ): ArrayBuffer {
-    this.streamedRootsThisFrame = 0;
-    const startedAt = performance.now();
-    const delta = this.serializeIncrementalFrame(
-      changedIds,
-      positionWitness,
-      streamRoots,
-    );
-    if (this.streamedRootsThisFrame > 0) {
-      // Steer the next portion toward the frame budget; halve or double at
-      // most, so one slow frame (a font arriving, a collection) does not
-      // collapse the stream and one fast one does not overshoot it.
-      const elapsed = Math.max(performance.now() - startedAt, 0.25);
-      const scale = Math.min(
-        2,
-        Math.max(0.5, SCENE_STREAM_FRAME_BUDGET_MS / elapsed),
-      );
-      this.sceneStreamPortion = Math.max(
-        SCENE_STREAM_MIN_PORTION,
-        Math.min(
-          this.sceneStreamNodesPerFrame,
-          Math.round(this.sceneStreamPortion * scale),
-        ),
-      );
-    }
-    return delta;
-  }
-
-  private serializeIncrementalFrame(
-    changedIds: ReadonlySet<string> | undefined,
-    positionWitness: CommittedPositionChanges | undefined,
-    streamRoots: boolean | 'all',
   ): ArrayBuffer {
     // Choose reseeding before opening an incremental collector: a nested
     // bulk would publish its deferred tail, then have it overwritten by the
