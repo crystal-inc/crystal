@@ -210,6 +210,46 @@ function codeBrowserTool() {
   };
 }
 
+it('refreshes and saves a restored Canvas tab title when its Page is renamed', async () => {
+  const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
+  documents.push(doc);
+  const pageId = doc.addPage('Sketches');
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const measure = measuredSplitGeometry();
+  const first = render(persistedProduct([doc]));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add new space' }));
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'Open page' }));
+  fireEvent.click(within(pane(1)).getByRole('button', { name: 'Sketches' }));
+  measure();
+
+  const storage = createEditorSpaceStorage('test-user');
+  const savedTitle = () =>
+    storage
+      .read()
+      ?.panes.flatMap(({ tabs }) => tabs)
+      .find(({ descriptor }) => descriptor.resource.pageId === pageId)?.title;
+  await waitFor(() => expect(savedTitle()).toBe('Sketches'));
+  first.unmount();
+  await doc.destroy();
+  await waitFor(() => expect(doc.ydoc.isDestroyed).toBe(true));
+  documents.splice(documents.indexOf(doc), 1);
+  __resetForMeasurement();
+
+  const reopened = await WorkspaceDoc.open({ workspaceId: doc.id });
+  documents.push(reopened);
+  reopened.renamePage(pageId, 'Updated sketches');
+  render(persistedProduct([reopened]));
+  const restoredPane = within(
+    await screen.findByRole('region', { name: 'Pane 1' }),
+  );
+  await restoredPane.findByRole('tab', { name: 'Updated sketches' });
+  await waitFor(() => expect(savedTitle()).toBe('Updated sketches'));
+
+  act(() => reopened.renamePage(pageId, 'Final sketches'));
+  await restoredPane.findByRole('tab', { name: 'Final sketches' });
+  await waitFor(() => expect(savedTitle()).toBe('Final sketches'));
+});
+
 it('adds agent Browser tabs to the chosen pane in the active Space', async () => {
   const doc = await WorkspaceDoc.open({ workspaceId: crypto.randomUUID() });
   documents.push(doc);

@@ -6,6 +6,40 @@ import '@vitest/browser/providers/playwright';
 import { expect, it } from 'vitest';
 import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 
+it('keeps nested Markdown lists compact', () => {
+  const host = document.createElement('div');
+  host.style.setProperty('--text-title', '14px');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    flushSync(() =>
+      root.render(
+        createElement(MarkdownContent, {
+          content:
+            '1. Summary\n   - Timings\n     - Staging\n     - Migration\n   - Total',
+        }),
+      ),
+    );
+    const [staging, migration] = host.querySelectorAll(
+      'ol > li > ul > li > ul > li',
+    );
+    const total = host.querySelector('ol > li > ul > li:last-child')!;
+    const gap = (before: Element, after: Element) =>
+      after.getBoundingClientRect().top - before.getBoundingClientRect().bottom;
+    expect(gap(staging!, migration!)).toBeCloseTo(
+      Number.parseFloat(getComputedStyle(migration!).marginTop),
+      1,
+    );
+    expect(gap(migration!, total)).toBeCloseTo(
+      Number.parseFloat(getComputedStyle(total).marginTop),
+      1,
+    );
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});
+
 it('reveals arriving words once without delaying text or moving it, and honors reduced motion', async () => {
   const session = cdp();
   await session.send('Emulation.setEmulatedMedia', {

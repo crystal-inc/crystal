@@ -114,4 +114,17 @@ describe('mountEmptyCanvasMark', () => {
     expect([...scene.ghostIds()]).toEqual([]);
     expect(scene.isEmpty()).toBe(true);
   });
+
+  it('restores the mark when the same local scene is rebound', () => {
+    const { scene, session } = fakeSession();
+    const unmount = mountEmptyCanvasMark(session);
+    try {
+      scene.rebind(createStandaloneSceneGraph());
+      expect([...scene.ghostIds()]).toEqual([EMPTY_CANVAS_MARK_ID]);
+    } finally {
+      unmount();
+    }
+    scene.rebind(createStandaloneSceneGraph());
+    expect([...scene.ghostIds()]).toEqual([]);
+  });
 });
