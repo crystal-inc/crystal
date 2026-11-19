@@ -11,6 +11,8 @@ import {
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
 import {
+  AgentSendMessageInputSchema,
+  AgentSessionEventPayloadSchema,
   LocalFileRequestSchema,
   type AgentEditorContext,
   type AgentSessionEvent,
@@ -1192,6 +1194,57 @@ it('uploads picked local files through request transport and refuses oversized f
     service.dispose();
   }
 });
+
+it.each([false, true])(
+  'sends manually supplied text at the Unicode limit without staging a file (local: %s)',
+  async (onDevice) => {
+    const { agent, service: unused } = setup();
+    unused.dispose();
+    const text = '💪'.repeat(1_048_576);
+    const sendMessage = vi.fn(async (input: unknown) => {
+      const request = AgentSendMessageInputSchema.parse(input);
+      AgentSessionEventPayloadSchema.parse({
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: request.text,
+        attachmentIds: request.attachmentIds,
+      });
+      return { turnId: 't1' };
+    });
+    const api = { agent: { ...agent, sendMessage } } as unknown as Pick<
+      ApiClient,
+      'agent'
+    >;
+    const upload = vi.fn();
+    const service = createAgentSessionService({
+      api,
+      captureRequest: () => ({
+        api,
+        ...(onDevice ? { onDevice: true, upload } : {}),
+        getAuthorization: vi.fn(),
+      }),
+      connectDevice: vi.fn(),
+      upload,
+      uploadBaseUrl: 'https://hosted.test',
+      getAuthorization: vi.fn(),
+    });
+    const input = { documentId: 'd1', sessionId: 's1', editorContext };
+
+    try {
+      await service.sendMessage({ ...input, text });
+      expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text, attachmentIds: [] }),
+      );
+      expect(upload).not.toHaveBeenCalled();
+      await expect(
+        service.sendMessage({ ...input, text: text + 'x' }),
+      ).rejects.toThrow('AGENT_DRAFT_TOO_LONG');
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      service.dispose();
+    }
+  },
+);
 
 it.each(['toFile', 'hash', 'put', 'complete'] as const)(
   'never sends through a local service retired during %s',

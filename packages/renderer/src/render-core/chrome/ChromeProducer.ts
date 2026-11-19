@@ -72,12 +72,17 @@ import {
 import type {
   LabelMeasure,
   LaidOutContainerLabel,
+  PreparedContainerLabel,
 } from '../../rendering/helpers/containerLabelLayout';
 import {
   boxLabelBounds,
+  labelQuadContains,
   projectBoxLabelPlacement,
 } from '../../rendering/helpers/boxLabelPlacement';
-import type { ContainerLabelPresentation } from '../../rendering/helpers/containerLabelPresentation';
+import type {
+  ContainerLabelPresentation,
+  ContainerWorkingIndicator,
+} from '../../rendering/helpers/containerLabelPresentation';
 import { CONTAINER_LABEL_HOVER_ALPHA } from '../../config';
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
@@ -228,6 +233,22 @@ function createSelectionWorldSummaryReader(
 type IdLookup = ReadonlySet<string> | ReadonlyMap<string, unknown>;
 const NO_PREVIEW_IDS: IdLookup = new Set<string>();
 
+/** Only direct selection of a non-working label can change collision order. */
+function labelPriorityChanged(
+  candidates: readonly PreparedContainerLabel[],
+  previous: ReadonlySet<string>,
+  next: ReadonlySet<string>,
+  working: ReadonlySet<string>,
+): boolean {
+  return (
+    previous !== next &&
+    (previous.size !== 0 || next.size !== 0) &&
+    candidates.some(
+      ({ id }) => previous.has(id) !== next.has(id) && !working.has(id),
+    )
+  );
+}
+
 export class ChromeProducer {
   private readonly pendingRemoteTextLayouts = new Set<string>();
   private readonly disposeTextLayoutListener: () => void;
@@ -271,6 +292,10 @@ export class ChromeProducer {
   private outlinePreviewIds: IdLookup = NO_PREVIEW_IDS;
   /** The camera pan the cached label layout's window is centred on. */
   private labelsLaidAt: { x: number; y: number } | null = null;
+  // Selection used to prioritize candidates in the one cached layout.
+  private readonly labelSelection = this.cacheScope.slot<ReadonlySet<string>>(
+    new Set(),
+  );
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
   // Owner: this producer; one latest layout, invalidated with cachedLabels on
   // label-relevant inputs and cleared with its cache scope on disposal.
@@ -278,12 +303,13 @@ export class ChromeProducer {
    * The label hit quads of the last hit test. Owner: this producer. A pointer
    * move asks where the labels are, and laying every container label out again
    * to answer it cost each hover the size of the document. Valid while the
-   * prepared labels, the scale and the gesture presence are the ones it was
-   * laid out from (compared on every read; a pan only translates it). One
-   * entry; cleared and disposed with the producer's cache scope.
+   * prepared labels, scale, presence and collision priorities are unchanged.
+   * A pan within the layout window translates the quads. Working-frame and
+   * font changes clear the entry, as does disposing the producer.
    */
   private readonly labelHits = this.cacheScope.slot<{
     source: ReturnType<ContainerLabelPreparation['read']>;
+    selectedIds: ReadonlySet<string>;
     scale: number;
     x: number;
     y: number;
@@ -295,7 +321,12 @@ export class ChromeProducer {
   private readonly laidOutLabels = this.cacheScope.slot<
     readonly LaidOutContainerLabel[]
   >([]);
+  private readonly workingIndicators = this.cacheScope.map<
+    string,
+    ContainerWorkingIndicator
+  >();
   private readonly labelPreparation: ContainerLabelPreparation;
+  private workingFrameIds = new Set<string>();
   private cachedLabelSource: ReturnType<
     ContainerLabelPreparation['read']
   > | null = null;
@@ -392,6 +423,7 @@ export class ChromeProducer {
       const onFontLoad = () => {
         measureCache.clear();
         this.cachedLabels = null;
+        this.labelHits.current = null;
       };
       document.fonts.addEventListener('loadingdone', onFontLoad);
       void document.fonts.ready.then(onFontLoad);
@@ -711,14 +743,19 @@ export class ChromeProducer {
     if (dirty !== undefined && (dirty.tokens || dirty.nodes.size > 0)) {
       this.labelPreparation.invalidate();
     }
-    const labelSource = ctx.lodFlags.showContainerLabels
-      ? this.labelPreparation.read()
-      : null;
+    const labelSource = this.labelPreparation.read();
+    const labelSelectedIds = selectedNodeIds(sceneSelection);
     const scaleChanged = viewport.scale !== this.lastScale;
     let rebuildLabels =
       this.cachedLabels === null ||
       scaleChanged ||
       labelSource !== this.cachedLabelSource ||
+      labelPriorityChanged(
+        labelSource.labels,
+        this.labelSelection.current,
+        labelSelectedIds,
+        this.workingFrameIds,
+      ) ||
       // The layout covers a window around the view it was made at.
       !this.labelWindowCovers(this.labelsLaidAt);
     if (!rebuildLabels) {
@@ -727,28 +764,28 @@ export class ChromeProducer {
         dirty.background ||
         nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
-    if (!rebuildLabels && dirty?.selection && labelSource !== null) {
-      // Selection and hover repaint labels; they neither move nor drop one.
+    this.labelSelection.current = labelSelectedIds;
+    if (!rebuildLabels && dirty?.selection) {
+      // Priorities are unchanged, so only paint can differ.
       const restyled = restyledContainerLabels(
         this.laidOutLabels.current,
         this.labelInputs(labelSource.graph),
       );
       if (
-        restyled.some((label, index) => label !== this.laidOutLabels.current[index])
+        restyled.some(
+          (label, index) => label !== this.laidOutLabels.current[index],
+        )
       ) {
-        this.laidOutLabels.current = restyled;
-        this.cachedLabels = restyled.map(containerLabelChrome);
+        this.storeLaidOutLabels(restyled);
       }
     }
     if (rebuildLabels) {
-      this.laidOutLabels.current =
-        labelSource === null
-          ? []
-          : laidOutContainerLabels(
-              this.labelInputs(labelSource.graph),
-              labelSource.labels,
-            );
-      this.cachedLabels = this.laidOutLabels.current.map(containerLabelChrome);
+      this.storeLaidOutLabels(
+        laidOutContainerLabels(
+          this.labelInputs(labelSource.graph),
+          labelSource.labels,
+        ),
+      );
       this.cachedLabelSource = labelSource;
       this.lastScale = viewport.scale;
       this.labelsLaidAt = { x: viewport.x, y: viewport.y };
@@ -861,6 +898,18 @@ export class ChromeProducer {
     });
   }
 
+  private storeLaidOutLabels(laid: readonly LaidOutContainerLabel[]): void {
+    this.laidOutLabels.current = laid;
+    this.workingIndicators.clear();
+    const labels: FlatChromeLabel[] = [];
+    for (const label of laid) {
+      if (label.text) labels.push(containerLabelChrome(label));
+      if (label.workingIndicator)
+        this.workingIndicators.set(label.nodeId, label.workingIndicator);
+    }
+    this.cachedLabels = labels;
+  }
+
   /**
    * The inputs the container-label layout needs, read from the LIVE context.
    * Shared by the per-frame draw (`build`) and the click-to-select hit test
@@ -890,7 +939,7 @@ export class ChromeProducer {
       selectedIds,
       hoveredId,
       theme,
-      lodFlags: ctx.lodFlags,
+      workingFrameIds: this.workingFrameIds,
       measure: this.measure,
       ...(labelWindow ? { labelWindow } : {}),
     };
@@ -950,19 +999,26 @@ export class ChromeProducer {
    * Returns the node id under the point, or null.
    */
   private labelHitQuads(): readonly LabelHitInfo[] {
-    if (!this.context.lodFlags.showContainerLabels) return [];
     const source = this.labelPreparation.read();
     const viewport = this.context.state.getViewport();
     const presence = this.context.presence.getLocalPresence();
+    const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const cached = this.labelHits.current;
     if (
       cached !== null &&
       cached.source === source &&
       cached.scale === viewport.scale &&
       cached.presence === presence &&
+      !labelPriorityChanged(
+        source.labels,
+        cached.selectedIds,
+        selectedIds,
+        this.workingFrameIds,
+      ) &&
       this.labelWindowCovers(cached.laidAt)
     ) {
-      // Which labels survive, and their size, depend on the scale alone; a pan
+      cached.selectedIds = selectedIds;
+      // With the same layout inputs, a pan
       // moves every quad by the same screen offset.
       const dx = viewport.x - cached.x;
       const dy = viewport.y - cached.y;
@@ -983,15 +1039,15 @@ export class ChromeProducer {
       this.labelInputs(source?.graph),
       source?.labels,
     );
-    // `layoutContainerLabels` returns largest-node-area first (paint order); the
-    // topmost (last-drawn) label wins a hit, so present the quads front-to-back.
+    // The last drawn label wins a hit; present the surviving names front-to-back.
     const quads: LabelHitInfo[] = [];
     for (let i = laid.length - 1; i >= 0; i--) {
       const l = laid[i]!;
-      quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
+      if (l.text) quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
     this.labelHits.current = {
       source,
+      selectedIds,
       scale: viewport.scale,
       x: viewport.x,
       y: viewport.y,
@@ -1003,12 +1059,11 @@ export class ChromeProducer {
   }
 
   readContainerLabel(nodeId: string): ContainerLabelPresentation | null {
-    if (this.disposed || !this.context.lodFlags.showContainerLabels)
-      return null;
+    if (this.disposed) return null;
     const label = this.laidOutLabels.current.find(
       (item) => item.nodeId === nodeId,
     );
-    if (!label) return null;
+    if (!label?.text) return null;
     const quad = label.bounds.quad;
     const placement = projectBoxLabelPlacement(
       label.placement,
@@ -1024,6 +1079,54 @@ export class ChromeProducer {
       opacity:
         label.hovered && !label.selected ? CONTAINER_LABEL_HOVER_ALPHA : 1,
     };
+  }
+
+  setWorkingFrames(nodeIds: readonly string[]): boolean {
+    const next = new Set(nodeIds);
+    if (
+      next.size === this.workingFrameIds.size &&
+      [...next].every((id) => this.workingFrameIds.has(id))
+    )
+      return false;
+    this.workingFrameIds = next;
+    this.labelHits.current = null;
+    this.cachedLabels = null;
+    return true;
+  }
+
+  readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null {
+    if (this.disposed || !this.workingFrameIds.has(nodeId)) return null;
+    return this.workingIndicators.get(nodeId) ?? null;
+  }
+
+  hitTestWorkingIndicator(screenX: number, screenY: number): string | null {
+    if (this.disposed || !this.workingFrameIds.size) return null;
+    const viewport = this.context.state.getViewport();
+    if (viewport.scale !== this.lastScale) return null;
+    for (const [id, indicator] of this.workingIndicators) {
+      if (!this.workingFrameIds.has(id)) continue;
+      // Use the same fixed offset and world anchor as render-core's animation.
+      const origin = indicator.bounds.quad[0];
+      const shiftX =
+        indicator.worldAnchor.x * viewport.scale +
+        viewport.x +
+        indicator.offsetCssPx.x -
+        origin.x;
+      const shiftY =
+        indicator.worldAnchor.y * viewport.scale +
+        viewport.y +
+        indicator.offsetCssPx.y -
+        origin.y;
+      if (
+        labelQuadContains(
+          indicator.bounds.quad,
+          { x: screenX - shiftX, y: screenY - shiftY },
+          0,
+        )
+      )
+        return id;
+    }
+    return null;
   }
 
   hitTestLabel(screenX: number, screenY: number): string | null {

@@ -1,5 +1,5 @@
 import { canvasReceiptKey } from '../../application/agentCanvasActivity';
-import { devTrace, measureDevWork } from '@repo/shared';
+import { devTrace, getDevTraceStore, measureDevWork } from '@repo/shared';
 import type { SceneReveal } from '@repo/renderer';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import type { ReadAgentCanvasGeometry } from '../agentCanvasGeometry';
@@ -21,6 +21,7 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
   const animation = createAgentSceneAnimation();
   let pending: {
     key: string;
+    serverSequence: number;
     read: ScenePresentationReader;
     ids: readonly string[] | null;
   } | null = null;
@@ -41,11 +42,23 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
   };
   const resolve = (now: number) => {
     if (!pending?.ids) return;
-    const { ids, read } = pending;
+    const { ids, read, serverSequence } = pending;
+    const started = getDevTraceStore() ? performance.now() : undefined;
     const batch = measureDevWork('agent.scene-reveal.resolve', () => read(ids), () => ({ targets: ids.length }));
     measureDevWork('agent.scene-reveal.accept', () => animation.accept(batch, now), () => ({
       frames: batch.frames.length, inserted: batch.inserted.length, cancelled: batch.cancelled?.length ?? 0,
     }));
+    if (started !== undefined) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.scene-resolve', () => ({
+        serverSequence,
+        targetCount: ids.length,
+        growingFrames: batch.frames.length,
+        insertedRoots: batch.inserted.length,
+        cancelledFrames: batch.cancelled?.length ?? 0,
+        durationMs,
+      }));
+    }
     if (batch.frames.length)
       devTrace('design-agent.frame-growth', () => ({
         pageId: source.getPageId(),
@@ -69,7 +82,13 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
           animation.isPresenting,
           oldGeometry,
         );
-        if (read) pending = { key: canvasReceiptKey(event), read, ids: null };
+        if (read)
+          pending = {
+            key: canvasReceiptKey(event),
+            serverSequence: event.serverSequence,
+            read,
+            ids: null,
+          };
       } else if (pending?.key === canvasReceiptKey(event)) {
         pending.ids = event.targets
           ? event.targets
@@ -80,14 +99,27 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
         expiry = setTimeout(clearPending, 1500);
       }
     },
-    geometryChanged: resolve,
+    geometryChanged(now: number) {
+      // A layout correction can arrive after the canonical apply. Animation
+      // ticks only advance the presentation of the last resolved geometry.
+      resolve(now);
+    },
     paint(now: number) {
+      const started = getDevTraceStore() ? performance.now() : undefined;
       const paint = measureDevWork('agent.scene-reveal.sample', () => animation.sample(now));
       if (paint.length || wasActive) measureDevWork(
         'agent.scene-reveal.publish',
         () => source.setReveals?.(paint),
         () => ({ roots: paint.length, held: paint.filter((item) => item.opacity === 0).length }),
       );
+      if (started !== undefined && (wasActive || paint.length > 0)) {
+        const durationMs = performance.now() - started;
+        devTrace('design-agent.scene-reveal', () => ({
+          pendingSequence: pending?.serverSequence ?? null,
+          revealCount: paint.length,
+          durationMs,
+        }));
+      }
       if (wasActive && paint.length === 0)
         devTrace('design-agent.frame-growth-finished', () => ({
           pageId: source.getPageId(),

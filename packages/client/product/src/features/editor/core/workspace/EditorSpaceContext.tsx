@@ -14,6 +14,10 @@ import {
   type SplitSide,
 } from '../editor-tabs/editorTabs';
 import { recentViewOf } from '../editor-tabs/recentEditorViews';
+import {
+  rememberActiveTab,
+  tabAfterLeaving,
+} from '../editor-tabs/tabActivationHistory';
 import { createSharedResourceBudget } from '@repo/renderer';
 import {
   createContext,
@@ -70,6 +74,7 @@ export interface EditorPane {
   readonly id: string;
   readonly tabs: readonly EditorPaneContent[];
   readonly activeViewId: string | null;
+  readonly tabActivationHistory?: readonly string[];
   readonly hidden: boolean;
   /**
    * The place this pane belongs to — today, the Main page it was opened
@@ -79,6 +84,38 @@ export interface EditorPane {
    * compares keys and never interprets them.
    */
   readonly anchor: string | null;
+}
+
+function updatePaneTabs(
+  pane: EditorPane,
+  tabs: readonly EditorPaneContent[],
+  activeViewId: string | null,
+): EditorPane {
+  let history = pane.tabActivationHistory;
+  if (pane.activeViewId && pane.activeViewId !== activeViewId)
+    history = rememberActiveTab(history, pane.activeViewId);
+  if (activeViewId) history = rememberActiveTab(history, activeViewId);
+  const ids = new Set(tabs.map((tab) => tab.adapter.descriptor.viewId));
+  return {
+    ...pane,
+    tabs,
+    activeViewId,
+    tabActivationHistory: history?.filter((id) => ids.has(id)),
+  };
+}
+
+function paneTabAfterLeaving(
+  pane: EditorPane,
+  remaining: readonly EditorPaneContent[],
+  fallback: EditorPaneContent | undefined,
+) {
+  return (
+    tabAfterLeaving(
+      pane.tabActivationHistory,
+      remaining.map((tab) => tab.adapter.descriptor.viewId),
+      fallback?.adapter.descriptor.viewId,
+    ) ?? null
+  );
 }
 
 /** Where the space currently is, as an opaque key panes are anchored to. */
@@ -481,6 +518,7 @@ function useOwnedEditorSpace(
         tabs.splice(index < 0 ? tabs.length : index, 0, content);
       }
       const next: EditorPane = {
+        ...(pane ? updatePaneTabs(pane, tabs, viewId) : {}),
         id: paneId,
         tabs,
         activeViewId: viewId,
@@ -510,9 +548,25 @@ function useOwnedEditorSpace(
       .tabs.find((tab) => editorTabAnchor(tab) === pane.anchor);
     return tab ? tabOwnerWorkspaceKey(tab) : undefined;
   };
-  const revealSpaceView = (viewId: string) => {
-    if (!tabsOwner) return false;
+  const currentWorkspaceTabs = () => {
+    if (!tabsOwner) return [];
     const snapshot = tabsOwner.controller.getSnapshot();
+    const workspaceKey = getWorkspaceKey();
+    const tabs = snapshot.tabs.filter(
+      (tab) => tabOwnerWorkspaceKey(tab) === workspaceKey,
+    );
+    const active = tabs.find((tab) => tab.id === snapshot.activeTabId);
+    return active ? [active, ...tabs.filter((tab) => tab !== active)] : tabs;
+  };
+  const paneBelongsToTab = (pane: EditorPane, tab: EditorTab) =>
+    pane.anchor ===
+    (pane.id === 'main' ? mainViewAnchor(tab) : editorTabAnchor(tab));
+  const showTabView = (tab: EditorTab, viewId: string) => {
+    if (tab.id !== currentTab()?.id) tabsOwner?.controller.activate(tab.id);
+    layoutOwner.restore();
+    select(viewId);
+  };
+  const revealSpaceView = (viewId: string) => {
     const pane = panesRef.current.find((pane) =>
       pane.tabs.some(
         (content) =>
@@ -521,34 +575,20 @@ function useOwnedEditorSpace(
       ),
     );
     const tab =
-      pane &&
-      snapshot.tabs.find(
-        (tab) =>
-          editorTabAnchor(tab) === pane.anchor &&
-          tabOwnerWorkspaceKey(tab) === getWorkspaceKey(),
-      );
+      pane && currentWorkspaceTabs().find((tab) => paneBelongsToTab(pane, tab));
     if (!tab) return false;
-    if (tab.id !== snapshot.activeTabId) tabsOwner.controller.activate(tab.id);
-    layoutOwner.restore();
-    select(viewId);
+    showTabView(tab, viewId);
     return true;
   };
   const focusBrowserSpace = (
     matches: (adapter: EditorContentAdapter) => boolean,
     { single = false }: { single?: boolean } = {},
   ) => {
-    if (!tabsOwner) return null;
-    const snapshot = tabsOwner.controller.getSnapshot();
-    const workspaceKey = getWorkspaceKey();
-    for (const tab of snapshot.tabs) {
-      if (
-        !isPanelSpace(tab.resource) ||
-        tabOwnerWorkspaceKey(tab) !== workspaceKey
-      )
-        continue;
+    for (const tab of currentWorkspaceTabs()) {
+      if (single && !isPanelSpace(tab.resource)) continue;
       const panes = panesRef.current.filter(
         (pane) =>
-          isPanelSpacePane(pane.id) && pane.anchor === editorTabAnchor(tab),
+          paneBelongsToTab(pane, tab) && (!single || isPanelSpacePane(pane.id)),
       );
       if (single && (panes.length !== 1 || panes[0]?.tabs.length !== 1))
         continue;
@@ -558,8 +598,10 @@ function useOwnedEditorSpace(
           ({ adapter }) =>
             !!adapter.browser && !adapter.signal.aborted && matches(adapter),
         );
-      if (content && revealSpaceView(content.adapter.descriptor.viewId))
+      if (content) {
+        showTabView(tab, content.adapter.descriptor.viewId);
         return content;
+      }
     }
     return null;
   };
@@ -814,7 +856,7 @@ function useOwnedEditorSpace(
     setPanes((previous) =>
       previous.map((pane) =>
         pane.tabs.includes(content)
-          ? { ...pane, activeViewId: viewId, hidden: false }
+          ? { ...updatePaneTabs(pane, pane.tabs, viewId), hidden: false }
           : pane,
       ),
     );
@@ -850,11 +892,14 @@ function useOwnedEditorSpace(
       );
       const siblings = pane?.tabs.filter((tab) => tab !== content) ?? [];
       const replacement =
-        siblings[
-          Math.min(pane?.tabs.indexOf(content) ?? 0, siblings.length - 1)
-        ];
+        pane &&
+        paneTabAfterLeaving(
+          pane,
+          siblings,
+          siblings[Math.min(pane.tabs.indexOf(content), siblings.length - 1)],
+        );
       if (replacement && layoutOwner.getSnapshot().maximizedPaneId === pane?.id)
-        space.focus(replacement.adapter.descriptor.viewId, {
+        space.focus(replacement, {
           awaitRegistration: true,
         });
       else mainFocus();
@@ -866,15 +911,17 @@ function useOwnedEditorSpace(
           if (!pane.tabs.includes(content)) return pane;
           const index = pane.tabs.indexOf(content);
           const tabs = pane.tabs.filter((tab) => tab !== content);
-          return {
-            ...pane,
+          return updatePaneTabs(
+            pane,
             tabs,
-            activeViewId:
-              pane.activeViewId === id
-                ? (tabs[Math.min(index, tabs.length - 1)]?.adapter.descriptor
-                    .viewId ?? null)
-                : pane.activeViewId,
-          };
+            pane.activeViewId === id
+              ? paneTabAfterLeaving(
+                  pane,
+                  tabs,
+                  tabs[Math.min(index, tabs.length - 1)],
+                )
+              : pane.activeViewId,
+          );
         })
         .filter((pane) => pane.tabs.length > 0),
     );
@@ -925,16 +972,15 @@ function useOwnedEditorSpace(
     }
     setPanes((previous) => {
       const next = previous.map((pane) => {
-        if (pane === to) return { ...pane, tabs, activeViewId: viewId };
+        if (pane === to) return updatePaneTabs(pane, tabs, viewId);
         if (pane === from)
-          return {
-            ...pane,
-            tabs: remaining,
-            activeViewId:
-              pane.activeViewId === viewId
-                ? (remaining[0]?.adapter.descriptor.viewId ?? null)
-                : pane.activeViewId,
-          };
+          return updatePaneTabs(
+            pane,
+            remaining,
+            pane.activeViewId === viewId
+              ? paneTabAfterLeaving(pane, remaining, remaining[0])
+              : pane.activeViewId,
+          );
         return pane;
       });
       if (!placement) return next.filter((pane) => pane.tabs.length > 0);

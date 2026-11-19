@@ -13,7 +13,11 @@ export const ACTION_PRESENTATION = {
     label: 'Connect',
     pendingLabel: 'Connecting…',
   },
-  'open-browser': { icon: Globe, label: 'Open', pendingLabel: 'Opening…' },
+  'open-browser': {
+    icon: Globe,
+    label: 'Show preview',
+    pendingLabel: 'Opening…',
+  },
 } satisfies Record<AgentChatAction['type'], ActionPresentation>;
 
 /** Descriptions stay optional; the destination is enough when the agent supplies only a title. */

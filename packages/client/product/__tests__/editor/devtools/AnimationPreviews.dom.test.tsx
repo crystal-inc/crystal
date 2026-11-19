@@ -2,6 +2,8 @@ import {
   resolveBoxLabelPlacementFromCorners,
   projectBoxLabelPlacement,
   boxLabelBounds,
+  containerLabelAccessoryPlacement,
+  CONTAINER_WORKING_INDICATOR_SIZE_PX,
   type CanvasAnimationInstance,
 } from '@repo/renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -155,6 +157,16 @@ async function fixture() {
           settleApplied: async () => true,
           containerLabels: {
             subscribe: () => () => {},
+            setWorkingFrames: () => {},
+            readWorkingIndicator(id) {
+              const label = this.read(id);
+              return label
+                ? containerLabelAccessoryPlacement(
+                    label,
+                    CONTAINER_WORKING_INDICATOR_SIZE_PX,
+                  )
+                : null;
+            },
             read(id) {
               const q = readAgentCanvasGeometry(session, id);
               if (!q) return null;

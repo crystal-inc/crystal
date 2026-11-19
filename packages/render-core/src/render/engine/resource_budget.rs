@@ -59,6 +59,7 @@ impl RenderState {
         );
         // Snapshot admission, soft pressure, coverage, effects and export all
         // consume this live field. Visible working sets and active jobs remain protected.
+        self.scene_reveal_region.clear();
         self.budget = budget;
     }
     pub fn read_resource_budget(
@@ -87,6 +88,7 @@ impl RenderState {
         self.bleed_scratches = Default::default();
         self.phantom_temp = None;
         self.direct_paint_plan = None;
+        self.scene_reveal_region.clear();
         self.snapshot_pool.clear();
         self.retained_text_layout.clear();
         *self.variant_bounds.get_mut() = Default::default();

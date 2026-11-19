@@ -334,9 +334,7 @@ pub(super) fn paint_subtree_scope(
     let _fade = reveal.filter(|r| r.opacity < 1. && pass.program_content_root != Some(id))
         .map(|r| {
             let guard = skia_safe::AutoCanvasRestore::guard(canvas, false);
-            let mut paint = Paint::default();
-            paint.set_alpha_f(r.opacity);
-            tracked_save_layer(canvas, &paint);
+            begin_reveal_opacity(canvas, r.opacity);
             guard
         });
     // PROGRAM EFFECTS: drawn from a node-local image of the subtree, in place
@@ -485,6 +483,12 @@ pub(super) fn paint_subtree_scope(
     canvas.restore();
     active.leave(id);
     walk_error.map_or_else(|| Ok(captured_group), Err)
+}
+
+pub(super) fn begin_reveal_opacity(canvas: &Canvas, opacity: f32) {
+    let mut paint = Paint::default();
+    paint.set_alpha_f(opacity);
+    tracked_save_layer(canvas, &paint);
 }
 
 /// Static decisions of a node scope. Their inputs do not change when only a

@@ -481,6 +481,7 @@ struct Guest {
     view: Retained<BrowserView>,
     main_view: Retained<WKWebView>,
     delegate: Retained<BrowserDelegate>,
+    has_pane_viewport: Cell<bool>,
 }
 impl Drop for Guest {
     fn drop(&mut self) {
@@ -715,6 +716,7 @@ pub(super) fn create_on_view(
                 view,
                 main_view,
                 delegate,
+                has_pane_viewport: Cell::new(false),
             },
         );
     });
@@ -779,6 +781,7 @@ pub fn update_view_with_occlusions(
         );
         let parent = unsafe { main.superview() }.ok_or("Main webview has no parent")?;
         let frame = main.convertRect_toView(local, Some(&parent));
+        guest.has_pane_viewport.set(rect.width > 0. && rect.height > 0.);
         let changed = guest.container.frame() != frame || guest.container.isHidden() == visible;
         guest.container.setFrame(frame);
         if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() { capture.update_shield(); }

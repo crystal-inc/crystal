@@ -237,6 +237,17 @@ impl<'a> ContextMemo<'a> {
         })
     }
 
+    pub fn projected_node(&mut self, id: u32) -> Option<ProjectedNode> {
+        let shape = self.pool.get(id)?;
+        let context = self.context(id)?;
+        Some(ProjectedNode {
+            id,
+            local: self.modifiers.effective_local(shape),
+            world: context.world,
+            ancestor_filter_support: context.parent_bounds_support,
+        })
+    }
+
     /// The context below `id` — what its children inherit.
     fn after(&mut self, id: u32) -> Option<Context> {
         if let Some(&memo) = self.after.get(&id) {

@@ -5,6 +5,7 @@ import {
   prepareTokenStoreImport,
   type PropertySourceTokenSnapshot,
   type SerializedTokenStoreV1,
+  type TokenResolutionSnapshot,
 } from '@repo/engine/tokens';
 import { toPropertySourceTokenSnapshot } from '@repo/workspace';
 import type { CrystalDocument, CrystalNode } from '../model/types';
@@ -16,15 +17,15 @@ export function createTextTokenContext(
   inheritTokens = false,
 ): {
   forNode(node: CrystalNode): PropertySourceTokenSnapshot;
+  resolutionForNode(node: CrystalNode): { snapshot: TokenResolutionSnapshot; themeIds: string[] };
   dispose(): void;
 } {
   const definitions = inheritTokens ? (sources[0] ?? doc) : doc;
   const sets = new Map(definitions.tokenSets.map((set) => [set.id, set]));
   const groups = new Map(definitions.themeGroups.map((group) => [group.id, group]));
-  const nodes = new Map<string, CrystalNode>();
-  for (const source of [...sources].reverse().concat(doc)) {
-    for (const [id, node] of source.nodes) nodes.set(id, node);
-  }
+  const sourceNodes = new Map<string, CrystalNode>();
+  for (const source of [...sources].reverse())
+    for (const [id, node] of source.nodes) sourceNodes.set(id, node);
   const state: SerializedTokenStoreV1 = {
     kind: 'crystal-token-store',
     schemaVersion: 1,
@@ -97,29 +98,37 @@ export function createTextTokenContext(
     ydoc.destroy();
     throw new Error('Token context could not be prepared');
   }
-  return {
-    forNode(node) {
-      const themes: Record<string, string> = {};
-      const seen = new Set<string>();
-      let current: CrystalNode | undefined = node;
-      while (current && !seen.has(current.id)) {
-        seen.add(current.id);
-        const overrides = current.attrs.themes;
-        if (
-          overrides !== null &&
-          typeof overrides === 'object' &&
-          !Array.isArray(overrides)
-        ) {
-          for (const [group, theme] of Object.entries(overrides)) {
-            if (!Object.hasOwn(themes, group) && typeof theme === 'string')
-              themes[group] = theme;
-          }
+  function themeOverrides(node: CrystalNode): Record<string, string> {
+    const themes: Record<string, string> = {};
+    const seen = new Set<string>();
+    let current: CrystalNode | undefined = node;
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      const overrides = current.attrs.themes;
+      if (overrides !== null && typeof overrides === 'object' && !Array.isArray(overrides)) {
+        for (const [group, theme] of Object.entries(overrides)) {
+          if (!Object.hasOwn(themes, group) && typeof theme === 'string')
+            themes[group] = theme;
         }
-        current =
-          current.parentId === null ? undefined : nodes.get(current.parentId);
       }
-      const snapshot = store.getResolutionSnapshot({ themeOverrides: themes });
-      return toPropertySourceTokenSnapshot(snapshot);
+      const parentId: string | null = current.parentId;
+      current = parentId === null ? undefined : doc.nodes.get(parentId) ?? sourceNodes.get(parentId);
+    }
+    return themes;
+  }
+  return {
+    resolutionForNode(node) {
+      const overrides = themeOverrides(node);
+      const snapshot = store.getResolutionSnapshot({ themeOverrides: overrides });
+      const themeIds = [...groups.values()].flatMap(group => {
+        const override = overrides[group.id];
+        const selected = override ?? group.activeThemeId;
+        return selected && group.themes.some(theme => theme.id === selected) ? [selected] : [];
+      });
+      return { snapshot, themeIds };
+    },
+    forNode(node) {
+      return toPropertySourceTokenSnapshot(store.getResolutionSnapshot({ themeOverrides: themeOverrides(node) }));
     },
     dispose() {
       store.destroy();

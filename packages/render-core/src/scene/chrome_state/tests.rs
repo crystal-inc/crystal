@@ -598,6 +598,19 @@ fn label_only_header(count: u16) -> Vec<u8> {
     buf
 }
 
+#[test]
+fn label_visibility_defaults_to_lod_without_the_fit_flag() {
+    let mut buf = label_only_header(2);
+    let mut label = label_record_bytes((0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 1);
+    buf.extend_from_slice(&label);
+    label[CHROME_LABEL_OFFSET_FITBASEDVISIBILITY] = 1;
+    buf.extend_from_slice(&label);
+    buf.extend_from_slice(b"AB");
+    let chrome = decode_chrome(&buf).unwrap();
+    assert!(!chrome.labels[0].fit_based_visibility);
+    assert!(chrome.labels[1].fit_based_visibility);
+}
+
 /// The wire-boundary guard on a placement: a non-finite number anywhere in it,
 /// or a direction that is the origin, keeps that label out of the paint pass —
 /// where it would otherwise be normalized into NaN and land nowhere at all.

@@ -1,14 +1,20 @@
 import { z } from 'zod';
 import { LocalAiIdSchema } from './id';
 import { LocalAiNativeToolActivitySchema } from './native-tool-activity';
+import { LOCAL_AI_LIMITS } from './limits';
 
-const text = z.string().max(1_000_000);
+export const LOCAL_AI_LEGACY_NATIVE_INPUT_MAX_UNITS = 1_000_000;
+const text = z.string().max(LOCAL_AI_LIMITS.textCharacters);
 const id = LocalAiIdSchema.max(256);
 const counter = z.number().int().nonnegative().safe();
 /** Provider-reported reset as Unix seconds, within the JavaScript Date range. */
 export const UsageLimitResetsAtSchema = z.number().int().positive().max(8_640_000_000_000);
 export const NativeUserContentPartSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), text }).strict(),
+  // Keep the assembled request intact. The complete execution envelope carries
+  // the byte limit, including encoded text, instructions, and attachments.
+  z
+    .object({ kind: z.literal('text'), text: z.string().max(LOCAL_AI_LIMITS.envelopeBytes) })
+    .strict(),
   z
     .object({
       kind: z.literal('image'),
@@ -72,6 +78,8 @@ export const NativeTurnEventSchema = z.union([
           completionTokens: counter,
           totalTokens: counter,
           reasoningTokens: counter.optional(),
+          cacheReadTokens: counter.optional(),
+          cacheWriteTokens: counter.optional(),
         })
         .strict(),
     })

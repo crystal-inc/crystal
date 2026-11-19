@@ -65,11 +65,12 @@ export interface LocalAiHost {
     workspaceId: string,
     principalId: string,
     execute: import('@repo/api-contracts').BrowserExecute,
+    inspect?: import('@repo/api-contracts').BrowserWorkspaceInspect,
   ): () => void;
   executeBrowserWorkspace?(
     workspaceId: string,
     principalId: string,
-    input: import('@repo/api-contracts').BrowserInput,
+    input: import('@repo/api-contracts').BrowserWorkspaceInput,
     operationId: string,
     signal?: AbortSignal,
   ): Promise<import('@repo/api-contracts').BrowserExecution>;

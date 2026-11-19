@@ -7,6 +7,7 @@ import { CrystalMark } from '@/shared/components/CrystalMark';
 
 type MenuProps = Readonly<{
   url: string;
+  resolveUrl?: () => Promise<string>;
   disabled: boolean;
   run: (action: () => Promise<void>) => Promise<void>;
   onOpenInCrystal: () => void;
@@ -26,11 +27,28 @@ export function AgentChatBrowserMenu({
 
 function BrowserMenu({
   url,
+  resolveUrl,
   disabled,
   run,
   onOpenInCrystal,
   children,
 }: MenuProps & Readonly<{ children?: ReactNode }>) {
+  const copyLink = async () => {
+    const clipboard = navigator.clipboard;
+    if (!resolveUrl) return clipboard.writeText(url);
+    if (typeof ClipboardItem === 'undefined' || !clipboard.write)
+      return clipboard.writeText(await resolveUrl());
+
+    // WebKit needs the clipboard write during the click, even if its data arrives later.
+    const link = resolveUrl();
+    const text = link.then(
+      (value) => new Blob([value], { type: 'text/plain' }),
+    );
+    await Promise.all([
+      link,
+      clipboard.write([new ClipboardItem({ 'text/plain': text })]),
+    ]);
+  };
   return (
     <ContextMenu appearance='inverted'>
       <ContextMenu.ButtonTrigger
@@ -51,7 +69,7 @@ function BrowserMenu({
         <ContextMenu.Separator />
         <ContextMenu.Item
           icon={<Copy size={14} />}
-          onSelect={() => void run(() => navigator.clipboard.writeText(url))}
+          onSelect={() => void run(copyLink)}
         >
           Copy link
         </ContextMenu.Item>
@@ -94,7 +112,12 @@ function InstalledBrowserMenu({
               )
             }
             onSelect={() =>
-              void props.run(() => browsers.open(props.url, browser.id))
+              void props.run(async () => {
+                const url = props.resolveUrl
+                  ? await props.resolveUrl()
+                  : props.url;
+                await browsers.open(url, browser.id);
+              })
             }
           >
             {browser.name}

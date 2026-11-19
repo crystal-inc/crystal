@@ -4,6 +4,7 @@ use crate::render::{
     test_fixtures::single_text, text::EmptyTextLayoutProvider, viewport::Viewport,
 };
 use crate::scene::{
+    chrome_state::ChromeSceneReveal,
     modifiers::Modifiers,
     paint_data::{BlendMode, Fill, Paint as UserPaint},
     shape::{Kind, Shape},
@@ -80,6 +81,78 @@ fn pixels_with(
     assert!(surface.read_pixels(&info, &mut out, 192 * 4, (0, 0)));
     out
 }
+#[test]
+fn retained_reveals_match_the_ordered_walk_as_the_animated_scope_changes() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(rect(1, 0, 5., 9., 150., 140., 0x7799aaff));
+    let mut frame = rect(2, 0, 23., 21., 105., 103., 0x333344ff);
+    frame.kind = Kind::Frame;
+    frame.rotation = 12.;
+    frame.clip_content = true;
+    frame.opacity = 0.7;
+    frame.blend_mode = BlendMode::Multiply;
+    pool.upsert(frame);
+    pool.upsert(rect(3, 2, 30., 45., 65., 75., 0xdd2222ff));
+    pool.upsert(rect(4, 0, 60., 60., 72., 32., 0x44aa77af));
+    let ids = [1, 2, 3, 4].into_iter().collect();
+    let plan = ViewportPaintPlan::new(&ids, &pool);
+    let viewport = Viewport {
+        surface_w: 192.,
+        surface_h: 192.,
+        ..Default::default()
+    };
+    let modifiers = Modifiers::new();
+    let pixels = |plan: &ViewportPaintPlan,
+                  viewport: &Viewport,
+                  reveals: &[ChromeSceneReveal],
+                  reuse_plan| {
+        let info = ImageInfo::new((192, 192), ColorType::RGBA8888, AlphaType::Premul, None);
+        let mut surface = surfaces::raster(&info, None, None).unwrap();
+        surface.canvas().clear(Color::WHITE);
+        let painter = if reuse_plan { paint_viewport } else { paint_viewport_oracle };
+        painter(
+            surface.canvas(),
+            &pool,
+            &modifiers,
+            viewport,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            &crate::render::programs::NoPrograms,
+            LodFlags::default(),
+            false,
+            plan,
+            Some(&super::SceneRevealPlan::new(&pool, reveals)),
+        );
+        let mut out = vec![0; 192 * 192 * 4];
+        assert!(surface.read_pixels(&info, &mut out, 192 * 4, (0, 0)));
+        out
+    };
+    for (id, clip, opacity) in [(2, 0.4, 1.), (2, 0.8, 0.37), (3, 1., 0.), (4, 1., 0.65)] {
+        let reveals = [ChromeSceneReveal { id, clip, opacity }];
+        assert!(
+            pixels(&plan, &viewport, &reveals, true)
+                == pixels(&plan, &viewport, &reveals, false),
+            "reveal on {id}"
+        );
+    }
+    assert_eq!(plan.retained_builds_for_test(), 1);
+    assert!(plan.retained_bytes_for_test() > 0);
+
+    let moved = Viewport { tx: 3.75, ty: -8.25, ..viewport };
+    let reveal = [
+        ChromeSceneReveal { id: 2, clip: 0., opacity: 0.7 },
+        ChromeSceneReveal { id: 3, clip: 0.7, opacity: 0.6 },
+        ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
+    ];
+    assert!(pixels(&plan, &moved, &reveal, true) == pixels(&plan, &moved, &reveal, false));
+    assert_eq!(plan.retained_builds_for_test(), 1);
+
+    let zoomed = Viewport { scale: 0.61, dpr: 2., ..moved };
+    assert!(pixels(&plan, &zoomed, &reveal, true) == pixels(&plan, &zoomed, &reveal, false));
+    assert_eq!(plan.retained_builds_for_test(), 2);
+}
+
 #[test]
 fn retained_program_preserves_order_clips_nested_axes_and_child_selection() {
     let mut pool = ShapesPool::new();
@@ -369,7 +442,7 @@ fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
     let mut pool = ShapesPool::new();
     pool.upsert(rect(1, 0, 0., 0., 180., 180., 0xeeeeeeff));
     pool.upsert(rect(2, 0, 20., 20., 40., 40., 0xcc3311ff));
-    let mut node = rect(3, 0, 12., 90., 150., 40., 0x00000000);
+    let mut node = rect(3, 0, 12., -13., 150., 7., 0x00000000);
     node.kind = Kind::Text;
     node.fills.clear();
     node.text = Some(doc.clone());
@@ -395,7 +468,7 @@ fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
     );
     let builds = plan.retained_builds_for_test();
 
-    let ready = Text(Some(layout_text(&fonts, &doc, 150., 40., 1, None)));
+    let ready = Text(Some(layout_text(&fonts, &doc, 150., 7., 1, None)));
     let oracle = pixels_with(&pool, &mods, &vp, &plan, true, &EmptyImageProvider, &ready);
     assert_ne!(
         pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &ready),

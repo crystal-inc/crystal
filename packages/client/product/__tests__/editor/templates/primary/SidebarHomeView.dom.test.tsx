@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -7,6 +7,7 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { CONTROL_HEIGHT } from '@/shared/app-shell/metrics';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { renderWithProductData } from '../../../_test-utils';
 import {
@@ -59,6 +60,33 @@ afterEach(() => {
 });
 
 describe('editor sidebar', () => {
+  it('keeps the open Layers heading compact until the canvas has a layer', async () => {
+    const { doc } = await renderView();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const card = screen.getByRole('region', { name: 'Layers' });
+    const region = card.parentElement!;
+    const heading = within(card).getByRole('button', { name: 'Layers' });
+
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(heading.style.height).toBe(`${CONTROL_HEIGHT}px`);
+    expect(region.style.width).toBe('fit-content');
+    expect(within(region).queryAllByRole('separator')).toHaveLength(0);
+
+    const layer = { ...createTestNode('rect'), name: 'First layer' };
+    act(() => graph.addNode(layer));
+    expect(await within(card).findByText('First layer')).toBeTruthy();
+    expect(heading.style.height).toBe('');
+    expect(region.style.width).toMatch(/^\d+px$/);
+    expect(within(region).getAllByRole('separator')).toHaveLength(2);
+
+    act(() => graph.removeNode(layer.id));
+    expect(within(card).queryByText('First layer')).toBeNull();
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(heading.style.height).toBe(`${CONTROL_HEIGHT}px`);
+    expect(region.style.width).toBe('fit-content');
+    expect(within(region).queryAllByRole('separator')).toHaveLength(0);
+  });
+
   it('offers no New chat on the canvas: chats start from the Agents panel', async () => {
     const { fake } = await renderView();
     await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
