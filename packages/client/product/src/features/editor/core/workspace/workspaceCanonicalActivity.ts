@@ -1,4 +1,5 @@
 import { componentNodeAddressKey } from '@repo/engine/scene';
+import { devTrace, getDevTraceStore } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { RealtimeAuthor } from '@repo/api-contracts';
 
@@ -73,12 +74,16 @@ export function observeWorkspaceCanonicalApply(
     apply();
     return;
   }
+  const tracing =
+    commit.author?.kind === 'agent' && getDevTraceStore() !== null;
+  const started = tracing ? performance.now() : 0;
   publishWorkspaceCanonicalActivity(document, {
     ...commit,
     phase: 'before',
     nodeIds: [],
     delivery: 'live',
   });
+  const afterBefore = tracing ? performance.now() : 0;
   const changed = new Map<string, { pageId: string; nodeId: string }>();
   const record = (target: { pageId: string; nodeId: string }) => {
     if (changed.size < 4096)
@@ -104,6 +109,7 @@ export function observeWorkspaceCanonicalApply(
   } finally {
     for (const release of releases) release();
   }
+  const afterApply = tracing ? performance.now() : 0;
   const existingPages = new Set(pages.map((page) => page.id));
   for (const page of document.getPages()) {
     if (existingPages.has(page.id) || !page.isSceneGraphLoaded) continue;
@@ -113,6 +119,7 @@ export function observeWorkspaceCanonicalApply(
     }
   }
   const targets = [...changed.values()];
+  const beforeApplied = tracing ? performance.now() : 0;
   publishWorkspaceCanonicalActivity(document, {
     ...commit,
     phase: 'applied',
@@ -120,4 +127,17 @@ export function observeWorkspaceCanonicalApply(
     targets,
     delivery: 'live',
   });
+  if (tracing) {
+    const finished = performance.now();
+    devTrace('design-agent.canonical-apply', () => ({
+      serverSequence: commit.serverSequence,
+      generation: commit.generation,
+      pageCount: pages.length,
+      targetCount: targets.length,
+      beforeObserversMs: afterBefore - started,
+      applyAndCollectMs: afterApply - afterBefore,
+      collectNewPagesMs: beforeApplied - afterApply,
+      appliedObserversMs: finished - beforeApplied,
+    }));
+  }
 }

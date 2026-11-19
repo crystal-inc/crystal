@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::modifiers::Modifiers;
-use super::paint_data::Paint;
+use super::paint_data::{BlendMode, Paint};
 use super::shape::{Kind, Shape};
 use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
@@ -107,7 +107,9 @@ pub struct ShapesPool {
     text_count: usize,
     image_count: usize,
     instance_count: usize,
+    slice_count: usize,
     effect_node_count: usize,
+    backdrop_or_spatial_filter_count: usize,
     // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: O(nodes-per-kind), not O(scene) idle pre-pass).
     // The counts above answer "does the scene have ANY node of this category?" in O(1)
     // — but when the answer is yes, the pre-pass still needed `pool.ids()` (whole-pool
@@ -151,6 +153,29 @@ fn has_visible_effect(shape: &Shape) -> bool {
     shape.effects.iter().any(|e| e.visible)
 }
 
+fn has_backdrop_or_spatial_filter(shape: &Shape) -> bool {
+    let reads_backdrop = |mode| !matches!(mode, BlendMode::Normal | BlendMode::PassThrough);
+    let span_fills = shape
+        .text
+        .iter()
+        .flat_map(|text| &text.paragraphs)
+        .flat_map(|paragraph| &paragraph.spans)
+        .flat_map(|span| &span.fills);
+    reads_backdrop(shape.blend_mode)
+        || shape
+            .fills
+            .iter()
+            .chain(span_fills)
+            .any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
+        || shape.strokes.iter().any(|stroke| stroke.visible && reads_backdrop(stroke.blend_mode))
+        || shape.effects.iter().any(|effect| {
+            effect.visible
+                && (reads_backdrop(effect.blend_mode)
+                    || crate::render::effects::claims_bleed_margin(effect)
+                    || crate::render::effects::reads_node_image(effect))
+        })
+}
+
 fn has_visible_image_fill(shape: &Shape) -> bool {
     shape
         .fills
@@ -176,7 +201,9 @@ impl ShapesPool {
             text_count: 0,
             image_count: 0,
             instance_count: 0,
+            slice_count: 0,
             effect_node_count: 0,
+            backdrop_or_spatial_filter_count: 0,
             text_ids: HashSet::new(),
             image_ids: HashSet::new(),
             image_fill_ids: HashSet::new(),
@@ -222,7 +249,9 @@ impl ShapesPool {
         self.text_count = 0;
         self.image_count = 0;
         self.instance_count = 0;
+        self.slice_count = 0;
         self.effect_node_count = 0;
+        self.backdrop_or_spatial_filter_count = 0;
         self.text_ids.clear();
         self.image_ids.clear();
         self.image_fill_ids.clear();

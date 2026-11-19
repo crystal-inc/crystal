@@ -28,6 +28,7 @@ pub(crate) struct ViewportPaintPlan {
     /// World-space padding matching the admitted blur sampling region.
     pub(crate) sampling_outset: f32,
     retained: std::cell::RefCell<super::retained::RetainedProgramCache>,
+    painted_reveal: std::cell::Cell<bool>,
 }
 
 impl ViewportPaintPlan {
@@ -36,6 +37,7 @@ impl ViewportPaintPlan {
             tree: super::tree::PaintTree::new(relevant, pool),
             sampling_outset: 0.,
             retained: Default::default(),
+            painted_reveal: std::cell::Cell::new(false),
         }
     }
 
@@ -543,9 +545,11 @@ pub(crate) fn paint_viewport(
     plan: &ViewportPaintPlan,
     reveal: Option<&super::SceneRevealPlan>,
 ) {
+    // Compile a reveal’s retained commands after its viewport plan recurs.
+    let retained = reveal.is_none() || plan.painted_reveal.replace(true);
     paint_viewport_impl(
         canvas, pool, modifiers, viewport, images, instances, text_layout, programs,
-        lod, fast_mode, plan, reveal, true,
+        lod, fast_mode, plan, reveal, retained,
     );
 }
 
@@ -638,9 +642,7 @@ fn paint_viewport_impl(
     canvas.save();
     canvas.translate((viewport.tx * factor, viewport.ty * factor));
     canvas.scale((factor, factor));
-    if scene_reveals.is_none()
-        && retained
-        && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
+    if retained && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
     {
         canvas.restore();
         crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));

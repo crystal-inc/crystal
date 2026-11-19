@@ -172,6 +172,7 @@ export interface AgentChatValue {
 const HIDDEN_AGENT_CHAT_TOOLS: ReadonlySet<string> = new Set([
   'wait_agents',
   'guide',
+  'show_in_chat',
 ]);
 
 function itemViews(
@@ -281,7 +282,10 @@ function itemViews(
           {
             kind: 'tool',
             key: `${prefix}${agentTimelineItemKey(item)}`,
-            label: agentToolCardLabel(item),
+            label: agentToolCardLabel({
+              ...item,
+              hasPreview: item.lookAssetRefs.length > 0,
+            }),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
             status: item.status,
             detail: agentToolCardDetail(item),

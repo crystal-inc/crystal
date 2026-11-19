@@ -77,9 +77,19 @@ impl ShapesPool {
         self.instance_count
     }
 
+    /// Live slice markers have a screen-sized stroke outside their indexed box.
+    pub(crate) fn has_slice_guides(&self) -> bool {
+        self.slice_count > 0
+    }
+
     /// Live count of shapes carrying ≥1 visible effect — gates `bake_effect_leaves`.
     pub fn effect_node_count(&self) -> usize {
         self.effect_node_count
+    }
+
+    /// True when independent raster regions could change a paint’s inputs.
+    pub(crate) fn has_backdrop_or_spatial_filter(&self) -> bool {
+        self.backdrop_or_spatial_filter_count > 0
     }
 
     /// Live `Kind::Text` ids — the working set `layout_text_nodes` iterates
@@ -198,9 +208,9 @@ impl ShapesPool {
     /// in-place upsert overwrites it, and with the NEW shape (delta `+1`) after —
     /// so a kind / effect change is reflected exactly. `delta` is `+1` on insert /
     /// new-state, `-1` on remove / old-state. Takes only the count-relevant fields
-    /// (kind + effect presence) so the caller need not hand over a whole `&Shape`
+    /// (kind and paint requirements) so the caller need not hand over a whole `&Shape`
     /// reference that would clash with a concurrent `&mut self.shapes[idx]` borrow.
-    pub(super) fn adjust_counts(&mut self, kind: &Kind, has_effect: bool, delta: isize) {
+    pub(super) fn adjust_counts(&mut self, kind: &Kind, has_effect: bool, has_filter: bool, delta: isize) {
         let apply = |c: &mut usize| {
             if delta > 0 {
                 *c += 1;
@@ -212,10 +222,14 @@ impl ShapesPool {
             Kind::Text => apply(&mut self.text_count),
             Kind::Image => apply(&mut self.image_count),
             Kind::Instance => apply(&mut self.instance_count),
+            Kind::Slice => apply(&mut self.slice_count),
             _ => {}
         }
         if has_effect {
             apply(&mut self.effect_node_count);
+        }
+        if has_filter {
+            apply(&mut self.backdrop_or_spatial_filter_count);
         }
     }
 
@@ -268,7 +282,12 @@ impl ShapesPool {
 
     pub(super) fn index_shape(&mut self, shape: &Shape, delta: isize) {
         let effect = has_visible_effect(shape);
-        self.adjust_counts(&shape.kind, effect, delta);
+        self.adjust_counts(
+            &shape.kind,
+            effect,
+            super::has_backdrop_or_spatial_filter(shape),
+            delta,
+        );
         self.adjust_buckets(shape.id, &shape.kind, effect, delta);
         self.adjust_image_fill_bucket(shape.id, has_visible_image_fill(shape), delta);
         for variant in shape.drawn_variants() {

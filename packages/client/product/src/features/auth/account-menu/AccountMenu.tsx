@@ -13,6 +13,9 @@ import { useSession } from '../core/hooks/useSession';
 import { useAuthActions } from '../mutations/useAuthActions';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import { Avatar } from '@/features/profile/avatar/Avatar';
+import { sidebarAccountControl } from './sidebarAccountControl';
+
+const sidebarMenuTrigger = `${sidebarAccountControl} w-full px-2 text-left aria-expanded:bg-[var(--dashboard-hover,var(--app-control-bg))]`;
 
 /**
  * Who is signed in, and the two things they can do about it: open settings or sign out.
@@ -35,7 +38,7 @@ export function AccountMenu({
   const cloud = useProductCapability('cloud-account');
   const identity = useOptionalProductRuntimeContext();
   if (identity?.kind === 'local-library')
-    return <OfflineAccountMenu compact={compact} />;
+    return <OfflineAccountMenu compact={compact} appearance={appearance} />;
   if (session.status !== 'authenticated') return null;
   return cloud ? (
     <ProfileAccountMenu
@@ -94,7 +97,7 @@ function SignedInAccountMenu({
         label='Account menu'
         className={
           sidebar
-            ? 'flex h-10 w-full items-center gap-3 rounded-[6px] px-2 text-left transition-colors hover:bg-[var(--dashboard-hover,var(--app-control-bg))] aria-expanded:bg-[var(--dashboard-hover,var(--app-control-bg))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+            ? `${sidebarMenuTrigger} gap-3`
             : `flex items-center gap-2 rounded-lg text-left transition-colors hover:bg-app-control aria-expanded:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${compact ? 'size-[30px] justify-center' : 'h-9 w-full px-2'}`
         }
       >
@@ -163,7 +166,13 @@ function SignedInAccountMenu({
   );
 }
 
-function OfflineAccountMenu({ compact }: { compact: boolean }) {
+function OfflineAccountMenu({
+  compact,
+  appearance,
+}: {
+  compact: boolean;
+  appearance: AccountMenuAppearance;
+}) {
   const { navigate } = useNavigation();
   const { session } = useAuthServices();
   const { signOut } = useAuthActions();
@@ -171,7 +180,13 @@ function OfflineAccountMenu({ compact }: { compact: boolean }) {
     <ContextMenu appearance='toolbar'>
       <ContextMenu.ButtonTrigger
         label='Account menu'
-        className={compact ? 'size-[30px]' : 'h-9 w-full px-2 text-left'}
+        className={
+          appearance === 'sidebar'
+            ? sidebarMenuTrigger
+            : compact
+              ? 'size-[30px]'
+              : 'h-9 w-full px-2 text-left'
+        }
       >
         Local files
       </ContextMenu.ButtonTrigger>

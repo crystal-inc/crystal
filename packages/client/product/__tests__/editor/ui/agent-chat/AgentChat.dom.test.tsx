@@ -2190,7 +2190,7 @@ describe('AgentChat compounds', () => {
         <AgentChat.Composer />
       </AgentChat.Provider>,
     );
-    expect(screen.getByText('stripe.com/pricing')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Preview stripe.com/pricing' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Attach link' })).toBeNull();
     await user.click(
       screen.getByRole('button', { name: 'Remove stripe.com/pricing' }),
@@ -3754,7 +3754,7 @@ it.each([
     );
     expect(screen.getAllByText('Visit preview')).toHaveLength(1);
     expect(
-      screen.getAllByRole('button', { name: 'Open' }),
+      screen.getAllByRole('button', { name: 'Show preview' }),
     ).toHaveLength(1);
     if (text?.includes('Done.')) {
       const position = screen
@@ -3819,3 +3819,115 @@ it.each([
   }
   expect(actions.selectModel).toHaveBeenCalledExactlyOnceWith(to);
 });
+
+it(
+  'keeps an action card in the live activity and moves it below the completed reply',
+  () => {
+    const base = value();
+    const event = (
+      seq: number,
+      payload: AgentSessionEventPayload,
+      sessionPath: string[] = [],
+    ): AgentSessionEvent => ({
+      seq,
+      payload,
+      turnId: sessionPath.length ? 'child-turn' : 'ui-turn',
+      sessionPath,
+      createdAt: '2026-11-05T00:00:00Z',
+    });
+    const events = [
+      event(1, { kind: 'turn.started', ordinal: 1 }),
+      event(3, {
+        kind: 'message.completed',
+        step: 0,
+        text: 'The hero is ready.',
+      }),
+      event(
+        4,
+        {
+          kind: 'tool.started',
+          step: 1,
+          toolCallId: 'publish',
+          name: 'show_in_chat',
+          subject: null,
+          count: 0,
+        },
+      ),
+      event(
+        5,
+        {
+          kind: 'artifact.available',
+          toolCallId: 'publish',
+          artifact: {
+            kind: 'ui',
+            component: 'action-card',
+            id: 'ui:milestone',
+            title: 'Visit preview',
+            action: { type: 'open-browser', url: 'https://example.com' },
+            references: [],
+          },
+        },
+      ),
+      event(6, {
+        kind: 'message.completed',
+        step: 1,
+        text: 'The remaining sections are ready.',
+      }),
+    ];
+    const renderTimeline = (events: AgentSessionEvent[]) => {
+      const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, events);
+      const turns = buildAgentChatView({ timeline, pending: [] });
+      return (
+        <AgentChat.Provider
+          value={{
+            ...base,
+            state: { ...base.state, turns, artifacts: timeline.artifacts },
+          }}
+        >
+          <AgentChat.Timeline />
+        </AgentChat.Provider>
+      );
+    };
+    const { rerender } = render(renderTimeline(events));
+    const card = screen.getByText('Visit preview');
+    expect(screen.queryByText(/show_in_chat/)).toBeNull();
+    const before = screen.getByText('The hero is ready.');
+    const after = screen.getByText('The remaining sections are ready.');
+    expect(card.closest('[aria-label="Agent activity"]')).not.toBeNull();
+    expect(
+      before.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      card.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+
+    rerender(
+      renderTimeline([
+        ...events,
+        event(
+          7,
+          {
+            kind: 'tool.completed',
+            toolCallId: 'publish',
+            name: 'show_in_chat',
+            subject: null,
+            count: 0,
+            changedIds: [],
+            lint: null,
+          },
+          ),
+        event(8, { kind: 'turn.completed' }),
+      ]),
+    );
+    const moved = screen.getByText('Visit preview');
+    const reply = screen.getByText('The remaining sections are ready.');
+    expect(screen.queryByText(/show_in_chat/)).toBeNull();
+    expect(moved.closest('[aria-label="Agent activity"]')).toBeNull();
+    expect(
+      reply.compareDocumentPosition(moved) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      screen.getAllByRole('button', { name: 'Show preview' }),
+    ).toHaveLength(1);
+  },
+);

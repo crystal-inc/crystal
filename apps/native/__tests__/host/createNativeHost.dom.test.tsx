@@ -399,7 +399,10 @@ describe('createNativeHost', () => {
     const entries = [{ path: '/Users/example/Clip.mov', kind: 'file' }];
     vi.mocked(invoke).mockResolvedValue(entries);
     vi.mocked(readFile).mockResolvedValue(new Uint8Array([1, 2, 3]));
-    const files = createNativeHost({ enableFileClipboard: true }).files;
+    const files = createNativeHost({
+      enableFileClipboard: true,
+      enableMixedFilePicker: true,
+    }).files;
     const pasted = await files.readClipboardFiles?.();
     expect(invoke).toHaveBeenCalledWith('read_clipboard_file_entries');
     expect(readFile).not.toHaveBeenCalled();

@@ -471,6 +471,7 @@ impl RenderState {
         if !self.chrome.scene_reveals.is_empty() && self.chrome.scene_reveals != next.scene_reveals {
             self.program_effect_occurrences.get_mut().discard_revealed();
             if next.scene_reveals.is_empty() {
+                self.scene_reveal_region.clear();
                 self.scene_presentation.finish();
             }
         }

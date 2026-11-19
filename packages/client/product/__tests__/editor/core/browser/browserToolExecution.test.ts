@@ -24,6 +24,7 @@ function fixture({
   let maximizedPaneId: string | null = null;
   let focusedViewId: string | null = null;
   let accessAllowed = true;
+  let nextGuestStartsLoading = false;
   const panes: EditorPane[] = [];
   const screenshots: unknown[] = [];
   const guests: {
@@ -39,6 +40,8 @@ function fixture({
     async openExternal() {},
     create(options) {
       const listeners = new Set<() => void>();
+      const loading = nextGuestStartsLoading;
+      nextGuestStartsLoading = false;
       const guest: {
         state: BrowserState;
         emit(): void;
@@ -47,7 +50,7 @@ function fixture({
         state: {
           url: options.initialUrl ?? null,
           title: 'My app',
-          loading: false,
+          loading,
           canGoBack: false,
           canGoForward: false,
           error: null,
@@ -55,7 +58,7 @@ function fixture({
           notice: null,
           focused: false,
           profilePersistent: false,
-          documentId: 1,
+          documentId: loading ? 0 : 1,
           picking: false,
           selection: null,
         },
@@ -190,6 +193,9 @@ function fixture({
     requests,
     create,
     open,
+    holdNextLoad() {
+      nextGuestStartsLoading = true;
+    },
     setWorkspaceKey(value: string) {
       currentWorkspaceKey = value;
       paneWorkspaceKeys.set(anchor, value);
@@ -541,6 +547,78 @@ it('captures an existing hidden Space browser without revealing or focusing its 
     result: { views: [{ selected: false, visible: false, focused: false }] },
   });
   expect(f.guests).toHaveLength(1);
+});
+
+it('starts a cold tab and reloads or navigates it without selecting it for the chat agent', async () => {
+  const f = fixture({ managed: true });
+  const url = 'http://localhost:5173/';
+  await f.execute({ action: 'open', url }, 'active');
+  const cold = f.create(url, 'cold')!;
+  const pane = { ...f.panes[0]!, tabs: [...f.panes[0]!.tabs, cold] };
+  f.panes[0] = pane;
+  f.focus('browser:active');
+
+  expect(cold.adapter.browser?.getSession()).toBeNull();
+  f.holdNextLoad();
+  const shot = f.execute(
+    { action: 'screenshot', viewId: 'cold' },
+    'shot',
+    undefined,
+    'background',
+  );
+  await vi.waitFor(() => expect(f.guests[1]?.state.loading).toBe(true));
+  expect(f.screenshots).toHaveLength(1);
+  const guest = f.guests[1]!;
+  guest.state = { ...guest.state, loading: false, documentId: 1 };
+  guest.emit();
+  await expect(shot).resolves.toMatchObject({
+    image,
+    result: { viewId: 'cold', selected: false, focused: false },
+  });
+  const nextUrl = `${url}details`;
+  await expect(
+    f.execute(
+      { action: 'open', viewId: 'cold', url: nextUrl },
+      'navigate',
+      undefined,
+      'background',
+    ),
+  ).resolves.toMatchObject({
+    result: { url: nextUrl, selected: false, visible: false },
+  });
+  const reload = f.execute(
+    { action: 'reload', viewId: 'cold' },
+    'reload',
+    undefined,
+    'background',
+  );
+  await vi.waitFor(() => expect(f.guests[1]?.finishReload).toBeDefined());
+  f.guests[1]!.finishReload!();
+  await expect(reload).resolves.toMatchObject({
+    result: { title: 'Reloaded', focused: false },
+  });
+  expect(f.panes[0]).toBe(pane);
+  expect(f.guests).toHaveLength(2);
+});
+
+it('leaves a hidden tab on its current URL when the host cannot capture it', async () => {
+  const f = fixture({ managed: true });
+  const url = 'http://localhost:5173/';
+  await f.execute({ action: 'open', url }, 'hidden');
+  const pane = { ...f.panes[0]!, hidden: true };
+  f.panes[0] = pane;
+  delete pane.tabs[0]!.adapter.browser!.getSession()!.screenshot;
+
+  await expect(
+    f.execute(
+      { action: 'open', viewId: 'browser:hidden', url: `${url}details` },
+      'navigate',
+      undefined,
+      'background',
+    ),
+  ).rejects.toThrow('screenshot-unavailable');
+  expect(f.guests[0]!.state.url).toBe(url);
+  expect(f.panes[0]).toBe(pane);
 });
 
 it('rejects a completed capture after its tab leaves the workspace', async () => {

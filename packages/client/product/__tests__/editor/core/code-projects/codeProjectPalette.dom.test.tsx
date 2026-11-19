@@ -82,6 +82,7 @@ const actions: TabActions = {
   openPage: vi.fn(),
   createPage: vi.fn(async () => {}),
   openBrowser: vi.fn(() => true),
+  openBrowserPreview: vi.fn(() => true),
   openCodeProject,
   close: vi.fn(),
   closeSpaceTab: vi.fn(),

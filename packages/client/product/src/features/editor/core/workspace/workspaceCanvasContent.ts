@@ -101,6 +101,7 @@ export function restoreWorkspaceCanvasContent(
     viewState: createWorkspaceCanvasViewState(
       resolvedPageId,
       initial,
+      saved.title,
       state.success ? state.data.layersOpen : undefined,
     ),
   };
@@ -111,6 +112,8 @@ export function restoreWorkspaceCanvasContent(
       canvasSession: request.viewState.getSession,
       captureViewState: request.viewState.capture,
       subscribeViewState: request.viewState.subscribe,
+      getMetadata: request.viewState.getMetadata,
+      subscribeMetadata: request.viewState.subscribeMetadata,
       commands: {},
       release() {},
     },

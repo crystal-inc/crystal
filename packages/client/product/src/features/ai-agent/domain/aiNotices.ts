@@ -201,6 +201,8 @@ const TRANSPORT_MESSAGES: Readonly<Record<string, string>> = {
  * for conditions a user can meet.
  */
 const KNOWN_FAILURES: Readonly<Record<string, string>> = {
+  AGENT_DRAFT_TOO_LONG:
+    'This message is too long to send. Attach it as a text file.',
   ATTACHMENT_UPLOAD_UNREADABLE: 'Could not read the attachment. Add it again.',
   ATTACHMENT_UPLOAD_TOO_LARGE: 'The attachment is too large (10 MB limit).',
   ATTACHMENT_UPLOAD_UNSUPPORTED:
@@ -404,6 +406,10 @@ const WAIT_AGENTS_LABELS: ActivityLabels = {
   running: 'Subagents working',
   completed: 'Waited for subagents',
 };
+const BROWSER_ACTIVITY_LABELS: ActivityLabels = {
+  running: 'Using browser',
+  completed: 'Browser activity',
+};
 
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
 const COMMAND_LABELS: ActivityLabels = {
@@ -434,15 +440,22 @@ export function agentToolCardLabel(
     subject: string | null;
     count: number;
     status: AgentToolCardStatus;
+    hasPreview?: boolean;
   }>,
 ): string {
   if (input.name === 'manage_agents') return agentManagementLabel(input);
+  if (input.name === 'browser')
+    return input.hasPreview && input.status === 'completed'
+      ? 'Browser preview'
+      : activityLabelForStatus(BROWSER_ACTIVITY_LABELS, input.status);
   return activityLabelForStatus(
     (input.name === 'wait_agents'
       ? WAIT_AGENTS_LABELS
       : input.name === 'search_images'
         ? IMAGE_SEARCH_LABELS
-        : NATIVE_TOOL_LABELS[input.name]) ?? {
+        : Object.hasOwn(NATIVE_TOOL_LABELS, input.name)
+          ? NATIVE_TOOL_LABELS[input.name]
+          : undefined) ?? {
       running: agentToolRunningLabel(input),
     },
     input.status,
@@ -491,10 +504,15 @@ function agentToolRunningLabel({
   subject: string | null;
 }>): string {
   if (AGENT_IMAGE_TOOLS.includes(name)) return AGENT_IMAGE_TOOL_LABEL;
-  if (name.startsWith('native:')) return 'Using tool';
   switch (name) {
+    case 'assets':
+      return 'Checking assets';
     case 'read':
       return subject ? `Reading: ${subject}` : 'Reading page';
+    case 'find_context':
+      return 'Searching canvas';
+    case 'inspect':
+      return 'Inspecting canvas';
     case 'edit':
       return 'Editing';
     case 'guide':
@@ -514,7 +532,7 @@ function agentToolRunningLabel({
     case 'ask_parent':
       return 'Asking for clarification';
     default:
-      return subject ? `${name}: ${subject}` : name;
+      return 'Using tool';
   }
 }
 

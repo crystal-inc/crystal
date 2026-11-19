@@ -261,6 +261,7 @@ function setup(
   initialSelection: string[] = [],
   opts: {
     hitTestLabel?: (x: number, y: number) => string | null;
+    hitTestWorkingIndicator?: (x: number, y: number) => string | null;
     hitTestLabelDistance?: (x: number, y: number) => number | null;
     editingPath?: boolean;
     initializeHandler?: boolean;
@@ -413,10 +414,12 @@ function setup(
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
-      name === 'containerLabels' && opts.hitTestLabel
+      name === 'containerLabels' &&
+      (opts.hitTestLabel || opts.hitTestWorkingIndicator)
         ? {
-            hitTestLabel: opts.hitTestLabel,
+            hitTestLabel: opts.hitTestLabel ?? (() => null),
             hitTestLabelDistance: opts.hitTestLabelDistance,
+            hitTestWorkingIndicator: opts.hitTestWorkingIndicator,
           }
         : undefined,
     requestRender: vi.fn(),
@@ -1424,6 +1427,17 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
 });
 
 describe('SelectionHandler — container label is a grab surface', () => {
+  it('highlights the indicator frame without selecting it', () => {
+    const point = { clientX: 410, clientY: 385 };
+    const { handler, state, canvas } = setup([], {
+      hitTestWorkingIndicator: (x, y) => (x === 410 && y === 385 ? 'f' : null),
+    });
+    handler.onPointerMove(pointerEvent('pointermove', point), canvas);
+    expect(state.setHovered).toHaveBeenLastCalledWith(nodeSceneTarget('f'));
+    expect(state.select).not.toHaveBeenCalled();
+    handler.destroy();
+  });
+
   // Frame 'f' lives at (400,400)-(500,500). Its name label is painted ABOVE the
   // body; the mock reports a label hit for points just above/around the frame
   // top (y < 400), where the body hit-test itself returns null.
@@ -2470,6 +2484,36 @@ describe('SelectionHandler Auto Layout spacing', () => {
       test.canvas,
     );
   }
+  it.each(['vertical', 'horizontal'] as const)(
+    'moves the whole selection from a %s spacing knob position',
+    async (direction) => {
+      const t = spacing(20, direction);
+      const gap = resolveAutoLayoutCanvasState(t.ctx, { x: 450, y: 450 })!
+        .geometry.gapHandles[0]!;
+      const { x, y } = gap.position;
+      expect(resolveAutoLayoutCanvasState(t.ctx, gap.position)?.editHit?.handle.id)
+        .toBe(gap.id);
+      t.state.select([nodeSceneTarget('a'), nodeSceneTarget('f')], 'preview');
+
+      await send(t, 'pointermove', x, y);
+      expect(t.handler.autoLayoutPointer?.target ?? null).toBeNull();
+      await send(t, 'pointerdown', x, y);
+      expect(t.handler.autoLayoutPointer?.activeHit ?? null).toBeNull();
+      await send(t, 'pointermove', x + 67, y + 52);
+      await send(t, 'pointerup', x + 67, y + 52);
+
+      const a = t.graph.getNode('a')!.components.transform;
+      const f = t.graph.getNode('f')!.components.transform;
+      expect(a.x).toBeGreaterThan(0);
+      expect(a.y).toBeGreaterThan(0);
+      expect({ x: f.x - 400, y: f.y - 400 }).toEqual({ x: a.x, y: a.y });
+      expect(t.selectedIds).toEqual(new Set(['a', 'f']));
+      expect(padding(t)).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+      expect(t.graph.getChildIds('f')).toEqual(['c', 'd']);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      t.handler.destroy();
+    },
+  );
   it.each([
     ['padding:left', 410, 425],
     ['gap:main:0:1', 500, 425],

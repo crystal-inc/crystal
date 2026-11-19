@@ -127,7 +127,8 @@ function fixture(
       return (id) => snapshot.get(id) ?? null;
     },
     getRootIds: () => ['frame'],
-    getFrameLabel: (id) => {
+    setWorkingFrames: () => {},
+    getWorkingIndicator: (id) => {
       const quad = geometry.get(id);
       if (!quad) return null;
       const resolved = resolveBoxLabelPlacementFromCorners(quad, {
@@ -137,12 +138,15 @@ function fixture(
       });
       if (!resolved) return null;
       const placement = projectBoxLabelPlacement(resolved, viewport);
-      return {
-        worldPlacement: resolved,
-        placement,
-        bounds: boxLabelBounds(placement, { width: 70, height: 13 }),
-        opacity: 1,
-      };
+      return containerLabelAccessoryPlacement(
+        {
+          worldPlacement: resolved,
+          placement,
+          bounds: boxLabelBounds(placement, { width: 70, height: 13 }),
+          opacity: 1,
+        },
+        8,
+      );
     },
     getFrameIds: (ids) =>
       ids.filter((id) => id === 'frame' && geometry.has(id)),
@@ -672,11 +676,12 @@ describe('live canvas chrome', () => {
         loader.placement.kind === 'screen' &&
         loader.placement.worldAnchor[0] === 110,
     )!;
-    const readLabel = f.source.getFrameLabel;
-    f.source.getFrameLabel = (id) => (id === 'second' ? null : readLabel(id));
+    const readLabel = f.source.getWorkingIndicator;
+    f.source.getWorkingIndicator = (id) =>
+      id === 'second' ? null : readLabel(id);
     f.refreshLabels();
     expect(loaders()).toEqual([shared]);
-    f.source.getFrameLabel = readLabel;
+    f.source.getWorkingIndicator = readLabel;
     f.refreshLabels();
     expect(loaders()).toHaveLength(2);
     f.emit({ kind: 'turn.completed' }, 'child-turn-0');
@@ -1216,6 +1221,49 @@ it('leaves ordinary pointer and keyboard input idle once agent presentation has 
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it.each([
+  { name: 'starts a queued reveal when layout arrives late', delayMs: 160, active: true },
+  { name: 'ignores layout after the pending reveal expires', delayMs: 1600, active: false },
+])('$name', ({ delayMs, active }) => {
+  const f = fixture();
+  const readPresentation = vi.fn(() => ({
+    frames: f.geometry.has('section')
+      ? [
+          {
+            nodeId: 'section',
+            ancestorIds: ['frame'],
+            fromHeight: 0,
+            toHeight: 100,
+          },
+        ]
+      : [],
+    inserted: [],
+  }));
+  f.source.captureChanges = () => readPresentation;
+  f.before();
+  f.canonical({
+    ...receipt,
+    phase: 'applied',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+    nodeIds: ['section'],
+    delivery: 'live',
+  });
+  vi.advanceTimersByTime(delayMs);
+  expect(readPresentation).toHaveBeenCalledTimes(1);
+  expect(f.revealPaint()).toEqual([]);
+
+  f.geometry.set('section', box(100));
+  f.changed();
+  const readsAfterLayout = active ? 2 : 1;
+  expect(readPresentation).toHaveBeenCalledTimes(readsAfterLayout);
+  expect(f.revealPaint()).toEqual(
+    active ? [{ nodeId: 'section', clip: 0, opacity: 1 }] : [],
+  );
+  vi.advanceTimersByTime(320);
+  expect(f.revealPaint()).toEqual([]);
+  expect(readPresentation).toHaveBeenCalledTimes(readsAfterLayout);
+});
+
 it('keeps animation identity through geometry retarget, theme, reduced motion and renderer replacement', () => {
   const f = fixture();
   f.before();
@@ -1275,13 +1323,12 @@ it('publishes rotated label eligibility and opacity with a world anchor, without
     opacity: 0.4,
   };
   let visible = true;
-  f.source.getFrameLabel = () => (visible ? label : null);
+  const accessory = containerLabelAccessoryPlacement(label, 8);
+  f.source.getWorkingIndicator = () => (visible ? accessory : null);
   f.emit({ kind: 'turn.started', ordinal: 1 });
   f.emit(f.activity('started', 'look'));
   const loader = f.instances().find((item) => item.clipId === 'loader')!;
-  const accessory = containerLabelAccessoryPlacement(label, 8);
   expect(loader).toMatchObject({
-    visibility: 'labels',
     placement: {
       kind: 'screen',
       worldAnchor: [10, 20],
@@ -1382,8 +1429,7 @@ it('keeps start-aligned label edge length out of the fixed screen offset', () =>
   const f = fixture();
   f.emit({ kind: 'turn.started', ordinal: 1 });
   f.emit(f.activity('started', 'look'));
-  const label = f.source.getFrameLabel('frame')!;
-  const accessory = containerLabelAccessoryPlacement(label, 8);
+  const accessory = f.source.getWorkingIndicator('frame')!;
   expect(accessory.worldAnchor).toEqual({ x: 110, y: 20 });
   expect(f.loader.placement).toMatchObject({
     worldAnchor: [110, 20],

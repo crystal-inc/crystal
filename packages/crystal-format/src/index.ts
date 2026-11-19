@@ -36,6 +36,7 @@ export { NODE_TAGS, tagForNode, nodeTypeForTag } from './model/tags';
 export { parse, type ParseOptions, type ParseResult, type ParseDiagnostic } from './text/parse';
 export { print, printSubtree, printOpenTag, type PrintOptions } from './text/print';
 export { bindKeyAttribute } from './text/inlineReferences';
+export { createTextTokenContext } from './text/tokenContext';
 export { printRichText, parseRichText, canonicalizeTextDoc, emptyTextDoc } from './text/richText';
 export { type CrystalPatch, type CrystalPatchOp, opNodeId } from './diff/patch';
 export { isWithinScope, writeScopeAllows, type ParentLookup, type TokenSetWriteGrant, type TokenWriteScope } from './diff/writeScope';

@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DownloadPage from '../../../src/app/download/page';
 
 const base =
@@ -16,10 +16,30 @@ const stable = {
   assets: [blob('aarch64'), blob('x86_64')],
 };
 
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+
+function expectFallbackLinks() {
+  const fallbackBase =
+    'https://github.com/crystal-inc/crystal-releases/releases/download/stable-43615095565';
+  expect(
+    screen.getByRole('link', { name: /Apple Silicon/ }).getAttribute('href'),
+  ).toBe(`${fallbackBase}/Crystal_2.0.0_darwin-aarch64.dmg`);
+  expect(screen.getByRole('link', { name: /Intel/ }).getAttribute('href')).toBe(
+    `${fallbackBase}/Crystal_2.0.0_darwin-x86_64.dmg`,
+  );
+  expect(screen.queryByRole('link', { name: 'Try again' })).toBeNull();
+  expect(
+    screen.queryByText('The Mac installers are temporarily unavailable.'),
+  ).toBeNull();
+}
 
 describe('DownloadPage', () => {
   it('links both Mac chips to the current stable release installers', async () => {
@@ -38,6 +58,7 @@ describe('DownloadPage', () => {
         cf: expect.objectContaining({ cacheEverything: true }),
       }),
     );
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -71,14 +92,21 @@ describe('DownloadPage', () => {
         ],
       },
     ],
-  ])('shows a retry for %s', async (_label, release) => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(release)));
+  ])(
+    'keeps both fallback installers available for %s',
+    async (_label, release) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(release)));
+      render(await DownloadPage());
+      expectFallbackLinks();
+    },
+  );
+
+  it('keeps both fallback installers available when GitHub rate limits the Worker', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({}, { status: 403 })),
+    );
     render(await DownloadPage());
-    expect(
-      screen.queryByRole('link', { name: /Apple Silicon|Intel/ }),
-    ).toBeNull();
-    expect(
-      screen.getByRole('link', { name: 'Try again' }).getAttribute('href'),
-    ).toBe('/download');
+    expectFallbackLinks();
   });
 });

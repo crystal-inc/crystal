@@ -55,6 +55,7 @@ async function startNativeApp(): Promise<void> {
     providerSignInPorts,
     enableBrowser: platform === 'macos',
     enableLocalLibrary: platform === 'macos',
+    enableMixedFilePicker: platform === 'macos',
     enableFileClipboard: platform === 'macos',
     enableColorSampling: platform === 'macos',
     enableNativeDiagnostics: platform === 'macos',

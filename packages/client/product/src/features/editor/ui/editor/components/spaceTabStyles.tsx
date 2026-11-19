@@ -1,4 +1,5 @@
 import { FileBlank, Globe } from '@repo/ui-kit/icons';
+import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 
 /**
  * A pane's tabs are the titlebar's page tabs at pane scale: the same weight,
@@ -28,7 +29,9 @@ export function SpaceTabLabel({
         className='shrink-0 text-[var(--page-tab-resource-icon)]'
         aria-hidden='true'
       />
-      <span className='truncate'>{title}</span>
+      <OverflowFadeText className='[--overflow-fade-width:12px]'>
+        {title}
+      </OverflowFadeText>
     </>
   );
 }

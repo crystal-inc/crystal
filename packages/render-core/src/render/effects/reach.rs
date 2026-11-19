@@ -31,7 +31,8 @@ use crate::render::arrows::ARROWHEAD_LENGTH;
 use crate::scene::paint_data::{Effect, EndpointKind, PointsData, Stroke, StrokePosition};
 
 use super::registry::{
-    claims_bleed_margin, reach_contribution, reads_node_image, wraps_subtree, ReachContribution,
+    claims_bleed_margin, reach_contribution, reads_node_image, shadows_text_glyphs, wraps_subtree,
+    ReachContribution,
 };
 use crate::scene::shape::{Kind, Shape};
 
@@ -275,7 +276,14 @@ fn painted_outset_per_side_where(
             // Displaced per side by the effect's local offset, so a shadow
             // pushed right reaches further right and less far left.
             ReachContribution::OffsetShadowTail => {
-                let grow = effect.spread + blur_write_reach(effect.radius);
+                // Text shadows filter the glyph mask with blur and offset.
+                // Only shape silhouettes apply the authored spread to the source.
+                let spread = if matches!(shape.kind, Kind::Text) && shadows_text_glyphs(effect) {
+                    0.0
+                } else {
+                    effect.spread
+                };
+                let grow = spread + blur_write_reach(effect.radius);
                 let (dx, dy) = effect.offset;
                 fx[0] = fx[0].max((-dx + grow).max(0.0));
                 fx[1] = fx[1].max((-dy + grow).max(0.0));
