@@ -19,7 +19,7 @@
 use skia_safe::{EncodedImageFormat, Matrix};
 
 use crate::export::framing::ExportFraming;
-use crate::render::instances::resolved_painted_outset;
+use crate::render::instances::subtree_painted_outset;
 use crate::render::text::{text_paint_extent, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
@@ -190,7 +190,12 @@ pub(super) fn export_bounds(
             // actually land rather than around an upright rectangle beside them.
             parent.concat(&local_affine(&eff)).map_rect_aabb_ltrb(l, t, r, b)
         });
-        if let Some(aabb) = node_aabb.map(|b| b.outset(resolved_painted_outset(pool, shape))) {
+        let reach = if contents_only {
+            crate::render::instances::resolved_painted_outset(pool, shape)
+        } else {
+            subtree_painted_outset(pool, shape, modifiers, text_layout)
+        };
+        if let Some(aabb) = node_aabb.map(|b| b.outset(reach)) {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
                     None => (aabb.x, aabb.y, aabb.x + aabb.w, aabb.y + aabb.h),

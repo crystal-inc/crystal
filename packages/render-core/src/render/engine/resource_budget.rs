@@ -89,6 +89,7 @@ impl RenderState {
         self.direct_paint_plan = None;
         self.snapshot_pool.clear();
         self.retained_text_layout.clear();
+        *self.variant_bounds.get_mut() = Default::default();
         self.text_layout.clear();
         self.text_override_layout.clear();
         self.resource_needs = Default::default();

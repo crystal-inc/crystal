@@ -2,9 +2,9 @@ import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { emptyDocument, parentKey } from '../model/document';
+import { emptyDocument, parentKey, projectRenderScope, restrictToRenderScope, type RenderScope } from '../model/document';
 import { canonicalProgramDefinition, programsById } from '../model/programs';
-import type { CrystalDocument } from '../model/types';
+import type { CrystalDocument, CrystalNode } from '../model/types';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
 
@@ -42,14 +42,49 @@ export function programsFromRegistry(registry: ProgramRegistry): ReadonlyMap<str
   return programsById(registry.list().map(canonicalProgramDefinition));
 }
 
-export function fromWorkspace(workspace: WorkspaceDoc): CrystalDocument {
+function workspaceMetadata(workspace: WorkspaceDoc): CrystalDocument {
   const tokens = tokenSetsFromStore(workspace.tokenStore);
-  let doc: CrystalDocument = {
+  return {
     ...emptyDocument(),
     ...tokens,
     programs: programsFromRegistry(workspace.programs),
     pages: workspace.getPages().map((page) => ({ id: page.id, name: page.name })),
   };
+}
+
+export function fromWorkspace(workspace: WorkspaceDoc): CrystalDocument {
+  let doc = workspaceMetadata(workspace);
   for (const page of workspace.getPages()) doc = fromSceneGraph(page.sceneGraph, page.id, doc);
   return doc;
+}
+
+/** Project only the requested layout islands, preserving document-wide Tokens and Programs. */
+export function fromWorkspaceRenderScope(workspace: WorkspaceDoc, scope: RenderScope): CrystalDocument {
+  const metadata = workspaceMetadata(workspace);
+  const pages = workspace.getPages();
+  const graphs = new Map(pages.map(page => [page.id, page.sceneGraph]));
+  const projected = new Map<string, CrystalNode>();
+  let ambiguous = false;
+  const node = (id: string) => {
+    const previous = projected.get(id);
+    if (previous) return previous;
+    let found: CrystalNode | undefined;
+    for (const [pageId, graph] of graphs) {
+      const value = graph.getNode(id);
+      if (!value) continue;
+      if (found) { ambiguous = true; break; }
+      found = crystalNodeFromBaseNode(value, pageId);
+    }
+    if (found) projected.set(id, found);
+    return found;
+  };
+  const content = projectRenderScope(metadata.pages, node, key => {
+    const isPage = key.startsWith('page:');
+    const id = key.slice(5);
+    const pageId = isPage ? id : projected.get(id)?.pageId;
+    const children = pageId === undefined ? undefined : graphs.get(pageId)?.getChildIds(isPage ? null : id);
+    return children?.length ? children : undefined;
+  }, scope);
+  // The format's full traversal owns precedence for legacy colliding IDs.
+  return ambiguous ? restrictToRenderScope(fromWorkspace(workspace), scope) : { ...metadata, ...content };
 }

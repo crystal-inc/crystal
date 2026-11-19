@@ -1,5 +1,5 @@
-import { useRef, useSyncExternalStore } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   getWorkspaceEditAuthority,
@@ -63,7 +63,8 @@ export function E2EBridge() {
     authority?.getSnapshot ?? getLocalEditStatus,
     authority?.getSnapshot ?? getLocalEditStatus,
   );
-  useMountEffect(() => installE2EPerfProbe(getCurrentDoc));
+  const agent = useOptionalAgentSessionService();
+  useEffect(() => installE2EPerfProbe(getCurrentDoc, agent), [agent]);
   const viewportInputRef = useRef<HTMLInputElement>(null);
   const clipboardInputRef = useRef<HTMLInputElement>(null);
   const completionInputRef = useRef<HTMLInputElement>(null);

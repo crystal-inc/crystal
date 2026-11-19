@@ -7,11 +7,11 @@ import {
   type RecordV2,
 } from './encodeDeltaBuffer';
 import {
-  appendTo,
   arraysEqual,
   preserveReceiverRootOrder,
   type DeltaWireRegistry,
 } from './deltaWireRegistry';
+import { DeltaArrivals } from './DeltaArrivals';
 import { orderedEffectiveChildEntries } from '../preview/mergeLocalScene';
 
 /**
@@ -266,7 +266,7 @@ export function serializeOverlayIncremental(
   const records: RecordV2[] = [];
   const affectedParents = new Set<string | null>();
   /** Ids newly arrived under each parent, in UPSERT emission order. */
-  const arrivals = new Map<string | null, string[]>();
+  const arrivals = new DeltaArrivals(registry);
 
   // The CURRENT overlay-affected set + its emit state.
   const plan = ctx.overlayChanged
@@ -330,7 +330,7 @@ export function serializeOverlayIncremental(
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
   for (const id of plan.left) {
     considered.add(id);
-    restoreFromOverlay(
+    emitEffectiveUpsert(
       localScene,
       registry,
       id,
@@ -343,20 +343,6 @@ export function serializeOverlayIncremental(
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
   for (const nodeId of committedChanged) {
     if (plan.has(nodeId)) continue; // already handled via the overlay pass.
-    const effective = localScene.getEffectiveNode(nodeId);
-    if (effective === undefined) {
-      // Removed (or hidden, but hidden is in `current` so this is a real
-      // removal). REMOVE if it was emitted.
-      if (registry.isInterned(nodeId)) {
-        const removeId = registry.internedId(nodeId);
-        if (removeId !== undefined) {
-          affectedParents.add(registry.parentOf.get(nodeId) ?? null);
-          records.push({ op: OPS.REMOVE, removeId });
-          registry.retireSubtree(nodeId);
-        }
-      }
-      continue;
-    }
     emitEffectiveUpsert(
       localScene,
       registry,
@@ -372,7 +358,7 @@ export function serializeOverlayIncremental(
       localScene,
       registry,
       parent,
-      arrivals.get(parent),
+      arrivals.childrenOf(parent),
       records,
       ctx.hasForeignRoots,
     );
@@ -401,9 +387,10 @@ function emitEffectiveUpsert(
   registry: DeltaWireRegistry,
   id: string,
   records: RecordV2[],
-  arrivals: Map<string | null, string[]>,
+  arrivals: DeltaArrivals,
   affectedParents: Set<string | null>,
 ): void {
+  if (arrivals.includes(id)) return;
   const node = localScene.getEffectiveNode(id);
   if (node === undefined) {
     // Hidden (or otherwise gone from the merged view) → REMOVE if emitted.
@@ -420,13 +407,11 @@ function emitEffectiveUpsert(
   const oldParent = registry.parentOf.get(id) ?? null;
 
   records.push({ op: OPS.UPSERT, node, parentId: parent });
-  registry.intern(id);
 
   if (!wasEmitted || oldParent !== parent) {
     if (wasEmitted) affectedParents.add(oldParent);
     affectedParents.add(parent);
-    appendTo(arrivals, parent, id);
-    registry.parentOf.set(id, parent);
+    arrivals.record(id, parent);
     if (!wasEmitted)
       emitUninternedEffectiveDescendants(
         localScene,
@@ -446,61 +431,6 @@ function emitEffectiveUpsert(
 }
 
 /**
- * An id that LEFT the overlay-affected set (override / reparent / reorder
- * released, or a ghost removed). Restore it to its COMMITTED state:
- * - committed node present → UPSERT it under its committed parent (drops the
- *   override / reparent override; the pool re-links it if the parent changed).
- * - committed node absent (it was a ghost) → REMOVE.
- */
-function restoreFromOverlay(
-  localScene: LocalScene,
-  registry: DeltaWireRegistry,
-  id: string,
-  records: RecordV2[],
-  arrivals: Map<string | null, string[]>,
-  affectedParents: Set<string | null>,
-): void {
-  // Re-reading through the effective view (the id is no longer overlay-keyed,
-  // so this returns the committed node / parent) keeps a single merge path.
-  const node = localScene.getEffectiveNode(id);
-  if (node === undefined) {
-    // Vanished ghost.
-    if (!registry.isInterned(id)) return;
-    const removeId = registry.internedId(id);
-    if (removeId === undefined) return;
-    affectedParents.add(registry.parentOf.get(id) ?? null);
-    records.push({ op: OPS.REMOVE, removeId });
-    registry.retireSubtree(id);
-    return;
-  }
-  const parent = localScene.getEffectiveParentId(id) ?? null;
-  const wasEmitted = registry.isInterned(id);
-  const oldParent = registry.parentOf.get(id) ?? null;
-  records.push({ op: OPS.UPSERT, node, parentId: parent });
-  registry.intern(id);
-  if (!wasEmitted || oldParent !== parent) {
-    if (wasEmitted) affectedParents.add(oldParent);
-    affectedParents.add(parent);
-    appendTo(arrivals, parent, id);
-    registry.parentOf.set(id, parent);
-    if (!wasEmitted)
-      emitUninternedEffectiveDescendants(
-        localScene,
-        registry,
-        id,
-        records,
-        arrivals,
-        affectedParents,
-      );
-  } else {
-    affectedParents.add(parent);
-  }
-  if (localScene.getEffectiveChildEntries(id).length > 0) {
-    affectedParents.add(id);
-  }
-}
-
-/**
  * DFS sweep under a freshly-arrived node, emitting every not-yet-interned
  * EFFECTIVE descendant (reads `getEffectiveChildEntries` so hides / ghost
  * children are honored). The overlay mirror of `emitUninternedDescendants`.
@@ -510,15 +440,13 @@ function emitUninternedEffectiveDescendants(
   registry: DeltaWireRegistry,
   parentId: string,
   records: RecordV2[],
-  arrivals: Map<string | null, string[]>,
+  arrivals: DeltaArrivals,
   affectedParents: Set<string | null>,
 ): void {
   for (const entry of orderedEffectiveChildEntries(localScene, parentId)) {
     if (!registry.isInterned(entry.id)) {
       records.push({ op: OPS.UPSERT, node: entry.node, parentId });
-      registry.intern(entry.id);
-      registry.parentOf.set(entry.id, parentId);
-      appendTo(arrivals, parentId, entry.id);
+      arrivals.record(entry.id, parentId);
       affectedParents.add(parentId);
     }
     emitUninternedEffectiveDescendants(

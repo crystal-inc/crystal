@@ -271,6 +271,15 @@ describe('computePassBreakdown', () => {
 });
 
 describe('computeFrameTimeStats', () => {
+  it('counts fresh native work on an idle shell tick and ignores repeated reads on rendering ticks', () => {
+    const sample = frame({ tilePaintUs: 22000 });
+    const received = { ...sample, rendered: false, nativeObservation: { core: true, gpu: false, missed: 0 } };
+    const repeated = { ...sample, rendered: true, nativeObservation: { core: false, gpu: false, missed: 0 } };
+    expect(computeFrameTimeStats([received, repeated, repeated]).frameMs).toEqual([22]);
+    expect(captureSpike(received, 0)).not.toBeNull();
+    expect(captureSpike(repeated, 0)).toBeNull();
+  });
+
   // The series is RENDER COST (Σ passes), not `totalFrameUs` (which counts the idle
   // gap before a render-on-demand wake). A single pass stands in for the cost here.
   it('converts render cost (Σ passes) → ms series and reports p50/p95/max', () => {

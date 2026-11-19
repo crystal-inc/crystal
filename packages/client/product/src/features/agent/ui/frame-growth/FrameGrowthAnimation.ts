@@ -58,6 +58,9 @@ export function createFrameGrowthAnimation() {
       }
     },
     sample,
+    get active() {
+      return frames.size > 0;
+    },
     fraction(id: string, now: number) {
       const frame = frames.get(id);
       return frame ? Math.min(1, height(frame, now) / frame.toHeight) : 1;

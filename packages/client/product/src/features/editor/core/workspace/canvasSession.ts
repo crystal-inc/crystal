@@ -11,6 +11,7 @@ import type { LocalScene } from '@repo/engine/scene';
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
 import {
   getEffectiveSceneNodeFrom,
+  subscribeEffectiveSceneChangesFrom,
   subscribeEffectiveSceneNodeFrom,
   subscribeEffectiveSceneNodesFrom,
   type EffectiveSceneNodeSource,
@@ -178,6 +179,10 @@ export function createCanvasSession(options: CanvasSessionOptions) {
       isCurrent()
         ? getEffectiveSceneNodeFrom(effectiveSource, nodeId)
         : undefined,
+    subscribeEffectiveScene: (listener: () => void) =>
+      options.signal.aborted
+        ? () => {}
+        : subscribeEffectiveSceneChangesFrom(effectiveSource, listener),
     subscribeEffectiveNode: (nodeId: NodeId, listener: () => void) =>
       options.signal.aborted
         ? () => {}
@@ -252,6 +257,7 @@ export interface CanvasSession {
   getEngine(): CanvasEngineResetPort | null;
   getLocalScene(): LocalScene | null;
   getEffectiveNode(nodeId: NodeId): BaseNode | undefined;
+  subscribeEffectiveScene(listener: () => void): () => void;
   subscribeEffectiveNode(nodeId: NodeId, listener: () => void): () => void;
   subscribeEffectiveNodes(
     nodeIds: Iterable<NodeId>,

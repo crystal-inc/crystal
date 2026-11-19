@@ -14,6 +14,10 @@ import { createHarness, type Harness } from '../../../harness/index.ts';
  * TS engine stage time, render-core time, input dispatch time.
  *
  *   CRYSTAL_PERF_SCENES=modern-100k,mixed-100k   scenes to run (default both)
+ *   CRYSTAL_PERF_BOARDS=400                      build the first 400 boards of the named fixture
+ *   CRYSTAL_PERF_AGENT_EDIT=1                  run gestures during a hosted scripted edit
+ *   CRYSTAL_PERF_STAGED_INSERT=1               compare matched twenty-node insertions during pan, zoom and drag
+ *   CRYSTAL_PERF_AGENT_LOADING=1               compare gestures with three working frames
  *   CRYSTAL_PERF_OUT=<file.json>                 where the report is written
  *   CRYSTAL_PERF_STEPS=pan,drag-all              measure only steps whose
  *                                                 label contains one of these
@@ -56,9 +60,6 @@ const SKIP = (process.env.CRYSTAL_PERF_SKIP ?? '')
   .map((step) => step.trim())
   .filter(Boolean);
 
-/** Where the scene's first root sits on the canvas, clear of the side panels. */
-/** Where the world origin sits on the canvas; `y` rises on a short canvas. */
-const ORIGIN = { x: 420, y: 140 };
 /**
  * A world point well inside the first board / a grid cell of every perf scene.
  * Not the first root's corner: with a selection, a press there lands on the
@@ -66,7 +67,7 @@ const ORIGIN = { x: 420, y: 140 };
  */
 const FIRST_ROOT_POINT = { x: 650, y: 900 } as const;
 const FRAME_MS = 16;
-/** Wheel event spacing: a 120 Hz trackpad. */
+/** Requested tick spacing. The AppKit driver can deliver events further apart. */
 const WHEEL_MS = 8;
 
 interface CanvasRect {
@@ -90,6 +91,7 @@ interface ProbeWindow {
       nodes: number;
       roots: number;
       selected: number;
+      singleSelectedId: string | null;
       viewport: { x: number; y: number; scale: number };
       firstRoot: { x: number; y: number } | null;
       origin: string;
@@ -98,8 +100,21 @@ interface ProbeWindow {
       rendererFailures: readonly string[];
       accessibilityMirror: boolean;
     };
-    start(label: string): void;
-    stop(): unknown;
+    armAgentEdit(input: 'wheel' | 'pointerdown'): Promise<void>;
+    finishAgentEdit(): { applied: number; targets: number; inputBefore: number; inputAfter: number };
+    armStagedInsert(agent: boolean, input: 'wheel' | 'pointerdown'): void;
+    finishStagedInsert(): Promise<number>;
+    resizeState(ids?: string[]): {
+      boxes: (CanvasRect & { id: string })[];
+      selected: string[];
+      undoDepth: number;
+      undoLabel: string | null;
+    };
+    beginAgentLoading(targets: string[]): void;
+    workingAgentFrames(): string[];
+    endAgentLoading(): boolean;
+    start(label: string): Promise<void>;
+    stop(): Promise<unknown>;
   };
   __crystalPerfLoad?: { done: boolean; result?: unknown; error?: string };
 }
@@ -307,6 +322,11 @@ describe('canvas performance rig', function () {
   // Building a 100k-node scene into a local file alone takes minutes.
   this.timeout(60 * 60_000);
   for (const sceneId of SCENES) {
+    // The board center lies in the gutter. Anchor inside the first photo-backed card.
+    const agentEditing = process.env.CRYSTAL_PERF_AGENT_EDIT === '1';
+    // The scripted agent inserts its card over the first chart. Both drag arms
+    // must grab the same authored content, outside that insertion.
+    const grab = /^(effects|modern)-/.test(sceneId) ? { x: agentEditing ? 760 : 120, y: 220 } : FIRST_ROOT_POINT;
     it(`measures ${sceneId}`, async function () {
       const harness: Harness = createHarness();
       // A step over a huge selection can hold the page for minutes; the probe
@@ -316,7 +336,7 @@ describe('canvas performance rig', function () {
 
       // The harness observes through the accessibility mirror, which the
       // E2E baseline switches on and a user has off: one DOM element per
-      // node. Measured with it off unless the run asks for it.
+      // node. Keep the application default for representative measurements.
       const mirror = process.env.CRYSTAL_PERF_ACCESSIBILITY_MIRROR === '1';
       await browser.execute((enabled: boolean) => {
         (
@@ -325,6 +345,15 @@ describe('canvas performance rig', function () {
       }, mirror);
 
       const report: Record<string, unknown> = { sceneId };
+      const steps: unknown[] = [];
+      report.steps = steps;
+      const save = () => {
+        mkdirSync(dirname(OUT), { recursive: true });
+        const file = OUT.replace(/\.json$/, `.${sceneId}.json`);
+        writeFileSync(file, JSON.stringify(report, null, 2));
+      };
+
+      save();
       const loadStartedAt = Date.now();
       // CRYSTAL_PERF_BUILD_PARTS=n builds a modern scene in n sittings with
       // a reopen between them: WebKit kills a page over its memory limit, and
@@ -333,25 +362,32 @@ describe('canvas performance rig', function () {
         1,
         Number(process.env.CRYSTAL_PERF_BUILD_PARTS ?? 1),
       );
-      const boards = await browser.execute(
+      const sceneBoards = await browser.execute(
         (id: string) =>
           (window as unknown as ProbeWindow).__crystalPerf!.sceneBoards(id),
         sceneId,
       );
-      if (parts > 1 && boards !== null) {
-        const reopens: number[] = [];
+      const requestedBoards = Number(process.env.CRYSTAL_PERF_BOARDS ?? sceneBoards);
+      if (sceneBoards !== null && (!Number.isInteger(requestedBoards) || requestedBoards < 1 || requestedBoards > sceneBoards))
+        throw new Error(`Requested ${requestedBoards} boards from a ${sceneBoards}-board fixture`);
+      if (sceneBoards !== null && (parts > 1 || requestedBoards < sceneBoards)) {
+        const segments: { fromBoard: number; toBoard: number; load?: unknown; reopenedMs?: number }[] = [];
+        report.build = { requestedBoards, sceneBoards, segments };
         for (let index = 0; index < parts; index++) {
-          const fromBoard = Math.floor((boards * index) / parts);
-          const toBoard = Math.floor((boards * (index + 1)) / parts);
-          report.load = await loadScene(sceneId, { fromBoard, toBoard });
-          if (index < parts - 1)
-            reopens.push(
-              await reopen((report.load as { nodes: number }).nodes, mirror),
-            );
+          const fromBoard = Math.floor((requestedBoards * index) / parts);
+          const toBoard = Math.floor((requestedBoards * (index + 1)) / parts);
+          if (fromBoard === toBoard) continue;
+          const segment: (typeof segments)[number] = { fromBoard, toBoard };
+          segments.push(segment);
+          save();
+          report.load = segment.load = await loadScene(sceneId, { fromBoard, toBoard });
+          save();
+          if (index < parts - 1) segment.reopenedMs = await reopen((report.load as { nodes: number }).nodes, mirror);
+          save();
         }
-        report.buildReopenMs = reopens;
       } else report.load = await loadScene(sceneId);
       report.loadWallMs = Date.now() - loadStartedAt;
+      save();
       // CRYSTAL_PERF_REOPEN=1 reloads the app so the steps run on the file as
       // a user meets it — opened from disk — not on a scene the editor watched
       // being written (with that session's history and pending geometry).
@@ -363,19 +399,15 @@ describe('canvas performance rig', function () {
       await browser.pause(3000);
       const canvas = await canvasRect();
       report.canvas = canvas;
-      // A short canvas (a browser window) cannot show the first board's grab
-      // point at the usual origin: lift the scene until the drags fit.
-      ORIGIN.y = Math.min(140, canvas.height - FIRST_ROOT_POINT.y - 200);
+      // Keep the authored grab point in the working area at every scale.
+      const center = { x: canvas.width / 2, y: canvas.height / 2 };
+      let origin = center;
+      const frameFirstBoard = (scale: number) => {
+        origin = { x: center.x - grab.x * scale, y: center.y - grab.y * scale };
+        return setViewport(origin.x, origin.y, scale);
+      };
       report.document = await state();
       report.accountEdition = process.env.CRYSTAL_E2E_ACCOUNT_EDITION ?? 'pro';
-
-      const steps: unknown[] = [];
-      report.steps = steps;
-      const save = () => {
-        mkdirSync(dirname(OUT), { recursive: true });
-        const file = OUT.replace(/\.json$/, `.${sceneId}.json`);
-        writeFileSync(file, JSON.stringify(report, null, 2));
-      };
 
       // Held inside the canvas: the window, and so the canvas, follows the
       // display the run happens on, and a pointer past it is refused.
@@ -383,8 +415,8 @@ describe('canvas performance rig', function () {
         Math.round(Math.min(Math.max(value, start + 2), start + extent - 2));
       const at = (dx: number, dy: number) =>
         viewportPoint(
-          within(canvas.x + ORIGIN.x + dx, canvas.x, canvas.width),
-          within(canvas.y + ORIGIN.y + dy, canvas.y, canvas.height),
+          within(canvas.x + origin.x + dx, canvas.x, canvas.width),
+          within(canvas.y + origin.y + dy, canvas.y, canvas.height),
         );
 
       /** Run `drive` between the probe's start and stop; record the summary. */
@@ -392,62 +424,90 @@ describe('canvas performance rig', function () {
         label: string,
         drive: () => Promise<void>,
         settleMs = 600,
-      ): Promise<void> => {
-        if (SKIP.some((skip) => label.includes(skip))) return;
+      ): Promise<boolean> => {
+        if (SKIP.some((skip) => label.includes(skip))) return false;
         if (ONLY.length > 0 && !ONLY.some((only) => label.includes(only))) {
           await drive();
           await browser.pause(settleMs);
-          return;
-        }
-        await browser.execute((name: string) => {
-          (window as unknown as ProbeWindow).__crystalPerf!.start(name);
-        }, label);
-        const profiled =
-          CPU_PROFILE_DIR !== null &&
-          CPU_PROFILE_STEPS.some((step) => label.includes(step));
-        if (profiled) {
-          await cdp('Profiler.enable');
-          await cdp('Profiler.setSamplingInterval', { interval: 200 });
-          await cdp('Profiler.start');
+          return true;
         }
         const startedAt = Date.now();
-        let failure: string | undefined;
-        try {
-          await drive();
-        } catch (error) {
-          failure = String(error);
-        }
-        if (profiled) {
-          const { profile } = (await cdp('Profiler.stop')) as {
-            profile: unknown;
-          };
-          mkdirSync(CPU_PROFILE_DIR!, { recursive: true });
-          writeFileSync(
-            resolve(
-              CPU_PROFILE_DIR!,
-              `${sceneId}.${label.replace(/[^a-z0-9.-]+/gi, '-')}.cpuprofile`,
-            ),
-            JSON.stringify(profile),
-          );
-        }
-        await browser.pause(settleMs);
-        // As JSON text: WebDriver refuses a result holding a non-finite
-        // number, and a summary of a stalled step can hold one.
-        const summary: unknown = JSON.parse(
-          await browser.execute(() =>
-            JSON.stringify(
-              (window as unknown as ProbeWindow).__crystalPerf!.stop(),
-            ),
-          ),
-        );
-        steps.push({
-          label,
-          wallMs: Date.now() - startedAt,
-          state: await state(),
-          failure,
-          summary,
-        });
+        const step: {
+          label: string;
+          wallMs?: number;
+          summary?: unknown;
+          state?: Awaited<ReturnType<typeof state>>;
+          failure?: string;
+        } = { label };
+        steps.push(step);
         save();
+        try {
+          await browser.execute((name: string) =>
+            (window as unknown as ProbeWindow).__crystalPerf!.start(name), label);
+          const profiled =
+            CPU_PROFILE_DIR !== null &&
+            CPU_PROFILE_STEPS.some((step) => label.includes(step));
+          if (profiled) {
+            await cdp('Profiler.enable');
+            await cdp('Profiler.setSamplingInterval', { interval: 200 });
+            await cdp('Profiler.start');
+          }
+          try {
+            await drive();
+          } catch (error) {
+            step.failure = String(error);
+            save();
+          }
+          if (profiled) {
+            const { profile } = (await cdp('Profiler.stop')) as {
+              profile: unknown;
+            };
+            mkdirSync(CPU_PROFILE_DIR!, { recursive: true });
+            writeFileSync(
+              resolve(
+                CPU_PROFILE_DIR!,
+                `${sceneId}.${label.replace(/[^a-z0-9.-]+/gi, '-')}.cpuprofile`,
+              ),
+              JSON.stringify(profile),
+            );
+          }
+          await browser.pause(settleMs);
+          // As JSON text: WebDriver refuses a result holding a non-finite
+          // number, and a summary of a stalled step can hold one.
+          const summary: unknown = JSON.parse(
+            await browser.execute(async () =>
+              JSON.stringify(
+                await (window as unknown as ProbeWindow).__crystalPerf!.stop(),
+              ),
+            ),
+          );
+          step.summary = summary;
+          step.state = await state();
+          if (step.failure) throw new Error(step.failure);
+          if (label.includes('-staged-')) {
+            const stages = (summary as { work: { stages: Record<string, unknown> } }).work.stages;
+            const sampled = 'agent.scene-reveal.publish' in stages;
+            if (sampled !== label.includes('-staged-agent-'))
+              throw new Error(`Unexpected staged reveal activity in ${label}: ${sampled}`);
+          }
+          const drag = (summary as { drag?: { moved: number; created: number } }).drag;
+          if (drag) {
+            const minimum = label.includes('-many') || label.includes('-all') ? 2 : 1;
+            const changed = label.startsWith('alt-drag') ? drag.created : drag.moved;
+            const stages = (summary as { work: { stages: Record<string, unknown> } }).work.stages;
+            if (!('drag.sample' in stages))
+              throw new Error(`The press during ${label} did not drive the node drag gesture`);
+            if (changed < minimum)
+              throw new Error(`Expected at least ${minimum} selected nodes to ${label.startsWith('alt-drag') ? 'duplicate' : 'move'} during ${label}, observed ${changed}`);
+          }
+        } catch (error) {
+          step.failure ??= String(error);
+          throw new Error(step.failure, { cause: error });
+        } finally {
+          step.wallMs = Date.now() - startedAt;
+          save();
+        }
+        return true;
       };
 
       /** Press at the first root and move `frames` steps, one per frame. */
@@ -455,16 +515,18 @@ describe('canvas performance rig', function () {
         scale: number,
         frames: number,
         holding?: 'Alt',
+        start = at(grab.x * scale, grab.y * scale),
       ): Promise<void> => {
         const composer = harness.input.sequence();
-        const grabX = FIRST_ROOT_POINT.x * scale;
-        const grabY = FIRST_ROOT_POINT.y * scale;
-        composer.movePointerToViewport(at(grabX, grabY)).pause(100);
+        composer.movePointerToViewport(start).pause(100);
         if (holding) composer.keyDown(holding);
         composer.pointerDown();
         for (let frame = 1; frame <= frames; frame++) {
           composer
-            .movePointerToViewport(at(grabX + frame * 2, grabY + frame))
+            .movePointerToViewport(viewportPoint(
+              within(start.x + frame * 2, canvas.x, canvas.width),
+              within(start.y + frame, canvas.y, canvas.height),
+            ))
             .pause(FRAME_MS);
         }
         composer.pointerUp();
@@ -472,25 +534,194 @@ describe('canvas performance rig', function () {
         await composer.perform();
       };
 
-      // A trackpad stream: one wheel event every WHEEL_MS, the modifier held
+      // A trackpad stream requesting WHEEL_MS per tick, with the modifier held
       // across the whole gesture rather than pressed around each event.
       const wheel = async (
         events: number,
         delta: { deltaX?: number; deltaY?: number },
         holding?: 'Meta',
+        legs = 1,
       ): Promise<void> => {
         const composer = harness.input.sequence();
-        composer.movePointerToViewport(at(300, 250));
+        const before = (await state()).viewport;
+        composer.movePointerToViewport(viewportPoint(
+          Math.round(canvas.x + canvas.width / 2),
+          Math.round(canvas.y + canvas.height / 2),
+        ));
         if (holding) composer.keyDown(holding);
-        for (let event = 0; event < events; event++)
-          composer.wheel({ ...delta, durationMs: WHEEL_MS });
+        for (let leg = 0; leg < legs; leg++) {
+          const direction = leg % 2 === 0 ? 1 : -1;
+          for (let event = 0; event < events; event++)
+            composer.wheel({
+              deltaX: (delta.deltaX ?? 0) * direction,
+              deltaY: (delta.deltaY ?? 0) * direction,
+              durationMs: WHEEL_MS,
+            });
+        }
         if (holding) composer.keyUp(holding);
         await composer.perform();
+        const after = (await state()).viewport;
+        if (holding ? before.scale === after.scale : before.x === after.x && before.y === after.y)
+          throw new Error(`Wheel input did not ${holding ? 'zoom' : 'pan'} the canvas`);
       };
+
+      if (process.env.CRYSTAL_PERF_STAGED_INSERT === '1') {
+        const scale = Math.min(canvas.width / 4700, canvas.height / 2200);
+        const position = () => {
+          origin = { x: center.x - 2130 * scale, y: center.y - 900 * scale };
+          return setViewport(origin.x, origin.y, scale);
+        };
+        for (const gesture of ['pan', 'zoom', 'drag'] as const) {
+          let dragTarget: string | null = null;
+          for (const [i, agent] of [false, true, true, false].entries()) {
+            const label = `${gesture}-staged-${agent ? 'agent' : 'control'}-${i}`;
+            if (SKIP.some((skip) => label.includes(skip)) ||
+                (ONLY.length && !ONLY.some((only) => label.includes(only)))) continue;
+            await position();
+            await browser.execute((animate: boolean, input: 'wheel' | 'pointerdown') =>
+              (window as unknown as ProbeWindow).__crystalPerf!.armStagedInsert(animate, input),
+              agent, gesture === 'drag' ? 'pointerdown' : 'wheel');
+            try {
+              await measure(label, () => {
+                if (gesture === 'drag') return dragFirstRoot(scale, 90, undefined, at(1600 * scale, 220 * scale));
+                if (gesture === 'zoom') return wheel(24, { deltaY: 6 }, 'Meta', 15);
+                return wheel(16, { deltaX: 24, deltaY: 6 }, undefined, 19);
+              });
+              if (process.env.CRYSTAL_PERF_VERIFY_METAL === '1') {
+                await position();
+                const samples: { x: number; y: number; expected: readonly number[] }[] = [];
+                const pixel = (worldX: number, worldY: number, expected: readonly number[]) => {
+                  samples.push({ x: origin.x + worldX * scale, y: origin.y + worldY * scale, expected });
+                };
+                for (let group = 0; group < 4; group++) {
+                  const x = (group % 3) * 1480 + 120 + (group === 3 ? 320 : 0);
+                  pixel(x + 220, 760, [255, 0, 255]);
+                  for (let child = 0; child < 4; child++)
+                    pixel(x + 60 + 100 * (child % 2), 612 + 85 * Math.floor(child / 2), [0, 255, 255]);
+                }
+                // The product intentionally staggers a large insert for up to 20 s.
+                // Observe the actual settled surface outside the gesture timing window.
+                let mismatch = '';
+                await browser.waitUntil(async () => {
+                  mismatch = await browser.execute(async (points: typeof samples) => {
+                  const host = window as unknown as { __TAURI__: { core: {
+                    invoke(command: string, args: object): Promise<ArrayBuffer | number[]>;
+                  } } };
+                  for (const { x, y, expected } of points) {
+                    const raw = await host.__TAURI__.core.invoke('sample_pixels', {
+                      x: Math.floor(x * devicePixelRatio), y: Math.floor(y * devicePixelRatio), w: 1, h: 1,
+                    });
+                    const rgba = new Uint8Array(raw);
+                    if (rgba.length !== 4 || expected.some((c, i) => Math.abs(c - rgba[i]!) > 4))
+                      return 'Unexpected generated pixels at ' + [x, y] + ': ' + rgba;
+                  }
+                  return '';
+                  }, samples);
+                  return !mismatch;
+                }, { timeout: 26000, interval: 500 }).catch(error => { throw new Error(mismatch, { cause: error }); });
+              }
+            } finally {
+              const inserted = await browser.execute(() =>
+                (window as unknown as ProbeWindow).__crystalPerf!.finishStagedInsert());
+              if (inserted !== 20) throw new Error(`Staged insertion applied ${inserted} blocks`);
+            }
+            if (gesture === 'drag') {
+              const target = (await state()).singleSelectedId;
+              if (!target || (dragTarget && target !== dragTarget))
+                throw new Error(`Staged drag selected a different target: ${dragTarget} → ${target}`);
+              dragTarget = target;
+              await harness.input.keyboard.press('Meta+z');
+            }
+          }
+        }
+        return;
+      }
+      if (agentEditing) {
+        let controlTarget: string | null = null;
+        const edits: Record<string, unknown> = {};
+        report.agentEdits = edits;
+        for (const gesture of ['pan', 'zoom', 'drag'] as const) {
+          for (const editing of [false, true]) {
+            await frameFirstBoard(1);
+            const label = `${gesture}-${editing ? 'agent-edit' : 'control'}`;
+            if (editing) await browser.execute(
+              (drag: boolean) => (window as unknown as ProbeWindow).__crystalPerf!.armAgentEdit(drag ? 'pointerdown' : 'wheel'),
+              gesture === 'drag',
+            );
+            await measure(label, () => gesture === 'drag'
+              ? dragFirstRoot(1, 300)
+              : wheel(24, gesture === 'pan' ? { deltaX: 96, deltaY: 24 } : { deltaY: 6 }, gesture === 'zoom' ? 'Meta' : undefined, 15));
+            if (gesture === 'drag') {
+              const target = (await state()).singleSelectedId;
+              if (!target || (editing && target !== controlTarget))
+                throw new Error(`Agent gesture moved a different target: ${controlTarget} → ${target}`);
+              if (!editing) {
+                controlTarget = target;
+                await harness.input.keyboard.press('Meta+z');
+              }
+            }
+            if (editing) {
+              const result = await browser.execute(() => (window as unknown as ProbeWindow).__crystalPerf!.finishAgentEdit());
+              edits[label] = result;
+              save();
+              if (!result.targets || !result.inputBefore || !result.inputAfter)
+                throw new Error(`Agent document edit and motion did not overlap: ${JSON.stringify(result)}`);
+            }
+          }
+        }
+        return;
+      }
+
+      if (process.env.CRYSTAL_PERF_AGENT_LOADING === '1') {
+        const frames = [0, 1, 2].map(index => `modern-board-${index}`);
+        const targets = frames.map(id => id + '-card-0');
+        const scale = Math.min(canvas.width / 4700, canvas.height / 2200);
+        const position = () => {
+          origin = { x: center.x - 2130 * scale, y: center.y - 900 * scale };
+          return setViewport(origin.x, origin.y, scale);
+        };
+        const readFrames = () => browser.execute(() =>
+          (window as unknown as ProbeWindow).__crystalPerf!.workingAgentFrames());
+        const verify = async (wanted: string[]) => {
+          await browser.waitUntil(async () =>
+            JSON.stringify(await readFrames()) === JSON.stringify(wanted),
+          { timeout: 10000, timeoutMsg: 'Renderer working outlines differ from ' + wanted.join(', ') });
+        };
+        report.agentFrameTargets = targets;
+        for (const gesture of ['pan', 'zoom', 'drag'] as const) {
+          let dragTarget: string | null = null;
+          for (const [index, loading] of [false, true, true, false].entries()) {
+            await position();
+            if (loading) await browser.execute((ids: string[]) =>
+              (window as unknown as ProbeWindow).__crystalPerf!.beginAgentLoading(ids), targets);
+            try {
+              await verify(loading ? frames : []);
+              await measure(`${gesture}-three-frames-${loading ? 'working' : 'control'}-${index}`, () =>
+                gesture === 'drag' ? dragFirstRoot(scale, 55, undefined, at(1600 * scale, 220 * scale))
+                : gesture === 'pan' ? wheel(12, { deltaX: 32, deltaY: 8 }, undefined, 7)
+                : wheel(12, { deltaY: 6 }, 'Meta', 7));
+              await verify(loading ? frames : []);
+              if (gesture === 'drag') {
+                const target = (await state()).singleSelectedId;
+                if (!target || (dragTarget && target !== dragTarget))
+                  throw new Error('Mismatched drag target ' + target);
+                dragTarget = target;
+                await harness.input.keyboard.press('Meta+z');
+              }
+            } finally {
+              if (loading) {
+                await browser.execute(() => (window as unknown as ProbeWindow).__crystalPerf!.endAgentLoading());
+                await verify([]);
+              }
+            }
+          }
+        }
+        return;
+      }
 
       if (PERF_FILE) {
         // ── a user's file: select all, copy, paste, doubling every round ──
-        await setViewport(ORIGIN.x, ORIGIN.y, 0.05);
+        await frameFirstBoard(0.05);
         const sceneMemory = (): number => {
           const unit = { K: 1 / 1024, M: 1, G: 1024 } as const;
           let largest = 0;
@@ -549,27 +780,44 @@ describe('canvas performance rig', function () {
       }
 
       // ── camera ────────────────────────────────────────────────────────────
-      await setViewport(ORIGIN.x, ORIGIN.y, 1);
+      await frameFirstBoard(1);
       await measure('idle', () =>
         browser.pause(Number(process.env.CRYSTAL_PERF_IDLE_MS ?? 1000)),
       );
+      if (sceneId.startsWith('effects-')) {
+        // Start over card content on board zero. Every leg crosses the same
+        // populated corridor, then immediately reverses in the same input stream.
+        // Fast pans cross several cards per refresh. The narrow zoom is anchored
+        // on the same photo and its layered chart throughout.
+        const centeredOnChart = (scale: number) => setViewport(
+          canvas.width / 2 - 120 * scale, canvas.height / 2 - 220 * scale, scale);
+        for (const [speed, panStep, zoomStep] of [['fast', 96, 12], ['slow', 8, 2]] as const) {
+          await centeredOnChart(0.5);
+          await measure(`pan-${speed}-reversals`, () =>
+            wheel(1536 / panStep, { deltaX: panStep, deltaY: panStep / 4 }, undefined, 5));
+          await centeredOnChart(1);
+          await measure(`zoom-${speed}-reversals`, () =>
+            wheel(144 / zoomStep, { deltaY: zoomStep }, 'Meta', 9));
+        }
+        await frameFirstBoard(1);
+      }
       // Three seconds of continuous trackpad scrolling / zooming each.
       await measure('pan@1', () => wheel(360, { deltaX: 10, deltaY: 14 }));
-      await setViewport(ORIGIN.x, ORIGIN.y, 0.1);
+      await frameFirstBoard(0.1);
       await measure('pan@0.1', () => wheel(360, { deltaX: 10, deltaY: 14 }));
-      await setViewport(ORIGIN.x, ORIGIN.y, 0.02);
+      await frameFirstBoard(0.02);
       await measure('pan@0.02', () => wheel(360, { deltaX: 4, deltaY: 14 }));
-      await setViewport(ORIGIN.x, ORIGIN.y, 1);
+      await frameFirstBoard(1);
       await measure('zoom-out', () => wheel(270, { deltaY: 4 }, 'Meta'));
       await measure('zoom-in', () => wheel(270, { deltaY: -4 }, 'Meta'));
 
       // ── pointing ──────────────────────────────────────────────────────────
-      await setViewport(ORIGIN.x, ORIGIN.y, 1);
+      await frameFirstBoard(1);
       await measure('hover@1', async () => {
         const composer = harness.input.sequence();
         for (let frame = 0; frame < 120; frame++) {
           composer
-            .movePointerToViewport(at(frame * 4, 20 + frame * 2))
+            .movePointerToViewport(at(grab.x - 240 + frame * 4, grab.y - 120 + frame * 2))
             .pause(FRAME_MS);
         }
         await composer.perform();
@@ -579,21 +827,22 @@ describe('canvas performance rig', function () {
       await measure('click-one@1', async () => {
         const composer = harness.input.sequence();
         composer
-          .movePointerToViewport(at(FIRST_ROOT_POINT.x, FIRST_ROOT_POINT.y))
+          .movePointerToViewport(at(grab.x, grab.y))
           .pause(100)
           .pointerDown()
           .pause(60)
           .pointerUp();
         await composer.perform();
+        if ((await state()).selected !== 1) throw new Error('Click did not select one element');
       });
-      await measure('drag-one@1', () => dragFirstRoot(1, 120));
-      await harness.input.keyboard.press('Meta+z');
-      await measure('drag-one-again@1', () => dragFirstRoot(1, 120));
-      await harness.input.keyboard.press('Meta+z');
+      for (const label of ['drag-one@1', 'drag-one-again@1']) {
+        if (await measure(label, () => dragFirstRoot(1, 120)))
+          await harness.input.keyboard.press('Meta+z');
+      }
       await harness.input.keyboard.press('Escape');
 
       // ── many: marquee from the empty band left of the scene ───────────────
-      await setViewport(ORIGIN.x, ORIGIN.y, 0.02);
+      await frameFirstBoard(0.02);
       await measure('marquee-many@0.02', async () => {
         const composer = harness.input.sequence();
         composer.movePointerToViewport(at(-30, -30)).pause(100).pointerDown();
@@ -605,8 +854,69 @@ describe('canvas performance rig', function () {
         composer.pointerUp();
         await composer.perform();
       });
-      await measure('drag-many@0.02', () => dragFirstRoot(0.02, 120));
-      await measure('alt-drag-many@0.02', () => dragFirstRoot(0.02, 90, 'Alt'));
+      if (!SKIP.some((skip) => 'marquee-many@0.02'.includes(skip)) && (await state()).selected < 2)
+        throw new Error('Marquee did not select multiple elements');
+      const resizeLabel = 'resize-many@0.02';
+      if (!SKIP.some((skip) => resizeLabel.includes(skip))) {
+        const snapshot = (ids?: string[]) => browser.execute((refs: string[] | null) =>
+          (window as unknown as ProbeWindow).__crystalPerf!.resizeState(refs ?? undefined), ids ?? null);
+        const before = await snapshot();
+        if (before.boxes.length < 2) throw new Error('Multi-resize requires a marquee selection');
+        const left = before.boxes.reduce((min, box) => Math.min(min, box.x), Infinity);
+        const top = before.boxes.reduce((min, box) => Math.min(min, box.y), Infinity);
+        let inputFailure: unknown;
+        try {
+          await measure(resizeLabel, () => dragFirstRoot(0.02, 36, undefined, at(left * 0.02, top * 0.02)));
+        } catch (error) {
+          // A mouse-up acknowledgment can time out after the document commit.
+          inputFailure = error;
+        }
+        try {
+          const after = await snapshot(before.selected);
+          const originals = new Map(before.boxes.map(box => [box.id, box]));
+          const resized = after.boxes.filter(box => {
+            const original = originals.get(box.id)!;
+            return box.width !== original.width || box.height !== original.height;
+          }).length;
+          const result = {
+            selected: before.selected.length, resized, undoRestored: false,
+            depthBefore: before.undoDepth, depthAfter: after.undoDepth, action: after.undoLabel,
+          };
+          report.resize = result;
+          save();
+          if (after.undoDepth > before.undoDepth) {
+            await harness.input.keyboard.press('Meta+z');
+            const readDepth = () => browser.execute(() =>
+              (window as unknown as ProbeWindow).__crystalPerf!.resizeState([]).undoDepth);
+            await browser.waitUntil(async () => await readDepth() <= before.undoDepth, {
+              timeout: 30_000, interval: 100,
+            }).catch(() => false);
+            const undone = await snapshot(before.selected);
+            const current = new Map(undone.boxes.map(box => [box.id, box]));
+            const differences = before.boxes.filter(box =>
+              JSON.stringify(current.get(box.id)) !== JSON.stringify(box));
+            result.undoRestored = differences.length === 0 && undone.undoDepth === before.undoDepth;
+            Object.assign(result, {
+              depthAfterUndo: undone.undoDepth, selectionRestored: JSON.stringify(undone.selected) === JSON.stringify(before.selected),
+              changedAfterUndo: differences.length,
+              examples: differences.slice(0, 3).map(box => ({ before: box, after: current.get(box.id) ?? null })),
+            });
+            save();
+          }
+          if (resized < 2 || !result.undoRestored)
+            throw new Error(`Multi-resize or undo failed: ${JSON.stringify(result)}`);
+        } finally {
+          if (inputFailure) throw inputFailure;
+        }
+      }
+      // At 2% the first chart is only 2.4px from the selection's left edge.
+      // Grab farther inside the selected board to clear the resize handles.
+      const multiStart = (scale: number) => at(Math.max(24, grab.x * scale), Math.max(20, grab.y * scale));
+      const manyStart = multiStart(0.02);
+      const moved = await measure('drag-many@0.02', () => dragFirstRoot(0.02, 120, undefined, manyStart));
+      // The ordinary drag left the selection under its release point.
+      const duplicateStart = moved ? viewportPoint(manyStart.x + 240, manyStart.y + 120) : manyStart;
+      await measure('alt-drag-many@0.02', () => dragFirstRoot(0.02, 90, 'Alt', duplicateStart));
       await measure(
         'copy-many',
         () => harness.input.keyboard.press('Meta+c'),
@@ -635,13 +945,13 @@ describe('canvas performance rig', function () {
         () => harness.input.keyboard.press('Meta+a'),
         3000,
       );
-      await measure('drag-all@0.02', () => dragFirstRoot(0.02, 120), 3000);
+      await measure('drag-all@0.02', () => dragFirstRoot(0.02, 120, undefined, multiStart(0.02)), 3000);
       await measure(
         'undo-drag-all',
         () => harness.input.keyboard.press('Meta+z'),
         3000,
       );
-      await setViewport(ORIGIN.x, ORIGIN.y, 1);
+      await frameFirstBoard(1);
       await measure('drag-all@1', () => dragFirstRoot(1, 120), 3000);
       await measure(
         'undo-drag-all@1',

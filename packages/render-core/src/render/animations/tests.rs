@@ -61,7 +61,8 @@ fn stroke() -> Primitive {
             time_ms: 0.,
             transform: [1., 0., 0., 1., 0., 0.],
             opacity: 1.,
-        }],
+        }]
+        .into(),
         variants: vec![],
         points: vec![[0., 0.], [10., 0.], [10., 10.], [0., 10.]],
         closed: true,
@@ -69,6 +70,40 @@ fn stroke() -> Primitive {
         radius: 0.,
     }
 }
+#[test]
+fn opacity_only_clip_checks_one_geometry_when_offscreen() {
+    let mut p = stroke();
+    let transform = p.samples.frames[0].transform;
+    p.samples = (0..264)
+        .map(|i| Sample {
+            time_ms: i as f32,
+            transform,
+            opacity: i as f32 / 263.,
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let mut checks = 0;
+    assert!(!p.samples.any_visible_pose(|_| {
+        checks += 1;
+        false
+    }));
+    assert_eq!(checks, 1);
+}
+
+#[test]
+fn visibility_keeps_moving_poses_and_ignores_fully_transparent_tracks() {
+    let frame = |x, opacity| Sample {
+        time_ms: x,
+        transform: [1., 0., 0., 1., x, 0.],
+        opacity,
+    };
+    let moving = SampleTrack::from(vec![frame(0., 0.), frame(1., 0.5), frame(2., 1.)]);
+    assert!(!moving.any_visible_pose(|m| m[4] == 0.));
+    assert!(moving.any_visible_pose(|m| m[4] == 2.));
+    let hidden = SampleTrack::from(vec![frame(0., 0.), frame(1., 0.)]);
+    assert!(!hidden.any_visible_pose(|_| panic!("invisible track reached the geometry test")));
+}
+
 fn viewport() -> crate::render::Viewport {
     crate::render::Viewport {
         surface_w: 100.,

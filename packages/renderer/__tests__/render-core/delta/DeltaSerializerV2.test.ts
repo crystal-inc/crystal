@@ -679,6 +679,37 @@ describe('DeltaSerializerV2', () => {
     expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ visible: false, paint: { rgba: 0xff0000ff } }, { visible: true, opacity: 0.5, paint: { rgba: 0x00ff0080 } }]);
   });
 
+  it.each(['preview', 'committed'] as const)(
+    'sends each new %s descendant to the renderer once',
+    (mode) => {
+      const graph = createStandaloneSceneGraph();
+      const local = new LocalScene(graph);
+      const serializer = new DeltaSerializerV2(graph, local);
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const folder = createTestNode('frame');
+      const child = createTestNode('frame');
+      const leaf = createTestNode('rect');
+      const nodes = [folder, child, leaf];
+      const overlay = local.forOwner('duplicate-preview');
+      for (const [index, node] of nodes.entries()) {
+        const parent = nodes[index - 1]?.id ?? null;
+        if (mode === 'preview') overlay.addGhost(node, parent);
+        else graph.addNode(node, parent);
+      }
+      const delta = serializer.serializeIncremental();
+      applyDeltaV2ToPool(pool, delta);
+      const ids = nodes.map((node) => serializer.internedId(node.id)!);
+      expect(pool.childrenOf(ids[0]!)).toEqual([ids[1]]);
+      expect(pool.childrenOf(ids[1]!)).toEqual([ids[2]]);
+      const view = new DataView(delta);
+      const emitted = readRecords(view)
+        .filter((record) => record.op === OPS.UPSERT)
+        .map((record) => view.getUint32(record.bodyOff + CORE_OFFSETS.id, true));
+      expect(emitted).toEqual(ids);
+    },
+  );
+
   it('remove of a container retires interned ids of its emitted descendants (no leak)', () => {
     const g = createStandaloneSceneGraph();
     const frame = createTestNode('frame');

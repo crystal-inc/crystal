@@ -10,6 +10,7 @@
  */
 
 import * as Y from 'yjs';
+import { PersistentOrderedMap } from '../collections/PersistentOrderedMap';
 import { createCacheScope } from '@repo/shared';
 import type { BaseNode } from '../nodes/types';
 import { readHierarchyIndex } from './hierarchyPlacement';
@@ -45,6 +46,29 @@ export class NodeIndex {
     string | null,
     readonly ChildIndexEntry[]
   >();
+
+  // Point-in-time sibling order for consumers retaining pre-edit geometry.
+  // Only requested snapshots activate tracking. At most one pending entry
+  // per live parent, and all previous versions belong solely to their readers.
+  private readonly capturedOrder = this.cacheScope.slot<PersistentOrderedMap<
+    string | null, readonly string[]
+  > | null>(null);
+  private readonly changedParents = this.cacheScope.set<string | null>();
+
+  captureChildOrder(): ReadonlyMap<string | null, readonly string[]> {
+    let order = this.capturedOrder.current;
+    if (order === null) {
+      order = PersistentOrderedMap.from(
+        Array.from(this.byParent.keys(), (id) => [id, this.sortedChildIdsOf(id)] as const),
+      );
+    } else {
+      for (const id of this.changedParents)
+        order = order.withEntry(id, this.sortedChildIdsOf(id));
+    }
+    this.changedParents.clear();
+    this.capturedOrder.current = order;
+    return order;
+  }
 
   constructor(
     yNodes: Y.Map<Y.Map<unknown>>,
@@ -171,6 +195,13 @@ export class NodeIndex {
   invalidateSortedChildren(parentId: string | null): void {
     this.sortedChildrenCache.delete(parentId);
     this.sortedEntriesCache.delete(parentId);
+    if (this.capturedOrder.current !== null) {
+      if (this.byParent.has(parentId)) this.changedParents.add(parentId);
+      else {
+        this.changedParents.delete(parentId);
+        this.capturedOrder.current = this.capturedOrder.current.without(parentId);
+      }
+    }
   }
 
   dispose(): void {

@@ -67,6 +67,7 @@ export function projectedSceneGraph(
 
   return Object.assign(Object.create(graph) as SceneGraphLike, {
     ...reads,
+    captureSettledChildOrder: () => undefined,
     // A projected node's body is the one the projection hands out, so text
     // bodies are projected exactly like every other node read.
     ...textBodyAccess((id) => nodeTextBody(project(id))),

@@ -27,6 +27,7 @@ import { wireCanvasResourceBudget } from '../engine/hosts/wireCanvasResourceBudg
  */
 
 import type { RefObject } from 'react';
+import { CANVAS_PROFILER_BUILD } from '@repo/renderer/render-core/latency';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditorSpace } from './EditorSpaceContext';
 import {
@@ -89,14 +90,6 @@ import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sce
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceViewIdentity } from './workspaceViewIdentity';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
-
-/**
- * Builds that carry the frame profiler: development, and the E2E build the
- * canvas performance rig measures. Both sides are build constants, so the
- * profiler wiring is still removed from an ordinary production bundle.
- */
-const PROFILER_BUILD =
-  import.meta.env.DEV || import.meta.env.VITE_E2E === 'true';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
@@ -350,7 +343,7 @@ export function useCanvasEngine(
         // the engine is gone would call into a destroyed engine. (Whole block is
         // tree-shaken from production.)
         if (
-          PROFILER_BUILD &&
+          CANVAS_PROFILER_BUILD &&
           (!session || getCurrentCanvasEngine() === resetPort)
         ) {
           registerFrameMetricsHandler(null);
@@ -625,7 +618,7 @@ export function useCanvasEngine(
             // the wasm build lacks the export exports → runExport stays never-silent
             // ("raster export unavailable").
             publishExportChannel(renderEngine);
-            if (PROFILER_BUILD && ownsMain()) {
+            if (CANVAS_PROFILER_BUILD && ownsMain()) {
               // Dev-only: expose the render-core device-pixel sampler + a settle
               // drive so the e2e image-paint gate can force a fresh frame then
               // assert a node painted a real bitmap.
@@ -844,7 +837,7 @@ export function useCanvasEngine(
           stopPlacement?.();
           releaseActive?.();
         };
-        if (PROFILER_BUILD && ownsMain()) {
+        if (CANVAS_PROFILER_BUILD && ownsMain()) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');

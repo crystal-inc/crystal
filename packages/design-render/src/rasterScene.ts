@@ -10,6 +10,7 @@ import {
 import type { SceneGraph } from '@repo/engine/scene'
 import type { BaseNode } from '@repo/engine/nodes'
 import { getEffectPadding, getNodeStrokeOutset, getNodeWorldCorners } from '@repo/engine/geometry'
+import { measureDevWork } from '@repo/shared'
 import { WorkspaceDoc } from '@repo/workspace'
 
 /**
@@ -42,7 +43,7 @@ export async function buildRasterScene(
   source: CrystalDocument,
   input: { readonly pageId?: string; readonly rootIds: readonly string[]; readonly maxNodes: number },
 ): Promise<RasterSceneOutcome> {
-  const document = restrictToRenderScope(source, input)
+  const document = measureDevWork('agent.raster.scope', () => restrictToRenderScope(source, input))
   const pageId = input.pageId
     ?? input.rootIds.map((id) => document.nodes.get(id)?.pageId).find((id) => id !== undefined)
     ?? document.pages[0]?.id
@@ -109,10 +110,12 @@ export async function buildRasterScene(
   })
   try {
     const diagnostics = new Set<string>()
-    const applied = await applyPatch(workspace, diff(fromWorkspace(workspace), scoped), {
+    const patch = measureDevWork('agent.raster.diff', () => diff(fromWorkspace(workspace), scoped))
+    // This span ends at the first yield. The caller separately records total build time.
+    const applied = await measureDevWork('agent.raster.apply-before-yield', () => applyPatch(workspace, patch, {
       label: 'Design raster',
       authority: { kind: 'user' },
-    })
+    }), () => ({ operations: patch.length }))
     for (const rejection of applied.rejected) diagnostics.add(`apply-rejected:${rejection.reason}`)
     const graph = workspace.getPage(pageId)?.sceneGraph
     if (!graph) {

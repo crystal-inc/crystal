@@ -55,6 +55,24 @@ function fakeHost(
 }
 
 describe('scene mirror', () => {
+  it('preserves the asynchronous readback backend in a release E2E build', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_E2E', 'true');
+    vi.resetModules();
+    try {
+      const latency = await import('../../../src/render-core/latency/activeInputLatencyProbe');
+      const { recordSceneMirror } = await import('../../../src/render-core/mirror/sceneMirror');
+      const { host } = fakeHost();
+      latency.registerInputLatencyHostPixelReadbackCapability(host, 'async');
+      const wrapped = recordSceneMirror(host, { maxBytes: 1024 }).host;
+      expect(latency.getInputLatencyHostPixelReadbackCapability(wrapped)).toBe('async');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+
   it('preserves live native probe ownership and capability lifetimes across recording wrappers', () => {
     const { host } = fakeHost();
     const oldCapability = registerInputLatencyHostPixelReadbackCapability(

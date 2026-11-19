@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { parseTokenId, type TokenType } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -80,4 +80,20 @@ it('re-resolves bound properties when a patch changes the Token they read', asyn
   );
   expect(result.rejected).toEqual([]);
   expect(width(pageId)).toBe(64);
+});
+
+it('resolves a newly added consumer once when its Token changes in the same patch', async () => {
+  const { pageId } = await seed();
+  const source = fromWorkspace(doc);
+  const box = source.nodes.get('box')!;
+  const token = source.tokenSets.find((set) => set.id === 'light-set')!.tokens[0]!;
+  const resolved = vi.spyOn(doc.propertySourceDiagnostics, 'resolve');
+  const result = await applyPatch(doc, [
+    { op: 'token', action: 'set', setId: 'light-set', token: { ...token, value: { type: 'sizing', source: '64' } } },
+    { op: 'add', node: { ...box, id: 'new-box' }, index: 1 },
+  ], { label: 'Agent' });
+  expect(result.rejected).toEqual([]);
+  expect(doc.getPage(pageId)!.sceneGraph.getNode('new-box')!.components.transform.width).toBe(64);
+  expect(resolved.mock.calls.filter(([address]) =>
+    address.sceneTarget.kind === 'node' && address.sceneTarget.nodeId === 'new-box')).toHaveLength(1);
 });

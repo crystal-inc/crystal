@@ -2,7 +2,10 @@ use super::{AssetStore, OverrideTextLayoutCache, TextLayoutCache};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::{CachedText, TextLayoutProvider};
+use crate::scene::shapes_pool::Aabb;
 use skia_safe::{Image, Rect};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// A read-only view over the decoded images of an `AssetStore`, handed to the
 /// paint walk for one frame. Built by the `render()` pre-pass AFTER every
@@ -92,9 +95,57 @@ impl InstanceProvider for RenderedInstances<'_> {
 pub(super) struct TextLayouts<'a>(
     pub(super) &'a TextLayoutCache,
     pub(super) &'a OverrideTextLayoutCache,
+    pub(super) Option<&'a RefCell<VariantBounds>>,
 );
 
+/// The live frame owns one bounds cache. Scene edits change its revision,
+/// paragraph publication invalidates the affected source variants.
+#[derive(Default)]
+pub(super) struct VariantBounds {
+    revision: (u64, u64),
+    local: HashMap<u32, HashMap<Option<u32>, Option<Aabb>>>,
+}
+
+impl VariantBounds {
+    pub(super) fn invalidate(&mut self, variant: u32) {
+        self.local.remove(&variant);
+    }
+}
+
+impl super::RenderState {
+    pub(super) fn text_layouts(&self) -> TextLayouts<'_> {
+        TextLayouts(
+            &self.text_layout,
+            &self.text_override_layout,
+            Some(&self.variant_bounds),
+        )
+    }
+}
+
 impl TextLayoutProvider for TextLayouts<'_> {
+    fn instance_bounds(
+        &self,
+        revision: (u64, u64),
+        variant: u32,
+        owner: Option<u32>,
+        measure: &dyn Fn() -> Option<Aabb>,
+    ) -> Option<Aabb> {
+        let Some(cache) = self.2 else {
+            return measure();
+        };
+        let mut cache = cache.borrow_mut();
+        if cache.revision != revision {
+            cache.local.clear();
+            cache.revision = revision;
+        }
+        *cache
+            .local
+            .entry(variant)
+            .or_default()
+            .entry(owner)
+            .or_insert_with(measure)
+    }
+
     fn layout(&self, node_id: u32) -> Option<&CachedText> {
         self.0.get(&node_id)
     }

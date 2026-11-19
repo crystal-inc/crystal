@@ -3,16 +3,16 @@ import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import { createWorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import {
-  propagateValueSources,
+  consumersForChangedPaths,
   propagateConsumerValueSources,
   propagateAllValueSources,
-  propagateChangedValueSources,
+  consumersForChangedContext,
   type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';
 
 export type ValueSourceInvalidation =
-  | { readonly kind: 'paths'; readonly paths: Set<string> }
-  | { readonly kind: 'context'; readonly before: ValueSourceResolutionSnapshot }
+  | { readonly kind: 'paths'; readonly paths: Set<string>; readonly consumers?: readonly ConsumerAddress[] }
+  | { readonly kind: 'context'; readonly before: ValueSourceResolutionSnapshot; readonly consumers?: readonly ConsumerAddress[] }
   | { readonly kind: 'environment' }
   | { readonly kind: 'consumers'; readonly consumers: readonly ConsumerAddress[] };
 
@@ -27,9 +27,15 @@ export function reconcileValueSources(
       case 'consumers':
         return propagateConsumerValueSources(doc, mutation.context, invalidation.consumers);
       case 'paths':
-        return propagateValueSources(doc, mutation.context, invalidation.paths);
+        return propagateConsumerValueSources(doc, mutation.context, [
+          ...consumersForChangedPaths(doc, invalidation.paths),
+          ...(invalidation.consumers ?? []),
+        ]);
       case 'context':
-        return propagateChangedValueSources(doc, mutation.context, invalidation.before);
+        return propagateConsumerValueSources(doc, mutation.context, [
+          ...consumersForChangedContext(doc, invalidation.before),
+          ...(invalidation.consumers ?? []),
+        ]);
       case 'environment':
         return propagateAllValueSources(doc, mutation.context);
     }

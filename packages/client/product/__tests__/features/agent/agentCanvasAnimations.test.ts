@@ -47,7 +47,9 @@ describe('agent canvas animation lease', () => {
   it('loads every bundled mask through the shared registry on either host', async () => {
     const registry = new AssetRegistry();
     try {
-      expect(agentCanvasAnimationCatalog.images).toHaveLength(3);
+      expect(agentCanvasAnimationCatalog.images.map(({ id }) => id).sort()).toEqual([
+        'look-mask', 'photo-loading-gradient', 'read-mask', 'review-mask',
+      ]);
       for (const image of agentCanvasAnimationCatalog.images) {
         await registry.ensureLoaded(image.src);
         const bytes = registry.get(image.src);

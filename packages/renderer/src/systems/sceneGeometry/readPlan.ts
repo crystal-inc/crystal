@@ -75,14 +75,17 @@ export function patchedGeometryRead(
   base: GeometryReadView,
   patches: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): GeometryReadView {
-  // A stage reads the same patched node many times (as itself, as a parent,
-  // as a sibling). The merge is kept per view and answers only for the exact
-  // base node and patch it was built from, so it lives and dies with the view.
+  return createPatchedGeometryViews(base)(patches);
+}
+
+/** Successive stage views keep their own patch map. Within one projection,
+ * repeated reads of the exact same base node and patch reuse their merge. */
+export function createPatchedGeometryViews(base: GeometryReadView) {
   const merged = new Map<
     string,
     { base: BaseNode; patch: LocalSceneComponentPatch; node: BaseNode }
   >();
-  return {
+  return (patches: ReadonlyMap<string, LocalSceneComponentPatch>): GeometryReadView => ({
     getNode(id) {
       const node = base.getNode(id);
       const patch = patches.get(id);
@@ -100,7 +103,7 @@ export function patchedGeometryRead(
     getChildIds: (parentId) => base.getChildIds(parentId),
     getRootIds: () => base.getRootIds(),
     ...(base.getRevision ? { getRevision: () => base.getRevision!() } : {}),
-  };
+  });
 }
 
 /** Rebase partial private transforms to the same canonical read without
@@ -244,39 +247,43 @@ export function mergeDesiredGeometry(
   baseRead: GeometryReadView,
   current: SceneGeometryPlan,
   desired: SceneGeometryPlan,
-): Map<string, NodeComponentOverride> {
-  const result = new Map(current);
+): SceneGeometryPlan {
+  let result: Map<string, NodeComponentOverride> | undefined;
   for (const [id, desiredPatch] of desired) {
     const base = baseRead.getNode(id);
     if (!base) continue;
-    const currentPatch = result.get(id);
+    const currentPatch = current.get(id);
     const nodePatch = { ...currentPatch } as Record<string, unknown>;
     for (const [key, value] of Object.entries(desiredPatch)) {
       const baseValue = base.components[key as keyof NodeComponents];
       if (geometryValueEqual(value, baseValue)) delete nodePatch[key];
       else nodePatch[key] = value;
     }
-    if (Object.keys(nodePatch).length === 0) result.delete(id);
-    else {
+    if (Object.keys(nodePatch).length === 0) {
+      if (currentPatch) (result ??= new Map(current)).delete(id);
+    } else {
       const patch = nodePatch as NodeComponentOverride;
       const preserve =
         desiredPatch.transform !== undefined
           ? nodePatch.transform !== undefined &&
             isCurrentFlexFractionalTransform(desiredPatch)
           : isCurrentFlexFractionalTransform(currentPatch);
-      result.set(
+      if (preserve === isCurrentFlexFractionalTransform(currentPatch) &&
+          geometryValueEqual(patch, currentPatch)) continue;
+      (result ??= new Map(current)).set(
         id,
         preserve ? markCurrentFlexFractionalTransform(patch) : patch,
       );
     }
   }
-  return result;
+  return result ?? current;
 }
 
 export function geometryPlansEqual(
   left: SceneGeometryPlan,
   right: SceneGeometryPlan,
 ): boolean {
+  if (left === right) return true;
   if (left.size !== right.size) return false;
   for (const [id, patch] of left) {
     if (!geometryValueEqual(patch, right.get(id))) return false;

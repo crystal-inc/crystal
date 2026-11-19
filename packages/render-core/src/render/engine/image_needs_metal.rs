@@ -305,7 +305,17 @@ fn camera_and_modifier_continuity_preserves_pixels_and_avoids_churn() {
         }
         state.render(0., &InstantClock::new());
         assert_eq!(state.pool.scene_revision(), scene);
-        assert_unrediscovered_survival(&state);
+        if round == 0 {
+            // The pan keeps the same ordered consumers and root visibility.
+            // Completed discovery stays current, including under pressure.
+            assert!(state.resource_needs.complete);
+            assert!(state.resource_needs.images.iter().any(|need| need.asset == 77));
+            assert!(state.assets.get(&77).unwrap().gpu_texture.is_some());
+            assert_eq!(state.last_eviction.images, 0);
+            assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
+        } else {
+            assert_unrediscovered_survival(&state);
+        }
     }
     drop(pinned);
     settle(&mut state);

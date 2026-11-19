@@ -32,7 +32,7 @@ import {
 } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { behaviorSpec } from './behaviorAttr';
-import { canonicalString } from './canonical';
+import { sameDocumentJson } from './canonical';
 import {
   BLEND_MODE_NAMES,
   effectError,
@@ -1253,7 +1253,7 @@ export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter(
 /** Finite node/instance default catalogue, valid for the process lifetime. */
 const defaultsByType = new Map<
   NodeType | 'instance',
-  ReadonlyMap<string, string>
+  ReadonlyMap<string, CrystalAttrValue>
 >();
 
 function createAttrNode(type: NodeType, instance: boolean) {
@@ -1267,11 +1267,11 @@ function createAttrNode(type: NodeType, instance: boolean) {
     : base;
 }
 
-/** Canonical JSON of every creation default, keyed by attr name. */
+/** Canonical creation defaults keyed by attribute name. */
 function typeDefaults(
   type: NodeType,
   instance: boolean,
-): ReadonlyMap<string, string> {
+): ReadonlyMap<string, CrystalAttrValue> {
   const key = type === 'frame' && instance ? 'instance' : type;
   let cached = defaultsByType.get(key);
   if (cached) return cached;
@@ -1281,7 +1281,7 @@ function typeDefaults(
       const value = (spec as AttrSpec).read(fresh);
       return value === undefined
         ? []
-        : [[spec.attr, canonicalString(canonicalizeValue(value))] as const];
+        : [[spec.attr, canonicalizeValue(value)] as const];
     }),
   );
   defaultsByType.set(key, cached);
@@ -1308,7 +1308,7 @@ export function attrsFromComponents(
     if (raw === undefined) continue;
     const value = canonicalizeValue(raw);
     const nonDefault =
-      !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalString(value);
+      !!spec.alwaysPrint || !sameDocumentJson(defaults.get(spec.attr), value);
     entries.push({ spec, value, nonDefault });
   }
 

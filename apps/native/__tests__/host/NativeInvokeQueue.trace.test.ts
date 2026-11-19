@@ -349,6 +349,8 @@ describe('NativeInvokeQueue development timing', () => {
     'takes no diagnostic clocks when production=%s or recording is off',
     async (production) => {
       if (production) vi.stubEnv('DEV', false);
+      vi.resetModules();
+      const { NativeInvokeQueue } = await import('../../src/host/render-core/NativeInvokeQueue');
       const now = vi.fn(() => 10);
       const onTiming = vi.fn();
       const queue = new NativeInvokeQueue(

@@ -63,6 +63,7 @@ export interface ProfilerFrame {
    * Optional so a synthetic frame (a test, a pinned spike) reads as rendered.
    */
   rendered?: boolean;
+  nativeObservation?: FrameMetricsSample['nativeObservation'];
   /**
    * What the host these numbers came from actually measures. Absent on a
    * synthetic frame, and read as the in-process meaning.
@@ -171,9 +172,9 @@ export function frameWake(frame: ProfilerFrame): WakeAttribution {
   return frame.wake ?? ZERO_WAKE_ATTRIBUTION;
 }
 
-/** Did this sample's tick produce a frame? A frame without the flag did. */
+/** Does this sample carry fresh renderer work? Synchronous hosts render on the shell tick. */
 export function frameRendered(frame: ProfilerFrame): boolean {
-  return frame.rendered !== false;
+  return frame.nativeObservation?.core ?? (frame.rendered !== false);
 }
 
 /** The frames in `frames` whose tick actually rendered. */
@@ -367,6 +368,7 @@ export function computePresentedFrameTimeStats(
   for (const frame of frames) {
     const present = frame.snapshot.nativePresent;
     if (
+      frame.nativeObservation?.core === false ||
       present == null ||
       present.presentedFrames <= 0 ||
       present.presentToPresentMs <= 0 ||
@@ -980,7 +982,7 @@ export function computeGpuReadout(
       if (!newest || timing.frameId >= newest.frameId) newest = timing;
     }
     const native = frame.snapshot.nativeGpu;
-    if (native && native.gpuMs !== null) {
+    if (frame.nativeObservation?.gpu !== false && native && native.gpuMs !== null) {
       samples += 1;
       if (!newest || native.frameId >= newest.frameId) {
         newest = {

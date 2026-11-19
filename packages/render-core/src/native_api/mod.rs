@@ -42,6 +42,7 @@ pub use host::{
 };
 pub use messages::{PdfExport, PdfExportOutcome};
 pub use present_metrics::{
+    NATIVE_DISPLAY_METRICS_BYTES,
     NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
 };
 pub use presentation::{PresentationSnapshot, PresentedFrameCallback};

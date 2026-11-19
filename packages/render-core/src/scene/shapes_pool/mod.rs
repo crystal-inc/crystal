@@ -20,6 +20,7 @@ mod walk;
 
 pub(crate) use affine::instance_source_pose_base;
 pub use affine::{local_affine, Aabb, Affine};
+pub(crate) use indexes::dependent_variant_roots;
 pub use pinned::PinnedShapes;
 pub(crate) use walk::{
     SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions,
@@ -123,6 +124,7 @@ pub struct ShapesPool {
     text_ids: HashSet<u32>,
     image_ids: HashSet<u32>,
     image_fill_ids: HashSet<u32>,
+    authored_image_users: HashMap<u32, HashSet<u32>>,
     instance_ids: HashSet<u32>,
     effect_node_ids: HashSet<u32>,
     // REVERSE VARIANT→INSTANCES INDEX (#2/#3: editing a variant must repaint its
@@ -178,6 +180,7 @@ impl ShapesPool {
             text_ids: HashSet::new(),
             image_ids: HashSet::new(),
             image_fill_ids: HashSet::new(),
+            authored_image_users: HashMap::new(),
             instance_ids: HashSet::new(),
             effect_node_ids: HashSet::new(),
             instances_by_variant: HashMap::new(),
@@ -223,6 +226,7 @@ impl ShapesPool {
         self.text_ids.clear();
         self.image_ids.clear();
         self.image_fill_ids.clear();
+        self.authored_image_users.clear();
         self.instance_ids.clear();
         self.effect_node_ids.clear();
         self.instances_by_variant.clear();
@@ -438,34 +442,12 @@ impl ShapesPool {
                 self.unlink_from_parent(old_parent, id);
                 self.append_child(new_parent, id);
             }
-            // In-place update: drop the OLD shape's count contribution before the
-            // overwrite, then add the NEW one's — so a kind / effect change is
-            // reflected exactly (the kind/effects may differ between versions).
-            let new_kind = shape.kind.clone();
-            let new_has_effect = has_visible_effect(&shape);
-            let new_variants = shape.drawn_variants();
-            let new_has_image_fill = has_visible_image_fill(&shape);
-            let old = std::mem::replace(&mut self.shapes[idx], shape);
-            let old_kind = old.kind.clone();
-            let old_has_effect = has_visible_effect(&old);
-            let old_has_image_fill = has_visible_image_fill(&old);
-            self.adjust_counts(&old_kind, old_has_effect, -1);
-            self.adjust_counts(&new_kind, new_has_effect, 1);
-            self.adjust_buckets(id, &old_kind, old_has_effect, -1);
-            self.adjust_buckets(id, &new_kind, new_has_effect, 1);
-            self.adjust_image_fill_bucket(id, old_has_image_fill, -1);
-            self.adjust_image_fill_bucket(id, new_has_image_fill, 1);
-            self.adjust_variant_index(id, &old.drawn_variants(), -1);
-            self.adjust_variant_index(id, &new_variants, 1);
+            let old = std::mem::take(&mut self.shapes[idx]);
+            self.index_shape(&old, -1);
+            self.index_shape(&shape, 1);
+            self.shapes[idx] = shape;
         } else {
-            let ins_kind = shape.kind.clone();
-            let ins_has_effect = has_visible_effect(&shape);
-            let ins_variants = shape.drawn_variants();
-            let ins_has_image_fill = has_visible_image_fill(&shape);
-            self.adjust_counts(&ins_kind, ins_has_effect, 1);
-            self.adjust_buckets(id, &ins_kind, ins_has_effect, 1);
-            self.adjust_image_fill_bucket(id, ins_has_image_fill, 1);
-            self.adjust_variant_index(id, &ins_variants, 1);
+            self.index_shape(&shape, 1);
             let idx = self.shapes.len();
             self.position_reflexive.push(position_reflexive);
             self.shapes.push(shape);
@@ -547,20 +529,10 @@ impl ShapesPool {
         };
         // Drop this shape's contribution to the per-kind / per-feature counts +
         // buckets (both in lockstep — the bucket must never retain a removed id).
-        let victim = &self.shapes[idx];
-        let (vkind, vhas_effect, vhas_image_fill, vvariants) = (
-            victim.kind.clone(),
-            has_visible_effect(victim),
-            has_visible_image_fill(victim),
-            victim.drawn_variants(),
-        );
-        self.adjust_counts(&vkind, vhas_effect, -1);
-        self.adjust_buckets(id, &vkind, vhas_effect, -1);
-        self.adjust_image_fill_bucket(id, vhas_image_fill, -1);
-        self.adjust_variant_index(id, &vvariants, -1);
         let last = self.shapes.len() - 1;
         self.position_reflexive.swap_remove(idx);
-        self.shapes.swap_remove(idx);
+        let victim = self.shapes.swap_remove(idx);
+        self.index_shape(&victim, -1);
         if idx != last {
             // The element that was at `last` now lives at `idx`.
             let moved_id = self.shapes[idx].id;

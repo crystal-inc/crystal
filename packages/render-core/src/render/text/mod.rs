@@ -139,6 +139,19 @@ pub struct OccurrenceTextLayoutKey {
 }
 
 impl OccurrenceTextLayoutKey {
+    pub(crate) fn for_occurrence(
+        pool: &dyn crate::scene::shapes_pool::ShapeSource,
+        node: u32,
+        source: OccurrenceTextSource,
+        text: &crate::text::doc::TextData,
+        size: (f32, f32),
+        stroke: Option<TextStroke>,
+    ) -> Self {
+        let (width, height) = effective_layout_box(text.auto_resize, size, None);
+        Self::new(source.revision(pool, node), source, width, height, stroke)
+            .with_paint_box(size.0, size.1)
+    }
+
     pub(crate) fn inputs_current(
         &self,
         pool: &dyn crate::scene::shapes_pool::ShapeSource,
@@ -453,6 +466,13 @@ pub struct CachedText {
 /// pre-pass and passes a read-only provider in; a miss (node not yet laid out /
 /// greeked) paints nothing. Keeps `paint.rs` free of the wasm_api cache type.
 pub trait TextLayoutProvider {
+    /// Only a live frame shares bounds across calls. Exports measure against
+    /// their independently prepared paragraphs, including pinned occurrences.
+    fn instance_bounds(
+        &self, _revision: (u64, u64), _variant: u32, _owner: Option<u32>,
+        measure: &dyn Fn() -> Option<crate::scene::shapes_pool::Aabb>,
+    ) -> Option<crate::scene::shapes_pool::Aabb> { measure() }
+
     fn layout(&self, node_id: u32) -> Option<&CachedText>;
 
     /// CP-D — the per-(node, override-string) TEXT-OVERRIDE layout, or `None` when

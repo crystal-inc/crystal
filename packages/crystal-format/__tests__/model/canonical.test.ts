@@ -3,7 +3,7 @@ import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { diff } from '../../src/diff/diff';
-import { canonicalString, sameCanonical } from '../../src/model/canonical';
+import { canonicalString, sameCanonical, sameDocumentJson } from '../../src/model/canonical';
 import { documentEquals } from '../../src/model/document';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 import { parse } from '../../src/text/parse';
@@ -33,6 +33,20 @@ async function seed(workspaceId: string, runText: string): Promise<WorkspaceDoc>
   });
   return workspace;
 }
+
+it('compares projected records with the same semantics as their canonical fingerprints', () => {
+  for (const [left, right] of [
+    [{ b: 2, a: 1 }, { a: 1, b: 2 }],
+    [{ optional: undefined }, {}],
+    [[undefined], [null]],
+    [[-0], [0]],
+    [[1, 2], [2, 1]],
+    [false, 0],
+    [undefined, null],
+  ]) {
+    expect(sameDocumentJson(left, right)).toBe(sameCanonical(left, right));
+  }
+});
 
 describe('canonical helper', () => {
   it('treats undefined members as absent and a top-level undefined as its own value', () => {

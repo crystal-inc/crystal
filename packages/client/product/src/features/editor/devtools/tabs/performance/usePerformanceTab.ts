@@ -630,6 +630,8 @@ export function usePerformanceTab(
       // newest sample either way — it is what `dt` and the counters belong to.
       const rendered = renderedFrames(frames);
       const avgFrames = rendered.slice(-AVG_FRAMES);
+      const shellFrames = frames.filter((frame) => frame.rendered !== false);
+      const avgShellFrames = shellFrames.slice(-AVG_FRAMES);
       const last = frames.length ? frames[frames.length - 1]! : null;
       const lastRendered = lastRenderedFrame(frames);
       const instr = readInstrumentation();
@@ -672,15 +674,15 @@ export function usePerformanceTab(
         ),
         avg: computePassBreakdown(avgFrames.map((f) => f.snapshot)),
         tsCurrent: computeTsStageBreakdown(last ? [last] : []),
-        tsAvg: computeTsStageBreakdown(avgFrames),
+        tsAvg: computeTsStageBreakdown(avgShellFrames),
         budgetCurrent: last
           ? computeFrameBudgetSplit(last)
           : EMPTY_BUDGET_SPLIT,
         budgetAvg: computeAvgBudgetSplit(avgFrames),
         summary: last ? computeCurrentFrameSummary(last) : null,
         geometry: computeGeometryReadout(frames),
-        systems: computeSystemBreakdown(avgFrames),
-        geometryStages: computeGeometryStageBreakdown(avgFrames),
+        systems: computeSystemBreakdown(avgShellFrames),
+        geometryStages: computeGeometryStageBreakdown(avgShellFrames),
         attribution: lastRendered
           ? computeFrameAttribution(lastRendered.snapshot)
           : null,
@@ -696,7 +698,7 @@ export function usePerformanceTab(
         nativeQueue: nativeQueueReadout(nativeQueueSamplesRef.current),
         last,
         ticks: ft.tickCount,
-        renderedTicks: ft.renderedCount,
+        renderedTicks: shellFrames.length,
         blankPeak,
         cacheHitRate,
         blitStretch,

@@ -133,7 +133,10 @@ function expectMandatoryTraceEnvelope(records: readonly TraceRecordV2[]): void {
   if (terminal?.kind === 'session-stop') expect(terminal.losses).toEqual([]);
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe('createTauriRenderCoreHost causal frame tracing', () => {
   it('does not attribute an earlier session acknowledgement to a restarted recording', async () => {
@@ -278,7 +281,8 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     host.teardown();
   });
 
-  it('binds a settled input identity through frame_commit and resolves the exact native present', async () => {
+  it.each(['trace', 'e2e'] as const)('binds a settled input to the exact native present in %s', async (mode) => {
+    vi.stubEnv('VITE_E2E', mode === 'e2e' ? 'true' : 'false');
     vi.spyOn(performance, 'now').mockReturnValue(118);
     const reply = presentedReply(7, 12, 3);
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
@@ -287,8 +291,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const host = createTauriRenderCoreHost({
       textMeasurement: inertTextMeasurement(),
       invoke,
-      traceRecorder: recorder,
-      causalContexts: contexts,
+      ...(mode === 'trace' ? { traceRecorder: recorder, causalContexts: contexts } : {}),
       inputLatencyProbe: probe,
     });
     probe.setEnabled(true);
@@ -338,6 +341,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
         frameId: 44,
         sceneRevision: 12,
         viewportRevision: 3,
+        inputMs: 100,
         nativePresentedAtMs: 6,
         receiptUpperBoundMs: 18,
         absoluteLatencyEligible: false,

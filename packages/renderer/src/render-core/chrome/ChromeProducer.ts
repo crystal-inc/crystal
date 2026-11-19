@@ -1040,15 +1040,13 @@ export class ChromeProducer {
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */
   serialize(
     dirty?: DirtyFlags,
-    sceneReveals: readonly FlatSceneReveal[] = [],
-    afterLabels?: () => readonly CanvasAnimationSnapshotInstance[],
+    afterLabels?: () => {
+      sceneReveals: readonly FlatSceneReveal[];
+      animations: readonly CanvasAnimationSnapshotInstance[];
+    },
   ): Uint8Array {
     const chrome = this.build(dirty);
-    const animations = afterLabels?.() ?? [];
-    return serializeChrome(
-      { ...chrome, sceneReveals, animations },
-      this.encodeText,
-    );
+    return serializeChrome({ ...chrome, ...afterLabels?.() }, this.encodeText);
   }
 
   /**

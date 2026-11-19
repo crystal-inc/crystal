@@ -1454,9 +1454,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       );
     });
     if (!canPlace) return null;
-    const copies = this.duplicateVisible ? (this.duplicate?.rootIds ?? []) : [];
-    const excluded =
-      copies.length === 0 ? excludeIds : new Set([...excludeIds, ...copies]);
+    const copies = this.duplicateVisible ? this.duplicate?.sourceByResult : undefined;
+    const excluded = copies
+      ? { has: (id: string) => excludeIds.has(id) || copies.has(id) }
+      : excludeIds;
     return findCanvasInsertionTarget(this.context, graph, pointer, {
       excluded,
       // The gesture's presence overrides its carried roots (all excluded)

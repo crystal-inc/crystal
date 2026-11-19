@@ -1206,6 +1206,16 @@ it('reveals section content immediately on interaction and clears presentation o
   expect(f.revealPaint()).toEqual([]);
 });
 
+it('leaves ordinary pointer and keyboard input idle once agent presentation has settled', () => {
+  const f = fixture();
+  vi.advanceTimersByTime(100);
+  const publish = vi.spyOn(f.source, 'setReveals');
+  document.dispatchEvent(new Event('pointerdown'));
+  document.dispatchEvent(new Event('keydown'));
+  expect(publish).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('keeps animation identity through geometry retarget, theme, reduced motion and renderer replacement', () => {
   const f = fixture();
   f.before();

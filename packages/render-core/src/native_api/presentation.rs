@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 static NEXT_HOST_INSTANCE: AtomicU64 = AtomicU64::new(1);
-pub type PresentedFrameCallback = Box<dyn FnOnce() + Send>;
+/// Positive platform monotonic time in seconds at which the drawable reached the display.
+pub type PresentedFrameCallback = Box<dyn FnOnce(f64) + Send>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PresentationSnapshot {
@@ -47,7 +48,7 @@ impl PresentationTracker {
     pub(crate) fn completion(&self) -> PresentedFrameCallback {
         let generation = self.generation;
         let presented = Arc::downgrade(&self.presented);
-        Box::new(move || {
+        Box::new(move |_| {
             if let Some(presented) = presented.upgrade() {
                 presented.fetch_max(generation, Ordering::Release);
             }
@@ -66,7 +67,7 @@ mod tests {
         assert_eq!(tracker.snapshot().presented_scene_generation, None);
         let completion = tracker.completion();
         assert_eq!(tracker.snapshot().presented_scene_generation, None);
-        completion();
+        completion(1.0);
         assert_eq!(tracker.snapshot().presented_scene_generation, Some(1));
     }
 
@@ -77,10 +78,10 @@ mod tests {
         let old = tracker.completion();
         tracker.advance();
         drop(tracker.completion());
-        old();
+        old(1.0);
         assert_eq!(tracker.snapshot().scene_generation, 2);
         assert_eq!(tracker.snapshot().presented_scene_generation, Some(1));
-        tracker.completion()();
+        tracker.completion()(2.0);
         assert_eq!(tracker.snapshot().presented_scene_generation, Some(2));
     }
 
@@ -90,8 +91,8 @@ mod tests {
         previous.advance();
         let old = previous.completion();
         previous.advance();
-        previous.completion()();
-        old();
+        previous.completion()(2.0);
+        old(1.0);
         assert_eq!(previous.snapshot().presented_scene_generation, Some(2));
         let late = previous.completion();
         let next = PresentationTracker::new();
@@ -100,7 +101,7 @@ mod tests {
             next.snapshot().host_instance
         );
         drop(previous);
-        late();
+        late(1.0);
         assert_eq!(next.snapshot().presented_scene_generation, None);
     }
 }

@@ -12,21 +12,24 @@ import type {
 
 /** Site 18's bounded numeric facts are documented in the shared site catalog. */
 export function nativeInvokeDiagnostics(
-  recorder: CanvasTraceRecorder,
+  recorder: CanvasTraceRecorder | null,
   onLiveTiming?: (event: NativeInvokeTimingEvent) => void,
+  liveRecordingToken?: () => symbol | null,
+  onAdmission?: NativeInvokeDiagnostics['onAdmission'],
 ): NativeInvokeDiagnostics {
   const idleToken = Symbol('native-invoke-live-diagnostics');
   return {
+    onAdmission,
     // Keep the development overlay alive between recordings. A trace start/stop
     // swaps this token, so an invocation crossing that boundary is rejected by
     // NativeInvokeQueue rather than attributed to the wrong session.
-    recordingToken: () => recorder.recordingToken() ?? idleToken,
+    recordingToken: () => recorder?.recordingToken() ?? (liveRecordingToken ? liveRecordingToken() : idleToken),
     now: () => performance.now(),
     onTiming: (event) => {
       onLiveTiming?.(event);
       // The live readout stays active in development, but building the trace
       // record is pure recording overhead and must disappear while idle.
-      if (!event.recordable || recorder.recordingToken() === null) return;
+      if (!event.recordable || !recorder?.recordingToken()) return;
       const phase = { dispatch: 1, fulfilled: 2, rejected: 3, closed: 4 }[
         event.phase
       ];

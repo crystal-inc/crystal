@@ -15,6 +15,11 @@ import {
 import backgroundUrl from '@/assets/img/bg.png?url';
 import photoUrl from '@/assets/img/sample-profile.jpg?url';
 import fontUrl from '@/assets/fonts/InterVariable.ttf?url';
+import {
+  TIME_EFFECT_PROGRAM,
+  TIME_FILL_PROGRAM,
+} from '@/features/editor/bench/buildProgramBenchScene';
+import { addEffectCharts, EFFECT_SCENE_BOARDS } from './effectBoard';
 import { buildMixed } from '@/features/editor/bench/buildBenchScene';
 import {
   isModernBenchScene,
@@ -32,7 +37,21 @@ import { populateModernBench } from '@/features/editor/bench/modern/populateMode
  * is a page root, which is what makes "select everything and drag" as large as
  * it can be.
  */
-export type PerfSceneId = ModernBenchSceneId | 'mixed-10k' | 'mixed-100k';
+type EffectSceneId = keyof typeof EFFECT_SCENE_BOARDS;
+export type PerfSceneId =
+  | ModernBenchSceneId
+  | EffectSceneId
+  | 'mixed-10k'
+  | 'mixed-100k';
+
+function isEffectScene(id: string): id is EffectSceneId {
+  return Object.hasOwn(EFFECT_SCENE_BOARDS, id);
+}
+
+export function perfSceneBoards(id: string): number | null {
+  if (isEffectScene(id)) return EFFECT_SCENE_BOARDS[id];
+  return isModernBenchScene(id) ? MODERN_BENCH_SCENES[id].boards : null;
+}
 
 const MIXED_CELLS: Readonly<Record<'mixed-10k' | 'mixed-100k', number>> = {
   'mixed-10k': 10_000,
@@ -40,7 +59,7 @@ const MIXED_CELLS: Readonly<Record<'mixed-10k' | 'mixed-100k', number>> = {
 };
 
 export function isPerfSceneId(id: string): id is PerfSceneId {
-  return isModernBenchScene(id) || Object.hasOwn(MIXED_CELLS, id);
+  return perfSceneBoards(id) !== null || Object.hasOwn(MIXED_CELLS, id);
 }
 
 async function bytes(url: string): Promise<Uint8Array> {
@@ -102,7 +121,8 @@ export async function loadPerfScene(
   const graph = doc.getPages()[0]?.sceneGraph;
   if (!graph) throw new Error('Perf scene needs a page');
   const startedAt = performance.now();
-  if (isModernBenchScene(sceneId)) {
+  if (isModernBenchScene(sceneId) || isEffectScene(sceneId)) {
+    const withEffects = isEffectScene(sceneId);
     const [photo, background, font] = await Promise.all([
       bytes(photoUrl),
       bytes(backgroundUrl),
@@ -120,10 +140,17 @@ export async function loadPerfScene(
     const imageIds = resources.images.map((image) => image.id);
     const boards = Math.min(
       part?.toBoard ?? Infinity,
-      MODERN_BENCH_SCENES[sceneId].boards,
+      perfSceneBoards(sceneId)!,
     );
+    if (withEffects && (!part || part.fromBoard === 0))
+      await durably(() =>
+        doc.atomic('Register effect programs', () => {
+          doc.programs.upsert(TIME_FILL_PROGRAM);
+          doc.programs.upsert(TIME_EFFECT_PROGRAM);
+        }),
+      );
     for (
-      let start = Math.max(part?.fromBoard ?? 0, seeded);
+      let start = Math.max(part?.fromBoard ?? 0, withEffects ? 0 : seeded);
       start < boards;
       start += MODERN_BOARDS_PER_ACTION
     ) {
@@ -131,8 +158,10 @@ export async function loadPerfScene(
       await durably(() =>
         doc.atomic('Build perf scene', () => {
           graph.batchUpdate(() => {
-            for (let index = start; index < end; index++)
-              addModernBoard(graph, index, imageIds);
+            for (let index = start; index < end; index++) {
+              if (index >= seeded) addModernBoard(graph, index, imageIds);
+              if (withEffects) addEffectCharts(graph, index, imageIds);
+            }
           });
         }),
       );
@@ -203,10 +232,9 @@ export async function loadPerfCrystalFile(
       authority: { kind: 'user' },
     });
     const page = source.getPages()[0]!.sceneGraph;
-    const nodes = page.getRootIds().flatMap((id) => [
-      page.getNode(id)!,
-      ...page.getDescendants(id),
-    ]);
+    const nodes = page
+      .getRootIds()
+      .flatMap((id) => [page.getNode(id)!, ...page.getDescendants(id)]);
     const tokens = prepareTokenStoreImport(
       doc.tokenStore,
       serializeTokenStore(source.tokenStore),

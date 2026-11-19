@@ -445,9 +445,9 @@ impl RenderHost {
                 .to_vec())
             }
         };
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
         let context = _decoded.context;
-        #[cfg(not(debug_assertions))]
+        #[cfg(not(any(debug_assertions, feature = "input-presentation-probe")))]
         let context = None;
         let (presented, presentation) = mpsc::sync_channel(1);
         let super::messages::FrameCommitAck {

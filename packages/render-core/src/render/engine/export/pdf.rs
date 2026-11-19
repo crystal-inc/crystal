@@ -1005,7 +1005,7 @@ impl RenderState {
             &job.modifiers,
             // The projection's OWN layouts, laid out for THIS export — so the page
             // frames around where each text node's marks actually land.
-            &TextLayouts(&text_layouts, &override_text_layouts),
+            &TextLayouts(&text_layouts, &override_text_layouts, None),
             job.node_id,
             job.contents_only,
         ) else {
@@ -1250,7 +1250,7 @@ impl RenderState {
         let Some((origin_x, origin_y, w, h)) = export_bounds(
             &self.pool,
             &export_modifiers,
-            &TextLayouts(&text_layouts, &override_text_layouts),
+            &TextLayouts(&text_layouts, &override_text_layouts, None),
             id,
             contents_only,
         ) else {

@@ -156,10 +156,6 @@ export function decodeNativeBytes(result: unknown): Uint8Array | null {
   return null;
 }
 
-export function frameReplyStatus(reply: unknown): number | null {
-  return decodeFrameCommitReply(reply)?.status ?? null;
-}
-
 export function f32Body(values: readonly number[]): Uint8Array {
   const out = new Uint8Array(values.length * 4);
   const view = new DataView(out.buffer);

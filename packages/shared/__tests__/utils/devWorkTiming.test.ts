@@ -7,8 +7,8 @@ import {
 } from '../../src/utils/devWorkTiming';
 
 const owned: DevWorkTimingRecorder[] = [];
-function recorder() {
-  const value = createDevWorkTimingRecorder();
+function recorder(...args: Parameters<typeof createDevWorkTimingRecorder>) {
+  const value = createDevWorkTimingRecorder(...args);
   owned.push(value);
   return value;
 }
@@ -83,6 +83,15 @@ describe('development work timing', () => {
     expect(batch.spans).toHaveLength(2048);
     expect(batch.dropped).toBe(952);
     expect(output.drain()).toEqual({ spans: [], dropped: 0 });
+  });
+
+  it('reserves each recorder’s capacity for the spans it accepts', () => {
+    const all = recorder();
+    const focused = recorder((span) => span.stage === 'edit');
+    for (let i = 0; i < 3000; i++) measureDevWork('animation', () => i);
+    measureDevWork('edit', () => 42);
+    expect(focused.drain()).toMatchObject({ spans: [{ stage: 'edit' }], dropped: 0 });
+    expect(all.drain().dropped).toBe(953);
   });
 
   it('does not leak late asynchronous work into a new recording', () => {

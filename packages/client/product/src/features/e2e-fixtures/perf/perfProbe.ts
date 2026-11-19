@@ -1,21 +1,30 @@
+import { percentile } from '@/features/editor/bench/metrics';
+import { measureDesktopInput } from './desktopInputPresentation';
+import { armStagedInsert } from './stagedInsert';
+import { getClientHost } from '@/platform/clientHostRegistry';
+import { nativeQueueReadout } from '@/features/editor/devtools/tabs/performance/nativeQueueReadout';
+import type { NativeInvokeTimingSample } from '@/platform/ClientHost';
+import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
+import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { subscribeFrameMetrics } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import type { ProfilerFrame } from '@/features/editor/devtools/tabs/performance/profilerReducers';
+import type { NativePresentMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 import type { SceneGraph } from '@repo/engine/scene';
+import { getNodeWorldBounds, type Bounds } from '@repo/engine/geometry';
 import {
   createDevWorkTimingRecorder,
   type DevWorkTiming,
 } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getWorkspaceOriginKind } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import {
-  isModernBenchScene,
-  MODERN_BENCH_SCENES,
-} from '@/features/editor/bench/modern/catalog';
-import {
   isPerfSceneId,
+  perfSceneBoards,
   loadPerfCrystalFile,
   loadPerfScene,
   type PerfFileLoad,
@@ -61,7 +70,49 @@ interface WorstFrame {
   readonly timerMaxGapMs: number;
 }
 
+interface CameraMotion {
+  changedFrames: number;
+  panDistancePx: number;
+  maxPanStepPx: number;
+  maxPanPxPerSecond: number;
+  minScale: number;
+  maxScale: number;
+  panReversals: number;
+  zoomReversals: number;
+}
+
+/** Every measured native render between these two reads, even when the WebView
+ * skipped individual snapshots. A lapsed lease makes the percentile unknown. */
+function nativeRenderWork(first?: NativePresentMetrics, last?: NativePresentMetrics) {
+  const a = first?.renderTimeBands, b = last?.renderTimeBands;
+  if (!first || !last || !a || !b || a.length !== b.length) return null;
+  const counts = b.map((count, i) => count - a[i]!);
+  const submissions = last.presentedFrames - first.presentedFrames;
+  const measured = counts.reduce((sum, count) => sum + count, 0);
+  if (counts.some(count => count < 0) || measured > submissions) return null;
+  const under16 = counts.slice(0, 16).reduce((sum, count) => sum + count, 0);
+  let p95: { fromMs: number; belowMs: number | null } | null = null;
+  if (measured > 0 && measured === submissions) {
+    const rank = Math.ceil(measured * 0.95);
+    let cumulative = 0;
+    const band = counts.findIndex(count => (cumulative += count) >= rank);
+    const lower = (index: number) => index < 16 ? index : (index - 15) * 16;
+    p95 = { fromMs: lower(band), belowMs: band + 1 < counts.length ? lower(band + 1) : null };
+  }
+  return { submissions, measured, under16, p95 };
+}
+
+type DisplayCounts = NonNullable<NativePresentMetrics['display']>;
+type DesktopInputMonitor = Awaited<ReturnType<typeof measureDesktopInput>>;
 export interface PerfRunSummary {
+  readonly inputPresentation?: Awaited<ReturnType<NonNullable<DesktopInputMonitor>['finish']>> | null;
+  readonly drag?: { moved: number; created: number; maxDistance: number };
+  /** Delta between the first and last available native metric reads during the step. */
+  readonly nativeRenderWork: ReturnType<typeof nativeRenderWork>;
+  readonly metalDisplay: { samples: number; observed: number; displayed: number; displayedFull: number } | null;
+  readonly nativeQueue: ReturnType<ReturnType<typeof observeNativeQueue>>;
+  readonly camera: CameraMotion;
+  readonly wheelDeltas: { counts: Record<string, number>; other: number };
   readonly label: string;
   readonly durationMs: number;
   readonly frames: {
@@ -76,7 +127,9 @@ export interface PerfRunSummary {
   readonly engine: {
     readonly samples: number;
     readonly rendered: number;
-    /** Distribution of every numeric leaf across RENDERED samples. */
+    /** Distinct native submissions observed, and submissions between reads without a sample. */
+    readonly nativeFrames: { observed: number; missed: number };
+    /** TS timings describe rendered JS ticks. Native timings describe distinct native cycles. */
     readonly fields: Readonly<Record<string, Distribution>>;
   };
   readonly input: Readonly<
@@ -86,9 +139,8 @@ export interface PerfRunSummary {
     >
   >;
   /**
-   * Input to picture, by where the event falls in its gesture: from the
-   * event's own timestamp to the display refresh that follows the frame
-   * drawn after its dispatch. `press`, `firstMove` and `release` are the one
+   * WebView scheduling proxy, from the event's timestamp through two rAF
+   * ticks after dispatch. Metal presentation is observed independently. `press`, `firstMove` and `release` are the one
    * event each a gesture has; a slow first one is what a mean hides.
    */
   readonly latency: Readonly<Partial<Record<InputPhase, Distribution>>>;
@@ -124,18 +176,14 @@ function distribution(values: readonly number[]): Distribution {
     return { count: 0, sum: 0, p50: 0, p95: 0, p99: 0, max: 0 };
   }
   const sorted = [...values].sort((a, b) => a - b);
-  const at = (p: number) =>
-    sorted[
-      Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))
-    ]!;
   let sum = 0;
   for (const value of sorted) sum += value;
   return {
     count: sorted.length,
     sum: round(sum),
-    p50: round(at(0.5)),
-    p95: round(at(0.95)),
-    p99: round(at(0.99)),
+    p50: round(percentile(sorted, 50)),
+    p95: round(percentile(sorted, 95)),
+    p99: round(percentile(sorted, 99)),
     max: round(sorted[sorted.length - 1]!),
   };
 }
@@ -190,6 +238,12 @@ const INPUT_EVENTS = [
 ] as const;
 
 interface ActiveRun {
+  readonly finishQueue: ReturnType<typeof observeNativeQueue>;
+  readonly nativeFrames: { observed: number; missed: number };
+  readonly renderWork: () => PerfRunSummary['nativeRenderWork'];
+  readonly display: () => PerfRunSummary['metalDisplay'];
+  readonly camera: CameraMotion;
+  readonly wheelDeltas: { counts: Record<string, number>; other: number };
   readonly label: string;
   readonly startedAt: number;
   readonly gaps: number[];
@@ -218,7 +272,36 @@ const TIMER_PERIOD_MS = 5;
 
 let active: ActiveRun | null = null;
 
-function start(label: string): void {
+/** Count offers at admission so a stalled native request cannot hide pressure. */
+function observeNativeQueue() {
+  const diagnostics = getClientHost().performanceDiagnostics;
+  if (!diagnostics?.subscribeNativeQueueAdmission) return () => null;
+  let frameOffers = 0;
+  let mergedFrameOffers = 0;
+  let cameraOffers = 0;
+  let replacedCameras = 0;
+  let peakOutstandingCommands = 0;
+  const timings: NativeInvokeTimingSample[] = [];
+  const stopAdmissions = diagnostics.subscribeNativeQueueAdmission((sample) => {
+    peakOutstandingCommands = Math.max(peakOutstandingCommands, sample.depth);
+    if (sample.command !== 'frame_commit') return;
+    frameOffers++;
+    if (sample.replaced) mergedFrameOffers++;
+    if (sample.hasCamera) cameraOffers++;
+    if (sample.replacedCamera) replacedCameras++;
+  });
+  const stopTiming = diagnostics.subscribeNativeInvokeTiming((sample) => {
+    if (sample.outputId === 'main-canvas' && sample.command === 'frame_commit')
+      timings.push(sample);
+  });
+  return () => {
+    stopAdmissions();
+    stopTiming();
+    return { frameOffers, mergedFrameOffers, cameraOffers, replacedCameras, peakOutstandingCommands, timing: nativeQueueReadout(timings) };
+  };
+}
+
+function start(label: string, presentation: DesktopInputMonitor): void {
   if (active) throw new Error(`Perf run ${active.label} is still recording`);
   const gaps: number[] = [];
   const gapEnds: number[] = [];
@@ -226,9 +309,40 @@ function start(label: string): void {
   const events: ActiveRun['events'] = [];
 
   const ticks: number[] = [];
+  let previous = useViewportStore.getState();
+  let panDirection = 0;
+  let zoomDirection = 0;
+  const camera = {
+    changedFrames: 0, panDistancePx: 0, maxPanStepPx: 0, maxPanPxPerSecond: 0,
+    minScale: previous.scale, maxScale: previous.scale, panReversals: 0, zoomReversals: 0,
+  };
   let last = 0;
   let raf = requestAnimationFrame(function tick(now) {
     ticks.push(now);
+    const current = useViewportStore.getState();
+    const dx = current.x - previous.x;
+    const dy = current.y - previous.y;
+    const ds = current.scale - previous.scale;
+    if (dx || dy || ds) {
+      camera.changedFrames++;
+      if (ds) {
+        camera.minScale = Math.min(camera.minScale, current.scale);
+        camera.maxScale = Math.max(camera.maxScale, current.scale);
+        const direction = Math.sign(ds);
+        if (zoomDirection && zoomDirection !== direction) camera.zoomReversals++;
+        zoomDirection = direction;
+      } else {
+        const step = Math.hypot(dx, dy);
+        camera.panDistancePx += step;
+        camera.maxPanStepPx = Math.max(camera.maxPanStepPx, step);
+        if (last && now > last)
+          camera.maxPanPxPerSecond = Math.max(camera.maxPanPxPerSecond, 1000 * step / (now - last));
+        const direction = Math.sign(Math.abs(dx) >= Math.abs(dy) ? dx : dy);
+        if (panDirection && panDirection !== direction) camera.panReversals++;
+        panDirection = direction;
+      }
+    }
+    previous = current;
     if (last !== 0) {
       gaps.push(now - last);
       gapEnds.push(now);
@@ -237,14 +351,45 @@ function start(label: string): void {
     raf = requestAnimationFrame(tick);
   });
 
+  let firstNative: NativePresentMetrics | undefined;
+  let lastNative: NativePresentMetrics | undefined;
+  let firstDisplay: DisplayCounts | undefined;
+  let lastDisplay: DisplayCounts | undefined;
+  let displaySamples = 0;
+  const nativeFrames = { observed: 0, missed: 0 };
   const unsubscribe = subscribeFrameMetrics((frame: ProfilerFrame) => {
+    if (frame.latency) presentation?.observe(frame.latency);
+    if (frame.snapshot.nativePresent?.renderTimeBands) {
+      firstNative ??= frame.snapshot.nativePresent;
+      lastNative = frame.snapshot.nativePresent;
+    }
+    const display = frame.snapshot.nativePresent?.display;
+    if (display) {
+      firstDisplay ??= display;
+      lastDisplay = display;
+      displaySamples++;
+    }
     const flat: Record<string, number> = {};
-    flattenNumbers(frame.tsEngine, 'ts', flat);
-    flattenNumbers(frame.tsCounters, 'tsCount', flat);
-    flattenNumbers(frame.snapshot, 'core', flat);
+    const rendered = frame.rendered !== false;
+    if (rendered) {
+      flattenNumbers(frame.tsEngine, 'ts', flat);
+      flattenNumbers(frame.tsCounters, 'tsCount', flat);
+    }
+    const observation = frame.nativeObservation;
+    if (observation?.core) {
+      nativeFrames.observed++;
+      nativeFrames.missed += observation.missed;
+    }
+    if (observation) {
+      if (observation.core) {
+        for (const [key, value] of Object.entries(frame.snapshot))
+          if (key !== 'nativeGpu') flattenNumbers(value, `core.${key}`, flat, 1);
+      }
+      if (observation.gpu) flattenNumbers(frame.snapshot.nativeGpu, 'core.nativeGpu', flat, 1);
+    } else if (rendered) flattenNumbers(frame.snapshot, 'core', flat);
     samples.push({
       atMs: frame.timestampMs,
-      rendered: frame.rendered !== false,
+      rendered,
       flat,
     });
   });
@@ -253,6 +398,10 @@ function start(label: string): void {
   // the whole synchronous dispatch. A handler that stops propagation leaves
   // its event at 0 rather than at a guessed duration.
   const open = new WeakMap<Event, ActiveRun['events'][number]>();
+  // WebKit can deliver several native scroll ticks as one DOM event. Keep
+  // the units and modifiers alongside the actual deltas for replay.
+  const wheelCounts = new Map<string, number>();
+  let otherWheelDeltas = 0;
   const onCapture = (event: Event) => {
     const now = performance.now();
     const entry = {
@@ -261,6 +410,12 @@ function start(label: string): void {
       queueMs: Math.max(0, now - event.timeStamp),
       dispatchMs: 0,
     };
+    if (event instanceof WheelEvent) {
+      const key = [event.deltaMode, +event.metaKey, +event.ctrlKey, +event.shiftKey, event.deltaX, event.deltaY].join(',');
+      if (wheelCounts.has(key) || wheelCounts.size < 64)
+        wheelCounts.set(key, (wheelCounts.get(key) ?? 0) + 1);
+      else otherWheelDeltas++;
+    }
     open.set(event, entry);
     events.push(entry);
   };
@@ -297,6 +452,17 @@ function start(label: string): void {
   }, TIMER_PERIOD_MS);
 
   active = {
+    finishQueue: observeNativeQueue(),
+    nativeFrames,
+    renderWork: () => nativeRenderWork(firstNative, lastNative),
+    display: () => firstDisplay && lastDisplay && displaySamples >= 2 ? {
+      samples: displaySamples,
+      observed: lastDisplay.observed - firstDisplay.observed,
+      displayed: lastDisplay.displayed - firstDisplay.displayed,
+      displayedFull: lastDisplay.displayedFull - firstDisplay.displayedFull,
+    } : null,
+    camera,
+    get wheelDeltas() { return { counts: Object.fromEntries(wheelCounts), other: otherWheelDeltas }; },
     label,
     startedAt: performance.now(),
     gaps,
@@ -328,14 +494,15 @@ function stop(): PerfRunSummary {
   const run = active;
   if (!run) throw new Error('No perf run is recording');
   active = null;
+  const nativeQueue = run.finishQueue();
   run.stop();
 
-  const rendered = run.samples.filter((sample) => sample.rendered);
+  let rendered = 0;
   const fieldValues: Record<string, number[]> = {};
-  for (const sample of rendered) {
-    for (const [key, value] of Object.entries(sample.flat)) {
+  for (const sample of run.samples) {
+    if (sample.rendered) rendered++;
+    for (const [key, value] of Object.entries(sample.flat))
       (fieldValues[key] ??= []).push(value);
-    }
   }
   const fields: Record<string, Distribution> = {};
   for (const [key, values] of Object.entries(fieldValues)) {
@@ -356,9 +523,8 @@ function stop(): PerfRunSummary {
     };
   }
 
-  // The frame that answers an event starts at the first tick after its
-  // dispatch; the tick after that is the refresh it is shown at (later when
-  // the frame overran). An event the run ended before showing is left out.
+  // Two WebView ticks after dispatch approximate a rendering opportunity.
+  // Only the Metal callback observes physical display.
   const byPhase: Partial<Record<InputPhase, number[]>> = {};
   let pressed = false;
   let movedSincePress = false;
@@ -384,9 +550,9 @@ function stop(): PerfRunSummary {
     } else phase = event.type === 'wheel' ? 'wheel' : 'key';
     const dispatched = event.atMs + event.dispatchMs;
     while (tick < run.ticks.length && run.ticks[tick]! <= dispatched) tick++;
-    const shown = run.ticks[tick + 1];
-    if (shown === undefined) continue;
-    (byPhase[phase] ??= []).push(shown - (event.atMs - event.queueMs));
+    const secondTick = run.ticks[tick + 1];
+    if (secondTick === undefined) continue;
+    (byPhase[phase] ??= []).push(secondTick - (event.atMs - event.queueMs));
   }
   const latency: Partial<Record<InputPhase, Distribution>> = {};
   for (const [phase, values] of Object.entries(byPhase))
@@ -468,6 +634,11 @@ function stop(): PerfRunSummary {
     });
 
   return {
+    nativeQueue,
+    nativeRenderWork: run.renderWork(),
+    metalDisplay: run.display(),
+    camera: run.camera,
+    wheelDeltas: run.wheelDeltas,
     label: run.label,
     durationMs: round(performance.now() - run.startedAt),
     frames: {
@@ -484,7 +655,8 @@ function stop(): PerfRunSummary {
     },
     engine: {
       samples: run.samples.length,
-      rendered: rendered.length,
+      rendered,
+      nativeFrames: run.nativeFrames,
       fields,
     },
     input,
@@ -523,6 +695,7 @@ export interface E2EPerfProbe {
     nodes: number;
     roots: number;
     selected: number;
+    singleSelectedId: string | null;
     viewport: { x: number; y: number; scale: number };
     /** Where the first root sits, so a drag can be seen to have moved it. */
     firstRoot: { x: number; y: number } | null;
@@ -535,8 +708,22 @@ export interface E2EPerfProbe {
     rendererFailures: readonly string[];
     accessibilityMirror: boolean;
   };
-  start(label: string): void;
-  stop(): PerfRunSummary;
+  resizeState(ids?: readonly string[]): {
+    boxes: (Bounds & { id: string })[];
+    selected: string[];
+    undoDepth: number;
+    undoLabel: string | null;
+  };
+  beginAgentLoading(targets: string[]): void;
+  workingAgentFrames(): string[];
+  endAgentLoading(): boolean;
+  armStagedInsert(agent: boolean, input: 'wheel' | 'pointerdown'): void;
+  finishStagedInsert(): Promise<number>;
+  /** Launch the loopback stack's scripted agent on the first real gesture event. */
+  armAgentEdit(input: 'wheel' | 'pointerdown'): Promise<void>;
+  finishAgentEdit(): { applied: number; targets: number; inputBefore: number; inputAfter: number };
+  start(label: string): Promise<void>;
+  stop(): Promise<PerfRunSummary>;
 }
 
 declare global {
@@ -548,7 +735,13 @@ declare global {
 /** Publish the probe on the window the E2E driver executes in. */
 export function installE2EPerfProbe(
   currentDoc: () => WorkspaceDoc | null,
+  agent: AgentSessionService | null,
 ): () => void {
+  let endLoading: (() => void) | undefined;
+  let presentation: DesktopInputMonitor = null;
+  let releaseInsert: ReturnType<typeof armStagedInsert> | undefined;
+  let dragBefore: ReturnType<SceneGraph['getAllNodes']> | undefined;
+  let edit: { dispose(): void; finish(): ReturnType<E2EPerfProbe['finishAgentEdit']> } | null = null;
   const probe: E2EPerfProbe = {
     loadScene: (sceneId, part) => {
       const doc = currentDoc();
@@ -574,8 +767,7 @@ export function installE2EPerfProbe(
         return load;
       });
     },
-    sceneBoards: (sceneId) =>
-      isModernBenchScene(sceneId) ? MODERN_BENCH_SCENES[sceneId].boards : null,
+    sceneBoards: perfSceneBoards,
     setAccessibilityMirror: (enabled) =>
       useCanvasAccessibilityStore.getState().setEnabled(enabled),
     setViewport: (viewport) =>
@@ -583,11 +775,13 @@ export function installE2EPerfProbe(
     state: () => {
       const doc = currentDoc();
       const graph = doc?.getPages()[0]?.sceneGraph;
+      const { selection } = useSelectionStore.getState();
       const { x, y, scale } = useViewportStore.getState();
       return {
         nodes: graph?.getAllNodes().size ?? 0,
         roots: graph?.getRootIds().length ?? 0,
-        selected: useSelectionStore.getState().selection.targets.size,
+        selected: selection.targets.size,
+        singleSelectedId: selection.targets.size === 1 ? sceneSelectionNodeIds(selection).values().next().value ?? null : null,
         viewport: { x, y, scale },
         firstRoot: firstRootPosition(graph),
         origin: (doc && getWorkspaceOriginKind(doc.id)) ?? 'unknown',
@@ -597,8 +791,139 @@ export function installE2EPerfProbe(
         accessibilityMirror: useCanvasAccessibilityStore.getState().enabled,
       };
     },
-    start,
-    stop,
+    resizeState(ids) {
+      const doc = currentDoc();
+      const graph = doc?.getPages()[0]?.sceneGraph;
+      const selected = [...sceneSelectionNodeIds(useSelectionStore.getState().selection)].sort();
+      return {
+        boxes: graph ? (ids ?? selected).flatMap(id =>
+          graph.getNode(id) ? [{ id, ...getNodeWorldBounds(graph, id) }] : [],
+        ) : [],
+        selected,
+        undoDepth: doc?.undo.undoStackLength ?? 0,
+        undoLabel: doc?.undo.peekUndoLabel() ?? null,
+      };
+    },
+    beginAgentLoading(targets) {
+      const session = mainCanvasSession.read()?.session;
+      if (!agent || !session || session.document !== currentDoc() || endLoading)
+        throw new Error('Expected an idle open document with an agent service');
+      const page = session.binding.getPage();
+      for (const id of targets) {
+        if (!page.sceneGraph.getNode(id)) throw new Error('Missing agent target ' + id);
+      }
+      const lease = agent.canvas.acquire(session.document);
+      const sessionId = crypto.randomUUID();
+      const turnId = 'perf';
+      lease.store.notePending(sessionId, turnId, targets, page.id, { frameWork: true });
+      lease.store.ready(sessionId);
+      endLoading = () => {
+        lease.store.receive(sessionId, {
+          seq: 1, turnId, sessionPath: [], createdAt: new Date().toISOString(),
+          payload: { kind: 'turn.completed' },
+        }, 'live');
+        lease.store.disconnected(sessionId);
+        lease.release();
+        endLoading = undefined;
+      };
+    },
+    workingAgentFrames() {
+      const port = mainCanvasSession.read()?.session.getEngine()?.canvasAnimations;
+      if (!port?.snapshot) throw new Error('Renderer animation snapshot unavailable');
+      return port.snapshot().filter(item => item.placement.kind === 'world' && item.id.startsWith('working:'))
+        .map(item => item.id.slice('working:'.length)).sort();
+    },
+    endAgentLoading() {
+      if (!endLoading) return false;
+      endLoading();
+      return true;
+    },
+    armStagedInsert(agent, input) {
+      const doc = currentDoc();
+      if (!doc || releaseInsert) throw new Error('Staged insert requires an idle open document');
+      releaseInsert = armStagedInsert(doc, agent, input);
+    },
+    finishStagedInsert() {
+      const inserted = releaseInsert;
+      releaseInsert = undefined;
+      return inserted?.finish() ?? Promise.resolve(0);
+    },
+    async armAgentEdit(input) {
+      const doc = currentDoc();
+      const page = doc?.getPages()[0];
+      if (!agent || !doc || !page || edit) throw new Error('Expected an idle desktop fixture and active agent service');
+      const { models } = await agent.listModels(doc.id);
+      const model = models.find((item) => item.id === 'crystal:e2e:scripted' && item.availability === 'available');
+      if (!model) throw new Error('Loopback scripted agent unavailable');
+      const launch = agent.captureLaunch(doc.id);
+      const { sessionId } = await launch.createSession({ documentId: doc.id, model });
+      let inputs = 0;
+      let error: unknown;
+      let applied = 0;
+      let targets = 0;
+      let inputBefore = 0;
+      const countInput = () => { inputs++; };
+      const motion = input === 'wheel' ? 'wheel' : 'pointermove';
+      const release = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+        if (event.delivery !== 'live' || event.phase !== 'applied' || event.author?.kind !== 'agent') return;
+        if (!applied) inputBefore = inputs;
+        applied++;
+        targets += event.nodeIds.length;
+      });
+      const send = () => {
+        void launch.sendMessage({ documentId: doc.id, sessionId, model, text: 'Add a card', editorContext: { pageId: page.id, selectedIds: [] } })
+          .catch((reason: unknown) => { error = reason; });
+      };
+      window.addEventListener(motion, countInput, { capture: true, passive: true });
+      window.addEventListener(input, send, { capture: true, passive: true, once: true });
+      edit = {
+        dispose() {
+          release();
+          window.removeEventListener(input, send, true);
+          window.removeEventListener(motion, countInput, true);
+        },
+        finish() {
+          if (error) throw error;
+          return { applied, targets, inputBefore, inputAfter: inputs - inputBefore };
+        },
+      };
+    },
+    finishAgentEdit() {
+      if (!edit) throw new Error('No scripted agent edit armed');
+      const current = edit;
+      edit = null;
+      current.dispose();
+      return current.finish();
+    },
+    async start(label) {
+      dragBefore = label.startsWith('drag') || label.startsWith('alt-drag')
+        ? currentDoc()?.getPages()[0]?.sceneGraph.getAllNodes()
+        : undefined;
+      presentation = await measureDesktopInput(getClientHost().performanceDiagnostics?.sampleDisplayClock);
+      start(label, presentation);
+    },
+    async stop() {
+      const recorded = stop();
+      const monitor = presentation;
+      presentation = null;
+      const summary: PerfRunSummary = { ...recorded, inputPresentation: await monitor?.finish() ?? null };
+      const before = dragBefore;
+      dragBefore = undefined;
+      if (!before) return summary;
+      const graph = currentDoc()?.getPages()[0]?.sceneGraph;
+      let moved = 0, created = 0, maxDistance = 0;
+      for (const id of sceneSelectionNodeIds(useSelectionStore.getState().selection)) {
+        const node = graph?.getNode(id);
+        if (!node) continue;
+        const initial = before.get(id);
+        if (!initial) { created++; continue; }
+        const from = initial.components.transform, to = node.components.transform;
+        const distance = Math.hypot(to.x - from.x, to.y - from.y);
+        if (distance > 0) moved++;
+        maxDistance = Math.max(maxDistance, distance);
+      }
+      return { ...summary, drag: { moved, created, maxDistance } };
+    },
   };
   window.__crystalPerf = probe;
   // The failure screen of a production build names no cause; the canvas
@@ -620,8 +945,12 @@ export function installE2EPerfProbe(
     consoleError.apply(console, args);
   };
   return () => {
+    edit?.dispose();
+    releaseInsert?.dispose();
+    endLoading?.();
     console.error = consoleError;
     if (active) {
+      active.finishQueue();
       active.stop();
       active = null;
     }

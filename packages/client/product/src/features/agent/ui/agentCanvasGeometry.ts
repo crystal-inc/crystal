@@ -1,4 +1,7 @@
-import { resolveSceneTarget } from '@repo/engine/scene';
+import {
+  resolveSceneTarget,
+  type ResolveSceneTargetInput,
+} from '@repo/engine/scene';
 import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
 import type { CanvasActivityQuad } from '../application/agentCanvasActivity';
 import { effectiveSceneGraph } from '@repo/renderer/rendering/helpers/effectiveSceneGraph';
@@ -6,6 +9,7 @@ import { resolvedTargetWorldCorners } from '@repo/renderer/selection/resolvedSel
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 
 export type CanvasQuad = CanvasActivityQuad;
+export type ReadAgentCanvasGeometry = (id: string) => CanvasQuad | null;
 
 /** Reads the same effective affine boxes as selection chrome; no scene writes. */
 export function readAgentCanvasGeometry(
@@ -16,15 +20,21 @@ export function readAgentCanvasGeometry(
   if (!graph || session.signal.aborted) return null;
   const local = session.getLocalScene();
   const effective = local ? effectiveSceneGraph(graph, local) : graph;
-  const resolved = resolveSceneTarget({
+  return visibleTargetCorners({
     pageId: session.binding.getPage().id,
     graph: effective,
     components: session.state.getComponentIndex(),
     target: { kind: 'node', nodeId: id },
   });
-  if (!resolved || !resolved.node.components.appearance.visible) return null;
+}
+
+function visibleTargetCorners(
+  input: ResolveSceneTargetInput,
+): CanvasQuad | null {
+  const resolved = resolveSceneTarget(input);
+  if (!resolved?.node.components.appearance.visible) return null;
   const corners = resolvedTargetWorldCorners(resolved);
-  return corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
+  return corners.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y))
     ? corners
     : null;
 }
@@ -87,7 +97,7 @@ export function collapseCanvasQuad(quad: CanvasQuad): CanvasQuad {
  */
 export function captureAgentCanvasGeometry(
   session: CanvasSession,
-): (id: string) => CanvasQuad | null {
+): ReadAgentCanvasGeometry {
   const graph = session.binding.state.scene.getState().graph;
   if (!graph || session.signal.aborted) return () => null;
   const local = session.getLocalScene();
@@ -98,17 +108,11 @@ export function captureAgentCanvasGeometry(
   });
   const pageId = session.binding.getPage().id;
   const components = session.document.componentRegistry.captureReader();
-  return (id) => {
-    const resolved = resolveSceneTarget({
+  return (id) =>
+    visibleTargetCorners({
       pageId,
       graph: frozen,
       components,
       target: { kind: 'node', nodeId: id },
     });
-    if (!resolved || !resolved.node.components.appearance.visible) return null;
-    const corners = resolvedTargetWorldCorners(resolved);
-    return corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
-      ? corners
-      : null;
-  };
 }
