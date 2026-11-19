@@ -70,28 +70,31 @@ Object.assign(globalThis, {
     const pageIds = doc.getPages().map((page) => page.id);
     const worker = startPagePreviewWorker();
     const replies: PagePreviewWorkerReply[] = [];
-    let onStarted = () => {};
-    const started = new Promise<void>((resolve) => (onStarted = resolve));
+    let onStarted = (_available: boolean) => {};
+    const started = new Promise<boolean>((resolve) => (onStarted = resolve));
     const done = new Promise<void>((resolve, reject) => {
       worker.onerror = (event) =>
         reject(new Error(event.message || 'worker error'));
       worker.onmessage = ({ data }) => {
-        if (data.type === 'started') return onStarted();
         replies.push(data);
-        if (data.type === 'ready' && !data.webgl2) resolve();
+        if (data.type === 'ready') {
+          onStarted(data.webgl2);
+          if (!data.webgl2) resolve();
+        }
         const answered = replies.filter(
           (reply) => reply.type === 'baked' || reply.type === 'failed',
         );
         if (answered.length === pageIds.length) resolve();
       };
     });
-    const wasm = await loadPagePreviewWasm();
-    await started;
-    worker.postMessage(
-      { type: 'init', wasm, bundledFonts: [], snapshot: doc.captureSnapshot() },
-      { transfer: [wasm] },
-    );
-    worker.postMessage({ type: 'bake', pageIds, known: {} });
+    if (await started) {
+      const wasm = await loadPagePreviewWasm();
+      worker.postMessage(
+        { type: 'init', wasm, bundledFonts: [], snapshot: doc.captureSnapshot() },
+        { transfer: [wasm] },
+      );
+      worker.postMessage({ type: 'bake', pageIds, known: {} });
+    }
     const timedOut = await Promise.race([
       done.then(() => false),
       new Promise<boolean>((resolve) =>

@@ -25,7 +25,7 @@
 //! Two properties are load-bearing:
 //!
 //! * **`present_to_present` is the headline.** It is the analogue of the web
-//!   host's `dt` and the only number that describes what reaches the screen.
+//!   host's `dt` for submissions. The display callback has its own timestamp.
 //! * **The four phases sum to it EXACTLY**, because every one of them is the gap
 //!   between two consecutive reads of the same monotonic clock. A blocking
 //!   drawable acquisition therefore shows up as `next_drawable_us` rather than as
@@ -44,6 +44,24 @@
 //! plumbing exists for it. The shared TypeScript parser is length-tolerant and
 //! ignores trailing bytes; the native host reads this block by its magic.
 
+use std::sync::{Arc, Mutex};
+use super::PresentedFrameCallback;
+
+/// Optional measurement of positively confirmed drawables while the profiler reads metrics.
+/// Callbacks may arrive out of submission order. The latest time is in Metal host seconds.
+#[derive(Debug, Default, Clone)]
+struct DisplayMetrics {
+    observed: u32,
+    displayed: u32,
+    displayed_full: u32,
+    latest_time: f64,
+    // Callback order is retained even when the WebView is busy or callbacks arrive late.
+    times: std::collections::VecDeque<f64>,
+}
+
+const DISPLAY_HISTORY: usize = 128;
+pub const NATIVE_DISPLAY_METRICS_BYTES: usize = 24;
+
 /// Serialized size of the appended native-present block, in bytes.
 pub const NATIVE_PRESENT_METRICS_BYTES: usize = 32;
 
@@ -60,7 +78,7 @@ pub const NATIVE_PRESENT_METRICS_MAGIC: u32 = u32::from_le_bytes(*b"NPM1");
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct NativePresentMetrics {
     /// Previous `end_frame` return → this `end_frame` return. THE headline:
-    /// what actually reaches the screen. `0` before a second frame presents.
+    /// submission cadence. `0` before a second submission.
     pub present_to_present_us: u32,
     /// Previous `end_frame` return → this cycle's `begin_frame` entry: message
     /// handling (frame commits, delta apply, chrome), export stepping, failed
@@ -169,11 +187,69 @@ pub(crate) struct PresentRecorder {
     drawable_acquired_us: u64,
     render_returned_us: u64,
     latest: NativePresentMetrics,
+    display: Arc<Mutex<DisplayMetrics>>,
+    render_bands: [u32; 32],
 }
 
 impl PresentRecorder {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn observe_display(
+        &self,
+        full: bool,
+        on_displayed: Option<PresentedFrameCallback>,
+    ) -> PresentedFrameCallback {
+        let mut stats = self.display.lock().unwrap_or_else(|err| err.into_inner());
+        stats.observed = stats.observed.saturating_add(1);
+        let display = Arc::clone(&self.display);
+        Box::new(move |time| {
+            if let Some(on_displayed) = on_displayed {
+                on_displayed(time);
+            }
+            let mut stats = display.lock().unwrap_or_else(|err| err.into_inner());
+            stats.displayed = stats.displayed.saturating_add(1);
+            stats.displayed_full = stats.displayed_full.saturating_add(u32::from(full));
+            stats.latest_time = stats.latest_time.max(time);
+            if stats.times.len() == DISPLAY_HISTORY {
+                stats.times.pop_front();
+            }
+            stats.times.push_back(time);
+        })
+    }
+
+    pub(crate) fn render_band_bytes(&self) -> [u8; 132] {
+        let mut bytes = [0; 132];
+        bytes[..4].copy_from_slice(b"NRH1");
+        for (out, value) in bytes[4..].chunks_exact_mut(4).zip(self.render_bands) {
+            out.copy_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// Optional profiler appendix. The cumulative counter allows overlapping and lost reads.
+    pub(crate) fn display_history_bytes(&self) -> Vec<u8> {
+        let stats = self.display.lock().unwrap_or_else(|err| err.into_inner());
+        let mut out = Vec::with_capacity(12 + stats.times.len() * 8);
+        out.extend_from_slice(b"NDH1");
+        out.extend_from_slice(&stats.displayed.to_le_bytes());
+        out.extend_from_slice(&(stats.times.len() as u32).to_le_bytes());
+        for time in &stats.times {
+            out.extend_from_slice(&time.to_le_bytes());
+        }
+        out
+    }
+
+    pub(crate) fn display_bytes(&self) -> [u8; NATIVE_DISPLAY_METRICS_BYTES] {
+        let stats = self.display.lock().unwrap_or_else(|err| err.into_inner());
+        let mut out = [0; NATIVE_DISPLAY_METRICS_BYTES];
+        out[0..4].copy_from_slice(b"NDM1");
+        out[4..8].copy_from_slice(&stats.observed.to_le_bytes());
+        out[8..12].copy_from_slice(&stats.displayed.to_le_bytes());
+        out[12..16].copy_from_slice(&stats.displayed_full.to_le_bytes());
+        out[16..24].copy_from_slice(&stats.latest_time.to_le_bytes());
+        out
     }
 
     /// Immediately BEFORE `FrameTarget::begin_frame`.
@@ -202,6 +278,12 @@ impl PresentRecorder {
         let presented_us = ms_to_us(now_ms);
         self.latest.next_drawable_us = span_us(self.attempt_started_us, self.drawable_acquired_us);
         self.latest.render_us = span_us(self.drawable_acquired_us, self.render_returned_us);
+        // This same native cycle already records render_us. Count it at its
+        // owner, including while a blocked WebView cannot renew a metrics lease.
+        let ms = self.latest.render_us / 1000;
+        let band = if ms < 16 { ms } else { (15 + ms / 16).min(31) };
+        let count = &mut self.render_bands[band as usize];
+        *count = count.saturating_add(1);
         self.latest.present_us = span_us(self.render_returned_us, presented_us);
         match self.last_present_us {
             // The first presented frame has no predecessor to measure against:
@@ -229,12 +311,50 @@ impl PresentRecorder {
 mod tests {
     use super::*;
 
+    #[test]
+    fn display_counts_only_confirmed_drawables_including_partial_and_out_of_order() {
+        let recorder = PresentRecorder::new();
+        let full = recorder.observe_display(true, None);
+        let partial = recorder.observe_display(false, None);
+        drop(recorder.observe_display(true, None));
+        let stats = || recorder.display.lock().unwrap().clone();
+        assert_eq!(stats().observed, 3);
+        assert_eq!(stats().displayed, 0);
+        partial(12.5);
+        full(12.0);
+        assert_eq!(stats().displayed, 2);
+        assert_eq!(stats().displayed_full, 1);
+        assert_eq!(stats().latest_time, 12.5);
+        let history = recorder.display_history_bytes();
+        assert_eq!(&history[0..4], b"NDH1");
+        assert_eq!(&history[12..20], &12.5f64.to_le_bytes());
+        assert_eq!(&history[20..28], &12f64.to_le_bytes());
+        for index in 0..130 {
+            recorder.observe_display(true, None)(20.0 + f64::from(index));
+        }
+        let history = recorder.display_history_bytes();
+        assert_eq!(history.len(), 12 + 128 * 8);
+        assert_eq!(&history[4..8], &132u32.to_le_bytes());
+        assert_eq!(&history[12..20], &22f64.to_le_bytes());
+    }
+
     /// Drive one full cycle at explicit instants (ms).
     fn cycle(recorder: &mut PresentRecorder, begin: f64, acquired: f64, rendered: f64, end: f64) {
         recorder.cycle_started(begin);
         recorder.drawable_acquired(acquired);
         recorder.render_returned(rendered);
         recorder.presented(end);
+    }
+
+    #[test]
+    fn measured_render_bands_include_all_submissions_and_keep_the_budget_boundary_exact() {
+        let mut recorder = PresentRecorder::new();
+        for ms in [0.1, 15.999, 16.0, 31.999, 32.0, 255.0, 256.0, 800.0] {
+            cycle(&mut recorder, 0., 0., ms, ms);
+        }
+        assert_eq!(recorder.render_bands.iter().sum::<u32>(), 8);
+        assert_eq!(recorder.render_bands[15..18], [1, 2, 1]);
+        assert_eq!(recorder.render_bands[30..], [1, 2]);
     }
 
     /// The FIRST frame has nothing to measure an interval against, and saying so

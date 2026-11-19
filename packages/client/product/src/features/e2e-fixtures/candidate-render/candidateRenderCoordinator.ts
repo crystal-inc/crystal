@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '@repo/shared';
 import { createSceneRasterizer, type SceneRasterizerV1 } from '@repo/renderer';
 import { getClientHost } from '@/platform';
 import type {
@@ -225,12 +226,6 @@ function summarizeErrors(
           }),
         ],
   );
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
 }
 
 function splitPng(bytes: Uint8Array): readonly string[] {

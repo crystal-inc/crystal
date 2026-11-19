@@ -1,3 +1,4 @@
+import { LOCAL_AGENT_LIMITS } from '@repo/api-contracts/local-ai/helper';
 import { expect, it, vi } from 'vitest';
 import { LocalAgentEditorRequestError } from '@repo/product/platform';
 import { installDevTrace } from '@repo/shared';
@@ -199,6 +200,21 @@ it('a frame out of sequence fails the request rather than corrupting the body', 
   });
   await expect(response.text()).rejects.toThrow('LOCAL_AGENT_INVALID_FRAME');
   expect(invoke).toHaveBeenCalledWith('local_agent_rpc_cancel', { requestId });
+});
+
+it('refuses oversized raw document inputs before encoding or sending them', async () => {
+  const { host, invoke } = nativeBridge();
+  for (const [size, send] of [
+    [LOCAL_AGENT_LIMITS.documentBytes, (bytes: Uint8Array) => host.openDocument('doc', bytes)],
+    [LOCAL_AGENT_LIMITS.stateVectorBytes, (bytes: Uint8Array) => host.syncDocument('doc', bytes)],
+  ] as const) {
+    const bytes = new Uint8Array(size + 1);
+    const encode = vi.fn(() => { throw new Error('unexpected encoding'); });
+    Object.defineProperty(bytes, 'toBase64', { value: encode });
+    await expect(send(bytes)).rejects.toMatchObject({ code: 'TOO_LARGE' });
+    expect(encode).not.toHaveBeenCalled();
+  }
+  expect(invoke).not.toHaveBeenCalled();
 });
 
 it('document frames carry base64 bytes and surface the helper error code', async () => {

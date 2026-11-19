@@ -67,11 +67,7 @@ fn frame_core(id: u32, x: f32) -> Vec<u8> {
     record
 }
 
-fn scene_positions(first_x: f32, second_x: f32) -> Vec<u8> {
-    let records = [
-        rect_core(1, first_x, 64.0, 0xE05252FF),
-        rect_core(2, second_x, 176.0, 0x356FD6FF),
-    ];
+fn bulk<const N: usize>(records: [Vec<u8>; N]) -> Vec<u8> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
     bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
@@ -81,6 +77,14 @@ fn scene_positions(first_x: f32, second_x: f32) -> Vec<u8> {
         bytes.extend_from_slice(&record);
     }
     bytes
+}
+
+fn scene_positions(first_x: f32, second_x: f32) -> Vec<u8> {
+    let records = [
+        rect_core(1, first_x, 64.0, 0xE05252FF),
+        rect_core(2, second_x, 176.0, 0x356FD6FF),
+    ];
+    bulk(records)
 }
 
 fn scene_offsets(first: f32, second: f32) -> Vec<u8> {
@@ -97,15 +101,7 @@ fn interleaved_scene(selected_offset: f32) -> Vec<u8> {
         rect_core(2, 96.0, 96.0, 0x356FD6FF),
         rect_core(3, 144.0 + selected_offset, 96.0, 0x36B36AC0),
     ];
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    for record in records {
-        bytes.extend_from_slice(&record);
-    }
-    bytes
+    bulk(records)
 }
 
 fn nested_children_scene(selected_offset: f32) -> Vec<u8> {
@@ -115,15 +111,7 @@ fn nested_children_scene(selected_offset: f32) -> Vec<u8> {
         frame_core(20, 260.0),
         rect_core_under(2, 20, 20.0 + selected_offset, 40.0, 0x36B36AFF),
     ];
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
-    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
-    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
-    for record in records {
-        bytes.extend_from_slice(&record);
-    }
-    bytes
+    bulk(records)
 }
 
 fn make_state() -> Option<RenderState> {
@@ -263,6 +251,28 @@ fn direct_drag_defers_invisible_tile_work_and_release_resumes_it() {
     assert_eq!(frame_metrics().tiles_rerastered, 0, "the released scene is presented before its cache rebuild");
     state.render(100_000.0, &clock);
     assert!(frame_metrics().tiles_rerastered > 0, "the retained schedule must resume after the atomic release image");
+}
+
+#[test]
+fn dragging_an_indexed_frame_brings_its_overflowing_child_into_view() {
+    let mut live = make_state().expect("requires Metal");
+    let mut committed = make_state().expect("requires Metal");
+    let clock = InstantClock::default();
+    let document = |x| bulk([
+        frame_core(10, x),
+        rect_core_under(1, 10, 3000., 40., 0xE05252FF),
+        rect_core(2, 300., 360., 0x356FD6FF),
+    ]);
+    assert_eq!(live.apply_deltas(&document(20.)), 0);
+    assert_eq!(committed.apply_deltas(&document(-2980.)), 0);
+    settle(&mut live, &clock);
+    settle(&mut committed, &clock);
+    let pixel = |state: &mut RenderState| state.sample_pixels(50, 75, 1, 1);
+    assert_ne!(pixel(&mut live), pixel(&mut committed));
+    assert!(live.set_modifier_group(&[10], -3000., 0.));
+    live.render(16., &clock);
+    assert_eq!(pixel(&mut live), pixel(&mut committed), "child missing during drag");
+    assert!(live.read_screen_rgba_for_test() == committed.read_screen_rgba_for_test());
 }
 
 #[test]

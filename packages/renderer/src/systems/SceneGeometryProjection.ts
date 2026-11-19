@@ -1,4 +1,4 @@
-import { generateId, createCacheScope, devTrace } from '@repo/shared';
+import { generateId, createCacheScope, devTrace, measureDevWork } from '@repo/shared';
 import {
   getAllRegistered,
   type RegisteredFont,
@@ -71,6 +71,7 @@ import {
   withResizedGeometry,
   resizedGeometryPlan,
   collectGeometryInvalidation,
+  createPatchedGeometryViews,
   geometryPlansEqual,
   graphGeometryRead,
   geometryValueEqual,
@@ -238,52 +239,28 @@ function fullTasks(
   return graph.tasks;
 }
 
-function canonicalGeometryValue(value: unknown): unknown {
-  if (typeof value === 'number') return value === 0 ? 0 : value;
-  if (Array.isArray(value)) return value.map(canonicalGeometryValue);
-  if (value && typeof value === 'object') {
-    const output: Record<string, unknown> = {};
-    for (const key of Object.keys(value).sort(compareCodeUnits)) {
-      output[key] = canonicalGeometryValue(
-        (value as Record<string, unknown>)[key],
-      );
-    }
-    return output;
-  }
-  return value;
-}
-
-function geometryPlanFingerprint(
-  plan: SceneGeometryPlan,
+/** An ID invalidation seeds every quantity of each affected node. If it
+ * covers the indexed forest, its closure is the already ordered full graph. */
+function worklistForAffectedIds(
+  graph: GeometryDependencyIndex,
+  affected: ReadonlySet<string>,
   compareIds: (left: string, right: string) => number,
-): string {
-  return JSON.stringify(
-    [...plan]
-      .sort(([left], [right]) => compareIds(left, right))
-      .map(([id, patch]) => [id, canonicalGeometryValue(patch)]),
-  );
-}
-
-function factsForAffectedIds(
-  affectedIds: ReadonlySet<string>,
-): readonly GeometryInvalidationFact[] {
-  return [...affectedIds].flatMap((nodeId) =>
-    [
-      'intrinsic-inline',
-      'intrinsic-block',
-      'baseline',
-      'allocated-inline',
-      'allocated-block',
-      'position-inline',
-      'position-block',
-      'reservation-inline',
-      'reservation-block',
-      'final-transform',
-    ].map((quantity) => ({
-      nodeId,
-      quantity: quantity as GeometryQuantityRef['quantity'],
-      reason: 'node-change' as const,
-    })),
+): readonly GeometryQuantityRef[] {
+  if (
+    hasFullTasks(graph) &&
+    affected.size >= graph.depthByNodeId.size &&
+    [...graph.depthByNodeId.keys()].every((id) => affected.has(id))
+  ) return graph.tasks;
+  return planGeometryWorklist(
+    graph,
+    [...affected].flatMap((nodeId) =>
+      GEOMETRY_QUANTITIES.map((quantity) => ({
+        nodeId,
+        quantity,
+        reason: 'node-change' as const,
+      })),
+    ),
+    compareIds,
   );
 }
 
@@ -655,11 +632,7 @@ function changedTransformCyclePath(
   compareIds: (left: string, right: string) => number,
 ): readonly GeometryQuantityRef[] {
   const changedIds = [...new Set([...before.keys(), ...after.keys()])]
-    .filter(
-      (nodeId) =>
-        JSON.stringify(canonicalGeometryValue(before.get(nodeId))) !==
-        JSON.stringify(canonicalGeometryValue(after.get(nodeId))),
-    )
+    .filter((id) => !geometryValueEqual(before.get(id), after.get(id)))
     .sort(compareIds);
   if (changedIds.length === 0) return [];
   const path = changedIds.map((nodeId) => ({
@@ -896,15 +869,9 @@ export class SceneGeometryProjection {
             options.invalidatedIds.length === 0
           ? fullTasks(dependencyGraph)
           : (options.plannedWorklist?.tasks ??
-            planGeometryWorklist(
+            worklistForAffectedIds(
               dependencyGraph,
-              factsForAffectedIds(
-                collectGeometryInvalidation(
-                  read,
-                  options.invalidatedIds,
-                  compareIds,
-                ),
-              ),
+              collectGeometryInvalidation(read, options.invalidatedIds, compareIds),
               compareIds,
             ));
     if (
@@ -956,13 +923,16 @@ export class SceneGeometryProjection {
       }
       return order;
     };
+    const stageViews = createPatchedGeometryViews(outsideRead);
     const sourceRevision = read.getRevision?.();
     let patches: SceneGeometryPlan = options.initialPatches ?? new Map();
     let passes = 0;
     let executedTaskCount = 0;
     let changingStages: string[] = [];
-    const fingerprints = new Map<string, number>([
-      [geometryPlanFingerprint(patches, compareIds), 0],
+    // Each completed pass owns an immutable plan. Only equal-sized plans
+    // can repeat, and unchanged patches share their component objects.
+    const priorPlans = new Map<number, { plan: SceneGeometryPlan; pass: number }[]>([
+      [patches.size, [{ plan: patches, pass: 0 }]],
     ]);
     let passDiagnostics: GeometryProjectionDiagnostic[] = [];
     // Per-stage wall time, accumulated across passes. `null` on an unmeasured
@@ -1072,11 +1042,12 @@ export class SceneGeometryProjection {
         executedTaskCount += worklist.length;
         options.outputTracking?.beginStage();
         const beforeStage = patches;
+        const stageRead = stageViews(patches);
         const start = stageMs ? performance.now() : 0;
         let desired: SceneGeometryPlan;
         const reported = options.outputTracking ? new Set<string>() : undefined;
         try {
-          desired = stage.project({
+          desired = measureDevWork(`geometry.stage.${stage.name}`, () => stage.project({
             ...(options.outputTracking
               ? {
                   baselineResource: (id, version) =>
@@ -1089,7 +1060,7 @@ export class SceneGeometryProjection {
                 }
               : {}),
             baseRead: read,
-            read: patchedGeometryRead(outsideRead, patches),
+            read: stageRead,
             affectedIds,
             orderedAffectedIds: orderedAffected,
             previousContainerSizes,
@@ -1099,7 +1070,7 @@ export class SceneGeometryProjection {
             activeTextCreationProperties: options.activeTextCreationProperties,
             textMeasurementAdmission,
             reportDiagnostic: (diagnostic) => passDiagnostics.push(diagnostic),
-          });
+          }), () => ({ candidates: affectedIds.size, pass }));
         } catch (error) {
           if (error instanceof GeometryInvalidInputError) {
             return {
@@ -1175,9 +1146,9 @@ export class SceneGeometryProjection {
           };
         }
         if (options.outputTracking) {
+          const beforeRead = outsideRead === read ? stageRead : patchedGeometryRead(read, patches);
           for (const [id, patch] of desired) {
-            const before = patchedGeometryRead(read, patches).getNode(id)
-              ?.components.transform;
+            const before = beforeRead.getNode(id)?.components.transform;
             for (const field of ['x', 'y', 'width', 'height'] as const) {
               if (
                 patch.transform?.[field] !== undefined &&
@@ -1252,8 +1223,10 @@ export class SceneGeometryProjection {
           ...(outsideRead !== read ? { solvedIds: affectedIds } : {}),
         };
       }
-      const fingerprint = geometryPlanFingerprint(patches, compareIds);
-      const repeatedAtPass = fingerprints.get(fingerprint);
+      const sameSize = priorPlans.get(patches.size);
+      const repeatedAtPass = sameSize?.find(({ plan }) =>
+        geometryPlansEqual(plan, patches),
+      )?.pass;
       if (repeatedAtPass !== undefined) {
         const dependencyCycle = stableCyclePath(
           dependencyGraph,
@@ -1280,7 +1253,9 @@ export class SceneGeometryProjection {
           stageDurations: collectStageDurations(stageMs),
         };
       }
-      fingerprints.set(fingerprint, pass);
+      const completed = { plan: patches, pass };
+      if (sameSize) sameSize.push(completed);
+      else priorPlans.set(patches.size, [completed]);
     }
 
     return {
@@ -1629,7 +1604,7 @@ function commitDependencyGraph(
     })
   )
     return held.graph;
-  const graph = projection.prepareScopedGraph(read, ids);
+  const graph = measureDevWork('geometry.prepare-dependency-graph', () => projection.prepareScopedGraph(read, ids), () => ({ seeds: ids.length }));
   reuse.prepared = graph
     ? { key: reuse.key, ids, graph, worklist: {} }
     : undefined;
@@ -1657,7 +1632,7 @@ export function projectCommitGeometry(
   const prepared = reuse
     ? commitDependencyGraph(projection, read, invalidatedIds, reuse)
     : undefined;
-  const result = withInstanceTextDiagnostics(
+  const result = measureDevWork('geometry.project-commit', () => withInstanceTextDiagnostics(
     readGraph,
     projection.project(
       read,
@@ -1681,7 +1656,7 @@ export function projectCommitGeometry(
       },
       prepared,
     ),
-  );
+  ), () => ({ seeds: invalidatedIds.length }));
   // Instances resolve lazily, so a rejection is only known once the scope is read.
   if (instanceResolutionRejection(readGraph) !== undefined) return null;
   return isWritableGeometry(result) ? result.patches : null;

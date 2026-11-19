@@ -102,7 +102,7 @@ export function autoLayoutWorldAffine(
 
 interface CanvasInsertionTargetOptions {
   readonly pointTolerance?: number;
-  readonly excluded?: ReadonlySet<string>;
+  readonly excluded?: Pick<ReadonlySet<string>, 'has'>;
   readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
   readonly blocked?: (id: string) => boolean;
   /**
@@ -178,7 +178,7 @@ export function findCanvasInsertionTarget(
     const previews = { normalOnly: true } as const;
     for (const id of context.localScene.overriddenIds(previews)) visitLive(id);
     for (const id of context.localScene.reparentedIds(previews)) visitLive(id);
-    for (const id of context.localScene.ghostIds()) visitLive(id);
+    for (const id of context.localScene.ghostSubtreeRoots()) visitLive(id);
     // A caller that excludes every node its presence overrides has nothing to
     // find there; skipping the walk keeps this query independent of how many
     // nodes a drag carries.

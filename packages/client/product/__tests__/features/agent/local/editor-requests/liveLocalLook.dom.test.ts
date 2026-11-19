@@ -1,10 +1,14 @@
+import { computeImageHash, createDevWorkTimingRecorder } from '@repo/shared';
 import { expect, it, vi } from 'vitest';
+import { populateModernBench } from '@/features/editor/bench/modern/populateModernBench';
+import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { applyPatch, diff, fromWorkspace, parse, print, restrictToRenderScope } from '@repo/crystal-format';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { measureLocalGeometry } from '@/features/agent/local/editor-requests/measureLocalGeometry';
 import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
   fakeRasterizer,
@@ -153,13 +157,29 @@ it('uses the settled canvas export for the exact requested document and page', a
 
 it('uses the live renderer for an exact scoped request even when the page has unrelated frames', async () => {
   const f = await fixture();
+  const timing = createDevWorkTimingRecorder();
   try {
     f.graph.addNode({ ...createNode('frame', { transform: { x: 100, y: 0, width: 2, height: 2 } }), id: 'other' });
     f.request.crystal = print(restrictToRenderScope(fromWorkspace(f.doc), { rootIds: ['root'], pageId: f.request.pageId }));
+    const reads = vi.spyOn(f.graph, 'getNode');
+    const scratch = vi.spyOn(WorkspaceDoc, 'createEphemeral');
     expect(await f.render()).toMatchObject({ ok: true });
     expect(f.exportSelection).toHaveBeenCalledOnce();
+    expect(reads.mock.calls.filter(([id]) => id === 'other')).toHaveLength(0);
+    expect(scratch).not.toHaveBeenCalled();
+    const spans = timing.drain().spans;
+    const prepared = spans.find((span) => span.stage === 'agent.look.prepare-live');
+    expect(prepared).toBeDefined();
+    expect(spans).toContainEqual(expect.objectContaining({
+      stage: 'agent.look.decode-selection', parentId: prepared!.id,
+    }));
+    expect(spans).toContainEqual(expect.objectContaining({
+      stage: 'agent.editor.build', details: expect.objectContaining({ execution: 'sync' }),
+    }));
+    scratch.mockRestore();
     expect(f.rasterize).not.toHaveBeenCalled();
   } finally {
+    timing.dispose();
     await f.close();
   }
 });
@@ -228,8 +248,13 @@ it('rejects live capture when a default component swap dependency differs from t
 it('discards live capture if an edit lands while it is exporting', async () => {
   const f = await fixture();
   try {
+    let pageReadsDuringWrite = -1;
+    const pages = vi.spyOn(f.doc, 'getPages');
     f.exportSelection.mockImplementationOnce(async () => {
+      pages.mockClear();
       f.graph.updateComponent('root', 'transform', { x: 50 });
+      // A live export must never project the document from inside an editor write.
+      pageReadsDuringWrite = pages.mock.calls.length;
       return {
         ok: true,
         bytes: TWO_BY_TWO_PNG,
@@ -244,6 +269,7 @@ it('discards live capture if an edit lands while it is exporting', async () => {
     });
     const result = await f.render();
     expect(result).toMatchObject({ ok: true, bounds: { x: 0 } });
+    expect(pageReadsDuringWrite).toBe(0);
     expect(f.graph.getNode('root')!.components.transform.x).toBe(50);
     expect(f.exportSelection).toHaveBeenCalledOnce();
     expect(f.rasterize).toHaveBeenCalledOnce();
@@ -480,6 +506,24 @@ it('settles derived canvas geometry before pinning capture framing', async () =>
   }
 });
 
+it('discards an export when token state changes and is restored before delivery', async () => {
+  const f = await fixture();
+  const exportNormally = f.exportSelection.getMockImplementation()!;
+  try {
+    f.exportSelection.mockImplementationOnce(async () => {
+      const original = f.doc.tokenStore.getBaseFontSize();
+      f.doc.tokenStore.setBaseFontSize(original + 1);
+      f.doc.tokenStore.setBaseFontSize(original);
+      return exportNormally();
+    });
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.exportSelection).toHaveBeenCalledOnce();
+    expect(f.rasterize).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
+
 it('ignores document metadata unrelated to the requested design during capture', async () => {
   const f = await fixture();
   try {
@@ -500,6 +544,117 @@ it('ignores document metadata unrelated to the requested design during capture',
     expect(await f.render()).toMatchObject({ ok: true });
     expect(f.exportSelection).toHaveBeenCalledOnce();
     expect(f.rasterize).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+it('measures a 53-node insert from the canonical frame during a drag without rebuilding the document', async () => {
+  const f = await fixture();
+  const preview = f.local.forOwner(Symbol('drag'));
+  try {
+    f.graph.batchUpdate(() => {
+      f.graph.addNode({ ...createNode('frame'), id: 'unrelated' });
+      for (let i = 0; i < 53; i++) {
+        const type = (['rect', 'ellipse', 'text'] as const)[i % 3]!;
+        f.graph.addNode({ ...createNode(type), id: `insert-${i}` }, 'root');
+      }
+    });
+    const request = {
+      op: 'geometry' as const, documentId: f.doc.id, rootIds: ['root'],
+      crystal: print(restrictToRenderScope(fromWorkspace(f.doc), { rootIds: ['root'] })),
+    };
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+    const reference = await measureLocalGeometry(request, deps);
+    expect(reference.boxes).toHaveLength(54);
+    expect(reference.textExtents).toHaveLength(17);
+    preview.overrideNode('root', {
+      transform: { ...f.graph.getNode('root')!.components.transform, x: 500 },
+    });
+    const scratch = vi.spyOn(WorkspaceDoc, 'createEphemeral');
+    const reads = vi.spyOn(f.graph, 'getNode');
+    try {
+      expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(reference);
+      expect(scratch).not.toHaveBeenCalled();
+      expect(reads).not.toHaveBeenCalledWith('unrelated');
+    } finally {
+      scratch.mockRestore();
+      reads.mockRestore();
+    }
+  } finally {
+    preview.clear();
+    await f.close();
+  }
+});
+
+it('measures the original request if a canonical edit lands during font residency', async () => {
+  const f = await fixture();
+  try {
+    const source = parse(`<Crystal><Page id="${f.request.pageId}" name="Home">
+      <Frame id="root" w={200} h={100}><Text id="label" w={80} h={20}>Hello</Text></Frame>
+    </Page></Crystal>`, { mode: 'strict' });
+    const applied = await applyPatch(f.doc, diff(fromWorkspace(f.doc), source.doc), {
+      label: 'Insert label', authority: { kind: 'user' },
+    });
+    expect(applied.rejected).toEqual([]);
+    const request = {
+      op: 'geometry' as const, documentId: f.doc.id, rootIds: ['root'],
+      crystal: print(fromWorkspace(f.doc)),
+    };
+    const reference = await measureLocalGeometry(request, { provider: fixedGlyphProvider, fonts: noFonts });
+    const ensureResident = vi.fn(noFonts.ensureResident).mockImplementationOnce(async () => {
+      f.graph.updateComponent('root', 'transform', { x: 120 });
+    });
+    const scratch = vi.spyOn(WorkspaceDoc, 'createEphemeral');
+    try {
+      const result = await measureLocalGeometry(request, {
+        provider: fixedGlyphProvider, fonts: { ...noFonts, ensureResident }, liveCanvas: f.view.session,
+      });
+      expect(ensureResident).toHaveBeenCalled();
+      expect(f.graph.getNode('root')!.components.transform.x).toBe(120);
+      expect(result).toEqual(reference);
+      expect(scratch).toHaveBeenCalledOnce();
+    } finally {
+      scratch.mockRestore();
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+it('preserves the requested import precision when an open canvas retains fractional transforms', async () => {
+  const f = await fixture();
+  try {
+    f.graph.updateComponent('root', 'transform', { x: 1.375, width: 2.625 }, { preserveFractionalTransform: true });
+    const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds: ['root'], crystal: print(fromWorkspace(f.doc)) };
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+    const expected = await measureLocalGeometry(request, deps);
+    expect(new Map(expected.boxes).get('root')?.x).toBe(1);
+    expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(expected);
+  } finally {
+    await f.close();
+  }
+});
+
+it('measures a board and its same-page component dependencies without replaying an edit', async () => {
+  const f = await fixture();
+  try {
+    await populateModernBench(f.doc, 'modern-1k', {
+      images: [{ id: computeImageHash(TWO_BY_TWO_PNG), bytes: TWO_BY_TWO_PNG }], fonts: [],
+    }, { reset: true });
+    const rootIds = ['modern-board-0'];
+    const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds,
+      crystal: print(restrictToRenderScope(fromWorkspace(f.doc), { rootIds })) };
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+    const reference = await measureLocalGeometry(request, deps);
+    expect(reference.boxes.length).toBe(100);
+    const scratch = vi.spyOn(WorkspaceDoc, 'createEphemeral');
+    try {
+      expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(reference);
+      expect(scratch).not.toHaveBeenCalled();
+    } finally {
+      scratch.mockRestore();
+    }
   } finally {
     await f.close();
   }

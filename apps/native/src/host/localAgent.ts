@@ -12,7 +12,7 @@ import {
   type LocalAgentEditorWorkObservation,
   type LocalAgentUpdatePart,
 } from '@repo/api-contracts/local-ai/helper';
-import { devTrace } from '@repo/shared';
+import { bytesToBase64, devTrace } from '@repo/shared';
 import {
   LocalAgentEditorRequestError,
   type LocalAgentHost,
@@ -52,8 +52,6 @@ const RPC_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const MAX_HEADERS = 64;
 /** Statuses whose Response must carry no body. */
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-/** Bytes per `String.fromCharCode` call when encoding; well under the argument limit. */
-const ENCODE_SLICE = 0x8000;
 /** Backoff for re-opening a subscription that ended without delivering anything. */
 const RESUBSCRIBE_MIN_MS = 1000;
 const RESUBSCRIBE_MAX_MS = 30_000;
@@ -67,13 +65,10 @@ function abortError(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Aborted', 'AbortError');
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  const parts: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += ENCODE_SLICE)
-    parts.push(
-      String.fromCharCode(...bytes.subarray(offset, offset + ENCODE_SLICE)),
-    );
-  return btoa(parts.join(''));
+/** The receiver enforces the same decoded-byte limits on the wire. */
+function encodePayload(bytes: Uint8Array, maxBytes: number): string {
+  if (bytes.byteLength > maxBytes) throw agentError('TOO_LARGE');
+  return bytesToBase64(bytes);
 }
 
 function base64ToBytes(value: string): Uint8Array {
@@ -613,11 +608,9 @@ export function createNativeLocalAgentHost(
       request.headers.forEach((value, key) => {
         if (count++ < MAX_HEADERS) headers[key] = value;
       });
-      const body =
-        method === 'GET'
-          ? ''
-          : bytesToBase64(new Uint8Array(await request.arrayBuffer()));
+      const bytes = method === 'GET' ? null : new Uint8Array(await request.arrayBuffer());
       signal.throwIfAborted();
+      const body = bytes ? encodePayload(bytes, LOCAL_AGENT_LIMITS.documentBytes) : '';
       const requestId = `agent-rpc-${crypto.randomUUID()}`;
 
       return new Promise<Response>((resolve, reject) => {
@@ -742,7 +735,7 @@ export function createNativeLocalAgentHost(
         kind: 'document-open',
         documentId,
         ...(libraryId ? { libraryId } : {}),
-        snapshot: bytesToBase64(snapshot),
+        snapshot: encodePayload(snapshot, LOCAL_AGENT_LIMITS.documentBytes),
         ...(options?.hosted ? { hosted: true } : {}),
       });
       if (reply.legacyHistoryRetained)
@@ -779,7 +772,7 @@ export function createNativeLocalAgentHost(
           kind: 'document-sync',
           documentId,
           ...(libraryId ? { libraryId } : {}),
-          stateVector: bytesToBase64(stateVector),
+          stateVector: encodePayload(stateVector, LOCAL_AGENT_LIMITS.stateVectorBytes),
         },
         'document-sync-result',
       );

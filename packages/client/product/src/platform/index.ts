@@ -32,6 +32,7 @@ export type {
   NativeRenderCoreHost,
   NavigationHost,
   NativeInvokeTimingSample,
+  NativeQueueAdmission,
   PerformanceDiagnosticsHost,
   PickedFile,
   PickFilesRequest,

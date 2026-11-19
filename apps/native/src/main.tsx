@@ -92,6 +92,9 @@ async function startNativeApp(): Promise<void> {
     host.startDeviceServices = (signal) => deviceRuntime.acquire(signal);
   }
   const cleanupHost = installClientHost(host);
+  if (import.meta.env.DEV && import.meta.env.VITE_CRYSTAL_AGENT_CANVAS_CAPTURE === '1' && platform === 'macos') {
+    void import('./dev/agentCanvasCapture').then(({ startAgentCanvasCapture }) => startAgentCanvasCapture());
+  }
   const invitationReceiver = receiveNativeInvitations({
     scheme: import.meta.env.VITE_NATIVE_AUTH_SCHEME || 'crystal-auth',
     // Invitations, and the mailed confirm / reset links the server hands to the app.

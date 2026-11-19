@@ -16,6 +16,7 @@ import type {
   ClientHost,
   LocalFileDragEvent,
   NativeInvokeTimingSample,
+  NativeQueueAdmission,
   NavigationHost,
   SessionCarrier,
   ToolbarGlassHost,
@@ -23,6 +24,7 @@ import type {
 } from '@repo/product/platform';
 import { createAppUpdatesHost } from './appUpdates';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+import { CANVAS_PROFILER_BUILD } from '@repo/renderer/render-core/latency';
 import type { RGBA } from '@repo/paint';
 import {
   CanvasTraceRecorder,
@@ -196,6 +198,8 @@ export function createNativeHost(
   const nativeInvokeTimingListeners = new Set<
     (sample: NativeInvokeTimingSample) => void
   >();
+  const queueAdmissionListeners = new Set<(sample: NativeQueueAdmission) => void>();
+  let nativeTimingToken: symbol | null = null;
   const trace = import.meta.env.DEV
     ? {
         recorder: new CanvasTraceRecorder({
@@ -332,12 +336,21 @@ export function createNativeHost(
             : {
                 traceRecorder: trace.recorder,
                 causalContexts: trace.causalContexts,
+              }),
+          ...(CANVAS_PROFILER_BUILD
+            ? {
+                nativeTimingToken: () => nativeTimingToken,
+                onNativeQueueAdmission: (sample) => {
+                  if (outputId === 'main-canvas' && queueAdmissionListeners.size)
+                    for (const listener of queueAdmissionListeners) listener(sample);
+                },
                 onNativeInvokeTiming: (sample) => {
                   for (const listener of nativeInvokeTimingListeners) {
-                    listener(sample);
+                    listener({ ...sample, outputId });
                   }
                 },
-              }),
+              }
+            : {}),
         });
         const awaitMeasurement = host.whenReady;
         host.whenReady = async () => {
@@ -399,15 +412,26 @@ export function createNativeHost(
       : {}),
     toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
-    ...(trace === null
+    ...(!CANVAS_PROFILER_BUILD
       ? {}
       : {
           performanceDiagnostics: {
+            ...(options.enableNativeDiagnostics && import.meta.env.VITE_E2E === 'true'
+              ? { sampleDisplayClock: () => invoke<number>('sample_display_clock') }
+              : {}),
+            subscribeNativeQueueAdmission(listener) {
+              queueAdmissionListeners.add(listener);
+              return () => queueAdmissionListeners.delete(listener);
+            },
             subscribeNativeInvokeTiming(
               listener: (sample: NativeInvokeTimingSample) => void,
             ) {
+              nativeTimingToken ??= Symbol('native-queue-observer');
               nativeInvokeTimingListeners.add(listener);
-              return () => nativeInvokeTimingListeners.delete(listener);
+              return () => {
+                nativeInvokeTimingListeners.delete(listener);
+                if (!nativeInvokeTimingListeners.size) nativeTimingToken = null;
+              };
             },
           },
         }),

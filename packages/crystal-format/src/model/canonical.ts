@@ -1,3 +1,4 @@
+import { jsonEqual } from '@repo/engine/compact';
 import { NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH } from '@repo/engine/serialization';
 import { canonicalJsonStringify, type CanonicalJsonStringBudget } from '@repo/shared';
 
@@ -40,4 +41,12 @@ export function canonicalString(value: unknown): string {
 /** Structural equality through `canonicalString`: key order and `undefined` members never matter. */
 export function sameCanonical(a: unknown, b: unknown): boolean {
   return canonicalString(a) === canonicalString(b);
+}
+
+/** Fast path for the format's already-validated JSON records. The canonical fallback
+ * preserves the treatment of omitted members, array holes and signed zero. */
+export function sameDocumentJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  return jsonEqual(a, b) || sameCanonical(a, b);
 }

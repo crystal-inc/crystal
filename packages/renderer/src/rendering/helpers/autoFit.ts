@@ -55,6 +55,13 @@ export interface AutoFitProjection {
   readonly childOffset: { readonly x: number; readonly y: number };
 }
 
+/** Whether child bounds can contribute to this container's geometry. */
+export function canAutoFitChildren(node: BaseNode): boolean {
+  return hasComponent(node, 'children') &&
+    node.components.children.flexLayout == null &&
+    isAutoFittingContainer(node);
+}
+
 /**
  * Project one auto-fitting container from the local boxes of its direct
  * children. This is the canonical rule shared by committed scene geometry and
@@ -66,14 +73,7 @@ export function projectAutoFitContainer(
   node: BaseNode,
   children: readonly BaseNode[],
 ): AutoFitProjection | null {
-  if (
-    node.components.children?.flexLayout != null ||
-    !isAutoFittingContainer(node) ||
-    !hasComponent(node, 'children') ||
-    children.length === 0
-  ) {
-    return null;
-  }
+  if (children.length === 0 || !canAutoFitChildren(node)) return null;
 
   let minX = Infinity;
   let minY = Infinity;

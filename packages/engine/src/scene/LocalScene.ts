@@ -1,3 +1,4 @@
+import { OverlayPlacements } from './OverlayPlacements';
 import type { BaseNode, NodeId } from '../nodes/types';
 import { safeEmit } from '../crdt/observerDispatch';
 import type { SceneGraphLike } from './SceneGraphLike';
@@ -30,8 +31,8 @@ export type {
 } from './LocalSceneView';
 
 interface OwnerState {
-  readonly ghosts: Map<NodeId, BaseNode>;
-  readonly reparents: Map<NodeId, NodeId | null>;
+  readonly ghosts: OverlayPlacements<BaseNode>;
+  readonly reparents: OverlayPlacements<NodeId | null>;
   readonly overrides: Map<NodeId, LocalSceneComponentPatch>;
   readonly hidden: Set<NodeId>;
   readonly indices: Map<NodeId, string>;
@@ -58,8 +59,8 @@ interface PendingBatch {
 
 function createOwnerState(): OwnerState {
   return {
-    ghosts: new Map(),
-    reparents: new Map(),
+    ghosts: new OverlayPlacements((node) => node.parentId),
+    reparents: new OverlayPlacements((parent) => parent),
     overrides: new Map(),
     hidden: new Set(),
     indices: new Map(),
@@ -365,22 +366,27 @@ export class LocalScene implements LocalSceneView {
     const state = this.owners.get(owner);
     if (!state) return;
     const affected = new Set<NodeId>();
-    const removeGhostTree = (ghostId: NodeId): void => {
-      for (const candidate of [...state.ghosts.values()]) {
-        if (candidate.parentId === ghostId) removeGhostTree(candidate.id);
+    if (state.ghosts.has(id)) {
+      const pending = [id];
+      const descendants = new Set<NodeId>();
+      while (pending.length) {
+        const ghostId = pending.pop()!;
+        if (descendants.has(ghostId)) continue;
+        descendants.add(ghostId);
+        for (const child of state.ghosts.childrenOf(ghostId)) pending.push(child);
       }
-      if (state.ghosts.delete(ghostId)) affected.add(ghostId);
-      state.indices.delete(ghostId);
-      for (const [realId, parentId] of [...state.reparents]) {
-        if (parentId === ghostId) {
+      // Release child claims before their parent, in authored sibling order.
+      for (const ghostId of [...descendants].reverse()) {
+        state.ghosts.delete(ghostId);
+        affected.add(ghostId);
+        state.indices.delete(ghostId);
+        for (const realId of state.reparents.childrenOf(ghostId)) {
           state.reparents.delete(realId);
           state.indices.delete(realId);
           affected.add(realId);
         }
       }
-    };
-    if (state.ghosts.has(id)) removeGhostTree(id);
-    else {
+    } else {
       if (state.reparents.delete(id)) affected.add(id);
       if (state.overrides.delete(id)) affected.add(id);
       if (state.hidden.delete(id)) affected.add(id);
@@ -718,12 +724,11 @@ export class LocalScene implements LocalSceneView {
       }
       return passthrough.sort(byChildIndex);
     }
-    const reparented = new Set<NodeId>();
-    for (const state of states)
-      for (const id of state.reparents.keys()) reparented.add(id);
     const entries = new Map<NodeId, LocalSceneChildEntry>();
     for (const entry of committed) {
-      if (reparented.has(entry.id) || hiddenAmong(states, entry.id)) continue;
+      if (states.some((state) =>
+        state.reparents.has(entry.id) || state.hidden.has(entry.id),
+      )) continue;
       const node = this.effectiveNodeAmong(states, entry.id);
       if (!node) continue;
       let index = entry.index;
@@ -731,12 +736,9 @@ export class LocalScene implements LocalSceneView {
       entries.set(entry.id, { id: entry.id, index, node });
     }
     for (const state of states) {
-      for (const ghost of state.ghosts.values()) {
-        if (
-          this.effectiveGhost(ghost.id, excluded) !== ghost ||
-          ghost.parentId !== parentId
-        )
-          continue;
+      for (const id of state.ghosts.childrenOf(parentId)) {
+        const ghost = state.ghosts.get(id)!;
+        if (this.effectiveGhost(id, excluded) !== ghost) continue;
         entries.set(ghost.id, {
           id: ghost.id,
           index: state.indices.get(ghost.id) ?? '',
@@ -745,11 +747,8 @@ export class LocalScene implements LocalSceneView {
       }
     }
     for (const state of states) {
-      for (const [id, claimedParent] of state.reparents) {
-        if (
-          claimedParent !== parentId ||
-          this.getEffectiveParentInternal(id, excluded) !== parentId
-        )
+      for (const id of state.reparents.childrenOf(parentId)) {
+        if (this.getEffectiveParentInternal(id, excluded) !== parentId)
           continue;
         const node = this.getEffectiveNodeInternal(id, excluded);
         if (!node) continue;
@@ -838,6 +837,12 @@ export class LocalScene implements LocalSceneView {
 
   hasGhost(id: NodeId): boolean {
     return this.effectiveGhost(id) !== undefined;
+  }
+
+  /** Entry points for walking ghost subtrees in the merged scene. Roots from
+   * different owners may overlap, just as their claims can. */
+  *ghostSubtreeRoots(): IterableIterator<NodeId> {
+    for (const state of this.statesExcluding()) yield* state.ghosts.roots();
   }
 
   ghostIds(): IterableIterator<NodeId> {
@@ -1005,12 +1010,10 @@ export class LocalScene implements LocalSceneView {
       if (state.hidden.delete(realId)) affected.add(realId);
       if (state.reorders.delete(realId)) affected.add(realId);
       state.indices.delete(realId);
-      for (const ghost of [...state.ghosts.values()]) {
-        if (ghost.parentId === realId) {
-          state.ghosts.delete(ghost.id);
-          state.indices.delete(ghost.id);
-          affected.add(ghost.id);
-        }
+      for (const id of state.ghosts.childrenOf(realId)) {
+        state.ghosts.delete(id);
+        state.indices.delete(id);
+        affected.add(id);
       }
       if (stateIsEmpty(state)) this.owners.delete(owner);
     }

@@ -75,54 +75,17 @@ export function propagateValueSources(
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  const { tokenStore, valueSourceIndex } = doc;
-  // A removed Token no longer exists in the dependency index, but its direct
-  // consumers still need one final preparation attempt so they receive the
-  // canonical missing-source error and retain their last materialized value.
-  const affectedPaths = new Set([
-    ...changedPaths,
-    ...tokenStore.getAffectedTokenPaths(changedPaths, options),
-  ]);
-  const propertySourceResults: PropertySourceResult[] = [];
+  return propagateConsumerValueSources(doc, mutation, consumersForChangedPaths(doc, changedPaths, options), options);
+}
 
-  // Snapshot exact consumers before writes mutate the live reverse index.
-  const consumersToUpdate = new Map<string, Map<string, ConsumerAddress>>();
-  for (const path of affectedPaths) {
-    for (const address of valueSourceIndex.getConsumersForToken(path)) {
-      let consumers = consumersToUpdate.get(address.pageId);
-      if (!consumers) {
-        consumers = new Map();
-        consumersToUpdate.set(address.pageId, consumers);
-      }
-      consumers.set(consumerAddressKey(address), address);
-    }
-  }
-
-  for (const [pageId, consumers] of consumersToUpdate) {
-    if (!doc.getPage(pageId)) continue;
-    const graph = mutation.scene(pageId);
-    const preparedComposites = new Set<string>();
-    const resolvedConsumers: ConsumerAddress[] = [];
-    graph.batchUpdate(() => {
-      for (const address of consumers.values()) {
-        const results = resolveAndWriteConsumer(
-          doc,
-          mutation,
-          tokenStore,
-          graph,
-          address,
-          preparedComposites,
-          options,
-        );
-        propertySourceResults.push(...results);
-        if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
-      }
-    });
-    if (resolvedConsumers.length > 0) {
-      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
-    }
-  }
-  return propertySourceResults;
+export function consumersForChangedPaths(
+  doc: WorkspaceDoc,
+  changedPaths: Set<string>,
+  options: ValueSourcePropagationOptions = {},
+): ConsumerAddress[] {
+  // Removed Tokens are absent from the dependency index; settle their direct consumers too.
+  const paths = new Set([...changedPaths, ...doc.tokenStore.getAffectedTokenPaths(changedPaths, options)]);
+  return Array.from(paths).flatMap((path) => [...doc.valueSourceIndex.getConsumersForToken(path)]);
 }
 
 /**
@@ -147,11 +110,12 @@ export function propagateConsumerValueSources(
 ): readonly PropertySourceResult[] {
   const { tokenStore } = doc;
   const propertySourceResults: PropertySourceResult[] = [];
-  const consumersByPage = new Map<string, ConsumerAddress[]>();
+  const consumersByPage = new Map<string, Map<string, ConsumerAddress>>();
   for (const address of consumers) {
     const consumers = consumersByPage.get(address.pageId);
-    if (consumers) consumers.push(address);
-    else consumersByPage.set(address.pageId, [address]);
+    const key = consumerAddressKey(address);
+    if (consumers) consumers.set(key, address);
+    else consumersByPage.set(address.pageId, new Map([[key, address]]));
   }
   for (const [pageId, consumers] of consumersByPage) {
     if (!doc.getPage(pageId)) continue;
@@ -159,7 +123,7 @@ export function propagateConsumerValueSources(
     const preparedComposites = new Set<string>();
     const resolvedConsumers: ConsumerAddress[] = [];
     graph.batchUpdate(() => {
-      for (const address of consumers) {
+      for (const address of consumers.values()) {
         const results = resolveAndWriteConsumer(
           doc,
           mutation,
@@ -210,55 +174,22 @@ export function propagateChangedValueSources(
   before: ValueSourceResolutionSnapshot,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  const changedByPage = new Map<string, ConsumerAddress[]>();
-  for (const address of doc.valueSourceIndex.getAllConsumers()) {
-    const source = doc.valueSourceIndex.getSource(address);
-    if (!source) continue;
-    const snapshot = getNodeAwareResolutionSnapshot(
-      doc,
-      address.pageId,
-      address.sceneTarget,
-      options,
-    );
-    if (
-      before.get(consumerAddressKey(address)) ===
-      consumerResolutionFingerprint(source, snapshot)
-    ) {
-      continue;
-    }
-    const page = changedByPage.get(address.pageId);
-    if (page) page.push(address);
-    else changedByPage.set(address.pageId, [address]);
-  }
+  return propagateConsumerValueSources(doc, mutation, consumersForChangedContext(doc, before, options), options);
+}
 
-  const results: PropertySourceResult[] = [];
-  for (const [pageId, consumers] of changedByPage) {
-    if (!doc.getPage(pageId)) continue;
-    const graph = mutation.scene(pageId);
-    const preparedComposites = new Set<string>();
-    const resolvedConsumers: ConsumerAddress[] = [];
-    graph.batchUpdate(() => {
-      for (const address of consumers) {
-        const consumerResults = resolveAndWriteConsumer(
-          doc,
-          mutation,
-          doc.tokenStore,
-          graph,
-          address,
-          preparedComposites,
-          options,
-        );
-        results.push(...consumerResults);
-        if (consumerResults.some(({ ok }) => ok)) {
-          resolvedConsumers.push(address);
-        }
-      }
-    });
-    if (resolvedConsumers.length > 0) {
-      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
-    }
-  }
-  return results;
+export function consumersForChangedContext(
+  doc: WorkspaceDoc,
+  before: ValueSourceResolutionSnapshot,
+  options: ValueSourcePropagationOptions = {},
+): ConsumerAddress[] {
+  return doc.valueSourceIndex.getAllConsumers().filter((address) => {
+    const source = doc.valueSourceIndex.getSource(address);
+    if (!source) return false;
+    const key = consumerAddressKey(address);
+    if (!before.has(key)) return true;
+    const snapshot = getNodeAwareResolutionSnapshot(doc, address.pageId, address.sceneTarget, options);
+    return before.get(key) !== consumerResolutionFingerprint(source, snapshot);
+  });
 }
 
 function consumerResolutionFingerprint(

@@ -172,11 +172,7 @@ export function resolvedInstanceGeometryGraph(input: {
     input.components,
   );
   const projected = new Map<string, BaseNode | undefined>();
-  const workBudget =
-    input.workBudget ??
-    createInstanceTreeWorkBudget(
-      instanceTreeWorkLimitForPage(input.graph.getAllNodes().size),
-    );
+  let workBudget = input.workBudget;
   let rejectedInstanceId: string | undefined;
   const graph = projectedSceneGraph(input.graph, (id) => {
     if (projected.has(id)) return projected.get(id);
@@ -185,6 +181,11 @@ export function resolvedInstanceGeometryGraph(input: {
       projected.set(id, source);
       return source;
     }
+    // Counting nodes can materialize a whole projected graph. Only an instance
+    // needs this guard, and every instance in the view shares the same budget.
+    workBudget ??= createInstanceTreeWorkBudget(
+      instanceTreeWorkLimitForPage(input.graph.getAllNodes().size),
+    );
     const result = resolveInstanceTreeResult({
       pageId: input.pageId,
       graph: input.graph,

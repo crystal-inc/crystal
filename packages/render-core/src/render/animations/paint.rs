@@ -191,8 +191,7 @@ fn visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[Point; 4]>) -
 }
 fn potentially_visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[Point; 4]>) -> bool {
     p.samples
-        .iter()
-        .any(|s| s.opacity > 0. && visible(p, mul(m, s.transform), vp, clip))
+        .any_visible_pose(|transform| visible(p, mul(m, transform), vp, clip))
 }
 fn selected_variant(p: &Primitive, m: Affine) -> Option<&ImageVariant> {
     let density = m[0].hypot(m[1]).max(m[2].hypot(m[3]));
@@ -202,12 +201,12 @@ fn selected_variant(p: &Primitive, m: Affine) -> Option<&ImageVariant> {
         .or_else(|| p.variants.last())
 }
 fn sample(p: &Primitive, time: f32) -> Sample {
-    let index = p
-        .samples
+    let frames = &p.samples.frames;
+    let index = frames
         .partition_point(|s| s.time_ms <= time)
         .saturating_sub(1);
-    let a = &p.samples[index];
-    let Some(b) = p.samples.get(index + 1) else {
+    let a = &frames[index];
+    let Some(b) = frames.get(index + 1) else {
         return Sample {
             time_ms: time,
             transform: a.transform,
@@ -264,8 +263,8 @@ impl AnimationPlayer {
                 &clip.primitives
             };
             for p in primitives {
-                if potentially_visible(p, m, vp, effective_clip.as_ref()) {
-                    if let Some(v) = selected_variant(p, m) {
+                if let Some(v) = selected_variant(p, m) {
+                    if potentially_visible(p, m, vp, effective_clip.as_ref()) {
                         needs.insert(v.asset_id, (v.width, v.height));
                     }
                 }

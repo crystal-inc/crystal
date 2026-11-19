@@ -31,6 +31,7 @@ import {
   arraysEqual,
   preserveReceiverRootOrder,
 } from './deltaWireRegistry';
+import { DeltaArrivals } from './DeltaArrivals';
 import type { WireFontIds } from './wireFontIds';
 import type { WireProgramIds } from './wireProgramIds';
 import type { ProgramDefinitionLookup } from '../../types';
@@ -816,7 +817,11 @@ export class DeltaSerializerV2 {
    * mirrored child list. The root's place in the root list is reconciled by
    * the caller.
    */
-  private emitStreamedRoot(rootId: string, records: RecordV2[]): void {
+  private emitStreamedRoot(
+    rootId: string,
+    records: RecordV2[],
+    arrivals: DeltaArrivals,
+  ): void {
     const visitChildren = (node: BaseNode): void => {
       for (const childId of autoLayoutPaintOrder(
         node,
@@ -838,8 +843,7 @@ export class DeltaSerializerV2 {
       }
       this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId });
-      this.registry.intern(node.id);
-      this.registry.parentOf.set(node.id, parentId);
+      arrivals.record(node.id, parentId);
       if (parentId !== null)
         appendTo(this.registry.childOrder, parentId, node.id);
       if (node.components.componentPropertyDefs !== undefined) {
@@ -1614,19 +1618,18 @@ export class DeltaSerializerV2 {
     const affectedParents = new Set<string | null>();
     /** Ids newly arrived under each parent, in UPSERT emission order — the
      *  order the mirror's upsert APPENDS them to the parent's child list. */
-    const arrivals = new Map<string | null, string[]>();
+    const arrivals = new DeltaArrivals(this.registry);
 
-    // Streamed roots first: a changed node inside one is then already in the
-    // mirror and re-encodes as an ordinary update below.
+    // Streamed roots and dirty ids can describe the same arrival.
     for (const rootId of streamedRoots) {
       const before = records.length;
-      this.emitStreamedRoot(rootId, records);
+      this.emitStreamedRoot(rootId, records, arrivals);
       if (records.length === before) continue;
-      appendTo(arrivals, null, rootId);
       affectedParents.add(null);
     }
 
     for (const nodeId of changedIds) {
+      if (arrivals.includes(nodeId)) continue;
       const node = this.graph.getNode(nodeId);
 
       if (node === undefined) {
@@ -1670,7 +1673,6 @@ export class DeltaSerializerV2 {
       const wasEmitted = this.registry.isInterned(nodeId);
       const oldParent = this.registry.parentOf.get(nodeId) ?? null;
       records.push({ op: OPS.UPSERT, node, parentId: node.parentId });
-      this.registry.intern(nodeId);
       const newParent = node.parentId;
 
       if (!wasEmitted || oldParent !== newParent) {
@@ -1678,8 +1680,7 @@ export class DeltaSerializerV2 {
         // END of the new parent's child list.
         if (wasEmitted) affectedParents.add(oldParent);
         affectedParents.add(newParent);
-        appendTo(arrivals, newParent, nodeId);
-        this.registry.parentOf.set(nodeId, newParent);
+        arrivals.record(nodeId, newParent);
         if (!wasEmitted) {
           // Fresh arrival to the serializable scene: a subtree moving BACK
           // from under a text ancestor surfaces only its root in changedIds
@@ -1704,7 +1705,7 @@ export class DeltaSerializerV2 {
     }
 
     for (const parent of affectedParents) {
-      this.reconcileChildOrder(parent, arrivals.get(parent), records);
+      this.reconcileChildOrder(parent, arrivals.childrenOf(parent), records);
     }
 
     // Pass-through frame: the overlay contributes nothing, so any prior overlay
@@ -1832,7 +1833,7 @@ export class DeltaSerializerV2 {
   private emitUninternedDescendants(
     parentId: string,
     records: RecordV2[],
-    arrivals: Map<string | null, string[]>,
+    arrivals: DeltaArrivals,
     affectedParents: Set<string | null>,
   ): void {
     for (const childId of autoLayoutPaintOrder(
@@ -1842,10 +1843,9 @@ export class DeltaSerializerV2 {
       const child = this.graph.getNode(childId);
       if (child === undefined) continue;
       if (!this.registry.isInterned(childId)) {
+        this.emitForeignDependency(child, records);
         records.push({ op: OPS.UPSERT, node: child, parentId });
-        this.registry.intern(childId);
-        this.registry.parentOf.set(childId, parentId);
-        appendTo(arrivals, parentId, childId);
+        arrivals.record(childId, parentId);
         affectedParents.add(parentId);
       }
       this.emitUninternedDescendants(

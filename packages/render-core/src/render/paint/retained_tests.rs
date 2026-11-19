@@ -60,7 +60,7 @@ fn pixels_with(
     let painter = if oracle {
         paint_viewport_oracle
     } else {
-        paint_viewport::<false>
+        paint_viewport
     };
     painter(
         surface.canvas(),
@@ -74,6 +74,7 @@ fn pixels_with(
         LodFlags::default(),
         false,
         plan,
+        None,
     );
     let mut out = vec![0; 192 * 192 * 4];
     assert!(surface.read_pixels(&info, &mut out, 192 * 4, (0, 0)));

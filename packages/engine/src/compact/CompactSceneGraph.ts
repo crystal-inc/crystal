@@ -342,6 +342,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return this.getChildIds(null);
   }
 
+  captureSettledChildOrder(): ReadonlyMap<string | null, readonly string[]> | undefined {
+    return this.readState() === null ? this.nodeIndex.captureChildOrder() : undefined;
+  }
+
   getChildIds(parentId: string | null): readonly string[] {
     const txn = this.readState();
     if (txn === null) return this.nodeIndex.sortedChildIdsOf(parentId);
@@ -1303,6 +1307,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         this.shadow,
         (id) => rawEngineParent(this.store, id),
         (id) => this.nodeIndex.childSetSize(id) > 0,
+        (id) => typeof this.readView.reset(id).get(SYS_TYPE) === 'string',
       )
     );
   }

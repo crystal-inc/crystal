@@ -604,6 +604,10 @@ export class SceneGraph implements SceneGraphCausalSubscription {
    * Reference-stable id array outside writes; cached until structural change.
    * Inside a transaction it includes earlier writes in the same batch.
    */
+  captureSettledChildOrder(): ReadonlyMap<string | null, readonly string[]> | undefined {
+    return this.readState() === null ? this.nodeIndex.captureChildOrder() : undefined;
+  }
+
   getChildIds(parentId: string | null): readonly string[] {
     const state = this.readState();
     if (state === null) return this.nodeIndex.sortedChildIdsOf(parentId);
@@ -1822,6 +1826,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         this.shadow,
         (id) => readHierarchyParent(this.yNodes.get(id)),
         (id) => this.nodeIndex.childSetSize(id) > 0,
+        (id) => this.liveNodeExists(LIVE_READ, id),
       )
     );
   }

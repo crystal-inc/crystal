@@ -3,6 +3,7 @@ import {
   documentPreviewDependencies,
   documentPreviewPrebundle,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
+import { agentCanvasCapture } from './scripts/dev/agentCanvasCapture';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
@@ -118,6 +119,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    agentCanvasCapture(),
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),
     benchWorkspaceFilesPlugin(),

@@ -42,7 +42,7 @@ export { isWithinScope, writeScopeAllows, type ParentLookup, type TokenSetWriteG
 export { diff } from './diff/diff';
 export { applyPatchToModel } from './diff/applyToModel';
 export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';
-export { fromWorkspace, fromSceneGraph } from './scene/fromWorkspace';
+export { fromWorkspace, fromWorkspaceRenderScope, fromSceneGraph } from './scene/fromWorkspace';
 export { crystalNodeFromBaseNode, baseNodeFromCrystalNode } from './scene/nodeConversion';
 export { tokenSetsFromStore } from './scene/tokensConversion';
 export {

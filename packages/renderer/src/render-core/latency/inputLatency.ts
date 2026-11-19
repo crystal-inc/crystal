@@ -76,6 +76,7 @@ export interface PresentedFrameConfirmedInputLatency
   extends ConfirmedInputLatencyBase {
   readonly confirmation: 'presented-frame';
   readonly frameId: number;
+  readonly inputMs: number;
   readonly nativePresentedAtMs: number;
   readonly receiptUpperBoundMs: number;
   readonly absoluteLatencyEligible: false;

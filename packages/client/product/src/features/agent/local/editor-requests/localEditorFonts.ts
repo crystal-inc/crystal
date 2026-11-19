@@ -24,7 +24,7 @@ export interface LocalEditorFontFace {
  */
 export interface FontResourceSource {
   /** Best effort: makes the faces `graph`'s text uses resident (cache, then the CDN). */
-  ensureResident(graph: SceneGraph, signal?: AbortSignal): Promise<void>;
+  ensureResident(graph: Pick<SceneGraph, 'getAllNodes'>, signal?: AbortSignal): Promise<void>;
   /** The resident faces of one tuple, the canonical (unsubsetted) face first. */
   faces(family: string, weight: number, italic: boolean): readonly LocalEditorFontFace[];
   /** The registry's text fallback faces. */
@@ -76,7 +76,7 @@ export interface SceneFonts {
  * tuple but have distinct face identities; a tuple with no resident face is reported missing.
  */
 export async function collectSceneFonts(
-  graph: SceneGraph,
+  graph: Pick<SceneGraph, 'getAllNodes'>,
   source: FontResourceSource,
   signal?: AbortSignal,
 ): Promise<SceneFonts> {

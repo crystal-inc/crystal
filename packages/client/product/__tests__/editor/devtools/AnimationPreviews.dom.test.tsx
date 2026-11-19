@@ -494,6 +494,17 @@ it.each(['create', 'edit', 'delete'] as const)(
   },
 );
 
+it('keeps the agent canvas subscribed to its graph while the agent edits it', async () => {
+  const f = await fixture();
+  releases.push(f.view.attach());
+  const subscriptions = vi.spyOn(f.page.sceneGraph, 'subscribeAll');
+  act(() => {
+    f.page.sceneGraph.addNode(createNode('rect'), f.frame.id);
+    f.page.sceneGraph.updateNode(f.frame.id, { name: 'Updated' });
+  });
+  expect(subscriptions).not.toHaveBeenCalled();
+});
+
 it('keeps the animation target current after edits and releases its subscriptions', async () => {
   const f = await fixture();
   releases.push(f.view.attach());

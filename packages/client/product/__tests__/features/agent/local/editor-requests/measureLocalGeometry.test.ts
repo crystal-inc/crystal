@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
+import { expect, it, vi } from 'vitest';
 import { LocalAgentEditorRequestError } from '@/platform';
 import { measureLocalGeometry } from '@/features/agent/local/editor-requests/measureLocalGeometry';
 import { crystalPage, fixedGlyphProvider, noFonts } from './_fixtures';
@@ -10,10 +11,27 @@ const ROW = crystalPage(`
     </Frame>`);
 
 it('reports an auto-layout child at its projected box, not the stated one', async () => {
+  const observer = vi.fn<LocalAgentEditorWorkObserver>();
   const result = await measureLocalGeometry(
     { op: 'geometry', documentId: 'doc', crystal: ROW, rootIds: ['f'] },
-    { provider: fixedGlyphProvider, fonts: noFonts },
+    { provider: fixedGlyphProvider, fonts: noFonts, observer },
   );
+  const events = observer.mock.calls.map(([event]) => event);
+  expect(
+    events
+      .filter((event) => event.state === 'started')
+      .map(({ stage, execution }) => [stage, execution]),
+  ).toEqual([
+    ['parse', 'sync'],
+    ['build', 'async'],
+    ['fonts', 'async'],
+    ['geometry', 'sync'],
+  ]);
+  expect(events.at(-1)).toMatchObject({
+    stage: 'geometry',
+    state: 'completed',
+    itemCount: 3,
+  });
   const boxes = new Map(result.boxes);
   expect(result.op).toBe('geometry');
   expect(boxes.get('a')).toMatchObject({ x: 20, y: 20, width: 30, height: 30 });

@@ -90,7 +90,7 @@ import {
 } from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
-import { normalizeCanvasModifiers } from '@repo/shared';
+import { measureDevWork, normalizeCanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
@@ -1080,7 +1080,7 @@ export class TransformInteraction implements CanvasInteraction {
       // Snapping is a correction composed onto the gesture's matrix. Under Shift
       // it stays proportional; the Control bypass and a scale skip it.
       const snapping = mode === 'resize' && !snapBypass;
-      const result = resizeSelectionScopes(
+      const result = measureDevWork('transform.resize-scopes', () => resizeSelectionScopes(
         scopeBoxes,
         handle,
         delta,
@@ -1093,7 +1093,7 @@ export class TransformInteraction implements CanvasInteraction {
               ),
             }
           : null,
-      );
+      ));
       updates = result.updates;
       snapFeedback = result.guides;
     } else if (
@@ -1308,14 +1308,14 @@ export class TransformInteraction implements CanvasInteraction {
           }),
         });
     }
-    const reflow = this.projectLayoutReflow(
+    const reflow = measureDevWork('transform.project-layout', () => this.projectLayoutReflow(
       graph,
       mode,
       normalizedUpdates,
       constraintPatches,
       constraintSizes,
       ownership,
-    );
+    ));
     const previewIds = new Set<string>(presenceSource.keys());
     const reflowIds = new Set<string>();
     for (const id of reflow?.keys() ?? []) {
@@ -1634,7 +1634,9 @@ export class TransformInteraction implements CanvasInteraction {
             lastUpdates,
           );
         }
-        const writeUpdates = () => {
+        // A transform and its dependent children are one document edit.
+        // Publish the complete geometry once to scene and sync observers.
+        graph.batchUpdate(() => {
           const previousContainerSizes = new Map(lastConstraintSizes);
           const authoredFacts: SceneChangeFact[] = [];
           const recordTransform = (node: BaseNode) => {
@@ -1753,16 +1755,7 @@ export class TransformInteraction implements CanvasInteraction {
               committedConstraintSizes.set(id, { width, height });
             }
           }
-        };
-        if (rotationCommitReceipt) {
-          // WorkspaceActionRunner owns undo grouping but intentionally does not
-          // keep one Yjs transaction open around its callback. Collapse only
-          // this rotation's synchronous writes so the continuous observer sees
-          // the exact final receipt rather than impossible intermediate prefixes.
-          graph.batchUpdate(writeUpdates);
-        } else {
-          writeUpdates();
-        }
+        });
       });
       if (shouldCaptureCreationProperties) {
         creationPropertyCapture(nodeSceneTargets(selectedIds));

@@ -391,7 +391,7 @@ fn traced_render_host_links_process_frame_summary_and_present_to_the_ts_commit()
 }
 
 #[test]
-fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
+fn offscreen_render_cannot_confirm_a_displayed_input() {
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -424,15 +424,8 @@ fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
     let decoded = decode_frame_commit_reply(&reply).expect("present reply wire");
 
     assert_eq!(decoded.status, 0);
-    assert_eq!(decoded.outcome, FrameCommitOutcome::Presented);
-    let presented = decoded.presented.expect("exact visual identity");
-    assert_eq!(presented.input_seq, context.input_seq.unwrap());
-    assert_eq!(presented.scene_revision, context.scene_revision.unwrap());
-    assert_eq!(
-        presented.viewport_revision,
-        context.viewport_revision.unwrap()
-    );
-    assert_ne!(presented.frame_id, 0);
+    assert_eq!(decoded.outcome, FrameCommitOutcome::Unsupported);
+    assert!(decoded.presented.is_none());
 
     let no_op_context = context_with(102, context.viewport_revision.unwrap());
     let no_op = host
@@ -518,11 +511,8 @@ fn frame_commit_presented_acknowledges_before_any_present() {
             .expect("second presentation"),
     )
     .expect("second presentation wire");
-    assert_eq!(second.outcome, FrameCommitOutcome::Presented);
-    assert_eq!(
-        second.presented.expect("exact identity").input_seq,
-        second_context.input_seq.unwrap()
-    );
+    assert_eq!(second.outcome, FrameCommitOutcome::Unsupported);
+    assert!(second.presented.is_none());
     host.shutdown();
 }
 

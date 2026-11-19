@@ -8,7 +8,7 @@ use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME};
 use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
 use crate::render::effects::bakes_into_snapshot;
 use crate::render::instances::{
-    referenced_variant_ids, resolved_painted_outset, snapshot_bake_bounds, snapshot_blit_rect,
+    referenced_variant_ids, subtree_painted_outset, variant_bake_bounds, snapshot_blit_rect,
     snapshot_factor_stepped,
 };
 use crate::render::snapshot_cache::{stepped_snapshot_step, SnapshotKey};
@@ -260,12 +260,12 @@ pub(super) fn group_is_promotable(
     instance_count: u32,
     has_inline_only_override: bool,
     needs_live_backdrop: bool,
-    fits_snapshot_budget: bool,
+    fits_snapshot_budget: impl FnOnce() -> bool,
 ) -> bool {
     instance_count >= VARIANT_SNAPSHOT_MIN_INSTANCES
         && !has_inline_only_override
         && !needs_live_backdrop
-        && fits_snapshot_budget
+        && fits_snapshot_budget()
 }
 
 /// Whether one variant's snapshot is worth its VRAM at this bake step.
@@ -275,11 +275,11 @@ pub(super) fn group_is_promotable(
 /// only refuses a single dimension over 4096, which a very wide effect reaches
 /// while staying under. Past the budget share the trade has inverted: the inline
 /// walk renders the same picture for no resident bytes at all.
-fn snapshot_fits_budget(pool: &ShapesPool, variant_id: u32, step: f32, cap_bytes: usize) -> bool {
+fn snapshot_fits_budget(pool: &ShapesPool, variant_id: u32, representative: Option<u32>, step: f32, cap_bytes: usize, modifiers: &Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> bool {
     let Some(variant) = pool.get(variant_id) else {
         return false;
     };
-    let bake = snapshot_bake_bounds(variant);
+    let bake = variant_bake_bounds(pool, variant, representative.and_then(|id| pool.get(id)), modifiers, layouts);
     let Some((_, surf_w, surf_h)) = snapshot_factor_stepped(bake.width(), bake.height(), step)
     else {
         return false; // degenerate box — nothing to bake
@@ -296,9 +296,9 @@ fn snapshot_fits_budget(pool: &ShapesPool, variant_id: u32, step: f32, cap_bytes
 /// Copied out (a `Rect` is `Copy`) before the pool borrow has to end: every
 /// caller here goes on to touch `&mut state.snapshot_pool`, so holding a `&Shape`
 /// across that call would not borrow-check.
-fn variant_blit_rect(pool: &ShapesPool, variant_id: u32) -> Option<Rect> {
+fn variant_blit_rect(pool: &ShapesPool, variant_id: u32, representative: Option<u32>, modifiers: &Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> Option<Rect> {
     let variant = pool.get(variant_id)?;
-    Some(snapshot_blit_rect(variant, snapshot_bake_bounds(variant)))
+    Some(snapshot_blit_rect(variant, variant_bake_bounds(pool, variant, representative.and_then(|id| pool.get(id)), modifiers, layouts)))
 }
 
 /// Snapshot bakes performed SO FAR this frame, across BOTH pre-passes (variant
@@ -322,6 +322,7 @@ pub(super) fn node_overlaps_range(
     modifiers: &Modifiers,
     id: u32,
     range: TileRange,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
     scale: f32,
     dpr: f32,
 ) -> bool {
@@ -334,7 +335,7 @@ pub(super) fn node_overlaps_range(
     // Resolved through an instance to its variant: an instance whose box sits
     // just outside the interest range but whose variant shadow reaches into it
     // is visible this frame, and its group is worth baking.
-    let aabb = aabb.outset(resolved_painted_outset(pool, shape));
+    let aabb = aabb.outset(subtree_painted_outset(pool, shape, modifiers, layouts));
     let node_range = world_to_tiles(
         &Bounds {
             x: aabb.x,
@@ -569,7 +570,8 @@ pub(super) fn snapshot_referenced_variants(
     // step each promoted group last baked (`peek_any` — soft fallback, never BLANK).
     if is_mid_zoom_sweep(state) {
         for &(vid, h) in &promoted {
-            let Some(blit) = variant_blit_rect(&state.pool, vid) else {
+            let representative = selected_group_representative(group_instances, vid, h);
+            let Some(blit) = variant_blit_rect(&state.pool, vid, representative, &state.modifiers, &state.text_layouts()) else {
                 continue;
             };
             if let Some(img) = state.snapshot_pool.peek_any(
@@ -595,6 +597,7 @@ pub(super) fn snapshot_referenced_variants(
     // Groups whose snapshot ACTUALLY (re)baked this frame — their instances repaint.
     let mut baked_now: Vec<(u32, u64)> = Vec::new();
     for ((vid, h), visible_instances) in visible_groups {
+        let representative = selected_group_representative(group_instances, vid, h);
         let key = SnapshotKey::ResolvedInstance {
             variant_id: vid,
             props_hash: h,
@@ -602,7 +605,7 @@ pub(super) fn snapshot_referenced_variants(
         // SETTLE-BAKE BUDGET (shared with `bake_effect_leaves`). Over budget → blit
         // only an already-valid snapshot (peek_any); defer a needed re-bake.
         if snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME {
-            let Some(blit) = variant_blit_rect(&state.pool, vid) else {
+            let Some(blit) = variant_blit_rect(&state.pool, vid, representative, &state.modifiers, &state.text_layouts()) else {
                 continue;
             };
             if !state.snapshot_pool.is_valid(key, step, 0) {
@@ -616,7 +619,6 @@ pub(super) fn snapshot_referenced_variants(
         // Never retain a placeholder in a reusable snapshot. The same resolved
         // dependencies that drive uploads decide readiness, including overrides.
         let was_valid = state.snapshot_pool.is_valid(key, step, 0);
-        let representative = selected_group_representative(group_instances, vid, h);
         let text_ready = state.resource_needs.complete
             && !state.resource_needs.failed
             && visible_instances
@@ -666,7 +668,7 @@ pub(super) fn snapshot_referenced_variants(
                 .snapshot_pool
                 .peek_any(key, frame)
                 .cloned()
-                .zip(variant_blit_rect(&state.pool, vid))
+                .zip(variant_blit_rect(&state.pool, vid, representative, &state.modifiers, &state.text_layouts()))
             {
                 out.insert((vid, h), (img, blit));
             }
@@ -679,7 +681,7 @@ pub(super) fn snapshot_referenced_variants(
         // outside it, and the bake origin moves with it. The blit rect carries
         // the same offset back, so the variant's own box still lands at the
         // instance origin and only the margin extends past it.
-        let bake = snapshot_bake_bounds(variant);
+        let bake = variant_bake_bounds(&state.pool, variant, representative.and_then(|id| state.pool.get(id)), &state.modifiers, &state.text_layouts());
         let blit = snapshot_blit_rect(variant, bake);
         let (vx, vy) = (bake.left, bake.top);
         let Some((factor, surf_w, surf_h)) =
@@ -689,7 +691,6 @@ pub(super) fn snapshot_referenced_variants(
         };
         // Borrow the representative only inside the cache's bake closure. A
         // cache hit must not clone component values or normalized paint payloads.
-        let representative = selected_group_representative(group_instances, vid, h);
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
         // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`.
@@ -702,6 +703,7 @@ pub(super) fn snapshot_referenced_variants(
             modifiers,
             text_layout,
             text_override_layout,
+        variant_bounds,
             programs,
             program_effect_occurrences,
             program_live_content,
@@ -717,7 +719,7 @@ pub(super) fn snapshot_referenced_variants(
             .with_live_content(program_live_content);
         // The layouts this frame's text pre-pass produced — the same ones a tile
         // paint reads. The pre-pass runs FIRST for exactly this reason.
-        let text = TextLayouts(text_layout, text_override_layout);
+        let text = TextLayouts(text_layout, text_override_layout, Some(variant_bounds));
         let image = snapshot_pool
             .get_or_bake(key, step, 0, frame, || {
                 let surface = alloc_render_target(ctx, surf_w, surf_h);
@@ -1008,7 +1010,7 @@ mod tests {
             VARIANT_SNAPSHOT_MIN_INSTANCES,
             false,
             false,
-            true
+            || true
         ));
     }
 
@@ -1018,19 +1020,19 @@ mod tests {
         // any single clause from the rule turns exactly one of these red.
         let shared = VARIANT_SNAPSHOT_MIN_INSTANCES;
         assert!(
-            !group_is_promotable(shared - 1, false, false, true),
+            !group_is_promotable(shared - 1, false, false, || panic!("a singleton must not measure a texture")),
             "too few instances"
         );
         assert!(
-            !group_is_promotable(shared, true, false, true),
+            !group_is_promotable(shared, true, false, || panic!("inline appearance")),
             "appearance override"
         );
         assert!(
-            !group_is_promotable(shared, false, true, true),
+            !group_is_promotable(shared, false, true, || panic!("live backdrop")),
             "reads the backdrop"
         );
         assert!(
-            !group_is_promotable(shared, false, false, false),
+            !group_is_promotable(shared, false, false, || false),
             "over the VRAM share"
         );
     }
@@ -1050,7 +1052,7 @@ mod tests {
         )];
         pool.upsert(card);
         assert!(
-            snapshot_fits_budget(&pool, 10, 2.0, cap),
+            snapshot_fits_budget(&pool, 10, None, 2.0, cap, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
             "an everyday component fits"
         );
 
@@ -1063,7 +1065,7 @@ mod tests {
         vast.effects = vec![wide];
         pool.upsert(vast);
         assert!(
-            !snapshot_fits_budget(&pool, 11, 2.0, cap),
+            !snapshot_fits_budget(&pool, 11, None, 2.0, cap, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
             "a surface that would evict the rest of the cache to serve a few nodes does not",
         );
     }
@@ -1226,7 +1228,9 @@ fn selected_promoted_groups(
                 // A variant with no cached facts has not been scanned, so nothing
                 // has cleared it for isolation.
                 facts.is_none_or(|f| f.needs_live_backdrop),
-                snapshot_fits_budget(&state.pool, vid, step, cap_bytes),
+                || snapshot_fits_budget(
+                    &state.pool, vid, selected_group_representative(&groups.members, vid, h), step, cap_bytes, &state.modifiers, &state.text_layouts(),
+                ),
             )
         })
         .map(|(&g, _)| g)

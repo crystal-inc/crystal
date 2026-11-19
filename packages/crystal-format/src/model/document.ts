@@ -1,5 +1,5 @@
 import type { ProgramDefinition } from '@repo/paint';
-import { canonicalString } from './canonical';
+import { canonicalString, sameDocumentJson } from './canonical';
 import type { CrystalDocument, CrystalNode, ParentKey } from './types';
 
 export function parentKey(pageId: string, parentId: string | null): ParentKey {
@@ -73,13 +73,13 @@ export function withoutNode(doc: CrystalDocument, id: string): CrystalDocument {
  * already give as `[]` for an absent key, and a mutator that leaves one behind (or one that
  * deletes the key instead) must fingerprint identically either way.
  */
-export function documentFingerprint(doc: CrystalDocument): string {
+function comparableDocument(doc: CrystalDocument) {
   const nodes = [...doc.nodes.keys()].sort().map((id) => doc.nodes.get(id)!);
   const childOrder = [...doc.childOrder.entries()]
     .filter(([, ids]) => ids.length > 0)
     .sort(([keyA], [keyB]) => (keyA < keyB ? -1 : keyA > keyB ? 1 : 0))
     .map(([key, ids]) => [key, ids]);
-  return canonicalString({
+  return {
     version: doc.version,
     baseFontSize: doc.baseFontSize,
     tokenSets: doc.tokenSets,
@@ -88,11 +88,15 @@ export function documentFingerprint(doc: CrystalDocument): string {
     pages: doc.pages,
     nodes,
     childOrder,
-  });
+  };
+}
+
+export function documentFingerprint(doc: CrystalDocument): string {
+  return canonicalString(comparableDocument(doc));
 }
 
 export function documentEquals(a: CrystalDocument, b: CrystalDocument): boolean {
-  return documentFingerprint(a) === documentFingerprint(b);
+  return sameDocumentJson(comparableDocument(a), comparableDocument(b));
 }
 
 function collectStrings(value: unknown, into: Set<string>): void {
@@ -172,20 +176,35 @@ export function restrictToPages(doc: CrystalDocument, pageIds: Iterable<string>)
  */
 export function restrictToRenderScope(
   doc: CrystalDocument,
-  input: { readonly rootIds: readonly string[]; readonly pageId?: string },
+  input: RenderScope,
 ): CrystalDocument {
+  return { ...doc, ...projectRenderScope(doc.pages, id => doc.nodes.get(id), key => doc.childOrder.get(key), input) };
+}
+
+export interface RenderScope {
+  readonly rootIds: readonly string[];
+  readonly pageId?: string;
+}
+
+/** Walk the same dependencies whether nodes are already in format or projected on demand. */
+export function projectRenderScope(
+  pagesInOrder: CrystalDocument['pages'],
+  readNode: (id: string) => CrystalNode | undefined,
+  childIds: (key: ParentKey) => readonly string[] | undefined,
+  input: RenderScope,
+): Pick<CrystalDocument, 'pages' | 'nodes' | 'childOrder'> {
   const pageId = input.pageId
-    ?? input.rootIds.map((id) => doc.nodes.get(id)?.pageId).find((id) => id !== undefined)
-    ?? doc.pages[0]?.id;
+    ?? input.rootIds.map((id) => readNode(id)?.pageId).find((id) => id !== undefined)
+    ?? pagesInOrder[0]?.id;
   const included = new Set<string>();
   const queue: CrystalNode[] = [];
   const include = (id: string): void => {
-    let root = doc.nodes.get(id);
+    let root = readNode(id);
     const ancestors = new Set<string>();
     while (root && root.parentId !== null) {
       if (ancestors.has(root.id)) return;
       ancestors.add(root.id);
-      const parent = doc.nodes.get(root.parentId);
+      const parent = readNode(root.parentId);
       if (!parent) return;
       root = parent;
     }
@@ -194,15 +213,15 @@ export function restrictToRenderScope(
     while (pending.length) {
       const current = pending.pop()!;
       if (included.has(current)) continue;
-      const node = doc.nodes.get(current);
+      const node = readNode(current);
       if (!node) continue;
       included.add(current);
       queue.push(node);
-      for (const child of childrenOf(doc, `node:${current}`)) pending.push(child);
+      for (const child of childIds(`node:${current}`) ?? []) pending.push(child);
     }
   };
-  const roots = input.rootIds.length ? input.rootIds : childrenOf(doc, `page:${pageId}`);
-  for (const id of roots) if (doc.nodes.get(id)?.pageId === pageId) include(id);
+  const roots = input.rootIds.length ? input.rootIds : childIds(`page:${pageId}`) ?? [];
+  for (const id of roots) if (readNode(id)?.pageId === pageId) include(id);
   for (let index = 0; index < queue.length; index++) {
     const referenced = new Set<string>();
     collectComponentReferences(queue[index]!.attrs, referenced);
@@ -212,10 +231,10 @@ export function restrictToRenderScope(
   const pages = new Set([pageId, ...queue.map((node) => node.pageId)]);
   const childOrder = new Map<ParentKey, readonly string[]>();
   const copyOrder = (key: ParentKey) => {
-    const ids = doc.childOrder.get(key);
+    const ids = childIds(key);
     if (ids) childOrder.set(key, ids.filter((id) => included.has(id)));
   };
-  for (const page of doc.pages) if (pages.has(page.id)) copyOrder(`page:${page.id}`);
+  for (const page of pagesInOrder) if (pages.has(page.id)) copyOrder(`page:${page.id}`);
   for (const node of queue) copyOrder(`node:${node.id}`);
-  return { ...doc, pages: doc.pages.filter((page) => pages.has(page.id)), nodes, childOrder };
+  return { pages: pagesInOrder.filter((page) => pages.has(page.id)), nodes, childOrder };
 }

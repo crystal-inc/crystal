@@ -315,7 +315,7 @@ impl TraceRecord {
         std::mem::size_of::<Self>()
     }
 
-    /** Exact post-present identity; context flags distinguish missing from zero revisions. */
+    /// Identity attached to the submit marker. Only a drawable receipt confirms display.
     pub fn presented_visual_identity(&self) -> Option<PresentedVisualIdentity> {
         if self.action_id != TRACE_ACTION_PRESENT
             || self.native_frame_id == 0

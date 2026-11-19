@@ -120,6 +120,8 @@ export interface CanvasAnimationLease {
   dispose(): void;
 }
 export interface CanvasAnimationPort {
+  /** Instances with ready resources, as supplied to the renderer. */
+  snapshot?(): readonly CanvasAnimationSnapshotInstance[];
   /** Completed graph binding changes retire leases; owners may now read and reacquire. */
   subscribeInvalidation?(listener: () => void): () => void;
   acquire(catalog: CanvasAnimationCatalog): CanvasAnimationLease;

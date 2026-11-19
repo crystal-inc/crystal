@@ -510,6 +510,24 @@ describe('SceneGeometryProjection pipeline', () => {
     ]);
   });
 
+  it('distinguishes same-size intermediate plans and reports the first repeated pass', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect');
+    graph.addNode(node);
+    const cycle = [101, 102, 103, 101];
+    let index = 0;
+    const stage: GeometryStage = {
+      name: 'same-size-cycle',
+      project({ read }) {
+        const transform = read.getNode(node.id)!.components.transform;
+        return new Map([[node.id, { transform: { ...transform, width: cycle[index++]! } }]]);
+      },
+    };
+    const result = new SceneGeometryProjection({ stages: [stage] }).project(readGraph(graph));
+    expect(result.diagnostics).toMatchObject([{ kind: 'cycle', repeatedAtPass: 1, period: 3 }]);
+    graph.destroy();
+  });
+
   it('fails closed while a geometry resource is pending', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', {

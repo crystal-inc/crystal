@@ -1,7 +1,7 @@
 use super::paint_bounds::{PaintBoundsWalk, ProjectedNode};
 use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
 use super::RenderState;
-use crate::render::instances::resolved_painted_outset_per_side;
+use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::text::text_paint_extent;
 use crate::scene::shape::Kind;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
@@ -140,13 +140,12 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         })
         .map(|(&tile, _)| tile)
         .collect();
-    let snapshots: Vec<(Tile, skia_safe::Image)> = outgoing
+    let snapshots: Vec<_> = outgoing
         .into_iter()
         .filter_map(|tile| {
-            state
-                .textures
-                .get_mut(tile)
-                .map(|surface| (tile, surface.image_snapshot()))
+            state.textures.contains(tile).then(|| {
+                (tile, state.textures.get_mut(tile).map(|surface| surface.image_snapshot()))
+            })
         })
         .collect();
     state
@@ -227,7 +226,7 @@ fn project_subtrees_tiles(
     };
     let mut projected_hosts = Vec::new();
     for node in PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds) {
-        let bounds = projected_paint_bounds(state, &node);
+        let bounds = projected_paint_bounds(state, &node, raster_modifiers);
         state
             .grid
             .update(node.id, world_to_tiles(&bounds, scale, dpr));
@@ -249,7 +248,7 @@ fn project_subtrees_tiles(
 /// The index and invalidation use this exact projection, including cached text
 /// ink and rotation of displaced shadows. Ancestor clips are not subtracted:
 /// the spatial index is a conservative superset of the final painted output.
-pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
+pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode, modifiers: &crate::scene::modifiers::Modifiers) -> Bounds {
     let shape = state
         .pool
         .get(node.id)
@@ -264,7 +263,7 @@ pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) 
     } else {
         [0.0, 0.0, node.local.w, node.local.h]
     };
-    let [l, t, r, b] = resolved_painted_outset_per_side(&state.pool, shape);
+    let [l, t, r, b] = subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
     let aabb = node
         .world
         .map_rect_aabb_ltrb(body_l - l, body_t - t, body_r + r, body_b + b);

@@ -1,9 +1,9 @@
-import { createAgentScenePresentation } from './scene-presentation/AgentScenePresentation';
-import type { ScenePresentationReader } from './scene-presentation/captureScenePresentation';
+import { boundsFromPoints } from '@repo/engine/geometry';
+import { canvasReceiptKey } from '../application/agentCanvasActivity';
+import { createAgentScenePresentation, type AgentScenePresentationSource } from './scene-presentation/AgentScenePresentation';
 import {
   containerLabelAccessoryPlacement,
   type ContainerLabelPresentation,
-  type SceneReveal,
   type CanvasAnimationPort,
   type CanvasAnimationInstance,
 } from '@repo/renderer';
@@ -13,7 +13,7 @@ import {
   agentCanvasWorldPlacement,
   agentCanvasTintAlpha,
 } from './agentCanvasAnimations';
-import { createCacheScope } from '@repo/shared';
+import { createCacheScope, measureDevWork } from '@repo/shared';
 import {
   createAgentImageReveal,
   type AgentImageRevealSource,
@@ -28,19 +28,17 @@ import {
   collapseCanvasQuad,
   interpolateCanvasQuad,
   type CanvasQuad,
+  type ReadAgentCanvasGeometry,
 } from './agentCanvasGeometry';
 
-export interface AgentCanvasPresentationSource extends AgentImageRevealSource {
+export interface AgentCanvasPresentationSource extends AgentImageRevealSource, AgentScenePresentationSource {
   readonly documentVisibility?: 'browser' | 'native-window';
   readonly store: AgentCanvasActivityStore;
   getAnimationPort(): CanvasAnimationPort | undefined;
   subscribeRenderer?(listener: () => void): () => void;
   getTints(): readonly number[];
   subscribeTints?(listener: () => void): () => void;
-  captureGeometry(): (id: string) => CanvasQuad | null;
-  captureChanges?(isGrowing: (id: string) => boolean): ScenePresentationReader;
-  getAncestorIds?(id: string): readonly string[];
-  setReveals?(reveals: readonly SceneReveal[]): void;
+  captureGeometry(): ReadAgentCanvasGeometry;
   getRootIds(): readonly string[];
   getFrameLabel(id: string): ContainerLabelPresentation | null;
   subscribeFrameLabels?(listener: () => void): () => void;
@@ -73,14 +71,6 @@ interface Effect {
   moving: boolean;
   working: boolean;
 }
-const keyOf = (r: CanvasCommitReceipt) =>
-  `${r.generation}:${r.serverSequence}:${r.stateHash}`;
-const bounds = (q: CanvasQuad) => ({
-  x: Math.min(...q.map((p) => p.x)),
-  y: Math.min(...q.map((p) => p.y)),
-  width: Math.max(...q.map((p) => p.x)) - Math.min(...q.map((p) => p.x)),
-  height: Math.max(...q.map((p) => p.y)) - Math.min(...q.map((p) => p.y)),
-});
 const same = (a: CanvasQuad, b: CanvasQuad) =>
   a.every((p, i) => p.x === b[i]?.x && p.y === b[i]?.y);
 
@@ -128,8 +118,6 @@ export function mountAgentCanvasPresentation(
       created: boolean;
     }
   >();
-  const clearSceneMotion = () => sceneMotion.clear();
-  const effectReadyAt = sceneMotion.readyAt;
   // Eight exact-row readers retain immutable page node references. Resolve only
   // addressed old boxes; release on matching paint, eviction, or view disposal.
   const cache = createCacheScope();
@@ -137,6 +125,18 @@ export function mountAgentCanvasPresentation(
   const runFrames = cache.boundedMap<string, readonly string[]>(128);
   let latestRow: string | null = null;
   let raf: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let scheduledAt = Infinity;
+  const cancelTimer = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    scheduledAt = Infinity;
+  };
+  const cancelWake = () => {
+    cancelTimer();
+    if (raf !== null) cancelAnimationFrame(raf);
+    raf = null;
+  };
   let updating = false;
   let disposed = false;
   // Native WebKit can report a hidden document while its window remains visible.
@@ -169,14 +169,13 @@ export function mountAgentCanvasPresentation(
     attachedPageId = pageId;
     animations.clearPage();
     imageReveal.clear();
-    clearSceneMotion();
+    sceneMotion.clear();
     pendingEffects.clear();
     for (const effect of [...effects.values()]) remove(effect);
     before.clear();
     runFrames.clear();
     workingFrames.clear();
-    if (raf !== null) cancelAnimationFrame(raf);
-    raf = null;
+    cancelWake();
     return true;
   };
   // Scene reads belong to activity/layout changes and animation ticks, never pan/zoom.
@@ -243,7 +242,7 @@ export function mountAgentCanvasPresentation(
           fraction < 1
             ? interpolateCanvasQuad([q[0], q[1], q[1], q[0]], q, fraction)
             : q;
-        return [{ id, quad, ...bounds(quad) }];
+        return [{ id, quad, ...boundsFromPoints(quad) }];
       })
       .sort((a, b) => a.y - b.y || a.x - b.x);
     const outlined = hinted.length ? roots : roots.slice(0, 1);
@@ -342,7 +341,10 @@ export function mountAgentCanvasPresentation(
           });
       }
     }
-    animations.set(values);
+    measureDevWork('agent.animation.set', () => animations.set(values), () => ({
+      instances: values.length, effects: effects.size, workingFrames: workingFrames.size,
+      look: values.some((item) => item.clipId === 'look'),
+    }));
   };
   const updateLoader = () => {
     if (hidden) {
@@ -378,23 +380,22 @@ export function mountAgentCanvasPresentation(
   };
   const updateChrome = () => {
     rebindPage();
-    updateWorkingFrames();
-    updateLoader();
+    measureDevWork('agent.animation.working-frames', updateWorkingFrames);
+    measureDevWork('agent.animation.loader-and-publish', updateLoader);
   };
   const tick = (now: number) => {
     raf = null;
     if (disposed || hidden) return;
-    const growing = sceneMotion.refresh(now);
-    let next = growing;
+    let next = sceneMotion.paint(now);
     for (const [key, pending] of pendingEffects) {
-      const readyAt = effectReadyAt(
+      const readyAt = sceneMotion.readyAt(
         pending.id,
         pending.created,
         now,
         pending.activity.operation,
       );
       if (readyAt > now) {
-        next = true;
+        next = Math.min(next, readyAt);
         continue;
       }
       pendingEffects.delete(key);
@@ -446,13 +447,33 @@ export function mountAgentCanvasPresentation(
         const remaining = effect.expires - now;
         if (remaining < 150) effect.opacity = reduced() ? 1 : remaining / 150;
       }
-      next ||= effect.moving || !effect.working;
+      if (effect.moving) next = now;
+      else if (!effect.working) {
+        const fadeStart = effect.removed || reduced() ? effect.expires : effect.expires - 150;
+        next = Math.min(next, fadeStart);
+      }
     }
     updateChrome();
-    if (next) raf = requestAnimationFrame(tick);
+    wake(next);
   };
-  const wake = () => {
-    if (!disposed && !hidden && raf === null) raf = requestAnimationFrame(tick);
+  const wake = (at = -Infinity) => {
+    if (disposed || hidden || raf !== null || at >= scheduledAt) return;
+    cancelTimer();
+    const delay = at - performance.now();
+    if (delay <= 0) {
+      raf = requestAnimationFrame((now) =>
+        measureDevWork('agent.animation.tick', () => tick(now), () => ({
+          pending: pendingEffects.size, effects: effects.size, callbackDelayMs: performance.now() - now,
+        })),
+      );
+    } else {
+      scheduledAt = at;
+      timer = setTimeout(() => {
+        timer = null;
+        scheduledAt = Infinity;
+        wake();
+      }, delay);
+    }
   };
   const create = (
     activity: CanvasActivity,
@@ -463,7 +484,7 @@ export function mountAgentCanvasPresentation(
     created = false,
   ) => {
     const key = `${activity.key}:${id}`;
-    const at = effectReadyAt(
+    const at = sceneMotion.readyAt(
       id,
       created,
       performance.now(),
@@ -471,7 +492,10 @@ export function mountAgentCanvasPresentation(
     );
     if (!reduced() && at > performance.now()) {
       if (pendingEffects.has(key) || pendingEffects.size < 128) {
-        pendingEffects.set(key, { activity, id, from, to, removed, created });
+        measureDevWork(`agent.animation.effect-deferred.${activity.operation}`,
+          () => pendingEffects.set(key, { activity, id, from, to, removed, created }),
+          () => ({ plannedWaitMs: Math.max(0, at - performance.now()), pending: pendingEffects.size }),
+        );
         wake();
       }
       return null;
@@ -535,7 +559,9 @@ export function mountAgentCanvasPresentation(
     };
     if (removed) effect.expires = now + (duration || 1);
     effects.set(key, effect);
-    paint(effect, duration ? from : to);
+    measureDevWork(`agent.animation.effect-prepared.${activity.operation}`,
+      () => paint(effect, duration ? from : to), () => ({ created, removed, durationMs: duration }),
+    );
     wake();
     return effect;
   };
@@ -551,13 +577,13 @@ export function mountAgentCanvasPresentation(
           if (
             latestRow !== null &&
             activity.receipt &&
-            latestRow !== keyOf(activity.receipt)
+            latestRow !== canvasReceiptKey(activity.receipt)
           ) {
             source.store.consume(activity.key);
             continue;
           }
           const previous = activity.receipt
-            ? before.get(keyOf(activity.receipt))
+            ? before.get(canvasReceiptKey(activity.receipt))
             : undefined;
           const removedIds = new Set(activity.removedIds ?? []);
           const createdIds = new Set(activity.createdIds ?? []);
@@ -601,7 +627,7 @@ export function mountAgentCanvasPresentation(
               );
             }
           }
-          if (activity.receipt) before.delete(keyOf(activity.receipt));
+          if (activity.receipt) before.delete(canvasReceiptKey(activity.receipt));
           source.store.consume(activity.key);
         } else {
           for (const id of activity.pageId === null ||
@@ -648,14 +674,18 @@ export function mountAgentCanvasPresentation(
   };
   const updateGeometry = () => {
     rebindPage();
-    if (!reduced() && !hidden && sceneMotion.refresh(performance.now())) wake();
+    if (!reduced() && !hidden) {
+      const now = performance.now();
+      sceneMotion.geometryChanged(now);
+      wake(sceneMotion.paint(now));
+    }
     for (const effect of effects.values()) {
       if (
         effect.preview ||
         effect.removed ||
         (effect.receipt &&
           latestRow !== null &&
-          keyOf(effect.receipt) !== latestRow &&
+          canvasReceiptKey(effect.receipt) !== latestRow &&
           !sceneMotion.hasFrame(effect.id))
       )
         continue;
@@ -685,34 +715,36 @@ export function mountAgentCanvasPresentation(
   };
   const offCanonical = source.subscribeCanonical((event) => {
     rebindPage();
-    latestRow = keyOf(event);
+    latestRow = canvasReceiptKey(event);
     if (event.phase === 'before' && event.author?.kind !== 'agent') {
       for (const [key, { activity }] of pendingEffects)
-        if (activity.receipt && keyOf(activity.receipt) !== latestRow)
+        if (activity.receipt && canvasReceiptKey(activity.receipt) !== latestRow)
           pendingEffects.delete(key);
     }
     for (const effect of [...effects.values()])
       if (
         effect.receipt &&
-        keyOf(effect.receipt) !== latestRow &&
+        canvasReceiptKey(effect.receipt) !== latestRow &&
         !sceneMotion.hasFrame(effect.id)
       )
         remove(effect);
-    if (!reduced() && !hidden) {
-      sceneMotion.canonical(event, performance.now());
-      if (sceneMotion.refresh(performance.now())) wake();
-    }
-    if (
+    const oldGeometry =
       event.phase === 'before' &&
       event.delivery !== 'backfill' &&
       event.author?.kind === 'agent'
-    )
-      before.set(keyOf(event), source.captureGeometry());
-    imageReveal.canonical(event, hidden);
+        ? measureDevWork('agent.animation.capture-old-geometry', () => source.captureGeometry())
+        : undefined;
+    if (oldGeometry) before.set(canvasReceiptKey(event), oldGeometry);
+    if (!reduced() && !hidden) {
+      const now = performance.now();
+      sceneMotion.canonical(event, now, oldGeometry);
+      wake(sceneMotion.paint(now));
+    }
+    measureDevWork('agent.animation.image-reveal', () => imageReveal.canonical(event, hidden));
     if (event.phase === 'applied') {
       for (const effect of [...effects.values()]) {
         if (
-          effectReadyAt(
+          sceneMotion.readyAt(
             effect.id,
             effect.created,
             performance.now(),
@@ -738,8 +770,8 @@ export function mountAgentCanvasPresentation(
       updateChrome();
     }
   });
-  const offStore = source.store.subscribe(update);
-  const offGeometry = source.subscribeGeometry(updateGeometry);
+  const offStore = source.store.subscribe(() => measureDevWork('agent.animation.activity-update', update));
+  const offGeometry = source.subscribeGeometry(() => measureDevWork('agent.animation.geometry-update', updateGeometry));
   const offFrameLabels = source.subscribeFrameLabels?.(updateLoader);
   const offRenderer = source.subscribeRenderer?.(() => {
     animations.rebind(true);
@@ -750,10 +782,9 @@ export function mountAgentCanvasPresentation(
     hidden = documentIsHidden();
     if (hidden) {
       imageReveal.clear();
-      clearSceneMotion();
+      sceneMotion.clear();
       pendingEffects.clear();
-      if (raf !== null) cancelAnimationFrame(raf);
-      raf = null;
+      cancelWake();
       for (const effect of [...effects.values()])
         if (!effect.working) remove(effect);
     } else {
@@ -763,7 +794,7 @@ export function mountAgentCanvasPresentation(
     publish();
   };
   const onMotion = () => {
-    if (reduced()) clearSceneMotion();
+    if (reduced()) sceneMotion.clear();
     for (const effect of effects.values()) {
       effect.moving = false;
       paint(effect, effect.to);
@@ -771,9 +802,8 @@ export function mountAgentCanvasPresentation(
     wake();
   };
   const onInteract = () => {
-    clearSceneMotion();
     // Release queued visual effects immediately along with the content.
-    wake();
+    if (sceneMotion.clear() || pendingEffects.size) wake();
   };
   document.addEventListener('pointerdown', onInteract, true);
   document.addEventListener('keydown', onInteract, true);
@@ -784,7 +814,7 @@ export function mountAgentCanvasPresentation(
   return () => {
     if (disposed) return;
     disposed = true;
-    if (raf !== null) cancelAnimationFrame(raf);
+    cancelWake();
     offStore();
     offGeometry();
     offRenderer?.();
@@ -792,7 +822,7 @@ export function mountAgentCanvasPresentation(
     offFrameLabels?.();
     offCanonical();
     imageReveal.clear();
-    clearSceneMotion();
+    sceneMotion.clear();
     pendingEffects.clear();
     document.removeEventListener('pointerdown', onInteract, true);
     document.removeEventListener('keydown', onInteract, true);

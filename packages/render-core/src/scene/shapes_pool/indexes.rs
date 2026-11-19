@@ -1,13 +1,66 @@
-// Per-kind / per-feature live counts, id buckets, and the reverse
-// variant→instances index — the O(changed) idle-frame accounting. The three
-// maintainers (`adjust_counts` / `adjust_buckets` / `adjust_variant_index`) run
-// in lockstep at every mutation site (`upsert` / `remove_one_from_storage` in
-// the pool core), so their `bucket.count() == count` invariant can't drift.
-// A sibling `impl ShapesPool` block — same type, split by concern.
+// Live-kind and resource-use indexes share the shape insertion, replacement,
+// and removal boundary. A position-only patch changes none of these entries.
 
-use super::{Kind, ShapesPool, ROOT_PARENT};
+use super::{has_visible_effect, has_visible_image_fill, Kind, Shape, ShapesPool, ROOT_PARENT};
+use std::collections::{HashMap, HashSet};
+
+/// Close changed subtrees over reverse instance uses. A retained fact root is
+/// still a dependency even after its last external instance has been detached.
+/// Scene edits, resource invalidation and screen-only reveals use the same closure.
+pub(crate) fn dependent_variant_roots(
+    pool: &ShapesPool,
+    changed: impl IntoIterator<Item = u32>,
+    known_roots: impl IntoIterator<Item = u32>,
+    retained_root: impl Fn(u32) -> bool,
+) -> HashSet<u32> {
+    let mut stale: HashSet<u32> = known_roots.into_iter().collect();
+    let mut pending: Vec<u32> = changed.into_iter().collect();
+    for &root in &stale {
+        pending.extend(pool.instances_of(root));
+    }
+    // Call-local witnesses cover only ancestors whose entire bounded walk
+    // finished. Retained roots and reverse uses are immutable during this call.
+    let mut completed = HashSet::new();
+    let mut path = Vec::new();
+    while let Some(id) = pending.pop() {
+        path.clear();
+        let mut current = id;
+        let mut complete = false;
+        for _ in 0..=10_000 {
+            if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current) {
+                pending.extend(pool.instances_of(current));
+            }
+            let Some(shape) = pool.get(current) else {
+                complete = true;
+                break;
+            };
+            if shape.parent == ROOT_PARENT || completed.contains(&shape.parent) {
+                complete = true;
+                break;
+            }
+            // Only shared ancestors need a completion witness; a flat scene
+            // neither allocates path entries nor hashes every independent leaf.
+            current = shape.parent;
+            path.push(current);
+        }
+        // A depth-guard cutoff is incomplete: later seeds must still explore it
+        // with their own original budget. No witness escapes this call.
+        if complete {
+            completed.extend(path.drain(..));
+        }
+    }
+    stale
+}
 
 impl ShapesPool {
+    /// A presentation of these sources can appear through nested instances and swaps.
+    pub(crate) fn revealed_variants(&self, sources: impl Iterator<Item = u32>) -> HashSet<u32> {
+        if self.instances_by_variant.is_empty() {
+            return HashSet::new();
+        }
+        dependent_variant_roots(self, sources, [], |_| false)
+    }
+
     /// Live count of `Kind::Text` shapes — gates `layout_text_nodes` (O(1)
     /// short-circuit when the scene has no text).
     pub fn text_count(&self) -> usize {
@@ -207,39 +260,33 @@ impl ShapesPool {
         }
     }
 
-    /// Maintain the reverse `variant root → instances` index for one instance.
-    /// Called at the SAME maintenance sites as `adjust_buckets`, but keyed on the
-    /// variants the node may DRAW (`Shape::drawn_variants`: its `instance_variant`
-    /// link plus every swap / override-record target), not its kind — so a
-    /// node naming no variant contributes nothing. A swap target is drawn by
-    /// whoever selects it, so an edit inside it must reach them exactly as an
-    /// edit inside an `instance_variant` does. `delta > 0`
-    /// links `instance_id` under `variant`; `delta < 0` unlinks it, pruning the key
-    /// when its last instance leaves (so `is_variant_key` never reports a phantom).
-    /// An in-place upsert whose `instance_variant` changed unlinks the OLD link
-    /// (old-state `-1`) before linking the NEW one (`+1`), exactly like a kind flip.
-    pub(super) fn adjust_variant_index(
-        &mut self,
-        instance_id: u32,
-        variants: &[u32],
-        delta: isize,
-    ) {
-        for &v in variants {
-            self.adjust_variant_link(instance_id, v, delta);
-        }
+    /// Direct references, including image fills on text spans. Instance overrides
+    /// have an occurrence-specific owner in the resource walk.
+    pub(crate) fn authored_image_users(&self, asset: u32) -> impl Iterator<Item = u32> + '_ {
+        self.authored_image_users.get(&asset).into_iter().flatten().copied()
     }
 
-    fn adjust_variant_link(&mut self, instance_id: u32, v: u32, delta: isize) {
-        if delta > 0 {
-            self.instances_by_variant
-                .entry(v)
-                .or_default()
-                .insert(instance_id);
-        } else if let Some(set) = self.instances_by_variant.get_mut(&v) {
-            set.remove(&instance_id);
-            if set.is_empty() {
-                self.instances_by_variant.remove(&v);
-            }
+    pub(super) fn index_shape(&mut self, shape: &Shape, delta: isize) {
+        let effect = has_visible_effect(shape);
+        self.adjust_counts(&shape.kind, effect, delta);
+        self.adjust_buckets(shape.id, &shape.kind, effect, delta);
+        self.adjust_image_fill_bucket(shape.id, has_visible_image_fill(shape), delta);
+        for variant in shape.drawn_variants() {
+            adjust_user(&mut self.instances_by_variant, variant, shape.id, delta);
+        }
+        for image in shape.visible_image_refs() {
+            adjust_user(&mut self.authored_image_users, image.asset_id, shape.id, delta);
+        }
+    }
+}
+
+fn adjust_user(users: &mut HashMap<u32, HashSet<u32>>, resource: u32, id: u32, delta: isize) {
+    if delta > 0 {
+        users.entry(resource).or_default().insert(id);
+    } else if let Some(ids) = users.get_mut(&resource) {
+        ids.remove(&id);
+        if ids.is_empty() {
+            users.remove(&resource);
         }
     }
 }

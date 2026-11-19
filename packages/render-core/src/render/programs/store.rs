@@ -83,12 +83,17 @@ pub struct ProgramStore {
     states: HashMap<(u32, u32), NodeState>,
     diagnostics: Vec<ProgramDiagnostic>,
     compiles: u64,
+    definition_revision: u64,
     state_steps: u64,
     /// Replaces [`MAX_STATE_BYTES`] (tests).
     state_byte_cap: Option<usize>,
 }
 
 impl ProgramStore {
+    pub(crate) fn definition_revision(&self) -> u64 {
+        self.definition_revision
+    }
+
     /// Register (or replace) the definition behind `wire_id`. A definition that
     /// breaks a limit, fails to compile or cannot build a shader is refused:
     /// the reason is returned and recorded as a diagnostic, and nothing stays
@@ -102,6 +107,7 @@ impl ProgramStore {
             self.record(wire_id, message.clone());
             return Err(message);
         }
+        self.definition_revision = self.definition_revision.wrapping_add(1);
         self.programs.remove(&wire_id);
         let result = self.prepare(&def);
         let outcome = match result {
@@ -177,7 +183,9 @@ impl ProgramStore {
     /// Detach `wire_id` and forget its diagnostics: nothing is registered under
     /// it any more, so nothing about it can still be wrong.
     pub fn unregister(&mut self, wire_id: u32) {
-        self.programs.remove(&wire_id);
+        if self.programs.remove(&wire_id).is_some() {
+            self.definition_revision = self.definition_revision.wrapping_add(1);
+        }
         self.drop_states_of(wire_id);
         self.clear_diagnostics_of(wire_id);
         self.prune_cache();

@@ -671,17 +671,18 @@ export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, o
         if (found) sourceNodes.push({ pageId: found.pageId, nodeId });
       }
       refreshSourceIndex();
-      // Settle Token changes against the final patch state, in the same undo/update.
-      if (writer.tokenEnvironmentChanged) reconcileValueSources(workspace, { kind: 'environment' });
-      else if (writer.tokenContextChanged && before !== null) reconcileValueSources(workspace, { kind: 'context', before });
-      else if (writer.changedTokenPaths.size > 0) reconcileValueSources(workspace, { kind: 'paths', paths: writer.changedTokenPaths });
-      // New/replaced consumers need resolution even when their Tokens did not change.
-      // Use the exact-owner index: inserting a section never walks the existing scene.
-      if (!writer.tokenEnvironmentChanged) {
-        const index = workspace.valueSourceIndex;
+      // Resolve the union once: an authored slot can also be affected by its Token or Theme.
+      if (writer.tokenEnvironmentChanged) {
+        reconcileValueSources(workspace, { kind: 'environment' });
+      } else {
         const consumers = sourceNodes.flatMap(({ pageId, nodeId }) =>
-          index.getConsumersForNode(pageId, nodeId));
-        if (consumers.length > 0) reconcileValueSources(workspace, { kind: 'consumers', consumers });
+          workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId));
+        if (writer.tokenContextChanged && before !== null)
+          reconcileValueSources(workspace, { kind: 'context', before, consumers });
+        else if (writer.changedTokenPaths.size)
+          reconcileValueSources(workspace, { kind: 'paths', paths: writer.changedTokenPaths, consumers });
+        else if (consumers.length)
+          reconcileValueSources(workspace, { kind: 'consumers', consumers });
       }
     });
   } catch (error) {

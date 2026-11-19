@@ -60,7 +60,7 @@ jobs:
           CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
           # Herestring, never `echo |`: `grep -q` closes the pipe on its first
           # match, and under pipefail that SIGPIPE reads as "no match".
-          if grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)/|testing/perf/|patches/yjs@.*\.patch$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "$CHANGED"; then
+          if grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|crystal-format|design-render|client/product)/|testing/perf/|patches/yjs@.*\.patch$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "$CHANGED"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -80,6 +80,12 @@ jobs:
       - name: Install
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Check agent geometry and look work during canvas edits
+        if: steps.scope.outputs.run == 'true'
+        run: >-
+          pnpm --filter @repo/product exec vitest run
+          __tests__/features/agent/local/editor-requests/liveLocalLook.dom.test.ts
 
       # crystal is private: an unauthenticated fetch fails every run. A 404
       # from the refs API means "not recorded yet" (normal); any other

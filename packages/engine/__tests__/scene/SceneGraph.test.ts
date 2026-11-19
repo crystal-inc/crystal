@@ -7,6 +7,7 @@ import {
 } from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { rebuildShadow } from '../../src/scene/shadow';
+import { buildNodeYMap } from '../../src/scene/nodeWrites';
 import { textBodyStoreFor } from '../../src/scene/textBodyStore';
 import { TEXT_BODY } from '../../src/scene/keys';
 import { SceneSchemaError } from '../../src/scene/errors';
@@ -155,6 +156,30 @@ describe('SceneGraph MVP', () => {
         'Bare 4',
       ]);
     });
+  });
+
+  it('retains old sibling order while publishing only the changed hierarchy', () => {
+    const { graph, ydoc } = freshGraph();
+    graph.addNode(makeFrame('frame'));
+    graph.addNode(makeRect('first'), 'frame');
+    graph.addNode(makeRect('second'), 'frame');
+    const before = graph.captureSettledChildOrder()!;
+    expect(before.get('frame')).toEqual(['first', 'second']);
+    graph.updateComponent('first', 'transform', { width: 85 });
+    expect(graph.captureSettledChildOrder()).toBe(before);
+    graph.batchUpdate(() => {
+      graph.reorderChildren('frame', ['second', 'first']);
+      expect(graph.captureSettledChildOrder()).toBeUndefined();
+    });
+    const reordered = graph.captureSettledChildOrder()!;
+    expect(reordered.get('frame')).toEqual(['second', 'first']);
+    expect(reordered.get(null)).toBe(before.get(null));
+    graph.removeNode('frame');
+    expect(graph.captureSettledChildOrder()!.has('frame')).toBe(false);
+    graph.destroy();
+    ydoc.destroy();
+    expect(before.get('frame')).toEqual(['first', 'second']);
+    expect(reordered.get('frame')).toEqual(['second', 'first']);
   });
 
   describe('addNode / getNode', () => {
@@ -1494,6 +1519,45 @@ describe('SceneGraph.replaceCollectionItems', () => {
 });
 
 describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () => {
+  it('publishes an inserted subtree without reading unrelated parent links', () => {
+    const { graph, yNodes } = freshGraph();
+    graph.addNode(makeFrame('existing'));
+    const existing = yNodes.get('existing')!;
+    const read = vi.spyOn(existing, 'get');
+    graph.batchUpdate(() => {
+      graph.addNode(makeFrame('new-root'));
+      graph.addNode(makeRect('new-child'), 'new-root');
+    });
+    const parentReads = read.mock.calls.filter(([key]) => key === SYS_PARENT_ID).length;
+    read.mockRestore();
+    expect(graph.getChildIds('new-root')).toEqual(['new-child']);
+    expect(parentReads).toBe(0);
+  });
+
+  it('projects a cycle wholly inside an inserted subtree', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    ydoc.transact(() => {
+      for (const [id, parent] of [['c', 'b'], ['a', 'c'], ['b', 'a']] as const) {
+        yNodes.set(id, buildNodeYMap(makeFrame(id), parent, indexAfter(null)));
+      }
+    });
+    expect(graph.getNode('a')?.parentId).toBeNull();
+    expect(graph.getNode('b')?.parentId).toBe('a');
+    expect(graph.getNode('c')?.parentId).toBe('b');
+  });
+
+  it('roots a child when its newly added parent cannot be decoded', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    ydoc.transact(() => {
+      const parent = new Y.Map<unknown>();
+      yNodes.set('malformed', parent);
+      parent.set(SYS_PARENT_ID, null);
+      yNodes.set('child', buildNodeYMap(makeRect('child'), 'malformed', indexAfter(null)));
+    });
+    expect(graph.getNode('child')?.parentId).toBeNull();
+    expect(graph.getNode('malformed')).toBeFalsy();
+  });
+
   it('seeds sibling groups once when a batch adds children under many new parents', () => {
     const { graph, yNodes } = freshGraph();
     const scans = vi.spyOn(yNodes, Symbol.iterator);

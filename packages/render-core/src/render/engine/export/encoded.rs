@@ -174,7 +174,7 @@ impl RenderState {
         compute_node_export_geometry(
             &self.pool,
             &self.modifiers,
-            &TextLayouts(&self.text_layout, &self.text_override_layout),
+            &self.text_layouts(),
             id,
             scale,
             contents_only,
@@ -639,7 +639,7 @@ impl RenderState {
                 let Some((x, y, w, h)) = selection_export_bounds(
                     &shapes,
                     &job.modifiers,
-                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    &TextLayouts(&job.subtree_text, &job.override_text, None),
                     &job.roots,
                     *contents_only,
                 ) else {
@@ -663,7 +663,7 @@ impl RenderState {
                 let Some((device_left, device_top, dw, dh)) = compute_node_export_geometry(
                     &shapes,
                     &job.modifiers,
-                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    &TextLayouts(&job.subtree_text, &job.override_text, None),
                     *id,
                     *scale,
                     *contents_only,
@@ -1307,7 +1307,7 @@ impl RenderState {
 
             // Base and character-override text both come from export-local maps
             // created from this request's retained shapes and fonts.
-            let text = TextLayouts(&*subtree_text, &*override_text);
+            let text = TextLayouts(&*subtree_text, &*override_text, None);
             // Programs draw at the export's frozen frame (its time, no pointer,
             // a stateful fill's first frame), never the canvas's live state.
             let programs = crate::render::programs::ExportPrograms::new(

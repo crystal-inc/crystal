@@ -171,20 +171,13 @@ async function answer(
     }
   }
   if (request.op === 'geometry') {
-    const work = localAgentEditorWork(observer, signal);
-    work.start('geometry', 'async');
-    try {
-      const result = await measureLocalGeometry(request, {
-        provider: deps.provider(),
-        fonts: deps.fonts,
-        signal,
-      });
-      work.end();
-      return result;
-    } catch (error) {
-      work.fail();
-      throw error;
-    }
+    return measureLocalGeometry(request, {
+      liveCanvas: deps.canvas?.(doc),
+      provider: deps.provider(),
+      fonts: deps.fonts,
+      signal,
+      observer,
+    });
   }
   const reader = getWorkspaceDocumentImageReader(doc);
   return renderLocalLook(request, {
