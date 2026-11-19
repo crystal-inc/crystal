@@ -429,10 +429,19 @@ export interface NativeGpuMetrics {
  * metrics vocabulary; the native app produces the values and attaches them.
  */
 export interface NativePresentMetrics {
+  /** Cumulative work counts for successful native submissions. Lower bounds in ms are
+   * 0 through 15, then 16 through 256 in steps of 16. Final band has no upper bound. */
+  readonly renderTimeBands?: readonly number[];
+  /** Counts for drawables observed while native metrics sampling was active. */
+  readonly display?: {
+    readonly observed: number;
+    readonly displayed: number;
+    readonly displayedFull: number;
+    /** Most recent positive Metal presentedTime, in host-clock seconds. Zero until confirmed. */
+    readonly latestTimeSeconds: number;
+  };
   /**
-   * Previous present → this present. THE headline: the analogue of the web
-   * host's `dt`, and the only number here describing what reaches the screen.
-   * `0` until a second frame presents.
+   * Time between consecutive render-thread submissions. Zero until the second submission.
    */
   readonly presentToPresentMs: number;
   /**

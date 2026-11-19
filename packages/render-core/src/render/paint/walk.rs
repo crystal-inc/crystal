@@ -12,12 +12,12 @@ use crate::render::effects::{
 };
 use crate::render::geometry::silhouette;
 use crate::render::images::{draw_image, ImageDraw};
-use crate::render::instances::{draw_instance, resolved_painted_outset_per_side};
+use crate::render::instances::{draw_instance, subtree_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{
-    effective_layout_box, paint_text, paint_text_shadows, text_paint_extent, text_stroke,
-    text_vertical_offset, OccurrenceTextLayoutKey,
+    paint_text, paint_text_shadows, text_paint_extent,
+    text_vertical_offset,
 };
 use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::paint_data::BlendMode;
@@ -239,7 +239,7 @@ pub(super) fn paint_subtree_scope(
     // with no candidate in the tile is never reached here.
     crate::metrics::bump_paint_walk_nodes();
 
-    let reveal = pass.scene_reveals.iter().find(|reveal| reveal.id == id);
+    let reveal = pass.scene_reveals.and_then(|plan| plan.nodes.get(&id));
     if reveal.is_some_and(|reveal| reveal.opacity <= 0.) {
         return Ok(None);
     }
@@ -329,6 +329,16 @@ pub(super) fn paint_subtree_scope(
         return Ok(None);
     }
 
+    // Fade the complete output, including a procedural effect's replacement
+    // draw. A bake of this node is the input to that draw, before its opacity.
+    let _fade = reveal.filter(|r| r.opacity < 1. && pass.program_content_root != Some(id))
+        .map(|r| {
+            let guard = skia_safe::AutoCanvasRestore::guard(canvas, false);
+            let mut paint = Paint::default();
+            paint.set_alpha_f(r.opacity);
+            tracked_save_layer(canvas, &paint);
+            guard
+        });
     // PROGRAM EFFECTS: drawn from a node-local image of the subtree, in place
     // of painting it (see `program_effect`).
     if !captures_source {
@@ -337,6 +347,7 @@ pub(super) fn paint_subtree_scope(
             pass,
             s,
             &eff,
+            &local,
             &world_matrix,
             &node_scope,
             depth,
@@ -356,13 +367,6 @@ pub(super) fn paint_subtree_scope(
     // CONCAT — never set_matrix — preserves it.
     canvas.save();
     canvas.concat(&local);
-    let opacity_layer = reveal.is_some_and(|reveal| reveal.opacity < 1.);
-    if opacity_layer {
-        let mut paint = Paint::default();
-        paint.set_alpha_f(reveal.unwrap().opacity);
-        canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default().paint(&paint));
-    }
-
     // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
     // group's opacity/blend applies to the FINAL (already-blurred) result. One
     // layer carries both the alpha and any real blend.
@@ -440,7 +444,7 @@ pub(super) fn paint_subtree_scope(
         // the recursion proceeds. Per-frame + scale-driven ⇒ the leaf paints
         // again on zoom-in. See the module SUB-PIXEL NODE SKIP note.
         if let Some(child_shape) = pass.pool.get(child) {
-            if is_subpixel_leaf(child_shape, pass.pool, pass.factor) {
+            if is_subpixel_leaf(child_shape, pass.pool, pass.factor, pass.modifiers, pass.text_layout) {
                 continue;
             }
         }
@@ -478,9 +482,6 @@ pub(super) fn paint_subtree_scope(
     // then the node's matrix/clip scope.
     let captured_group =
         node_scope.finish_layers(canvas, &s.kind, || Some(s), &eff, intersects, layers);
-    if opacity_layer {
-        canvas.restore();
-    }
     canvas.restore();
     active.leave(id);
     walk_error.map_or_else(|| Ok(captured_group), Err)
@@ -642,9 +643,9 @@ pub(super) fn prepare_node_scope(
     } else {
         s
     };
-    let [l, t, r, b] = resolved_painted_outset_per_side(pass.pool, cull_shape);
+    let [l, t, r, b] = subtree_painted_outset_per_side(pass.pool, cull_shape, pass.modifiers, pass.text_layout);
     let [bl, bt, br, bb] = if matches!(s.kind, Kind::Text) {
-        text_paint_extent(s.text.as_ref(), eff.w, eff.h, pass.text_layout.layout(s.id))
+        text_paint_extent(s.text.as_ref(), eff.w, eff.h, super::occurrence_paragraph(pass.pool, pass.text_layout, pass.overrides, s, (eff.w, eff.h)))
     } else {
         [0., 0., eff.w, eff.h]
     };
@@ -813,7 +814,8 @@ pub(super) fn paint_body(
                 // lookup key matches the bake key exactly. `props_hash == 0` is
                 // the zero-override shared-per-variant snapshot (common case).
                 let props_hash = pass.instances.props_hash(id);
-                if let Some(snapshot) = (pass.overrides.is_none() && pass.scene_reveals.is_empty())
+                if let Some(snapshot) = (pass.overrides.is_none()
+                    && pass.scene_reveals.is_none_or(|plan| !plan.variants.contains(&variant)))
                     .then(|| {
                         pass.instances
                             .resolved_instance_snapshot(variant, props_hash)
@@ -917,34 +919,7 @@ pub(super) fn paint_body(
             // extreme zoom-out a glyph just collapses into a cheap sub-pixel
             // smudge (Skia clips it) — never a box. A cache miss (text not laid
             // out yet) simply paints nothing.
-            // CP-D — TEXT (characters). Inside an instance's variant subtree
-            // (`pass.overrides` set), a text node whose `characters` ref
-            // (slot 1) resolves an override STRING re-lays-out that string in
-            // the node's BASE STYLE — baked by the render pre-pass, keyed by
-            // `(id, override_text_hash)`. Paint THAT layout instead of the
-            // node's own. Any miss — no override lens (ordinary text), an
-            // un-overridden instance (`resolve_text` → None), a base style the
-            // node lacks (override not baked), or the snapshot path (never bakes
-            // override text) — falls back to `layout(id)` (the node's own base
-            // text). So the un-overridden path is byte-identical to before.
-            let cached = pass
-                .overrides
-                .and_then(|ov| {
-                    let definition = s.component_prop_refs.and_then(|refs| refs[1]);
-                    let text = s.text.as_ref()?;
-                    let (box_w, box_h) =
-                        effective_layout_box(text.auto_resize, (eff.w, eff.h), None);
-                    let source = ov.text_source(id, definition);
-                    let key = OccurrenceTextLayoutKey::new(
-                        source.revision(pass.pool, id),
-                        source,
-                        box_w,
-                        box_h,
-                        text_stroke(s.strokes.as_slice()),
-                    ).with_paint_box(eff.w, eff.h);
-                    pass.text_layout.layout_override(id, key)
-                })
-                .or_else(|| pass.text_layout.layout(id));
+            let cached = super::occurrence_paragraph(pass.pool, pass.text_layout, pass.overrides, s, (eff.w, eff.h));
             if let Some(cached) = cached {
                 // Vertical-align shift (B.7) — CHEAP, computed here per frame,
                 // NO layout (reads the cached `total_height`).

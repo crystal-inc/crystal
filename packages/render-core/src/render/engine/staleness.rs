@@ -302,10 +302,13 @@ pub(super) fn count_phantom_pixels(
         // method (not `image_snapshot().read_pixels`) — the latter fails silently on
         // a GPU-backed surface; `Surface::read_pixels` does the proper context
         // read-back (same path as `read_screen_rgba_for_test`).
-        let Some(cached) = textures.get_mut(tile) else {
-            continue;
-        };
-        if !cached.read_pixels(&read_info, &mut cached_px, row_bytes, (0, 0)) {
+        if let Some(cached) = textures.get_mut(tile) {
+            if !cached.read_pixels(&read_info, &mut cached_px, row_bytes, (0, 0)) {
+                continue;
+            }
+        } else if textures.contains(tile) {
+            cached_px.fill(0);
+        } else {
             continue;
         }
 

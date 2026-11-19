@@ -4,6 +4,8 @@ use super::tiles::{
 };
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
+use crate::scene::shapes_pool::dependent_variant_roots;
+#[cfg(test)]
 use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::tiles::grid::TileGrid;
 
@@ -32,6 +34,7 @@ pub(super) fn invalidate_variants_and_repaint_instances(
         {
             state.variant_invalidation_counts_for_test.0 += 1;
         }
+        state.variant_bounds.get_mut().invalidate(variant_id);
         state.snapshot_pool.invalidate_variant(variant_id);
         for instance_id in state.pool.instances_of(variant_id) {
             #[cfg(test)]
@@ -41,54 +44,6 @@ pub(super) fn invalidate_variants_and_repaint_instances(
             update_subtree_tiles(state, instance_id);
         }
     }
-}
-
-/// Close changed subtrees over reverse instance uses. A retained fact root is
-/// still a dependency even after its last external instance has been detached.
-/// Delta and font invalidation share this traversal; only their seeds differ.
-pub(super) fn dependent_variant_roots(
-    pool: &crate::scene::shapes_pool::ShapesPool,
-    changed: impl IntoIterator<Item = u32>,
-    known_roots: impl IntoIterator<Item = u32>,
-    retained_root: impl Fn(u32) -> bool,
-) -> std::collections::HashSet<u32> {
-    let mut stale: std::collections::HashSet<u32> = known_roots.into_iter().collect();
-    let mut pending: Vec<u32> = changed.into_iter().collect();
-    for &root in &stale {
-        pending.extend(pool.instances_of(root));
-    }
-    // Call-local witnesses cover only ancestors whose entire bounded walk
-    // finished. Retained roots and reverse uses are immutable during this call.
-    let mut completed = std::collections::HashSet::new();
-    let mut path = Vec::new();
-    while let Some(id) = pending.pop() {
-        path.clear();
-        let mut current = id;
-        let mut complete = false;
-        for _ in 0..=10_000 {
-            if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current) {
-                pending.extend(pool.instances_of(current));
-            }
-            let Some(shape) = pool.get(current) else {
-                complete = true;
-                break;
-            };
-            if shape.parent == ROOT_PARENT || completed.contains(&shape.parent) {
-                complete = true;
-                break;
-            }
-            // Only shared ancestors need a completion witness; a flat scene
-            // neither allocates path entries nor hashes every independent leaf.
-            current = shape.parent;
-            path.push(current);
-        }
-        // A depth-guard cutoff is incomplete: later seeds must still explore it
-        // with their own original budget. No witness escapes this call.
-        if complete {
-            completed.extend(path.drain(..));
-        }
-    }
-    stale
 }
 
 fn changed_variant_roots(
@@ -207,6 +162,7 @@ impl RenderState {
                 (0, changed)
             }
             Err(err) => {
+                *self.variant_bounds.get_mut() = Default::default();
                 self.text_layout.clear();
                 self.retained_text_layout.clear();
                 // A body-level rejection can occur after earlier records mutated
@@ -287,6 +243,7 @@ impl RenderState {
             // so every cached paragraph is stale. The pre-pass would prune
             // these anyway (the pool's text versions reset), but clearing here
             // is the explicit new-scene reset.
+            *self.variant_bounds.get_mut() = Default::default();
             self.text_layout.clear();
             self.retained_text_layout.clear();
             // A new id space: every cached fact describes a subtree that no
@@ -324,6 +281,7 @@ impl RenderState {
             // The usage index and the stamped bleeds first: the grid indexes
             // each node by a reach that includes its program effects' bleed.
             self.program_users.rebuild(&self.pool);
+            self.program_effect_frame_bakes.clear();
             self.program_effect_stamps.clear();
             self.program_effect_extents.clear();
             let users: Vec<u32> = self.program_users.nodes().map(|(id, _)| id).collect();
@@ -369,13 +327,16 @@ impl RenderState {
         for &id in &applied.removed {
             self.program_users.remove_node(id);
             self.programs.drop_node_state(id);
-            self.program_effect_stamps.remove(&id);
-            self.program_effect_extents.remove(&id);
+            super::program_effects::forget_host(self, id);
         }
         for &id in &applied.upserted {
             super::program_effects::stamp_program_bleed(self, id);
+            let was_effect_host = self.program_users.is_effect_host(id);
             if let Some(shape) = self.pool.get(id) {
                 self.program_users.index_node(shape);
+            }
+            if was_effect_host && !self.program_users.is_effect_host(id) {
+                super::program_effects::forget_host(self, id);
             }
             self.programs
                 .retain_node_states(id, self.program_users.programs_of(id));

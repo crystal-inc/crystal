@@ -110,6 +110,15 @@ impl ProgramUsers {
             .map(|(&id, programs)| (id, programs.as_slice()))
     }
 
+    /// Users of matching definitions, including override-only users. Time and
+    /// pointer dependencies belong to a definition, so classify it once.
+    pub fn nodes_using(&self, mut accepts: impl FnMut(u32) -> bool) -> HashSet<u32> {
+        self.by_program.iter()
+            .filter(|(wire, _)| accepts(**wire))
+            .flat_map(|(_, users)| users.iter().copied())
+            .collect()
+    }
+
     /// Whether node `id`'s own effects run a program.
     pub fn is_effect_host(&self, id: u32) -> bool {
         self.effect_hosts.contains(&id)
@@ -121,8 +130,8 @@ impl ProgramUsers {
     }
 
     /// Every node whose own effects run a program, in no particular order.
-    pub fn effect_hosts(&self) -> impl Iterator<Item = u32> + '_ {
-        self.effect_hosts.iter().copied()
+    pub fn effect_hosts(&self) -> &HashSet<u32> {
+        &self.effect_hosts
     }
 
     /// The nodes using program `wire_id`, in ascending id order.
@@ -199,7 +208,7 @@ mod tests {
         assert_eq!(users.users_of(7), vec![1, 2]);
         assert_eq!(users.users_of(9), vec![3]);
         assert!(users.users_of(8).is_empty());
-        let mut hosts: Vec<u32> = users.effect_hosts().collect();
+        let mut hosts: Vec<u32> = users.effect_hosts().iter().copied().collect();
         hosts.sort_unstable();
         assert_eq!(hosts, vec![2, 3], "only nodes whose own effects run one");
         users.remove_node(2);
@@ -231,6 +240,12 @@ mod tests {
         users.index_node(&instance);
         assert_eq!(users.users_of(5), vec![4]);
         assert_eq!(users.users_of(6), vec![4]);
+        let mut definitions = Vec::new();
+        let live = users.nodes_using(|id| { definitions.push(id); true });
+        definitions.sort_unstable();
+        assert_eq!(definitions, vec![5, 6]);
+        assert_eq!(live, HashSet::from([4]));
+
         assert!(
             !users.is_effect_host(4),
             "an override record bakes no image of the instance"

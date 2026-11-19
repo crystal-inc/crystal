@@ -353,6 +353,8 @@ export interface FrameMetricsSample {
    * sums render work must skip these samples or it counts the same frame twice.
    */
   rendered: boolean;
+  /** Native render work and delayed GPU markers advance independently of the shell tick. */
+  nativeObservation?: { core: boolean; gpu: boolean; missed: number };
   /** The TS-engine per-stage timings measured around this frame's shell work. */
   tsEngine: TsEngineTiming;
   /** The TS-engine per-frame counters — what those stages did, not how long. */

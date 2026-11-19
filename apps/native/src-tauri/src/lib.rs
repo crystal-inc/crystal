@@ -711,6 +711,8 @@ pub fn run() {
             commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            commands::sample_display_clock,
             commands::read_presentation_state,
             commands::resize_surface,
             canvas_outputs::claim_canvas_resource_budget,

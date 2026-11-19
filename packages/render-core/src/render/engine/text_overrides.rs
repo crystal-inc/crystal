@@ -76,15 +76,8 @@ pub(super) fn effective_override_text_key(
     pool: &dyn ShapeSource,
     occurrence: &EffectiveOverrideTextOccurrence<'_>,
 ) -> Option<OccurrenceTextLayoutKey> {
-    let (box_w, box_h) =
-        effective_layout_box(occurrence.text.auto_resize, occurrence.box_size, None);
-    Some(OccurrenceTextLayoutKey::new(
-        occurrence.source.revision(pool, occurrence.node),
-        occurrence.source,
-        box_w,
-        box_h,
-        occurrence.stroke,
-    ).with_paint_box(occurrence.box_size.0, occurrence.box_size.1))
+    Some(OccurrenceTextLayoutKey::for_occurrence(pool, occurrence.node,
+        occurrence.source, occurrence.text, occurrence.box_size, occurrence.stroke))
 }
 
 /// Build the retained locator after the caller has incrementally admitted the

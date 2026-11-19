@@ -35,6 +35,8 @@ path = "src/main.rs"
 [features]
 default = []
 e2e-runtime = [
+    "render-core/input-presentation-probe",
+    "objc2-quartz-core/CABase",
     "dep:objc2-screen-capture-kit",
     "dep:tauri-plugin-wdio",
     "dep:tauri-plugin-wdio-webdriver",

@@ -3,8 +3,8 @@ import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { childrenOf, emptyDocument } from '../../src/model/document';
-import { fromSceneGraph, fromWorkspace } from '../../src/scene/fromWorkspace';
+import { childrenOf, emptyDocument, restrictToRenderScope } from '../../src/model/document';
+import { fromSceneGraph, fromWorkspace, fromWorkspaceRenderScope } from '../../src/scene/fromWorkspace';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from '../../src/scene/nodeConversion';
 import { print } from '../../src/text/print';
 
@@ -14,6 +14,26 @@ afterEach(async () => {
 });
 
 describe('fromWorkspace', () => {
+  it('projects the same ordered selection for nested, page-wide and colliding IDs', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'scoped-projection' });
+    const first = doc.getPages()[0]!;
+    const second = doc.getPage(doc.addPage('Second'))!;
+    await doc.atomic('seed', () => {
+      for (const page of [first, second]) {
+        page.sceneGraph.addNode({ ...createNode('frame'), id: 'shared', name: page.name }, null);
+        page.sceneGraph.addNode({ ...createNode('rect'), id: page.id + '-child' }, 'shared');
+      }
+      second.sceneGraph.addNode({ ...createNode('frame'), id: 'unique' }, null);
+    });
+    const full = fromWorkspace(doc);
+    for (const scope of [
+      { rootIds: ['unique'] }, { rootIds: ['shared'] }, { rootIds: [first.id + '-child'] },
+      { rootIds: [], pageId: second.id }, { rootIds: ['missing'] },
+    ]) {
+      expect(fromWorkspaceRenderScope(doc, scope)).toEqual(restrictToRenderScope(full, scope));
+    }
+  });
+
   it('projects pages, ordered nodes, text and tokens', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;

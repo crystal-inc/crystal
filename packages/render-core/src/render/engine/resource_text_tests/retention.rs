@@ -103,9 +103,9 @@ fn interrupted_retention_remains_bounded(single_root: bool) {
             resource_text::with_test_discovery_limit(96, || {
                 state.render(1000.0, &InstantClock::new());
             });
-            assert!(
-                !state.resource_needs.complete,
-                "must interrupt discovery each generation"
+            assert_eq!(
+                state.resource_needs.complete, mode == "camera",
+                "only the camera preserves this already-warm root set: {mode} {frame}"
             );
             assert!(!state.resource_needs.failed);
             if single_root {

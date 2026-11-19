@@ -99,6 +99,7 @@ import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
 } from './WorkspacePage';
+import { createYjsRevision } from './yjsRevision';
 import { WorkspacePages, type WorkspacePageRegistry } from './WorkspacePages';
 import {
   WorkspacePageGroups,
@@ -556,6 +557,7 @@ export class WorkspaceDoc {
   private readonly compactOptions: CompactWorkspaceOptions;
   private compactCleanups: Array<() => void> = [];
   private readonly cacheScope = createCacheScope();
+  private readonly yjsRevision: ReturnType<typeof createYjsRevision>;
   private readonly stripEntriesCache = this.cacheScope.slot<
     readonly PageStripEntry[] | null
   >(null);
@@ -1197,6 +1199,7 @@ export class WorkspaceDoc {
       opts.backend ?? (opts.storage ? 'yjs' : defaultWorkspaceBackend());
     this.compactOptions = opts.compact ?? {};
     this.ydoc = new Y.Doc();
+    this.yjsRevision = createYjsRevision(this.ydoc, this.cacheScope);
     if (opts.clientId !== undefined) {
       // `clientID` is a mutable instance property Yjs assigns randomly in
       // its constructor body, not a `DocOpts` constructor field, so pinning
@@ -1380,7 +1383,7 @@ export class WorkspaceDoc {
    * a document revision must not be pinned to the image registry's key format.
    */
   getRevision(): string {
-    const resources = sha256(Y.encodeSnapshot(Y.snapshot(this.ydoc)));
+    const resources = this.yjsRevision.read();
     // Compact: the effective state's chain (committed batches, then pending)
     // with the resource Y.Doc's identity — both flat in document size.
     if (this.compactDoc)
@@ -1421,7 +1424,7 @@ export class WorkspaceDoc {
     }
     return {
       workspaceId: this.workspaceId,
-      update: Y.encodeStateAsUpdate(this.ydoc).slice(),
+      update: Y.encodeStateAsUpdate(this.ydoc),
       revision: this.getRevision(),
     };
   }
@@ -2162,6 +2165,7 @@ export class WorkspaceDoc {
     // destroys each page, collecting failures through the same `attempt`.
     for (const cleanup of this.stripCacheCleanup) await attempt(cleanup);
     this.stripCacheCleanup = [];
+    this.yjsRevision.dispose();
     this.cacheScope.dispose();
     await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);

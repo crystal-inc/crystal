@@ -106,6 +106,24 @@ function addFamily(
 }
 
 describe('ComponentRegistry', () => {
+  it('uses the settled hierarchy snapshot after an unrelated insertion', () => {
+    const { graph, ydoc } = freshGraph();
+    const registry = new ComponentRegistry();
+    graph.setHooks(registry.createHooksForPage('page', () => graph));
+    for (let i = 0; i < 100; i++) addFamily(graph, 'set-' + i, 'variant-' + i);
+    const before = registry.captureReader();
+    graph.addNode(plainRect('new-child'), 'variant-1');
+    const children = vi.spyOn(graph, 'getChildIds');
+    const after = registry.captureReader();
+    expect(children).not.toHaveBeenCalled();
+    const root = { pageId: 'page', nodeId: 'set-1' };
+    expect(before.resolveComponentSet(root)!.scene.getChildIds('variant-1')).not.toContain('new-child');
+    expect(after.resolveComponentSet(root)!.scene.getChildIds('variant-1')).toContain('new-child');
+    children.mockRestore();
+    graph.destroy();
+    ydoc.destroy();
+  });
+
   it('captures source qualification, variant layers and hierarchy across pages without following later edits', () => {
     const source = freshGraph();
     const consumer = freshGraph();

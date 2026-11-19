@@ -74,13 +74,16 @@ fn image_fill_bucket_tracks_visible_image_paints() {
     pool.upsert(image_fill_shape(1, ROOT_PARENT, true));
     pool.upsert(image_fill_shape(2, ROOT_PARENT, false));
     assert_eq!(sorted(pool.image_fill_ids()), vec![1]);
+    assert_eq!(sorted(pool.authored_image_users(7)), vec![1]);
 
     pool.upsert(image_fill_shape(1, ROOT_PARENT, false));
     pool.upsert(image_fill_shape(2, ROOT_PARENT, true));
     assert_eq!(sorted(pool.image_fill_ids()), vec![2]);
+    assert_eq!(sorted(pool.authored_image_users(7)), vec![2]);
 
     pool.remove(2);
     assert_eq!(sorted(pool.image_fill_ids()), Vec::<u32>::new());
+    assert!(pool.authored_image_users.is_empty());
 }
 
 #[test]

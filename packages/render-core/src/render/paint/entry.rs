@@ -39,6 +39,17 @@ impl ViewportPaintPlan {
         }
     }
 
+    /// The plan groups children in authored order. Look up the sibling slot
+    /// without retaining a second copy of the entire viewport membership set.
+    pub(crate) fn contains(&self, id: u32, pool: &ShapesPool) -> bool {
+        let Some((parent, order)) = pool.child_order(id) else {
+            return false;
+        };
+        self.tree.children_of(parent).binary_search_by_key(&order, |&child| {
+            pool.child_order(child).expect("current paint tree").1
+        }).is_ok()
+    }
+
     /// What these nodes draw changed — new paragraphs for a text node — while
     /// their place in the scene did not. The traversal plan stands; only their
     /// recorded bodies are recorded again.
@@ -380,7 +391,7 @@ fn paint_region_root_slice_inner(
     canvas.scale((factor, factor));
 
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
@@ -483,7 +494,7 @@ fn paint_region_root_slice_inner(
         // `paint_subtree`: a root-level leaf below one device pixel is dropped
         // before it's visited.
         if let Some(root_shape) = pool.get(root) {
-            if is_subpixel_leaf(root_shape, pool, factor) {
+            if is_subpixel_leaf(root_shape, pool, factor, modifiers, text_layout) {
                 continue;
             }
         }
@@ -518,7 +529,7 @@ fn paint_region_unit(
 /// generations. The ordinary paint walk still owns all clip, blend, opacity,
 /// instance, image, and text semantics.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_viewport<const CANONICAL: bool>(
+pub(crate) fn paint_viewport(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -530,54 +541,11 @@ pub(crate) fn paint_viewport<const CANONICAL: bool>(
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
+    reveal: Option<&super::SceneRevealPlan>,
 ) {
-    paint_viewport_impl::<CANONICAL>(
-        canvas,
-        pool,
-        modifiers,
-        viewport,
-        images,
-        instances,
-        text_layout,
-        programs,
-        lod,
-        fast_mode,
-        plan,
-        &[],
-        true,
-    );
-}
-
-/// Screen-only presentation. Canonical tiles and captures never enter this path.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_viewport_revealed(
-    canvas: &Canvas,
-    pool: &ShapesPool,
-    modifiers: &Modifiers,
-    viewport: &Viewport,
-    images: &dyn ImageProvider,
-    instances: &dyn InstanceProvider,
-    text_layout: &dyn TextLayoutProvider,
-    programs: &dyn ProgramProvider,
-    lod: LodFlags,
-    fast_mode: bool,
-    plan: &ViewportPaintPlan,
-    scene_reveals: &[crate::scene::chrome_state::ChromeSceneReveal],
-) {
-    paint_viewport_impl::<false>(
-        canvas,
-        pool,
-        modifiers,
-        viewport,
-        images,
-        instances,
-        text_layout,
-        programs,
-        lod,
-        fast_mode,
-        plan,
-        scene_reveals,
-        false,
+    paint_viewport_impl(
+        canvas, pool, modifiers, viewport, images, instances, text_layout, programs,
+        lod, fast_mode, plan, reveal, true,
     );
 }
 
@@ -595,8 +563,9 @@ pub(crate) fn paint_viewport_oracle(
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
+    reveal: Option<&super::SceneRevealPlan>,
 ) {
-    paint_viewport_impl::<false>(
+    paint_viewport_impl(
         canvas,
         pool,
         modifiers,
@@ -608,13 +577,13 @@ pub(crate) fn paint_viewport_oracle(
         lod,
         fast_mode,
         plan,
-        &[],
+        reveal,
         false,
     );
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_viewport_impl<const CANONICAL: bool>(
+fn paint_viewport_impl(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -626,7 +595,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
-    scene_reveals: &[crate::scene::chrome_state::ChromeSceneReveal],
+    scene_reveals: Option<&super::SceneRevealPlan>,
     retained: bool,
 ) {
     let factor = viewport.factor();
@@ -639,11 +608,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
         viewport.surface_w / factor,
         viewport.surface_h / factor,
     )
-    .with_outset(if CANONICAL {
-        (plan.sampling_outset, plan.sampling_outset)
-    } else {
-        (0., 0.)
-    });
+    .with_outset((plan.sampling_outset, plan.sampling_outset));
     let draw_start = crate::metrics::now();
     let pass = PaintPass {
         scene_reveals,
@@ -651,7 +616,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
         modifiers,
         tile_world: world,
         factor,
-        blur_sigma_cap: if CANONICAL && plan.sampling_outset > 0. {
+        blur_sigma_cap: if plan.sampling_outset > 0. {
             plan.sampling_outset / 3.
         } else {
             f32::INFINITY
@@ -673,7 +638,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     canvas.save();
     canvas.translate((viewport.tx * factor, viewport.ty * factor));
     canvas.scale((factor, factor));
-    if scene_reveals.is_empty()
+    if scene_reveals.is_none()
         && retained
         && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
     {
@@ -686,7 +651,7 @@ fn paint_viewport_impl<const CANONICAL: bool>(
     let mut active = ActivePath::default();
     for &root in roots {
         if let Some(root_shape) = pool.get(root) {
-            if is_subpixel_leaf(root_shape, pool, factor) {
+            if is_subpixel_leaf(root_shape, pool, factor, modifiers, text_layout) {
                 continue;
             }
         }
@@ -734,7 +699,7 @@ pub fn snapshot_variant(
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         // A snapshot has no tile cell — the variant's whole content is wanted,
@@ -816,7 +781,7 @@ pub fn bake_program_effect_content(
     };
     let eff = modifiers.effective_local(shape);
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
@@ -840,7 +805,7 @@ pub fn bake_program_effect_content(
         canvas,
         &pass,
         id,
-        &eff,
+        &crate::render::transform::local_matrix(&eff),
         world,
         extent,
         density,
@@ -1101,7 +1066,7 @@ fn try_paint_root_slice_scope(
     scope: super::walk::RootPaintScope,
 ) -> Result<Option<skia_safe::Paint>, PaintWalkError> {
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         // The whole subtree is wanted — no tile cell to cull against.
@@ -1213,7 +1178,7 @@ fn paint_filtered_units(
             if pass
                 .pool
                 .get(id)
-                .is_some_and(|s| is_subpixel_leaf(s, pass.pool, pass.factor))
+                .is_some_and(|s| is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout))
             {
                 if !sources.is_empty() {
                     break;

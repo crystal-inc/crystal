@@ -992,3 +992,49 @@ it('distinguishes authored previews from settled derived layout when checking em
     graph.destroy();
   }
 });
+
+it('reads only the requested preview parent and preserves tied sibling order across moves', () => {
+  const local = new LocalScene(createStandaloneSceneGraph());
+  const owner = local.forOwner('duplicate-preview');
+  const first = createTestNode('frame');
+  const second = createTestNode('frame');
+  owner.addGhost(first, null);
+  owner.addGhost(second, null);
+  let unrelatedReads = 0;
+  const unrelated = Object.defineProperty(createTestNode('rect'), 'parentId', {
+    get() { unrelatedReads++; return first.id; },
+  });
+  owner.addGhost(unrelated, first.id);
+  const earlier = createTestNode('rect');
+  const later = createTestNode('rect');
+  owner.addGhost(earlier, first.id);
+  owner.addGhost(later, second.id);
+  owner.reparent(earlier.id, second.id);
+  unrelatedReads = 0;
+  expect(local.getEffectiveChildEntries(second.id).map(({ id }) => id)).toEqual([
+    earlier.id, later.id,
+  ]);
+  expect(unrelatedReads).toBe(0);
+});
+
+it('reindexes an updated ghost when its producer reuses the authored node', () => {
+  const graph = createStandaloneSceneGraph();
+  const local = new LocalScene(graph);
+  const owner = local.forOwner('shape-preview');
+  const first = createTestNode('frame');
+  const second = createTestNode('frame');
+  const child = createTestNode('rect');
+  owner.addGhost(first, null);
+  owner.addGhost(second, null);
+  child.parentId = first.id;
+  owner.addGhost(child, first.id);
+  child.parentId = second.id;
+  owner.addGhost(child, second.id);
+  expect(local.getEffectiveChildIds(first.id)).toEqual([]);
+  expect(local.getEffectiveChildIds(second.id)).toEqual([child.id]);
+  owner.remove(first.id);
+  expect(local.getEffectiveNode(child.id)).toBe(child);
+  owner.remove(second.id);
+  expect(local.getEffectiveNode(child.id)).toBeUndefined();
+  graph.destroy();
+});

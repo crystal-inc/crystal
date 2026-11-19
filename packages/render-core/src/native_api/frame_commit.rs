@@ -36,7 +36,7 @@
 
 use crate::render::RenderState;
 use crate::trace::generated_schema_v2::decode_compact_frame_context_v2;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 
 /// `'GLZF'` read as a little-endian u32 — the frame magic.
@@ -77,7 +77,7 @@ pub const FRAME_ERR_CONTEXT: i32 = -25;
 
 #[derive(Debug)]
 pub struct DecodedFrameCommit<'a> {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
     pub context: Option<CompactFrameContextV2>,
     pub records: Records<'a>,
 }
@@ -399,7 +399,7 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
         return Err(FRAME_ERR_TRUNCATED);
     }
     Ok(DecodedFrameCommit {
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
         context: _context,
         records: Records::new(buf, context_end, count),
     })

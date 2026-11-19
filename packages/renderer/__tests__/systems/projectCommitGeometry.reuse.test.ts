@@ -92,7 +92,7 @@ describe('projectCommitGeometry with a gesture-held dependency graph', () => {
     // One graph served all four moves: that is the work a resize of many
     // frames repeated on every pointer move.
     expect(graphs.size).toBe(1);
-    expect(reuse.prepared?.worklist.tasks?.length).toBeGreaterThan(0);
+    expect(reuse.prepared?.worklist.tasks).toBe(reuse.prepared?.graph.tasks);
     // The hierarchy orders of those tasks' nodes are sorted once with them.
     expect(reuse.prepared?.worklist.orders?.size).toBeGreaterThan(0);
   });

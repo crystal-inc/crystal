@@ -70,6 +70,8 @@ export class RenderCoreFrameDriver {
   private metricsSink: FrameMetricsSink | null = null;
   private workTiming: DevWorkTimingRecorder | null = null;
   private lastMetricsTimestamp = 0;
+  private lastNativeFrame = 0;
+  private lastGpuFrame = 0;
   /**
    * Wake attribution, accumulated between emitted samples. Three preallocated
    * dense counters — recording a wake is one property increment, with no clock
@@ -158,6 +160,8 @@ export class RenderCoreFrameDriver {
     this.workTiming = sink && recordWork ? createDevWorkTimingRecorder() : null;
     this.metricsSink = sink;
     this.lastMetricsTimestamp = 0;
+    this.lastNativeFrame = 0;
+    this.lastGpuFrame = 0;
     // Counting never stops, so without this the first sample after the overlay
     // opens would report the whole session's backlog as one frame's wakes.
     this.takeWakeAttribution();
@@ -181,6 +185,7 @@ export class RenderCoreFrameDriver {
     this.lastMetricsTimestamp = timestampMs;
     sink({
       snapshot,
+      nativeObservation: this.nativeObservation(snapshot),
       timestampMs,
       deltaMs,
       rendered: false,
@@ -254,6 +259,21 @@ export class RenderCoreFrameDriver {
     };
   }
 
+  private nativeObservation(snapshot: FrameMetricsSnapshot) {
+    const ordinal = snapshot.nativePresent?.presentedFrames;
+    if (ordinal === undefined) return undefined;
+    const core = ordinal > 0 && ordinal !== this.lastNativeFrame;
+    const missed = core && this.lastNativeFrame > 0
+      ? Math.max(0, ordinal - this.lastNativeFrame - 1)
+      : 0;
+    if (ordinal < this.lastNativeFrame) this.lastGpuFrame = 0;
+    this.lastNativeFrame = ordinal;
+    const marker = snapshot.nativeGpu;
+    const gpu = !!marker && marker.gpuMs !== null && marker.frameId > 0 && marker.frameId !== this.lastGpuFrame;
+    if (gpu) this.lastGpuFrame = marker.frameId;
+    return { core, gpu, missed };
+  }
+
   private emitMetrics(result: RenderCoreFrameResult): void {
     const sink = this.metricsSink;
     if (!sink) return;
@@ -271,6 +291,7 @@ export class RenderCoreFrameDriver {
     this.lastMetricsTimestamp = timestampMs;
     sink({
       snapshot,
+      nativeObservation: this.nativeObservation(snapshot),
       timestampMs,
       deltaMs,
       rendered: result.rendered,

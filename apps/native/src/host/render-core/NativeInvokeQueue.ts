@@ -1,3 +1,6 @@
+import type { NativeQueueAdmission } from '@repo/product/platform';
+import { CANVAS_PROFILER_BUILD } from '@repo/renderer/render-core/latency';
+
 export type NativeInvoke = (
   command: string,
   args?: unknown,
@@ -12,6 +15,7 @@ interface PendingInvoke {
   reject(reason: unknown): void;
   causal: PendingCausalAggregate | undefined;
   timing?: PendingTiming;
+  hasCamera?: boolean;
 }
 
 interface PendingCausalAggregate {
@@ -63,6 +67,7 @@ export interface NativeInvokeTimingEvent {
 }
 
 export interface NativeInvokeDiagnostics {
+  onAdmission?(sample: NativeQueueAdmission): void;
   recordingToken(): symbol | null;
   now(): number;
   onTiming(event: NativeInvokeTimingEvent): void;
@@ -151,7 +156,7 @@ function reportTiming(
   diagnostics: NativeInvokeDiagnostics | undefined,
   pendingAtDispatch: number,
 ): void {
-  if (!import.meta.env.DEV || diagnostics === undefined) return;
+  if (!CANVAS_PROFILER_BUILD || diagnostics === undefined) return;
   const timing = next.timing;
   if (timing === undefined || timing.settled) return;
   try {
@@ -205,6 +210,8 @@ export class NativeInvokeQueue {
   private readonly coalesceArgs: NativeInvokeArgCoalescer | undefined;
   private readonly groupFor: ((key: string) => string | null) | undefined;
 
+  private readonly mergeAdjacentKeys: ((queued: string, incoming: string) => string | null) | undefined;
+
   declare private readonly diagnostics: NativeInvokeDiagnostics | undefined;
   declare private timingSequence: number;
 
@@ -216,13 +223,16 @@ export class NativeInvokeQueue {
     coalesceArgs?: NativeInvokeArgCoalescer,
     /** Explicitly equivalent total-state keys may compact within one pending segment. */
     groupFor?: (key: string) => string | null,
+    /** A combined key for unlike but composable adjacent commands, or null at a barrier. */
+    mergeAdjacentKeys?: (queued: string, incoming: string) => string | null,
   ) {
     this.invokeHost = invokeHost;
     this.keyFor = keyFor;
     this.onCoalesced = onCoalesced;
     this.coalesceArgs = coalesceArgs;
     this.groupFor = groupFor;
-    if (import.meta.env.DEV) {
+    this.mergeAdjacentKeys = mergeAdjacentKeys;
+    if (CANVAS_PROFILER_BUILD) {
       this.diagnostics = diagnostics;
       this.timingSequence = 0;
     }
@@ -233,6 +243,7 @@ export class NativeInvokeQueue {
     args?: unknown,
     explicitKey?: string | null,
     causalMetadata?: NativeInvokeCausalMetadata,
+    hasCamera = false,
   ): Promise<unknown> {
     if (this.closed) return Promise.reject(this.closedReason);
     const key = explicitKey === undefined ? this.keyFor(command) : explicitKey;
@@ -244,15 +255,20 @@ export class NativeInvokeQueue {
       const group = this.groupFor?.(key) ?? null;
       for (let index = this.pending.length - 1; index >= 0; index--) {
         const queued = this.pending[index]!;
-        if (queued.key === key) {
-          const coalescedArgs = this.coalesceArgs?.(key, queued.args, args);
+        const mergedKey = queued.key === key ? key :
+          index === this.pending.length - 1 && queued.key !== null
+            ? this.mergeAdjacentKeys?.(queued.key, key)
+            : null;
+        if (mergedKey != null) {
+          const coalescedArgs = this.coalesceArgs?.(mergedKey, queued.args, args);
+          queued.key = mergedKey;
           if (queued.causal !== undefined) {
             supersedeSurvivor(queued.causal);
             queued.causal.surviving = normalizedMetadata;
           } else if (normalizedMetadata !== undefined) {
             queued.causal = causalAggregate(normalizedMetadata);
           }
-          if (import.meta.env.DEV && queued.timing !== undefined) {
+          if (CANVAS_PROFILER_BUILD && queued.timing !== undefined) {
             try {
               const currentToken = this.diagnostics!.recordingToken();
               if (currentToken === null) {
@@ -273,6 +289,11 @@ export class NativeInvokeQueue {
           if (group !== null && index !== this.pending.length - 1) {
             this.pending.splice(index, 1);
             this.pending.push(queued);
+          }
+          if (CANVAS_PROFILER_BUILD && this.diagnostics?.onAdmission) {
+            const replacedCamera = hasCamera && queued.hasCamera === true;
+            queued.hasCamera ||= hasCamera;
+            this.observeAdmission(command, true, hasCamera, replacedCamera);
           }
           return queued.promise;
         }
@@ -307,7 +328,7 @@ export class NativeInvokeQueue {
           ? undefined
           : causalAggregate(normalizedMetadata),
     };
-    if (import.meta.env.DEV && this.diagnostics !== undefined) {
+    if (CANVAS_PROFILER_BUILD && this.diagnostics !== undefined) {
       try {
         const recordingToken = this.diagnostics.recordingToken();
         if (recordingToken !== null) {
@@ -328,6 +349,10 @@ export class NativeInvokeQueue {
       }
     }
     this.pending.push(pending);
+    if (CANVAS_PROFILER_BUILD && this.diagnostics?.onAdmission) {
+      pending.hasCamera = hasCamera;
+      this.observeAdmission(command, false, hasCamera, false);
+    }
     this.drain();
     return promise;
   }
@@ -338,13 +363,21 @@ export class NativeInvokeQueue {
     this.closedReason = reason;
     const active = this.active;
     this.active = null;
-    if (import.meta.env.DEV && active?.timing)
+    if (CANVAS_PROFILER_BUILD && active?.timing)
       reportTiming(active, 'closed', this.diagnostics, this.pending.length);
     active?.reject(reason);
     for (const pending of this.pending.splice(0)) {
-      if (import.meta.env.DEV && pending.timing)
+      if (CANVAS_PROFILER_BUILD && pending.timing)
         reportTiming(pending, 'closed', this.diagnostics, this.pending.length);
       pending.reject(reason);
+    }
+  }
+
+  private observeAdmission(command: string, replaced: boolean, hasCamera: boolean, replacedCamera: boolean): void {
+    try {
+      this.diagnostics?.onAdmission?.({ command, depth: this.pending.length + Number(this.running), replaced, hasCamera, replacedCamera });
+    } catch {
+      // An observer cannot interrupt a queued command.
     }
   }
 
@@ -373,7 +406,7 @@ export class NativeInvokeQueue {
         // Development instrumentation must never alter queue dispatch.
       }
     }
-    if (import.meta.env.DEV && next.timing !== undefined) {
+    if (CANVAS_PROFILER_BUILD && next.timing !== undefined) {
       reportTiming(next, 'dispatch', this.diagnostics, this.pending.length);
     }
     const request =
@@ -381,7 +414,7 @@ export class NativeInvokeQueue {
         ? this.invokeHost(next.command)
         : this.invokeHost(next.command, next.args);
     const settlement =
-      import.meta.env.DEV && next.timing !== undefined
+      CANVAS_PROFILER_BUILD && next.timing !== undefined
         ? request.then(
             (value) => {
               reportTiming(

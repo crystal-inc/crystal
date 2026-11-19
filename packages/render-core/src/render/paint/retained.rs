@@ -328,7 +328,7 @@ impl Program {
             eff,
             base,
             selected: selected.contains(&id),
-            subpixel: is_subpixel_leaf(s, pass.pool, pass.factor),
+            subpixel: is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout),
             scope,
             body,
             fallback,
@@ -756,7 +756,7 @@ mod tests {
         modifiers: &'a crate::scene::modifiers::Modifiers,
     ) -> PaintPass<'a> {
         PaintPass {
-            scene_reveals: &[],
+            scene_reveals: None,
             pool,
             modifiers,
             tile_world: skia_safe::Rect::from_xywh(0.0, 0.0, 192.0, 192.0),

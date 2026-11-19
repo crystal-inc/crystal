@@ -541,7 +541,7 @@ mod tests {
     #[ignore = "manual paired native production indexing cost; no frame rendering"]
     fn reports_native_production_index_cost() {
         use crate::render::engine::RenderState;
-        use crate::render::instances::resolved_painted_outset_per_side;
+        use crate::render::instances::subtree_painted_outset_per_side;
         use crate::tiles::grid::{world_to_tiles, Bounds, TileGrid};
         use std::time::Instant;
         // Frozen pre-change indexer: parent transforms are threaded, but
@@ -573,7 +573,7 @@ mod tests {
                     let shape = state.pool.get(id).unwrap();
                     let local = state.modifiers.effective_local(shape);
                     let world = parent.concat(&local_affine(&local));
-                    let [l, t, r, b] = resolved_painted_outset_per_side(&state.pool, shape);
+                    let [l, t, r, b] = subtree_painted_outset_per_side(&state.pool, shape, &state.modifiers, &state.text_layouts());
                     let aabb = world.map_rect_aabb_ltrb(-l, -t, local.w + r, local.h + b);
                     for &child in state.pool.children_of(id) {
                         stack.push((child, world));

@@ -4364,6 +4364,42 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
 }
 
 #[test]
+fn reveal_only_bypasses_snapshots_that_contain_the_animated_source() {
+    use crate::render::{images::EmptyImageProvider, instances::InstanceProvider, text::EmptyTextLayoutProvider};
+    use crate::scene::chrome_state::ChromeSceneReveal;
+
+    struct Snapshots(std::cell::RefCell<Vec<u32>>);
+    impl InstanceProvider for Snapshots {
+        fn resolved_instance_snapshot(&self, variant: u32, _: u64) -> Option<(&skia_safe::Image, Rect)> {
+            self.0.borrow_mut().push(variant);
+            None
+        }
+    }
+    let instance = |id, parent, x, variant| Shape {
+        id, parent, x, kind: Kind::Instance, instance_variant: Some(variant),
+        w: 64., h: 64., ..Default::default()
+    };
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, 0, 2000., 0., 64., 64., 0));
+    pool.upsert(rect(11, 10, 0., 0., 64., 64., 0xff0000ff));
+    pool.upsert(frame(20, 0, 3000., 0., 64., 64., 0));
+    pool.upsert(instance(21, 20, 0., 10));
+    pool.upsert(rect(30, 0, 4000., 0., 64., 64., 0x0000ffff));
+    pool.upsert(instance(1, 0, 0., 20));
+    pool.upsert(instance(2, 0, 100., 30));
+    let plan = ViewportPaintPlan::new(&[1, 2].into_iter().collect(), &pool);
+    let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
+    let snapshots = Snapshots(Default::default());
+    paint_viewport(surface.canvas(), &pool, &Modifiers::new(), &test_viewport(),
+        &EmptyImageProvider, &snapshots, &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms, crate::render::lod::lod_flags_for(1.), false, &plan,
+        Some(&super::SceneRevealPlan::new(&pool, &[ChromeSceneReveal { id: 11, clip: 1., opacity: 0. }])));
+    assert_eq!(*snapshots.0.borrow(), [30]);
+    assert_eq!(read_px(&mut surface, 16, 16), [0; 4]);
+    assert_eq!(read_px(&mut surface, 116, 16), [0, 0, 255, 255]);
+}
+
+#[test]
 fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
     use crate::render::{
         images::EmptyImageProvider, instances::EmptyInstanceProvider, text::EmptyTextLayoutProvider,
@@ -4379,7 +4415,7 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
         let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
         surface.canvas().clear(skia_safe::Color::TRANSPARENT);
         if canonical {
-            paint_viewport::<true>(
+            paint_viewport(
                 surface.canvas(),
                 &pool,
                 &modifiers,
@@ -4391,9 +4427,10 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
                 crate::render::lod::lod_flags_for(1.),
                 false,
                 &plan,
+                None,
             );
         } else {
-            paint_viewport_revealed(
+            paint_viewport(
                 surface.canvas(),
                 &pool,
                 &modifiers,
@@ -4405,10 +4442,10 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
                 crate::render::lod::lod_flags_for(1.),
                 false,
                 &plan,
-                &[
+                Some(&super::SceneRevealPlan::new(&pool, &[
                     ChromeSceneReveal { id: 1, clip, opacity: 1. },
                     ChromeSceneReveal { id: 2, clip: 1., opacity },
-                ],
+                ])),
             );
         }
         surface.image_snapshot()
@@ -4461,15 +4498,15 @@ fn frame_growth_keeps_hero_visible_and_expands_the_new_section_background() {
     let vp = test_viewport();
     let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
+    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &plan,
-        &[
+        Some(&super::SceneRevealPlan::new(&pool, &[
             ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
             ChromeSceneReveal { id: 3, clip: 0.5, opacity: 1. },
             ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ]);
+        ])));
     let image = surface.image_snapshot();
     let pixel = |x, y| {
         let info = skia_safe::ImageInfo::new((1, 1), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
@@ -4505,15 +4542,15 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     let vp = test_viewport();
     let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
+    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &plan,
-        &[
+        Some(&super::SceneRevealPlan::new(&pool, &[
             ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
             ChromeSceneReveal { id: 3, clip: 0.5, opacity: 1. },
             ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ]);
+        ])));
     let image = surface.image_snapshot();
     let pixel = |x, y| {
         let info = skia_safe::ImageInfo::new((1, 1), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
@@ -4528,14 +4565,14 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     pool.upsert(rect(2, 3, 0., 0., 200., 200., 0xff0000ff));
     let wrapped_plan = ViewportPaintPlan::new(&[1, 2, 3, 4].into_iter().collect(), &pool);
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
+    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &wrapped_plan,
-        &[
+        Some(&super::SceneRevealPlan::new(&pool, &[
             ChromeSceneReveal { id: 3, clip: 0., opacity: 1. },
             ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ]);
+        ])));
     assert_eq!(read_px(&mut surface, 40, 40), [255, 0, 0, 255]);
     assert_eq!(pool.get(1).unwrap().h, 400.);
     assert_eq!(pool.get(3).unwrap().h, 200.);

@@ -58,6 +58,30 @@ fn settle(state: &mut RenderState) {
 }
 
 #[test]
+fn empty_tile_keeps_coverage_without_a_surface_and_accepts_a_later_edit() {
+    let mut state = fixture();
+    settle(&mut state);
+    let tile = (0, 1);
+    let background = state.sample_pixels(100, 615, 1, 1);
+    assert!(state.textures.contains(tile));
+    assert!(state.textures.get(tile).is_none(), "a proven-empty tile retained a GPU surface");
+    let mut moved = state.pool.get(1).unwrap().clone();
+    moved.y = 595.;
+    state.pool.upsert(moved.clone());
+    super::super::tiles::update_subtree_tiles(&mut state, 1);
+    settle(&mut state);
+    assert_eq!(state.sample_pixels(100, 615, 1, 1), [0x33, 0x66, 0xff, 0xff]);
+    assert!(state.textures.get(tile).is_some());
+    moved.y = 80.;
+    state.pool.upsert(moved);
+    super::super::tiles::update_subtree_tiles(&mut state, 1);
+    settle(&mut state);
+    assert_eq!(state.sample_pixels(100, 615, 1, 1), background);
+    assert!(state.textures.contains(tile));
+    assert!(state.textures.get(tile).is_none());
+}
+
+#[test]
 fn public_zoom_rebake_cannot_report_stale_content_for_unchanged_scene() {
     let mut state = fixture();
     settle(&mut state);

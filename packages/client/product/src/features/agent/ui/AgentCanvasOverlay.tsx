@@ -55,8 +55,8 @@ export function AgentCanvasOverlay() {
           waitUntilReady: (src) =>
             session.getEngine()?.waitForImageAsset?.(src) ?? null,
         },
-        captureChanges: (isGrowing) =>
-          captureScenePresentation(session, isGrowing),
+        captureChanges: (isGrowing, oldGeometry) =>
+          captureScenePresentation(session, isGrowing, oldGeometry),
         getAncestorIds: (id) =>
           session.binding.state.scene
             .getState()
@@ -89,28 +89,7 @@ export function AgentCanvasOverlay() {
         },
         subscribeCanonical: (listener) =>
           subscribeWorkspaceCanonicalActivity(session.document, listener),
-        subscribeGeometry(listener) {
-          let offGraph: (() => void) | undefined;
-          let offLocal: (() => void) | undefined;
-          const bind = () => {
-            offGraph?.();
-            offLocal?.();
-            offGraph = session.binding.state.scene
-              .getState()
-              .graph?.subscribeAll(() => listener());
-            offLocal = session.getLocalScene()?.subscribe(() => listener());
-            listener();
-          };
-          const offRenderer = session.subscribeRenderer(bind);
-          const offScene = session.binding.state.scene.subscribe(bind);
-          bind();
-          return () => {
-            offGraph?.();
-            offLocal?.();
-            offRenderer();
-            offScene();
-          };
-        },
+        subscribeGeometry: session.subscribeEffectiveScene,
       });
       let disposed = false;
       const dispose = () => {

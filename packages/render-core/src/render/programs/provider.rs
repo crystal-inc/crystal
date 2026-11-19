@@ -104,6 +104,8 @@ pub struct EffectOccurrence {
     pub node_id: u32,
     pub occurrence: u64,
     pub world: [u32; 9],
+    /// Screen-only animation inputs have an independent lifetime from authored content.
+    pub(crate) revealed: bool,
 }
 
 impl EffectOccurrence {
@@ -116,6 +118,7 @@ impl EffectOccurrence {
             node_id,
             occurrence,
             world: bits,
+            revealed: false,
         }
     }
 }
@@ -143,8 +146,8 @@ pub struct EffectBakeKey {
 /// its own earlier bakes).
 #[derive(Default)]
 pub struct OccurrenceBakes {
-    entries: HashMap<EffectBakeKey, OccurrenceEntry>,
-    latest: HashMap<EffectOccurrence, EffectBakeKey>,
+    entries: HashMap<EffectOccurrence, OccurrenceEntry>,
+    revealed: HashMap<EffectOccurrence, OccurrenceEntry>,
     bytes: usize,
     epoch: u64,
     render: u64,
@@ -155,6 +158,7 @@ pub struct OccurrenceBakes {
 }
 
 struct OccurrenceEntry {
+    key: EffectBakeKey,
     content: EffectContent,
     bytes: usize,
     last_used: u64,
@@ -191,8 +195,26 @@ impl OccurrenceBakes {
 
     pub fn clear(&mut self) {
         self.entries.clear();
-        self.latest.clear();
+        self.revealed.clear();
         self.bytes = 0;
+    }
+
+    /// A new reveal state invalidates only the images that sampled it.
+    pub(crate) fn discard_revealed(&mut self) {
+        for (_, entry) in self.revealed.drain() {
+            self.bytes -= entry.bytes;
+        }
+    }
+
+    fn entries_for(
+        &mut self,
+        occurrence: &EffectOccurrence,
+    ) -> &mut HashMap<EffectOccurrence, OccurrenceEntry> {
+        if occurrence.revealed {
+            &mut self.revealed
+        } else {
+            &mut self.entries
+        }
     }
 
     /// Bytes held (for the VRAM report).
@@ -204,52 +226,52 @@ impl OccurrenceBakes {
     pub fn evict_unused(&mut self) -> usize {
         let render = self.render;
         let before = self.bytes;
-        let stale: Vec<EffectBakeKey> = self
-            .entries
-            .iter()
-            .filter(|(_, e)| e.last_used != render)
-            .map(|(k, _)| *k)
-            .collect();
-        for key in stale {
-            self.remove(&key);
+        for entries in [&mut self.entries, &mut self.revealed] {
+            entries.retain(|_, entry| {
+                if entry.last_used == render {
+                    return true;
+                }
+                self.bytes -= entry.bytes;
+                false
+            });
         }
         before - self.bytes
     }
 
-    fn remove(&mut self, key: &EffectBakeKey) {
-        if let Some(old) = self.entries.remove(key) {
-            self.bytes = self.bytes.saturating_sub(old.bytes);
-            if self.latest.get(&key.occurrence) == Some(key) {
-                self.latest.remove(&key.occurrence);
-            }
+    fn remove(&mut self, occurrence: &EffectOccurrence) {
+        if let Some(old) = self.entries_for(occurrence).remove(occurrence) {
+            self.bytes -= old.bytes;
         }
     }
 
     fn get(&mut self, key: &EffectBakeKey) -> Option<EffectContent> {
         let render = self.render;
-        let entry = self.entries.get_mut(key)?;
+        let entry = self.entries_for(&key.occurrence).get_mut(&key.occurrence)?;
+        if entry.key != *key {
+            return None;
+        }
         entry.last_used = render;
         Some(entry.content.clone())
     }
 
-    /// The newest bake of `occurrence`, whatever it was keyed by.
+    /// The newest bake of the occurrence, including a prior content revision.
     fn latest(&mut self, occurrence: &EffectOccurrence) -> Option<EffectContent> {
-        let key = *self.latest.get(occurrence)?;
-        self.get(&key)
+        let render = self.render;
+        let entry = self.entries_for(occurrence).get_mut(occurrence)?;
+        entry.last_used = render;
+        Some(entry.content.clone())
     }
 
     fn insert(&mut self, key: EffectBakeKey, content: EffectContent) {
         // A new bake of an occurrence supersedes its previous one.
-        if let Some(previous) = self.latest.get(&key.occurrence).copied() {
-            self.remove(&previous);
-        }
-        self.remove(&key);
+        self.remove(&key.occurrence);
         let bytes = (content.image.width() as usize) * (content.image.height() as usize) * 4;
         if self.bytes.saturating_add(bytes) > MAX_OCCURRENCE_BAKE_BYTES {
             let render = self.render;
-            let mut cold: Vec<(u64, EffectBakeKey)> = self
+            let mut cold: Vec<(u64, EffectOccurrence)> = self
                 .entries
                 .iter()
+                .chain(self.revealed.iter())
                 .filter(|(_, e)| e.last_used != render)
                 .map(|(k, e)| (e.last_used, *k))
                 .collect();
@@ -262,13 +284,14 @@ impl OccurrenceBakes {
             }
         }
         self.bytes = self.bytes.saturating_add(bytes);
-        self.latest.insert(key.occurrence, key);
-        self.entries.insert(
-            key,
+        let render = self.render;
+        self.entries_for(&key.occurrence).insert(
+            key.occurrence,
             OccurrenceEntry {
+                key,
                 content,
                 bytes,
-                last_used: self.render,
+                last_used: render,
             },
         );
     }
@@ -576,6 +599,29 @@ mod occurrence_tests {
         // Eviction under VRAM pressure sheds every bake this render did not use.
         assert_eq!(store.evict_unused(), 2 * 4096 * 4096 * 4);
         assert_eq!(store.entries.len(), 2, "this render's two remain");
+    }
+
+    #[test]
+    fn clearing_reveals_releases_only_their_bytes_for_the_same_occurrence() {
+        let mut store = OccurrenceBakes::default();
+        let canonical = key(1);
+        let mut revealed = canonical;
+        revealed.occurrence.revealed = true;
+        store.begin_render(0);
+        store.insert(canonical, content(4));
+        store.insert(revealed, content(8));
+        assert_eq!(store.byte_usage(), (4 * 4 + 8 * 8) * 4);
+        store.discard_revealed();
+        assert_eq!(store.byte_usage(), 4 * 4 * 4);
+        assert!(store.get(&canonical).is_some());
+        assert!(store.latest(&revealed.occurrence).is_none());
+        store.insert(revealed, content(8));
+        store.begin_render(1);
+        assert!(store.get(&revealed).is_some());
+        assert_eq!(store.evict_unused(), 4 * 4 * 4);
+        assert!(store.latest(&canonical.occurrence).is_none());
+        store.clear();
+        assert_eq!(store.byte_usage(), 0);
     }
 
     #[test]

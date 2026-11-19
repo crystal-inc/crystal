@@ -1,3 +1,4 @@
+export { bytesToBase64 } from './utils/bytesToBase64';
 export { generateId, setIdGenerator } from './utils/id';
 export { deepFreeze } from './utils/deepFreeze';
 export {

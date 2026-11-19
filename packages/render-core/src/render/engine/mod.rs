@@ -72,7 +72,7 @@ mod resource_budget;
 mod resource_needs;
 mod resource_occurrence;
 mod resource_text;
-mod resource_walk;
+pub(super) mod resource_walk;
 mod retained_text;
 mod retained_tiles;
 mod program_effects;
@@ -95,6 +95,7 @@ pub(crate) use compose::tile_bleed_bucket;
 mod evict;
 pub(crate) mod export;
 mod frame;
+mod live_drawers;
 mod metrics;
 pub mod resources;
 mod staleness;
@@ -240,7 +241,7 @@ pub struct RenderState {
     /// overwritten in place), blitted UNDER the fresh tiles in `blit_visible`, and
     /// drained per-frame once a tile's world region is covered by something newer.
     /// EMPTY at rest, so it never affects a static (golden) frame.
-    retained_prev: retained_tiles::RetainedTiles<Image>,
+    retained_prev: retained_tiles::RetainedTiles<Option<Image>>,
     viewport: Viewport,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
@@ -362,6 +363,7 @@ pub struct RenderState {
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,
+    variant_bounds: std::cell::RefCell<providers::VariantBounds>,
     /// Bounded reuse outside the active paint working set; see retained_text.
     retained_text_layout: retained_text::RetainedTextLayouts,
     /// Effective occurrence paragraphs prepared by the current ResourceNeeds
@@ -599,6 +601,7 @@ pub struct RenderState {
     /// Program-effect nodes that are live this logical frame (their effect, or
     /// a live program under them, changes on its own): baked every frame.
     program_live_hosts: std::collections::HashSet<u32>,
+    live_drawer_plans: live_drawers::LiveDrawerPlans,
     /// Per program-effect node, the node-local extent it paints, measured at
     /// the content stamp it was measured for.
     program_effect_extents: std::collections::HashMap<u32, (u64, skia_safe::Rect)>,
@@ -621,20 +624,20 @@ pub struct RenderState {
     program_effect_compose_deferred: bool,
 }
 
-/// Add every active translated subtree to an indexed candidate set. Gesture
-/// geometry can leave its committed grid cells, so both direct paint and its
-/// resource admission must share this exact expansion rule.
-fn admit_active_translation_subtrees(
+/// Membership in a spatial query only proves that one shape was indexed.
+/// Descendants can overflow a selected container and enter the view independently.
+fn translated_subtrees(
     pool: &ShapesPool,
     modifiers: &Modifiers,
-    candidates: &mut std::collections::HashSet<u32>,
-) {
+) -> std::collections::HashSet<u32> {
+    let mut visited = std::collections::HashSet::new();
     let mut stack: Vec<_> = modifiers.active_translation_roots().collect();
     while let Some(id) = stack.pop() {
-        if candidates.insert(id) {
+        if visited.insert(id) {
             stack.extend_from_slice(pool.children_of(id));
         }
     }
+    visited
 }
 
 impl RenderState {
@@ -729,6 +732,7 @@ impl RenderState {
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
             text_layout: TextLayoutCache::new(),
+            variant_bounds: Default::default(),
             retained_text_layout: Default::default(),
             text_override_layout: OverrideTextLayoutCache::new(),
             animation_player: Default::default(),
@@ -791,6 +795,7 @@ impl RenderState {
             program_effect_stamps: std::collections::HashMap::new(),
             program_effect_epoch: 0,
             program_live_hosts: std::collections::HashSet::new(),
+            live_drawer_plans: Default::default(),
             program_effect_extents: std::collections::HashMap::new(),
             projection_epoch: 0,
             program_effect_occurrences: Default::default(),

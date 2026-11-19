@@ -296,6 +296,13 @@ impl PendingTiles {
         PendingTileBatches { pending: self }
     }
 
+    /// All visible priorities precede prefetch, including after a batch pop.
+    pub(crate) fn has_visible_work(&self) -> bool {
+        self.ordered.front().is_some_and(|entry| {
+            matches!(entry.priority, TilePriority::VisibleCached | TilePriority::VisibleUncached)
+        })
+    }
+
     /// Remaining scheduled tiles.
     pub fn len(&self) -> usize {
         self.ordered.len()

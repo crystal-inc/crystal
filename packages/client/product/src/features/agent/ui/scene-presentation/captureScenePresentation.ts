@@ -20,9 +20,9 @@ const heightOf = (
 export function captureScenePresentation(
   session: CanvasSession,
   isGrowing: (id: string) => boolean = () => false,
+  oldGeometry = captureAgentCanvasGeometry(session),
 ): ScenePresentationReader {
   const before = session.binding.state.scene.getState().graph?.getAllNodes();
-  const oldGeometry = captureAgentCanvasGeometry(session);
   const pageId = session.binding.getPage().id;
   // Per-row emitted facts; released after layout settles or the next canonical row.
   const emittedHeights = new Map<string, number>();

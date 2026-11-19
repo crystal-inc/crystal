@@ -14,6 +14,7 @@ import {
 import {
   canonicalJsonStringify,
   cloneCanonicalJson,
+  deepFreeze,
   hashCanonicalJsonValue,
 } from '@repo/shared';
 import {
@@ -51,16 +52,17 @@ export {
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value as Record<string, unknown>))
-      deepFreeze(child);
-  }
-  return value;
+// Owned by the recursively frozen, defensively cloned result. Foreign inputs (even
+// shallow-frozen ones) are validated on each admission. Entries die with their snapshot.
+const verifiedSnapshots = new WeakSet<object>();
+const snapshotDigests = new WeakMap<NativeSceneSnapshotV4, string>();
+
+function isVerifiedSnapshot(candidate: unknown): candidate is NativeSceneSnapshotV4 {
+  return typeof candidate === 'object' && candidate !== null && verifiedSnapshots.has(candidate);
 }
 
 function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
+  if (isVerifiedSnapshot(candidate)) return candidate;
   const input = cloneCanonicalJson(candidate, {
     label: 'snapshot',
     maxBytes: NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
@@ -268,7 +270,9 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
     );
   }
 
-  return deepFreeze(input as unknown as NativeSceneSnapshotV4);
+  const snapshot = deepFreeze(input as unknown as NativeSceneSnapshotV4);
+  verifiedSnapshots.add(snapshot);
+  return snapshot;
 }
 
 function dependencyRoot(graph: SceneGraph, id: string): string {
@@ -593,14 +597,11 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
     for (const [key, component] of Object.entries(node.components)) {
       if (key === 'text') {
         const text = component as NativeTextComponentSnapshot;
+        const { doc, ...properties } = cloneCanonicalJson(text);
         components.text = {
-          ...cloneCanonicalJson(text),
-          doc: createStandaloneTextFragment(
-            cloneCanonicalJson(text.doc) as TextDocJson,
-          ),
+          ...properties,
+          doc: createStandaloneTextFragment(doc as TextDocJson),
         };
-      } else if (key === 'themeOverrides') {
-        components.themeOverrides = cloneCanonicalJson(component);
       } else {
         components[key] = cloneCanonicalJson(component);
       }
@@ -619,7 +620,9 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
     );
     added.add(node.id);
   };
-  for (const node of snapshot.nodes) add(node.id);
+  graph.batchUpdate(() => {
+    for (const node of snapshot.nodes) add(node.id);
+  });
   reanchorNativeInstanceTextRanges(graph);
   return graph;
 }
@@ -777,7 +780,12 @@ export function canonicalizeNativeSceneSnapshot(input: unknown): string {
  * string, or the two digests disagree.
  */
 export function hashNativeSceneSnapshot(input: unknown): string {
-  return hashCanonicalJsonValue(nativeSceneSnapshotIdentityValue(input));
+  const snapshot = validateAndCloneSnapshot(input);
+  const previous = snapshotDigests.get(snapshot);
+  if (previous !== undefined) return previous;
+  const digest = hashCanonicalJsonValue(nativeSceneSnapshotIdentityValue(snapshot));
+  snapshotDigests.set(snapshot, digest);
+  return digest;
 }
 
 export function parseNativeSceneSnapshot(

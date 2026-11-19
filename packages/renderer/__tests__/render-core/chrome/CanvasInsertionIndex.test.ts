@@ -409,6 +409,67 @@ describe('indexed canvas insertion', () => {
     expect(reads).toBeLessThan(20);
   });
 
+  it('prunes an excluded duplicate tree before reading any of its children', () => {
+    const setup = fixture();
+    const overlay = setup.localScene.forOwner('duplicate');
+    const root = createTestNode('frame');
+    overlay.addGhost(root, null);
+    const children = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const node = createTestNode('frame');
+      children.add(node.id);
+      overlay.addGhost(node, root.id);
+    }
+    const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    let childReads = 0;
+    const counted = Object.assign(Object.create(projected) as typeof projected, {
+      getNode(id: string) {
+        if (children.has(id)) childReads++;
+        return projected.getNode(id);
+      },
+    });
+    const pointer = { x: 100, y: 60 };
+    const options = { excluded: new Set([root.id]) };
+    expect(findCanvasInsertionTarget(setup.context, counted, pointer, options)).toBe(
+      findCanvasInsertionTarget(setup.linearContext, projected, pointer, options),
+    );
+    expect(childReads).toBe(0);
+  });
+
+  it('finds live targets when ghost parents arrive later, move or are shadowed by another owner', () => {
+    const setup = fixture();
+    const owner = setup.localScene.forOwner('duplicate');
+    const other = setup.localScene.forOwner('remote-preview');
+    const root = createTestNode('frame', {
+      transform: { x: 600, y: 280, width: 150, height: 120 },
+    });
+    const nested = createTestNode('frame', {
+      transform: { x: 20, y: 20, width: 60, height: 45 },
+    });
+    const leaf = createTestNode('frame', {
+      transform: { x: 2, y: 2, width: 18, height: 15 },
+    });
+    const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    const check = (x: number, y: number, expected: string | null) => {
+      const point = { x, y };
+      expect(findCanvasInsertionTarget(setup.context, projected, point)).toBe(expected);
+      expect(findCanvasInsertionTarget(setup.linearContext, projected, point)).toBe(expected);
+    };
+    owner.addGhost(nested, root.id);
+    other.addGhost(leaf, nested.id);
+    owner.addGhost(root, null);
+    check(626, 306, leaf.id);
+    owner.reparent(nested.id, null, 'z');
+    other.addGhost({ ...nested, components: {
+      ...nested.components, transform: { ...nested.components.transform, x: 600, y: 470 },
+    } }, null);
+    check(606, 476, leaf.id);
+    other.clear();
+    check(26, 26, nested.id);
+    owner.remove(root.id);
+    check(26, 26, nested.id);
+  });
+
   it('builds the shared ancestor path once for deeply nested targets', () => {
     const graph = createStandaloneSceneGraph();
     let parentId: string | null = null;

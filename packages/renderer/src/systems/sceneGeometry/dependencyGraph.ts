@@ -297,57 +297,43 @@ export function touchesPreserveGeometryDependencies(
   return true;
 }
 
-/** Every node in document order plus the edges between their quantities. */
+type AddGeometryEdge = (
+  fromId: string, from: GeometryQuantity, toId: string, to: GeometryQuantity,
+  reason: GeometryDependencyEdge['reason'], backEdge?: boolean,
+) => void;
+
+/** Write the forest directly into the adjacency index. No edge object survives this walk. */
 function collectGeometryDependencies(
   read: GeometryReadView,
   rootIds: readonly string[],
+  outgoing = new PackedDependencyEdges(),
 ) {
-  const { nodeIds, depthByNodeId, documentOrderByNodeId } = collectNodeOrder(
-    read,
-    rootIds,
-  );
-  const edges: GeometryDependencyEdge[] = [];
+  const { nodeIds, depthByNodeId, documentOrderByNodeId } = collectNodeOrder(read, rootIds);
   const signatures = new Map<string, string>();
-  // One ref per (node, quantity), shared by every edge that names it: a node
-  // has nine quantities and some forty edge ends, and on a large page the
-  // ends were most of what the index weighed. Refs are never written to.
-  const refsByNodeId = new Map<
-    string,
-    Partial<Record<GeometryQuantity, GeometryQuantityRef>>
-  >();
-  const ref = (
-    nodeId: string,
-    quantity: GeometryQuantity,
-  ): GeometryQuantityRef => {
-    let refs = refsByNodeId.get(nodeId);
-    if (!refs) refsByNodeId.set(nodeId, (refs = {}));
-    return (refs[quantity] ??= { nodeId, quantity });
-  };
-  // Each node is visited once and each child has one parent, so every edge is
-  // added exactly once.
-  const addEdge = (
-    from: GeometryQuantityRef,
-    to: GeometryQuantityRef,
-    reason: GeometryDependencyEdge['reason'],
-    backEdge = false,
-  ): void => {
-    edges.push({ from, to, reason, backEdge });
-  };
+  outgoing.append((addEdge) => writeGeometryEdges(read, nodeIds, signatures, addEdge));
+  return { nodeIds, depthByNodeId, documentOrderByNodeId, outgoing, signatures };
+}
 
+function writeGeometryEdges(
+  read: GeometryReadView,
+  nodeIds: readonly string[],
+  signatures: Map<string, string>,
+  addEdge: AddGeometryEdge,
+): void {
   for (const parentId of nodeIds) {
     const parent = read.getNode(parentId);
     if (parent) signatures.set(parentId, geometryEdgeSignature(parent));
     if (!parent?.components.children) continue;
     for (const axis of ['inline', 'block'] as const) {
       addEdge(
-        ref(parentId, 'final-transform'),
-        ref(parentId, `allocated-${axis}`),
+        parentId, 'final-transform',
+        parentId, `allocated-${axis}`,
         'container-allocation',
       );
       if (axisSizing(read, parentId, axis) === 'hug') {
         addEdge(
-          ref(parentId, `intrinsic-${axis}`),
-          ref(parentId, 'final-transform'),
+          parentId, `intrinsic-${axis}`,
+          parentId, 'final-transform',
           'hug-finalization',
           true,
         );
@@ -362,60 +348,60 @@ function collectGeometryDependencies(
         child.components.layoutChild?.participation === 'absolute';
       if (absolute) {
         addEdge(
-          ref(parentId, 'final-transform'),
-          ref(childId, 'final-transform'),
+          parentId, 'final-transform',
+          childId, 'final-transform',
           'absolute-constraints',
         );
         continue;
       }
       for (const axis of ['inline', 'block'] as const) {
         addEdge(
-          ref(childId, `intrinsic-${axis}`),
-          ref(childId, `reservation-${axis}`),
+          childId, `intrinsic-${axis}`,
+          childId, `reservation-${axis}`,
           'reservation-finalization',
         );
         addEdge(
-          ref(parentId, `allocated-${axis}`),
-          ref(childId, `allocated-${axis}`),
+          parentId, `allocated-${axis}`,
+          childId, `allocated-${axis}`,
           'container-allocation',
         );
         addEdge(
-          ref(parentId, `allocated-${axis}`),
-          ref(childId, `position-${axis}`),
+          parentId, `allocated-${axis}`,
+          childId, `position-${axis}`,
           'flow-placement',
         );
         addEdge(
-          ref(childId, `allocated-${axis}`),
-          ref(childId, 'final-transform'),
+          childId, `allocated-${axis}`,
+          childId, 'final-transform',
           'item-finalization',
         );
         addEdge(
-          ref(childId, `position-${axis}`),
-          ref(childId, 'final-transform'),
+          childId, `position-${axis}`,
+          childId, 'final-transform',
           'item-finalization',
         );
         addEdge(
-          ref(childId, 'final-transform'),
-          ref(childId, `reservation-${axis}`),
+          childId, 'final-transform',
+          childId, `reservation-${axis}`,
           'reservation-finalization',
         );
         if (readsChildren)
           addEdge(
-            ref(childId, `reservation-${axis}`),
-            ref(parentId, `allocated-${axis}`),
+            childId, `reservation-${axis}`,
+            parentId, `allocated-${axis}`,
             'container-allocation',
             true,
           );
         if (axisSizing(read, parentId, axis) === 'hug') {
           addEdge(
-            ref(childId, `intrinsic-${axis}`),
-            ref(parentId, `intrinsic-${axis}`),
+            childId, `intrinsic-${axis}`,
+            parentId, `intrinsic-${axis}`,
             'hug-intrinsic',
             true,
           );
           addEdge(
-            ref(childId, `reservation-${axis}`),
-            ref(parentId, `intrinsic-${axis}`),
+            childId, `reservation-${axis}`,
+            parentId, `intrinsic-${axis}`,
             'hug-intrinsic',
             true,
           );
@@ -423,22 +409,22 @@ function collectGeometryDependencies(
       }
       if (hasComponent(child, 'text')) {
         addEdge(
-          ref(childId, 'allocated-inline'),
-          ref(childId, 'intrinsic-block'),
+          childId, 'allocated-inline',
+          childId, 'intrinsic-block',
           'text-inline-measurement',
           true,
         );
         addEdge(
-          ref(childId, 'allocated-inline'),
-          ref(childId, 'baseline'),
+          childId, 'allocated-inline',
+          childId, 'baseline',
           'baseline-measurement',
           true,
         );
         // Baseline alignment belongs to Flex flow.
         if (flow)
           addEdge(
-            ref(childId, 'baseline'),
-            ref(parentId, 'allocated-block'),
+            childId, 'baseline',
+            parentId, 'allocated-block',
             'baseline-measurement',
             true,
           );
@@ -446,7 +432,6 @@ function collectGeometryDependencies(
     }
   }
 
-  return { nodeIds, depthByNodeId, documentOrderByNodeId, edges, signatures };
 }
 
 const EDGE_REASONS = [
@@ -493,16 +478,15 @@ export class PackedDependencyEdges
   /** Per source node: neighbour count, the neighbours, then the edge codes. */
   private readonly byNode = new Map<string, (string | number)[]>();
 
-  /** Append `edges`, each to its source node's record. */
-  add(edges: Iterable<GeometryDependencyEdge>): void {
+  /** Gather neighbours before writing a source record, so wide containers stay linear. */
+  append(write: (add: AddGeometryEdge) => void): void {
     // Gathered per source first and written once: inserting a neighbour into
     // a written record would shift its codes, quadratic for a wide container.
     const pending = new Map<
       string,
       { targets: string[]; slots: Map<string, number>; codes: number[] }
     >();
-    for (const edge of edges) {
-      const source = edge.from.nodeId;
+    write((source, from, target, to, reason, backEdge = false) => {
       let entry = pending.get(source);
       if (!entry) {
         const record = this.byNode.get(source);
@@ -517,25 +501,50 @@ export class PackedDependencyEdges
         };
         pending.set(source, entry);
       }
-      let slot = entry.slots.get(edge.to.nodeId);
+      let slot = entry.slots.get(target);
       if (slot === undefined) {
         slot = entry.targets.length;
-        entry.targets.push(edge.to.nodeId);
-        entry.slots.set(edge.to.nodeId, slot);
+        entry.targets.push(target);
+        entry.slots.set(target, slot);
       }
       entry.codes.push(
-        quantityOrdinal.get(edge.from.quantity)! |
-          (quantityOrdinal.get(edge.to.quantity)! << QUANTITY_BITS) |
-          (reasonOrdinal.get(edge.reason)! << (QUANTITY_BITS * 2)) |
-          ((edge.backEdge ? 1 : 0) << (QUANTITY_BITS * 2 + REASON_BITS)) |
+        quantityOrdinal.get(from)! |
+          (quantityOrdinal.get(to)! << QUANTITY_BITS) |
+          (reasonOrdinal.get(reason)! << (QUANTITY_BITS * 2)) |
+          ((backEdge ? 1 : 0) << (QUANTITY_BITS * 2 + REASON_BITS)) |
           (slot << TARGET_SHIFT),
       );
-    }
+    });
     for (const [source, { targets, codes }] of pending) {
       const record: (string | number)[] = [targets.length];
       for (const target of targets) record.push(target);
       for (const code of codes) record.push(code);
       this.byNode.set(source, record);
+    }
+  }
+
+  /** Canonical order within each outgoing list. The full edge vector can then
+   * be read in task order without keeping a second copy of the adjacency data. */
+  orderByTask(
+    rank: (id: string, quantity: GeometryQuantity) => number,
+    compareIds: (left: string, right: string) => number,
+  ): void {
+    const mask = (1 << QUANTITY_BITS) - 1;
+    for (const [id, record] of this.byNode) {
+      const start = 1 + (record[0] as number);
+      const codes = record.slice(start) as number[];
+      const targetRank = (code: number) => rank(
+        record[1 + (code >>> TARGET_SHIFT)] as string,
+        GEOMETRY_QUANTITIES[(code >>> QUANTITY_BITS) & mask]!,
+      );
+      const reason = (code: number) =>
+        EDGE_REASONS[(code >>> (2 * QUANTITY_BITS)) & ((1 << REASON_BITS) - 1)]!;
+      codes.sort((left, right) =>
+        rank(id, GEOMETRY_QUANTITIES[left & mask]!) - rank(id, GEOMETRY_QUANTITIES[right & mask]!) ||
+        targetRank(left) - targetRank(right) ||
+        compareIds(reason(left), reason(right)),
+      );
+      for (let i = 0; i < codes.length; i++) record[start + i] = codes[i]!;
     }
   }
 
@@ -637,14 +646,6 @@ export class PackedDependencyEdges
   }
 }
 
-function outgoingEdges(
-  edges: readonly GeometryDependencyEdge[],
-): PackedDependencyEdges {
-  const outgoing = new PackedDependencyEdges();
-  outgoing.add(edges);
-  return outgoing;
-}
-
 /**
  * The same dependencies as {@link buildGeometryDependencyGraph}, without the
  * ordered task and edge vectors only a whole-scene projection walks. Every
@@ -656,10 +657,10 @@ export function buildGeometryDependencyIndex(
   read: GeometryReadView,
   rootIds: readonly string[] = read.getRootIds(),
 ): GeometryDependencyIndex {
-  const { depthByNodeId, documentOrderByNodeId, edges, signatures } =
+  const { depthByNodeId, documentOrderByNodeId, outgoing, signatures } =
     collectGeometryDependencies(read, rootIds);
   return {
-    outgoing: outgoingEdges(edges),
+    outgoing,
     depthByNodeId,
     documentOrderByNodeId,
     edgeSignatureByNodeId: signatures,
@@ -798,9 +799,8 @@ export class GeometryDependencyForest {
         nodeIds,
         depthByNodeId,
         documentOrderByNodeId,
-        edges,
         signatures,
-      } = collectGeometryDependencies(read, [rootId]);
+      } = collectGeometryDependencies(read, [rootId], this.outgoing);
       for (const [nodeId, signature] of signatures)
         this.edgeSignatureByNodeId.set(nodeId, signature);
       for (const nodeId of nodeIds) {
@@ -811,7 +811,6 @@ export class GeometryDependencyForest {
         );
         this.rootByNodeId.set(nodeId, rootId);
       }
-      this.outgoing.add(edges);
       this.membersByRoot.set(rootId, nodeIds);
     }
   }
@@ -903,42 +902,26 @@ export function buildGeometryDependencyGraph(
   compareCodeUnits: (left: string, right: string) => number,
   rootIds: readonly string[] = read.getRootIds(),
 ): GeometryDependencyGraph {
-  const { nodeIds, depthByNodeId, documentOrderByNodeId, edges, signatures } =
+  const { nodeIds, depthByNodeId, documentOrderByNodeId, outgoing, signatures } =
     collectGeometryDependencies(read, rootIds);
   const { tasks, bottomUpRank, topDownRank } = orderedTasks(
     nodeIds,
     depthByNodeId,
   );
-  // An edge's task order is its endpoints' positions in `tasks`: the same
-  // order `compareTasks` gives, read once per endpoint instead of once per
-  // comparison. Every endpoint is an indexed node (edges join a visited parent
-  // and its existing children).
-  const rankOf = (ref: GeometryQuantityRef): number => {
-    const offset = bottomUpOffset.get(ref.quantity);
+  outgoing.orderByTask((id, quantity) => {
+    const offset = bottomUpOffset.get(quantity);
     return offset !== undefined
-      ? bottomUpRank.get(ref.nodeId)! + offset
-      : topDownRank.get(ref.nodeId)! + topDownOffset.get(ref.quantity)!;
-  };
-  const fromRank = new Float64Array(edges.length);
-  const toRank = new Float64Array(edges.length);
-  const order: number[] = [];
-  for (let index = 0; index < edges.length; index += 1) {
-    fromRank[index] = rankOf(edges[index]!.from);
-    toRank[index] = rankOf(edges[index]!.to);
-    order.push(index);
-  }
-  order.sort(
-    (left, right) =>
-      fromRank[left]! - fromRank[right]! ||
-      toRank[left]! - toRank[right]! ||
-      compareCodeUnits(edges[left]!.reason, edges[right]!.reason) ||
-      left - right,
-  );
-  const sortedEdges = order.map((index) => edges[index]!);
+      ? bottomUpRank.get(id)! + offset
+      : topDownRank.get(id)! + topDownOffset.get(quantity)!;
+  }, compareCodeUnits);
   return {
     tasks,
-    edges: sortedEdges,
-    outgoing: outgoingEdges(sortedEdges),
+    // Explicit enumeration is used for inspection. Projection and incremental
+    // planning only read the quantities or the packed outgoing adjacency.
+    get edges() {
+      return tasks.flatMap((task) => outgoing.get(taskKey(task)) ?? []);
+    },
+    outgoing,
     depthByNodeId,
     documentOrderByNodeId,
     edgeSignatureByNodeId: signatures,

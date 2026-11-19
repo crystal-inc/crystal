@@ -76,6 +76,18 @@ const SYSTEM_LAYOUT: FlexLayout = {
 };
 
 describe('SceneGeometrySystem dependency graph lifecycle', () => {
+  it('reads ordinary geometry without enumerating the page for an instance budget', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect');
+    graph.addNode(rect);
+    const components = createTestComponentIndex(graph);
+    const allNodes = vi.spyOn(graph, 'getAllNodes');
+    const view = resolvedInstanceGeometryGraph({ pageId: 'page', graph, components });
+    expect(view.getNode(rect.id)).toBe(graph.getNode(rect.id));
+    expect(view.getNode('missing')).toBeUndefined();
+    expect(allNodes).not.toHaveBeenCalled();
+  });
+
   it('reuses dependencies for transform writes and rebuilds after a topology change', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame');

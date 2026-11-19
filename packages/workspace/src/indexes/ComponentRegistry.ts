@@ -41,7 +41,7 @@ interface IndexedNode {
 interface PageComponentIndex {
   graph: Pick<
     SceneGraphLike,
-    'getNode' | 'getChildIds' | 'getChildren' | 'getDescendants' | 'getAllNodes'
+    'getNode' | 'getChildIds' | 'getChildren' | 'getDescendants' | 'getAllNodes' | 'captureSettledChildOrder'
   >;
   complete: boolean;
   readonly componentSetIds: Set<string>;
@@ -161,10 +161,13 @@ export class ComponentRegistry
     const captured = new ComponentRegistry();
     for (const [pageId, page] of this.pages) {
       const nodes = page.graph.getAllNodes();
-      const children = new Map<string, readonly string[]>();
-      for (const node of nodes.values())
-        if (node.parentId !== null && !children.has(node.parentId))
-          children.set(node.parentId, page.graph.getChildIds(node.parentId));
+      const children = page.graph.captureSettledChildOrder?.() ?? (() => {
+        const order = new Map<string, readonly string[]>();
+        for (const node of nodes.values())
+          if (node.parentId !== null && !order.has(node.parentId))
+            order.set(node.parentId, page.graph.getChildIds(node.parentId));
+        return order;
+      })();
       const childIds = (id: string | null) =>
         id === null ? [] : (children.get(id) ?? []);
       const childNodes = (id: string) =>

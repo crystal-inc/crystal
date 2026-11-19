@@ -36,6 +36,8 @@ sha2 = "=0.10.9"
 [features]
 default = []
 test-seams = []
+# Accept input identities in optimized desktop test runs without enabling the trace recorder.
+input-presentation-probe = []
 # Compiler-only verification: published rust-skia guard prevents source-build fallback.
 compile-only = ["skia-safe/no-compile"]
 # The published rust-skia prebuilt binaries for aarch64-apple-darwin always

@@ -491,6 +491,13 @@ pub async fn frame_commit(
     Ok(Response::new(bytes))
 }
 
+/// The same Mach host clock that timestamps displayed Metal drawables.
+#[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+#[tauri::command]
+pub fn sample_display_clock() -> f64 {
+    objc2_quartz_core::CACurrentMediaTime() * 1000.
+}
+
 /// `frame_presentation` — the presentation result of a `frame_commit` that
 /// replied `Pending`. Issued OUTSIDE the ordered frame queue: waiting for a
 /// frame to reach the display must never delay the next frame's commit.

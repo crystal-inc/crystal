@@ -311,23 +311,6 @@ impl SnapshotPool {
         self.entries.get(&key).map(|e| e.step)
     }
 
-    /// Drop every `ProgramEffect` entry whose node FAILS `keep` (the node left
-    /// the scene or no longer carries a program effect). Keeps the byte
-    /// accounting in lockstep.
-    pub fn retain_program_effects(&mut self, keep: impl Fn(u32) -> bool) {
-        let drop: Vec<SnapshotKey> = self
-            .entries
-            .keys()
-            .filter(|k| matches!(k, SnapshotKey::ProgramEffect { node_id } if !keep(*node_id)))
-            .copied()
-            .collect();
-        for key in drop {
-            if let Some(old) = self.entries.remove(&key) {
-                self.bytes -= old.bytes;
-            }
-        }
-    }
-
     /// Σ bytes of the `ProgramEffect` entries — the attributed program-effect
     /// bake VRAM share.
     pub fn program_effect_byte_usage(&self) -> usize {
@@ -617,7 +600,7 @@ mod tests {
             pool.evict_lru(1, |k| matches!(k, SnapshotKey::ResolvedInstance { .. }), 2);
         assert_eq!((freed, dropped), (8 * 8 * 4, 1));
         pool.get_or_bake(effect, 1.0, 3, 3, || Some(solid_snapshot(8, 8, Color::BLUE)));
-        pool.retain_program_effects(|_| false);
+        pool.invalidate(effect);
         assert_eq!(pool.program_effect_byte_usage(), 0);
         assert_eq!(pool.byte_usage(), 4 * 4 * 4);
     }

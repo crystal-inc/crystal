@@ -54,13 +54,13 @@ const SUB_PX_THRESHOLD: f32 = 1.0;
 /// shape's painted reach (`painted_outset`) so a tiny node with a thick stroke /
 /// large shadow is not wrongly skipped.
 #[inline]
-pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32) -> bool {
+pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> bool {
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
     }
     // Resolved through an instance to its variant: a small instance whose
     // variant casts a large shadow is not a sub-pixel leaf.
-    let reach = crate::render::instances::resolved_painted_outset(pool, s);
+    let reach = crate::render::instances::subtree_painted_outset(pool, s, modifiers, layouts);
     let painted = s.w.max(s.h) + 2.0 * reach;
     painted * factor < SUB_PX_THRESHOLD
 }

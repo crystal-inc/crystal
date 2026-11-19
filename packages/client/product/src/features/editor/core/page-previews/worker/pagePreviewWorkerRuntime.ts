@@ -38,8 +38,6 @@ export type PagePreviewPost = (
 ) => void;
 
 export interface PagePreviewWorkerRuntimeDependencies {
-  /** Whether this thread can render at all: a WebGL2 `OffscreenCanvas`. */
-  canRender?: () => boolean;
   createCanvas?: () => OffscreenCanvas;
 }
 
@@ -55,7 +53,6 @@ export function createPagePreviewWorkerRuntime(
   post: PagePreviewPost,
   dependencies: PagePreviewWorkerRuntimeDependencies = {},
 ): { receive(message: PagePreviewWorkerRequest): Promise<void> } {
-  const canRender = dependencies.canRender ?? offscreenWebgl2Available;
   const createCanvas =
     dependencies.createCanvas ??
     (() =>
@@ -172,20 +169,16 @@ export function createPagePreviewWorkerRuntime(
         },
       },
     });
-    const webgl2 = canRender();
-    if (webgl2) {
-      lease = createPreviewHostLease(
-        {
-          createCanvas,
-          loadRenderCore: (canvas) =>
-            createPreviewRenderCoreHost(canvas, createRenderCore, {
-              wasmBinary: wasm,
-            }),
-        },
-        PAGE_PREVIEW_FRAMING,
-      );
-    }
-    post({ type: 'ready', webgl2 });
+    lease = createPreviewHostLease(
+      {
+        createCanvas,
+        loadRenderCore: (canvas) =>
+          createPreviewRenderCoreHost(canvas, createRenderCore, {
+            wasmBinary: wasm,
+          }),
+      },
+      PAGE_PREVIEW_FRAMING,
+    );
   };
 
   const bake = async (
@@ -307,7 +300,7 @@ function facesOf(
   );
 }
 
-function offscreenWebgl2Available(): boolean {
+export function offscreenWebgl2Available(): boolean {
   if (typeof OffscreenCanvas !== 'function') return false;
   try {
     const context = new OffscreenCanvas(1, 1).getContext(

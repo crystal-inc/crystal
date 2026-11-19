@@ -25,13 +25,13 @@ import {
 } from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
-  createGeometryDepthReader,
   geometryValueEqual,
   orderedAffectedIds,
   patchedGeometryRead,
 } from './readPlan';
 import {
   applyAutoFitProjection,
+  canAutoFitChildren,
   projectAutoFitContainer,
 } from '../../rendering/helpers/autoFit';
 import type {
@@ -286,9 +286,9 @@ const textIntrinsicStage: GeometryStage = {
   },
 };
 
-export function projectAutoLayout(
+export function projectOrderedAutoLayout(
   read: GeometryReadView,
-  frameIds: readonly string[],
+  bottomUpIds: readonly string[],
   environment?: GeometryProjectionEnvironment,
   textLayoutMetrics: GeometryStageContext['textLayoutMetrics'] = null,
   activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
@@ -300,22 +300,10 @@ export function projectAutoLayout(
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
   const isEffectivelyVisible = createVisibilityReader(effective);
-  const depth = createGeometryDepthReader(read);
-  const frames = [...new Set(frameIds)].sort(
-    (left, right) =>
-      depth(right) - depth(left) ||
-      (
-        environment?.compareCodeUnits ??
-        ((leftId, rightId) => leftId.localeCompare(rightId))
-      )(left, right),
-  );
-
-  for (const frameId of frames) {
+  for (const frameId of bottomUpIds) {
     const frame = effective.getNode(frameId);
-    if (!frame || !isEffectivelyVisible(frameId)) continue;
     const flexLayout = frame?.components.children?.flexLayout;
-    if (frame && flexLayout) {
-      const effectiveFrameVisible = isEffectivelyVisible(frameId);
+    if (frame && flexLayout && isEffectivelyVisible(frameId)) {
       const children = [];
       for (const childId of effective.getChildIds(frameId)) {
         const child = effective.getNode(childId);
@@ -323,7 +311,6 @@ export function projectAutoLayout(
         children.push(child);
       }
       const wantsBaseline =
-        effectiveFrameVisible &&
         flexLayout.direction === 'horizontal' &&
         flexLayout.alignment.vertical === 'baseline';
       const baselineOffsets = new Map<string, number | null | undefined>();
@@ -370,7 +357,7 @@ export function projectAutoLayout(
           surface: 'native-scene',
           revision: 'crystal-flex-1',
         },
-        effectiveFrameVisible,
+        true,
         baselineOffsets,
         parentLayout,
       );
@@ -520,7 +507,7 @@ const autoLayoutStage: GeometryStage = {
   project(context) {
     const { read, environment, activeTextCreationProperties } =
       context;
-    return projectAutoLayout(
+    return projectOrderedAutoLayout(
       read,
       orderedAffectedIds(context, 'bottom-up'),
       environment,
@@ -541,8 +528,7 @@ const groupResizeStage: GeometryStage = {
     const plan = new Map<string, NodeComponentOverride>();
     for (const id of orderedAffectedIds(context, 'top-down')) {
       const group = read.getNode(id);
-      const baseGroup = baseRead.getNode(id);
-      if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
+      if (!group || !getParentingConfig(group).boxless) continue;
       const parent = group.parentId ? read.getNode(group.parentId) : undefined;
       const parentLayout = parent?.components.children?.flexLayout;
       const childLayout = group.components.layoutChild;
@@ -554,6 +540,8 @@ const groupResizeStage: GeometryStage = {
         continue;
       const fillWidth = childLayout.sizing.horizontal === 'fill';
       const fillHeight = childLayout.sizing.vertical === 'fill';
+      const baseGroup = baseRead.getNode(id);
+      if (!baseGroup) continue;
       const baseTransform = baseGroup.components.transform;
       const transform = group.components.transform;
       const scaleX =
@@ -781,7 +769,7 @@ const autoFitStage: GeometryStage = {
     const effective = patchedGeometryRead(read, plan);
     for (const id of orderedAffectedIds(context, 'bottom-up')) {
       const node = effective.getNode(id);
-      if (!node) continue;
+      if (!node || !canAutoFitChildren(node)) continue;
       const childIds = effective.getChildIds(id);
       const children = childIds.flatMap((childId) => {
         const child = effective.getNode(childId);

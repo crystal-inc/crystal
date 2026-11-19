@@ -104,6 +104,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getNodeLive(id: string): BaseNode | undefined;
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
+  /** Immutable authored sibling order. Unavailable for transaction-local or projected hierarchies. */
+  captureSettledChildOrder?(): ReadonlyMap<string | null, readonly string[]> | undefined;
   /** Reference-stable id array outside writes; cached until the parent's child
    *  set changes. During an active write transaction it reflects earlier
    *  same-transaction mutations. Pass `null` for the root list. */

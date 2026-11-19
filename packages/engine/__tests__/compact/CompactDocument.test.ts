@@ -45,6 +45,25 @@ function recordFacts(graph: CompactSceneGraph) {
 }
 
 describe('CompactDocument — transactions and the outbox', () => {
+  it('captures canonical child order across Compact transactions and disposal', () => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    const frame = createTestNode('frame');
+    const child = createTestNode('rect');
+    graph.addNode(frame);
+    const original = graph.captureSettledChildOrder()!;
+    graph.batchUpdate(() => {
+      graph.addNode(child, frame.id);
+      expect(graph.captureSettledChildOrder()).toBeUndefined();
+    });
+    const inserted = graph.captureSettledChildOrder()!;
+    graph.removeNode(child.id);
+    expect(graph.captureSettledChildOrder()!.has(frame.id)).toBe(false);
+    graph.destroy();
+    doc.destroy();
+    expect(original.has(frame.id)).toBe(false);
+    expect(inserted.get(frame.id)).toEqual([child.id]);
+  });
   it.each([10, 100, 1000])('removes a canonical leaf without scanning %s unrelated roots', (count) => {
     const { doc } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');

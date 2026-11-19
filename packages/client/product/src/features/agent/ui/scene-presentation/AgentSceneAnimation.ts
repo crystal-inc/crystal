@@ -42,6 +42,9 @@ export function createAgentSceneAnimation() {
       inserted.accept(batch.inserted, now, growthBarrier);
     },
     sample,
+    nextSampleAt(now: number) {
+      return growth.active ? now : inserted.nextSampleAt(now);
+    },
     fraction: growth.fraction,
     hasFrame: growth.hasFrame,
     frameIds: growth.frameIds,

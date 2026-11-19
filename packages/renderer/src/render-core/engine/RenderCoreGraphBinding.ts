@@ -91,9 +91,13 @@ export class RenderCoreGraphBinding {
   private reveals: readonly SceneReveal[] = [];
   readonly sceneReveal: SceneRevealPort = {
     set: (reveals) => {
-      if (reveals.length === 0 && this.reveals.length === 0) return;
-      this.reveals = reveals.slice(0, 160);
-      this.host.markDirty();
+      const count = Math.min(reveals.length, 160);
+      if (this.reveals.length === count && this.reveals.every((old, index) => {
+        const next = reveals[index]!;
+        return old.nodeId === next.nodeId && old.clip === next.clip && old.opacity === next.opacity;
+      })) return;
+      this.reveals = reveals.slice(0, count).map((reveal) => ({ ...reveal }));
+      this.requestComposition();
     },
   };
   private resolvingChrome = false;
@@ -501,24 +505,19 @@ export class RenderCoreGraphBinding {
   }
 
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
-    const reveals = this.reveals.flatMap((reveal) => {
-      const id = this.serializer?.internedId(reveal.nodeId);
-      return id === undefined
-        ? []
-        : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
-    });
-    return (
-      this.chromeProducer?.serialize(dirty, reveals, () => {
-        // Resolve label collision/placement before accessories enter this same frame.
-        this.resolvingChrome = true;
-        try {
-          for (const listener of this.labelListeners) listener();
-          return this.canvasAnimations.snapshot();
-        } finally {
-          this.resolvingChrome = false;
-        }
-      }) ?? null
-    );
+    return this.chromeProducer?.serialize(dirty, () => {
+      this.resolvingChrome = true;
+      try {
+        for (const listener of this.labelListeners) listener();
+        const sceneReveals = this.reveals.flatMap((reveal) => {
+          const id = this.serializer?.internedId(reveal.nodeId);
+          return id === undefined ? [] : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
+        });
+        return { sceneReveals, animations: this.canvasAnimations.snapshot() };
+      } finally {
+        this.resolvingChrome = false;
+      }
+    }) ?? null;
   }
 
   applyPresence(presence: GesturePresence | null): void {

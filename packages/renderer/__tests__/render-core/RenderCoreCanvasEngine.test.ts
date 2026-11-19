@@ -30,6 +30,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
+import { InputLatencyProbe, installInputLatencyProbe } from '../../src/render-core/latency';
 import { clip as animationClip } from './animations/_fixture';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
@@ -894,6 +895,10 @@ describe('RenderCoreCanvasEngine', () => {
     engine.interactions.register(new NavigationHandler());
     engine.init(container, provider, makePresence());
 
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(canvas, probe);
+
     const wheel = new WheelEvent('wheel', {
       bubbles: true,
       cancelable: true,
@@ -905,12 +910,23 @@ describe('RenderCoreCanvasEngine', () => {
     textEditorOverlay.dispatchEvent(wheel);
 
     expect(wheel.defaultPrevented).toBe(true);
+    const identity = probe.claimLatestPendingIdentity();
+    expect(identity).toMatchObject({
+      sceneRevision: graph.getVersion(), viewportRevision: 1, inputSeq: 1,
+    });
+    probe.onCommit(identity!, false);
     expect(provider.getViewport()).toEqual({
       x: expect.closeTo(-4.142_136),
       y: expect.closeTo(-8.284_271),
       scale: expect.closeTo(1.414_214),
     });
 
+    // Neither a wheel outside the interaction surface nor a zero camera move
+    // should acquire a visual identity.
+    document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 }));
+    textEditorOverlay.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    expect(probe.claimLatestPendingIdentity()).toBeNull();
+    uninstall();
     engine.destroy();
   });
 
@@ -4315,6 +4331,58 @@ describe('acknowledged canonical position updates', () => {
 });
 
 describe('shared canvas animation composition', () => {
+  it('composes agent reveals without resyncing the scene during fades and staggered holds', () => {
+    const { core } = recordingCore();
+    const counts: number[] = [];
+    core.setChrome = (bytes) => counts.push(
+      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        .getUint16(CHROME_HEADER_OFFSETS.sceneRevealCount, true),
+    );
+    const graph = seedGraph();
+    const nodeId = [...graph.getAllNodes().keys()][0]!;
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    try {
+      flushFrames(4);
+      const markAll = vi.spyOn(DirtyTracker.prototype, 'markAll');
+      const poll = vi.spyOn(DirtyTracker.prototype, 'poll');
+      const set = (opacity: number) => engine.sceneReveal.set([{ nodeId, clip: 1, opacity }]);
+      set(0);
+      flushFrames(1);
+      expect(counts.at(-1)).toBe(1);
+      expect(markAll).not.toHaveBeenCalled();
+      expect(poll).not.toHaveBeenCalled();
+      for (let i = 0; i < 120; i++) {
+        set(0);
+        expect(rafQueue).toHaveLength(0);
+      }
+      set(0.5);
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      const current = { nodeId, clip: 1, opacity: 0.75 };
+      engine.sceneReveal.set([current]);
+      flushFrames(1);
+      current.opacity = 1;
+      engine.sceneReveal.set([current]);
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      // A label subscriber can release the reveal during chrome serialization.
+      const unsubscribe = engine.containerLabels.subscribe(() => engine.sceneReveal.set([]));
+      set(0.25);
+      flushFrames(1);
+      unsubscribe();
+      expect(counts.at(-1)).toBe(0);
+      expect(rafQueue).toHaveLength(0);
+      engine.sceneReveal.set([]);
+      flushFrames(1);
+      expect(counts.at(-1)).toBe(0);
+      expect(markAll).not.toHaveBeenCalled();
+      expect(poll).not.toHaveBeenCalled();
+    } finally {
+      engine.destroy();
+    }
+  });
+
   it('captures label subscriber updates atomically without extra rearm, and later updates wake composition', async () => {
     const { core } = recordingCore();
     const captured: number[] = [];

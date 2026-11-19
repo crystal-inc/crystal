@@ -165,11 +165,11 @@ fn present_drawable_observed(
         let block = block2::RcBlock::new(
             move |drawable: std::ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
                 // Metal supplies a live drawable for the callback; zero means skipped.
-                if unsafe { drawable.as_ref() }.presentedTime() > 0.0 {
-                    if let Some(callback) =
-                        callback.lock().unwrap_or_else(|e| e.into_inner()).take()
-                    {
-                        callback();
+                let display_time = unsafe { drawable.as_ref() }.presentedTime();
+                let callback = callback.lock().unwrap_or_else(|e| e.into_inner()).take();
+                if let Some(callback) = callback {
+                    if display_time.is_finite() && display_time > 0.0 {
+                        callback(display_time);
                     }
                 }
             },

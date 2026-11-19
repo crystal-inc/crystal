@@ -6,7 +6,7 @@ import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
 import type { HostedDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
 import type { LocalAgentEditorWorkObservation, LocalAgentEditorResult } from '@repo/api-contracts/local-ai/helper';
-import { sha256 } from '@repo/shared';
+import { bytesToBase64, sha256 } from '@repo/shared';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   attachLocalAgentDocument,
@@ -44,13 +44,6 @@ type Registered = {
   releaseRequests?: () => void;
   status: LocalAgentDocumentStatus;
 };
-
-function encodeImage(bytes: Uint8Array): string {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 8192)
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  return btoa(binary);
-}
 
 type HostedDocumentHandler = (request: HostedDocumentRequest, signal: AbortSignal) => Promise<HostedAgentDocumentResult>;
 
@@ -169,7 +162,7 @@ export function createLocalAgentDocuments(
               const bytes = await entry.doc.loadImage(request.hash);
               lifetime.throwIfAborted();
               assertCanView();
-              const result: Extract<LocalAgentEditorResult, { op: 'hosted-image' }> = { op: request.op, bytesBase64: bytes ? encodeImage(bytes) : null };
+              const result: Extract<LocalAgentEditorResult, { op: 'hosted-image' }> = { op: request.op, bytesBase64: bytes ? bytesToBase64(bytes) : null };
               note({ stage: 'images', state: 'completed', execution: 'async', elapsedMs: performance.now() - started, byteCount: bytes?.byteLength ?? 0, itemCount: 1 });
               return result;
             } catch (error) {

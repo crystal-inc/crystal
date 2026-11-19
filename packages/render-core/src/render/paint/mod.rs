@@ -141,7 +141,7 @@ pub use entry::{
     try_paint_export_subtree,
 };
 pub(crate) use entry::{
-    paint_region, paint_region_root_slice, paint_viewport, paint_viewport_revealed,
+    paint_region, paint_region_root_slice, paint_viewport,
     RegionPaintPlan, ViewportPaintPlan,
 };
 
@@ -508,6 +508,25 @@ struct BorrowedOverrideLayers<'context, 'scene> {
     context: &'context OverrideContext<'scene>,
     id: u32,
     current_scope: &'context [u32],
+}
+
+/// The paragraph this occurrence actually draws. Bounds, filter inputs and
+/// glyph drawing must use the same fallback while an override layout is pending.
+fn occurrence_paragraph<'a>(
+    pool: &dyn ShapeSource,
+    layouts: &'a dyn TextLayoutProvider,
+    overrides: Option<&OverrideContext>,
+    shape: &Shape,
+    size: (f32, f32),
+) -> Option<&'a crate::render::text::CachedText> {
+    overrides.and_then(|lens| {
+        let definition = shape.component_prop_refs.and_then(|refs| refs[1]);
+        let key = crate::render::text::OccurrenceTextLayoutKey::for_occurrence(
+            pool, shape.id, lens.text_source(shape.id, definition), shape.text.as_ref()?,
+            size, crate::render::text::text_stroke(&shape.strokes),
+        );
+        layouts.layout_override(shape.id, key)
+    }).or_else(|| layouts.layout(shape.id))
 }
 
 impl<'a> OverrideContext<'a> {
@@ -1010,8 +1029,8 @@ pub(crate) fn apply_instance_body_record(effective: &mut Shape, override_: &Inst
 /// the recursion's signature stays within clippy's argument budget).
 #[derive(Clone, Copy)]
 struct PaintPass<'a> {
-    /// Only the direct screen pass borrows presentation; tiles/exports/snapshots use [].
-    scene_reveals: &'a [crate::scene::chrome_state::ChromeSceneReveal],
+    /// Only the direct screen pass borrows animated source geometry.
+    scene_reveals: Option<&'a SceneRevealPlan>,
     pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
     /// The tile's world-space cell, for AABB culling.
@@ -1116,6 +1135,8 @@ mod filtered_tests_metal;
 mod retained_tests;
 
 mod retained;
+mod reveal;
+pub(crate) use reveal::SceneRevealPlan;
 
 #[cfg(test)]
 pub(crate) use entry::paint_viewport_oracle;

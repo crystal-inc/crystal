@@ -1,20 +1,23 @@
-import { devTrace } from '@repo/shared';
+import { canvasReceiptKey } from '../../application/agentCanvasActivity';
+import { devTrace, measureDevWork } from '@repo/shared';
 import type { SceneReveal } from '@repo/renderer';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import type { ReadAgentCanvasGeometry } from '../agentCanvasGeometry';
 import type { ScenePresentationReader } from './captureScenePresentation';
 import { createAgentSceneAnimation } from './AgentSceneAnimation';
 
-const rowKey = (event: WorkspaceCanonicalActivity) =>
-  `${event.generation}:${event.serverSequence}:${event.stateHash}`;
-interface Source {
-  captureChanges?(isGrowing: (id: string) => boolean): ScenePresentationReader;
+export interface AgentScenePresentationSource {
+  captureChanges?(
+    isGrowing: (id: string) => boolean,
+    oldGeometry: ReadAgentCanvasGeometry,
+  ): ScenePresentationReader;
   setReveals?(reveals: readonly SceneReveal[]): void;
   getPageId(): string;
   getAncestorIds?(id: string): readonly string[];
 }
 
 /** Owns the canonical-row → resolved-layout → paint lifecycle for artificial scene presentation. */
-export function createAgentScenePresentation(source: Source) {
+export function createAgentScenePresentation(source: AgentScenePresentationSource) {
   const animation = createAgentSceneAnimation();
   let pending: {
     key: string;
@@ -28,10 +31,21 @@ export function createAgentScenePresentation(source: Source) {
     if (expiry !== null) clearTimeout(expiry);
     expiry = null;
   };
+  const clear = () => {
+    clearPending();
+    animation.clear();
+    const released = wasActive;
+    wasActive = false;
+    if (released) source.setReveals?.([]);
+    return released;
+  };
   const resolve = (now: number) => {
     if (!pending?.ids) return;
-    const batch = pending.read(pending.ids);
-    animation.accept(batch, now);
+    const { ids, read } = pending;
+    const batch = measureDevWork('agent.scene-reveal.resolve', () => read(ids), () => ({ targets: ids.length }));
+    measureDevWork('agent.scene-reveal.accept', () => animation.accept(batch, now), () => ({
+      frames: batch.frames.length, inserted: batch.inserted.length, cancelled: batch.cancelled?.length ?? 0,
+    }));
     if (batch.frames.length)
       devTrace('design-agent.frame-growth', () => ({
         pageId: source.getPageId(),
@@ -40,17 +54,23 @@ export function createAgentScenePresentation(source: Source) {
       }));
   };
   return {
-    canonical(event: WorkspaceCanonicalActivity, now: number) {
+    canonical(
+      event: WorkspaceCanonicalActivity,
+      now: number,
+      oldGeometry?: ReadAgentCanvasGeometry,
+    ) {
       if (event.phase === 'before') {
-        clearPending();
-        if (event.delivery === 'backfill' || event.author?.kind !== 'agent') {
-          animation.clear();
-          source.setReveals?.([]);
+        if (!oldGeometry) {
+          clear();
           return;
         }
-        const read = source.captureChanges?.(animation.isPresenting);
-        if (read) pending = { key: rowKey(event), read, ids: null };
-      } else if (pending?.key === rowKey(event)) {
+        clearPending();
+        const read = source.captureChanges?.(
+          animation.isPresenting,
+          oldGeometry,
+        );
+        if (read) pending = { key: canvasReceiptKey(event), read, ids: null };
+      } else if (pending?.key === canvasReceiptKey(event)) {
         pending.ids = event.targets
           ? event.targets
               .filter((target) => target.pageId === source.getPageId())
@@ -60,16 +80,20 @@ export function createAgentScenePresentation(source: Source) {
         expiry = setTimeout(clearPending, 1500);
       }
     },
-    refresh(now: number) {
-      resolve(now);
-      const paint = animation.sample(now);
-      source.setReveals?.(paint);
+    geometryChanged: resolve,
+    paint(now: number) {
+      const paint = measureDevWork('agent.scene-reveal.sample', () => animation.sample(now));
+      if (paint.length || wasActive) measureDevWork(
+        'agent.scene-reveal.publish',
+        () => source.setReveals?.(paint),
+        () => ({ roots: paint.length, held: paint.filter((item) => item.opacity === 0).length }),
+      );
       if (wasActive && paint.length === 0)
         devTrace('design-agent.frame-growth-finished', () => ({
           pageId: source.getPageId(),
         }));
       wasActive = paint.length > 0;
-      return wasActive;
+      return wasActive ? animation.nextSampleAt(now) : Infinity;
     },
     fraction: animation.fraction,
     hasFrame: animation.hasFrame,
@@ -89,11 +113,6 @@ export function createAgentScenePresentation(source: Source) {
           : now
         : animation.scanReadyAt(ids, now);
     },
-    clear() {
-      clearPending();
-      animation.clear();
-      wasActive = false;
-      source.setReveals?.([]);
-    },
+    clear,
   };
 }

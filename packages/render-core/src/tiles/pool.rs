@@ -58,7 +58,7 @@ pub const TILE_POOL_BYTES: usize = 256 * 1024 * 1024;
 /// marker like `u32` in tests).
 pub struct TexturePool<T> {
     /// Cached tile → its texture handle. Size is bounded by `capacity`.
-    textures: HashMap<Tile, T>,
+    textures: HashMap<Tile, Option<T>>,
     /// VRAM budget in BYTES. The derived slot capacity is `budget_bytes / TILE_BYTES`.
     budget_bytes: usize,
     /// The viewport center tile used as the origin for farthest-eviction distance.
@@ -108,28 +108,24 @@ impl<T> TexturePool<T> {
     /// exceeds the budget. Returns a reference to the (existing or freshly inserted)
     /// handle.
     pub fn acquire(&mut self, tile: Tile, make: impl FnOnce() -> T) -> &T {
-        if !self.textures.contains_key(&tile) {
-            // Adding a new tile costs one slot. Evict the farthest tile while the
-            // pool is full, so that after the insert `len()` is still `<= capacity`
-            // and `byte_usage()` never exceeds the budget. `capacity().max(1)`
-            // guards a pathological sub-one-tile budget: we always allow at least
-            // the one tile being acquired rather than spinning the eviction loop on
-            // a capacity of 0 (real budgets are ≥ one tile, so this never bites).
-            let cap = self.capacity().max(1);
-            while self.textures.len() >= cap {
-                self.evict_farthest();
-            }
-            self.textures.insert(tile, make());
+        if !self.contains(tile) {
+            self.reclaim_slot();
         }
-        // Safe: just inserted or already present.
-        self.textures
-            .get(&tile)
-            .expect("tile present after acquire")
+        self.textures.entry(tile).or_default().get_or_insert_with(make)
     }
 
-    /// Whether `tile` currently has a cached texture.
+    /// Whether this tile has a drawable result, including known transparency.
     pub fn contains(&self, tile: Tile) -> bool {
         self.textures.contains_key(&tile)
+    }
+
+    /// No drawing can reach this cell. Keep its coverage and discard its GPU
+    /// allocation. Empty entries share the ordinary eviction and invalidation rules.
+    pub(crate) fn mark_transparent(&mut self, tile: Tile) {
+        if !self.contains(tile) {
+            self.reclaim_slot();
+        }
+        self.textures.insert(tile, None);
     }
 
     /// Explicitly drop `tile`'s cached texture, returning the evicted handle if it
@@ -138,7 +134,7 @@ impl<T> TexturePool<T> {
     /// stale-factor texture showing outdated content is dropped immediately, not
     /// just LRU-aged. No-op (returns `None`) for an untracked tile.
     pub fn remove(&mut self, tile: Tile) -> Option<T> {
-        self.textures.remove(&tile)
+        self.textures.remove(&tile).flatten()
     }
 
     /// Drop EVERY cached texture handle. The handles are owned (a GPU `Surface` in
@@ -152,7 +148,7 @@ impl<T> TexturePool<T> {
 
     /// Read the cached handle for `tile`, if present.
     pub fn get(&self, tile: Tile) -> Option<&T> {
-        self.textures.get(&tile)
+        self.textures.get(&tile).and_then(Option::as_ref)
     }
 
     /// Mutably read the cached handle for `tile`, if present. Needed by D.5's
@@ -160,7 +156,7 @@ impl<T> TexturePool<T> {
     /// take `&mut self`. Does NOT acquire/evict — the tile must already be cached
     /// (acquire first).
     pub fn get_mut(&mut self, tile: Tile) -> Option<&mut T> {
-        self.textures.get_mut(&tile)
+        self.textures.get_mut(&tile).and_then(Option::as_mut)
     }
 
     /// Number of cached tiles. Always `<= capacity()`.
@@ -173,9 +169,9 @@ impl<T> TexturePool<T> {
         self.textures.is_empty()
     }
 
-    /// Current VRAM usage in bytes: `len() * TILE_BYTES`. Always `<= budget_bytes`.
+    /// GPU texture bytes. Known-transparent cells use only bounded map entries.
     pub fn byte_usage(&self) -> usize {
-        self.textures.len() * TILE_BYTES
+        self.textures.values().filter(|entry| entry.is_some()).count() * TILE_BYTES
     }
 
     /// Evict the cached tile farthest (Chebyshev) from the current viewport center.
@@ -190,7 +186,7 @@ impl<T> TexturePool<T> {
             .keys()
             .copied()
             .max_by_key(|&tile| (chebyshev(tile, center), tile.0, tile.1));
-        victim.map(|victim| {
+        victim.and_then(|victim| {
             let surface = self.textures.remove(&victim);
             // METRICS (8a.1): one farthest-from-view eviction this frame. Pure
             // observability — same contract as the save-layer tally.
@@ -225,7 +221,7 @@ impl<T> TexturePool<T> {
     /// made room via [`reclaim_slot`]. Pairs with the recycle path so a reused
     /// surface re-enters the map under its new tile key.
     pub fn insert_directly(&mut self, tile: Tile, surface: T) {
-        self.textures.insert(tile, surface);
+        self.textures.insert(tile, Some(surface));
     }
 }
 
