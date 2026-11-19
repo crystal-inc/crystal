@@ -163,22 +163,24 @@ export class ContainerLabelPreparation {
       let hasInstances = false;
       // The same nodes, in the same order, as the effective scene's — without
       // projecting a large page through the overlay first. A node's type is
-      // the committed one whatever the overlay says, and only a type that
+      // unchanged except when a ghost replaces it, and only a type that
       // holds children and shows a label can be a candidate; only an instance
       // contributes a component source. Everything else is skipped on its
       // committed value alone, unless the overlay patches it (a patch may add
       // a component). Ghosts follow, as the overlay enumerates them.
       const overridden = new Set(ctx.localScene.overriddenIds());
+      const ghosts = new Set(ctx.localScene.ghostIds());
       const committedNodes = committed.getAllNodes();
       const examined = function* (): Iterable<string> {
         for (const [id, node] of committedNodes)
           if (
             labelCapableType(node) ||
             hasComponent(node, 'instance') ||
-            overridden.has(id)
+            overridden.has(id) ||
+            ghosts.has(id)
           )
             yield id;
-        for (const id of ctx.localScene.ghostIds())
+        for (const id of ghosts)
           if (!committedNodes.has(id)) yield id;
       };
       for (const id of examined()) {

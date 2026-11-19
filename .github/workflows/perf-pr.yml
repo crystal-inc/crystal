@@ -81,11 +81,18 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Check agent geometry and look work during canvas edits
+      - name: Check agent geometry, presentation and font work during canvas edits
         if: steps.scope.outputs.run == 'true'
-        run: >-
-          pnpm --filter @repo/product exec vitest run
-          __tests__/features/agent/local/editor-requests/liveLocalLook.dom.test.ts
+        run: |
+          pnpm --filter @repo/product exec vitest run \
+            __tests__/features/agent/local/editor-requests/liveLocalLook.dom.test.ts \
+            __tests__/features/agent/local/editor-requests/measureLocalGeometry.test.ts \
+            __tests__/features/agent/agentCanvasPresentation.dom.test.ts \
+            __tests__/features/workspace-preview/generation/previewFontSource.test.ts
+          pnpm --filter @repo/engine exec vitest run __tests__/geometry/affine.test.ts
+          pnpm --filter @repo/renderer exec vitest run __tests__/geometry-projection/dependencyGraph.test.ts __tests__/geometry-projection/invariants/dependencyGraphOrder.invariants.test.ts
+          pnpm --filter @repo/crystal-format exec vitest run __tests__/model/attrs.test.ts
+          pnpm --filter @repo/renderer exec vitest run __tests__/render-core/RenderCoreCanvasEngine.test.ts -t 'reflows a ready font'
 
       # crystal is private: an unauthenticated fetch fails every run. A 404
       # from the refs API means "not recorded yet" (normal); any other

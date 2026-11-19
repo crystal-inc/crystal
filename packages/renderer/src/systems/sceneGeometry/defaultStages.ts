@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import {
   getParentingConfig,
   hasComponent,
@@ -11,6 +12,8 @@ import {
   getNodeConstraints,
   hasAutoLayout,
   resolveFlexLayout,
+  settleNestedFlexLayout,
+  type FlexBoxChange,
   resolveConstraints,
   type ConstraintChildInput,
 } from '@repo/engine/layout';
@@ -300,7 +303,8 @@ export function projectOrderedAutoLayout(
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
   const isEffectivelyVisible = createVisibilityReader(effective);
-  for (const frameId of bottomUpIds) {
+  let nestedAllocationChanged = false;
+  const solve = (frameId: string, changed?: FlexBoxChange<string>): boolean => {
     const frame = effective.getNode(frameId);
     const flexLayout = frame?.components.children?.flexLayout;
     if (frame && flexLayout && isEffectivelyVisible(frameId)) {
@@ -348,7 +352,7 @@ export function projectOrderedAutoLayout(
       }
       const parentId = effective.getParentId(frameId);
       const parentLayout = parentId
-        ? effective.getNode(parentId)?.components.children?.flexLayout ?? null
+        ? (effective.getNode(parentId)?.components.children?.flexLayout ?? null)
         : null;
       const authored = createRuntimeFlexState(
         frame,
@@ -473,33 +477,51 @@ export function projectOrderedAutoLayout(
         if (
           !geometryValueEqual(frame.components.transform, resolution.container)
         ) {
-          setDesiredTransform(
-            plan,
+          const next = {
+            ...frame.components.transform,
+            ...resolution.container,
+          };
+          changed?.(
             frameId,
-            {
-              ...frame.components.transform,
-              ...resolution.container,
-            },
-            true,
+            parentId ?? null,
+            frame.components.transform,
+            next,
           );
+          setDesiredTransform(plan, frameId, next, true);
         }
         for (const [childId, position] of resolution.items) {
           const child = effective.getNode(childId);
           if (!child) continue;
           const current = child.components.transform;
           if (!geometryValueEqual(current, position)) {
-            setDesiredTransform(
-              plan,
-              childId,
-              { ...current, ...position },
-              true,
-            );
+            const next = { ...current, ...position };
+            if (
+              child.components.children?.flexLayout &&
+              (current.width !== next.width || current.height !== next.height)
+            )
+              nestedAllocationChanged = true;
+            changed?.(childId, frameId, current, next);
+            setDesiredTransform(plan, childId, next, true);
           }
         }
       }
     }
-  }
-  return plan;
+    return true;
+  };
+  for (const id of bottomUpIds) solve(id);
+  if (!nestedAllocationChanged) return plan;
+
+  // A parent allocated space after its child was solved bottom-up. Resolve
+  // those dependencies within this stage so other stages see the full descent.
+  // Keep the first sweep for the outer multi-stage cycle diagnostic if this
+  // Flex island oscillates.
+  const firstSweep = new Map(plan);
+  const containers = bottomUpIds.filter(
+    (id) => read.getNode(id)?.components.children?.flexLayout,
+  );
+  return settleNestedFlexLayout(containers, solve).converged
+    ? plan
+    : firstSweep;
 }
 
 const autoLayoutStage: GeometryStage = {
@@ -553,38 +575,35 @@ const groupResizeStage: GeometryStage = {
           ? transform.height / baseTransform.height
           : 1;
       if (scaleX === 1 && scaleY === 1) continue;
-      const visit = (parentId: string): void => {
-        for (const childId of baseRead.getChildIds(parentId)) {
-          const baseChild = baseRead.getNode(childId);
-          if (!baseChild) continue;
-          const childTransform = baseChild.components.transform;
-          if (context.reportOutput)
-            for (const [axis, dimension, position] of [
-              ['inline', 'width', 'x'],
-              ['block', 'height', 'y'],
-            ] as const) {
-              reportFields(
-                context.reportOutput,
-                childId,
-                [dimension, position],
-                [
-                  { nodeId: id, quantity: `allocated-${axis}` },
-                  { nodeId: childId, quantity: `allocated-${axis}` },
-                  { nodeId: childId, quantity: `position-${axis}` },
-                ],
-              );
-            }
-          setDesiredTransform(plan, childId, {
-            ...childTransform,
-            x: childTransform.x * scaleX,
-            y: childTransform.y * scaleY,
-            width: childTransform.width * scaleX,
-            height: childTransform.height * scaleY,
-          });
-          visit(childId);
-        }
-      };
-      visit(id);
+      visitSceneHierarchy(baseRead.getChildIds(id), (childId) => {
+        const baseChild = baseRead.getNode(childId);
+        if (!baseChild) return;
+        const childTransform = baseChild.components.transform;
+        if (context.reportOutput)
+          for (const [axis, dimension, position] of [
+            ['inline', 'width', 'x'],
+            ['block', 'height', 'y'],
+          ] as const) {
+            reportFields(
+              context.reportOutput,
+              childId,
+              [dimension, position],
+              [
+                { nodeId: id, quantity: `allocated-${axis}` },
+                { nodeId: childId, quantity: `allocated-${axis}` },
+                { nodeId: childId, quantity: `position-${axis}` },
+              ],
+            );
+          }
+        setDesiredTransform(plan, childId, {
+          ...childTransform,
+          x: childTransform.x * scaleX,
+          y: childTransform.y * scaleY,
+          width: childTransform.width * scaleX,
+          height: childTransform.height * scaleY,
+        });
+        return baseRead.getChildIds(childId);
+      });
     }
     return plan;
   },

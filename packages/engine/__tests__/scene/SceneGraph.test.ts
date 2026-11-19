@@ -1519,6 +1519,24 @@ describe('SceneGraph.replaceCollectionItems', () => {
 });
 
 describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () => {
+  it('checks shared ancestors once when publishing many moves into a nested frame', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    const ids = Array.from({ length: 32 }, (_, i) => `move-${i}`);
+    graph.batchUpdate(() => {
+      graph.addNode(makeFrame('outer'));
+      graph.addNode(makeFrame('inner'), 'outer');
+      for (const id of ids) graph.addNode(makeRect(id));
+    });
+    const read = vi.spyOn(yNodes.get('outer')!, 'get');
+    ydoc.transact(() => {
+      for (const id of ids) yNodes.get(id)!.set(SYS_PARENT_ID, 'inner');
+    });
+    const parentReads = read.mock.calls.filter(([key]) => key === SYS_PARENT_ID).length;
+    read.mockRestore();
+    expect(graph.getChildIds('inner')).toEqual(ids);
+    expect(parentReads).toBeLessThanOrEqual(1);
+  });
+
   it('publishes an inserted subtree without reading unrelated parent links', () => {
     const { graph, yNodes } = freshGraph();
     graph.addNode(makeFrame('existing'));
@@ -1626,6 +1644,24 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
       graph.addNode(makeRect('f'), 'existing', 1);
     });
     expect(graph.getChildIds('existing')).toEqual(['c', 'f', 'b']);
+  });
+
+  it('appends fresh siblings without searching the previously appended group', () => {
+    const { graph } = freshGraph();
+    const searches = vi.spyOn(Array.prototype, 'findIndex');
+    let siblingSearches: number;
+    try {
+      graph.batchUpdate(() => {
+        for (let i = 0; i < 128; i++) graph.addNode(makeRect(`append-${i}`));
+      });
+      siblingSearches = searches.mock.contexts.filter(
+        group => Array.isArray(group) && group[0]?.sysIndex !== undefined,
+      ).length;
+    } finally {
+      searches.mockRestore();
+    }
+    expect(siblingSearches).toBe(0);
+    expect(graph.getRootIds()).toHaveLength(128);
   });
 
   it('bulk append inside batchUpdate stays near-linear (10k roots well under the quadratic wall)', () => {

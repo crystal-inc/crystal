@@ -40,7 +40,7 @@ export function createRootResolver(
 ): (id: string) => string | undefined {
   const memo = new Map<string, string>();
   return (id) => {
-    const path: string[] = [];
+    const path = new Set<string>();
     let current = graph.getNode(id);
     let root: string | undefined;
     while (current !== undefined) {
@@ -49,13 +49,12 @@ export function createRootResolver(
         root = known;
         break;
       }
-      path.push(current.id);
+      if (path.has(current.id)) return undefined;
+      path.add(current.id);
       if (current.parentId === null) {
         root = current.id;
         break;
       }
-      // The graph projects hierarchy as a rooted forest; a guard all the same.
-      if (path.length > 10_000) return undefined;
       current = graph.getNode(current.parentId);
     }
     if (root !== undefined) for (const visited of path) memo.set(visited, root);

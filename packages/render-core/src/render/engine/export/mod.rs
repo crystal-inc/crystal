@@ -24,8 +24,10 @@ use crate::render::text::{text_paint_extent, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Kind;
+#[cfg(test)]
+use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::scene::shapes_pool::{
-    local_affine, SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
+    local_affine, SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource,
 };
 
 /// Format code as it crosses the FFI: `0` = PNG, `1` = JPEG, `2` = raw RGBA.
@@ -294,18 +296,8 @@ pub(super) fn selection_export_bounds(
     }
     let mut union: Option<(f32, f32, f32, f32)> = None;
     for &id in ids {
-        let mut parent = pool.get(id)?.parent;
-        let mut hops = 0;
-        while parent != ROOT_PARENT {
-            if selected.contains(&parent) || hops >= 10_000 {
-                return None;
-            }
-            let Some(shape) = pool.get(parent) else {
-                break;
-            };
-            parent = shape.parent;
-            hops += 1;
-        }
+        let mut parents = crate::scene::shapes_pool::parent_chain(pool, pool.get(id)?.parent);
+        if parents.any(|shape| selected.contains(&shape.id)) || parents.cyclic { return None; }
         let (x, y, w, h) = export_bounds(pool, modifiers, text_layout, id, contents_only)?;
         if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
             return None;
@@ -367,29 +359,11 @@ pub(super) fn parent_world_matrix(
     modifiers: &Modifiers,
     id: u32,
 ) -> Matrix {
-    let mut chain: Vec<u32> = Vec::new();
-    let mut current = match pool.get(id) {
-        Some(s) => s,
-        None => return Matrix::default(),
-    };
-    let mut hops = 0usize;
-    while current.parent != ROOT_PARENT && hops < 10_000 {
-        let Some(parent) = pool.get(current.parent) else {
-            break; // unknown ancestor (forward reference) — treat as root
-        };
-        chain.push(parent.id);
-        current = parent;
-        hops += 1;
-    }
-    // chain is nearest→farthest ancestor; compose root-down so the nearest
-    // ancestor applies last (matches `backdrop_world_matrix`).
+    let Some(shape) = pool.get(id) else { return Matrix::default() };
+    let chain: Vec<_> = crate::scene::shapes_pool::parent_chain(pool, shape.parent).collect();
     let mut world = Matrix::default();
-    for &node_id in chain.iter().rev() {
-        let Some(shape) = pool.get(node_id) else {
-            continue;
-        };
-        let eff = modifiers.effective_local(shape);
-        world = world * local_matrix(&eff);
+    for ancestor in chain.into_iter().rev() {
+        world = world * local_matrix(&modifiers.effective_local(ancestor));
     }
     world
 }

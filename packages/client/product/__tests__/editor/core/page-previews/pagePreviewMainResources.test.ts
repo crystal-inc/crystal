@@ -21,7 +21,7 @@ vi.mock('@repo/renderer', async (original) => ({
   getAllRegistered: () => residency.registered,
 }));
 vi.mock('@/features/workspace-preview/generation/previewFontSource', () => ({
-  editorPreviewFontSource: { ensureUsagesResident: residency.ensure },
+  editorPreviewFontSource: { ensureResident: residency.ensure },
 }));
 
 let doc: WorkspaceDoc | null = null;

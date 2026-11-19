@@ -375,6 +375,9 @@ export interface DirtyFlags {
    * only the committed scene has nothing to redo for them.
    */
   readonly overlayOnlyNodes?: ReadonlySet<string>;
+  /** Physical paragraphs requiring remeasurement after font registration. Their
+   * authored wire records are current unless a geometry stage writes a patch. */
+  readonly fontOnlyNodes?: Set<string>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

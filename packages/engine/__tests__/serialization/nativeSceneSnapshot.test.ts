@@ -284,8 +284,13 @@ describe('NativeSceneSnapshotV4', () => {
     const foreign = Object.freeze({ ...encoded, rootIds: ['root'] });
     const certified = parseNativeSceneSnapshot(foreign);
     expect(certified).not.toBe(foreign);
-    expect(parseNativeSceneSnapshot(certified)).toBe(certified);
-    expect(parseNativeSceneSnapshot(encoded)).toBe(encoded);
+    for (const snapshot of [certified, encoded]) {
+      const owned = parseNativeSceneSnapshot(snapshot);
+      expect(owned).not.toBe(snapshot);
+      expect(Object.isFrozen(owned)).toBe(true);
+      expect(owned.nodes).toBe(snapshot.nodes);
+      expect(owned.rootIds).toBe(snapshot.rootIds);
+    }
     const digest = hashNativeSceneSnapshot(certified);
     foreign.rootIds[0] = 'missing';
     expect(() => hashNativeSceneSnapshot(foreign)).toThrow();

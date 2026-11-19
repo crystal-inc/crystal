@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import { resizeNodeGeometry } from '@repo/engine/geometry';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type {
@@ -293,13 +294,14 @@ export function geometryPlansEqual(
 
 function collectSubtree(
   read: GeometryReadView,
-  id: string,
+  roots: readonly string[],
   result: Set<string>,
 ): void {
-  if (result.has(id) || !read.getNode(id)) return;
-  result.add(id);
-  for (const childId of read.getChildIds(id))
-    collectSubtree(read, childId, result);
+  visitSceneHierarchy(roots, (current) => {
+    if (result.has(current) || !read.getNode(current)) return;
+    result.add(current);
+    return read.getChildIds(current);
+  });
 }
 
 export function collectGeometryInvalidation(
@@ -309,12 +311,11 @@ export function collectGeometryInvalidation(
 ): Set<string> {
   const result = new Set<string>();
   if (!invalidatedIds || invalidatedIds.length === 0) {
-    for (const rootId of read.getRootIds())
-      collectSubtree(read, rootId, result);
+    collectSubtree(read, read.getRootIds(), result);
     return result;
   }
   for (const seed of [...new Set(invalidatedIds)].sort(compareIds)) {
-    collectSubtree(read, seed, result);
+    collectSubtree(read, [seed], result);
     let parentId = read.getParentId(seed);
     let current = parentId ? read.getNode(parentId) : undefined;
     while (current) {

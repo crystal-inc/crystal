@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use skia_safe::Rect;
 
-use crate::scene::shape::Shape;
+use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 
 // ── Sub-pixel node skip (8c.2 — geometry LOD) ────────────────────────────────
@@ -57,6 +57,15 @@ const SUB_PX_THRESHOLD: f32 = 1.0;
 pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> bool {
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
+    }
+    // Both the authored body and the variant root are contained by the full
+    // painted footprint. A visible-sized box already rules out subpixel culling.
+    let mut size = s.w.max(s.h);
+    if let Some(variant) = s.instance_variant.filter(|_| matches!(s.kind, Kind::Instance)).and_then(|id| pool.get(id)) {
+        size = size.max(variant.w.max(variant.h));
+    }
+    if size * factor >= SUB_PX_THRESHOLD {
+        return false;
     }
     // Resolved through an instance to its variant: a small instance whose
     // variant casts a large shadow is not a sub-pixel leaf.
@@ -155,8 +164,7 @@ pub(super) fn rects_touch(a: Rect, b: Rect) -> bool {
 /// pushes its clip. Including every ancestor guarantees the DFS path from a root
 /// down to each candidate is fully in `relevant`, so no candidate is unreachable.
 ///
-/// A hop cap mirrors `parent_world_affine` — a malformed parent cycle (only
-/// constructible from a corrupt delta) can't wedge the walk. Self-ids are
+/// The visited set terminates malformed cycles. Self-ids are
 /// included (a candidate is trivially relevant). Pure over the pool; no Skia.
 pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> HashSet<u32> {
     #[cfg(debug_assertions)]
@@ -166,10 +174,9 @@ pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> Ha
     let mut relevant: HashSet<u32> = HashSet::with_capacity(candidates.len() * 2);
     for &candidate in candidates {
         let mut id = candidate;
-        let mut hops = 0usize;
         // Walk self → root, inserting each id. Stop at the first id already in
         // `relevant` (its ancestor chain was inserted by an earlier candidate),
-        // at root, at an unknown id (forward reference), or at the hop cap.
+        // at root or at an unknown id (forward reference).
         loop {
             if !relevant.insert(id) {
                 break; // already covered (chain shared with an earlier candidate)
@@ -177,11 +184,10 @@ pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> Ha
             let Some(shape) = pool.get(id) else {
                 break; // unknown id — forward reference, treat as a root
             };
-            if shape.parent == ROOT_PARENT || hops >= 10_000 {
+            if shape.parent == ROOT_PARENT {
                 break;
             }
             id = shape.parent;
-            hops += 1;
         }
     }
     relevant

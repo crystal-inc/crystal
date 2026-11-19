@@ -600,6 +600,24 @@ impl OccurrenceResolver {
             cursor.component_prop_refs = source.component_prop_refs;
             cursor.core_visible = source.visible;
             cursor.core_variant = source.instance_variant;
+            if let Some(scope) = cursor.scope.as_ref() {
+                // A lens can be inherited through thousands of unmodified
+                // descendants. Skip the phase machine when none of its inputs
+                // can change this occurrence. The scene visit is still charged.
+                let body = scope.inherited_body.is_some_and(|(parent, owner, root)| {
+                    cursor.id == root && self.records.contains_key(&(parent, owner))
+                });
+                let appearance = scope.appearance.is_some_and(|(root, _, _)| cursor.id == root);
+                let references = source.component_prop_refs.is_some_and(|refs| refs.iter().any(Option::is_some))
+                    && !indexed_values(pool, scope.values).is_empty();
+                if !body && !appearance && !references
+                    && !self.records.contains_key(&(scope.scope, cursor.id))
+                {
+                    self.spend(1)?;
+                    let values = scope.values;
+                    return complete_occurrence(pool, cursor, source, values, source.visible);
+                }
+            }
         }
         let Some(scope) = cursor.scope.as_ref() else {
             self.spend(1)?;

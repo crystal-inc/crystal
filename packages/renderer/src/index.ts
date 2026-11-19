@@ -320,6 +320,7 @@ export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActive
 export {
   onFontRegistered,
   getAllRegistered,
+  getRegisteredAllSubsets,
   isBundledFont,
   isCodepointCovered,
 } from './shapes/text/harfbuzzjs/fontRegistry';

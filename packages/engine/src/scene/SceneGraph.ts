@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from './visitSceneHierarchy';
 import { copyChangeFacts, scanEvents, type ObserverBatch } from './observerBatch';
 import { prepareYjsSubtreeTransfer } from './yjsSubtreeTransfer';
 import type {
@@ -666,20 +667,14 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   }
 
   /** Depth-first descendants under `id` (excluding the node itself). */
-  // TODO: Make this traversal and NodeIndex.collectDescendants stack-safe for
-  // very deep valid hierarchies; recursive walks can exceed the JS call stack.
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
-    const walk = (nodeId: string) => {
-      const children = this.getChildIds(nodeId);
-      for (const childId of children) {
-        const child = this.getNode(childId);
-        if (!child) continue;
-        out.push(child);
-        walk(childId);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.getChildIds(id), childId => {
+      const child = this.getNode(childId);
+      if (!child) return;
+      out.push(child);
+      return this.getChildIds(childId);
+    });
     return out;
   }
 
@@ -1871,17 +1866,19 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           return null;
       }
       if (op !== 'touched') continue;
-      // The new parent must not sit below the node: walk its raw chain as
-      // the batch left it. Ancestors the batch did not move are canonical.
-      let ancestor: unknown = parentId;
-      for (
-        let depth = 0;
-        typeof ancestor === 'string';
-        ancestor = rawParent(ancestor), depth += 1
-      ) {
-        if (ancestor === id || depth > 4096) return null;
-      }
       moves.set(id, parentId as string | null);
+    }
+    // Every changed link is in `moves`; every unchanged survivor still has
+    // its committed parent. Check the final forest once per visited ancestor.
+    const visited = new Map<string, string>();
+    for (const start of moves.keys()) {
+      let id: string | null = start;
+      while (id !== null && !visited.has(id)) {
+        visited.set(id, start);
+        const movedParent = moves.get(id);
+        id = movedParent === undefined ? this.shadow.get(id)!.parentId : movedParent;
+      }
+      if (id !== null && visited.get(id) === start) return null;
     }
     return moves;
   }

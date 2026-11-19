@@ -26,7 +26,7 @@ pub(crate) fn dependent_variant_roots(
         path.clear();
         let mut current = id;
         let mut complete = false;
-        for _ in 0..=10_000 {
+        for _ in 0..=pool.len() {
             if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current) {
                 pending.extend(pool.instances_of(current));
             }
@@ -158,7 +158,7 @@ impl ShapesPool {
             let Some(shape) = self.get(current) else {
                 break;
             };
-            if shape.parent == ROOT_PARENT || hops >= 10_000 {
+            if shape.parent == ROOT_PARENT || hops >= self.len() {
                 break;
             }
             current = shape.parent;
@@ -175,12 +175,7 @@ impl ShapesPool {
     /// UPSERT whose new parent's EXISTING chain already reaches `child_id`,
     /// planted by an earlier buffer). Self-parent (`new_parent_id == child_id`)
     /// is the trivial one-hop case. An unknown ancestor (forward reference) is
-    /// treated as root — same convention as `parent_world_affine` — so the
-    /// documented forward-parent-reference contract (a child upserted before its
-    /// parent) is unaffected. The hop cap mirrors `parent_world_affine`'s: it
-    /// can only be reached by an ALREADY-cyclic pool (impossible once this guard
-    /// is the sole write path — see `ShapesPool::remove`'s doc comment for the
-    /// defense-in-depth backstops downstream).
+    /// treated as a root. A valid parent chain cannot contain more shapes than the pool.
     pub fn would_create_parent_cycle(&self, child_id: u32, new_parent_id: u32) -> bool {
         if new_parent_id == child_id {
             return true;
@@ -194,8 +189,8 @@ impl ShapesPool {
             let Some(shape) = self.get(current) else {
                 return false;
             };
-            if hops >= 10_000 {
-                return false;
+            if hops >= self.len() {
+                return true;
             }
             current = shape.parent;
             hops += 1;

@@ -227,12 +227,6 @@ export class BatchSiblingAllocator {
       list = [];
       this.batchSiblingsCache.set(parentId, list);
     }
-    // A group seeded from the committed index already holds a node that is
-    // only changing place within it.
-    const present = this.lazySeeding.current
-      ? list.findIndex((entry) => entry.id === id)
-      : -1;
-    if (present >= 0) list.splice(present, 1);
     if (
       (parentId !== null && this.reorderedParents.has(parentId)) ||
       list.length === 0 ||

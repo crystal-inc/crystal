@@ -522,6 +522,30 @@ describe('live canvas chrome', () => {
     expect(f.loader.hidden).toBe(true);
   });
 
+  it('publishes label changes only when a working indicator moves, appears, or disappears', () => {
+    const f = fixture(false, 'native-window');
+    const tints = vi.spyOn(f.source, 'getTints');
+    f.refreshLabels();
+    expect(tints).not.toHaveBeenCalled();
+
+    f.store.notePending('s1', 'turn', ['frame'], 'p1', { frameWork: true });
+    expect(f.loader.hidden).toBe(false);
+    tints.mockClear();
+    f.refreshLabels();
+    expect(tints).not.toHaveBeenCalled();
+
+    const indicator = f.source.getWorkingIndicator('frame')!;
+    f.source.getWorkingIndicator = () => ({ ...indicator, opacity: 0.5 });
+    f.refreshLabels();
+    expect(tints).toHaveBeenCalledTimes(1);
+    f.source.getWorkingIndicator = () => null;
+    f.refreshLabels();
+    expect(f.loader.hidden).toBe(true);
+    expect(tints).toHaveBeenCalledTimes(2);
+    f.refreshLabels();
+    expect(tints).toHaveBeenCalledTimes(2);
+  });
+
   it('publishes a separately anchored loader for all ten concurrent assigned children', () => {
     const f = fixture(false, 'native-window');
     f.geometry.clear();

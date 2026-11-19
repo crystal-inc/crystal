@@ -9,7 +9,9 @@ use super::paint_bounds::{ContextMemo, PaintBoundsWalk};
 use super::providers::{DecodedAssets, RenderedInstances};
 use super::snapshot_variants::{InstancePropsHashes, ResolvedSnapshots};
 use super::{alloc_render_target, RenderState};
-use crate::render::paint::{paint_viewport, relevant_ids_for_tile, SceneRevealPlan, ViewportPaintPlan};
+use crate::render::paint::{
+    paint_viewport, relevant_ids_for_tile, SceneRevealPlan, ViewportPaintPlan,
+};
 use crate::render::{LodFlags, Viewport};
 use crate::scene::chrome_state::ChromeSceneReveal;
 use crate::scene::shape::Kind;
@@ -36,7 +38,7 @@ struct PreparedRegion {
     ids: Vec<u32>,
     scene: u64,
     viewport: [f32; 4],
-    region: Option<Region>,
+    regions: Option<Vec<Region>>,
 }
 
 struct Region {
@@ -44,6 +46,7 @@ struct Region {
     raster: IRect,
     viewport: Viewport,
     plan: ViewportPaintPlan,
+    instances: Vec<(u32, u32)>,
     pixels: Option<Pixels>,
 }
 
@@ -73,7 +76,8 @@ impl SceneRevealRegion {
             return false;
         }
         let vp = state.viewport;
-        let viewport = [vp.scale, vp.dpr, vp.surface_w, vp.surface_h];
+        let bake = state.bake_viewport();
+        let viewport = [bake.scale, bake.dpr, vp.surface_w, vp.surface_h];
         let scene = state.pool.scene_revision();
         if self.prepared.as_ref().is_none_or(|prepared| {
             prepared.scene != scene
@@ -92,44 +96,87 @@ impl SceneRevealRegion {
                 .map(|reveal| reveal.id)
                 .collect();
             self.prepared = Some(PreparedRegion {
-                region: Region::new(state, &ids),
+                regions: prepare_regions(state, &ids),
                 ids,
                 scene,
                 viewport,
             });
         }
-        let Some(region) = self.prepared.as_mut().and_then(|p| p.region.as_mut()) else {
+        let Some(regions) = self.prepared.as_mut().and_then(|p| p.regions.as_mut()) else {
             return false;
         };
-        let factor = vp.factor();
-        let pan = (vp.tx * factor, vp.ty * factor);
-        let output = Rect::from(region.output).with_offset(pan).round();
-        if !Rect::from(output).intersects(Rect::from_wh(vp.surface_w, vp.surface_h)) {
-            blit_visible(state, images, hashes, fast_mode, true);
-            return true;
-        }
-        let Some(tile_fast_mode) = region.tile_fast_mode(state) else {
-            return false;
+        // Use exactly the canonical tiles' sampling grid during continuous zoom.
+        // All outputs are prepared before the screen clip changes so failure can
+        // always fall back to the complete ordered draw.
+        let scale = vp.factor() / bake.factor();
+        let pan = (vp.tx * vp.factor(), vp.ty * vp.factor());
+        let project = |r: IRect| {
+            Rect::new(
+                r.left as f32 * scale + pan.0,
+                r.top as f32 * scale + pan.1,
+                r.right as f32 * scale + pan.0,
+                r.bottom as f32 * scale + pan.1,
+            )
         };
-        if !region.rasterize(state, images, hashes, tile_fast_mode) {
-            return false;
+        let screen = Rect::from_wh(vp.surface_w, vp.surface_h);
+        let visible = |region: &Region| project(region.output).intersects(screen);
+        let mut reveal = None;
+        for region in regions.iter_mut().filter(|r| visible(r)) {
+            // Rotated paths and clips inside an inline variant can depend on
+            // the raster target origin. A baked instance samples a fixed image.
+            if !region.instances.iter().all(|&(id, variant)| {
+                images.contains_key(&(variant, hashes.get(&id).copied().unwrap_or(0)))
+            }) {
+                return false;
+            }
+            let Some(tile_fast_mode) = region.tile_fast_mode(state) else {
+                return false;
+            };
+            if !region.rasterize(state, images, hashes, tile_fast_mode, &mut reveal) {
+                return false;
+            }
         }
         state.screen.canvas().save();
-        state.screen.canvas().clip_irect(output, ClipOp::Difference);
+        for region in regions.iter().filter(|r| visible(r)) {
+            state
+                .screen
+                .canvas()
+                .clip_irect(project(region.output).round(), ClipOp::Difference);
+        }
         blit_visible(state, images, hashes, fast_mode, true);
         let canvas = state.screen.canvas();
         canvas.restore();
-        canvas.save();
-        canvas.clip_irect(output, ClipOp::Intersect);
-        let image = region.pixels.as_mut().unwrap().surface.image_snapshot();
-        canvas.draw_image_rect_with_sampling_options(
-            &image,
-            None,
-            Rect::from(region.raster).with_offset(pan),
-            SamplingOptions::from(FilterMode::Linear),
-            &Paint::default(),
-        );
-        canvas.restore();
+        for region in regions.iter_mut().filter(|r| visible(r)) {
+            canvas.save();
+            canvas.clip_irect(project(region.output).round(), ClipOp::Intersect);
+            let image = region.pixels.as_mut().unwrap().surface.image_snapshot();
+            // Canonical tile edges clamp their linear sampler. A continuous
+            // patch crossing a tile would otherwise blend through that edge
+            // during a fractional pan or zoom.
+            let tile_size = crate::tiles::grid::TILE_SIZE as i32;
+            let raster = region.raster;
+            let paint = Paint::default();
+            let sampling = SamplingOptions::from(FilterMode::Linear);
+            for row in raster.top.div_euclid(tile_size)..=(raster.bottom - 1).div_euclid(tile_size)
+            {
+                for col in
+                    raster.left.div_euclid(tile_size)..=(raster.right - 1).div_euclid(tile_size)
+                {
+                    let tile =
+                        IRect::from_xywh(col * tile_size, row * tile_size, tile_size, tile_size);
+                    let part = IRect::intersect(&raster, &tile).unwrap();
+                    let src = Rect::from(part.with_offset((-raster.left, -raster.top)));
+                    canvas.draw_image_rect_with_sampling_options(
+                        &image,
+                        Some((&src, skia_safe::canvas::SrcRectConstraint::Strict)),
+                        project(part),
+                        sampling,
+                        &paint,
+                    );
+                }
+            }
+            canvas.restore();
+        }
         true
     }
 }
@@ -138,9 +185,6 @@ fn can_reuse_canonical_tiles(state: &RenderState) -> bool {
     if !state.modifiers.is_empty()
         || state.direct_modifier_paint
         || state.compositor_translation.is_some()
-        || state.grid.has_dirty()
-        || !state.rebake_tiles.is_empty()
-        || state.pool.instance_count() > 0
         // A slice's screen-sized border can reach into the crop from outside
         // its indexed bounds.
         || state.pool.has_slice_guides()
@@ -150,46 +194,113 @@ fn can_reuse_canonical_tiles(state: &RenderState) -> bool {
     {
         return false;
     }
-    // Ready means every screen tile has the current pixels and scale,
-    // including newly exposed areas after pans and failed/evicted bakes.
-    current_tiles_cover_view(state)
+    // At live density the blitter already removes superseded levels.
+    if current_tiles_cover_view(state) {
+        return true;
+    }
+    let bake = state.bake_viewport();
+    let factor = bake.factor();
+    // Mixed generations have different sampling grids. Only use a complete,
+    // uniform visible level. The caller verifies current scene-content readiness.
+    factor.is_finite()
+        && factor > 0.
+        && state.viewport.factor().is_finite()
+        && state.viewport.factor() > 0.
+        && state.bake_factors.values().all(|&f| f == factor)
+        && world_to_tiles(
+            &super::tile_space::screen_world_rect(&bake),
+            bake.scale,
+            bake.dpr,
+        )
+        .tiles()
+        .all(|tile| state.textures.contains(tile))
 }
 
-impl Region {
-    fn new(state: &RenderState, ids: &[u32]) -> Option<Self> {
-        let vp = state.viewport;
-        let factor = vp.factor();
-        let mut ink = Rect::default();
-        for (index, node) in PaintBoundsWalk::new(&state.pool, &state.modifiers, ids).enumerate() {
-            if index == MAX_SUBTREE_NODES {
-                return None;
+fn prepare_regions(state: &RenderState, ids: &[u32]) -> Option<Vec<Region>> {
+    // A source reveal can change a remote instance (including swaps). This
+    // compositor only replaces the authored subtrees' physical bounds.
+    if !state.pool.revealed_variants(ids.iter().copied()).is_empty() {
+        return None;
+    }
+    let vp = state.bake_viewport();
+    let mut outputs = Vec::new();
+    let mut remaining = MAX_SUBTREE_NODES;
+    for &id in ids {
+        let output = reveal_bounds(state, id, &mut remaining)?;
+        // Merge touching crops; the combined paint preserves authored order.
+        let mut merged = output;
+        let mut i = 0;
+        while i < outputs.len() {
+            if IRect::intersects(&merged.with_outset((1, 1)), &outputs[i]) {
+                merged = IRect::join(&merged, &outputs.swap_remove(i));
+                i = 0;
+            } else {
+                i += 1;
             }
-            let b = super::tiles::projected_paint_bounds(state, &node, &state.modifiers);
-            let rect = Rect::from_xywh(b.x * factor, b.y * factor, b.w * factor, b.h * factor);
-            if !rect.is_finite() {
-                return None;
-            }
-            ink.join(rect.with_outset((INK_GUARD_PX, INK_GUARD_PX)));
         }
-        // At larger coordinates f32 cannot represent the guard pixels.
-        if ink.is_empty()
-            || [ink.left, ink.top, ink.right, ink.bottom]
-                .into_iter()
-                .any(|coordinate| coordinate.abs() >= 8_388_608.)
-        {
-            return None;
-        }
-        let output: IRect = ink.round_out();
+        outputs.push(merged);
+    }
+    let max_area = MAX_VIEWPORT_SHARE
+        * (vp.surface_w * vp.surface_h).min(state.viewport.surface_w * state.viewport.surface_h);
+    let mut area = 0.;
+    let mut regions = Vec::with_capacity(outputs.len());
+    let mut remaining_candidates = MAX_PLAN_CANDIDATES;
+    for output in outputs {
         let raster = output.with_outset((SAMPLE_GUARD_PX, SAMPLE_GUARD_PX));
         if raster.width() <= 0
             || raster.height() <= 0
             || raster.width() > MAX_REGION_EDGE
             || raster.height() > MAX_REGION_EDGE
-            || (raster.width() * raster.height()) as f32
-                > vp.surface_w * vp.surface_h * MAX_VIEWPORT_SHARE
         {
             return None;
         }
+        area += (raster.width() * raster.height()) as f32;
+        if area > max_area {
+            return None;
+        }
+        regions.push(Region::new(
+            state,
+            output,
+            raster,
+            &mut remaining_candidates,
+        )?);
+    }
+    Some(regions)
+}
+
+fn reveal_bounds(state: &RenderState, id: u32, remaining: &mut usize) -> Option<IRect> {
+    let vp = state.bake_viewport();
+    let factor = vp.factor();
+    let mut ink = Rect::default();
+    for node in PaintBoundsWalk::new(&state.pool, &state.modifiers, &[id]) {
+        *remaining = remaining.checked_sub(1)?;
+        let b = super::tiles::projected_paint_bounds(state, &node, &state.modifiers);
+        let rect = Rect::from_xywh(b.x * factor, b.y * factor, b.w * factor, b.h * factor);
+        if !rect.is_finite() {
+            return None;
+        }
+        ink.join(rect.with_outset((INK_GUARD_PX, INK_GUARD_PX)));
+    }
+    // At larger coordinates f32 cannot represent the guard pixels.
+    if ink.is_empty()
+        || [ink.left, ink.top, ink.right, ink.bottom]
+            .into_iter()
+            .any(|coordinate| coordinate.abs() >= 8_388_608.)
+    {
+        return None;
+    }
+    Some(ink.round_out())
+}
+
+impl Region {
+    fn new(
+        state: &RenderState,
+        output: IRect,
+        raster: IRect,
+        remaining_candidates: &mut usize,
+    ) -> Option<Self> {
+        let vp = state.bake_viewport();
+        let factor = vp.factor();
         let world = Bounds {
             x: raster.left as f32 / factor,
             y: raster.top as f32 / factor,
@@ -197,16 +308,17 @@ impl Region {
             h: raster.height() as f32 / factor,
         };
         let mut candidates = state.grid.ids_in_world(&world);
-        if candidates.len() > MAX_PLAN_CANDIDATES {
-            return None;
-        }
+        *remaining_candidates = remaining_candidates.checked_sub(candidates.len())?;
         // The grid admits whole canonical cells. On a 2× viewport a small
         // region may share a cell with much of the screen. Intersect the ink
         // before closing over ancestors to keep those siblings out of the walk.
         let mut contexts = ContextMemo::new(&state.pool, &state.modifiers);
         candidates.retain(|&id| {
             contexts.projected_node(id).is_some_and(|node| {
-                bounds_overlap(&world, &super::tiles::projected_paint_bounds(state, &node, &state.modifiers))
+                bounds_overlap(
+                    &world,
+                    &super::tiles::projected_paint_bounds(state, &node, &state.modifiers),
+                )
             })
         });
         let relevant = relevant_ids_for_tile(&candidates, &state.pool);
@@ -238,6 +350,13 @@ impl Region {
                 surface_h: raster.height() as f32,
                 ..vp
             },
+            instances: relevant
+                .iter()
+                .filter_map(|&id| {
+                    let shape = state.pool.get(id)?;
+                    matches!(shape.kind, Kind::Instance).then_some((id, shape.instance_variant?))
+                })
+                .collect(),
             plan: ViewportPaintPlan::new(&relevant, &state.pool),
             pixels: None,
         })
@@ -250,7 +369,7 @@ impl Region {
         if state.fast_baked_tiles.is_empty() {
             return Some(false);
         }
-        let vp = state.viewport;
+        let vp = state.bake_viewport();
         use super::tile_space::screen_world_rect;
         let region = screen_world_rect(&self.viewport);
         let screen = screen_world_rect(&vp);
@@ -269,6 +388,7 @@ impl Region {
         images: &ResolvedSnapshots,
         hashes: &InstancePropsHashes,
         fast_mode: bool,
+        reveal: &mut Option<SceneRevealPlan>,
     ) -> bool {
         let lod = state.lod_flags;
         let pose = &state.chrome.scene_reveals;
@@ -310,7 +430,7 @@ impl Region {
             lod,
             fast_mode,
             &self.plan,
-            Some(&SceneRevealPlan::new(&state.pool, pose)),
+            Some(reveal.get_or_insert_with(|| SceneRevealPlan::new(&state.pool, pose))),
         );
         pixels.pose.clone_from(pose);
         pixels.lod = lod;
@@ -403,7 +523,11 @@ mod tests {
             &ResolvedSnapshots::new(),
             &InstancePropsHashes::default(),
             fast_mode,
-            ready,
+            if ready {
+                super::super::compose::VisibleRaster::Ready
+            } else {
+                super::super::compose::VisibleRaster::Incomplete
+            },
         );
         frame_metrics().paint_walk_nodes
     }
@@ -867,13 +991,123 @@ mod tests {
     }
 
     #[test]
+    fn animated_pixels_keep_the_canonical_sampler_at_tile_boundaries() {
+        let mut state = scene(1.);
+        state
+            .pool
+            .upsert(rect(400, 0, 487., 24., 50., 50., 0xFFBB44FF));
+        // A sharp color edge at the exact tile join. The front strips must stay
+        // identical while the larger shape behind them fades.
+        state
+            .pool
+            .upsert(rect(401, 0, 490., 30., 22., 32., 0xFF0000FF));
+        state
+            .pool
+            .upsert(rect(402, 0, 512., 30., 22., 32., 0x0011FFFF));
+        super::super::tiles::reindex_grid(&mut state);
+        warm(&mut state);
+        for (scale, tx) in [(1., -0.25), (1.06, -0.75)] {
+            state.viewport.scale = scale;
+            state.viewport.tx = tx;
+            state.chrome.scene_reveals.clear();
+            compose(&mut state, true);
+            let reference = pixels(&mut state);
+            reveal(&mut state, 400, 1., 0.5);
+            let visits = compose(&mut state, true);
+            assert!(visits < 12);
+            let animated = pixels(&mut state);
+            let x = ((512. + tx) * scale) as usize;
+            let y = (40. * scale) as usize;
+            let start = (y * SIZE.0 as usize + x - 3) * 4;
+            assert_eq!(&reference[start..start + 24], &animated[start..start + 24]);
+            assert_ne!(reference, animated, "the reveal below the strips must fade");
+        }
+    }
+
+    #[test]
+    fn distant_reveals_share_warm_tiles_across_pan_and_zoom_in_a_component_scene() {
+        let mut state = scene(1.);
+        let mut control = scene(1.);
+        for s in [&mut state, &mut control] {
+            let mut source = rect(401, 0, 1300., 30., 80., 60., 0xFFAA44FF);
+            source.kind = Kind::Frame;
+            s.pool.upsert(source);
+            s.pool.upsert(rect(402, 401, 8., 8., 32., 16., 0x1188AAFF));
+            let mut instance = rect(403, 0, 681., 407., 80., 60., 0);
+            instance.kind = Kind::Instance;
+            instance.instance_variant = Some(401);
+            s.pool.upsert(instance);
+            s.pool.upsert(rect(404, 0, 7., 8., 20., 18., 0x1133FFDF));
+            s.pool
+                .upsert(rect(405, 0, 922., 660., 32., 34., 0xEECC8890));
+            super::super::tiles::reindex_grid(s);
+            warm(s);
+        }
+        for opacity in [0., 0.5, 1.] {
+            state.chrome.scene_reveals = [404, 405]
+                .map(|id| ChromeSceneReveal {
+                    id,
+                    clip: 1.,
+                    opacity,
+                })
+                .to_vec();
+            for id in [404, 405] {
+                let mut shape = control.pool.get(id).unwrap().clone();
+                shape.opacity = opacity;
+                control.pool.upsert(shape);
+            }
+            super::super::tiles::reindex_grid(&mut control);
+            control.viewport.scale = 1.;
+            warm(&mut control);
+            for (scale, tx, ty) in [(1., 0., 0.), (1.05, -3.5, -1.25), (1.12, -12.25, -5.)] {
+                for s in [&mut state, &mut control] {
+                    s.viewport.scale = scale;
+                    s.viewport.tx = tx;
+                    s.viewport.ty = ty;
+                }
+                let visits = compose(&mut state, true);
+                assert!(visits < 12, "unrelated scene was repainted: {visits}");
+                assert_eq!(compose(&mut state, true), 0);
+                compose(&mut control, true);
+                assert_matches(
+                    &pixels(&mut state),
+                    &pixels(&mut control),
+                    &format!("separate outputs opacity={opacity}, scale={scale}"),
+                );
+            }
+        }
+        state.viewport = Viewport {
+            scale: 1.,
+            tx: 0.,
+            ty: 0.,
+            ..state.viewport
+        };
+        reveal(&mut state, 402, 1., 0.);
+        let visits = compose(&mut state, true);
+        let source_reveal = pixels(&mut state);
+        assert!(visits > 200, "source must also animate the remote instance");
+        compose(&mut state, false);
+        assert_matches(
+            &source_reveal,
+            &pixels(&mut state),
+            "remote source during animation",
+        );
+    }
+
+    #[test]
     fn unsafe_or_large_regions_use_direct_paint_and_recover_after_updates() {
         let mut state = scene(1.);
         reveal(&mut state, 1, 1., 0.);
         assert!(compose(&mut state, true) > 200, "large reveal");
         reveal(&mut state, 2, 1., 0.);
         state.viewport.scale = 1.05;
-        assert!(compose(&mut state, true) > 200, "stale scale");
+        // A neighboring live generation may overlap the animation's tiles at
+        // another sample density. The ordered painter owns that transition.
+        let old = alloc_render_target(&mut state.ctx, 512, 512).unwrap();
+        state.textures.insert_directly((20, 20), old);
+        state.bake_factors.insert((20, 20), 0.5);
+        assert!(compose(&mut state, true) > 200, "mixed bake scales");
+        super::super::tiles::drop_tile(&mut state, (20, 20));
         state.viewport.scale = 1.;
         super::super::tiles::drop_tile(&mut state, (0, 0));
         assert!(compose(&mut state, true) > 200, "missing tile");

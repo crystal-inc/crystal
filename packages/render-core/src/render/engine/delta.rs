@@ -192,14 +192,27 @@ impl RenderState {
         }
     }
 
+    fn validate_translation_after_scene_delta(&mut self) {
+        // The edit can place the group inside a newly referenced variant or
+        // program effect. Its dependent pixels now need live invalidation.
+        if self.direct_modifier_paint && !self.can_keep_translation_direct() {
+            self.invalidate_pending_modifiers();
+        }
+    }
+
     fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<bool, DeltaError> {
         // A direct paint plan owns structural data from one exact scene
         // revision. Release it at the mutation boundary, including rejected
         // deltas, so a large old scene is not retained until a later render.
         self.invalidate_paint_commands();
-        // Resolve modifier ancestry while the old graph is still intact. A delta
-        // can remove/reparent its seeds, including on partial body failure.
-        self.invalidate_pending_modifiers();
+        // Resolve old ownership before a removal/reparent. A screen-only drag
+        // has no live tile pixels to materialize. The direct painter includes
+        // the moving subtrees even if the edit adds a root outside the group.
+        if self.can_keep_translation_direct() {
+            self.present_translation_directly();
+        } else {
+            self.invalidate_pending_modifiers();
+        }
         // A scene mutation may change which component-property def-ids a variant
         // subtree references, whether one reads the backdrop, or what text it
         // draws, so the cached per-variant facts are stale — the passes that read
@@ -289,6 +302,7 @@ impl RenderState {
             for id in users {
                 super::program_effects::stamp_program_bleed(self, id);
             }
+            self.validate_translation_after_scene_delta();
             reindex_grid(self);
             self.baked_step = self.zoom_step;
             // A new id space: no program state belongs to a node of it.
@@ -342,6 +356,7 @@ impl RenderState {
             self.programs
                 .retain_node_states(id, self.program_users.programs_of(id));
         }
+        self.validate_translation_after_scene_delta();
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
@@ -514,7 +529,7 @@ mod tests {
         }
         while let Some(id) = pending.pop() {
             let mut current = id;
-            for _ in 0..=10_000 {
+            for _ in 0..=pool.len() {
                 if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current)
                 {
                     pending.extend(pool.instances_of(current));

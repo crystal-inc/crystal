@@ -1053,7 +1053,7 @@ pub(crate) fn run_thread(
                     dirty = false;
                 }
                 let claims_input = matches!(&message, Msg::FrameCommitPresented { .. });
-                if handle(
+                let changed = handle(
                     message,
                     &mut state,
                     &mut resize,
@@ -1065,9 +1065,9 @@ pub(crate) fn run_thread(
                     &mut presentations,
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
-                ) || prepared
-                {
-                    if !claims_input {
+                );
+                if changed || prepared {
+                    if changed && !claims_input {
                         presentations.supersede();
                     }
                     presentation.advance();
@@ -1320,8 +1320,11 @@ fn handle(
                 let _ = reply.send(0);
                 return false;
             }
-            let _ = reply.send(state.apply_deltas(&buf));
-            true
+            let (status, changed) = state.apply_deltas_with_change(&buf);
+            let _ = reply.send(status);
+            // A rejected delta may have applied an earlier record, so preserve
+            // the legacy redraw and retire any identity for the preceding state.
+            changed || status < 0
         }
         Msg::RegisterAnimationClip { id, bytes, reply } => {
             let registered = state.register_animation_clip(id, &bytes).is_ok();
@@ -1407,10 +1410,7 @@ fn handle(
             width,
             height,
             dpr,
-        } => {
-            state.set_viewport(x, y, scale, width, height, dpr);
-            true
-        }
+        } => state.set_viewport(x, y, scale, width, height, dpr),
         Msg::ResizeSurface {
             width,
             height,
@@ -1420,7 +1420,7 @@ fn handle(
                 resize(ctx, width, height)
             });
             let _ = reply.send(if ok { 0 } else { 3 });
-            true
+            ok
         }
         Msg::SetFastMode { on } => {
             state.set_fast_mode(on);
@@ -1446,18 +1446,9 @@ fn handle(
             bg_color,
             dot_color,
             pattern,
-        } => {
-            state.set_background(bg_color, dot_color, pattern as u8);
-            true
-        }
-        Msg::SetChrome { buf } => {
-            state.set_chrome(&buf);
-            true
-        }
-        Msg::SetModifier { id, tx, ty } => {
-            state.set_modifier(id, tx, ty);
-            true
-        }
+        } => state.set_background(bg_color, dot_color, pattern as u8),
+        Msg::SetChrome { buf } => state.set_chrome(&buf),
+        Msg::SetModifier { id, tx, ty } => state.set_modifier(id, tx, ty),
         Msg::SetModifierBox {
             id,
             x,
@@ -1467,18 +1458,9 @@ fn handle(
             rotation,
             skew,
             flip_horizontal,
-        } => {
-            state.set_modifier_box(id, x, y, w, h, rotation, skew, flip_horizontal);
-            true
-        }
-        Msg::SetModifierCorner { id, radii } => {
-            state.set_modifier_corner(id, radii);
-            true
-        }
-        Msg::CleanModifiers => {
-            state.clean_modifiers();
-            true
-        }
+        } => state.set_modifier_box(id, x, y, w, h, rotation, skew, flip_horizontal),
+        Msg::SetModifierCorner { id, radii } => state.set_modifier_corner(id, radii),
+        Msg::CleanModifiers => state.clean_modifiers(),
         Msg::SavedLayerCount { reply } => {
             let _ = reply.send(crate::render::paint::save_layer_count());
             false
@@ -1506,9 +1488,8 @@ fn handle(
             gpu.snapshot().pack(&mut gpu_buf);
             let mut present_buf = [0u8; NATIVE_PRESENT_METRICS_BYTES];
             present.snapshot().pack(&mut present_buf);
-            let history = present.display_history_bytes();
+            let (history, display_buf) = present.display_blocks();
             let bands = present.render_band_bytes();
-            let display_buf = present.display_bytes();
             let mut out = Vec::with_capacity(buf.len() + gpu_buf.len() + history.len() + bands.len() + display_buf.len() + present_buf.len());
             out.extend_from_slice(&buf);
             out.extend_from_slice(&gpu_buf);

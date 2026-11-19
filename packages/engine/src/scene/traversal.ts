@@ -102,21 +102,36 @@ export function hitTest(
     }
   }
 
-  for (let i = rootIds.length - 1; i >= 0; i--) {
-    const rootId = rootIds[i]!;
-    if (candidateBranches && !candidateBranches.has(rootId)) continue;
-    const hit = hitTestNode(
-      graph,
-      rootId,
-      worldPoint,
-      sliceOutlineTolerance,
-      fullHitIds,
-      candidateIds,
-      grabTolerance,
-      effectiveBox,
-      candidateBranches,
-    );
-    if (hit) return hit;
+  // Probe children in reverse paint order, then their parent. Keeping the
+  // sibling cursor allows a topmost hit to finish without enumerating its peers.
+  const stack: { ids: readonly string[]; next: number; parentHit: string | null }[] = [
+    { ids: rootIds, next: rootIds.length, parentHit: null },
+  ];
+  while (stack.length) {
+    const frame = stack[stack.length - 1]!;
+    let hitId: string | null;
+    if (frame.next === 0) {
+      stack.pop();
+      hitId = frame.parentHit;
+    } else {
+      const id = frame.ids[--frame.next]!;
+      if (candidateBranches && !candidateBranches.has(id)) continue;
+      const node = graph.getNode(id);
+      if (!node?.components.appearance.visible) continue;
+      hitId = !isInertContainer(node) && (!candidateIds || candidateIds.has(id)) ? id : null;
+      if (hasComponent(node, 'children') && (
+        !node.components.children.clipContent || nodeClipContainsPoint(node, nodeWorldAffine(graph, id), worldPoint)
+      )) {
+        const ids = autoLayoutPaintOrder(node, graph.getChildIds(id));
+        if (ids.length) {
+          stack.push({ ids, next: ids.length, parentHit: hitId });
+          continue;
+        }
+      }
+    }
+    if (hitId !== null && nodeHitDistance(graph, hitId, worldPoint, sliceOutlineTolerance, fullHitIds, grabTolerance, effectiveBox) <= grabTolerance) {
+      return hitId;
+    }
   }
   return null;
 }
@@ -187,63 +202,4 @@ export function nodeHitDistance(
   const { node: boxNode, worldAffine: boxAffine } = boxOf();
   const distance = nodeBoxDistance(boxNode, boxAffine, worldPoint);
   return distance > maxDistance ? Infinity : distance;
-}
-
-function hitTestNode(
-  graph: SceneGraphLike,
-  id: string,
-  worldPoint: Point,
-  sliceOutlineTolerance: number,
-  fullHitIds: ReadonlySet<string> | undefined,
-  candidateIds: ReadonlySet<string> | undefined,
-  grabTolerance: number,
-  effectiveBox: ((id: string) => EffectiveNodeBox | null) | undefined,
-  candidateBranches: ReadonlySet<string> | undefined,
-): string | null {
-  const node = graph.getNode(id);
-  if (!node || !node.components.appearance.visible) return null;
-
-  if (hasComponent(node, 'children')) {
-    const descendantsPassClip =
-      node.components.children.clipContent !== true ||
-      nodeClipContainsPoint(node, nodeWorldAffine(graph, id), worldPoint);
-    if (descendantsPassClip) {
-      const children = autoLayoutPaintOrder(node, graph.getChildIds(id));
-      for (let i = children.length - 1; i >= 0; i--) {
-        const childId = children[i]!;
-        if (candidateBranches && !candidateBranches.has(childId)) continue;
-        const hit = hitTestNode(
-          graph,
-          childId,
-          worldPoint,
-          sliceOutlineTolerance,
-          fullHitIds,
-          candidateIds,
-          grabTolerance,
-          effectiveBox,
-          candidateBranches,
-        );
-        if (hit) return hit;
-      }
-    }
-  }
-
-  if (isInertContainer(node)) return null;
-
-  // Skip this node's own work for a non-candidate — its affine walk AND its
-  // contour solve. A node outside the candidate set can't contain the point, so
-  // it can't be the hit. Recursion into children already happened above, so this
-  // only short-circuits THIS node.
-  if (candidateIds !== undefined && !candidateIds.has(id)) return null;
-
-  const distance = nodeHitDistance(
-    graph,
-    id,
-    worldPoint,
-    sliceOutlineTolerance,
-    fullHitIds,
-    grabTolerance,
-    effectiveBox,
-  );
-  return distance <= grabTolerance ? id : null;
 }

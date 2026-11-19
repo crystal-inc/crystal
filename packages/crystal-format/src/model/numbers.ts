@@ -13,14 +13,25 @@ export function canonicalNumber(value: number): number {
 
 /** Applies `canonicalNumber` to every number nested in a JSON-shaped value. */
 export function canonicalizeValue(value: CrystalAttrValue): CrystalAttrValue {
-  if (typeof value === 'number') return canonicalNumber(value);
+  return canonicalizeAttributeValue(value);
+}
+
+/** Report numeric rounding while projecting a live node for reuse by an editor request. */
+export function canonicalizeAttributeValue(value: number, onPrecisionLoss?: () => void): number;
+export function canonicalizeAttributeValue(value: CrystalAttrValue, onPrecisionLoss?: () => void): CrystalAttrValue;
+export function canonicalizeAttributeValue(value: CrystalAttrValue, onPrecisionLoss?: () => void): CrystalAttrValue {
+  if (typeof value === 'number') {
+    const rounded = canonicalNumber(value);
+    if (rounded !== value) onPrecisionLoss?.();
+    return rounded;
+  }
   if (Array.isArray(value)) {
-    return (value as readonly CrystalAttrValue[]).map(canonicalizeValue);
+    return (value as readonly CrystalAttrValue[]).map(item => canonicalizeAttributeValue(item, onPrecisionLoss));
   }
   if (value !== null && typeof value === 'object') {
     const out: Record<string, CrystalAttrValue> = {};
     for (const key of Object.keys(value).sort()) {
-      out[key] = canonicalizeValue((value as Record<string, CrystalAttrValue>)[key]!);
+      out[key] = canonicalizeAttributeValue((value as Record<string, CrystalAttrValue>)[key]!, onPrecisionLoss);
     }
     return out;
   }

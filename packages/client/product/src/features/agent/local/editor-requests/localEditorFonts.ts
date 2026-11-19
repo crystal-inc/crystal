@@ -1,7 +1,8 @@
-import { getAllRegistered } from '@repo/renderer';
+import { getAllRegistered, getRegisteredAllSubsets } from '@repo/renderer';
 import type { MeasurableFontFace } from '@repo/renderer/geometry-projection';
-import { fontTupleKey, scanDocFonts, scanTextNodeFonts } from '@repo/engine/nodes';
+import { fontTupleKey, scanDocFontUsages, scanTextNodeFonts, type UsedFontUsage } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
+import { measureDevWork } from '@repo/shared';
 import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
 
 /** One physical face the editor holds, with the content hash its registry computed. */
@@ -23,8 +24,8 @@ export interface LocalEditorFontFace {
  * design is measured and drawn with the faces the canvas draws it with.
  */
 export interface FontResourceSource {
-  /** Best effort: makes the faces `graph`'s text uses resident (cache, then the CDN). */
-  ensureResident(graph: Pick<SceneGraph, 'getAllNodes'>, signal?: AbortSignal): Promise<void>;
+  /** Best effort: makes the scanned faces and their Unicode subsets resident (cache, then the CDN). */
+  ensureResident(usages: readonly UsedFontUsage[], signal?: AbortSignal): Promise<void>;
   /** The resident faces of one tuple, the canonical (unsubsetted) face first. */
   faces(family: string, weight: number, italic: boolean): readonly LocalEditorFontFace[];
   /** The registry's text fallback faces. */
@@ -47,15 +48,13 @@ const asFace = (font: ReturnType<typeof getAllRegistered>[number]): LocalEditorF
 
 /** The editor's font residency: the same loader and registry the canvas uses. */
 export const editorFontResourceSource: FontResourceSource = {
-  ensureResident: (graph, signal) =>
+  ensureResident: (usages, signal) =>
     editorPreviewFontSource.ensureResident(
-      { sceneGraph: graph },
+      usages,
       signal ? { signal } : undefined,
     ),
   faces(family, weight, italic) {
-    const key = fontTupleKey(family, weight, italic);
-    return getAllRegistered()
-      .filter((font) => fontTupleKey(font.family, font.weight, font.italic) === key)
+    return getRegisteredAllSubsets(family, weight, italic)
       .map(asFace)
       .sort((left, right) =>
         (left.subsetTag ?? '').localeCompare(right.subsetTag ?? ''),
@@ -80,10 +79,10 @@ export async function collectSceneFonts(
   source: FontResourceSource,
   signal?: AbortSignal,
 ): Promise<SceneFonts> {
-  const used = scanDocFonts(graph);
+  const used = measureDevWork('agent.fonts.scan-text-usage', () => scanDocFontUsages(graph));
   if (used.length > 0) {
     try {
-      await source.ensureResident(graph, signal);
+      await source.ensureResident(used, signal);
     } catch {
       // Best effort: whatever is resident is used, the rest reported missing.
     }

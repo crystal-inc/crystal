@@ -201,11 +201,11 @@ fn project_subtrees_tiles(
     let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
     let dpr = 1.0;
 
-    // Composited group translation is applied after canonical tiles are drawn.
-    // Resource arrivals must reindex the same unshifted geometry those tiles
-    // contain, rather than moving the canonical grid a second time.
+    // Screen-only translations never enter cached tile pixels. Keep scene
+    // edits and resource arrivals on their committed coordinates even when the
+    // direct painter currently shows a translated subset of the scene.
     let committed_modifiers = crate::scene::modifiers::Modifiers::default();
-    let raster_modifiers = if state.compositor_translation.is_some() {
+    let raster_modifiers = if state.tiles_use_committed_geometry() {
         &committed_modifiers
     } else {
         &state.modifiers

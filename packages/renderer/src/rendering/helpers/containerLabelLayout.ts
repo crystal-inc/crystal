@@ -15,6 +15,7 @@ import type { PresenceProvider } from '../../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { effectiveWorldBox } from './effectiveWorldBox';
 import {
+  GRAB_HIT_PADDING,
   CONTAINER_LABEL_GAP_PX,
   CONTAINER_LABEL_HOVER_ALPHA,
   CONTAINER_LABEL_LINE_BOX_EM,
@@ -222,16 +223,9 @@ export interface LayoutContainerLabelsInputs {
   /** Measure the rendered extent of `text` at `fontSize` (CSS px). */
   measure: (text: string, fontSize: number) => LabelMeasure;
   /**
-   * The screen rectangle (CSS px, at `viewport`) labels are laid out for; a
-   * label anchored farther out than its own edge length is not laid out at
-   * all. Without it every label of the page is measured, truncated and
-   * collision-tested — on a page of thousands of containers, seconds of text
-   * measurement for names that are nowhere near the screen. The owner lays
-   * out again when the camera leaves the window it asked for.
-   *
-   * A label outside the window cannot suppress one inside it, so a chain of
-   * overlapping labels long enough to cross the window's margin may keep a
-   * label the whole-page pass would have dropped.
+   * The screen rectangle to cover in CSS pixels. Names outside it are laid
+   * out only when they can participate in an earlier collision influencing
+   * a name in the window.
    */
   window?: { x: number; y: number; width: number; height: number };
 }
@@ -285,6 +279,83 @@ export function prepareContainerLabels(
 
 /** Room for a label's own height and its gap off the edge it hangs from. */
 const LABEL_WINDOW_SLACK_PX = 64;
+
+function fitLabelToEdge(
+  name: string,
+  fontSize: number,
+  budget: number,
+  measure: LayoutContainerLabelsInputs['measure'],
+): string {
+  if (budget <= 0 || !name.trim()) return '';
+  if (budget >= measure(LABEL_ELLIPSIS, fontSize).width)
+    return truncateToWidth(name, budget, (s) => measure(s, fontSize).width);
+  return measure(name, fontSize).width <= budget ? name : '';
+}
+
+/**
+ * Collision winners depend on higher-priority names, including chains that
+ * extend beyond the window. Walk priorities backwards to collect everything
+ * that can influence the window before measuring any text. The bounding
+ * rectangle may admit extra labels between two relevant footprints.
+ */
+function windowCandidates(
+  ordered: readonly PreparedContainerLabel[],
+  inputs: LayoutContainerLabelsInputs,
+  window: Bounds,
+): PreparedContainerLabel[] {
+  const padding = Math.SQRT2 * GRAB_HIT_PADDING;
+  let left = window.x - padding;
+  let right = window.x + window.width + padding;
+  let top = window.y - padding;
+  let bottom = window.y + window.height + padding;
+  const relevant: PreparedContainerLabel[] = [];
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const label = ordered[i]!;
+    const screen = projectBoxLabelPlacement(label.placement, inputs.viewport);
+    const { anchor, tangent, edgeLengthPx } = screen;
+    // A container name is start-aligned. Both the truncated name and any
+    // working indicator lie along this segment, offset by the label height.
+    const endX = anchor.x + tangent.x * edgeLengthPx;
+    const endY = anchor.y + tangent.y * edgeLengthPx;
+    let xMin = Math.min(anchor.x, endX) - LABEL_WINDOW_SLACK_PX;
+    let xMax = Math.max(anchor.x, endX) + LABEL_WINDOW_SLACK_PX;
+    let yMin = Math.min(anchor.y, endY) - LABEL_WINDOW_SLACK_PX;
+    let yMax = Math.max(anchor.y, endY) + LABEL_WINDOW_SLACK_PX;
+    if (xMax < left || xMin > right || yMax < top || yMin > bottom) continue;
+    if (
+      !inputs.workingFrameIds?.has(label.id) &&
+      (xMin < left || xMax > right || yMin < top || yMax > bottom)
+    ) {
+      // An ordinary name has the same footprint whichever other names were
+      // placed. Extend the search by its measured footprint only. Extending
+      // by frame edges would pull in an entire row of adjacent wide frames.
+      const display = getDisplayConfig(label.node);
+      const size = display.containerLabelFontSizePx;
+      const pill = display.containerLabelStyle === 'pill';
+      const padX = pill ? 2 * SECTION_LABEL_PILL_PAD_X_PX : 0;
+      const name = fitLabelToEdge(label.node.name, size, edgeLengthPx - padX, inputs.measure);
+      if (!name) continue;
+      const measured = inputs.measure(name, size);
+      const { aabb } = boxLabelBounds(screen, {
+        width: measured.width + padX,
+        height: pill
+          ? size * CONTAINER_LABEL_LINE_BOX_EM + 2 * SECTION_LABEL_PILL_PAD_Y_PX
+          : measured.height,
+      });
+      xMin = aabb.x;
+      xMax = aabb.x + aabb.width;
+      yMin = aabb.y;
+      yMax = aabb.y + aabb.height;
+      if (xMax < left || xMin > right || yMax < top || yMin > bottom) continue;
+    }
+    relevant.push(label);
+    left = Math.min(left, xMin);
+    right = Math.max(right, xMax);
+    top = Math.min(top, yMin);
+    bottom = Math.max(bottom, yMax);
+  }
+  return relevant.reverse();
+}
 
 /**
  * How interaction paints one label: whether it reads as selected or hovered,
@@ -450,19 +521,11 @@ export function layoutPreparedContainerLabels(
     placedAABBs.set(key, aabb);
   };
 
-  for (const { id, node, placement } of ordered) {
+  const candidates = window
+    ? windowCandidates(ordered, inputs, window)
+    : ordered;
+  for (const { id, node, placement } of candidates) {
     const screen = projectBoxLabelPlacement(placement, viewport);
-    if (window) {
-      // The name runs along its edge from the anchor: reach is one edge length.
-      const reach = screen.edgeLengthPx + LABEL_WINDOW_SLACK_PX;
-      if (
-        screen.anchor.x < window.x - reach ||
-        screen.anchor.x > window.x + window.width + reach ||
-        screen.anchor.y < window.y - reach ||
-        screen.anchor.y > window.y + window.height + reach
-      )
-        continue;
-    }
     const display = getDisplayConfig(node);
     const fontSize = display.containerLabelFontSizePx;
     const pill: ContainerLabelPill | null =
@@ -517,18 +580,7 @@ export function layoutPreparedContainerLabels(
     // canvas route to renaming one too; a frame that cannot be named from the
     // canvas because of its rotation is a frame that has lost a control.
     //
-    let text = '';
-    if (textBudget > 0 && node.name.trim()) {
-      if (textBudget >= measure(LABEL_ELLIPSIS, fontSize).width) {
-        text = truncateToWidth(
-          node.name,
-          textBudget,
-          (s) => measure(s, fontSize).width,
-        );
-      } else if (measure(node.name, fontSize).width <= textBudget) {
-        text = node.name;
-      }
-    }
+    let text = fitLabelToEdge(node.name, fontSize, textBudget, measure);
     if (!text && !workingIndicator) continue;
     const final = text
       ? measure(text, fontSize)

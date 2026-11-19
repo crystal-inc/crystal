@@ -466,6 +466,12 @@ fn zero_budget_resumes_while_reducing_many_inherited_override_layers() {
                 kind: Kind::Frame,
                 w: 1.0,
                 h: 1.0,
+                fills: vec![Fill {
+                    visible: true,
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    paint: Paint::Solid { rgba: 0xff0000ff },
+                }],
                 ..Shape::default()
             });
         }
@@ -520,7 +526,106 @@ fn zero_budget_resumes_while_reducing_many_inherited_override_layers() {
         }
         assert!(steps < 512, "inherited override reduction did not converge");
     }
-    assert_eq!(state.export_status(request), ExportStatus::Completed);
+    assert_eq!(exported_pixel(&mut state, request), [255, 0, 0, 128]);
+}
+
+fn exported_pixel(state: &mut RenderState, request: ExportRequestId) -> [u8; 4] {
+    let artifact = match state.take_export_outcome(request) {
+        Some(ExportOutcome::Completed(artifact)) => artifact,
+        outcome => panic!("deeply nested export returned {outcome:?}"),
+    };
+    use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
+    let image = Image::from_encoded(Data::new_copy(&artifact.bytes)).expect("decode export");
+    let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+    let mut pixel = [0u8; 4];
+    assert!(image.read_pixels(&info, &mut pixel, 4, (0, 0), CachingHint::Allow));
+    pixel
+}
+
+#[test]
+fn deep_hierarchy_exports_frames_and_nested_component_overrides() {
+    const DEPTH: u32 = 12_000;
+    const FRAME: u32 = 1_000;
+    const INSTANCE: u32 = FRAME + DEPTH;
+    const LEAF: u32 = INSTANCE + DEPTH;
+    const LIBRARY: u32 = 9;
+    for components in [false, true] {
+        let Some(mut state) = state() else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        state.pool.upsert(Shape {
+            id: LIBRARY,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            visible: false,
+            ..Shape::default()
+        });
+        for level in 0..DEPTH {
+            let parent = if components {
+                LIBRARY
+            } else if level == 0 {
+                ROOT_PARENT
+            } else {
+                FRAME + level - 1
+            };
+            state.pool.upsert(Shape {
+                id: FRAME + level,
+                parent,
+                kind: Kind::Frame,
+                w: 1.,
+                h: 1.,
+                ..Shape::default()
+            });
+            if components {
+                let overrides = (level == 0).then(|| InstanceOverrides {
+                    hash: 42,
+                    records: vec![InstanceNodeOverride {
+                        source_id: LEAF,
+                        scope: (1..DEPTH).map(|level| INSTANCE + level).collect(),
+                        core_mask:
+                            crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+                        opacity: 0.5,
+                        ..Default::default()
+                    }],
+                });
+                state.pool.upsert(Shape {
+                    id: INSTANCE + level,
+                    kind: Kind::Instance,
+                    parent: if level == 0 {
+                        ROOT_PARENT
+                    } else {
+                        FRAME + level - 1
+                    },
+                    instance_variant: Some(FRAME + level),
+                    instance_overrides: overrides,
+                    ..Shape::default()
+                });
+            }
+        }
+        state.pool.upsert(Shape {
+            id: LEAF,
+            parent: FRAME + DEPTH - 1,
+            kind: Kind::Rect,
+            w: 1.,
+            h: 1.,
+            fills: vec![Fill {
+                visible: true,
+                opacity: 1.,
+                blend_mode: BlendMode::Normal,
+                paint: Paint::Solid { rgba: 0xff0000ff },
+            }],
+            ..Shape::default()
+        });
+        let request = begin_slice_export(&mut state);
+        let clock = InstantClock::default();
+        while state.export_step(100., &clock) != FrameType::Full {}
+        assert_eq!(state.export_status(request), ExportStatus::Completed, "depth {DEPTH}, components {components}");
+        assert_eq!(
+            exported_pixel(&mut state, request),
+            [255, 0, 0, if components { 128 } else { 255 }]
+        );
+    }
 }
 
 #[test]

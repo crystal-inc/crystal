@@ -60,6 +60,7 @@ import {
   clearValueSourceEntries,
 } from '@repo/engine/tokens';
 import {
+  visitSceneHierarchy,
   nodeSceneTargets,
   type SceneGraphLike,
   type SceneChangeFact,
@@ -264,7 +265,7 @@ function captureConstraintFrames(
 ): Map<string, ConstraintFrameSnapshot> {
   const frames = new Map<string, ConstraintFrameSnapshot>();
 
-  const visit = (frameId: string): void => {
+  visitSceneHierarchy([rootFrameId], (frameId) => {
     const node = graph.getNode(frameId);
     if (!node) return;
     const cfg = getParentingConfig(node);
@@ -284,7 +285,6 @@ function captureConstraintFrames(
         transform: { x: t.x, y: t.y, width: t.width, height: t.height },
         constraints: getNodeConstraints(child),
       });
-      visit(childId); // recurse — records nested constraining frames
     }
 
     frames.set(frameId, {
@@ -294,9 +294,8 @@ function captureConstraintFrames(
       },
       children,
     });
-  };
-
-  visit(rootFrameId);
+    return children.map((child) => child.id);
+  });
   return frames;
 }
 
@@ -1209,10 +1208,14 @@ export class TransformInteraction implements CanvasInteraction {
       }
     } else if (this.state.constraintFrames) {
       const frames = this.state.constraintFrames;
-      const cascade = (
-        frameId: string,
-        newSize: { width: number; height: number },
-      ): void => {
+      type Resize = {
+        frameId: string;
+        newSize: { width: number; height: number };
+      };
+      const resizedChildren = ({
+        frameId,
+        newSize,
+      }: Resize): Resize[] | void => {
         const snap = frames.get(frameId);
         if (!snap) return;
         constraintSizes.set(frameId, newSize);
@@ -1221,6 +1224,7 @@ export class TransformInteraction implements CanvasInteraction {
           newSize,
           snap.children,
         );
+        const children: Resize[] = [];
         for (const [childId, patch] of patches) {
           // A child the gesture is ALSO transforming owns its own box: it has a
           // scope patch of its own, and letting an ancestor's reflow land on it
@@ -1235,21 +1239,33 @@ export class TransformInteraction implements CanvasInteraction {
             childSnap &&
             (patch.width !== undefined || patch.height !== undefined)
           ) {
-            cascade(childId, {
-              width: patch.width ?? childSnap.oldSize.width,
-              height: patch.height ?? childSnap.oldSize.height,
+            children.push({
+              frameId: childId,
+              newSize: {
+                width: patch.width ?? childSnap.oldSize.width,
+                height: patch.height ?? childSnap.oldSize.height,
+              },
             });
           }
         }
+        return children;
       };
       for (const rootId of selectedIds) {
         const rootUpdate = normalizedUpdates.get(rootId);
         const rootSnap = frames.get(rootId);
         if (!rootUpdate || !rootSnap) continue;
-        cascade(rootId, {
-          width: rootUpdate.width ?? rootSnap.oldSize.width,
-          height: rootUpdate.height ?? rootSnap.oldSize.height,
-        });
+        visitSceneHierarchy(
+          [
+            {
+              frameId: rootId,
+              newSize: {
+                width: rootUpdate.width ?? rootSnap.oldSize.width,
+                height: rootUpdate.height ?? rootSnap.oldSize.height,
+              },
+            },
+          ],
+          resizedChildren,
+        );
       }
     }
     this.state.lastConstraintPatches = constraintPatches;

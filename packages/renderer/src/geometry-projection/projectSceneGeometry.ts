@@ -1,5 +1,5 @@
 import {
-  cloneNode,
+  cloneNodeSnapshot,
   type BaseNode,
   type TransformComponent,
 } from '@repo/engine/nodes';
@@ -20,7 +20,7 @@ import type {
   GeometryQuantityRef,
 } from '../systems/sceneGeometry/dependencyGraph';
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
-import { createCacheScope } from '@repo/shared';
+import { createCacheScope, measureDevWork } from '@repo/shared';
 
 const MAX_PUBLIC_DIAGNOSTIC_IDS = 1_024;
 const MAX_PUBLIC_DIAGNOSTIC_STAGES = 64;
@@ -300,17 +300,15 @@ export function assertProjectSceneGeometryOptions(
 function createClosedRead(
   graph: SceneGraphLike,
   allowedNodeIds: readonly string[],
+  sourceNodes: readonly BaseNode[],
 ): GeometryReadView {
   const allowed = new Set(allowedNodeIds);
   const nodes = new Map<string, BaseNode>();
-  for (const id of allowedNodeIds) {
-    const source = graph.getNode(id);
-    if (!source) throw new Error(`allowed node is missing: ${id}`);
-    const node = cloneNode(source, 'variant');
+  for (const [index, node] of cloneNodeSnapshot(sourceNodes).entries()) {
     if (node.parentId !== null && !allowed.has(node.parentId)) {
       node.parentId = null;
     }
-    nodes.set(id, node);
+    nodes.set(allowedNodeIds[index]!, node);
   }
   const childIds = new Map<string, readonly string[]>();
   for (const parentId of allowedNodeIds) {
@@ -699,16 +697,15 @@ function projectSceneGeometryUncached(
   graph: SceneGraphLike,
   options: ProjectSceneGeometryOptions,
 ): ProjectSceneGeometryResult {
-  assertProjectSceneGeometryOptions(options);
+  const sourceNodes: BaseNode[] = [];
+  const missingBounds: string[] = [];
   for (const id of options.allowedNodeIds) {
-    if (!graph.getNode(id)) throw new Error(`allowed node is missing: ${id}`);
-  }
-  const missingBounds = options.allowedNodeIds.filter((id) => {
     const node = graph.getNode(id);
-    return (
-      !node || readCompleteFiniteTransform(node.components.transform) === null
-    );
-  });
+    if (!node) throw new Error(`allowed node is missing: ${id}`);
+    sourceNodes.push(node);
+    if (readCompleteFiniteTransform(node.components.transform) === null)
+      missingBounds.push(id);
+  }
   if (missingBounds.length > 0) {
     return {
       ...resultIdentity(options),
@@ -728,7 +725,11 @@ function projectSceneGeometryUncached(
       ],
     };
   }
-  const read = createClosedRead(graph, options.allowedNodeIds);
+  const read = measureDevWork(
+    'geometry.explicit.snapshot',
+    () => createClosedRead(graph, options.allowedNodeIds, sourceNodes),
+    () => ({ nodes: sourceNodes.length }),
+  );
   const allowed = new Set(options.allowedNodeIds);
   let invalidStagePatchDetected = false;
   const invalidStagePatchIds = new Set<string>();
@@ -754,12 +755,12 @@ function projectSceneGeometryUncached(
             options.maxTextMeasurementBytesPerPass,
         }),
   });
-  const projected = projection.project(read, {
+  const projected = measureDevWork('geometry.explicit.solve', () => projection.project(read, {
     ...(options.invalidations === undefined
       ? {}
       : { invalidations: options.invalidations }),
     ...(options.maxTasks === undefined ? {} : { maxTasks: options.maxTasks }),
-  });
+  }));
   if (invalidStagePatchDetected) {
     return {
       ...resultIdentity(options),
@@ -874,11 +875,11 @@ export function projectSceneGeometry(
   options: ProjectSceneGeometryOptions,
 ): ProjectSceneGeometryResult {
   assertProjectSceneGeometryOptions(options);
-  for (const id of options.allowedNodeIds) {
-    if (!graph.getNode(id)) throw new Error(`allowed node is missing: ${id}`);
-  }
   if (!options.cache || options.cacheKey === undefined) {
     return projectSceneGeometryUncached(graph, options);
+  }
+  for (const id of options.allowedNodeIds) {
+    if (!graph.getNode(id)) throw new Error(`allowed node is missing: ${id}`);
   }
   const key = canonicalCacheKey(graph, options, options.cache);
   const cached = options.cache.get(key);

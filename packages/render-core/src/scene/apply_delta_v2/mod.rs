@@ -172,7 +172,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                             pool.get(shape.id).filter(|old| old.parent != shape.parent)
                         {
                             let mut current = old.parent;
-                            for _ in 0..=10_000 {
+                            for _ in 0..=pool.len() {
                                 if current == ROOT_PARENT {
                                     break;
                                 }
@@ -226,7 +226,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 // them. The engine invalidates these snapshots + repaints instances.
                 applied.dirty_variants.extend(pool.owning_variants_of(id));
                 let mut current = pool.get(id).map(|shape| shape.parent);
-                for _ in 0..=10_000 {
+                for _ in 0..=pool.len() {
                     let Some(ancestor) = current.filter(|&a| a != ROOT_PARENT) else {
                         break;
                     };

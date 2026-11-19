@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { populateModernBench } from '@/features/editor/bench/modern/populateModernBench';
 import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, createStandaloneTextFragment } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { applyPatch, diff, fromWorkspace, parse, print, restrictToRenderScope } from '@repo/crystal-format';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
@@ -613,6 +613,73 @@ it('measures the original request if a canonical edit lands during font residenc
       expect(ensureResident).toHaveBeenCalled();
       expect(f.graph.getNode('root')!.components.transform.x).toBe(120);
       expect(result).toEqual(reference);
+      expect(scratch).toHaveBeenCalledOnce();
+    } finally {
+      scratch.mockRestore();
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+it('compares a live look against the geometry produced by importing the request', async () => {
+  const f = await fixture();
+  try {
+    f.graph.updateComponent('root', 'transform', { x: 1.375 }, { preserveFractionalTransform: true });
+    f.request.crystal = print(fromWorkspace(f.doc));
+    expect(await f.render()).toMatchObject({ ok: true, geometryChangedIds: ['root'] });
+    expect(f.exportSelection).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
+
+it('measures auto-layout spacing at the precision carried by the request', async () => {
+  const f = await fixture();
+  try {
+    const source = parse(`<Crystal><Page id="${f.request.pageId}" name="Home">
+      <Frame id="root" w={200} h={100} layout="row" gap={10}>
+        <Rect id="a" w={30} h={30}/><Rect id="b" w={30} h={30}/>
+      </Frame></Page></Crystal>`, { mode: 'strict' });
+    await applyPatch(f.doc, diff(fromWorkspace(f.doc), source.doc), { label: 'Set layout', authority: { kind: 'user' } });
+    const layout = f.graph.getNode('root')!.components.children!.flexLayout!;
+    f.graph.updateComponent('root', 'children', {
+      flexLayout: { ...layout, distribution: { ...layout.distribution, gap: 10.1234567 } },
+    });
+    const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds: ['root'], crystal: print(fromWorkspace(f.doc)) };
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+    const expected = await measureLocalGeometry(request, deps);
+    expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(expected);
+  } finally {
+    await f.close();
+  }
+});
+
+it('honors a token reference introduced by parsing the exact scoped canvas print', async () => {
+  const f = await fixture();
+  try {
+    const label = createNode('text');
+    label.components.text!.doc = createStandaloneTextFragment({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{
+        type: 'text', text: 'Hello',
+        marks: [{ type: 'fontFamily', attrs: { value: '{brand.font}', tokenRef: null } }],
+      }] }],
+    });
+    f.graph.addNode(label, 'root');
+    const rootIds = ['root'];
+    const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds,
+      crystal: print(restrictToRenderScope(fromWorkspace(f.doc), { rootIds })) };
+    const parsed = parse(request.crystal, { mode: 'lenient' });
+    expect(parsed.diagnostics).toEqual([]);
+    expect(parsed.doc.nodes.get(label.id)?.attrs.bind).toEqual({
+      'text:fontFamily': { source: '{brand.font}' },
+    });
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+    const reference = await measureLocalGeometry(request, deps);
+    const scratch = vi.spyOn(WorkspaceDoc, 'createEphemeral');
+    try {
+      expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(reference);
       expect(scratch).toHaveBeenCalledOnce();
     } finally {
       scratch.mockRestore();

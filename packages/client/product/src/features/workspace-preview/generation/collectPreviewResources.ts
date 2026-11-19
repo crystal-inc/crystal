@@ -1,13 +1,14 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { findDocumentFonts } from '@repo/workspace/resources';
-import { fontTupleKey, nodeImageKeys, scanDocFonts } from '@repo/engine/nodes';
+import { fontTupleKey, nodeImageKeys, scanDocFontUsages } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
   createInstanceTreeWorkBudget,
   resolveInstanceTreeResult,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
-import type { PreviewFontPage, PreviewFontSource } from './previewFontSource';
+import type { PreviewFontSource } from './previewFontSource';
 import type {
   PreviewFontResource,
   PreviewImageResource,
@@ -16,6 +17,10 @@ import type {
 
 type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'loadImage'> &
   Partial<Pick<WorkspaceDoc, 'componentIndex'>>;
+
+interface PreviewResourcePage {
+  readonly sceneGraph: Pick<SceneGraphLike, 'getAllNodes'>;
+}
 
 export interface CollectPreviewResourcesOptions {
   /**
@@ -62,7 +67,7 @@ export async function collectPreviewResources(
 function occurrenceResourcePage(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'> & Partial<Pick<WorkspacePage, 'id'>>,
-): PreviewFontPage {
+): PreviewResourcePage {
   const instances = [...page.sceneGraph.getAllNodes().values()].filter(
     (node) => node.components.instance,
   );
@@ -94,7 +99,7 @@ function occurrenceResourcePage(
 
 async function collectImages(
   document: PreviewResourceDocument,
-  page: PreviewFontPage,
+  page: PreviewResourcePage,
   missing: 'throw' | 'report',
 ): Promise<{
   images: readonly PreviewImageResource[];
@@ -141,11 +146,11 @@ async function readImage(
 
 async function collectFonts(
   document: PreviewResourceDocument,
-  page: PreviewFontPage,
+  page: PreviewResourcePage,
   fonts: PreviewFontSource,
 ): Promise<readonly PreviewFontResource[]> {
   const embedded = embeddedFontsByTuple(document);
-  const used = scanDocFonts(page.sceneGraph);
+  const used = scanDocFontUsages(page.sceneGraph);
   const sourceFaces = [...embedded.values()].flat();
   for (const font of used) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
@@ -162,7 +167,7 @@ async function collectFonts(
     (font) =>
       !embedded.has(fontTupleKey(font.family, font.weight, font.italic)),
   );
-  if (missing.length > 0) await fonts.ensureResident(page);
+  if (missing.length > 0) await fonts.ensureResident(missing);
 
   const resolved: PreviewFontResource[] = [];
   for (const font of used) {

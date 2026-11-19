@@ -32,10 +32,22 @@ const FACTOR_EPS: f32 = 1e-3;
 
 pub(super) struct RetainedGeneration<I> {
     pub(super) factor: f32,
-    pub(super) tiles: HashMap<Tile, I>,
+    pub(super) tiles: HashMap<Tile, Option<I>>,
+    snapshots: usize,
 }
 
 impl<I> RetainedGeneration<I> {
+    /// Empty tiles still cover older generations, but only images consume VRAM.
+    fn retain(&mut self, mut keep: impl FnMut(Tile) -> bool) {
+        self.tiles.retain(|&tile, image| {
+            let keep = keep(tile);
+            if !keep && image.is_some() {
+                self.snapshots -= 1;
+            }
+            keep
+        });
+    }
+
     /// Whether this generation holds a tile at every key `world` overlaps — i.e.
     /// it paints the whole region.
     fn covers_rect(&self, world: &Bounds) -> bool {
@@ -67,9 +79,9 @@ impl<I> RetainedTiles<I> {
         self.generations.is_empty()
     }
 
-    /// Retained tiles across every generation.
-    pub(super) fn len(&self) -> usize {
-        self.generations.iter().map(|g| g.tiles.len()).sum()
+    /// Bounded by MAX_RETAINED_GENERATIONS, independent of the covered area.
+    pub(super) fn snapshot_count(&self) -> usize {
+        self.generations.iter().map(|g| g.snapshots).sum()
     }
 
     pub(super) fn clear(&mut self) {
@@ -81,7 +93,7 @@ impl<I> RetainedTiles<I> {
     }
 
     /// Every retained `(factor, tile, image)`, oldest generation first.
-    pub(super) fn entries(&self) -> impl Iterator<Item = (f32, Tile, &I)> {
+    pub(super) fn entries(&self) -> impl Iterator<Item = (f32, Tile, &Option<I>)> {
         self.generations.iter().flat_map(|g| {
             g.tiles
                 .iter()
@@ -96,19 +108,20 @@ impl<I> RetainedTiles<I> {
     pub(super) fn push_generation(
         &mut self,
         factor: f32,
-        tiles: impl IntoIterator<Item = (Tile, I)>,
+        tiles: impl IntoIterator<Item = (Tile, Option<I>)>,
     ) {
-        let tiles: HashMap<Tile, I> = tiles.into_iter().collect();
+        let tiles: HashMap<Tile, Option<I>> = tiles.into_iter().collect();
         if tiles.is_empty() {
             return;
         }
         for older in &mut self.generations {
             if (older.factor - factor).abs() <= FACTOR_EPS {
-                older.tiles.retain(|tile, _| !tiles.contains_key(tile));
+                older.retain(|tile| !tiles.contains_key(&tile));
             }
         }
         self.generations.retain(|g| !g.tiles.is_empty());
-        self.generations.push(RetainedGeneration { factor, tiles });
+        let snapshots = tiles.values().flatten().count();
+        self.generations.push(RetainedGeneration { factor, tiles, snapshots });
         while self.generations.len() > MAX_RETAINED_GENERATIONS {
             self.generations.remove(0);
         }
@@ -131,7 +144,7 @@ impl<I> RetainedTiles<I> {
             let (older, newer) = self.generations.split_at_mut(index + 1);
             let generation = &mut older[index];
             let factor = generation.factor;
-            generation.tiles.retain(|&tile, _| {
+            generation.retain(|tile| {
                 if !keep_visible(tile, factor) {
                     return false;
                 }
@@ -146,7 +159,9 @@ impl<I> RetainedTiles<I> {
     pub(super) fn remove(&mut self, factor: f32, tile: Tile) {
         for generation in &mut self.generations {
             if (generation.factor - factor).abs() <= FACTOR_EPS {
-                generation.tiles.remove(&tile);
+                if generation.tiles.remove(&tile).flatten().is_some() {
+                    generation.snapshots -= 1;
+                }
             }
         }
         self.generations.retain(|g| !g.tiles.is_empty());
@@ -157,10 +172,10 @@ impl<I> RetainedTiles<I> {
 mod tests {
     use super::*;
 
-    fn full(range: std::ops::RangeInclusive<i32>) -> Vec<(Tile, ())> {
+    fn full(range: std::ops::RangeInclusive<i32>) -> Vec<(Tile, Option<()>)> {
         range
             .clone()
-            .flat_map(|c| range.clone().map(move |r| ((c, r), ())))
+            .flat_map(|c| range.clone().map(move |r| ((c, r), Some(()))))
             .collect()
     }
 
@@ -173,7 +188,7 @@ mod tests {
         // Generation at factor 1 covers world [0, 1024)².
         retained.push_generation(1.0, full(0..=1));
         // The next settle only got ONE tile baked at factor 2 before moving on.
-        retained.push_generation(2.0, vec![((0, 0), ())]);
+        retained.push_generation(2.0, vec![((0, 0), Some(()))]);
         // World (700, 700) is only covered by the factor-1 generation.
         assert!(retained.covers_point(700.0, 700.0));
         assert_eq!(retained.generations().len(), 2);
@@ -182,7 +197,7 @@ mod tests {
     #[test]
     fn a_tile_drains_once_something_newer_paints_its_region() {
         let mut retained = RetainedTiles::default();
-        retained.push_generation(1.0, vec![((0, 0), ())]);
+        retained.push_generation(1.0, vec![((0, 0), Some(()))]);
         // Factor 2: (0..=1, 0..=1) is exactly world [0, 512)², the factor-1 tile.
         retained.push_generation(2.0, full(0..=1));
         retained.drain(|_, _| true, |_| false);
@@ -197,10 +212,10 @@ mod tests {
     #[test]
     fn a_partly_covered_tile_stays() {
         let mut retained = RetainedTiles::default();
-        retained.push_generation(1.0, vec![((0, 0), ())]);
-        retained.push_generation(2.0, vec![((0, 0), ())]);
+        retained.push_generation(1.0, vec![((0, 0), Some(()))]);
+        retained.push_generation(2.0, vec![((0, 0), Some(()))]);
         retained.drain(|_, _| true, |_| false);
-        assert_eq!(retained.len(), 2);
+        assert_eq!(retained.snapshot_count(), 2);
     }
 
     #[test]
@@ -208,24 +223,35 @@ mod tests {
         let mut retained = RetainedTiles::default();
         retained.push_generation(1.0, full(0..=1));
         retained.drain(|tile, _| tile == (0, 0), |_| false);
-        assert_eq!(retained.len(), 1);
+        assert_eq!(retained.snapshot_count(), 1);
     }
 
     #[test]
     fn returning_to_a_factor_replaces_its_older_keys() {
         let mut retained = RetainedTiles::default();
-        retained.push_generation(1.0, vec![((0, 0), 1), ((1, 0), 1)]);
-        retained.push_generation(1.0, vec![((0, 0), 2)]);
+        retained.push_generation(1.0, vec![((0, 0), Some(1)), ((1, 0), Some(1))]);
+        retained.push_generation(1.0, vec![((0, 0), Some(2))]);
         let mut entries: Vec<_> = retained.entries().map(|(_, t, &i)| (t, i)).collect();
         entries.sort();
-        assert_eq!(entries, vec![((0, 0), 2), ((1, 0), 1)]);
+        assert_eq!(entries, vec![((0, 0), Some(2)), ((1, 0), Some(1))]);
+    }
+
+    #[test]
+    fn transparent_coverage_outlives_its_superseded_snapshot() {
+        let mut retained = RetainedTiles::default();
+        retained.push_generation(1.0, vec![((0, 0), Some(())), ((1, 0), Some(()))]);
+        retained.push_generation(1.0, vec![((0, 0), None)]);
+        assert_eq!(retained.snapshot_count(), 1);
+        retained.remove(1.0, (1, 0));
+        assert_eq!(retained.snapshot_count(), 0);
+        assert!(retained.covers_point(0., 0.));
     }
 
     #[test]
     fn the_generation_count_is_bounded() {
         let mut retained = RetainedTiles::default();
         for step in 0..(MAX_RETAINED_GENERATIONS + 3) {
-            retained.push_generation(1.0 + step as f32, vec![((0, 0), ())]);
+            retained.push_generation(1.0 + step as f32, vec![((0, 0), Some(()))]);
         }
         assert_eq!(retained.generations().len(), MAX_RETAINED_GENERATIONS);
         assert_eq!(retained.generations()[0].factor, 4.0);

@@ -223,8 +223,30 @@ impl Program {
             metrics_growths: 0,
         };
         let mut active = ActivePath::default();
-        for &id in tree.children_of(0) {
-            program.compile_node(pass, tree, id, None, 1., 0, &selected, &mut active, cap)?;
+        // Emit preorder records and close each subtree after its last child.
+        let mut frames = vec![(None::<usize>, tree.children_of(0).iter(), 1.0)];
+        while let Some((parent, children, opacity)) = frames.last_mut() {
+            let Some(&id) = children.next() else {
+                if let Some(index) = *parent {
+                    program.nodes[index].end = program.nodes.len() - 1;
+                    active.leave(program.nodes[index].id);
+                }
+                frames.pop();
+                continue;
+            };
+            let shape = pass.pool.get(id)?;
+            if !shape.visible { continue; }
+            if !active.enter(id) { return None; }
+            let (parent, opacity) = (*parent, *opacity);
+            let children = tree.children_of(id);
+            let index = program.nodes.len();
+            let child_opacity = program.compile_node(pass, shape, parent, opacity, frames.len() - 1,
+                &selected, !children.is_empty(), cap)?;
+            if !program.nodes[index].fallback && !children.is_empty() {
+                frames.push((Some(index), children.iter(), child_opacity));
+            } else {
+                active.leave(id);
+            }
         }
         program.bytes = program
             .bytes
@@ -278,23 +300,15 @@ impl Program {
     fn compile_node(
         &mut self,
         pass: &PaintPass,
-        tree: &PaintTree,
-        id: u32,
+        s: &Shape,
         parent: Option<usize>,
         opacity: f32,
         depth: usize,
         selected: &HashSet<u32>,
-        active: &mut ActivePath,
+        has_children: bool,
         cap: usize,
-    ) -> Option<()> {
-        if depth >= walk::MAX_PAINT_DEPTH || !active.enter(id) {
-            return None;
-        }
-        let s = pass.pool.get(id)?;
-        if !s.visible {
-            active.leave(id);
-            return Some(());
-        }
+    ) -> Option<f32> {
+        let id = s.id;
         let eff = EffectiveLocal::from_shape(s);
         let base = local_matrix(&eff);
         let index = self.nodes.len();
@@ -321,7 +335,6 @@ impl Program {
         if let Some(path) = scope.as_ref().and_then(|s| s.clip_path.as_ref()) {
             self.bytes = self.bytes.checked_add(path.approximate_bytes_used())?;
         }
-        let has_children = !tree.children_of(id).is_empty();
         self.nodes.push(Node {
             id,
             kind: s.kind.clone(),
@@ -353,24 +366,7 @@ impl Program {
         if owned > cap {
             return None;
         }
-        if !fallback {
-            for &child in tree.children_of(id) {
-                self.compile_node(
-                    pass,
-                    tree,
-                    child,
-                    Some(index),
-                    child_opacity,
-                    depth + 1,
-                    selected,
-                    active,
-                    cap,
-                )?;
-            }
-        }
-        self.nodes[index].end = self.nodes.len() - 1;
-        active.leave(id);
-        Some(())
+        Some(child_opacity)
     }
     /// Replace the recorded bodies and any bounds derived from their resources.
     /// The node transforms and ordered tree are unchanged.
@@ -481,27 +477,9 @@ impl Program {
         let mut bounds = scope.body_rect;
         bounds.outset((1., 1.));
         let canvas = recorder.begin_recording(bounds, false);
-        let mut active = ActivePath::default();
-        let mut error = None;
         let (_, counts) = telemetry::capture_body_metrics(|| {
-            walk::paint_body(
-                canvas,
-                pass,
-                s,
-                s,
-                eff,
-                scope.body_opacity,
-                scope.shadows_visible,
-                scope.fused_blur,
-                Matrix::new_identity(),
-                0,
-                &mut active,
-                &mut error,
-            )
+            walk::paint_body(canvas, pass, s, eff, scope.body_opacity, scope.shadows_visible, scope.fused_blur, Matrix::new_identity())
         });
-        if error.is_some() {
-            return None;
-        }
         let picture = recorder.finish_recording_as_picture(None)?;
         self.bytes = self.bytes.checked_add(picture.approximate_bytes_used())?;
         let counts_index = self.picture_metrics.len();
@@ -646,22 +624,7 @@ impl Program {
                     }
                     (Body::Live, _) | (_, true) => {
                         let s = pass.pool.get(node.id).expect("retained scene epoch");
-                        let mut active = ActivePath::default();
-                        let mut error = None;
-                        walk::paint_body(
-                            canvas,
-                            pass,
-                            s,
-                            s,
-                            eff,
-                            scope.body_opacity,
-                            scope.shadows_visible,
-                            scope.fused_blur,
-                            world,
-                            node.depth,
-                            &mut active,
-                            &mut error,
-                        );
+                        walk::paint_body(canvas, pass, s, eff, scope.body_opacity, scope.shadows_visible, scope.fused_blur, world);
                     }
                 }
             }
@@ -806,6 +769,22 @@ mod tests {
             overrides: None,
             program_content_root: None,
         }
+    }
+
+    #[test]
+    fn deep_retained_hierarchy_records_the_leaf_and_subtree_ends() {
+        const DEPTH: u32 = 12_000;
+        let mut pool = crate::scene::shapes_pool::ShapesPool::new();
+        for id in 1..=DEPTH {
+            pool.upsert(Shape { id, parent: id - 1, kind: Kind::Frame, ..Shape::default() });
+        }
+        let ids = (1..=DEPTH).collect();
+        let tree = PaintTree::new(&ids, &pool);
+        let modifiers = crate::scene::modifiers::Modifiers::new();
+        let program = Program::compile(&pass(&pool, &modifiers), &tree, MAX_RETAINED_BYTES).unwrap();
+        assert_eq!(program.nodes.len(), DEPTH as usize);
+        assert_eq!(program.nodes.last().unwrap().id, DEPTH);
+        assert!(program.nodes.iter().all(|node| node.end + 1 == program.nodes.len()));
     }
 
     #[test]

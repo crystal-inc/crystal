@@ -4,6 +4,7 @@
  * same render-core implementation and font bytes. Font registration is fanned
  * out by `TauriRenderCoreHost.registerFont` so both instances stay equivalent.
  */
+import { measureDevWork } from '@repo/shared';
 import renderCoreWasmUrl from '@repo/render-core/dist/render_core.wasm?url';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 import {
@@ -339,9 +340,9 @@ export function createNativeTextMeasurementCore(
       pushFont(adapted.font, familyId, faceId, bytes, opts);
     },
     textLayoutMetrics: (document, boxWidth, boxHeight, revision) =>
-      transport === null
-        ? null
-        : transport(document, boxWidth, boxHeight, revision),
+      measureDevWork('native.text-metrics.measure', () =>
+        transport?.(document, boxWidth, boxHeight, revision) ?? null,
+      ),
     textLayoutSnapshot: (document, boxWidth, boxHeight, revision) =>
       snapshotTransport === null
         ? null
