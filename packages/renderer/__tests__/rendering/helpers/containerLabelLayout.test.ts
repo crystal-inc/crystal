@@ -426,31 +426,24 @@ function layoutInputs(
 const PILL = { background: 0xffffffff, border: 0x00000026, ink: 0x1f1f1f };
 
 describe('layoutContainerLabels', () => {
-  it('uses the section tag and the same trailing slot when a frame has code controls', () => {
-    const make = (sectionStyle: boolean, working: boolean) => {
-      const frame = lframe('f', 'Project', { x: 10, y: 100, width: 300 });
-      const section = { ...frame, type: 'section' as const };
-      return layoutContainerLabels(
-        layoutInputs({
-          graph: lgraph({ f: sectionStyle ? frame : section }),
-          sectionStyleIds: new Set(sectionStyle ? ['f'] : []),
-          statusIds: new Set(['f']),
-          workingFrameIds: new Set(working ? ['f'] : []),
-        }),
-      )[0]!;
-    };
-    const section = make(false, false);
-    const idle = make(true, false);
-    const working = make(true, true);
-    expect(idle.pill).toEqual(section.pill);
-    expect(idle.bounds).toEqual(section.bounds);
-    expect(idle.fontSize).toEqual(section.fontSize);
-    expect(idle.statusControl?.worldAnchor).toEqual({ x: 310, y: 100 });
-    expect(working.statusControl).toEqual({
-      ...idle.statusControl,
-      working: true,
+  it('uses the regular frame name and trailing slot for a Code work status', () => {
+    const frame = lframe('f', 'Project', { x: 10, y: 100, width: 300 });
+    const inputs = layoutInputs({
+      graph: lgraph({ f: frame }),
+      statusIds: new Set(['f']),
     });
-    expect(working.workingIndicator).toBeUndefined();
+    const [idle] = layoutContainerLabels(inputs);
+    const [working] = layoutContainerLabels({
+      ...inputs,
+      workingStatusIds: new Set(['f']),
+    });
+    expect(idle?.pill).toBeNull();
+    expect(idle?.statusControl?.worldAnchor).toEqual({ x: 310, y: 100 });
+    expect(working).toEqual({
+      ...idle,
+      statusControl: { ...idle?.statusControl, working: true },
+    });
+    expect(working?.workingIndicator).toBeUndefined();
   });
 
   it('preserves the name and the original working indicator on narrow Design frames', () => {
@@ -467,6 +460,15 @@ describe('layoutContainerLabels', () => {
     const workingLabel = labels.find((label) => label.nodeId === 'working');
     expect(idleLabel?.text).toBe('Na…');
     expect(idleLabel?.statusControl).toBeUndefined();
+    const codeLabel = layoutContainerLabels(
+      layoutInputs({
+        graph: lgraph({ idle }),
+        statusIds: new Set(['idle']),
+        persistentStatusIds: new Set(['idle']),
+      }),
+    )[0];
+    expect(codeLabel?.statusControl).toBeDefined();
+    expect(codeLabel?.pill).toBeNull();
     expect(workingLabel?.workingIndicator).toBeDefined();
     expect(workingLabel?.statusControl).toBeUndefined();
   });

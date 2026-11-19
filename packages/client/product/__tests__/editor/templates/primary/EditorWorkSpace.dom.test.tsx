@@ -4,7 +4,6 @@ import { createTestNode } from '@repo/engine/testing';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import type { WorkspaceDoc } from '@repo/workspace';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import * as platform from '@/platform';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
@@ -48,12 +47,6 @@ const pageView = vi.hoisted(() => ({
   },
 }));
 const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
-const workspace = vi.hoisted(() => ({
-  id: 'workspace-1',
-  getPages: () => pageView.current.pages,
-  subscribePages: () => () => undefined,
-  document: null as WorkspaceDoc | null,
-}));
 const canvasSpace = vi.hoisted(() => ({
   current: null as ReturnType<
     typeof import('@/features/editor/core/workspace/EditorSpaceContext').useEditorSpace
@@ -104,25 +97,19 @@ const navigation = vi.hoisted(() => ({
   forward: vi.fn(),
 }));
 
-vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
-  useBootstrapWorkspace: () => ({ state: 'ready', doc: {}, surface: {} }),
-}));
-vi.mock(
-  '@/features/editor/core/workspace/WorkspaceDocContext',
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
-    >()),
-    useOptionalWorkspaceDoc: () => workspace.document,
-    WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
-      children,
-    useWorkspaceDoc: () => workspace.document ?? workspace,
-  }),
-);
-vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
-  WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) =>
-    children,
-}));
+vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', async () => {
+  const { useWorkspaceDoc } =
+    await import('@/features/editor/core/workspace/WorkspaceDocContext');
+  const { useWorkspaceSurface } =
+    await import('@/features/editor/core/workspace/useWorkspaceSurface');
+  return {
+    useBootstrapWorkspace: () => ({
+      state: 'ready',
+      doc: useWorkspaceDoc(),
+      surface: useWorkspaceSurface(),
+    }),
+  };
+});
 vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
   CanvasAutocomplete: () => null,
 }));
@@ -156,15 +143,19 @@ vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
 // The canvas renderer is replaced below; keep its real state ports available to the mode switch.
 vi.mock(
   '@/features/editor/core/workspace/CanvasSessionContext',
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import('@/features/editor/core/workspace/CanvasSessionContext')
-    >()),
-    useCanvasSession: () => ({
-      document: workspace.document ?? { id: 'workspace-1' },
-      binding: { state: mainCanvasViewState, isCurrent: () => true },
-    }),
-  }),
+  async (importOriginal) => {
+    const { useWorkspaceDoc } =
+      await import('@/features/editor/core/workspace/WorkspaceDocContext');
+    return {
+      ...(await importOriginal<
+        typeof import('@/features/editor/core/workspace/CanvasSessionContext')
+      >()),
+      useCanvasSession: () => ({
+        document: useWorkspaceDoc(),
+        binding: { state: mainCanvasViewState, isCurrent: () => true },
+      }),
+    };
+  },
 );
 vi.mock('@/features/editor/ui/editor', async () => {
   const { EditorContent } =
@@ -239,20 +230,21 @@ function TestEditor() {
       createBrowser={() => null}
       createCanvas={() => null}
     >
-      <PrimaryLayout workspaceId='workspace-1' />
+      <BoundTestEditor />
     </EditorTabsProvider>
   );
 }
 
-function renderEditor(
-  fake = createFakeAgentSessionService(),
-  setup?: (doc: WorkspaceDoc) => void,
-) {
+function renderEditor(fake = createFakeAgentSessionService()) {
   return renderWithProductData(<TestEditor />, {
     agentService: fake.service,
     workspaceId: 'workspace-1',
     userEventOptions: { delay: null },
-    setup,
+    setup: (doc) => {
+      mainCanvasViewState.page
+        .getState()
+        .setActivePageId(doc.getPages()[0]!.id);
+    },
   }).then((result) => ({ ...result, fake }));
 }
 
@@ -267,7 +259,6 @@ afterEach(() => {
   useViewportStore.getState().resetViewport();
   pageView.current.pages[0]!.emptyCanvasIntroPending = false;
   sceneRootIds.current = [];
-  workspace.document = null;
   mainCanvasViewState.selection.getState().clearSelection();
   mainCanvasViewState.page.getState().setActivePageId(null);
   canvasSpace.current = null;
@@ -291,7 +282,7 @@ async function openNewChat(
 }
 
 describe('editor work space', () => {
-  it('remembers separate Design and Code chat widths and collapsed states across switches and remounts', async () => {
+  it('shares the chat width and visibility across modes and restores the width after remounting', async () => {
     const mounted = await renderEditor();
     const { user } = mounted;
     await openNewChat(user);
@@ -308,30 +299,26 @@ describe('editor work space', () => {
     };
     await resize('[ArrowLeft]');
     expect(width()).toBe('428');
-    await user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(width()).toBe('560');
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: false }),
+    );
+    expect(width()).toBe('428');
     await resize('[ArrowLeft][ArrowLeft]');
-    expect(width()).toBe('576');
+    expect(width()).toBe('444');
     await user.click(screen.getByRole('button', { name: 'Hide chat' }));
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open chat' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Design' }));
-    expect(width()).toBe('428');
-    await user.click(screen.getByRole('button', { name: 'Code' }));
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: true }),
+    );
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     await user.keyboard('{Meta>}e{/Meta}');
-    expect(width()).toBe('576');
-    await user.click(screen.getByRole('button', { name: 'Design' }));
+    expect(width()).toBe('444');
     await user.click(screen.getByRole('button', { name: 'Hide chat' }));
     mounted.unmount();
     const next = await renderEditor();
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    await next.user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(width()).toBe('576');
-    await next.user.click(screen.getByRole('button', { name: 'Design' }));
-    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
     await openNewChat(next.user);
-    expect(width()).toBe('428');
+    expect(width()).toBe('444');
   });
 
   it('preserves Design selection and saved maximize state when the mode switch enters and exits Code', async () => {
@@ -365,25 +352,28 @@ describe('editor work space', () => {
     const designLayout = canvasSpace.current!.layoutOwner.getSnapshot();
     expect(designSelection.targets.size).toBe(1);
     expect(designLayout.maximizedPaneId).toBe('main');
-    await user.click(screen.getByRole('button', { name: 'Code' }));
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: false }),
+    );
     expect(selection.getState().selection).toEqual(designSelection);
     expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
-    await user.click(screen.getByRole('button', { name: 'Design' }));
+    await user.click(
+      screen.getByRole('switch', { name: 'Code mode', checked: true }),
+    );
     expect(selection.getState().selection).toEqual(designSelection);
     expect(canvasSpace.current!.layoutOwner.getSnapshot()).toBe(designLayout);
   });
 
-  it('shows the Code canvas and a blank composer without starting a chat', async () => {
+  it('leaves chat closed when entering Code and offers a blank composer on request', async () => {
     vi.stubEnv('DEV', false);
     const { user, fake } = await renderEditor();
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Code' }));
-    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Show chats' }));
-    const newChat = within(
-      screen.getByRole('navigation', { name: 'Chats' }),
-    ).getByRole<HTMLButtonElement>('button', { name: 'New chat' });
-    await waitFor(() => expect(newChat.disabled).toBe(false));
+    await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+    expect(
+      screen.getByRole('switch', { name: 'Code mode', checked: true }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await openNewChat(user);
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
     expect(fake.service.createSession).not.toHaveBeenCalled();
     expect(fake.service.sendMessage).not.toHaveBeenCalled();
@@ -393,7 +383,7 @@ describe('editor work space', () => {
     ).toBeTruthy();
   });
 
-  it('reopens the selected chat when entering Code instead of replacing it with a new task', async () => {
+  it('keeps the same conversation available after hiding chat and entering Code', async () => {
     const { user, fake } = await renderEditor();
     await user.click(
       screen.getByRole('button', { name: 'Send canvas prompt' }),
@@ -407,7 +397,9 @@ describe('editor work space', () => {
     const { turnId } = await send.mock.results[0]!.value;
     await user.click(screen.getByRole('button', { name: 'Hide chat' }));
     expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Code' }));
+    await user.click(screen.getByRole('switch', { name: 'Code mode' }));
+    expect(screen.queryByRole('region', { name: 'Chat' })).toBeNull();
+    await user.keyboard('{Meta>}e{/Meta}');
     const chat = screen.getByRole('region', { name: 'Chat' });
     act(() =>
       fake.emit(
@@ -447,9 +439,7 @@ describe('editor work space', () => {
   ])(
     'enters $to from a chat action only when clicked and keeps the same conversation',
     async ({ from, to, action }) => {
-      const { user, fake } = await renderEditor(undefined, (doc) => {
-        workspace.document = doc;
-      });
+      const { user, fake } = await renderEditor();
       await user.click(
         screen.getByRole('button', { name: 'Send canvas prompt' }),
       );
@@ -458,7 +448,7 @@ describe('editor work space', () => {
       const [{ sessionId, text }] = send.mock.lastCall!;
       const { turnId } = await send.mock.results[0]!.value;
       if (from === 'Code')
-        await user.click(screen.getByRole('button', { name: 'Code' }));
+        await user.click(screen.getByRole('switch', { name: 'Code mode' }));
       act(() =>
         fake.emit(
           sessionId,
@@ -479,9 +469,12 @@ describe('editor work space', () => {
           { kind: 'turn.completed' },
         ),
       );
-      const mode = screen.getByRole('button', { name: to });
       await screen.findByRole('button', { name: 'Open' });
-      expect(mode.getAttribute('aria-pressed')).toBe('false');
+      expect(
+        screen
+          .getByRole('switch', { name: 'Code mode' })
+          .getAttribute('aria-checked'),
+      ).toBe(String(from === 'Code'));
 
       // The chat log may replace its initial card as the streamed turn settles.
       await user.click(screen.getByRole('button', { name: 'Open' }));
@@ -489,8 +482,10 @@ describe('editor work space', () => {
       await waitFor(() => {
         expect(screen.queryByRole('alert')?.textContent).toBeUndefined();
         expect(
-          screen.getByRole('button', { name: to }).getAttribute('aria-pressed'),
-        ).toBe('true');
+          screen
+            .getByRole('switch', { name: 'Code mode' })
+            .getAttribute('aria-checked'),
+        ).toBe(String(to === 'Code'));
       });
       expect(
         within(screen.getByRole('region', { name: 'Chat' })).getByText(
@@ -542,8 +537,8 @@ describe('editor work space', () => {
         {
           agentService: fake.service,
           workspaceId: 'workspace-1',
+          userEventOptions: { delay: null },
           setup: (doc) => {
-            workspace.document = doc;
             mainCanvasViewState.page
               .getState()
               .setActivePageId(doc.getPages()[0]!.id);
@@ -557,7 +552,7 @@ describe('editor work space', () => {
       await waitFor(() => expect(send).toHaveBeenCalledOnce());
       const [{ sessionId, text }] = send.mock.lastCall!;
       const { turnId } = await send.mock.results[0]!.value;
-      await user.click(screen.getByRole('button', { name: 'Code' }));
+      await user.click(screen.getByRole('switch', { name: 'Code mode' }));
       act(() =>
         fake.emit(
           sessionId,
@@ -579,10 +574,11 @@ describe('editor work space', () => {
         ),
       );
 
-      await screen.findByRole('button', { name: 'Open' });
-      await user.click(screen.getByRole('button', { name: 'Open' }));
+      await screen.findByRole('button', { name: 'Show preview' });
+      await user.click(screen.getByRole('button', { name: 'Show preview' }));
 
       await waitFor(() => {
+        expect(screen.queryByRole('alert')?.textContent).toBeUndefined();
         const editor = canvasSpace.current!;
         expect(
           editor.selectedCodeBrowser?.adapter.captureViewState?.(),
@@ -718,7 +714,6 @@ describe('editor work space', () => {
           agentService: fake.service,
           workspaceId: 'workspace-1',
           setup: (doc) => {
-            workspace.document = doc;
             mainCanvasViewState.page
               .getState()
               .setActivePageId(doc.getPages()[0]!.id);
@@ -776,7 +771,7 @@ describe('editor work space', () => {
         ),
       );
       expect(screen.queryByText('Preview for Site')).toBeNull();
-      await user.click(screen.getByRole('button', { name: 'Code' }));
+      await user.click(screen.getByRole('switch', { name: 'Code mode' }));
       expect(screen.queryByText('Preview for Site')).toBeNull();
       expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
 

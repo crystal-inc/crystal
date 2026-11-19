@@ -252,6 +252,9 @@ export class RenderCoreCanvasEngine {
   get containerLabels() {
     return this.graphBinding.containerLabels;
   }
+  hideComponentSetOutlines(): () => void {
+    return this.graphBinding.hideComponentSetOutlines();
+  }
   private context: SharedEngineContext | null = null;
   private dirtyTracker: DirtyTracker | null = null;
   private readonly plugins = new Map<string, EnginePlugin>();

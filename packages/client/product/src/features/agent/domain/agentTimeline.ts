@@ -115,6 +115,7 @@ export type AgentTimelineItem =
 export interface AgentTimelineTurn {
   readonly turnId: string;
   readonly ordinal: number | null;
+  readonly queuedAtMs?: number | null;
   readonly userText: string | null;
   readonly presentation?: import('@repo/api-contracts').AgentMessagePresentation;
   readonly editorContext?: AgentEditorContext;
@@ -640,6 +641,7 @@ function applyToTurn(
       return {
         ...turn,
         ordinal: payload.ordinal,
+        queuedAtMs: turn.queuedAtMs ?? eventTimeMs(createdAt),
         userText: payload.text,
         ...(payload.presentation ? { presentation: payload.presentation } : {}),
         ...(payload.editorContext
@@ -669,7 +671,7 @@ function applyToTurn(
         recovering: false,
         items: settleItems(turn.items),
       };
-    case 'turn.resumed':
+    case 'turn.resumed': {
       if (turn.phase !== 'paused') return turn;
       const resumedAtMs = eventTimeMs(createdAt);
       const pauseDuration = turn.startedAtMs !== null &&
@@ -683,6 +685,7 @@ function applyToTurn(
         pausedAtMs: null,
         pausedDurationMs: (turn.pausedDurationMs ?? 0) + pauseDuration,
       };
+    }
     case 'turn.completed':
       return {
         ...turn,

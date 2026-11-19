@@ -28,7 +28,10 @@ import {
   CodeCanvasReadyScope,
   useReadyForDevScope,
 } from '@/features/editor/core/code-mode/CodeCanvasReadyScope';
-import { toggleReadyForDev } from '@/features/editor/core/code-mode/readyForDev';
+import {
+  isReadyForDev,
+  toggleReadyForDev,
+} from '@/features/editor/core/code-mode/readyForDev';
 import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
 import { CodeCanvasToolbar } from '@/features/editor/templates/primary/CodeCanvasToolbar';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
@@ -103,6 +106,13 @@ function ReadyCanvas({ onOpenChat }: { onOpenChat(sessionId: string): void }) {
   );
 }
 
+function ReadyOverlay({ onOpenChat }: { onOpenChat(sessionId: string): void }) {
+  const scope = useReadyForDevScope(true);
+  return scope ? (
+    <CodeCanvasOverlay scope={scope} onOpenChat={onOpenChat} />
+  ) : null;
+}
+
 async function mount({
   withToolbar = false,
   withLegacyProject = false,
@@ -121,6 +131,7 @@ async function mount({
   const nested = { ...createTestNode('frame'), name: 'Checkout' };
   page.sceneGraph.addNode(frame);
   page.sceneGraph.addNode(nested, frame.id);
+  if (!withReadyCanvas) toggleReadyForDev(workspace, frame.id);
   if (withReadyCanvas) {
     const section = createTestNode('section');
     page.sceneGraph.addNode(section);
@@ -142,6 +153,7 @@ async function mount({
     () => true,
   );
   disposers.push(() => canvas.close());
+  disposers.push(canvas.attach());
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -343,7 +355,7 @@ async function mount({
                     {withReadyCanvas ? (
                       <ReadyCanvas onOpenChat={onOpenChat} />
                     ) : (
-                      <CodeCanvasOverlay onOpenChat={onOpenChat} />
+                      <ReadyOverlay onOpenChat={onOpenChat} />
                     )}
                     {withLayers ? (
                       <WorkspaceDocProvider value={workspace}>
@@ -483,9 +495,10 @@ it('shows both mapped sync states at full opacity without selecting the screen',
 });
 
 it('uses ordinary chat selection for components, variants, and nested content', async () => {
-  const { agentSaved, canvas, focus, nestedDesign, page, user } = await mount({
-    withToolbar: true,
-  });
+  const { agentSaved, canvas, focus, nestedDesign, page, user, workspace } =
+    await mount({
+      withToolbar: true,
+    });
   const variant = {
     ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
     name: 'Pressed',
@@ -499,6 +512,7 @@ it('uses ordinary chat selection for components, variants, and nested content', 
   await act(async () => {
     page.sceneGraph.addNode(component);
     page.sceneGraph.addNode(variant, component.id);
+    toggleReadyForDev(workspace, component.id);
   });
   const bring = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Bring to code',
@@ -760,6 +774,7 @@ it('keeps a moved object’s mapping and leaves its duplicate available for inde
       throw new Error(result.error?.message ?? 'Duplicate failed');
     copyId = result.data.rootIds[0]!;
     graph.updateNode(copyId, { name: 'Home copy' });
+    if (!isReadyForDev(workspace, copyId)) toggleReadyForDev(workspace, copyId);
   });
   expect(
     screen.queryByRole('checkbox', {

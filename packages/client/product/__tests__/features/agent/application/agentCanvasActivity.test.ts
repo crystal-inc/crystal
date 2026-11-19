@@ -55,6 +55,36 @@ describe('document agent canvas activity', () => {
     store.dispose();
   });
 
+  it('keeps a delegated Code target in the working scope', () => {
+    const store = createAgentCanvasActivityStore();
+    store.ready('s1');
+    store.notePending('s1', 't1', ['modal'], 'p1', { codeWork: true });
+    store.receive(
+      's1',
+      event(1, {
+        kind: 'agent.spawned',
+        childSessionId: 'cs1',
+        childTurnId: 'ct1',
+        toolCallId: 'spawn-1',
+        index: 0,
+        frameId: 'modal',
+        name: null,
+        brief: 'Implement the modal.',
+        modelId: 'device-model',
+      }),
+      'live',
+    );
+    const child = store
+      .getSnapshot()
+      .runs.find(({ turnId }) => turnId === 'ct1');
+    expect(child).toMatchObject({
+      codeWork: true,
+      assignedFrameIds: ['modal'],
+      pageIds: ['p1'],
+    });
+    store.dispose();
+  });
+
   it.each([
     {
       label: 'multiple frames',

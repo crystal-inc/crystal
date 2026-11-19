@@ -3,8 +3,9 @@
 //! the same way the server drives Playwright. A session loads one URL fresh,
 //! runs closures the trusted document sends in the isolated `crystal-capture`
 //! content world (page CSP does not govern it, and page scripts never see its
-//! globals), snapshots document regions and fetches assets with the profile's
-//! cookies. The only thing injected ahead of time is [`HIDE_SCROLLBARS`], a
+//! globals), snapshots document regions and fetches assets with the session's
+//! cookies. Imports use an ephemeral profile and a pinned preview origin.
+//! The only thing injected ahead of time is [`HIDE_SCROLLBARS`], a
 //! style with no script behind it, and no message handler is registered. A
 //! session is never shown, holds one of [`MAX_SESSIONS`] slots, and closes
 //! itself after [`SessionConfig::idle`] without a call.
@@ -31,7 +32,7 @@ use objc2_web_kit::{
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
     WKNavigationResponsePolicy, WKOpenPanelParameters, WKPermissionDecision, WKSecurityOrigin,
     WKSnapshotConfiguration, WKUIDelegate, WKUserScript, WKUserScriptInjectionTime, WKWebView,
-    WKWebViewConfiguration, WKWindowFeatures,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -69,11 +70,13 @@ const HIDE_SCROLLBARS: &str = r#"(() => {
 /// Answers one session call, exactly once, on the main thread.
 pub(super) type Done = Box<dyn FnOnce(Result<String, String>)>;
 
-/// How a session behaves. The application always uses the default; only the
-/// native probe passes another, through the crate-private [`open`]. Nothing the
-/// trusted document or a page can reach changes it.
+/// How a session behaves. The trusted caller can request an isolated import.
+/// Only the native probe overrides the session time and asset budgets.
 #[derive(Clone)]
 pub(super) struct SessionConfig {
+    /// Reproduces local UI states in a session that cannot use the guest's
+    /// saved login or navigate its main frame to another origin.
+    pub(super) isolated_import: bool,
     /// Where the session's native asset fetches may go (`asset_fetch.rs`).
     pub(super) assets: AssetPolicy,
     /// A session that receives no call for this long closes itself. Time spent
@@ -90,6 +93,7 @@ pub(super) struct SessionConfig {
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
+            isolated_import: false,
             assets: AssetPolicy::default(),
             idle: Duration::from_secs(60),
             load_timeout: Duration::from_secs(30),
@@ -114,6 +118,7 @@ struct SessionState {
     id: String,
     config: SessionConfig,
     denied_origins: Vec<url::Origin>,
+    import_origin: Option<url::Origin>,
     /// Non-owning; cleared before the owning session releases the view.
     view: Cell<*const WKWebView>,
     closed: Cell<bool>,
@@ -157,11 +162,18 @@ define_class!(
                 let subframe = action
                     .targetFrame()
                     .is_some_and(|frame| !frame.isMainFrame());
+                let different_origin = !subframe
+                    && requested
+                        .as_deref()
+                        .is_some_and(|url| !self.allows_main_frame_origin(url));
+                if different_origin {
+                    self.fail_open("navigation-failed:redirect".into());
+                }
                 let allowed = requested.as_deref().is_some_and(|url| {
                     macos::allowed_url(url, &self.ivars().denied_origins)
                         || (subframe && matches!(url, "about:blank" | "about:srcdoc"))
                 });
-                if allowed && !action.shouldPerformDownload() {
+                if allowed && !different_origin && !action.shouldPerformDownload() {
                     WKNavigationActionPolicy::Allow
                 } else {
                     WKNavigationActionPolicy::Cancel
@@ -179,6 +191,14 @@ define_class!(
             let failure = unsafe {
                 if !response.isForMainFrame() {
                     None
+                } else if self.ivars().import_origin.is_some()
+                    && !response
+                        .response()
+                        .URL()
+                        .and_then(|url| url.absoluteString())
+                        .is_some_and(|url| self.allows_main_frame_origin(&url.to_string()))
+                {
+                    Some("navigation-failed:redirect".to_string())
                 } else if !response.canShowMIMEType() {
                     Some("navigation-failed:unsupported".to_string())
                 } else {
@@ -395,6 +415,14 @@ impl SessionDelegate {
     }
 }
 
+impl SessionDelegate {
+    fn allows_main_frame_origin(&self, requested: &str) -> bool {
+        self.ivars().import_origin.as_ref().map_or(true, |origin| {
+            url::Url::parse(requested).is_ok_and(|url| &url.origin() == origin)
+        })
+    }
+}
+
 struct CaptureSession {
     window: Retained<NSWindow>,
     view: Retained<WKWebView>,
@@ -438,7 +466,7 @@ fn with_session<T>(
     })
 }
 
-/// Opens a session on the shared guest profile and loads `request.url` fresh.
+/// Opens a session and loads `request.url` fresh.
 /// An `Err` means nothing opened (`invalid-url`, `invalid-viewport`,
 /// `capture-session-limit`, or `capture-session-unsupported` when this WebKit
 /// cannot render an off-screen view). Otherwise `done` answers once: the
@@ -456,6 +484,18 @@ pub(super) fn open(
     if !macos::allowed_url(&request.url, &denied_origins) {
         return Err("invalid-url".into());
     }
+    let import_origin = if config.isolated_import {
+        let preview = url::Url::parse(&request.url).map_err(|_| "invalid-url")?;
+        match preview.host() {
+            Some(url::Host::Domain("localhost")) => {}
+            Some(url::Host::Ipv4(ip)) if ip == std::net::Ipv4Addr::LOCALHOST => {}
+            Some(url::Host::Ipv6(ip)) if ip == std::net::Ipv6Addr::LOCALHOST => {}
+            _ => return Err("invalid-url".into()),
+        }
+        Some(preview.origin())
+    } else {
+        None
+    };
     validate_viewport(request.width, request.height, request.pixel_ratio)?;
     if CAPTURE_SESSIONS.with(|sessions| sessions.borrow().len()) >= MAX_SESSIONS {
         return Err("capture-session-limit".into());
@@ -480,6 +520,9 @@ pub(super) fn open(
     let window = offscreen_window(mtm, frame.size);
     let config_web = macos::guest_configuration(identifier, mtm);
     unsafe {
+        if config.isolated_import {
+            config_web.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(mtm));
+        }
         let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
             mtm.alloc(),
             &NSString::from_str(HIDE_SCROLLBARS),
@@ -501,6 +544,7 @@ pub(super) fn open(
         id: id.clone(),
         config,
         denied_origins,
+        import_origin,
         view: Cell::new(Retained::as_ptr(&view)),
         closed: Cell::new(false),
         opening: RefCell::new(Some(done)),

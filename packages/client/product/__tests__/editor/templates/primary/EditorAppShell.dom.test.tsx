@@ -672,15 +672,15 @@ describe('primary editor AppShell composition', () => {
         .getAttribute('aria-valuenow'),
     ).toBe('324');
 
-    const code = screen.getByRole('button', { name: 'Code' });
+    const code = screen.getByRole('switch', { name: 'Code mode' });
     await user.click(code);
-    expect(code.getAttribute('aria-pressed')).toBe('true');
+    expect(code.getAttribute('aria-checked')).toBe('true');
     expect(
       screen.queryByRole('complementary', { name: 'Inspector' }),
     ).toBeNull();
     expect(screen.queryByText('Inspector content')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Design' }));
+    await user.click(screen.getByRole('switch', { name: 'Code mode' }));
     expect(
       within(screen.getByRole('complementary', { name: 'Inspector' }))
         .getByRole('separator', { name: 'Resize panel' })

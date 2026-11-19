@@ -57,14 +57,14 @@ const ControlRegistryContext = createContext<ReturnType<
 
 export function CanvasLabelControls({
   statusIds,
-  sectionStyleIds = noLabels,
+  persistentStatusIds = noLabels,
   workingStatusIds = noLabels,
   idleProximity,
   className,
   children,
 }: {
   statusIds: readonly string[];
-  sectionStyleIds?: readonly string[];
+  persistentStatusIds?: readonly string[];
   workingStatusIds?: readonly string[];
   idleProximity?: { horizontal: number; above: number; below: number };
   className: string;
@@ -242,7 +242,7 @@ export function CanvasLabelControls({
         current?.setLabelControls?.([], []);
         current = next;
         current?.setLabelControls?.(
-          sectionStyleIds,
+          persistentStatusIds,
           statusIds,
           workingStatusIds,
         );
@@ -293,7 +293,7 @@ export function CanvasLabelControls({
     },
     [
       session,
-      sectionStyleIds,
+      persistentStatusIds,
       statusIds,
       workingStatusIds,
       idleProximity,
@@ -378,7 +378,7 @@ export function CanvasLabelControl({
         unregister?.();
       };
     },
-    [session, nodeId, placement, fallback, visual, registry],
+    [session, nodeId, fallback, visual, registry],
   );
   return (
     <div

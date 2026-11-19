@@ -1,3 +1,4 @@
+import type { AgentChatModeChange } from '@/features/agent/application/agentChatModeHistory';
 import { edgeFadeMask } from '@/shared/styles/edgeFadeMask';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
@@ -89,6 +90,7 @@ import './AgentChat.css';
 export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
   readonly meta: AgentChatMeta & {
     resolveAttachmentPreview?: ResolveAttachmentPreview;
+    modeChanges?: readonly AgentChatModeChange[];
     renderFileMention?(
       mention: import('@repo/api-contracts').AgentFileMention,
       localFiles: readonly import('@repo/api-contracts').AgentLocalFile[],
@@ -146,6 +148,44 @@ function Provider({
 
 const TIMELINE_FADE_MASK = edgeFadeMask('to bottom', '0px', '24px');
 
+function modeChangesByTurn(
+  changes: readonly AgentChatModeChange[] | undefined,
+  turns: AgentChatContextValue['state']['turns'],
+) {
+  const grouped = new Map<string | null, AgentChatModeChange[]>();
+  if (!changes?.length) return grouped;
+  const turnIds = new Set(turns.map((turn) => turn.turnId));
+  for (const change of changes) {
+    // A switch can happen before replay finishes. Its time still places it
+    // between the existing requests once their history becomes available.
+    const anchor =
+      change.afterTurnId && turnIds.has(change.afterTurnId)
+        ? change.afterTurnId
+        : (turns.findLast(
+            (turn) =>
+              (turn.queuedAtMs ?? turn.timing?.startedAtMs ?? Infinity) <=
+              change.createdAtMs,
+          )?.turnId ?? null);
+    const group = grouped.get(anchor) ?? [];
+    group.push(change);
+    grouped.set(anchor, group);
+  }
+  return grouped;
+}
+
+function ModeChangeRow({ change }: { change: AgentChatModeChange }) {
+  return (
+    <AgentChatToolRow
+      label={
+        change.mode === 'code' ? 'Entering Code mode' : 'Entering Design mode'
+      }
+      active={false}
+      current={false}
+      presentation='flat'
+    />
+  );
+}
+
 function Timeline() {
   const { state, meta } = useAgentChatContext();
   const [history, setHistory] = useState(() => ({
@@ -162,6 +202,12 @@ function Timeline() {
       ready: !state.loading,
       ids: new Set(state.turns.map((turn) => turn.turnId)),
     });
+  const modeChanges = useMemo(
+    () =>
+      modeChangesByTurn(state.loading ? undefined : meta.modeChanges, state.turns),
+    [meta.modeChanges, state.loading, state.turns],
+  );
+  const leadingModeChanges = modeChanges.get(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   useMountEffect(() => {
@@ -223,11 +269,19 @@ function Timeline() {
         aria-live='polite'
         className='flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7'
       >
+        {leadingModeChanges ? (
+          <li className='flex min-w-0 flex-col gap-1.5'>
+            {leadingModeChanges.map((change) => (
+              <ModeChangeRow key={change.id} change={change} />
+            ))}
+          </li>
+        ) : null}
         {state.turns.map((turn) => (
           <li key={turn.turnId}>
             <Turn
               turn={turn}
               initialSnapshot={!history.ready || history.ids.has(turn.turnId)}
+              modeChanges={modeChanges.get(turn.turnId)}
             />
           </li>
         ))}
@@ -272,9 +326,11 @@ function messageReveals(
 function Turn({
   turn,
   initialSnapshot = true,
+  modeChanges,
 }: {
   turn: AgentChatTurnView;
   initialSnapshot?: boolean;
+  modeChanges?: readonly AgentChatModeChange[];
 }) {
   const { state } = useAgentChatContext();
   const [messages, setMessages] = useState(() => ({
@@ -392,6 +448,9 @@ function Turn({
           <TurnActions turn={turn} />
           {turn.pendingMessages?.map((item) => (
             <Item key={item.key} item={item} showRunning={false} />
+          ))}
+          {modeChanges?.map((change) => (
+            <ModeChangeRow key={change.id} change={change} />
           ))}
         </div>
       </article>

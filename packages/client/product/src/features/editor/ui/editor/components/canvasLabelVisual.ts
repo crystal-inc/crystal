@@ -18,6 +18,7 @@ export type CanvasLabelVisual =
       alwaysVisible?: boolean;
       ready?: boolean;
       forceWorking?: boolean;
+      codeWork?: boolean;
     };
 
 export function canvasLabelStatusOffset(status: ContainerLabelStatus): Point {
@@ -85,7 +86,11 @@ export function canvasLabelPaint({
       x: center.x - (cos - sin) * halfSize,
       y: center.y - (sin + cos) * halfSize,
     };
-    icons.push({ id: 'loader', colors: [palette.working] });
+    const color =
+      visual.kind === 'status' && visual.codeWork
+        ? palette.success
+        : palette.working;
+    icons.push({ id: 'loader', colors: [color] });
   } else if (visual.kind === 'checkbox') {
     if (hovered) icons.push({ id: 'hover', colors: [palette.hover] });
     if (visual.outOfSync && !visual.checked) {

@@ -97,6 +97,7 @@ export type AgentChatItemView =
 
 export interface AgentChatTurnView {
   readonly turnId: string;
+  readonly queuedAtMs?: number | null;
   readonly userText: string | null;
   readonly attachmentCount: number;
   readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
@@ -444,6 +445,7 @@ export function buildAgentChatView(
     const stoppedAtMs = turn.pausedAtMs ?? turn.endedAtMs;
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
+      queuedAtMs: turn.queuedAtMs,
       userText,
       attachmentCount,
       ...(fileMentions?.length ? { fileMentions } : {}),

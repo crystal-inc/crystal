@@ -2083,6 +2083,27 @@ describe('ChromeProducer — persistent Component Set outlines', () => {
     ).toEqual([]);
   });
 
+  it('hides the wrapper and rebuilds it at its current position when shown', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = addComponentSet(graph, 2);
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    try {
+      expect(producer.build(emptyDirty()).componentSetOutlines).toEqual([
+        { x: 10, y: 20, w: 300, h: 180 },
+      ]);
+      producer.setComponentSetOutlinesVisible(false);
+      graph.updateComponent(set.id, 'transform', { x: 45 });
+      expect(producer.build().componentSetOutlines).toEqual([]);
+
+      producer.setComponentSetOutlinesVisible(true);
+      expect(producer.build(emptyDirty()).componentSetOutlines).toEqual([
+        { x: 45, y: 20, w: 300, h: 180 },
+      ]);
+    } finally {
+      producer.dispose();
+    }
+  });
+
   it('projects a Component Set wrapper through its live transform override', () => {
     const graph = createStandaloneSceneGraph();
     const set = addComponentSet(graph, 2);
@@ -2587,6 +2608,22 @@ describe('ChromeProducer — container labels (frame names)', () => {
     });
     const producer = new ChromeProducer(makeContext({}, { graph }));
     try {
+      producer.setLabelControls([], [outer]);
+      const designLabel = producer
+        .build()
+        .labels.find(({ text }) => text === 'Screen');
+      const designStatus = producer.readLabelStatus(outer);
+      expect(designLabel).toBeDefined();
+      expect(designStatus).not.toBeNull();
+
+      producer.setLabelControls([outer], [outer]);
+      const codeLabel = producer
+        .build()
+        .labels.find(({ text }) => text === 'Screen');
+      expect(codeLabel).toEqual(designLabel);
+      expect(producer.readLabelStatus(outer)).toEqual(designStatus);
+
+      producer.setLabelControls([], []);
       producer.setWorkingFrames([outer, another]);
       producer.build();
       expect(producer.readWorkingIndicator(outer)).not.toBeNull();

@@ -417,6 +417,7 @@ function PrimaryEditorBody({
     }
     agentsChatPanel.actions.endResize?.();
     codeMode.setMode(mode);
+    if (codeMode.getMode() === mode) workSpace.recordChatModeChange(mode);
   };
 
   const editor = (

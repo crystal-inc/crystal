@@ -2,16 +2,18 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { page } from '@vitest/browser/context';
+import { page, userEvent } from '@vitest/browser/context';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
 import tailwindCss from 'tailwindcss/index.css?raw';
 import themeCss from 'tailwindcss/theme.css?raw';
 import preflightCss from 'tailwindcss/preflight.css?raw';
 import utilitiesCss from 'tailwindcss/utilities.css?raw';
+import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { EditorModeSwitch } from '@/features/editor/templates/primary/EditorModeSwitch';
+import { LiveModeTool } from '@/features/editor/ui/toolbar/tools/LiveModeTool';
 
-it('shares the raised icon switch styling and preserves the narrow-header mode selector', async () => {
+it('toggles either side of the switch and keeps a single active icon', async () => {
   await page.viewport(1400, 800);
   const sources: Record<string, string> = {
     tailwindcss: tailwindCss,
@@ -30,109 +32,142 @@ it('shares the raised icon switch styling and preserves the narrow-header mode s
   header.setAttribute('data-editor-canvas-titlebar', '');
   header.style.cssText =
     'display:flex;width:1000px;background:var(--app-shell-bg)';
-  const colors = document.createElement('div');
-  colors.style.cssText =
-    'color:var(--app-label-muted);box-shadow:var(--app-control-raised-shadow)';
+  const toolbar = document.createElement('div');
   const theme = document.createElement('div');
-  theme.append(header, colors);
+  theme.append(header, toolbar);
   const styles = document.createElement('style');
   document.head.append(styles);
   document.body.append(theme);
   const root = createRoot(header);
+  const toolbarRoot = createRoot(toolbar);
   const onChange = vi.fn();
+  const originalProgramAnimation =
+    useCanvasPreferencesStore.getState().programAnimation;
   const render = (mode: 'design' | 'code') => {
-    flushSync(() =>
-      root.render(createElement(EditorModeSwitch, { mode, onChange })),
-    );
+    flushSync(() => {
+      useCanvasPreferencesStore.setState({ programAnimation: mode === 'code' });
+      root.render(createElement(EditorModeSwitch, { mode, onChange }));
+      toolbarRoot.render(createElement(LiveModeTool));
+    });
     styles.textContent = compiler.build(
-      Array.from(header.querySelectorAll('[class]')).flatMap((element) => [
+      Array.from(theme.querySelectorAll('[class]')).flatMap((element) => [
         ...element.classList,
       ]),
     );
   };
   const visible = (element: Element) =>
     element.getBoundingClientRect().width > 0;
-  const checkInactiveHover = async (button: HTMLButtonElement) => {
-    await expect
-      .poll(() => getComputedStyle(button).color)
-      .toBe(getComputedStyle(colors).color);
-    await expect
-      .poll(() => getComputedStyle(button).backgroundColor)
-      .toBe('rgba(0, 0, 0, 0)');
-    await page
-      .getByRole('button', { name: button.ariaLabel!, exact: true })
-      .hover();
-    await expect
-      .poll(() => getComputedStyle(button).backgroundColor)
-      .toBe('rgba(0, 0, 0, 0)');
-    await expect
-      .poll(() => getComputedStyle(button).color)
-      .toBe(
-        getComputedStyle(header.querySelector('[aria-pressed=true]')!).color,
-      );
+  const centerX = (element: Element) => {
+    const { left, width } = element.getBoundingClientRect();
+    return left + width / 2;
   };
   try {
     render('design');
-    const group = header.querySelector('[role=group]')!;
-    const design = group.querySelector<HTMLButtonElement>(
-      '[aria-label=Design]',
-    )!;
-    const code = group.querySelector<HTMLButtonElement>('[aria-label=Code]')!;
+    const toggle = page.getByRole('switch', { name: 'Code mode' });
+    const button = toggle.element();
+    const track = button.querySelector('.compact-switch-track')!;
+    const thumb = track.querySelector('.compact-switch-thumb')!;
+    const liveButton = toolbar.querySelector('[role=switch]')!;
+    const liveTrack = liveButton.querySelector('.compact-switch-track')!;
+    const liveThumb = liveTrack.querySelector('.compact-switch-thumb')!;
     const selector = header.querySelector('.editor-mode-select')!;
-    expect(visible(group)).toBe(true);
-    expect(group.getBoundingClientRect().width).toBe(60);
-    expect(group.getBoundingClientRect().height).toBe(32);
-    expect(getComputedStyle(group).borderRadius).toBe('8px');
-    expect(getComputedStyle(group).backgroundColor).toBe('rgba(0, 0, 0, 0.03)');
-    expect(getComputedStyle(selector).backgroundColor).toBe(
-      getComputedStyle(group).backgroundColor,
+    expect(visible(button)).toBe(true);
+    expect(track.getBoundingClientRect().width).toBe(
+      liveTrack.getBoundingClientRect().width,
     );
-    for (const button of [design, code]) {
-      expect(button.getBoundingClientRect().width).toBe(28);
-      expect(button.getBoundingClientRect().height).toBe(28);
-      expect(getComputedStyle(button).borderRadius).toBe('6px');
-      expect(button.textContent).toBe('');
-      expect(button.querySelector('svg')).not.toBeNull();
-      expect(button.hasAttribute('data-tooltip-trigger')).toBe(true);
-    }
-    expect(design.getAttribute('aria-pressed')).toBe('true');
-    expect(getComputedStyle(design).backgroundColor).toBe('rgb(255, 255, 255)');
-    expect(getComputedStyle(design).boxShadow).toContain(
-      getComputedStyle(colors).boxShadow,
+    expect(track.getBoundingClientRect().height).toBe(
+      liveTrack.getBoundingClientRect().height,
     );
-    await checkInactiveHover(code);
-    code.click();
+    expect(thumb.getBoundingClientRect().width).toBe(
+      liveThumb.getBoundingClientRect().width,
+    );
+    expect(thumb.getBoundingClientRect().height).toBe(
+      liveThumb.getBoundingClientRect().height,
+    );
+    expect(liveTrack.getBoundingClientRect().width).toBe(30);
+    expect(liveTrack.getBoundingClientRect().height).toBe(18);
+    expect(liveThumb.getBoundingClientRect().width).toBe(14);
+    expect(liveThumb.getBoundingClientRect().height).toBe(14);
+    expect(getComputedStyle(thumb).borderRadius).toBe(
+      getComputedStyle(liveThumb).borderRadius,
+    );
+    expect(button.getBoundingClientRect().width).toBe(
+      liveButton.getBoundingClientRect().width,
+    );
+    expect(button.getBoundingClientRect().height).toBe(30);
+    expect(button.hasAttribute('data-tooltip-trigger')).toBe(true);
+    const activeIcon = () => thumb.querySelector('svg')!;
+    const designGlyph = activeIcon().innerHTML;
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+    expect(activeIcon().getBoundingClientRect().width).toBe(8);
+    expect(centerX(activeIcon())).toBe(centerX(track) - 6);
+    expect(button.getAttribute('aria-checked')).toBe('false');
+    const lightTrack = getComputedStyle(liveTrack).backgroundColor;
+    expect(getComputedStyle(track).backgroundColor).toBe(lightTrack);
+    expect(getComputedStyle(thumb).color).toBe('rgb(17, 19, 24)');
+
+    // Click the side with the already-active icon. The whole control toggles.
+    await toggle.click({ position: { x: 16, y: 15 } });
     expect(onChange).toHaveBeenLastCalledWith('code');
     render('code');
-    expect(code.getAttribute('aria-pressed')).toBe('true');
-    await checkInactiveHover(design);
-    design.click();
+    expect(button.getAttribute('aria-checked')).toBe('true');
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+    expect(activeIcon().innerHTML).not.toBe(designGlyph);
+    expect(activeIcon().getBoundingClientRect().width).toBe(8);
+    await expect.poll(() => centerX(activeIcon())).toBe(centerX(track) + 6);
+    expect(getComputedStyle(track).backgroundColor).toBe(lightTrack);
+    await expect
+      .poll(() => getComputedStyle(liveTrack).backgroundColor)
+      .toBe('rgb(17, 19, 24)');
+    expect(getComputedStyle(thumb).backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(getComputedStyle(thumb).color).toBe('rgb(17, 19, 24)');
+
+    await toggle.click({ position: { x: 28, y: 15 } });
     expect(onChange).toHaveBeenLastCalledWith('design');
+    render('design');
+    expect(document.activeElement).toBe(button);
+    await userEvent.keyboard('{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith('code');
+    render('code');
 
     theme.classList.add('dark');
-    expect(getComputedStyle(group).backgroundColor).toBe('rgb(31, 31, 31)');
-    expect(getComputedStyle(selector).backgroundColor).toBe(
-      getComputedStyle(group).backgroundColor,
-    );
     await expect
-      .poll(() => getComputedStyle(code).backgroundColor)
-      .toBe('rgb(48, 48, 48)');
-    expect(getComputedStyle(code).boxShadow).toContain(
-      getComputedStyle(colors).boxShadow,
+      .poll(() => getComputedStyle(track).backgroundColor)
+      .toBe('rgb(116, 116, 116)');
+    expect(getComputedStyle(liveTrack).backgroundColor).toBe(
+      'rgb(144, 144, 144)',
     );
+    expect(getComputedStyle(liveThumb).backgroundColor).toBe('rgb(37, 37, 37)');
+    expect(getComputedStyle(thumb).backgroundColor).toBe('rgb(244, 244, 244)');
+    expect(getComputedStyle(thumb).color).toBe('rgb(37, 37, 37)');
+    render('design');
+    expect(activeIcon().innerHTML).toBe(designGlyph);
+    await expect
+      .poll(() => getComputedStyle(liveTrack).backgroundColor)
+      .toBe('rgb(116, 116, 116)');
+    expect(getComputedStyle(track).backgroundColor).toBe('rgb(116, 116, 116)');
+    expect(getComputedStyle(thumb).backgroundColor).toBe('rgb(244, 244, 244)');
+    expect(getComputedStyle(thumb).color).toBe('rgb(37, 37, 37)');
 
+    render('code');
     header.style.width = '759px';
-    await expect.poll(() => visible(group)).toBe(false);
+    await expect.poll(() => visible(button)).toBe(false);
     expect(visible(selector)).toBe(true);
     await page.getByRole('combobox', { name: 'Editor mode' }).click();
     await page.getByRole('option', { name: 'Design', exact: true }).click();
     expect(onChange).toHaveBeenLastCalledWith('design');
 
     header.style.width = '760px';
-    await expect.poll(() => visible(group)).toBe(true);
+    await expect.poll(() => visible(button)).toBe(true);
     expect(visible(selector)).toBe(false);
   } finally {
-    flushSync(() => root.unmount());
+    flushSync(() => {
+      root.unmount();
+      toolbarRoot.unmount();
+      useCanvasPreferencesStore.setState({
+        programAnimation: originalProgramAnimation,
+      });
+    });
     theme.remove();
     styles.remove();
   }

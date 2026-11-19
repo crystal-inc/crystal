@@ -20,6 +20,7 @@ export interface CanvasEngineResetPort {
   readonly canvasAnimations?: CanvasAnimationPort;
   waitForImageAsset?(src: string): Promise<boolean> | null;
   readonly containerLabels?: ContainerLabelSource;
+  hideComponentSetOutlines?(): () => void;
   readonly eyedropper?: CanvasEyedropperPort;
   readonly dropFiles?: ClipboardHandler['dropFiles'];
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;

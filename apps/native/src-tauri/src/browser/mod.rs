@@ -244,6 +244,7 @@ pub async fn capture_session_open(
     width: u32,
     height: u32,
     pixel_ratio: f64,
+    isolated_import: Option<bool>,
 ) -> Result<String, String> {
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
@@ -259,13 +260,17 @@ pub async fn capture_session_open(
                 height,
                 pixel_ratio,
             };
-            capture_session::open(&identifier, denied, Default::default(), request, done)
+            let config = capture_session::SessionConfig {
+                isolated_import: isolated_import.unwrap_or(false),
+                ..Default::default()
+            };
+            capture_session::open(&identifier, denied, config, request, done)
         })
         .await;
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (url, width, height, pixel_ratio);
+        let _ = (url, width, height, pixel_ratio, isolated_import);
         Err("Embedded browsing is available on macOS".into())
     }
 }

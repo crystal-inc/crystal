@@ -98,6 +98,7 @@ interface LiveEngine {
   readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
   waitForImageAsset?: RenderCoreCanvasEngine['waitForImageAsset'];
   readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
+  hideComponentSetOutlines?: RenderCoreCanvasEngine['hideComponentSetOutlines'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
     RenderCoreCanvasEngine['getTextLayoutSource']
@@ -553,6 +554,7 @@ export function useCanvasEngine(
         id: `canvas-engine-${nextCanvasEngineId++}`,
         autoLayoutPreview: live.autoLayoutPreview,
         containerLabels: live.containerLabels,
+        hideComponentSetOutlines: live.hideComponentSetOutlines?.bind(live),
         pointing: live.pointing,
         sceneReveal: live.sceneReveal,
         canvasAnimations: live.canvasAnimations,

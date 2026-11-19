@@ -7,7 +7,6 @@ import {
 } from '@repo/engine/geometry';
 import {
   getDisplayConfig,
-  NODE_TYPE_DEFINITIONS,
   getParentingConfig,
   type BaseNode,
 } from '@repo/engine/nodes';
@@ -220,8 +219,9 @@ export interface LayoutContainerLabelsInputs {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   workingFrameIds?: ReadonlySet<string>;
-  sectionStyleIds?: ReadonlySet<string>;
   statusIds?: ReadonlySet<string>;
+  /** These controls keep the trailing slot even when the name needs all its space. */
+  persistentStatusIds?: ReadonlySet<string>;
   workingStatusIds?: ReadonlySet<string>;
   excludedIds?: ReadonlySet<string>;
   colors: ContainerLabelColors;
@@ -323,8 +323,8 @@ export function layoutPreparedContainerLabels(
     selectedIds,
     hoveredId,
     workingFrameIds,
-    sectionStyleIds,
     statusIds,
+    persistentStatusIds,
     workingStatusIds,
     excludedIds,
     colors,
@@ -387,20 +387,13 @@ export function layoutPreparedContainerLabels(
     placedAABBs.set(key, aabb);
   };
 
-  for (const { id, node, placement: basePlacement } of ordered) {
+  for (const { id, node, placement } of ordered) {
     if (excludedIds?.has(id)) continue;
-    const sectionStyle = sectionStyleIds?.has(id);
-    const placement =
-      sectionStyle && node.components.componentSet
-        ? { ...basePlacement, gapPx: basePlacement.gapPx + 27 }
-        : basePlacement;
     const screen = projectBoxLabelPlacement(placement, viewport);
     const display = getDisplayConfig(node);
-    const fontSize = sectionStyle
-      ? NODE_TYPE_DEFINITIONS.section.display.containerLabelFontSizePx
-      : display.containerLabelFontSizePx;
+    const fontSize = display.containerLabelFontSizePx;
     const pill: ContainerLabelPill | null =
-      sectionStyle || display.containerLabelStyle === 'pill'
+      display.containerLabelStyle === 'pill'
         ? {
             background: pillTheme.background,
             border: pillTheme.border,
@@ -417,12 +410,12 @@ export function layoutPreparedContainerLabels(
     const statusSize = CONTAINER_LABEL_STATUS_CONTROL_SIZE_PX;
     const hasStatusControl =
       statusIds?.has(id) &&
-      (sectionStyle ||
-        (screen.edgeLengthPx >= statusSize &&
-          (working ||
-            !name ||
-            nameBudget - statusSize - CONTAINER_WORKING_INDICATOR_GAP_PX >=
-              ellipsisWidth)));
+      screen.edgeLengthPx >= statusSize &&
+      (persistentStatusIds?.has(id) ||
+        working ||
+        !name ||
+        nameBudget - statusSize - CONTAINER_WORKING_INDICATOR_GAP_PX >=
+          ellipsisWidth);
     const accessorySize = hasStatusControl
       ? statusSize
       : CONTAINER_WORKING_INDICATOR_SIZE_PX;

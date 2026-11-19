@@ -22,6 +22,7 @@ export const EDITOR_STORAGE_KEYS = {
   layersDisclosure: 'layersDisclosure',
   canvasAccessibility: 'canvasAccessibility',
   chatRecovery: 'chatRecovery',
+  agentChatModeHistory: 'agentChatModeHistory',
   designApprovalMode: 'designApprovalMode',
   designAuthoringMode: 'designAuthoringMode',
   sidebarView: 'sidebarView',

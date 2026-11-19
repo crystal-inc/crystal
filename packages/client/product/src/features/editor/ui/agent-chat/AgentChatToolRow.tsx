@@ -10,7 +10,7 @@ export function AgentChatToolRow({
   current,
   announceCurrent = false,
   presentation = 'timeline',
-  open,
+  open = false,
   onOpenChange,
   children,
 }: {
@@ -20,8 +20,8 @@ export function AgentChatToolRow({
   current: boolean;
   announceCurrent?: boolean;
   presentation?: 'flat' | 'timeline';
-  open: boolean;
-  onOpenChange(open: boolean): void;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
   children?: ReactNode;
 }) {
   const timeline = presentation === 'timeline';
@@ -42,7 +42,7 @@ export function AgentChatToolRow({
     <details
       aria-label={label}
       open={open}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+      onToggle={(event) => onOpenChange?.(event.currentTarget.open)}
       className={`min-w-0 text-title text-app-label-muted ${timeline ? 'leading-5' : 'leading-6'}`}
     >
       <summary

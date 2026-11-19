@@ -150,7 +150,7 @@ function setup(
   };
 }
 
-it('preserves hidden message presentation on the local agent transport', async () => {
+it('preserves hidden message presentation and editor mode on the local agent transport', async () => {
   const h = setup();
   const doc = await WorkspaceTesting.open({ workspaceId: 'local-doc' });
   setCurrentDoc(doc);
@@ -160,12 +160,13 @@ it('preserves hidden message presentation on the local agent transport', async (
       model: deviceModel,
       text: 'A hidden message',
       presentation: 'hidden',
-      editorContext: { pageId: null, selectedIds: [] },
+      editorContext: { pageId: null, selectedIds: [], mode: 'code' },
     });
     expect(h.local.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         presentation: 'hidden',
         text: 'A hidden message',
+        editorContext: { pageId: null, selectedIds: [], mode: 'code' },
       }),
     );
     expect(h.hosted.createSession).not.toHaveBeenCalled();

@@ -326,12 +326,13 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         if (fresh) acceptedTurns.add(childOwner);
         setRun({
           key: childOwner,
-          taskSessionId: runs.get(owner)?.taskSessionId ?? s,
+          taskSessionId: parent?.taskSessionId ?? s,
           turnId: payload.childTurnId,
           frameIds,
           assignedFrameIds: frameIds,
           frameWork: frameIds.length > 0,
-          pageIds: runs.get(owner)?.pageIds ?? [],
+          pageIds: parent?.pageIds ?? [],
+          ...(parent?.codeWork && { codeWork: true }),
         });
       } else if (payload.kind === 'agent.completed') {
         const childOwner = `${s}:${payload.childTurnId}`;

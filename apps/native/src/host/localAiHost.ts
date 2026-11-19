@@ -154,6 +154,10 @@ export function createNativeLocalAiHost(
       );
     LocalAiIdSchema.parse(operationId);
     const checked = BrowserWorkspaceInputSchema.parse(input);
+    if (checked.action === 'import_views')
+      throw new Error(
+        'workspace-unavailable: import views in the design editor',
+      );
     const active = AbortSignal.any([
       identityLifetime.signal,
       entry.lifetime.signal,

@@ -587,6 +587,141 @@ describe('native page capture', () => {
     capture.mockReset();
   });
 
+  const importView = {
+    url: 'http://127.0.0.1:5173/orders/42',
+    name: 'Order 42 · Return',
+    viewport: { width: 390, height: 840 },
+    steps: [{ action: 'click' as const, selector: '#return' }],
+    expect: { selector: '[role="dialog"]', text: 'Return request' },
+  };
+  const expectedDocument = { href: importView.url, timeOrigin: 123 };
+  const importedCapture = {
+    layerTree: {
+      root: {
+        kind: 'frame' as const,
+        name: 'Order',
+        rect: { x: 0, y: 0, width: 390, height: 840 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        children: [],
+      },
+      assets: [],
+    },
+    warnings: [],
+    metrics: {
+      layerNodes: 1,
+      assets: 0,
+      fonts: 0,
+      pageHeight: 840,
+      elapsedMs: 0,
+    },
+  };
+
+  it('replays and verifies in the same isolated session used to extract the editable view', async () => {
+    const native = captureTransport();
+    const actions: string[] = [];
+    native.invoke.mockImplementation(async (command, args) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate') {
+        expect(args?.sessionId).toBe('s1');
+        const argument = JSON.parse(String(args?.argJson));
+        if (argument?.step) {
+          expect(argument.origin).toBe('http://127.0.0.1:5173');
+          actions.push(argument.step.action);
+          return JSON.stringify(expectedDocument);
+        }
+        actions.push('extract');
+        return 'null';
+      }
+    });
+    capture.mockImplementationOnce(async (host) => {
+      await host.evaluate(() => null, null);
+      return importedCapture;
+    });
+    await expect(
+      native.host.captureImportView!(importView),
+    ).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(native.invoke).toHaveBeenNthCalledWith(1, 'capture_session_open', {
+      url: importView.url,
+      width: 390,
+      height: 840,
+      pixelRatio: 1,
+      isolatedImport: true,
+    });
+    expect(actions).toEqual(['click', 'expect', 'extract', 'expect']);
+    expect(capture.mock.calls[0]?.[1].viewport.fullHeight).toBe(false);
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('uses the full page only for a view explicitly requesting that area', async () => {
+    const native = captureTransport();
+    native.invoke.mockImplementation(async (command, args) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate') {
+        expect(JSON.parse(String(args?.argJson)).viewportOnly).toBe(false);
+        return JSON.stringify(expectedDocument);
+      }
+    });
+    capture.mockResolvedValueOnce(importedCapture);
+    await expect(
+      native.host.captureImportView!({
+        ...importView,
+        area: 'page',
+        steps: [],
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(capture.mock.calls[0]?.[1].viewport.fullHeight).toBe(true);
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('reports a missing expected state without importing and releases the session', async () => {
+    const native = captureTransport();
+    native.invoke.mockImplementation(async (command) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate') return '"not-found"';
+    });
+    await expect(
+      native.host.captureImportView!({ ...importView, steps: [] }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'The expected view did not appear (not-found).',
+    });
+    expect(capture).not.toHaveBeenCalled();
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('discards a capture if the document was replaced during extraction', async () => {
+    const native = captureTransport();
+    let timeOrigin = expectedDocument.timeOrigin;
+    native.invoke.mockImplementation(async (command) => {
+      if (command === 'capture_session_open') return 's1';
+      if (command === 'capture_session_evaluate')
+        return JSON.stringify({
+          ...expectedDocument,
+          timeOrigin: timeOrigin++,
+        });
+    });
+    capture.mockResolvedValueOnce(importedCapture);
+    await expect(
+      native.host.captureImportView!({ ...importView, steps: [] }),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: 'The expected view changed during capture.',
+    });
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('refuses a nonlocal project URL before opening an isolated browser', async () => {
+    const native = captureTransport();
+    await expect(
+      native.host.captureImportView!({ ...importView, url: REQUEST.url }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(native.invoke).not.toHaveBeenCalled();
+  });
+
   it('captures localhost pixels and closes the hidden session without importing the page', async () => {
     const native = captureTransport();
     native.invoke.mockImplementation(async (command) => {

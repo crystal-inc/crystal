@@ -12,6 +12,13 @@ export type CodeSyncDesignObservation = {
   designFingerprint: string | null;
 };
 
+function designPageId(
+  document: WorkspaceDoc,
+  design: Extract<CodeSyncDesign, { kind: 'node' }>,
+) {
+  return document.compactDocument?.pageOf(design.nodeId) ?? design.pageId;
+}
+
 function readDesign(
   document: WorkspaceDoc,
   design: CodeSyncDesign,
@@ -25,8 +32,7 @@ function readDesign(
     };
   }
 
-  const indexedPageId = document.compactDocument?.pageOf(design.nodeId);
-  const storedPage = document.getPage(indexedPageId ?? design.pageId);
+  const storedPage = document.getPage(designPageId(document, design));
   const page = storedPage?.sceneGraph.getNode(design.nodeId)
     ? storedPage
     : document
@@ -93,6 +99,11 @@ export function observeCodeSyncDesigns(
     const changes: CodeSyncDesignObservation[] = [];
     for (const key of pending) {
       const item = tracked.get(key)!;
+      if (item.design.kind === 'node') {
+        const page = document.getPage(designPageId(document, item.design));
+        // Loading and scheduling are owned by the workspace. A deferred page is not a missing node.
+        if (page && !page.isSceneGraphLoaded) continue;
+      }
       for (const member of item.members) {
         const roots = rootsByMember.get(member)!;
         roots.delete(key);
@@ -106,6 +117,15 @@ export function observeCodeSyncDesigns(
         roots.add(key);
         rootsByMember.set(member, roots);
       });
+      if (
+        item.design.kind === 'node' &&
+        next.designFingerprint === null &&
+        document.getPages().some((page) => !page.isSceneGraphLoaded)
+      ) {
+        // The node might be on a deferred page. Reconsider when that page loads.
+        missing.add(key);
+        continue;
+      }
       if (
         !item.last ||
         next.designFingerprint !== item.last.designFingerprint ||
@@ -149,7 +169,10 @@ export function observeCodeSyncDesigns(
         const graph = page.sceneGraph;
         for (const key of missing) pending.add(key);
         for (const [key, { design }] of tracked)
-          if (design.kind === 'node' && design.pageId === page.id)
+          if (
+            design.kind === 'node' &&
+            designPageId(document, design) === page.id
+          )
             pending.add(key);
         stopGraph = graph.subscribeAll((dirty) => {
           for (const id of dirty) {

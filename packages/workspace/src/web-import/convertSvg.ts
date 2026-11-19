@@ -1,4 +1,4 @@
-import { parseSvg } from '@repo/engine/svg-import';
+import { flattenSvgSubtree, parseSvg } from '@repo/engine/svg-import';
 import type { ImportWarning } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 
@@ -40,20 +40,6 @@ export function decodeSvgDataUrl(dataUrl: string): string | null {
 }
 
 /**
- * Flatten a parser-emitted tree (root + transient `_children` subtree) into a
- * flat, parents-before-children `BaseNode[]`, wiring each `parentId`. Mirrors
- * what `attachTransientChildren` does against a live SceneGraph, but for the
- * pre-insert flat-array model the web-import converter builds.
- */
-function flattenInto(node: BaseNode, parentId: string | null, nodes: BaseNode[]): void {
-  node.parentId = parentId;
-  const children = (node as { _children?: BaseNode[] })._children;
-  delete (node as { _children?: BaseNode[] })._children;
-  nodes.push(node);
-  if (children) for (const child of children) flattenInto(child, node.id, nodes);
-}
-
-/**
  * Decode SVG markup into engine vector nodes and append the whole subtree (root
  * frame + every descendant) to `nodes`, parented under `parentId` and
  * sized/positioned at the captured `rect`. Returns the subtree root id.
@@ -88,7 +74,7 @@ export async function appendSvgVectorNodes(
   tree.components.appearance = { ...tree.components.appearance, opacity };
 
   decorateRoot?.(tree);
-  flattenInto(tree, parentId, nodes);
+  flattenSvgSubtree(tree, parentId, nodes);
 
   // Surface anything the SVG importer couldn't represent (embedded text, masks,
   // filters, …) so a fidelity loss inside the SVG isn't silent.

@@ -1,0 +1,32 @@
+.compact-switch-track {
+  --compact-switch-width: 30px;
+  --compact-switch-height: 18px;
+  --compact-switch-thumb-size: 14px;
+  width: var(--compact-switch-width);
+  height: var(--compact-switch-height);
+  --compact-switch-thumb-bg: var(--app-switch-thumb-off, var(--white));
+  --compact-switch-thumb-ink: var(--app-switch-thumb-on, var(--foreground));
+  background-color: var(
+    --app-switch-track-off,
+    color-mix(in oklab, var(--foreground) 15%, transparent)
+  );
+}
+
+.compact-switch-track[data-variant='toggle'][data-position='right'] {
+  --compact-switch-thumb-bg: var(--app-switch-thumb-on, var(--white));
+  --compact-switch-thumb-ink: var(--app-switch-thumb-off, var(--foreground));
+  background-color: var(--app-switch-track-on, var(--foreground));
+}
+
+.compact-switch-thumb {
+  width: var(--compact-switch-thumb-size);
+  height: var(--compact-switch-thumb-size);
+  background-color: var(--compact-switch-thumb-bg);
+  color: var(--compact-switch-thumb-ink);
+}
+
+.compact-switch-track[data-position='right'] .compact-switch-thumb {
+  transform: translateX(
+    calc(var(--compact-switch-width) - var(--compact-switch-thumb-size) - 4px)
+  );
+}

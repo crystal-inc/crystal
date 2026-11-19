@@ -1,13 +1,17 @@
-import { useSyncExternalStore } from 'react';
+import { memo, useMemo, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { Tooltip } from '@repo/ui-kit/overlays';
-import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
 import {
   isReadyForDev,
   readyForDevCandidates,
   toggleReadyForDev,
 } from '@/features/editor/core/code-mode/readyForDev';
+import { useCodeCanvasWork } from '@/features/editor/core/code-mode/useCodeCanvasWork';
+import {
+  useCanvasPageStore,
+  useCanvasSceneStore,
+} from '@/features/editor/core/hooks/useCanvasState';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import {
   getWorkspaceEditAuthority,
@@ -32,25 +36,39 @@ export function CanvasReadyForDev() {
   const ids = useCanvasSceneStore(
     useShallow(({ graph }) => readyForDevCandidates(graph)),
   );
+  const pageId = useCanvasPageStore((state) => state.activePageId);
+  const work = useCodeCanvasWork(document, pageId);
+  const workingStatusIds = useMemo(
+    () => ids.filter((id) => work.get(id)?.codeWork),
+    [ids, work],
+  );
   return (
     <CanvasLabelControls
       statusIds={ids}
+      workingStatusIds={workingStatusIds.length ? workingStatusIds : undefined}
       idleProximity={READY_IDLE_PROXIMITY}
       className='pointer-events-none absolute inset-0 z-20'
     >
       {ids.map((nodeId) => (
-        <ReadyForDev key={nodeId} nodeId={nodeId} editable={editable} />
+        <ReadyForDev
+          key={nodeId}
+          nodeId={nodeId}
+          editable={editable}
+          codeWork={work.get(nodeId)?.codeWork ?? false}
+        />
       ))}
     </CanvasLabelControls>
   );
 }
 
-function ReadyForDev({
+const ReadyForDev = memo(function ReadyForDev({
   nodeId,
   editable,
+  codeWork,
 }: {
   nodeId: string;
   editable: boolean;
+  codeWork: boolean;
 }) {
   const { document, binding } = useCanvasSession();
   const store = document.pluginData;
@@ -80,6 +98,7 @@ function ReadyForDev({
         kind: 'status',
         icon: editable || ready ? 'code' : undefined,
         ready,
+        codeWork,
       }}
     >
       <CanvasLabelStatusSlot
@@ -101,4 +120,4 @@ function ReadyForDev({
       />
     </CanvasLabelControl>
   );
-}
+});

@@ -24,6 +24,8 @@ export function createReadyForDevProjection(
   let local: LocalScene | null = null;
   let layer: OwnedLocalScene | null = null;
   let offScene: (() => void) | undefined;
+  let engine: ReturnType<CanvasSession['getEngine']> = null;
+  let restoreComponentSetOutlines: (() => void) | undefined;
   let hidden = empty;
   let sections = empty;
   let labels: NonNullable<
@@ -167,6 +169,12 @@ export function createReadyForDevProjection(
   };
 
   const bind = () => {
+    const nextEngine = session.getEngine();
+    if (nextEngine !== engine) {
+      restoreComponentSetOutlines?.();
+      engine = nextEngine;
+      restoreComponentSetOutlines = engine?.hideComponentSetOutlines?.();
+    }
     const next = session.getLocalScene();
     if (next !== local) {
       offScene?.();
@@ -243,6 +251,9 @@ export function createReadyForDevProjection(
         releaseSelection?.();
         releaseSelection = undefined;
         restoreMultiSelectionBox();
+        restoreComponentSetOutlines?.();
+        restoreComponentSetOutlines = undefined;
+        engine = null;
         labels?.setExcludedLabels?.(empty);
         labels = undefined;
         resetLayer();

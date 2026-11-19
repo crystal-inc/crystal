@@ -18,7 +18,7 @@ export interface ContainerLabelSource {
   readWorkingIndicator(nodeId: string): ContainerWorkingIndicator | null;
   setWorkingFrames(nodeIds: readonly string[]): void;
   setLabelControls?(
-    sectionStyleIds: readonly string[],
+    persistentStatusIds: readonly string[],
     statusIds: readonly string[],
     workingStatusIds?: readonly string[],
   ): void;

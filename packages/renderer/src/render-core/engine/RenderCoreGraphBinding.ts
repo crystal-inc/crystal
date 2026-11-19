@@ -89,6 +89,7 @@ export class RenderCoreGraphBinding {
   /** The render-core the current `textLayoutMetrics` provider measures through. */
   private textLayoutMetricsCore: RenderCoreHost | null = null;
   private chromeProducer: ChromeProducer | null = null;
+  private readonly componentSetOutlineHides = new Set<object>();
   private reveals: readonly SceneReveal[] = [];
   readonly sceneReveal: SceneRevealPort = {
     set: (reveals) => {
@@ -113,6 +114,20 @@ export class RenderCoreGraphBinding {
   private requestComposition(): void {
     if (!this.resolvingChrome) this.host.requestComposition();
   }
+  hideComponentSetOutlines(): () => void {
+    const owner = {};
+    this.componentSetOutlineHides.add(owner);
+    if (this.chromeProducer?.setComponentSetOutlinesVisible(false))
+      this.requestComposition();
+    return () => {
+      if (
+        this.componentSetOutlineHides.delete(owner) &&
+        this.componentSetOutlineHides.size === 0 &&
+        this.chromeProducer?.setComponentSetOutlinesVisible(true)
+      )
+        this.requestComposition();
+    };
+  }
   private readonly labelListeners = new Set<() => void>();
   private readonly labelLayoutListeners = new Set<() => void>();
   readonly containerLabels: ContainerLabelSource = {
@@ -122,10 +137,10 @@ export class RenderCoreGraphBinding {
     setWorkingFrames: (ids) => {
       if (this.chromeProducer?.setWorkingFrames(ids)) this.requestComposition();
     },
-    setLabelControls: (sectionStyleIds, statusIds, workingStatusIds) => {
+    setLabelControls: (persistentStatusIds, statusIds, workingStatusIds) => {
       if (
         this.chromeProducer?.setLabelControls(
-          sectionStyleIds,
+          persistentStatusIds,
           statusIds,
           workingStatusIds,
         )
@@ -324,6 +339,9 @@ export class RenderCoreGraphBinding {
     this.context = context;
     this.localScene = context.localScene;
     this.chromeProducer = new ChromeProducer(context);
+    this.chromeProducer.setComponentSetOutlinesVisible(
+      this.componentSetOutlineHides.size === 0,
+    );
     this.bindGraph(graph);
   }
 

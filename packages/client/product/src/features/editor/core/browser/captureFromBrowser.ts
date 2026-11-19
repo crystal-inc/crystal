@@ -4,6 +4,7 @@ import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
 import type {
   BrowserCaptureRequest,
+  BrowserCaptureResult,
   BrowserHost,
   BrowserState,
 } from '@/platform/BrowserHost';
@@ -49,9 +50,16 @@ export async function captureFromBrowser(
   // The selection stays even when a fresh load lacks the element: it is still
   // on the live page, so clearing it would discard what the user picked.
   if (!result.ok) return { ok: false, message: result.message };
+  return decodeBrowserCapture(result, captureName(state, target));
+}
+
+/** Lower an already captured browser view to editable nodes with its assets. */
+export async function decodeBrowserCapture(
+  result: Extract<BrowserCaptureResult, { ok: true }>,
+  name: string,
+): Promise<BrowserCaptureOutcome> {
   const tree = WebImportLayerTreeSchema.safeParse(result.layerTree);
   if (!tree.success) return { ok: false, message: FAILED };
-  const name = captureName(state, target);
   const converted = await convertWebLayersToSourceIR(tree.data, {
     resolveFontFamily: resolveAvailableFontFamily,
   });

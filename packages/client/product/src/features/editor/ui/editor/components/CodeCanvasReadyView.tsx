@@ -89,7 +89,7 @@ export function CodeCanvasReadyView({
       {scope.ids.size === 0 ? (
         <EmptyCanvasIntro instruction='Mark a frame or section as Ready for dev in Design.' />
       ) : onOpenChat ? (
-        <CodeCanvasOverlay onOpenChat={onOpenChat} />
+        <CodeCanvasOverlay scope={scope} onOpenChat={onOpenChat} />
       ) : null}
     </>
   );
