@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { renderWithProductData } from '../../../_test-utils';
@@ -12,6 +12,7 @@ import { ATTACHMENTS_NOT_SENT_NOTICE } from '@/features/editor/templates/primary
 import {
   hasPendingEditorPrompt,
   setPendingEditorPrompt,
+  type PendingEditorPromptOptions,
 } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
 import { attachmentReference } from '@/features/agent/domain/agentDraft';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -41,6 +42,7 @@ async function openFileWithPendingPrompt(
   fake: ReturnType<typeof createFakeAgentSessionService>,
   text: string,
   modelId?: string,
+  options?: PendingEditorPromptOptions,
 ) {
   return renderWithProductData(
     <WorkSpaceHarness>
@@ -50,7 +52,11 @@ async function openFileWithPendingPrompt(
     {
       agentService: fake.service,
       setup: (doc) => {
-        setPendingEditorPrompt(doc.id, text, { modelId, attachments: [brief] });
+        setPendingEditorPrompt(doc.id, text, {
+          modelId,
+          attachments: [brief],
+          ...options,
+        });
       },
     },
   );
@@ -100,6 +106,101 @@ describe('pending prompt bridge', () => {
         attachments: [brief],
       }),
     );
+  });
+
+  it('starts code import with its folder and a device model', async () => {
+    const deviceModel = {
+      ...SCRIPTED_MODEL,
+      id: 'device:test:local',
+      executionLocation: 'device' as const,
+    };
+    const folder: AiAttachmentRef = {
+      id: 'attachment-project',
+      name: 'app',
+      path: '/projects/app',
+      kind: 'folder',
+    };
+    const fake = createFakeAgentSessionService({
+      models: [SCRIPTED_MODEL, deviceModel],
+    });
+    const { doc } = await openFileWithPendingPrompt(
+      fake,
+      `Import ${attachmentReference(folder.id)}`,
+      'previous-device-model',
+      { attachments: [folder], requiresLocalFolder: true },
+    );
+    await waitFor(() => expect(view()).toBe('chat:s1'));
+    expect(fake.service.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ documentId: doc.id, model: deviceModel }),
+    );
+    expect(fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: 'Import [F1]', attachments: [folder] }),
+    );
+  });
+
+  it('keeps the import until a device model is available, then sends it once', async () => {
+    const fake = createFakeAgentSessionService();
+    const folder: AiAttachmentRef = {
+      id: 'folder',
+      kind: 'folder',
+      name: 'app',
+      path: '/projects/app',
+    };
+    const { doc } = await openFileWithPendingPrompt(
+      fake,
+      `Import ${attachmentReference(folder.id)}`,
+      undefined,
+      { attachments: [folder], requiresLocalFolder: true },
+    );
+    await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
+    expect(hasPendingEditorPrompt(doc.id)).toBe(true);
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+
+    const deviceModel = {
+      ...SCRIPTED_MODEL,
+      id: 'device:test:local',
+      executionLocation: 'device' as const,
+    };
+    await act(async () => fake.setModels([SCRIPTED_MODEL, deviceModel]));
+    await waitFor(() => expect(view()).toBe('chat:s1'));
+    expect(fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: 'Import [F1]', attachments: [folder] }),
+    );
+    expect(hasPendingEditorPrompt(doc.id)).toBe(false);
+  });
+
+  it('preserves the folder in the created chat when the first send fails', async () => {
+    const deviceModel = {
+      ...SCRIPTED_MODEL,
+      id: 'device:test:local',
+      executionLocation: 'device' as const,
+    };
+    const fake = createFakeAgentSessionService({ models: [deviceModel] });
+    const folder: AiAttachmentRef = {
+      id: 'folder',
+      kind: 'folder',
+      name: 'app',
+      path: '/projects/app',
+    };
+    const text = `Import ${attachmentReference(folder.id)}`;
+    vi.mocked(fake.service.sendMessage).mockRejectedValueOnce(
+      new TypeError('Failed to fetch'),
+    );
+    const { doc } = await openFileWithPendingPrompt(
+      fake,
+      text,
+      deviceModel.id,
+      {
+        attachments: [folder],
+        requiresLocalFolder: true,
+      },
+    );
+    await waitFor(() => expect(view()).toBe('chat:s1'));
+    expect(fake.service.createSession).toHaveBeenCalledOnce();
+    expect(
+      fake.service.drafts.get(doc.id, 's1').store.getState(),
+    ).toMatchObject({ text, attachments: [folder] });
   });
 
   it('sends the prompt without its files where the agent takes none, and says so', async () => {

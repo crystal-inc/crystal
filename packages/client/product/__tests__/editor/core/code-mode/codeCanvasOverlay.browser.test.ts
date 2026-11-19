@@ -9,6 +9,7 @@ import { worldToScreen } from '@repo/engine/geometry';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { readyForDevScope } from '@/features/editor/core/code-mode/readyForDev';
 import { CodeCanvasOverlay } from '@/features/editor/ui/editor/components/CodeCanvasOverlay';
 import { createFakeAgentSessionService } from '@test/features/agent/_fakeAgentSessionService';
 
@@ -53,7 +54,10 @@ it('tracks the rendered camera for both the selection mask and the HTML status a
   try {
     const agentProps = {
       service: fake.service,
-      children: createElement(CodeCanvasOverlay, { onOpenChat }),
+      children: createElement(CodeCanvasOverlay, {
+        scope: readyForDevScope(page.sceneGraph, [frame.id]),
+        onOpenChat,
+      }),
     };
     const canvasProps = {
       value: view.session,

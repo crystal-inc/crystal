@@ -276,7 +276,7 @@ it('enters Code on the existing canvas without opening a preview for the connect
   const f = await setup();
   const view = f.mount();
   const canvas = view.container.querySelector('canvas');
-  await f.user.click(screen.getByRole('button', { name: 'Code' }));
+  await f.user.click(screen.getByRole('switch', { name: 'Code mode' }));
   expect(
     screen.getByRole('region', { name: 'Main canvas pane' }).contains(canvas),
   ).toBe(true);
@@ -291,7 +291,7 @@ it('enters Code on the existing canvas without opening a preview for the connect
 it('opens the explicitly chosen web preview, refreshes it in place, and reconnects after reopening the editor', async () => {
   const f = await setup();
   const view = f.mount();
-  await f.user.click(screen.getByRole('button', { name: 'Code' }));
+  await f.user.click(screen.getByRole('switch', { name: 'Code mode' }));
   await f.open();
   await screen.findByLabelText('Browser');
   await waitFor(() => expect(f.navigate).toHaveBeenCalledWith(ready.url));
@@ -331,7 +331,7 @@ it('opens the explicitly chosen web preview, refreshes it in place, and reconnec
 it('starts the restored stopped target after the user clicks even when another recipe was saved', async () => {
   const f = await setup();
   const view = f.mount();
-  await f.user.click(screen.getByRole('button', { name: 'Code' }));
+  await f.user.click(screen.getByRole('switch', { name: 'Code mode' }));
   await f.open();
   await screen.findByLabelText('Browser');
   view.unmount();
@@ -348,7 +348,7 @@ it('starts the restored stopped target after the user clicks even when another r
 it('retires the restored project guest when a different preview is explicitly opened', async () => {
   const f = await setup();
   const view = f.mount();
-  await f.user.click(screen.getByRole('button', { name: 'Code' }));
+  await f.user.click(screen.getByRole('switch', { name: 'Code mode' }));
   await f.open();
   await screen.findByLabelText('Browser');
   view.unmount();
@@ -371,7 +371,7 @@ it('retires the restored project guest when a different preview is explicitly op
 it('keeps a restored tab bound to the saved web target when a different recipe is configured', async () => {
   const f = await setup();
   const view = f.mount();
-  await f.user.click(screen.getByRole('button', { name: 'Code' }));
+  await f.user.click(screen.getByRole('switch', { name: 'Code mode' }));
   await f.open();
   await screen.findByLabelText('Browser');
   view.unmount();
@@ -396,7 +396,7 @@ it('keeps a restored tab bound to the saved web target when a different recipe i
 it('preserves a newer deliberate Canvas selection while a project preview is being replaced', async () => {
   const f = await setup();
   f.mount();
-  await f.user.click(screen.getByRole('button', { name: 'Code' }));
+  await f.user.click(screen.getByRole('switch', { name: 'Code mode' }));
   await f.open();
   await screen.findByLabelText('Browser');
   const dock = within(

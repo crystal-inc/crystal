@@ -10,6 +10,7 @@ import {
 } from '@/features/workspace-catalog';
 import { useCrystalImport } from '@/features/crystal-file';
 import { WorkspaceImportActions } from '../../workspace-collection/WorkspaceImportActions';
+import { ImportFromCodeButton } from './ImportFromCodeButton';
 import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
@@ -167,13 +168,20 @@ function TargetImports({ target }: { target: ImportTarget }) {
           Ask a project admin for access to add files here.
         </p>
       ) : (
-        <WorkspaceImportActions
-          location={location}
-          origin={origin}
-          disabled={target.disabled}
-          crystalImport={crystalImport}
-          onImported={openEditor}
-        />
+        <>
+          <WorkspaceImportActions
+            location={location}
+            origin={origin}
+            disabled={target.disabled}
+            crystalImport={crystalImport}
+            onImported={openEditor}
+          />
+          <ImportFromCodeButton
+            location={location}
+            origin={origin}
+            disabled={target.disabled}
+          />
+        </>
       )}
     </div>
   );

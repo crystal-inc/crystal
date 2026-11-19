@@ -5,6 +5,7 @@ import { useAgentCanvasRuns } from '@/features/agent/hooks/useAgentCanvasRuns';
 
 interface CodeCanvasWork {
   readonly sessionId?: string;
+  readonly codeWork?: boolean;
 }
 
 export type CodeCanvasSyncStatus =
@@ -37,7 +38,11 @@ export function useCodeCanvasWork(
             .map((target) => target.nodeId)
         : (run.assignedFrameIds ??
           (run.pageIds.includes(pageId) ? run.frameIds : []));
-      for (const id of ids) work.set(id, { sessionId });
+      for (const id of ids) {
+        if (run.codeWork || !work.get(id)?.codeWork) {
+          work.set(id, { sessionId, codeWork: run.codeWork });
+        }
+      }
     }
 
     return work;

@@ -103,6 +103,9 @@ it('rechecks an existing stable ID when its destination page loads lazily', asyn
   );
   try {
     vi.advanceTimersByTime(100);
+    expect(destination.isSceneGraphLoaded).toBe(false);
+    expect(changes).toEqual([]);
+
     const graph = destination.sceneGraph;
     vi.advanceTimersByTime(100);
     const relocated = changes.at(-1)!;

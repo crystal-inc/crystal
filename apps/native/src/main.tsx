@@ -66,7 +66,6 @@ async function startNativeApp(): Promise<void> {
       import.meta.env.PROD &&
       import.meta.env.MODE !== 'e2e',
     enableLocalAi,
-    enableMixedFilePicker: platform === 'macos',
   });
   host.runtimeInfo = {
     platform: platform === 'macos' ? 'macos' : 'ios',

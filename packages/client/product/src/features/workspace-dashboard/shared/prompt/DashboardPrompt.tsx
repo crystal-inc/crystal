@@ -3,8 +3,6 @@ import { useStore } from 'zustand';
 import { useMountEffect } from '@repo/shared/react';
 import {
   CommittedWorkspaceError,
-  useCatalogNavigation,
-  useCreateWorkspaceMutation,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
@@ -22,7 +20,7 @@ import {
   mergeAttachments,
 } from '@/features/agent/domain/agentAttachments';
 import { pickAgentAttachmentFiles } from '@/features/agent/application/pickAgentAttachmentFiles';
-import { setPendingEditorPrompt } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
+import { useDashboardChatLaunch } from './useDashboardChatLaunch';
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { useProfileData } from '@/features/profile/queries/useProfile';
 import { TypingGreeting } from './TypingGreeting';
@@ -144,8 +142,7 @@ function ProfileGreeting() {
 
 function PromptInput() {
   const { identity } = useWorkspaceCatalog();
-  const { captureNavigation } = useCatalogNavigation();
-  const create = useCreateWorkspaceMutation({
+  const { create, captureLaunch } = useDashboardChatLaunch({
     kind: 'draft',
     userId: identity.userId,
   });
@@ -179,18 +176,20 @@ function PromptInput() {
     const files = draft.store.getState().attachments;
     if (submitDisabled || (text.trim().length === 0 && files.length === 0))
       return;
-    const navigate = captureNavigation();
-    create.mutate(undefined, {
-      onSuccess: (file) => {
-        setPendingEditorPrompt(file.id, text, {
-          modelId,
-          attachments: files.map(withoutDraftPreview),
-        });
+    void captureLaunch()
+      .open({
+        text,
+        modelId,
+        attachments: files.map(withoutDraftPreview),
+      })
+      .then((opened) => {
+        if (!opened) return;
         draft.setText('');
         draft.setAttachments([]);
-        navigate({ screen: 'editor', workspaceId: file.id });
-      },
-    });
+      })
+      .catch(() => {
+        // The creation mutation owns and displays the error.
+      });
   };
 
   // The same draft operations the agent chat performs on its own draft.

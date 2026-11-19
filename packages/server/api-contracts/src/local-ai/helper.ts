@@ -286,6 +286,7 @@ export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
   renderMs: 60_000,
   captureMs: 120_000,
   browserMs: 35_000,
+  importCodeViewsMs: 180_000,
   projectPreviewMs: 35_000,
   imageSearchMs: 20_000,
   compileProgramsMs: 15_000,

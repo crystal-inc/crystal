@@ -1,3 +1,8 @@
+import {
+  readChatModeChanges,
+  saveChatModeChange,
+  type AgentChatModeChange,
+} from '@/features/agent/application/agentChatModeHistory';
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { observeFeature } from '@/features/product-analytics/core/observe';
 import { useAgentEditorContext } from '@/features/agent/hooks/useAgentEditorContext';
@@ -69,9 +74,12 @@ export interface WorkSpaceValue {
   readonly agentsOpen: boolean;
   readonly view: WorkSpaceView;
   readonly documentId: string;
+  readonly chatModeChanges: readonly AgentChatModeChange[];
+  recordChatModeChange(mode: NonNullable<AgentEditorContext['mode']>): void;
   /** This document's agent sessions (server state), newest first as the server lists them. */
   readonly sessions: readonly WorkSpaceSessionItem[];
   readonly canCreateChat: boolean;
+  readonly canCreateDeviceChat: boolean;
   readonly hasChatComposer: boolean;
   readonly modelCatalogNotice: AiNotice | null;
   reloadModels(): void;
@@ -109,6 +117,7 @@ export interface WorkSpaceValue {
 
 export interface StartChatOptions {
   readonly attachments?: readonly AiAttachmentRef[];
+  readonly requiresLocalFolder?: true;
   readonly editorContext?: AgentEditorContext;
   readonly onSessionCreated?: (sessionId: string) => void;
   readonly onTurnStarted?: (started: {
@@ -187,6 +196,20 @@ export function useWorkSpaceValue({
     setPresentation(presentation);
   }, [presentation, setPresentation]);
   const view = presentation.view;
+  const chatSessionId = view.kind === 'chat' ? view.sessionId : null;
+  const [modeHistory, setModeHistory] = useState<{
+    documentKey: string;
+    sessionId: string;
+    changes: readonly AgentChatModeChange[];
+  } | null>(null);
+  const chatModeChanges = useMemo(
+    () =>
+      modeHistory?.documentKey === documentKey &&
+      modeHistory.sessionId === chatSessionId
+        ? modeHistory.changes
+        : readChatModeChanges(documentKey, chatSessionId),
+    [documentKey, chatSessionId, modeHistory],
+  );
   useLayoutEffect(() => {
     if (!service || view.kind !== 'new-chat' || !view.draft) return;
     // Only the published recovery can restore a failed canvas prompt.
@@ -224,6 +247,10 @@ export function useWorkSpaceValue({
         ? 'error'
         : 'loading';
     const available = modelPickerChoices(models);
+    const deviceChoices = available.filter(
+      (candidate) => candidate.executionLocation === 'device',
+    );
+    const attachable = service?.attachmentsAvailable?.(documentId) !== false;
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       title: session.title
@@ -238,10 +265,22 @@ export function useWorkSpaceValue({
       modelId?: string,
       options?: StartChatOptions,
     ) => {
+      const choices = options?.requiresLocalFolder ? deviceChoices : available;
       const model =
-        available.find((candidate) => candidate.id === modelId) ?? available[0];
+        choices.find((candidate) => candidate.id === modelId) ?? choices[0];
       const picked = options?.attachments ?? [];
-      const attachable = service?.attachmentsAvailable?.(documentId) !== false;
+      if (
+        options?.requiresLocalFolder &&
+        (!model ||
+          !attachable ||
+          !picked.some((file) => file.kind === 'folder' && file.path))
+      ) {
+        notify(
+          'The import requires an available on-device agent and a local folder.',
+          { severity: 'error' },
+        );
+        return null;
+      }
       const attachments = attachable ? picked : [];
       const text = agentMessageText(content, attachments).trim();
       if (!service || !model || (!text && attachments.length === 0)) {
@@ -278,14 +317,10 @@ export function useWorkSpaceValue({
             model,
             text,
             editorContext,
-            ...(options?.onSessionCreated
-              ? {
-                  onSessionCreated(sessionId: string) {
-                    createdSessionId = sessionId;
-                    options.onSessionCreated?.(sessionId);
-                  },
-                }
-              : {}),
+            onSessionCreated(sessionId) {
+              createdSessionId = sessionId;
+              options?.onSessionCreated?.(sessionId);
+            },
             ...(attachments.length ? { attachments } : {}),
           },
           launch,
@@ -301,9 +336,14 @@ export function useWorkSpaceValue({
         },
         (error: unknown) => {
           if (createdSessionId) {
-            service.drafts
-              .get(documentKey, createdSessionId)
-              .prependText(content);
+            const draft = service.drafts.get(documentKey, createdSessionId);
+            if (attachments.length) {
+              draft.setAttachments(attachments);
+              attachments.forEach(draft.loadPreview);
+            }
+            draft.prependText(
+              attachments.length < picked.length ? text : content,
+            );
             publishView(admission, {
               kind: 'chat',
               sessionId: createdSessionId,
@@ -340,8 +380,28 @@ export function useWorkSpaceValue({
       agentsOpen: (listOpen || chatOpen) && !!service,
       view,
       documentId,
+      chatModeChanges,
+      recordChatModeChange(mode) {
+        const current = presentationOwner.getSnapshot();
+        if (
+          !service ||
+          current.documentKey !== documentKey ||
+          current.view.kind !== 'chat'
+        )
+          return;
+        const { sessionId } = current.view;
+        const { pending, timeline } = service.timelines.getSnapshot(sessionId);
+        const afterTurnId =
+          pending.at(-1)?.turnId ?? timeline.turns.at(-1)?.turnId ?? null;
+        const changes = saveChatModeChange(documentKey, sessionId, mode, {
+          afterTurnId,
+          afterSeq: timeline.lastSeq,
+        });
+        setModeHistory({ documentKey, sessionId, changes });
+      },
       sessions,
       canCreateChat: available.length > 0,
+      canCreateDeviceChat: attachable && deviceChoices.length > 0,
       hasChatComposer: !!service,
       modelCatalogNotice: service
         ? modelCatalogNotice({
@@ -449,6 +509,8 @@ export function useWorkSpaceValue({
     };
   }, [
     documentKey,
+    chatModeChanges,
+    presentationOwner,
     open,
     toggle,
     leftView,

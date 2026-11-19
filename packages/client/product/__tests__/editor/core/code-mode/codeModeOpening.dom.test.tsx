@@ -152,23 +152,24 @@ it('keeps one canvas through mode changes and exposes read-only PiP after openin
   );
   try {
     const canvas = screen.getByTestId('live-canvas');
-    for (const name of ['Design', 'Code']) {
-      const button = screen.getByRole('button', { name });
-      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-      expect(button.textContent).toBe('');
-    }
+    const mode = screen.getByRole('switch', {
+      name: 'Code mode',
+      checked: false,
+    });
     expect(
       screen.queryByText('Project previews are available in the desktop app.'),
     ).toBeNull();
     expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Code' }));
+    await user.click(mode);
     expect(screen.queryByRole('region', { name: 'App preview' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Open test preview' }));
     await user.click(screen.getByRole('button', { name: 'Show app' }));
     act(() => captured.presentation?.finishTransition());
     expect(document.querySelectorAll('[data-pane-shadow]')).toHaveLength(0);
     expect(
-      screen.getByRole('button', { name: 'Code' }).getAttribute('aria-pressed'),
+      screen
+        .getByRole('switch', { name: 'Code mode' })
+        .getAttribute('aria-checked'),
     ).toBe('true');
     expect(screen.getByText('Project preview')).toBeTruthy();
     expect(screen.getByTestId('live-canvas')).toBe(canvas);
@@ -303,7 +304,7 @@ it('keeps one canvas through mode changes and exposes read-only PiP after openin
     expect(
       screen.getByRole('region', { name: 'App preview' }).style.transform,
     ).toBe('translate(810px,97px)');
-    await user.click(screen.getByRole('button', { name: 'Design' }));
+    await user.click(screen.getByRole('switch', { name: 'Code mode' }));
     expect(
       screen.queryByText('Project previews are available in the desktop app.'),
     ).toBeNull();
@@ -538,7 +539,7 @@ it.each([
           screen.getByRole('button', { name: 'Open regular browser' }),
         );
       if (late) {
-        await user.click(screen.getByRole('button', { name: 'Code' }));
+        await user.click(screen.getByRole('switch', { name: 'Code mode' }));
         expect(host.create).not.toHaveBeenCalled();
       }
       await user.click(screen.getByRole('button', { name: 'Open preview' }));
@@ -550,7 +551,8 @@ it.each([
       const session = browser.adapter.browser!.getSession();
       const beforeTabs = tabs.controller.getSnapshot();
       const beforePanes = paneOwner.getPanes();
-      await user.click(screen.getByRole('button', { name: 'Code' }));
+      if (!late)
+        await user.click(screen.getByRole('switch', { name: 'Code mode' }));
       await user.click(
         screen.getByRole('button', { name: 'Bring preview into Code' }),
       );
@@ -679,7 +681,7 @@ it.each([
       expect(browser.adapter.browser!.getSession()).toBe(session);
       if (overMain)
         await user.click(screen.getByRole('button', { name: 'Show canvas' }));
-      await user.click(screen.getByRole('button', { name: 'Design' }));
+      await user.click(screen.getByRole('switch', { name: 'Code mode' }));
       expect(
         screen.getByTestId('existing-browser').closest('#side-canvas-pane'),
       ).not.toBeNull();

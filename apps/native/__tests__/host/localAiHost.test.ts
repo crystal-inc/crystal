@@ -482,6 +482,44 @@ it.each(['codex', 'claude'] as const)(
   },
 );
 
+it('leaves code view import to the product editor request handler', async () => {
+  const host = createNativeLocalAiHost(
+    vi.fn(async () => null),
+    (onmessage) => ({ onmessage }),
+  );
+  await host.bindPrincipal('user-1');
+  const executeBrowser = vi.fn();
+  const release = host.registerBrowserWorkspace!(
+    'workspace',
+    'user-1',
+    executeBrowser,
+  );
+  try {
+    await expect(
+      host.executeBrowserWorkspace!(
+        'workspace',
+        'user-1',
+        {
+          action: 'import_views',
+          views: [
+            {
+              name: 'Order',
+              url: 'http://localhost:5173/orders/42',
+              expect: { selector: 'main > h1' },
+            },
+          ],
+        },
+        'call',
+      ),
+    ).rejects.toThrow(
+      'workspace-unavailable: import views in the design editor',
+    );
+    expect(executeBrowser).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
+
 it.each([
   'https://claude.ai/new-sign-in?fixture=true',
   'https://claude.com/cai/oauth/authorize?fixture=true',

@@ -1074,6 +1074,8 @@ export function createAgentSessionService(
           throw new Error('AGENT_TURN_ACTIVE');
         assertMutation(request);
       }
+      // On-device requests share this client's helper. Hosted servers use the released context shape.
+      const { mode, ...releasedContext } = editorContext;
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,
@@ -1083,7 +1085,8 @@ export function createAgentSessionService(
         ...(fileMentions.length ? { fileMentions } : {}),
         ...(localFiles.length ? { localFiles } : {}),
         editorContext: {
-          ...editorContext,
+          ...releasedContext,
+          ...(request.onDevice && mode ? { mode } : {}),
           selectedIds: [...editorContext.selectedIds],
         },
       });

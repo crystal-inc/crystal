@@ -10,6 +10,7 @@ import { nodeSceneTarget } from '@repo/engine/scene';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { readyForDevScope } from '@/features/editor/core/code-mode/readyForDev';
 import { CodeCanvasOverlay } from '@/features/editor/ui/editor/components/CodeCanvasOverlay';
 import {
   canvasLabelPaint,
@@ -73,7 +74,10 @@ it('repaints the selection mask on deselection and follows camera and work chang
   try {
     const agentProps = {
       service: fake.service,
-      children: createElement(CodeCanvasOverlay, { onOpenChat }),
+      children: createElement(CodeCanvasOverlay, {
+        scope: readyForDevScope(page.sceneGraph, [frame.id, component.id]),
+        onOpenChat,
+      }),
     };
     const canvasProps = {
       value: view.session,
@@ -103,7 +107,7 @@ it('repaints the selection mask on deselection and follows camera and work chang
       bitmap.close();
       return context.getImageData(x, y, 1, 1).data[0];
     };
-    expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(3);
+    expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(2);
     expect(checkbox.checked).toBe(false);
     toggle();
     await expect.poll(() => checkbox.checked).toBe(true);
@@ -185,7 +189,7 @@ it('repaints the selection mask on deselection and follows camera and work chang
 it('keeps Code Mode status glyphs and checkboxes visible away from the pointer', () => {
   const appearance = document.createElement('div');
   appearance.style.cssText =
-    'color-scheme:light;--foreground:#111318;--warning:#d97706;--selection:#0d99ff;';
+    'color-scheme:light;--foreground:#111318;--warning:#d97706;--selection:#0d99ff;--success:#15803d;';
   document.body.append(appearance);
   const paint = (visual: CanvasLabelVisual, hovered = false, working = false) =>
     canvasLabelPaint({
@@ -240,6 +244,17 @@ it('keeps Code Mode status glyphs and checkboxes visible away from the pointer',
       ]);
     }
     expect(paint({ kind: 'status', icon: 'code' })).toEqual([]);
+    const [ready] = paint({ kind: 'status', icon: 'code', ready: true });
+    expect(ready?.tints).toEqual([0x15803dff]);
+    expect(
+      paint({ kind: 'status', icon: 'in-sync', codeWork: true }, false, true),
+    ).toMatchObject([
+      {
+        clipId: 'loader',
+        tints: ready?.tints,
+        placement: { kind: 'screen', sizeCssPx: [8, 8] },
+      },
+    ]);
     expect(paintCheckbox(false, false).map(({ clipId }) => clipId)).toEqual([
       'out-of-sync',
     ]);

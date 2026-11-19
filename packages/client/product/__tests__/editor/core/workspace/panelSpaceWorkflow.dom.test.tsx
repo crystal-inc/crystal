@@ -2357,7 +2357,11 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
   render(persistedProduct([doc], { primaryLayout: true }));
 
   fireEvent.click(
-    await screen.findByRole('button', { name: 'Code' }, { timeout: 8_000 }),
+    await screen.findByRole(
+      'switch',
+      { name: 'Code mode' },
+      { timeout: 8_000 },
+    ),
   );
   const codeStrip = screen.getByRole('tablist', { name: 'Code preview tabs' });
   expect(
@@ -2422,7 +2426,7 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
     within(firstPane).getByRole('button', { name: 'Add tab' }),
   ).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Split' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Code' })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Code mode' })).toBeNull();
   expect(
     screen.queryByRole('tablist', { name: 'Code preview tabs' }),
   ).toBeNull();
@@ -2436,28 +2440,34 @@ it('restores the chosen mode after visiting a Space and shares the Space tab con
     );
   openPage();
   expect(
-    screen.getByRole('button', { name: 'Code' }).getAttribute('aria-pressed'),
+    screen
+      .getByRole('switch', { name: 'Code mode' })
+      .getAttribute('aria-checked'),
   ).toBe('true');
   expect(
     screen.getByRole('tablist', { name: 'Code preview tabs' }),
   ).toBeTruthy();
 
   fireEvent.click(spaceTab());
-  expect(screen.queryByRole('button', { name: 'Code' })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Code mode' })).toBeNull();
   expect(
     screen.queryByRole('tablist', { name: 'Code preview tabs' }),
   ).toBeNull();
   openPage();
   expect(
-    screen.getByRole('button', { name: 'Code' }).getAttribute('aria-pressed'),
+    screen
+      .getByRole('switch', { name: 'Code mode' })
+      .getAttribute('aria-checked'),
   ).toBe('true');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Design' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Code mode' }));
   fireEvent.click(spaceTab());
   openPage();
   expect(
-    screen.getByRole('button', { name: 'Design' }).getAttribute('aria-pressed'),
-  ).toBe('true');
+    screen
+      .getByRole('switch', { name: 'Code mode' })
+      .getAttribute('aria-checked'),
+  ).toBe('false');
 });
 
 it('restores Canvas controls and keeps Layers disclosure separate in Code', async () => {
@@ -2475,7 +2485,7 @@ it('restores Canvas controls and keeps Layers disclosure separate in Code', asyn
       'aria-expanded',
     ),
   ).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: 'Code' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Code mode' }));
   await waitFor(() =>
     expect(layers().getAttribute('aria-expanded')).toBe('false'),
   );
@@ -2485,7 +2495,7 @@ it('restores Canvas controls and keeps Layers disclosure separate in Code', asyn
 
   fireEvent.click(layers());
   expect(layers().getAttribute('aria-expanded')).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: 'Design' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Code mode' }));
   expect(layers().getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(layers());
   expect(layers().getAttribute('aria-expanded')).toBe('false');
@@ -2501,7 +2511,7 @@ it('restores Canvas controls and keeps Layers disclosure separate in Code', asyn
   await waitFor(() =>
     expect(layers().getAttribute('aria-expanded')).toBe('false'),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Code' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Code mode' }));
   const showCanvas = screen.queryByRole('button', { name: 'Show canvas' });
   if (showCanvas) fireEvent.click(showCanvas);
   await waitFor(() =>
@@ -2522,13 +2532,13 @@ it('shows the code toolbar on an empty canvas and restores the Design prompt on 
       'aria-pressed',
     ),
   ).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: 'Code' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Code mode' }));
   expect(screen.queryByRole('button', { name: 'Crystal' })).toBeNull();
   const bring = await screen.findByRole<HTMLButtonElement>('button', {
     name: 'Bring to code',
   });
   expect(bring.disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Design' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Code mode' }));
   expect(crystal().getAttribute('aria-pressed')).toBe('true');
 });
 
@@ -2541,7 +2551,7 @@ it('adds a new page as the active Code canvas and lets the reader switch back', 
   measuredSplitGeometry();
   render(persistedProduct([doc], { primaryLayout: true }));
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   const top = within(screen.getByRole('tablist', { name: 'Open views' }));
   const code = within(
     screen.getByRole('tablist', { name: 'Code preview tabs' }),
@@ -2575,7 +2585,7 @@ it('keeps a newer Code page choice while an added page is still saving', async (
   measuredSplitGeometry();
   render(persistedProduct([doc], { primaryLayout: true }));
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   const top = within(screen.getByRole('tablist', { name: 'Open views' }));
   const code = within(
     screen.getByRole('tablist', { name: 'Code preview tabs' }),
@@ -2634,7 +2644,7 @@ it('keeps Code tabs in sync when another editor action switches the canvas page'
   window.history.replaceState(null, '', `/editor/${doc.id}`);
   measuredSplitGeometry();
   render(persistedProduct([doc], { primaryLayout: true }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   const code = within(
     screen.getByRole('tablist', { name: 'Code preview tabs' }),
   );
@@ -2762,7 +2772,7 @@ it.each([true, false])(
     measuredSplitGeometry();
     render(persistedProduct([doc], { primaryLayout: true }));
 
-    const code = await screen.findByRole('button', { name: 'Code' });
+    const code = await screen.findByRole('switch', { name: 'Code mode' });
     fireEvent.click(code);
     await act(async () => showProject!(project, new AbortController().signal));
     const app = screen.getByRole('region', { name: 'App pane' });
@@ -2781,7 +2791,7 @@ it.each([true, false])(
       const tab = top.getByRole('tab', { name });
       fireEvent.click(tab);
       expect(tab.getAttribute('aria-selected')).toBe('true');
-      expect(code.getAttribute('aria-pressed')).toBe('true');
+      expect(code.getAttribute('aria-checked')).toBe('true');
     };
 
     select('Sketches');
@@ -2992,7 +3002,7 @@ it('keeps Code tabs in the strip when dragging them into PiP or replacing its co
   });
   const browserTool = codeBrowserTool();
   render(persistedProduct([doc], { primaryLayout: true }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   measure();
   const codeStrip = await screen.findByRole('tablist', {
     name: 'Code preview tabs',
@@ -3183,7 +3193,7 @@ it('closes Code canvases from their menus and keeps one available', async () => 
   measuredSplitGeometry();
   render(persistedProduct([doc], { primaryLayout: true }));
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   const top = within(screen.getByRole('tablist', { name: 'Open views' }));
   const strip = within(
     screen.getByRole('tablist', { name: 'Code preview tabs' }),
@@ -3235,7 +3245,7 @@ it.each([false, true])(
       return measureElement.call(this);
     });
     render(persistedProduct([doc], { primaryLayout: true }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
     measure();
 
     const top = within(screen.getByRole('tablist', { name: 'Open views' }));
@@ -3291,7 +3301,7 @@ it('uses the last active Code tab when moving views into PiP', async () => {
   const measure = measuredSplitGeometry();
   const browserTool = codeBrowserTool();
   render(persistedProduct([doc], { primaryLayout: true }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   measure();
   const strip = within(
     await screen.findByRole('tablist', { name: 'Code preview tabs' }),
@@ -3368,7 +3378,7 @@ it('restores the active Code browser and closed PiP after reopening the document
   const measure = measuredSplitGeometry();
   const browserTool = codeBrowserTool();
   const first = render(persistedProduct([doc], { primaryLayout: true }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   const sketches = screen.getByRole('tab', { name: 'Sketches' });
   fireEvent.click(sketches);
   const savedPageTabId = sketches.getAttribute('data-page-tab-id');
@@ -3425,7 +3435,7 @@ it('shows PiP in Code tab menus and only a close button on Space tabs', async ()
   const browserTool = codeBrowserTool();
   render(persistedProduct([doc], { primaryLayout: true }));
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Code' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Code mode' }));
   const strip = within(
     await screen.findByRole('tablist', { name: 'Code preview tabs' }),
   );

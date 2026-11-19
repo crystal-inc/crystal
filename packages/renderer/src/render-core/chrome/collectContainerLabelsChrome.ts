@@ -58,8 +58,8 @@ export interface CollectContainerLabelsChromeInputs {
   hoveredId: string | null;
   theme: 'light' | 'dark';
   workingFrameIds?: ReadonlySet<string>;
-  sectionStyleIds?: ReadonlySet<string>;
   statusIds?: ReadonlySet<string>;
+  persistentStatusIds?: ReadonlySet<string>;
   workingStatusIds?: ReadonlySet<string>;
   excludedIds?: ReadonlySet<string>;
   /**
@@ -129,8 +129,8 @@ export function laidOutContainerLabels(
     selectedIds: inputs.selectedIds,
     hoveredId: inputs.hoveredId,
     workingFrameIds: inputs.workingFrameIds,
-    sectionStyleIds: inputs.sectionStyleIds,
     statusIds: inputs.statusIds,
+    persistentStatusIds: inputs.persistentStatusIds,
     workingStatusIds: inputs.workingStatusIds,
     excludedIds: inputs.excludedIds,
     colors,

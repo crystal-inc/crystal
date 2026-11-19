@@ -106,7 +106,7 @@ export class ContainerLabelPreparation {
   constructor(ctx: SharedEngineContext) {
     this.ctx = ctx;
   }
-  read(sectionStyleIds?: ReadonlySet<string>): LabelSource {
+  read(persistentStatusIds?: ReadonlySet<string>): LabelSource {
     if (this.disposed || this.scope.disposed)
       throw new Error('Disposed label owner');
     const ctx = this.ctx,
@@ -168,13 +168,16 @@ export class ContainerLabelPreparation {
         }
         // Resolving an instance root keeps its type and parent: only a node
         // its type admits is worth resolving (most instances sit in a frame).
-        const sectionStyle = sectionStyleIds?.has(id);
-        if (!sectionStyle && !structurallyEligibleForLabel(concrete, effective))
+        const persistentStatus = persistentStatusIds?.has(id);
+        if (
+          !persistentStatus &&
+          !structurallyEligibleForLabel(concrete, effective)
+        )
           continue;
         const node = graph.getNode(id);
         if (
           !node ||
-          (sectionStyle
+          (persistentStatus
             ? !node.components.appearance.visible ||
               graph
                 .getAncestors(id)

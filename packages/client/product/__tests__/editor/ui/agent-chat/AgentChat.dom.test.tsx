@@ -98,6 +98,90 @@ beforeAll(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('shows mode history with the same row and spacing as tool calls', () => {
+    const base = value();
+    const events: AgentSessionEventPayload[] = [
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Before toggling',
+        attachmentIds: [],
+      },
+      {
+        kind: 'tool.started',
+        step: 1,
+        toolCallId: 'edit',
+        name: 'edit',
+        subject: null,
+        count: 0,
+      },
+      {
+        kind: 'turn.queued',
+        ordinal: 2,
+        text: 'After toggling',
+        attachmentIds: [],
+      },
+    ];
+    const timeline = foldAgentEvents(
+      EMPTY_AGENT_TIMELINE,
+      events.map((payload, index) => ({
+        seq: index + 1,
+        turnId: index < 2 ? 'turn-0' : 'turn-1',
+        sessionPath: [],
+        createdAt: index < 2 ? '2026-11-07T12:00:00Z' : '2026-11-07T12:00:02Z',
+        payload,
+      })),
+    );
+    render(
+      <AgentChat.Provider
+        value={{
+          ...base,
+          state: {
+            ...base.state,
+            turns: buildAgentChatView({ timeline, pending: [] }),
+          },
+          meta: {
+            ...base.meta,
+            modeChanges: [
+              {
+                id: 'mode-code',
+                mode: 'code',
+                afterTurnId: 'turn-0',
+                createdAtMs: Date.parse('2026-11-07T12:00:01Z'),
+              },
+              {
+                id: 'mode-design',
+                mode: 'design',
+                afterTurnId: null,
+                createdAtMs: Date.parse('2026-11-07T12:00:01Z'),
+              },
+            ],
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const log = screen.getByRole('log');
+    const [firstTurn, nextTurn] = Array.from(log.children);
+    expect(log.children).toHaveLength(2);
+    expect(firstTurn?.textContent).toContain('Before toggling');
+    expect(nextTurn?.textContent).toContain('After toggling');
+    const editing = within(log).getByRole('group', { name: 'Editing' });
+    const code = within(log).getByRole('group', { name: 'Entering Code mode' });
+    const design = within(log).getByRole('group', { name: 'Entering Design mode' });
+    expect(code.closest('li')).toBe(firstTurn);
+    expect(code.nextElementSibling).toBe(design);
+    expect(code.className).toBe(editing.className);
+    expect(design.className).toBe(editing.className);
+    expect(code.parentElement?.classList.contains('gap-1.5')).toBe(true);
+    expect(
+      editing.parentElement?.parentElement?.classList.contains('gap-1.5'),
+    ).toBe(true);
+    expect(within(log).queryByRole('button', { name: 'Open' })).toBeNull();
+    expect(log.querySelectorAll('.ai-chat-component')).toHaveLength(0);
+  });
+
   it('shows agent work and questions while omitting the technical startup bubble', () => {
     const base = value();
     const events: AgentSessionEventPayload[] = [

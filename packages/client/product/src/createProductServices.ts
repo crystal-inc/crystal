@@ -6,6 +6,8 @@ import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentB
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
 import { getClientHost, LocalAgentEditorRequestError } from './platform';
+import { importCodeViews } from './features/editor/core/browser/importCodeViews';
+import { mainCanvasSession } from './features/editor/core/workspace/currentMainCanvasSession';
 import {
   createPendingLocalRecovery,
   type PendingRecoveryPart,
@@ -33,7 +35,10 @@ import type { ProductAuthService, ProductServices } from './composition';
 import type { ProductRuntimeContext } from './features/product-access/ProductAccessProvider';
 import { ProductCapabilityUnavailableError } from './features/product-access/useProductAccess';
 import { createWorkspaceDocumentService } from './features/workspace-runtime/workspaceDocumentService';
-import { getWorkspaceOriginKind } from './features/workspace-runtime/workspaceDocumentReferences';
+import {
+  getWorkspaceDocumentRef,
+  getWorkspaceOriginKind,
+} from './features/workspace-runtime/workspaceDocumentReferences';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { createWorkspacePreviewSource } from './features/workspace-preview/generation/workspacePreviewSource';
 import {
@@ -216,14 +221,46 @@ export function createProductServices(options: {
       }),
       async browser(request, signal) {
         assertLocalWorkspaceActive(request.documentId);
+        const active = AbortSignal.any([lifetime.signal, signal]);
+        active.throwIfAborted();
+        if (request.input.action === 'import_views') {
+          const canvas = mainCanvasSession.read()?.session;
+          const ref = canvas && getWorkspaceDocumentRef(canvas.document);
+          const origin = ref?.origin;
+          const libraryId = origin?.kind === 'hosted'
+            ? hostedAgentLibraryId(origin.endpoint)
+            : origin?.libraryId;
+          if (
+            !canvas ||
+            ref?.workspaceId !== request.documentId ||
+            origin?.accountId !== accountId ||
+            libraryId !== request.libraryId
+          )
+            throw new LocalAgentEditorRequestError(
+              'unavailable',
+              'Open the destination canvas in the desktop editor before importing.',
+            );
+          return {
+            op: 'browser',
+            execution: {
+              result: {
+                importedViews: await importCodeViews(
+                  request.input.views,
+                  clientHost.browser ?? {},
+                  canvas,
+                  active,
+                  request.operationId,
+                ),
+              },
+            },
+          };
+        }
         const ai = installedLocalHost();
         if (!ai?.executeBrowserWorkspace)
           throw new LocalAgentEditorRequestError(
             'unavailable',
             'Native workspace browsing is unavailable.',
           );
-        const active = AbortSignal.any([lifetime.signal, signal]);
-        active.throwIfAborted();
         const execution = await ai.executeBrowserWorkspace(
           request.documentId,
           accountId,

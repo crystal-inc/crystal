@@ -7,7 +7,7 @@ import {
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { AgentSessionSummary } from '@repo/api-contracts';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderWithProductData } from '../../../_test-utils';
 import {
   createFakeAgentSessionService,
@@ -100,6 +100,83 @@ async function render(
 }
 
 describe('work space value', () => {
+  it('replaces switches until the selected chat advances and persists the resulting history', async () => {
+    function ModeHistoryProbe() {
+      const workSpace = useWorkSpace();
+      return (
+        <>
+          <button onClick={() => workSpace.showSession('existing')}>
+            Select existing chat
+          </button>
+          <button onClick={() => workSpace.showSession('other')}>
+            Select other chat
+          </button>
+          <button onClick={() => workSpace.recordChatModeChange('code')}>
+            Record Code mode
+          </button>
+          <button onClick={() => workSpace.recordChatModeChange('design')}>
+            Record Design mode
+          </button>
+          <output aria-label='Switch history'>
+            {workSpace.chatModeChanges.map(({ mode }) => mode).join(', ')}
+          </output>
+        </>
+      );
+    }
+    const fake = createFakeAgentSessionService();
+    const content = (key: string) => (
+      <WorkSpaceHarness key={key}>
+        <ModeHistoryProbe />
+      </WorkSpaceHarness>
+    );
+    const { user, rerender } = await renderWithProductData(content('initial'), {
+      agentService: fake.service,
+    });
+    const click = (name: string) =>
+      user.click(screen.getByRole('button', { name }));
+    const history = () =>
+      screen.getByRole('status', { name: 'Switch history' }).textContent;
+
+    await click('Record Code mode');
+    expect(history()).toBe('');
+    await click('Select existing chat');
+    const timelines = fake.service.timelines;
+    onTestFinished(timelines.subscribe('existing', () => {}));
+    fake.emit('existing', 'turn', {
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Update the hero',
+      attachmentIds: [],
+    });
+    await waitFor(() =>
+      expect(timelines.getSnapshot('existing').timeline.lastSeq).toBe(1),
+    );
+
+    await click('Record Code mode');
+    expect(history()).toBe('code');
+    await click('Record Design mode');
+    expect(history()).toBe('design');
+
+    fake.emit('existing', 'turn', {
+      kind: 'message.completed',
+      step: 0,
+      text: 'The hero was updated.',
+    });
+    await waitFor(() =>
+      expect(timelines.getSnapshot('existing').timeline.lastSeq).toBe(2),
+    );
+    await click('Record Code mode');
+    expect(history()).toBe('design, code');
+
+    await click('Select other chat');
+    expect(history()).toBe('');
+    await click('Select existing chat');
+    rerender(content('restored'));
+    expect(history()).toBe('design, code');
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('keeps the selected chat and both Agents columns open or closed across editor modes', async () => {
     function ModeProbe() {
       const owner = useCodeModeOwner()!;

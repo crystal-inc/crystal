@@ -1,5 +1,6 @@
 import type {
   BrowserImage,
+  BrowserImportView,
   BrowserScreenshotOptions,
 } from '@repo/api-contracts';
 import type { PickedElement } from '@repo/web-capture/bridge/protocol';
@@ -245,6 +246,11 @@ export interface BrowserHost {
    * already running as many captures as it allows.
    */
   capturePage?(request: BrowserCaptureRequest): Promise<BrowserCaptureResult>;
+  /** Reproduces and captures a verified view in one isolated local preview session. */
+  captureImportView?(
+    view: BrowserImportView,
+    signal?: AbortSignal,
+  ): Promise<BrowserCaptureResult>;
   /** Loads a hidden viewport and captures pixels without importing the page. */
   captureScreenshot?(
     request: BrowserPrepareRequest,

@@ -133,7 +133,9 @@ export function createCodeProjectPreviews(
       work?.controller.abort();
       work = undefined;
     };
-    let initialStart = false;
+    let pendingStartRecipe: string | undefined;
+    // Restored tabs without a saved target can explicitly start the observed command.
+    let legacyStartRecipe: string | undefined;
     let cancelled = false;
     let expectedReadyAttempt: string | undefined;
     const releaseIfUnused = () => {
@@ -167,8 +169,9 @@ export function createCodeProjectPreviews(
     };
     const refresh = async (active: AbortSignal) => {
       try {
+        const targetRecipe = ref.previewRecipe ?? pendingStartRecipe;
         const observed = await request(
-          ref.previewRecipe
+          targetRecipe
             ? {
                 action: 'preview_status',
                 projectId: ref.id,
@@ -179,17 +182,21 @@ export function createCodeProjectPreviews(
         );
         let { project } = observed;
         let runtime = project.runtime ?? idle();
-        const recipeAvailable =
-          !!ref.previewRecipe &&
-          ((project.preview &&
-            sha256(project.preview.command) === ref.previewRecipe) ||
-            ('activePreviewRecipe' in observed &&
-              observed.restartPreviewRecipe === ref.previewRecipe));
+        const configuredRecipe = project.preview
+          ? sha256(project.preview.command)
+          : undefined;
+        const recipeAvailable = targetRecipe
+          ? configuredRecipe === targetRecipe ||
+            (!!ref.previewRecipe &&
+              'activePreviewRecipe' in observed &&
+              observed.restartPreviewRecipe === targetRecipe)
+          : configuredRecipe !== undefined;
         const running = ['starting', 'waiting', 'ready'].includes(
           runtime.phase,
         );
         if (expectedReadyAttempt) {
           if (running && runtime.attemptId !== expectedReadyAttempt) {
+            legacyStartRecipe = undefined;
             publish({
               ...state,
               canStart: false,
@@ -204,17 +211,19 @@ export function createCodeProjectPreviews(
         }
         const otherTarget =
           running &&
-          ((ref.previewRecipe &&
+          ((targetRecipe &&
             (!('activePreviewRecipe' in observed) ||
-              observed.activePreviewRecipe !== ref.previewRecipe)) ||
+              observed.activePreviewRecipe !== targetRecipe)) ||
             (ref.previewAttemptId &&
               ref.previewAttemptId !== runtime.attemptId));
-        const canStart = !!recipeAvailable && !otherTarget;
+        const canStart =
+          recipeAvailable && !ref.previewAttemptId && !otherTarget;
         if (
           otherTarget ||
-          (!running && ref.previewRecipe && project.preview && !recipeAvailable)
+          (!running && targetRecipe && project.preview && !recipeAvailable)
         ) {
-          initialStart = false;
+          pendingStartRecipe = undefined;
+          legacyStartRecipe = undefined;
           publish({
             ...state,
             canStart: false,
@@ -228,8 +237,13 @@ export function createCodeProjectPreviews(
         }
         if (runtime.phase === 'ready' && runtime.url)
           expectedReadyAttempt = undefined;
-        if (initialStart && project.status !== 'preparing' && !cancelled) {
-          initialStart = false;
+        if (
+          pendingStartRecipe &&
+          project.status !== 'preparing' &&
+          !cancelled
+        ) {
+          const expectedRecipe = pendingStartRecipe;
+          pendingStartRecipe = undefined;
           if (!running) {
             if (!canStart)
               throw new Error(
@@ -239,9 +253,7 @@ export function createCodeProjectPreviews(
               {
                 action: 'start_preview',
                 projectId: ref.id,
-                ...(ref.previewRecipe
-                  ? { expectedRecipe: ref.previewRecipe }
-                  : {}),
+                expectedRecipe,
               },
               active,
             ));
@@ -261,6 +273,8 @@ export function createCodeProjectPreviews(
                 'No preview startup command has been saved for this project.',
             };
         }
+        legacyStartRecipe =
+          !ref.previewRecipe && canStart ? configuredRecipe : undefined;
         publish({
           ...state,
           canStart,
@@ -274,7 +288,8 @@ export function createCodeProjectPreviews(
               : runtime,
         });
       } catch (error) {
-        if (!active.aborted && !cancelled)
+        if (!active.aborted && !cancelled) {
+          legacyStartRecipe = undefined;
           publish({
             ...state,
             canStart: false,
@@ -288,6 +303,7 @@ export function createCodeProjectPreviews(
                   : 'Project could not start.',
             },
           });
+        }
       }
     };
     const poll = () => {
@@ -314,9 +330,10 @@ export function createCodeProjectPreviews(
       },
       /** Explicit opening may start a stopped project; background observations never do. */
       open() {
-        if (signal.aborted || !ref.previewRecipe) return;
+        if (signal.aborted || !ref.previewRecipe || ref.previewAttemptId)
+          return;
         fenceWork();
-        initialStart = true;
+        pendingStartRecipe = ref.previewRecipe;
         cancelled = false;
         expectedReadyAttempt = undefined;
         poll();
@@ -325,7 +342,8 @@ export function createCodeProjectPreviews(
       expectReadyAttempt(attemptId: string) {
         if (signal.aborted) return;
         fenceWork();
-        initialStart = false;
+        pendingStartRecipe = undefined;
+        legacyStartRecipe = undefined;
         cancelled = false;
         expectedReadyAttempt = attemptId;
         publish({ ...state, runtime: idle(), canStart: false });
@@ -335,13 +353,14 @@ export function createCodeProjectPreviews(
       opened(project: CodeProject) {
         if (signal.aborted || !project.runtime?.attemptId) return;
         fenceWork();
-        initialStart = false;
+        pendingStartRecipe = undefined;
+        legacyStartRecipe = undefined;
         cancelled = false;
         expectedReadyAttempt = undefined;
         publish({
           runtime: project.runtime,
           refreshRevision: state.refreshRevision + 1,
-          canStart: ref.previewRecipe !== undefined,
+          canStart: ref.previewRecipe !== undefined && !ref.previewAttemptId,
         });
         poll();
       },
@@ -361,10 +380,11 @@ export function createCodeProjectPreviews(
         };
       },
       async retry() {
-        if (signal.aborted || !ref.previewRecipe) return;
+        const expectedRecipe = ref.previewRecipe ?? legacyStartRecipe;
+        if (signal.aborted || !expectedRecipe || ref.previewAttemptId) return;
         cancelled = false;
         expectedReadyAttempt = undefined;
-        initialStart = true;
+        pendingStartRecipe = expectedRecipe;
         fenceWork();
         publish({ ...state, runtime: { ...idle(), phase: 'starting' } });
         poll();
@@ -373,7 +393,7 @@ export function createCodeProjectPreviews(
         const attemptId = state.runtime.attemptId;
         if (signal.aborted || !attemptId) return;
         cancelled = true;
-        initialStart = false;
+        pendingStartRecipe = undefined;
         fenceWork();
         const current = beginWork();
         publish({

@@ -13,6 +13,7 @@ const ref = {
   workspaceId: 'canvas',
   previewRecipe: sha256('npm run dev'),
 };
+const legacy = { id: ref.id, name: ref.name, workspaceId: ref.workspaceId };
 const idle = (): CodeProjectPreviewState => ({
   phase: 'idle',
   attemptId: null,
@@ -26,7 +27,7 @@ const idle = (): CodeProjectPreviewState => ({
 });
 function fixture() {
   let runtime = idle();
-  let configured = true;
+  let command: string | undefined = 'npm run dev';
   const commands: CodeProjectLocalInput[] = [];
   const client = createCodeProjectPreviews(
     async (_workspace, input, _operation, signal) => {
@@ -40,7 +41,7 @@ function fixture() {
         ...ref,
         directory: '/local/project',
         status: 'ready',
-        ...(configured ? { preview: { command: 'npm run dev' } } : {}),
+        ...(command ? { preview: { command } } : {}),
         runtime,
       };
       return { project, activePreviewRecipe: ref.previewRecipe };
@@ -55,7 +56,10 @@ function fixture() {
       runtime = next;
     },
     setConfigured: (value: boolean) => {
-      configured = value;
+      command = value ? 'npm run dev' : undefined;
+    },
+    setCommand: (value: string) => {
+      command = value;
     },
   };
 }
@@ -338,12 +342,66 @@ it('starts a stopped preview only after an explicit restart request', async () =
   f.client.dispose();
 });
 
-it('never restarts a stopped adopted attempt or a legacy tab without a saved target', async () => {
+it('starts a restored project preview only after the user requests the observed startup command', async () => {
   vi.useFakeTimers();
   const f = fixture();
-  const { previewRecipe: _recipe, ...legacy } = ref;
-  for (const target of [legacy, { ...legacy, previewAttemptId: 'adopted-a' }]) {
+  const entry = f.client.entry(legacy);
+  entry.open();
+  const release = entry.acquire();
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(entry.getSnapshot()).toMatchObject({
+    canStart: true,
+    runtime: { phase: 'stopped' },
+  });
+  expect(f.commands.every((command) => command.action === 'get')).toBe(true);
+
+  await entry.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.commands.filter(({ action }) => action === 'start_preview')).toEqual(
+    [
+      {
+        action: 'start_preview',
+        projectId: legacy.id,
+        expectedRecipe: ref.previewRecipe,
+      },
+    ],
+  );
+  expect(entry.getSnapshot().runtime.phase).toBe('starting');
+  release();
+  f.client.dispose();
+});
+
+it('never starts a different recipe when the restored preview command changes before a click is handled', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  const entry = f.client.entry(legacy);
+  const release = entry.acquire();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry.getSnapshot().canStart).toBe(true);
+
+  f.setCommand('npm run alternate');
+  await entry.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry.getSnapshot().runtime).toMatchObject({
+    phase: 'failed',
+    error: 'The startup command for this preview tab has changed.',
+  });
+  expect(f.commands.some(({ action }) => action === 'start_preview')).toBe(
+    false,
+  );
+  release();
+  f.client.dispose();
+});
+
+it('never restarts a stopped adopted attempt or a restored project without a startup command', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  for (const [target, configured] of [
+    [legacy, false],
+    [{ ...legacy, previewAttemptId: 'adopted-a' }, true],
+  ] as const) {
     const entry = f.client.entry(target);
+    f.setConfigured(configured);
     f.setRuntime({ ...idle(), phase: 'stopped', attemptId: 'adopted-a' });
     const release = entry.acquire();
     await vi.advanceTimersByTimeAsync(0);

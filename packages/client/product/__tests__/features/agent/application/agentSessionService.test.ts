@@ -121,6 +121,24 @@ function setup(
 }
 
 describe('agent session service', () => {
+  it('sends the released editor context shape to a hosted agent', async () => {
+    const { agent, service } = setup();
+    try {
+      await service.createSession({ documentId: 'd1', model: crystal });
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Hello',
+        editorContext: { ...editorContext, mode: 'design' },
+      });
+      expect(agent.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ editorContext }),
+      );
+    } finally {
+      service.dispose();
+    }
+  });
+
   it('keeps drafts through initial request acquisition and retires them with the authenticated owner', async () => {
     const h = setup();
     let owner = new AbortController();

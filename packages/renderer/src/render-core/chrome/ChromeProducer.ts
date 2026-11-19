@@ -298,7 +298,7 @@ export class ChromeProducer {
    */
   private lastScale = Number.NaN;
   labelLayoutVersion = 0;
-  private sectionStyleIds = new Set<string>();
+  private persistentStatusIds = new Set<string>();
   private statusIds = new Set<string>();
   private workingStatusIds = new Set<string>();
   private excludedLabelIds: ReadonlySet<string> = new Set();
@@ -314,6 +314,7 @@ export class ChromeProducer {
    */
   private cachedGrids: LayoutGridsChromeCollection | null = null;
   /** Cached output of the Component Set scene-wide chrome collector. */
+  private componentSetOutlinesVisible = true;
   private cachedComponentSetOutlines: readonly FlatChromeRect[] | null = null;
   /**
    * Every Component Set's outline by id, behind `cachedComponentSetOutlines`.
@@ -618,7 +619,8 @@ export class ChromeProducer {
 
     const cachedComponentSetOutlines = this.cachedComponentSetOutlines;
     let rebuildComponentSetOutlines =
-      cachedComponentSetOutlines === null || dirty === undefined;
+      this.componentSetOutlinesVisible &&
+      (cachedComponentSetOutlines === null || dirty === undefined);
     if (
       !rebuildComponentSetOutlines &&
       cachedComponentSetOutlines !== null &&
@@ -688,7 +690,7 @@ export class ChromeProducer {
     if (dirty !== undefined && (dirty.tokens || dirty.nodes.size > 0)) {
       this.labelPreparation.invalidate();
     }
-    const labelSource = this.labelPreparation.read(this.sectionStyleIds);
+    const labelSource = this.labelPreparation.read(this.persistentStatusIds);
     const scaleChanged = viewport.scale !== this.lastScale;
     let rebuildLabels =
       this.cachedLabels === null ||
@@ -857,8 +859,8 @@ export class ChromeProducer {
       hoveredId,
       theme,
       workingFrameIds: this.workingFrameIds,
-      sectionStyleIds: this.sectionStyleIds,
       statusIds: this.statusIds,
+      persistentStatusIds: this.persistentStatusIds,
       workingStatusIds: this.workingStatusIds,
       excludedIds: this.excludedLabelIds,
       measure: this.measure,
@@ -877,7 +879,7 @@ export class ChromeProducer {
    * Returns the node id under the point, or null.
    */
   private labelHitQuads(): LabelHitInfo[] {
-    const source = this.labelPreparation.read(this.sectionStyleIds);
+    const source = this.labelPreparation.read(this.persistentStatusIds);
     const laid = laidOutContainerLabels(
       this.labelInputs(source?.graph),
       source?.labels,
@@ -926,21 +928,33 @@ export class ChromeProducer {
   }
 
   setLabelControls(
-    sectionStyleIds: readonly string[],
+    persistentStatusIds: readonly string[],
     statusIds: readonly string[],
     workingStatusIds: readonly string[] = [],
   ): boolean {
-    const sectionsChanged = !sameIds(this.sectionStyleIds, sectionStyleIds);
+    const persistentStatusChanged = !sameIds(
+      this.persistentStatusIds,
+      persistentStatusIds,
+    );
     const statusChanged = !sameIds(this.statusIds, statusIds);
     const workChanged = !sameIds(this.workingStatusIds, workingStatusIds);
-    if (!sectionsChanged && !statusChanged && !workChanged) return false;
-    if (sectionsChanged) {
-      this.sectionStyleIds = new Set(sectionStyleIds);
+    if (!persistentStatusChanged && !statusChanged && !workChanged)
+      return false;
+    if (persistentStatusChanged) {
+      this.persistentStatusIds = new Set(persistentStatusIds);
       this.labelPreparation.invalidate();
     }
     if (statusChanged) this.statusIds = new Set(statusIds);
     if (workChanged) this.workingStatusIds = new Set(workingStatusIds);
     this.cachedLabels = null;
+    return true;
+  }
+
+  setComponentSetOutlinesVisible(visible: boolean): boolean {
+    if (this.componentSetOutlinesVisible === visible) return false;
+    this.componentSetOutlinesVisible = visible;
+    this.cachedComponentSetOutlines = null;
+    this.componentSetOutlineMap = null;
     return true;
   }
 

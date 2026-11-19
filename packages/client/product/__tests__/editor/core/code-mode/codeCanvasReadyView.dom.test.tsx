@@ -57,9 +57,12 @@ it('projects only ready content in Code and restores the same canvas in Design',
         (id) => local.getEffectiveNode(id)?.components.appearance.visible,
       );
   const setExcludedLabels = vi.fn();
+  const restoreComponentSetOutlines = vi.fn();
+  const hideComponentSetOutlines = vi.fn(() => restoreComponentSetOutlines);
   const detach = view.session.attachRenderer(
     {
       id: 'ready-content',
+      hideComponentSetOutlines,
       containerLabels: {
         read: () => null,
         readWorkingIndicator: () => null,
@@ -85,6 +88,8 @@ it('projects only ready content in Code and restores the same canvas in Design',
   );
   const mounted = render(tree(true));
   try {
+    expect(hideComponentSetOutlines).toHaveBeenCalledOnce();
+    expect(restoreComponentSetOutlines).not.toHaveBeenCalled();
     expect(view.session.state.isMultiSelectionBoxVisible?.()).toBe(false);
     expect(screen.getByRole('status').textContent).toBe(
       'Mark a frame or section as Ready for dev in Design.',
@@ -143,6 +148,7 @@ it('projects only ready content in Code and restores the same canvas in Design',
     expect(selection.getState().selection.targets.size).toBe(0);
 
     mounted.rerender(tree(false));
+    expect(restoreComponentSetOutlines).toHaveBeenCalledOnce();
     expect(view.session.state.isMultiSelectionBoxVisible?.()).toBe(true);
     expect(screen.queryByRole('status')).toBeNull();
     expect(visibleChildren(null)).toEqual([other.id, section.id]);

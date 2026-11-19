@@ -4,7 +4,7 @@ import { codeSyncDesignKey } from '@repo/api-contracts';
 import type { ViewportState } from '@repo/engine/geometry';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { readAgentCanvasGeometry } from '@/features/agent/ui/agentCanvasGeometry';
-import { getCodeCanvasTargetIds } from '@/features/editor/core/code-mode/codeCanvasFrame';
+import type { ReadyForDevScope } from '@/features/editor/core/code-mode/readyForDev';
 import { useCodeSyncDocument } from '@/features/editor/core/code-mode/CodeSyncContext';
 import { useCodeCanvasFrames } from '@/features/editor/core/code-mode/useCodeCanvasFrames';
 import {
@@ -24,40 +24,32 @@ import {
 /** Presentation only. The existing renderer still owns the canvas and hit testing. */
 export function CodeCanvasOverlay({
   onOpenChat,
+  scope,
 }: {
+  scope: ReadyForDevScope;
   onOpenChat(sessionId: string): void;
 }) {
-  const { session, selectedIds, pageId, readyScope } = useCodeCanvasFrames();
+  const { session, selectedIds, pageId } = useCodeCanvasFrames();
   const outOfSyncDescription = useId();
   const sync = useCodeSyncDocument();
   const entries =
     sync?.documentId === session.document.id ? sync.entries : undefined;
   const graph = useCanvasSceneStore((state) => state.graph);
   const sceneVersion = useCanvasSceneStore((state) => state.version);
-  const availableIds = useCanvasSceneStore(
-    useShallow(({ graph }) =>
-      readyScope
-        ? [...readyScope.selectableIds]
-        : getCodeCanvasTargetIds(
-            graph,
-            session.document.componentRegistry.getComponentSetIds(pageId ?? ''),
-          ),
-    ),
-  );
+  const availableIds = scope.selectableIds;
   const work = useCodeCanvasWork(session.document, pageId);
   const positionedIds = useCanvasSceneStore(
     useShallow(({ graph }) => {
       const ids = new Set(availableIds);
       for (const id of work.keys()) {
-        if (graph?.getNode(id) && (!readyScope || readyScope.includes(id)))
-          ids.add(id);
+        if (graph?.getNode(id) && scope.includes(id)) ids.add(id);
       }
       for (const entry of entries?.values() ?? []) {
         if (
           entry.design.kind === 'node' &&
           entry.design.pageId === pageId &&
           graph?.getNode(entry.design.nodeId) &&
-          (!readyScope || readyScope.includes(entry.design.nodeId))
+          scope.includes(entry.design.nodeId)
         )
           ids.add(entry.design.nodeId);
       }
@@ -67,10 +59,10 @@ export function CodeCanvasOverlay({
   const geometryIds = useMemo(() => {
     const ids = new Set(positionedIds);
     for (const id of selectedIds) {
-      if (!readyScope || readyScope.includes(id)) ids.add(id);
+      if (scope.includes(id)) ids.add(id);
     }
     return ids.size === positionedIds.length ? positionedIds : [...ids];
-  }, [positionedIds, readyScope, selectedIds]);
+  }, [positionedIds, scope, selectedIds]);
   const effectiveRevision = useEffectiveSceneRevision(
     geometryIds,
     session.presence,
@@ -96,9 +88,8 @@ export function CodeCanvasOverlay({
     [viewport],
   );
   const frames = useMemo(
-    () => {
-      const available = new Set(availableIds);
-      return geometryIds.flatMap((id) => {
+    () =>
+      geometryIds.flatMap((id) => {
         const node = graph?.getNode(id);
         const quad = readAgentCanvasGeometry(session, id);
         return node && quad
@@ -114,14 +105,13 @@ export function CodeCanvasOverlay({
                       : node.type === 'frame'
                         ? 'Frame'
                         : 'Layer'),
-                readyRoot: available.has(id),
+                readyRoot: availableIds.has(id),
                 trailingAt: quad[1],
                 points: quad.map((point) => `${point.x},${point.y}`).join(' '),
               },
             ]
           : [];
-      });
-    },
+      }),
     // Scene graph and local projection keep their identity across edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -162,7 +152,7 @@ export function CodeCanvasOverlay({
       />
       <CanvasLabelControls
         statusIds={positionedIds}
-        sectionStyleIds={positionedIds}
+        persistentStatusIds={positionedIds}
         workingStatusIds={
           workingStatusIds.length ? workingStatusIds : undefined
         }
@@ -202,7 +192,7 @@ export function CodeCanvasOverlay({
                   if (
                     !session.binding.isCurrent() ||
                     !graph?.getNode(id) ||
-                    (readyScope && !readyScope.includes(id))
+                    !scope.includes(id)
                   )
                     return;
                   const target = nodeSceneTarget(id);
@@ -248,6 +238,7 @@ export function CodeCanvasOverlay({
                               ? 'out-of-sync'
                               : undefined,
                         forceWorking: status === 'working',
+                        codeWork: activity?.codeWork,
                       }
                 }
                 fallback={{ anchor: trailingAt, offsetY: -10 }}

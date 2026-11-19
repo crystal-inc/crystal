@@ -102,7 +102,7 @@ function CodeSyncConnection({
   const projects = useQuery({
     ...projectOptions,
     networkMode: 'always',
-    enabled: active && ownerId !== null && scope.ready && !!scope.binding,
+    enabled: ownerId !== null && scope.ready && !!scope.binding,
   });
   const connected = projects.data?.find(
     (project) =>
@@ -134,12 +134,12 @@ function CodeSyncConnection({
   const mappings = useQuery<CodeSyncListResult['sync']>({
     queryKey: key,
     networkMode: 'always',
-    enabled: active && scope.ready && !!scope.binding && !!attachment,
+    enabled: scope.ready && !!scope.binding && !!attachment,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: (query) => query.state.data?.length === 0,
     refetchInterval: (query) =>
-      query.state.data?.length || query.state.status === 'error'
+      active && (query.state.data?.length || query.state.status === 'error')
         ? 2_000
         : false,
     retry: false,
@@ -222,11 +222,7 @@ function CodeSyncConnection({
           : null
       }
     >
-      {active &&
-      scope.ready &&
-      scope.binding &&
-      attachment &&
-      entries.size > 0 ? (
+      {scope.ready && scope.binding && attachment && entries.size > 0 ? (
         <CodeSyncDesignChanges
           key={JSON.stringify([key, observedDesigns])}
           document={document}
@@ -253,7 +249,7 @@ function CodeSyncConnection({
           }}
         />
       ) : null}
-      {active && service && ownerId && scope.ready && scope.binding ? (
+      {service && ownerId && scope.ready && scope.binding ? (
         <AgentCodeSyncChanges
           key={JSON.stringify(family)}
           subscribe={(notify) =>
