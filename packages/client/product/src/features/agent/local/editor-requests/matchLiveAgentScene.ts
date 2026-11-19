@@ -1,9 +1,11 @@
 import {
+  canonicalNumber,
   documentEquals,
   fromWorkspaceRenderScope,
   restrictToRenderScope,
   type CrystalDocument,
 } from '@repo/crystal-format';
+import { normalizeTransformForWrite, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { measureDevWork } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
@@ -19,11 +21,16 @@ export function agentSceneSourceMatcher(
     restrictToRenderScope(source, scope),
   );
   let matchedRevision: string | undefined;
+  let roundedAttributes = false;
   const matches = () => {
     const revision = canvas.document.getRevision();
     if (revision === matchedRevision) return true;
+    matchedRevision = undefined;
+    roundedAttributes = false;
     const current = measureDevWork('agent.scene.read-canvas-scope', () =>
-      fromWorkspaceRenderScope(canvas.document, scope),
+      fromWorkspaceRenderScope(canvas.document, scope, () => {
+        roundedAttributes = true;
+      }),
     );
     if (
       !measureDevWork('agent.scene.compare-scope', () =>
@@ -34,7 +41,12 @@ export function agentSceneSourceMatcher(
     matchedRevision = revision;
     return true;
   };
-  return { matches, pages: requestedScope.pages, scope: requestedScope };
+  return {
+    matches,
+    canBorrow: () => matches() && !roundedAttributes,
+    pages: requestedScope.pages,
+    scope: requestedScope,
+  };
 }
 
 export function hasLivePreview(canvas: CanvasSession, pageId: string): boolean {
@@ -89,8 +101,28 @@ export function matchLiveAgentScene(
   if (
     scoped.nodes.size > maxNodes ||
     scoped.pages.length !== 1 ||
-    !sourceMatcher.matches()
+    !sourceMatcher.canBorrow()
   )
     return;
-  return { graph, roots, sourceMatcher };
+  // An instance can depend on a component outside the selected frame. Every
+  // participating node must retain the same transform as a .crystal import.
+  const nodes = new Map<string, BaseNode>();
+  for (const id of scoped.nodes.keys()) {
+    const node = graph.getNode(id);
+    if (!node || !preservesRequestedTransform(node)) return;
+    nodes.set(id, node);
+  }
+  return { graph, roots, nodes, sourceMatcher };
+}
+
+/** A retained native transform may have more precision than a .crystal import.
+ * In that case only the request-owned materializer can supply its stated geometry. */
+function preservesRequestedTransform(node: BaseNode): boolean {
+  const transform = node.components.transform;
+  const imported = normalizeTransformForWrite(node.type, transform);
+  return (['x', 'y', 'width', 'height', 'rotation', 'skew'] as const).every(
+    (key) =>
+      imported[key] === undefined ||
+      canonicalNumber(imported[key]!) === transform[key],
+  );
 }

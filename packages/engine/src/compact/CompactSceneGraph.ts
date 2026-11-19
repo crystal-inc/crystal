@@ -22,6 +22,7 @@
  * placement chain reaches this page. Moving a root to another page is one
  * placement write: the subtree leaves this graph and enters the other.
  */
+import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
 import * as Y from 'yjs';
 import { SYS_PLACEMENT as COMPACT_PLACEMENT, SYS_TOMBSTONE, type JsonValue, type Placement } from '@repo/document-ops';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
@@ -390,15 +391,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
-    const walk = (nodeId: string) => {
-      for (const childId of this.getChildIds(nodeId)) {
-        const child = this.getNode(childId);
-        if (!child) continue;
-        out.push(child);
-        walk(childId);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.getChildIds(id), childId => {
+      const child = this.getNode(childId);
+      if (!child) return;
+      out.push(child);
+      return this.getChildIds(childId);
+    });
     return out;
   }
 
@@ -742,13 +740,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const txn = this.readState();
     if (txn === null || txn.hierarchyTouched.size === 0) return this.nodeIndex.collectDescendants(id);
     const out: string[] = [];
-    const walk = (nodeId: string) => {
-      for (const child of this.getChildIds(nodeId)) {
-        out.push(child);
-        walk(child);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.getChildIds(id), childId => {
+      out.push(childId);
+      return this.getChildIds(childId);
+    });
     return out;
   }
 

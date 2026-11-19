@@ -228,28 +228,24 @@ impl PresentRecorder {
         bytes
     }
 
-    /// Optional profiler appendix. The cumulative counter allows overlapping and lost reads.
-    pub(crate) fn display_history_bytes(&self) -> Vec<u8> {
+    /// The history and summary in a metrics reply describe the same set of
+    /// displayed drawables. A Metal callback can update both between reads.
+    pub(crate) fn display_blocks(&self) -> (Vec<u8>, [u8; NATIVE_DISPLAY_METRICS_BYTES]) {
         let stats = self.display.lock().unwrap_or_else(|err| err.into_inner());
-        let mut out = Vec::with_capacity(12 + stats.times.len() * 8);
-        out.extend_from_slice(b"NDH1");
-        out.extend_from_slice(&stats.displayed.to_le_bytes());
-        out.extend_from_slice(&(stats.times.len() as u32).to_le_bytes());
+        let mut history = Vec::with_capacity(12 + stats.times.len() * 8);
+        history.extend_from_slice(b"NDH1");
+        history.extend_from_slice(&stats.displayed.to_le_bytes());
+        history.extend_from_slice(&(stats.times.len() as u32).to_le_bytes());
         for time in &stats.times {
-            out.extend_from_slice(&time.to_le_bytes());
+            history.extend_from_slice(&time.to_le_bytes());
         }
-        out
-    }
-
-    pub(crate) fn display_bytes(&self) -> [u8; NATIVE_DISPLAY_METRICS_BYTES] {
-        let stats = self.display.lock().unwrap_or_else(|err| err.into_inner());
-        let mut out = [0; NATIVE_DISPLAY_METRICS_BYTES];
-        out[0..4].copy_from_slice(b"NDM1");
-        out[4..8].copy_from_slice(&stats.observed.to_le_bytes());
-        out[8..12].copy_from_slice(&stats.displayed.to_le_bytes());
-        out[12..16].copy_from_slice(&stats.displayed_full.to_le_bytes());
-        out[16..24].copy_from_slice(&stats.latest_time.to_le_bytes());
-        out
+        let mut summary = [0; NATIVE_DISPLAY_METRICS_BYTES];
+        summary[0..4].copy_from_slice(b"NDM1");
+        summary[4..8].copy_from_slice(&stats.observed.to_le_bytes());
+        summary[8..12].copy_from_slice(&stats.displayed.to_le_bytes());
+        summary[12..16].copy_from_slice(&stats.displayed_full.to_le_bytes());
+        summary[16..24].copy_from_slice(&stats.latest_time.to_le_bytes());
+        (history, summary)
     }
 
     /// Immediately BEFORE `FrameTarget::begin_frame`.
@@ -325,14 +321,16 @@ mod tests {
         assert_eq!(stats().displayed, 2);
         assert_eq!(stats().displayed_full, 1);
         assert_eq!(stats().latest_time, 12.5);
-        let history = recorder.display_history_bytes();
+        let (history, summary) = recorder.display_blocks();
+        assert_eq!(history[4..8], summary[8..12]);
         assert_eq!(&history[0..4], b"NDH1");
         assert_eq!(&history[12..20], &12.5f64.to_le_bytes());
         assert_eq!(&history[20..28], &12f64.to_le_bytes());
         for index in 0..130 {
             recorder.observe_display(true, None)(20.0 + f64::from(index));
         }
-        let history = recorder.display_history_bytes();
+        let (history, summary) = recorder.display_blocks();
+        assert_eq!(history[4..8], summary[8..12]);
         assert_eq!(history.len(), 12 + 128 * 8);
         assert_eq!(&history[4..8], &132u32.to_le_bytes());
         assert_eq!(&history[12..20], &22f64.to_le_bytes());

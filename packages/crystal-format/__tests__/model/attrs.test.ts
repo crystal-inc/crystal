@@ -569,7 +569,11 @@ describe('componentsFromAttrs', () => {
       { name: 'T', x: 0, y: 0, w: 100, h: 20 },
       doc,
     );
-    expect(readPlainText(components.text?.doc)).toBe('Hello');
+    const other = componentsFromAttrs('text', {}, doc).components;
+    expect(components.text!.doc.doc).not.toBe(other.text!.doc.doc);
+    expect(components.transform).not.toBe(other.transform);
+    components.text!.doc.delete(0, components.text!.doc.length);
+    expect(readPlainText(other.text?.doc)).toBe('Hello');
   });
 });
 

@@ -1,9 +1,10 @@
 import {
+  measureTextIntrinsic,
   projectSceneGeometry,
   type GeometryProjectionEnvironment,
   type TextLayoutMetricsProvider,
 } from '@repo/renderer/geometry-projection';
-import { createTextLayoutMetricsRequest } from '@repo/renderer/text-metrics';
+import { measureDevWork } from '@repo/shared';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CrystalLocalBox, CrystalTextExtent } from './types';
 
@@ -45,13 +46,13 @@ export function measureSceneGeometry(input: MeasureSceneGeometryInput): Measured
   const diagnostics = new Set<string>();
   const patched = new Map<string, CrystalLocalBox>();
   try {
-    const result = projectSceneGeometry(graph, {
+    const result = measureDevWork('geometry.explicit.project', () => projectSceneGeometry(graph, {
       environment: input.environment,
       textLayoutMetrics: metrics,
       allowedNodeIds: nodeIds,
       maxPasses: input.maxPasses,
       maxTextMeasurementBytesPerPass: input.maxTextBytesPerPass,
-    });
+    }));
     for (const patch of result.patches) patched.set(patch.nodeId, patch.transform);
     for (const entry of result.diagnostics) diagnostics.add(`projection:${entry.kind}`);
   } catch (cause) {
@@ -60,33 +61,26 @@ export function measureSceneGeometry(input: MeasureSceneGeometryInput): Measured
 
   const boxes = new Map<string, CrystalLocalBox>();
   const textExtents = new Map<string, CrystalTextExtent>();
-  for (const id of nodeIds) {
-    const node = graph.getNode(id)!;
-    const box = patched.get(id) ?? node.components.transform;
-    boxes.set(id, box);
-    const text = node.components.text;
-    if (!text) continue;
-    try {
-      const measured = metrics.measureText(
-        createTextLayoutMetricsRequest({
-          nodeId: id,
-          revision: 1,
-          text,
-          boxWidth: box.width,
-          boxHeight: box.height,
-          internFont: (family, weight, italic) => metrics.internFont(family, weight, italic),
-        }),
-      );
-      // A wrapping mode reports its paragraph's single-line (intrinsic) width; the lines it lays
-      // out never run past the box they wrap in, so that is what the text occupies.
-      const wraps = text.autoResize === 'fixed' || text.autoResize === 'auto-height';
-      textExtents.set(id, {
-        width: wraps ? Math.min(measured.logicalSize.width, box.width) : measured.logicalSize.width,
-        height: measured.logicalSize.height,
-      });
-    } catch {
-      diagnostics.add('text-measurement-failed');
+  measureDevWork('geometry.explicit.extents', () => {
+    for (const id of nodeIds) {
+      const node = graph.getNode(id)!;
+      const box = patched.get(id) ?? node.components.transform;
+      boxes.set(id, box);
+      const text = node.components.text;
+      if (!text) continue;
+      try {
+        const measured = measureTextIntrinsic(metrics, id, text, box);
+        // A wrapping mode reports its paragraph's single-line (intrinsic) width; the lines it lays
+        // out never run past the box they wrap in, so that is what the text occupies.
+        const wraps = text.autoResize === 'fixed' || text.autoResize === 'auto-height';
+        textExtents.set(id, {
+          width: wraps ? Math.min(measured.logicalSize.width, box.width) : measured.logicalSize.width,
+          height: measured.logicalSize.height,
+        });
+      } catch {
+        diagnostics.add('text-measurement-failed');
+      }
     }
-  }
+  });
   return { boxes, textExtents, patches: patched, diagnostics: [...diagnostics] };
 }

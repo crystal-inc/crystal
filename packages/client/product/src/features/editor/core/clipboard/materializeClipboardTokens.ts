@@ -41,7 +41,7 @@ export function materializeClipboardTokens(
   const textJson = source.components.text
     ? textFragmentToPmJson(source.components.text.doc)
     : null;
-  const hasTextBindings = textJson !== null && hasTokenRef(textJson);
+  const hasTextBindings = textJson !== null && hasClipboardTextToken(textJson);
   if (!sources && !source.components.themeOverrides && !hasTextBindings)
     return source;
 
@@ -189,12 +189,12 @@ function materializeIntent(node: BaseNode, intent: EditIntent): BaseNode {
   }
 }
 
-function hasTokenRef(json: TextDocJson): boolean {
+export function hasClipboardTextToken(json: TextDocJson): boolean {
   return (
     (json.marks ?? []).some(
       (mark: { attrs?: Record<string, unknown> }) =>
         typeof mark.attrs?.tokenRef === 'string',
-    ) || (json.content ?? []).some(hasTokenRef)
+    ) || (json.content ?? []).some(hasClipboardTextToken)
   );
 }
 

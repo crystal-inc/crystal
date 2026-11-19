@@ -2,6 +2,7 @@ import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   componentNodeAddressKey,
+  visitSceneHierarchy,
   isComponentSourcePlacementChange,
   componentIndexChangeInstances,
 } from '@repo/engine/scene';
@@ -177,13 +178,12 @@ export class ComponentRegistry
         });
       const descendants = (id: string): BaseNode[] => {
         const result: BaseNode[] = [];
-        const visit = (parent: string) => {
-          for (const node of childNodes(parent)) {
-            result.push(node);
-            visit(node.id);
-          }
-        };
-        visit(id);
+        visitSceneHierarchy(childIds(id), childId => {
+          const node = nodes.get(childId);
+          if (!node) return;
+          result.push(node);
+          return childIds(node.id);
+        });
         return result;
       };
       captured.pages.set(pageId, {

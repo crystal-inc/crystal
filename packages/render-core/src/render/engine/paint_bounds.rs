@@ -127,18 +127,9 @@ impl<'a> PaintBoundsWalk<'a> {
     }
 
     fn parent_context(&self, id: u32) -> Option<Context> {
-        let mut current = self.pool.get(id)?;
-        let mut ancestors = Vec::new();
-        while current.parent != ROOT_PARENT {
-            let Some(parent) = self.pool.get(current.parent) else {
-                break;
-            };
-            if ancestors.len() >= 10_000 {
-                return None;
-            }
-            ancestors.push(parent);
-            current = parent;
-        }
+        let mut chain = crate::scene::shapes_pool::parent_chain(self.pool, self.pool.get(id)?.parent);
+        let ancestors: Vec<_> = chain.by_ref().collect();
+        if chain.cyclic { return None; }
         let mut context = Context::ROOT;
         for shape in ancestors.into_iter().rev() {
             context = context.descend(shape, &self.modifiers.effective_local(shape));
@@ -254,26 +245,17 @@ impl<'a> ContextMemo<'a> {
             return memo;
         }
         let mut chain = Vec::new();
-        let mut current = self.pool.get(id)?;
+        self.pool.get(id)?;
+        let mut parents = crate::scene::shapes_pool::parent_chain(self.pool, id);
         let mut base = Some(Context::ROOT);
-        loop {
+        for current in parents.by_ref() {
             chain.push(current);
-            if chain.len() > 10_000 {
-                base = None;
-                break;
-            }
-            if current.parent == ROOT_PARENT {
-                break;
-            }
             if let Some(&memo) = self.after.get(&current.parent) {
                 base = memo;
                 break;
             }
-            match self.pool.get(current.parent) {
-                Some(parent) => current = parent,
-                None => break,
-            }
         }
+        if parents.cyclic { base = None; }
         let mut context = base;
         for shape in chain.into_iter().rev() {
             context = context.map(|c| c.descend(shape, &self.modifiers.effective_local(shape)));

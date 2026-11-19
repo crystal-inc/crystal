@@ -1,6 +1,7 @@
 import { percentile } from '@/features/editor/bench/metrics';
 import { measureDesktopInput } from './desktopInputPresentation';
-import { armStagedInsert } from './stagedInsert';
+import { startPerfAgentRun } from './agentCanvasRun';
+import { armStagedMutation, STAGED_WRITE_CAPACITY } from './stagedMutation';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import { nativeQueueReadout } from '@/features/editor/devtools/tabs/performance/nativeQueueReadout';
 import type { NativeInvokeTimingSample } from '@/platform/ClientHost';
@@ -68,6 +69,7 @@ interface WorstFrame {
    * the page kept running while animation frames stopped arriving.
    */
   readonly timerMaxGapMs: number;
+  readonly overlappingWork: readonly { stage: string; overlapMs: number; elapsedMs: number }[];
 }
 
 interface CameraMotion {
@@ -158,6 +160,7 @@ export interface PerfRunSummary {
     }[];
     readonly dropped: number;
   };
+  readonly duringAgent?: { frameGaps: Distribution; timerGaps: Distribution; stages: Record<string, Distribution> };
   readonly worst: readonly WorstFrame[];
 }
 
@@ -238,6 +241,7 @@ const INPUT_EVENTS = [
 ] as const;
 
 interface ActiveRun {
+  agentWindow?: { from: number; to: number };
   readonly finishQueue: ReturnType<typeof observeNativeQueue>;
   readonly nativeFrames: { observed: number; missed: number };
   readonly renderWork: () => PerfRunSummary['nativeRenderWork'];
@@ -281,7 +285,7 @@ function observeNativeQueue() {
   let cameraOffers = 0;
   let replacedCameras = 0;
   let peakOutstandingCommands = 0;
-  const timings: NativeInvokeTimingSample[] = [];
+  const timings: (NativeInvokeTimingSample & { queuedAt: number })[] = [];
   const stopAdmissions = diagnostics.subscribeNativeQueueAdmission((sample) => {
     peakOutstandingCommands = Math.max(peakOutstandingCommands, sample.depth);
     if (sample.command !== 'frame_commit') return;
@@ -291,13 +295,23 @@ function observeNativeQueue() {
     if (sample.replacedCamera) replacedCameras++;
   });
   const stopTiming = diagnostics.subscribeNativeInvokeTiming((sample) => {
-    if (sample.outputId === 'main-canvas' && sample.command === 'frame_commit')
-      timings.push(sample);
+    if (sample.outputId === 'main-canvas') timings.push({ ...sample, queuedAt: performance.now() - sample.totalMs });
   });
-  return () => {
+  return (window?: { from: number; to: number }) => {
     stopAdmissions();
     stopTiming();
-    return { frameOffers, mergedFrameOffers, cameraOffers, replacedCameras, peakOutstandingCommands, timing: nativeQueueReadout(timings) };
+    const commands: Record<string, { wait: number[]; service: number[] }> = {};
+    if (window) for (const sample of timings) {
+      if (sample.queuedAt < window.from || sample.queuedAt > window.to ||
+          sample.phase !== 'fulfilled' || sample.serviceMs === undefined) continue;
+      const command = commands[sample.command] ??= { wait: [], service: [] };
+      command.wait.push(sample.survivorWaitMs);
+      command.service.push(sample.serviceMs);
+    }
+    const duringAgent = Object.fromEntries(Object.entries(commands).map(([command, times]) =>
+      [command, { wait: distribution(times.wait), service: distribution(times.service) }]));
+    return { frameOffers, mergedFrameOffers, cameraOffers, replacedCameras, peakOutstandingCommands,
+      timing: nativeQueueReadout(timings), duringAgent };
   };
 }
 
@@ -490,11 +504,11 @@ function start(label: string, presentation: DesktopInputMonitor): void {
   };
 }
 
-function stop(): PerfRunSummary {
+function stop(presentation: DesktopInputMonitor): PerfRunSummary {
   const run = active;
   if (!run) throw new Error('No perf run is recording');
   active = null;
-  const nativeQueue = run.finishQueue();
+  const nativeQueue = run.finishQueue(run.agentWindow);
   run.stop();
 
   let rendered = 0;
@@ -559,6 +573,8 @@ function stop(): PerfRunSummary {
     latency[phase as InputPhase] = distribution(values);
 
   const recorded = run.work();
+  const firstWrite = recorded.spans.find(span => span.stage === 'workspace.canonical.before-observers');
+  if (firstWrite) presentation?.markMutationStart(firstWrite.startedMs);
   const byStage: Record<string, number[]> = {};
   const children = new Map<number, DevWorkTiming[]>();
   for (const span of recorded.spans) {
@@ -630,10 +646,26 @@ function stop(): PerfRunSummary {
         engine,
         events: eventCounts,
         timerMaxGapMs: round(timerMaxGapMs),
+        // Inclusive wall intervals. Nested work and asynchronous waits can overlap.
+        overlappingWork: recorded.spans.flatMap(span => {
+          const overlap = Math.min(end, span.startedMs + span.durationMs) - Math.max(from, span.startedMs);
+          return overlap > 0 ? [{ stage: span.stage, overlapMs: round(overlap), elapsedMs: round(span.durationMs) }] : [];
+        }).sort((a, b) => b.overlapMs - a.overlapMs).slice(0, 8),
       };
     });
 
+  const window = run.agentWindow;
+  const agentStages: Record<string, number[]> = {};
+  if (window) for (const span of recorded.spans) {
+    if (span.startedMs >= window.from && span.startedMs < window.to)
+      (agentStages[span.stage] ??= []).push(span.durationMs);
+  }
   return {
+    ...(window ? { duringAgent: {
+      frameGaps: distribution(run.gaps.filter((gap, i) => run.gapEnds[i]! > window.from && run.gapEnds[i]! - gap < window.to)),
+      timerGaps: distribution(run.timerGaps.filter(([from, to]) => to > window.from && from < window.to).map(([from, to]) => to - from)),
+      stages: Object.fromEntries(Object.entries(agentStages).map(([name, values]) => [name, distribution(values)])),
+    } } : {}),
     nativeQueue,
     nativeRenderWork: run.renderWork(),
     metalDisplay: run.display(),
@@ -717,8 +749,9 @@ export interface E2EPerfProbe {
   beginAgentLoading(targets: string[]): void;
   workingAgentFrames(): string[];
   endAgentLoading(): boolean;
-  armStagedInsert(agent: boolean, input: 'wheel' | 'pointerdown'): void;
-  finishStagedInsert(): Promise<number>;
+  armStagedMutation(input: 'wheel' | 'pointerdown', operation: 'insert' | 'edit', finishAfterTravel: number): Promise<void>;
+  endStagedInput: Awaited<ReturnType<typeof armStagedMutation>>['endInput'];
+  finishStagedMutation(): Promise<void>;
   /** Launch the loopback stack's scripted agent on the first real gesture event. */
   armAgentEdit(input: 'wheel' | 'pointerdown'): Promise<void>;
   finishAgentEdit(): { applied: number; targets: number; inputBefore: number; inputAfter: number };
@@ -739,7 +772,8 @@ export function installE2EPerfProbe(
 ): () => void {
   let endLoading: (() => void) | undefined;
   let presentation: DesktopInputMonitor = null;
-  let releaseInsert: ReturnType<typeof armStagedInsert> | undefined;
+  let stagedSequence = 0;
+  let mutation: ReturnType<typeof armStagedMutation> | undefined;
   let dragBefore: ReturnType<SceneGraph['getAllNodes']> | undefined;
   let edit: { dispose(): void; finish(): ReturnType<E2EPerfProbe['finishAgentEdit']> } | null = null;
   const probe: E2EPerfProbe = {
@@ -812,18 +846,9 @@ export function installE2EPerfProbe(
       for (const id of targets) {
         if (!page.sceneGraph.getNode(id)) throw new Error('Missing agent target ' + id);
       }
-      const lease = agent.canvas.acquire(session.document);
-      const sessionId = crypto.randomUUID();
-      const turnId = 'perf';
-      lease.store.notePending(sessionId, turnId, targets, page.id, { frameWork: true });
-      lease.store.ready(sessionId);
+      const run = startPerfAgentRun(agent, session.document, page.id, targets);
       endLoading = () => {
-        lease.store.receive(sessionId, {
-          seq: 1, turnId, sessionPath: [], createdAt: new Date().toISOString(),
-          payload: { kind: 'turn.completed' },
-        }, 'live');
-        lease.store.disconnected(sessionId);
-        lease.release();
+        run.finish();
         endLoading = undefined;
       };
     },
@@ -838,15 +863,35 @@ export function installE2EPerfProbe(
       endLoading();
       return true;
     },
-    armStagedInsert(agent, input) {
+    async armStagedMutation(input, operation, finishAfterTravel) {
       const doc = currentDoc();
-      if (!doc || releaseInsert) throw new Error('Staged insert requires an idle open document');
-      releaseInsert = armStagedInsert(doc, agent, input);
+      if (!doc || mutation) throw new Error('Staged mutation requires an idle open document');
+      if (!agent) throw new Error('Staged agent mutation needs the canvas activity service');
+      // Reserve consecutive rows for all writes and their fixture removal.
+      stagedSequence += STAGED_WRITE_CAPACITY + 1;
+      mutation = armStagedMutation(doc, agent, input, operation, stagedSequence, finishAfterTravel);
+      try {
+        await mutation;
+      } catch (error) {
+        mutation = undefined;
+        throw error;
+      }
     },
-    finishStagedInsert() {
-      const inserted = releaseInsert;
-      releaseInsert = undefined;
-      return inserted?.finish() ?? Promise.resolve(0);
+    async endStagedInput() {
+      const run = await mutation;
+      if (!run) throw new Error('No active staged gesture');
+      const result = await run.endInput();
+      if (active) active.agentWindow = { from: result.timeline.agentStartedAt, to: result.timeline.agentFinishedAt };
+      presentation?.markAgentWindow(result.timeline.agentStartedAt, result.timeline.agentFinishedAt);
+      return result;
+    },
+    async finishStagedMutation() {
+      try {
+        const prepared = await mutation;
+        prepared?.dispose();
+      } finally {
+        mutation = undefined;
+      }
     },
     async armAgentEdit(input) {
       const doc = currentDoc();
@@ -903,7 +948,7 @@ export function installE2EPerfProbe(
       start(label, presentation);
     },
     async stop() {
-      const recorded = stop();
+      const recorded = stop(presentation);
       const monitor = presentation;
       presentation = null;
       const summary: PerfRunSummary = { ...recorded, inputPresentation: await monitor?.finish() ?? null };
@@ -946,7 +991,7 @@ export function installE2EPerfProbe(
   };
   return () => {
     edit?.dispose();
-    releaseInsert?.dispose();
+    void mutation?.then(prepared => prepared.dispose(), () => {});
     endLoading?.();
     console.error = consoleError;
     if (active) {

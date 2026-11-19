@@ -167,7 +167,7 @@ pub(crate) fn instance_content_bounds(
     let roots = [owner.unwrap_or(variant)];
     let mut walk = match owner {
         Some(owner) => {
-            EffectiveOccurrenceResourceWalk::for_instance_variant(owner, variant).ok()?
+            EffectiveOccurrenceResourceWalk::for_instance_variant(owner, variant)
         }
         None => EffectiveOccurrenceResourceWalk::new(),
     };

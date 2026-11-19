@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
 // Imported with the worker, not on demand: an inlined worker loads no chunks.
 import createRenderCore from '@repo/render-core/dist/render_core.js';
-import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
+import { fontTupleKey } from '@repo/engine/nodes';
 import { getPrimaryContent } from '@repo/engine/scene';
 import { workspacePageFingerprints } from '@repo/crystal-format';
 import { pagePreviewBackground, WorkspaceDoc } from '@repo/workspace';
@@ -83,9 +83,9 @@ export function createPagePreviewWorkerRuntime(
   };
 
   const fonts: PreviewFontSource = {
-    async ensureResident(page) {
+    async ensureResident(usages) {
       const wanted: PagePreviewFontTuple[] = [];
-      for (const usage of scanDocFontUsages(page.sceneGraph)) {
+      for (const usage of usages) {
         const key = fontTupleKey(usage.family, usage.weight, usage.italic);
         if (facesOf(bundled, key).length) continue;
         wanted.push({

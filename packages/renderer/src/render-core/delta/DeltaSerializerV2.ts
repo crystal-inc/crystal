@@ -1,4 +1,5 @@
 import {
+  visitSceneHierarchy,
   componentIndexChangeInstances,
   isComponentSourcePlacementChange,
   isComponentIndexChangeSource,
@@ -14,10 +15,8 @@ import { regionExportRoots } from './exportResourceScope';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import { OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
 import {
-  appendMergedSubtree,
   mergedEntries,
   orderedEffectiveChildEntries,
-  type MergedEntry,
 } from '../preview/mergeLocalScene';
 import {
   DeferredSceneRoots,
@@ -300,12 +299,18 @@ export class DeltaSerializerV2 {
     this.getTextLayoutMetrics = getTextLayoutMetrics;
     this.maxInstanceTextMeasurementBytes = maxInstanceTextMeasurementBytes;
     this.instanceResolution = instanceResolution;
-    this.registry = new DeltaWireRegistry((nodeId) => {
-      // A recursive REMOVE retires descendants without necessarily surfacing
-      // each one through the graph dirty pull. Their next interned wire ids
-      // start at layout revision 1, so their serializer identities must too.
-      this.textLayoutIdentity.delete(nodeId);
-    }, assets, fonts, programs?.definitions, programs?.ids);
+    this.registry = new DeltaWireRegistry(
+      (nodeId) => {
+        // A recursive REMOVE retires descendants without necessarily surfacing
+        // each one through the graph dirty pull. Their next interned wire ids
+        // start at layout revision 1, so their serializer identities must too.
+        this.textLayoutIdentity.delete(nodeId);
+      },
+      assets,
+      fonts,
+      programs?.definitions,
+      programs?.ids,
+    );
     this.cacheScope.own(() => {
       this.registry.dispose();
       this.overlayPrev.clear();
@@ -395,28 +400,35 @@ export class DeltaSerializerV2 {
     const keys = new Set<string>();
     const resolution = this.instanceResolution;
     if (!resolution) return keys;
-    const visit = (node: BaseNode, pageId: string): void => {
+    const pending: { node: BaseNode; pageId: string }[] = [];
+    for (const { node } of mergedEntries(this.localScene))
+      if (node.components.instance)
+        pending.push({ node, pageId: resolution.pageId });
+    while (pending.length) {
+      const { node, pageId } = pending.pop()!;
       const dependency = resolveInstanceWireDependency(
         pageId,
         resolution.components,
         node,
       );
-      if (!dependency) return;
+      if (!dependency) continue;
       const key = dependencyKey(
         dependency.source.address.pageId,
         dependency.source.address.nodeId,
       );
-      if (keys.has(key)) return;
+      if (keys.has(key)) continue;
       keys.add(key);
       const installed = this.installedDependencies.get(key);
-      if (!installed) return;
+      if (!installed) continue;
       for (const id of installed.nodeIds) {
         const child = installed.source.scene.getNode(id);
-        if (child) visit(child, installed.source.address.pageId);
+        if (child?.components.instance)
+          pending.push({
+            node: child,
+            pageId: installed.source.address.pageId,
+          });
       }
-    };
-    for (const entry of mergedEntries(this.localScene))
-      visit(entry.node, resolution.pageId);
+    }
     return keys;
   }
 
@@ -684,10 +696,10 @@ export class DeltaSerializerV2 {
         ? []
         : roots.filter(({ id }) => !emitted.has(id)).map(({ id }) => id),
     );
-    const entries: MergedEntry[] = [];
-    for (const root of roots)
-      if (emitted === null || emitted.has(root.id))
-        appendMergedSubtree(this.localScene, root, null, entries);
+    const entries = mergedEntries(
+      this.localScene,
+      emitted === null ? roots : roots.filter((root) => emitted.has(root.id)),
+    );
     for (const { node, parentId } of entries) {
       this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId });
@@ -822,25 +834,21 @@ export class DeltaSerializerV2 {
     records: RecordV2[],
     arrivals: DeltaArrivals,
   ): void {
-    const visitChildren = (node: BaseNode): void => {
-      for (const childId of autoLayoutPaintOrder(
-        node,
-        this.graph.getChildIds(node.id),
-      )) {
-        const child = this.graph.getNode(childId);
-        if (child) visit(child, node.id);
-      }
-    };
-    const visit = (node: BaseNode, parentId: string | null): void => {
+    const root = this.graph.getNode(rootId);
+    if (root === undefined || root.parentId !== null) return;
+    visitSceneHierarchy([rootId], (id) => {
+      const node = this.graph.getNode(id);
+      if (node === undefined) return;
+      const children = autoLayoutPaintOrder(node, this.graph.getChildIds(id));
       // Already in the mirror under another parent: it moved in here, which
       // made it a change of this very frame, and the ordinary path re-places
       // it. That path sweeps descendants only for a node new to the mirror,
       // so what moved under it from another deferred root — never emitted —
       // is emitted here, under it.
       if (this.registry.parentOf.has(node.id)) {
-        visitChildren(node);
-        return;
+        return children;
       }
+      const parentId = node.parentId;
       this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId });
       arrivals.record(node.id, parentId);
@@ -849,20 +857,15 @@ export class DeltaSerializerV2 {
       if (node.components.componentPropertyDefs !== undefined) {
         this.componentDefOwnerIds.add(node.id);
       }
-      visitChildren(node);
-    };
-    const root = this.graph.getNode(rootId);
-    if (root !== undefined && root.parentId === null) visit(root, null);
+      return children;
+    });
   }
 
-  /** Install every page-qualified source needed to encode one instance. */
-  private emitForeignDependency(
+  /** Resolve a foreign source without allocating traversal state for ordinary nodes. */
+  private foreignSource(
     node: BaseNode,
-    records: RecordV2[],
     referencePageId = this.instanceResolution?.pageId,
-    active?: Set<string>,
-    siblings?: DependencySiblingMembership,
-  ): void {
+  ): ResolvedComponentSet | undefined {
     const resolution = this.instanceResolution;
     if (resolution === undefined || referencePageId === undefined) return;
     if (
@@ -881,17 +884,23 @@ export class DeltaSerializerV2 {
     const isActiveSceneSource =
       source.address.pageId === resolution.pageId &&
       this.graph.getNode(source.address.nodeId) !== undefined;
-    if (isActiveSceneSource) return;
-    // Traversal scratch belongs to a real foreign closure. Ordinary nodes and
-    // active-page sources need neither cycle tracking nor sibling membership.
-    this.emitDependency(
-      source,
-      records,
-      active ?? new Set<string>(),
-      siblings ?? new Map(),
-    );
+    return isActiveSceneSource ? undefined : source;
+  }
+
+  private emitForeignDependency(node: BaseNode, records: RecordV2[]): void {
+    const source = this.foreignSource(node);
+    if (!source) return;
+    this.emitDependency(source, records);
+    this.recordForeignConsumer(source, node, this.instanceResolution!.pageId);
+  }
+
+  private recordForeignConsumer(
+    source: ResolvedComponentSet,
+    node: BaseNode,
+    pageId: string,
+  ): void {
     if (
-      referencePageId === resolution.pageId &&
+      pageId === this.instanceResolution?.pageId &&
       this.graph.getNode(node.id) === node
     ) {
       this.installedDependencies
@@ -900,13 +909,32 @@ export class DeltaSerializerV2 {
     }
   }
 
-  /** DFS dependency closure. `active` makes component cycles finite. */
+  /** Each source pauses at a nested reference until its definition is installed. */
   private emitDependency(
     source: ResolvedComponentSet,
     records: RecordV2[],
-    active: Set<string>,
-    siblings: DependencySiblingMembership = new Map(),
   ): void {
+    const active = new Set<string>();
+    const siblings: DependencySiblingMembership = new Map();
+    const pending = [
+      this.emitDependencySource(source, records, active, siblings),
+    ];
+    while (pending.length) {
+      const next = pending[pending.length - 1]!.next();
+      if (next.done) pending.pop();
+      else
+        pending.push(
+          this.emitDependencySource(next.value, records, active, siblings),
+        );
+    }
+  }
+
+  private *emitDependencySource(
+    source: ResolvedComponentSet,
+    records: RecordV2[],
+    active: Set<string>,
+    siblings: DependencySiblingMembership,
+  ): Generator<ResolvedComponentSet, void> {
     const key = dependencyKey(source.address.pageId, source.address.nodeId);
     if (active.has(key)) return;
     const installed = this.installedDependencies.get(key);
@@ -927,31 +955,30 @@ export class DeltaSerializerV2 {
     active.add(key);
     const nodeIds = new Set<string>();
 
-    const visit = (
-      sourceNode: BaseNode,
-      parentId: string | null,
-      hideDependencyRoot = false,
-    ): void => {
+    const pending: { node: BaseNode; parentId: string | null }[] = [
+      { node: set, parentId: null },
+    ];
+    while (pending.length) {
+      const { node: sourceNode, parentId } = pending.pop()!;
       nodeIds.add(sourceNode.id);
-      this.emitForeignDependency(
-        sourceNode,
-        records,
-        source.address.pageId,
-        active,
-        siblings,
-      );
-      const wireNode = hideDependencyRoot
-        ? {
-            ...sourceNode,
-            components: {
-              ...sourceNode.components,
-              appearance: {
-                ...sourceNode.components.appearance,
-                visible: false,
+      const nested = this.foreignSource(sourceNode, source.address.pageId);
+      if (nested) {
+        yield nested;
+        this.recordForeignConsumer(nested, sourceNode, source.address.pageId);
+      }
+      const wireNode =
+        parentId === null
+          ? {
+              ...sourceNode,
+              components: {
+                ...sourceNode.components,
+                appearance: {
+                  ...sourceNode.components.appearance,
+                  visible: false,
+                },
               },
-            },
-          }
-        : sourceNode;
+            }
+          : sourceNode;
       records.push({
         op: OPS.UPSERT,
         node: wireNode,
@@ -983,15 +1010,15 @@ export class DeltaSerializerV2 {
         membership.order = this.registry.childOrder.get(parentId);
         membership.members.add(sourceNode.id);
       }
-      for (const childId of autoLayoutPaintOrder(
+      const children = autoLayoutPaintOrder(
         sourceNode,
         source.scene.getChildIds(sourceNode.id),
-      )) {
-        const child = source.scene.getNode(childId);
-        if (child) visit(child, sourceNode.id);
+      );
+      for (let i = children.length - 1; i >= 0; i--) {
+        const child = source.scene.getNode(children[i]!);
+        if (child) pending.push({ node: child, parentId: sourceNode.id });
       }
-    };
-    visit(set, null, true);
+    }
     for (const previousId of installed?.nodeIds ?? []) {
       if (nodeIds.has(previousId)) continue;
       const removeId = this.registry.internedId(previousId);
@@ -1152,7 +1179,7 @@ export class DeltaSerializerV2 {
         for (const nodeId of dependency.consumerIds) {
           this.blockedConsumerIds.delete(nodeId);
         }
-        this.emitDependency(currentSource, records, new Set());
+        this.emitDependency(currentSource, records);
       }
       for (const address of this.instanceResolution?.components.getInstances(
         dependency.source.address,
@@ -1836,25 +1863,20 @@ export class DeltaSerializerV2 {
     arrivals: DeltaArrivals,
     affectedParents: Set<string | null>,
   ): void {
-    for (const childId of autoLayoutPaintOrder(
-      this.graph.getNode(parentId),
-      this.graph.getChildIds(parentId),
-    )) {
+    const childrenOf = (id: string) =>
+      autoLayoutPaintOrder(this.graph.getNode(id), this.graph.getChildIds(id));
+    visitSceneHierarchy(childrenOf(parentId), (childId, parent) => {
       const child = this.graph.getNode(childId);
-      if (child === undefined) continue;
+      if (child === undefined) return;
+      const wireParent = parent ?? parentId;
       if (!this.registry.isInterned(childId)) {
         this.emitForeignDependency(child, records);
-        records.push({ op: OPS.UPSERT, node: child, parentId });
-        arrivals.record(childId, parentId);
-        affectedParents.add(parentId);
+        records.push({ op: OPS.UPSERT, node: child, parentId: wireParent });
+        arrivals.record(childId, wireParent);
+        affectedParents.add(wireParent);
       }
-      this.emitUninternedDescendants(
-        childId,
-        records,
-        arrivals,
-        affectedParents,
-      );
-    }
+      return childrenOf(childId);
+    });
   }
 }
 

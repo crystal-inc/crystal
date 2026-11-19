@@ -560,11 +560,13 @@ export function pasteInternalClipboard(
         if (item.companionOfRootId === undefined)
           selectedCloneIds.add(clones[0]!.id);
         allCloneIds.push(clones[0]!.id);
-        absorbSiblingsExceptPasted(
+        const absorbed = absorbSiblingsExceptPasted(
           context.state.getGraph(),
           clones[0]!.id,
           excludedFromAbsorption,
         );
+        // Reparenting a sibling before the anchor changes its actual slot.
+        if (absorbed) lastAfter = null;
 
         for (let i = 1; i < clones.length; i++) {
           const child = clones[i]!;
@@ -613,13 +615,15 @@ function absorbSiblingsExceptPasted(
   graph: SceneGraphLike,
   rootId: string,
   excludedIds: ReadonlySet<string>,
-): void {
+): boolean {
   const prepared = prepareSiblingAbsorption(graph, rootId);
-  if (!prepared) return;
+  if (!prepared) return false;
   const children = prepared.children.filter(({ id }) => !excludedIds.has(id));
   if (children.length > 0) {
     applyPreparedSiblingReparent(graph, { ...prepared, children });
+    return true;
   }
+  return false;
 }
 
 /**

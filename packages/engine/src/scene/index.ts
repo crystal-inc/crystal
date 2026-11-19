@@ -1,3 +1,4 @@
+export { visitSceneHierarchy } from './visitSceneHierarchy';
 export type {
   SceneChangeFact,
   SceneChangeSource,
@@ -212,6 +213,7 @@ export type {
 export {
   nodeSceneTarget,
   nodeSceneTargets,
+  InstanceLayerKeyPath,
   sceneTargetKey,
   type ComponentLayerId,
   type ComponentLayerPath,

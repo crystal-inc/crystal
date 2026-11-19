@@ -12,6 +12,7 @@ import {
   buildGeometryDependencyGraph,
   buildGeometryDependencyIndex,
   GeometryDependencyForest,
+  PackedDependencyEdges,
   geometryRootOf,
   planGeometryWorklist,
   touchesPreserveGeometryDependencies,
@@ -23,6 +24,33 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 describe('geometry quantity dependency graph', () => {
+  it('orders captured edges only when a caller actually traverses them', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { children: {clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT} });
+    const child = createNode('rect', {layoutChild: DEFAULT_FLEX_ITEM_LAYOUT});
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    const sort = vi.spyOn(PackedDependencyEdges.prototype, 'orderByTask');
+    try {
+      const snapshot = buildGeometryDependencyGraph(graphGeometryRead(graph), compareCodeUnits);
+      expect(snapshot.tasks.length).toBeGreaterThan(0);
+      expect(sort).not.toHaveBeenCalled();
+      graph.removeNode(child.id);
+      expect(snapshot.edges.some(edge => edge.to.nodeId === child.id)).toBe(true);
+      expect(snapshot.outgoing.size).toBeGreaterThan(0);
+      expect(sort).toHaveBeenCalledOnce();
+    } finally {
+      sort.mockRestore();
+    }
+  });
+
+  it('retrieves outgoing edges for node ids containing the task-key separator', () => {
+    const edges = new PackedDependencyEdges();
+    const id = 'parent\0frame';
+    edges.append((add) => add(id, 'final-transform', 'child', 'allocated-block', 'container-allocation'));
+    expect(edges.get(id + '\0final-transform')?.[0]?.to.nodeId).toBe('child');
+  });
+
   it('keeps the index across layout edits that change no edge, and only those', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {

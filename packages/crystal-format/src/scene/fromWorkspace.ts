@@ -18,22 +18,27 @@ import { tokenSetsFromStore } from './tokensConversion';
 export function fromSceneGraph(graph: SceneGraph, pageId: string, into: CrystalDocument): CrystalDocument {
   const nodes = new Map(into.nodes);
   const childOrder = new Map(into.childOrder);
-  const visit = (parentId: string | null): void => {
-    const ids = graph.getChildIds(parentId);
-    if (ids.length === 0) return;
+  const children = (parentId: string | null) => {
     const key = parentKey(pageId, parentId);
-    const order = [...(childOrder.get(key) ?? [])];
-    for (const id of ids) {
-      if (nodes.has(id)) continue;
-      const node = graph.getNode(id);
-      if (!node) continue;
-      nodes.set(id, crystalNodeFromBaseNode(node, pageId));
-      order.push(id);
-      visit(id);
-    }
-    childOrder.set(key, order);
+    const ids = graph.getChildIds(parentId);
+    return { key, ids, next: 0, order: [...(childOrder.get(key) ?? [])] };
   };
-  visit(null);
+  const stack = [children(null)];
+  while (stack.length) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.next === frame.ids.length) {
+      if (frame.ids.length) childOrder.set(frame.key, frame.order);
+      stack.pop();
+      continue;
+    }
+    const id = frame.ids[frame.next++]!;
+    if (nodes.has(id)) continue;
+    const node = graph.getNode(id);
+    if (!node) continue;
+    nodes.set(id, crystalNodeFromBaseNode(node, pageId));
+    frame.order.push(id);
+    stack.push(children(id));
+  }
   return { ...into, nodes, childOrder };
 }
 
@@ -59,7 +64,7 @@ export function fromWorkspace(workspace: WorkspaceDoc): CrystalDocument {
 }
 
 /** Project only the requested layout islands, preserving document-wide Tokens and Programs. */
-export function fromWorkspaceRenderScope(workspace: WorkspaceDoc, scope: RenderScope): CrystalDocument {
+export function fromWorkspaceRenderScope(workspace: WorkspaceDoc, scope: RenderScope, onPrecisionLoss?: () => void): CrystalDocument {
   const metadata = workspaceMetadata(workspace);
   const pages = workspace.getPages();
   const graphs = new Map(pages.map(page => [page.id, page.sceneGraph]));
@@ -73,7 +78,7 @@ export function fromWorkspaceRenderScope(workspace: WorkspaceDoc, scope: RenderS
       const value = graph.getNode(id);
       if (!value) continue;
       if (found) { ambiguous = true; break; }
-      found = crystalNodeFromBaseNode(value, pageId);
+      found = crystalNodeFromBaseNode(value, pageId, onPrecisionLoss);
     }
     if (found) projected.set(id, found);
     return found;

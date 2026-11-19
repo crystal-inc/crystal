@@ -20,7 +20,11 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import { getSnapTarget } from '@repo/engine/snapping';
-import { nodeClipContainsPoint, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  visitSceneHierarchy,
+  nodeClipContainsPoint,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import {
   createEffectiveTransformFrame,
@@ -145,7 +149,7 @@ export function findCanvasInsertionTarget(
       bounds.y <= query.y + query.height &&
       bounds.y + bounds.height >= query.y;
     const seen = new Set<string>();
-    const visitLive = (id: string): void => {
+    const liveChildren = (id: string): readonly string[] | void => {
       if (seen.has(id) || options.excluded?.has(id)) return;
       seen.add(id);
       const node = graph.getNode(id);
@@ -168,7 +172,11 @@ export function findCanvasInsertionTarget(
         ]);
         if (overlaps(bounds, pointWindow)) candidates.add(id);
       }
-      for (const child of graph.getChildIds(id)) visitLive(child);
+      return graph.getChildIds(id);
+    };
+    const visitLive = (id: string): void => {
+      if (!seen.has(id) && !options.excluded?.has(id))
+        visitSceneHierarchy([id], liveChildren);
     };
     // Visit each source lazily. `visitLive` already deduplicates and excludes
     // subtrees, so materializing a union of thousands of drag overrides only
@@ -199,43 +207,51 @@ export function findCanvasInsertionTarget(
     }
   }
   if (path?.size === 0) return null;
-  const visit = (id: string): string | null => {
-    if (path && !path.has(id)) return null;
-    const authored = graph.getNode(id);
-    const node =
-      authored &&
-      projectAuthoredEditNode(
-        graph,
-        context.worldTransformCache,
-        authored,
-        presence,
-        frame,
-      );
-    if (
-      !node ||
-      options.excluded?.has(id) ||
-      options.blocked?.(id) ||
-      !node.components.appearance.visible ||
-      node.components.appearance.locked ||
-      node.components.instance
-    )
-      return null;
-    const { width, height } = node.components.transform;
-    if (
-      node.components.children?.clipContent !== true ||
-      nodeClipContainsPoint(node, worldAffine(id), point)
-    ) {
-      for (const child of [...graph.getChildIds(id)].reverse()) {
-        const found = visit(child);
-        if (found) return found;
+  // Enter a candidate from the front of the paint stack. Test the candidate
+  // itself only after its unclipped children have had their chance.
+  const pending: (string | BaseNode)[] = [...graph.getRootIds()];
+  while (pending.length) {
+    const next = pending.pop()!;
+    if (typeof next === 'string') {
+      const id = next;
+      if (path && !path.has(id)) continue;
+      const authored = graph.getNode(id);
+      const node =
+        authored &&
+        projectAuthoredEditNode(
+          graph,
+          context.worldTransformCache,
+          authored,
+          presence,
+          frame,
+        );
+      if (
+        !node ||
+        options.excluded?.has(id) ||
+        options.blocked?.(id) ||
+        !node.components.appearance.visible ||
+        node.components.appearance.locked ||
+        node.components.instance
+      )
+        continue;
+      pending.push(node);
+      if (
+        node.components.children?.clipContent !== true ||
+        nodeClipContainsPoint(node, worldAffine(id), point)
+      ) {
+        for (const child of graph.getChildIds(id)) pending.push(child);
       }
+      continue;
     }
+    const node = next;
+    const id = node.id;
+    const { width, height } = node.components.transform;
     if (
       !getParentingConfig(node).acceptsChildren ||
       options.accepts?.(node, graph) === false
     )
-      return null;
-    if (isInertContainer(node)) return null;
+      continue;
+    if (isInertContainer(node)) continue;
     const tolerance =
       options.pointTolerance &&
       !node.components.children?.flexLayout &&
@@ -243,24 +259,21 @@ export function findCanvasInsertionTarget(
         ? options.pointTolerance
         : 0;
     if (tolerance === 0) {
-      return nodeClipContainsPoint(node, worldAffine(id), point) ? id : null;
+      if (nodeClipContainsPoint(node, worldAffine(id), point)) return id;
+      continue;
     }
     try {
       const local = mapAffinePoint(invertAffine(worldAffine(id)), point);
-      return local.x >= -tolerance &&
+      if (
+        local.x >= -tolerance &&
         local.y >= -tolerance &&
         local.x <= width + tolerance &&
         local.y <= height + tolerance
-        ? id
-        : null;
+      )
+        return id;
     } catch {
-      return null;
+      continue;
     }
-  };
-  const roots = graph.getRootIds();
-  for (const root of [...roots].reverse()) {
-    const found = visit(root);
-    if (found) return found;
   }
   return null;
 }

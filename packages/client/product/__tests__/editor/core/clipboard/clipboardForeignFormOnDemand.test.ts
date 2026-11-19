@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createNode, createInstanceNode } from '@repo/engine/nodes';
-import { deepCloneSubtree } from '@repo/engine/scene';
+import {
+  createNode,
+  createInstanceNode,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+} from '@repo/engine/nodes';
+import { deepCloneSubtree, componentLayerId } from '@repo/engine/scene';
 import { WorkspaceDoc } from '@repo/workspace';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -103,7 +107,11 @@ it('derives the form another file receives only when another file pastes it', as
   );
   await source.doc.destroy();
   const target = await documentState('lazy-foreign-target');
-  const foreign = await target.clipboard.preparePaste(target.state, snapshot);
+  const [foreign, concurrent] = await Promise.all([
+    target.clipboard.preparePaste(target.state, snapshot),
+    target.clipboard.preparePaste(target.state, snapshot),
+  ]);
+  expect(concurrent.items).toEqual(foreign.items);
   expect(materialized.calls).toBe(1);
   const roots = foreign.items.flatMap((item) =>
     item.kind === 'subtree' ? [item.nodes[0]!] : [],
@@ -121,4 +129,112 @@ it('derives the form another file receives only when another file pastes it', as
   // Derived once, then reused.
   await target.clipboard.preparePaste(target.state, snapshot);
   expect(materialized.calls).toBe(1);
+});
+
+it('pastes a component occurrence after source close without importing assets of an unused variant', async () => {
+  const source = await documentState('component-assets-source');
+  const target = await documentState('component-assets-target');
+  const variant = createNode('frame');
+  const set = wrapVariantInComponentSet(variant);
+  const otherVariant = createNode('frame', {
+    componentVariant: variant.components.componentVariant,
+    fills: {
+      fills: [
+        {
+          paint: {
+            type: 'image',
+            imageHash: 'other-variant-image',
+            scaleMode: 'fill',
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
+  });
+  const instance = createInstanceNode({
+    componentSetId: set.id,
+    variantId: variant.id,
+    transform: variant.components.transform,
+  });
+  await source.doc.atomic('Fixture', () => {
+    const graph = source.page.sceneGraph;
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(otherVariant, set.id);
+    graph.addNode(instance);
+  });
+  const nodes = deepCloneSubtree(
+    source.page.sceneGraph,
+    instance.id,
+    'independent',
+  );
+  const rootId = nodes[0]!.id;
+  const snapshot = source.clipboard.capture(
+    source.state,
+    [{ kind: 'subtree', destinationParentId: null, rootId, nodes }],
+    new Map([[rootId, instance.id]]),
+  );
+  await source.doc.destroy();
+  const result = await target.clipboard.preparePaste(target.state, snapshot);
+  expect(result.items).toHaveLength(1);
+  expect(target.doc.hasImage('other-variant-image')).toBe(false);
+});
+
+it('preserves source-measured auto-sized text without retaining its renderer for foreign paste', async () => {
+  const source = await documentState('instance-text-source');
+  const target = await documentState('instance-text-target');
+  const variant = createNode('frame');
+  const set = wrapVariantInComponentSet(variant);
+  const label = createNode(
+    'text',
+    { componentLayer: { id: componentLayerId('label') } },
+    {
+      content: { textContent: 'Source text' },
+      creationProperties: DEFAULT_TEXT_CREATION_PROPERTIES,
+    },
+  );
+  label.components.text!.autoResize = 'auto-both';
+  const instance = createInstanceNode({
+    componentSetId: set.id,
+    variantId: variant.id,
+    transform: variant.components.transform,
+  });
+  const graph = source.page.sceneGraph;
+  await source.doc.atomic('Fixture', () => {
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(label, variant.id);
+    graph.addNode(instance);
+  });
+  const measure = vi.fn(({ revision }: { revision: number }) => ({
+    revision,
+    logicalSize: { width: 213, height: 31 },
+    firstLine: { blockSize: 31, baselineFromTop: 20 },
+  }));
+  const transfer = createWorkspaceClipboardTransfer(
+    () => source.doc,
+    () => ({ internFont: () => 1, measureText: measure }),
+  );
+  const nodes = deepCloneSubtree(graph, instance.id, 'independent');
+  const rootId = nodes[0]!.id;
+  const snapshot = transfer.capture(
+    source.state,
+    [{ kind: 'subtree', destinationParentId: null, rootId, nodes }],
+    new Map([[rootId, instance.id]]),
+  );
+  expect(measure).toHaveBeenCalled();
+  expect(materialized.calls).toBe(0);
+  await source.doc.destroy();
+  measure.mockImplementation(() => {
+    throw Error('Source renderer closed');
+  });
+  const result = await target.clipboard.preparePaste(target.state, snapshot);
+  const labelCopy = result.items
+    .flatMap((item) => (item.kind === 'subtree' ? item.nodes : []))
+    .find((node) => node.components.text);
+  expect(labelCopy?.components.transform).toMatchObject({
+    width: 213,
+    height: 31,
+  });
 });

@@ -1,4 +1,5 @@
 import {
+  visitSceneHierarchy,
   nodeTextBody,
   placementOfNode,
   textBodyAccess,
@@ -55,13 +56,10 @@ export function projectedSceneGraph(
   };
   const getDescendants = (id: string): BaseNode[] => {
     const descendants: BaseNode[] = [];
-    const visit = (parentId: string): void => {
-      for (const child of getChildren(parentId)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
+    visitSceneHierarchy(getChildren(id), (child) => {
+      descendants.push(child);
+      return getChildren(child.id);
+    });
     return descendants;
   };
 

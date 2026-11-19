@@ -1,10 +1,11 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   nodeSceneTarget,
-  resolveInstanceTree,
+  InstanceLayerKeyPath,
+  resolveInstanceTreeResult,
   sceneTargetKey,
   type ComponentIndexReader,
-  type ResolvedSceneTarget,
+  type ResolvedInstanceLayerTarget,
   type SceneGraphLike,
   type SceneTarget,
   type SceneTargetKey,
@@ -23,10 +24,11 @@ interface PendingItem {
   readonly target: SceneTarget;
   readonly node: BaseNode;
   readonly depth: number;
-  readonly logicalChildren?: ReadonlyMap<
-    SceneTargetKey,
-    readonly ResolvedSceneTarget[]
-  >;
+  readonly logical?: {
+    readonly groups: LogicalChildren;
+    readonly occurrenceKey: number;
+    readonly path: InstanceLayerKeyPath;
+  };
 }
 
 export interface BuildLayerTreeProjectionInput {
@@ -37,13 +39,17 @@ export interface BuildLayerTreeProjectionInput {
   readonly collapsedKeys: ReadonlySet<SceneTargetKey>;
 }
 
+type LogicalChildren = ReadonlyMap<
+  number,
+  readonly ResolvedInstanceLayerTarget[]
+>;
+
 function groupLogicalChildren(
-  layers: readonly ResolvedSceneTarget[],
-): ReadonlyMap<SceneTargetKey, readonly ResolvedSceneTarget[]> {
-  const groups = new Map<SceneTargetKey, ResolvedSceneTarget[]>();
+  layers: readonly ResolvedInstanceLayerTarget[],
+): LogicalChildren {
+  const groups = new Map<number, ResolvedInstanceLayerTarget[]>();
   for (const layer of layers) {
-    if (layer.parentTarget === null) continue;
-    const parentKey = sceneTargetKey(layer.parentTarget);
+    const parentKey = layer.occurrenceParentKey;
     const children = groups.get(parentKey);
     if (children) children.push(layer);
     else groups.set(parentKey, [layer]);
@@ -71,16 +77,21 @@ function physicalChildren(
   return children;
 }
 
-function logicalChildren(parent: PendingItem): PendingItem[] {
-  if (!parent.logicalChildren) return [];
-  return (parent.logicalChildren.get(sceneTargetKey(parent.target)) ?? []).map(
-    (child) => ({
-      target: child.target,
-      node: child.node,
-      depth: parent.depth + 1,
-      logicalChildren: parent.logicalChildren,
-    }),
-  );
+function logicalChildren(
+  parent: NonNullable<PendingItem['logical']>,
+  depth: number,
+): PendingItem[] {
+  return (parent.groups.get(parent.occurrenceKey) ?? []).map((layer) => ({
+    target: layer.target,
+    node: layer.node,
+    depth,
+    logical: {
+      groups: parent.groups,
+      occurrenceKey: layer.occurrenceKey,
+      // The engine emits an occurrence only for a source with a logical layer id.
+      path: parent.path.child(layer.sourceNode.components.componentLayer!.id),
+    },
+  }));
 }
 
 /**
@@ -97,6 +108,9 @@ export function buildLayerTreeProjection({
 }: BuildLayerTreeProjectionInput): LayerTreeItem[] {
   const result: LayerTreeItem[] = [];
   const stack: PendingItem[] = [];
+  // Hashing every complete key in a deep chain would reread each prefix.
+  // Most row keys cannot match a collapsed key even by string length.
+  let collapsedLengths: Set<number> | undefined;
 
   for (const rootId of rootIds) {
     const root = graph.getNode(rootId);
@@ -111,27 +125,45 @@ export function buildLayerTreeProjection({
 
   while (stack.length > 0) {
     const current = stack.pop()!;
-    const key = sceneTargetKey(current.target);
+    const key = current.logical?.path.key ?? sceneTargetKey(current.target);
+    if (current.logical && !collapsedLengths)
+      collapsedLengths = new Set(
+        Array.from(collapsedKeys, (key) => key.length),
+      );
+    const collapsed =
+      (!current.logical || collapsedLengths!.has(key.length)) &&
+      collapsedKeys.has(key);
     let projectedNode = current.node;
     let children: PendingItem[];
+    let hasChildren: boolean | undefined;
 
-    if (current.target.kind === 'instance-layer') {
-      children = logicalChildren(current);
+    if (current.logical) {
+      hasChildren = current.logical.groups.has(current.logical.occurrenceKey);
+      children = collapsed
+        ? []
+        : logicalChildren(current.logical, current.depth + 1);
     } else if (hasComponent(current.node, 'instance')) {
-      const tree = resolveInstanceTree({
+      const resolution = resolveInstanceTreeResult({
         pageId,
         graph,
         components,
         instanceId: current.node.id,
       });
+      const tree =
+        resolution.status === 'resolved' ? resolution.tree : undefined;
       projectedNode = tree?.root.node ?? current.node;
-      const grouped = groupLogicalChildren(tree?.layers ?? []);
-      children = (grouped.get(key) ?? []).map((child) => ({
-        target: child.target,
-        node: child.node,
-        depth: current.depth + 1,
-        logicalChildren: grouped,
-      }));
+      hasChildren = !!tree?.layers.length;
+      children =
+        collapsed || !tree
+          ? []
+          : logicalChildren(
+              {
+                groups: groupLogicalChildren(tree.layers),
+                occurrenceKey: 0,
+                path: InstanceLayerKeyPath.root(current.node.id),
+              },
+              current.depth + 1,
+            );
     } else {
       children = physicalChildren(graph, current.node, current.depth + 1);
     }
@@ -141,11 +173,11 @@ export function buildLayerTreeProjection({
       key,
       node: projectedNode,
       depth: current.depth,
-      hasChildren: children.length > 0,
+      hasChildren: hasChildren ?? children.length > 0,
       draggable: current.target.kind === 'node',
     });
 
-    if (!collapsedKeys.has(key)) {
+    if (!collapsed) {
       for (const child of children) stack.push(child);
     }
   }

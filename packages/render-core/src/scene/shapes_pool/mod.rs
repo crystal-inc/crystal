@@ -31,6 +31,44 @@ pub(crate) use walk::{
 /// for root/null parent).
 pub const ROOT_PARENT: u32 = 0;
 
+/// Physical parents are a singly linked list. Brent's cycle detector checks
+/// that list alongside its reader in constant space, with one lookup per step.
+pub(crate) struct ParentChain<'a, S: ShapeSource + ?Sized> {
+    source: &'a S,
+    next_id: u32,
+    checkpoint: u32,
+    window: usize,
+    distance: usize,
+    pub(crate) cyclic: bool,
+}
+
+pub(crate) fn parent_chain<S: ShapeSource + ?Sized>(source: &S, start: u32) -> ParentChain<'_, S> {
+    ParentChain { source, next_id: start, checkpoint: ROOT_PARENT, window: 1, distance: 0, cyclic: false }
+}
+
+impl<'a, S: ShapeSource + ?Sized> Iterator for ParentChain<'a, S> {
+    type Item = &'a Shape;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let id = self.next_id;
+        if id == ROOT_PARENT { return None; }
+        if id == self.checkpoint {
+            self.cyclic = true;
+            self.next_id = ROOT_PARENT;
+            return None;
+        }
+        if self.distance == 0 { self.checkpoint = id; }
+        let shape = self.source.get(id)?;
+        self.next_id = shape.parent;
+        self.distance += 1;
+        if self.distance == self.window {
+            self.window = self.window.saturating_mul(2);
+            self.distance = 0;
+        }
+        Some(shape)
+    }
+}
+
 /// Narrow logical shape and hierarchy reads shared by live frames and retained exports.
 pub trait ShapeSource {
     fn get(&self, id: u32) -> Option<&Shape>;
@@ -49,19 +87,12 @@ pub trait ShapeSource {
     }
 
     fn parent_world_affine(&self, id: u32, modifiers: &Modifiers) -> Option<Affine> {
-        let mut current = self.get(id)?;
+        let mut chain = parent_chain(self, self.get(id)?.parent);
         let mut acc = Affine::IDENTITY;
-        let mut hops = 0usize;
-        while current.parent != ROOT_PARENT && hops < 10_000 {
-            let Some(parent) = self.get(current.parent) else {
-                break;
-            };
-            let eff = modifiers.effective_local(parent);
-            acc = local_affine(&eff).concat(&acc);
-            current = parent;
-            hops += 1;
+        for parent in chain.by_ref() {
+            acc = local_affine(&modifiers.effective_local(parent)).concat(&acc);
         }
-        Some(acc)
+        (!chain.cyclic).then_some(acc)
     }
 
     fn world_aabb(&self, id: u32, modifiers: &Modifiers) -> Option<Aabb> {
@@ -154,25 +185,57 @@ fn has_visible_effect(shape: &Shape) -> bool {
 }
 
 fn has_backdrop_or_spatial_filter(shape: &Shape) -> bool {
-    let reads_backdrop = |mode| !matches!(mode, BlendMode::Normal | BlendMode::PassThrough);
-    let span_fills = shape
-        .text
+    use super::paint_data::{Effect, Fill, Stroke};
+    use crate::text::doc::TextData;
+
+    fn reads_backdrop(mode: BlendMode) -> bool {
+        !matches!(mode, BlendMode::Normal | BlendMode::PassThrough)
+    }
+    fn needs_context(
+        blend: BlendMode,
+        fills: &[Fill],
+        strokes: &[Stroke],
+        effects: &[Effect],
+        text: Option<&TextData>,
+    ) -> bool {
+        let spans = text
+            .into_iter()
+            .flat_map(|text| &text.paragraphs)
+            .flat_map(|paragraph| &paragraph.spans)
+            .flat_map(|span| &span.fills);
+        reads_backdrop(blend)
+            || fills
+                .iter()
+                .chain(spans)
+                .any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
+            || strokes
+                .iter()
+                .any(|stroke| stroke.visible && reads_backdrop(stroke.blend_mode))
+            || effects.iter().any(|effect| {
+                effect.visible
+                    && (reads_backdrop(effect.blend_mode)
+                        || crate::render::effects::claims_bleed_margin(effect)
+                        || crate::render::effects::reads_node_image(effect))
+            })
+    }
+    needs_context(
+        shape.blend_mode,
+        &shape.fills,
+        &shape.strokes,
+        &shape.effects,
+        shape.text.as_ref(),
+    ) || shape
+        .instance_overrides
         .iter()
-        .flat_map(|text| &text.paragraphs)
-        .flat_map(|paragraph| &paragraph.spans)
-        .flat_map(|span| &span.fills);
-    reads_backdrop(shape.blend_mode)
-        || shape
-            .fills
-            .iter()
-            .chain(span_fills)
-            .any(|fill| fill.visible && reads_backdrop(fill.blend_mode))
-        || shape.strokes.iter().any(|stroke| stroke.visible && reads_backdrop(stroke.blend_mode))
-        || shape.effects.iter().any(|effect| {
-            effect.visible
-                && (reads_backdrop(effect.blend_mode)
-                    || crate::render::effects::claims_bleed_margin(effect)
-                    || crate::render::effects::reads_node_image(effect))
+        .flat_map(|overrides| &overrides.records)
+        .any(|record| {
+            needs_context(
+                record.blend_mode,
+                &record.fills,
+                &record.strokes,
+                &record.effects,
+                record.text.as_ref(),
+            )
         })
 }
 
@@ -370,27 +433,9 @@ impl ShapesPool {
     /// overlay (folded in via `effective_local`).
     /// Public so the tile re-indexer can seed a subtree DFS with the subtree
     /// root's parent matrix and compose ONE local matrix per descendant.
-    /// An unknown ancestor (forward reference) is treated as root; the hop cap
-    /// guards malformed parent cycles (only constructible from a corrupt
-    /// delta) from wedging the render thread. `None` when `id` itself isn't in
-    /// the pool.
+    /// An unknown ancestor is treated as a root. Cycles have no world transform.
     pub fn parent_world_affine(&self, id: u32, modifiers: &Modifiers) -> Option<Affine> {
-        let mut current = self.get(id)?;
-        let mut acc = Affine::IDENTITY;
-        let mut hops = 0usize;
-        while current.parent != ROOT_PARENT && hops < 10_000 {
-            let Some(parent) = self.get(current.parent) else {
-                break;
-            };
-            let eff = modifiers.effective_local(parent);
-            // Left-multiply: the nearer ancestor was applied LAST, so each
-            // farther ancestor wraps the accumulated product from the left —
-            // yielding local(root) · … · local(nearest parent).
-            acc = local_affine(&eff).concat(&acc);
-            current = parent;
-            hops += 1;
-        }
-        Some(acc)
+        ShapeSource::parent_world_affine(self, id, modifiers)
     }
 
     /// Change only canonical placement, retaining payload storage and unchanged

@@ -17,11 +17,13 @@ import {
   createNode,
 } from '@repo/engine/nodes';
 import { WorkspaceDoc, propagateValueSources } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import {
   documents,
+  DocumentEditor,
   nativeWork,
   nativeViewportCalls,
   measuredSplitGeometry,
@@ -483,12 +485,13 @@ it.each(['immediate-hide', 'queued-hide', 'queued-align'])(
   async (scenario) => {
     const queued = scenario !== 'immediate-hide';
     const aligning = scenario === 'queued-align';
-    const doc = await WorkspaceDoc.open({
+    const doc = await WorkspaceTesting.open({
       workspaceId: `selection-admission-${scenario}-${crypto.randomUUID()}`,
     });
     documents.push(doc);
     const graph = doc.getPages()[0]!.sceneGraph;
-    const nodes = [50, 120, 220].map((x, index) => {
+    // Keep C clear of the multi-selection handles at the initial 20% zoom.
+    const nodes = [50, 120, 800].map((x, index) => {
       const node = createNode('rect', {
         transform: { x, y: 50, width: 40, height: 40, rotation: 0 },
       });
@@ -496,10 +499,11 @@ it.each(['immediate-hide', 'queued-hide', 'queued-align'])(
       graph.addNode(node);
       return node;
     });
-    window.history.replaceState(null, '', `/editor/${doc.id}`);
+    const reconcile = measuredSplitGeometry();
     const user = userEvent.setup();
-    render(persistedProduct([doc]));
-    await screen.findByText(`Ready ${doc.id}`);
+    render(<DocumentEditor doc={doc} />);
+    await screen.findByText(`Ready ${doc.id}`, {}, { timeout: 20_000 });
+    await reconcile();
     const tree = screen.getByRole('tree', { name: 'Main layers' });
     const row = (name: string) => within(tree).getByRole('treeitem', { name });
     for (const node of nodes)
@@ -510,9 +514,11 @@ it.each(['immediate-hide', 'queued-hide', 'queued-align'])(
     await waitFor(() =>
       expect(nativeViewportCalls[0]!.length).toBeGreaterThan(0),
     );
-    const [x, y, scale] = nativeViewportCalls[0]!.at(-1)!;
     const coords = (point: { x: number; y: number }) => {
-      const screen = worldToScreen(point, { x, y, scale });
+      // Native camera offsets are in world units. DOM pointer coordinates use CSS pixels.
+      const [worldX, worldY, scale] = nativeViewportCalls[0]!.at(-1)!;
+      const viewport = { x: worldX * scale, y: worldY * scale, scale };
+      const screen = worldToScreen(point, viewport);
       const bounds = canvas.getBoundingClientRect();
       return {
         clientX: screen.x + bounds.left,
@@ -523,13 +529,13 @@ it.each(['immediate-hide', 'queued-hide', 'queued-align'])(
       {
         keys: '[MouseLeft>]',
         target: canvas,
-        coords: coords({ x: 40, y: 40 }),
+        coords: coords({ x: 180, y: 200 }),
       },
-      { target: canvas, coords: coords({ x: 180, y: 110 }) },
+      { target: canvas, coords: coords({ x: 40, y: 40 }) },
       {
         keys: '[/MouseLeft]',
         target: canvas,
-        coords: coords({ x: 180, y: 110 }),
+        coords: coords({ x: 40, y: 40 }),
       },
     ]);
     await waitFor(() => {
@@ -553,13 +559,14 @@ it.each(['immediate-hide', 'queued-hide', 'queued-align'])(
             }),
       );
       if (queued) {
+        expect(graph.getNode(nodes[1]!.id)!.components.transform.x).toBe(120);
         expect(graph.getNode(nodes[2]!.id)!.components.appearance.visible).toBe(
           true,
         );
         await user.pointer({
           keys: '[MouseLeft]',
           target: canvas,
-          coords: coords({ x: 240, y: 70 }),
+          coords: coords({ x: 820, y: 70 }),
         });
         await waitFor(() =>
           expect(row('Unselected C').getAttribute('aria-selected')).toBe(

@@ -43,7 +43,7 @@ export function createPagePreviewMainResources(
         );
     },
     async fonts(tuples, knownFonts = []) {
-      await editorPreviewFontSource.ensureUsagesResident(
+      await editorPreviewFontSource.ensureResident(
         tuples.map((tuple) => ({
           family: tuple.family,
           weight: tuple.weight,

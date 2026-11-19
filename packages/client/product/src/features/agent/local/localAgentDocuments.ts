@@ -6,7 +6,7 @@ import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
 import type { HostedDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
 import type { LocalAgentEditorWorkObservation, LocalAgentEditorResult } from '@repo/api-contracts/local-ai/helper';
-import { bytesToBase64, sha256 } from '@repo/shared';
+import { bytesToBase64, measureDevWork, sha256 } from '@repo/shared';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   attachLocalAgentDocument,
@@ -118,7 +118,8 @@ export function createLocalAgentDocuments(
               return { op: request.op, head, revision, document: null };
             const projectionStarted = performance.now();
             note({ stage: 'snapshot', state: 'started', execution: 'sync', elapsedMs: 0 });
-            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } = fromWorkspace(entry.doc);
+            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } =
+              measureDevWork('agent.hosted.snapshot-project', () => fromWorkspace(entry.doc));
             const snapshot: Extract<LocalAgentEditorResult, { op: 'hosted-snapshot' }> = {
               op: request.op,
               head,

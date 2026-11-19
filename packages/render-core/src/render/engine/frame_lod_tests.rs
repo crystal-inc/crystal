@@ -31,7 +31,7 @@ fn renderer(scale: f32, dpr: f32) -> RenderState {
 fn compose(state: &mut RenderState) {
     let images = crate::render::engine::snapshot_variants::ResolvedSnapshots::new();
     let hashes = crate::render::engine::snapshot_variants::InstancePropsHashes::default();
-    time_compose_passes(state, &images, &hashes, false, true);
+    time_compose_passes(state, &images, &hashes, false, crate::render::engine::compose::VisibleRaster::Ready);
 }
 
 #[test]

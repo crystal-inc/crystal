@@ -7,6 +7,8 @@ import { assertNativeSceneLimit } from '../../src/serialization/nativeSceneLimit
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
+  decodeNativeSceneSnapshot,
+  collectNativeSceneSelectedNodeIds,
   NATIVE_SCENE_RESOURCE_LIMITS,
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   parseNativeSceneSnapshot,
@@ -56,7 +58,7 @@ describe('native scene locked limit boundaries', () => {
     },
   );
 
-  it('deterministically reaches node, root, depth, and string limits', () => {
+  it('deterministically reaches node, root, and string limits', () => {
     const nodesAtLimit = Array.from(
       { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes },
       (_unused, index) =>
@@ -95,35 +97,6 @@ describe('native scene locked limit boundaries', () => {
       }),
     ).toThrow(/roots/i);
 
-    const depthNodes = Array.from(
-      { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth + 1 },
-      (_unused, index) =>
-        snapshotNode(
-          `depth-${index}`,
-          index === 0 ? null : `depth-${index - 1}`,
-        ),
-    );
-    expect(() =>
-      parseNativeSceneSnapshot({
-        schemaVersion: 4,
-        nodes: depthNodes,
-        rootIds: ['depth-0'],
-      }),
-    ).not.toThrow();
-    expect(() =>
-      parseNativeSceneSnapshot({
-        schemaVersion: 4,
-        nodes: [
-          ...depthNodes,
-          snapshotNode(
-            `depth-${NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth + 1}`,
-            `depth-${NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth}`,
-          ),
-        ],
-        rootIds: ['depth-0'],
-      }),
-    ).toThrow(/depth/i);
-
     const stringNode = snapshotNode('string');
     stringNode.name = 'x'.repeat(NATIVE_SCENE_SNAPSHOT_LIMITS.maxStringLength);
     expect(() =>
@@ -145,6 +118,23 @@ describe('native scene locked limit boundaries', () => {
         rootIds: ['string'],
       }),
     ).toThrow(/long/i);
+  }, 30_000);
+
+  it('round-trips a deeply nested editable forest and rejects a disconnected cycle', () => {
+    const depth = 6000;
+    const nodes = Array.from({ length: depth }, (_, index) =>
+      snapshotNode(String(index), index === 0 ? null : String(index - 1)),
+    );
+    const input = { schemaVersion: 4, rootIds: ['0'], nodes };
+    const graph = decodeNativeSceneSnapshot(input);
+    expect(graph.getDescendants('0').length).toBe(depth - 1);
+    const encoded = encodeNativeSceneSnapshot(graph, ['0']);
+    expect(encoded.nodes.at(-1)?.id).toBe(String(depth - 1));
+    expect(collectNativeSceneSelectedNodeIds(encoded, ['0'])).toHaveLength(depth);
+    graph.removeNode('0');
+    expect(graph.getAllNodes().size).toBe(0);
+    nodes[1]!.parentId = String(depth - 1);
+    expect(() => parseNativeSceneSnapshot(input)).toThrow(/cycle/);
   }, 30_000);
 
   it('deterministically reaches component-item and path-vertex limits', () => {

@@ -295,6 +295,24 @@ describe('pasteInternalClipboard placement', () => {
     expect(graph.getNode('under')?.parentId).toBe(copy);
   });
 
+  it('places the next root directly after a section that absorbed an earlier sibling', () => {
+    const { graph, paste } = setup();
+    graph.addNode(rect('under', 10, 10));
+    graph.addNode({
+      ...createNode('section', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'section',
+    });
+    graph.addNode(rect('second', 200, 0));
+    graph.addNode(rect('anchor', 300, 0));
+    graph.addNode(rect('next', 400, 0));
+    captureInternalClipboard(graph, ['section', 'second']);
+    const [first, second] = paste({ selectedIds: ['anchor'] });
+    expect(graph.getNode('under')?.parentId).toBe(first);
+    expect(graph.getChildIds(null)).toEqual(['section', 'second', 'anchor', first, second, 'next']);
+  });
+
   it('falls back to the source’s parent when the selected layer’s parent rejects the paste', () => {
     const { graph, paste } = setup();
     graph.addNode(rect('src', 0, 0));

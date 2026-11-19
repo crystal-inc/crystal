@@ -94,9 +94,9 @@ it.each(['default', 'override'])(
 it('prepares fonts and images only for the selected frame and its layout dependencies', async () => {
   const { rasterizer } = fakeRasterizer();
   const faces = vi.fn(noFonts.faces);
-  const preparedNodes: string[][] = [];
-  const ensureResident = vi.fn<typeof noFonts.ensureResident>(async (graph) => {
-    preparedNodes.push([...graph.getAllNodes().keys()].sort());
+  const preparedFamilies: string[][] = [];
+  const ensureResident = vi.fn<typeof noFonts.ensureResident>(async (usages) => {
+    preparedFamilies.push(usages.map(font => font.family));
   });
   const images = vi.fn(async (_key: string) => undefined);
   const result = await renderLocalLook(
@@ -116,7 +116,7 @@ it('prepares fonts and images only for the selected frame and its layout depende
   );
   expect(result.ok).toBe(true);
   expect(ensureResident).toHaveBeenCalledOnce();
-  expect(preparedNodes).toEqual([['hero', 'title']]);
+  expect(preparedFamilies).toEqual([['Hero Font']]);
   expect(faces.mock.calls.map(([family]) => family)).toEqual(['Hero Font']);
   expect(images).not.toHaveBeenCalled();
 });

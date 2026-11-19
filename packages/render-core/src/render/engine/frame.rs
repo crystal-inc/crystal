@@ -379,21 +379,10 @@ fn live_variant_closure(
 /// Whether `id` and every ancestor are visible.
 pub(super) fn shown_with_ancestors(
     pool: &crate::scene::shapes_pool::ShapesPool,
-    mut id: u32,
+    id: u32,
 ) -> bool {
-    for _ in 0..10_000 {
-        let Some(shape) = pool.get(id) else {
-            return true;
-        };
-        if !shape.visible {
-            return false;
-        }
-        if shape.parent == crate::scene::shapes_pool::ROOT_PARENT {
-            return true;
-        }
-        id = shape.parent;
-    }
-    false
+    let mut chain = crate::scene::shapes_pool::parent_chain(pool, id);
+    chain.all(|shape| shape.visible) && !chain.cyclic
 }
 
 /// Cancelling private metatile pixels must return its consumed tile work to
@@ -788,7 +777,7 @@ impl RenderState {
         let bake_vp = state.bake_viewport();
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
-        let raster_modifier_revision = if state.compositor_translation.is_some() {
+        let raster_modifier_revision = if state.tiles_use_committed_geometry() {
             0
         } else {
             state.modifiers.revision()
@@ -1021,16 +1010,15 @@ impl RenderState {
 
         let live_vp = state.content_viewport();
         let base_modifiers = state
-            .compositor_translation
-            .is_some()
+            .tiles_use_committed_geometry()
             .then(crate::scene::modifiers::Modifiers::new);
         // Build the atomic release image before spending this frame on its
         // replaceable tile cache. Later camera or resource changes invalidate
         // the recorded image, but the replacement tiles still get their turn.
-        let defer_direct_tile_raster = (state.direct_modifier_paint && !pending.is_empty())
+        let tile_work = !pending.is_empty() || state.inflight_metatile.is_some();
+        let defer_direct_tile_raster = tile_work && (state.direct_modifier_paint
             || (state.scene_presentation.is_first_frame()
-                && !state.visible_raster_ready(&pending, visible, bake_vp.factor())
-                && (!pending.is_empty() || state.inflight_metatile.is_some()));
+                && !state.visible_raster_ready(&pending, visible, bake_vp.factor())));
         let allow_resumable_metatile = deferred_decodes.is_empty()
             && state.deferred_bake_ids.is_empty()
             && state.deferred_text_ids.is_empty()
@@ -1314,9 +1302,16 @@ impl RenderState {
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
         let presenting = state.scene_presentation.is_pending() || !state.chrome.scene_reveals.is_empty();
-        let visible_ready = !presenting
-            || ((pending_remaining == 0 || (state.viewport.factor() - bake_vp.factor()).abs() <= 1e-3)
-                && state.visible_raster_ready(&pending, visible, bake_vp.factor()));
+        use super::compose::VisibleRaster;
+        let visible_ready = if !presenting {
+            VisibleRaster::Ready
+        } else if !state.visible_raster_ready(&pending, visible, bake_vp.factor()) {
+            VisibleRaster::Incomplete
+        } else if pending_remaining == 0 || (state.viewport.factor() - bake_vp.factor()).abs() <= 1e-3 {
+            VisibleRaster::Ready
+        } else {
+            VisibleRaster::BakeLevel
+        };
         time_compose_passes(
             state,
             &instance_images,
@@ -1453,7 +1448,6 @@ impl RenderState {
                         })
                 },
             );
-            crate::metrics::with_metrics(|m| m.retained_tiles = state.retained_prev.len() as u32);
         }
         crate::metrics::with_metrics(|m| {
             m.housekeeping_us = crate::metrics::elapsed_us(housekeeping_start)
@@ -1474,7 +1468,9 @@ impl RenderState {
         let eviction_start = crate::metrics::now();
         state.last_eviction = run_priority_eviction_if_over_target(state);
         crate::metrics::with_metrics(|m| {
-            m.eviction_us = crate::metrics::elapsed_us(eviction_start)
+            m.eviction_us = crate::metrics::elapsed_us(eviction_start);
+            // Transparent cells mask older generations without owning a GPU snapshot.
+            m.retained_tiles = state.retained_prev.snapshot_count() as u32;
         });
 
         // BUG#5 follow-up: the per-frame bake budget pushed some leaves/instances past

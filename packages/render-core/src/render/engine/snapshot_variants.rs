@@ -65,11 +65,8 @@ pub(super) struct VariantFacts {
 
 /// Derive every fact for one variant subtree.
 ///
-/// Iterative DFS with a hop cap (matching the crate's `owning_variants_of`
-/// convention) plus a visited set, so a pathological or cyclic subtree can't
-/// hang. Exhausting the cap reports `needs_live_backdrop`, because an unfinished
-/// scan has not proven the subtree safe to isolate and the inline path is always
-/// correct — only slower.
+/// Bound synchronous work spent deciding whether to cache a snapshot. An
+/// unfinished scan uses live inline paint, which supports the entire subtree.
 ///
 /// A nested INSTANCE contributes its own variant's effects — and those of every
 /// variant a swap or override record may put in its place — but NOT its def-ids.

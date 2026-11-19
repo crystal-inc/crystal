@@ -687,6 +687,62 @@ describe('layoutContainerLabels', () => {
     expect(out.map((l) => l.nodeId).sort()).toEqual(['a', 'b']);
   });
 
+  it('measures only the visible name across a page with ten thousand distant frames', () => {
+    const frames = Object.fromEntries(Array.from({ length: 10_000 }, (_, index) => [
+      String(index), lframe(String(index), 'Frame ' + index, {
+        x: index * 1_000, y: 50, width: 200, height: 100,
+      }),
+    ]));
+    const graph = lgraph(frames);
+    const measured = new Set<string>();
+    const laid = layoutContainerLabels(layoutInputs({
+      graph,
+      window: { x: 0, y: 0, width: 100, height: 100 },
+      measure(text, size) {
+        measured.add(text);
+        return lmeasure(text, size);
+      },
+    }));
+    expect(laid.map(({ text }) => text)).toEqual(['Frame 0']);
+    expect(measured).toEqual(new Set(['…', 'Frame 0']));
+  });
+
+  it('keeps text measurement local for a continuous row of edge-adjacent frames', () => {
+    // The reverse priority walk encounters these from the visible end first.
+    // The frame edges touch, while the short drawn names are far apart.
+    const frames = Object.fromEntries(Array.from({ length: 500 }, (_, index) => [
+      'id-' + index, lframe('id-' + index, 'F' + index, {
+        x: index * 200, y: 50, width: 200, height: 100 + index,
+      }),
+    ]));
+    const measured = new Set<string>();
+    const laid = layoutContainerLabels(layoutInputs({
+      graph: lgraph(frames),
+      window: { x: 0, y: 0, width: 100, height: 100 },
+      measure(text, size) {
+        measured.add(text);
+        return lmeasure(text, size);
+      },
+    }));
+    expect(laid[0]?.text).toBe('F0');
+    expect(measured.size).toBeLessThan(5);
+  });
+
+  it('preserves the visible winners of a collision chain that starts outside the window', () => {
+    const graph = lgraph(Object.fromEntries(
+      Array.from({ length: 25 }, (_, i) => [
+        String(i), lframe(String(i), 'AA', { x: -210 + i * 10, y: 50, width: 20, height: 100 - i }),
+      ]),
+    ));
+    const visible = (labels: ReturnType<typeof layoutContainerLabels>) =>
+      labels.filter(({ bounds }) => bounds.aabb.x >= 0).map(({ nodeId }) => nodeId);
+    const whole = layoutContainerLabels(layoutInputs({ graph }));
+    const windowed = layoutContainerLabels(layoutInputs({
+      graph, window: { x: 0, y: 0, width: 100, height: 100 },
+    }));
+    expect(visible(windowed)).toEqual(visible(whole));
+  });
+
   it('lets a label that was dropped suppress nothing itself', () => {
     // The rule is that a name is tested against the labels ACTUALLY PLACED, not
     // against every candidate — so a label already suppressed cannot go on to

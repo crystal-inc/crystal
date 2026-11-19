@@ -842,13 +842,23 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
     }
 }
 
+/// Pixels which the frame scheduler has published for this view. During zoom
+/// the visible bake level can be complete while prefetch still has work.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum VisibleRaster {
+    Incomplete,
+    BakeLevel,
+    Ready,
+}
+
 pub(super) fn time_compose_passes(
     state: &mut RenderState,
     instance_images: &ResolvedSnapshots,
     instance_hashes: &InstancePropsHashes,
     fast_mode: bool,
-    canonical_tiles_ready: bool,
+    readiness: VisibleRaster,
 ) {
+    let canonical_tiles_ready = readiness == VisibleRaster::Ready;
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::Compose,
@@ -869,7 +879,7 @@ pub(super) fn time_compose_passes(
             instance_images,
             instance_hashes,
             fast_mode,
-            canonical_tiles_ready,
+            readiness != VisibleRaster::Incomplete,
         );
         state.scene_reveal_region = region;
         if !composed {

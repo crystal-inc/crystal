@@ -3,6 +3,7 @@ import { fc, it as propertyIt } from '@fast-check/vitest';
 import { hexToRgba, solidFill } from '@repo/paint';
 import {
   canonicalizeTextDoc,
+  canonicalizeNodeText,
   parseRichText,
   printRichText,
 } from '../../src/text/richText';
@@ -468,7 +469,10 @@ it('canonicalizes rich-text numeric values before merging runs without mutating 
     }],
   };
   const untouched = JSON.stringify(source);
-  const doc = canonicalizeTextDoc(source);
+  let rounded = 0;
+  const doc = canonicalizeNodeText(source, () => { rounded += 1; });
+  expect(rounded).toBeGreaterThanOrEqual(5);
+  canonicalizeNodeText(doc, () => { throw new Error('canonical text lost precision'); });
   const parsed = parseRichText(printRichText(doc), false);
   expect(parsed.errors).toEqual([]);
   expect(parsed.doc).toEqual(doc);
