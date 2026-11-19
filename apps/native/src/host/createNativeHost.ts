@@ -180,6 +180,7 @@ interface CreateNativeHostOptions {
   readonly enableBrowser?: boolean;
   readonly enableLocalLibrary?: boolean;
   readonly enableLocalAi?: boolean;
+  readonly enableMixedFilePicker?: boolean;
   readonly enableFileClipboard?: boolean;
   readonly providerSignInPorts?: ProviderSignInPorts;
   readonly mcp?: ClientHost['mcp'];
@@ -261,7 +262,7 @@ export function createNativeHost(
     publicApplicationOrigin: () =>
       publicApplicationOrigin(import.meta.env.VITE_PUBLIC_APP_URL),
     files: {
-      ...createNativeFileHost(),
+      ...createNativeFileHost(options.enableMixedFilePicker),
       ...(options.enableFileClipboard && {
         readClipboardFiles: readNativeClipboardFiles,
       }),

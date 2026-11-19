@@ -257,18 +257,19 @@ it.each([
       }
     }, 'after-presentation');
     const registryCapture = vi.spyOn(doc.componentRegistry, 'captureReader');
-    let sceneReads = 0;
+    const readPresentation = vi.fn();
     const dispose = mountAgentCanvasPresentation(root, {
       getAnimationPort: () => animationPort,
       getTints: () => [0x123456ff, 0xdcecffff, 0xf3f7ffff],
-      getFrameLabel: () => null,
+      getWorkingIndicator: () => null,
+      setWorkingFrames: () => {},
       store,
       getGeometry: (id) => readAgentCanvasGeometry(view.session, id),
       captureGeometry: () => captureAgentCanvasGeometry(view.session),
       captureChanges: (isGrowing, oldGeometry) => {
         const read = captureScenePresentation(view.session, isGrowing, oldGeometry);
         return (ids) => {
-          sceneReads++;
+          readPresentation(ids);
           return read(ids);
         };
       },
@@ -345,10 +346,9 @@ it.each([
       expect(paint.find((item) => item.nodeId === 'content')!.opacity).toBe(0);
       expect(paint.some((item) => item.nodeId === 'hero')).toBe(false);
       expect(registryCapture).toHaveBeenCalledTimes(1);
-      expect(sceneReads).toBe(1);
-      const readsAfterApply = sceneReads;
+      expect(readPresentation).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(150);
-      expect(sceneReads - readsAfterApply).toBe(0);
+      expect(readPresentation).toHaveBeenCalledTimes(1);
       expect(paint[0]!.clip).toBeGreaterThan(0);
       expect(paint[0]!.clip).toBeLessThan(1);
       expect(paint.find((item) => item.nodeId === 'content')!.opacity).toBe(0);

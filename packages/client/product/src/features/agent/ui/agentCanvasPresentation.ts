@@ -2,8 +2,8 @@ import { boundsFromPoints } from '@repo/engine/geometry';
 import { canvasReceiptKey } from '../application/agentCanvasActivity';
 import { createAgentScenePresentation, type AgentScenePresentationSource } from './scene-presentation/AgentScenePresentation';
 import {
-  containerLabelAccessoryPlacement,
-  type ContainerLabelPresentation,
+  CONTAINER_WORKING_INDICATOR_SIZE_PX,
+  type ContainerWorkingIndicator,
   type CanvasAnimationPort,
   type CanvasAnimationInstance,
 } from '@repo/renderer';
@@ -13,7 +13,7 @@ import {
   agentCanvasWorldPlacement,
   agentCanvasTintAlpha,
 } from './agentCanvasAnimations';
-import { createCacheScope, measureDevWork } from '@repo/shared';
+import { createCacheScope, devTrace, getDevTraceStore, measureDevWork } from '@repo/shared';
 import {
   createAgentImageReveal,
   type AgentImageRevealSource,
@@ -40,7 +40,8 @@ export interface AgentCanvasPresentationSource extends AgentImageRevealSource, A
   subscribeTints?(listener: () => void): () => void;
   captureGeometry(): ReadAgentCanvasGeometry;
   getRootIds(): readonly string[];
-  getFrameLabel(id: string): ContainerLabelPresentation | null;
+  getWorkingIndicator(id: string): ContainerWorkingIndicator | null;
+  setWorkingFrames(ids: readonly string[]): void;
   subscribeFrameLabels?(listener: () => void): () => void;
   getFrameIds(ids: readonly string[]): readonly string[];
   subscribeGeometry(listener: () => void): () => void;
@@ -125,6 +126,7 @@ export function mountAgentCanvasPresentation(
   const runFrames = cache.boundedMap<string, readonly string[]>(128);
   let latestRow: string | null = null;
   let raf: number | null = null;
+  let previousTickAt: number | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let scheduledAt = Infinity;
   const cancelTimer = () => {
@@ -136,6 +138,7 @@ export function mountAgentCanvasPresentation(
     cancelTimer();
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
+    previousTickAt = null;
   };
   let updating = false;
   let disposed = false;
@@ -333,7 +336,6 @@ export function mountAgentCanvasPresentation(
             clipId: 'loader',
             elapsedMs: now - loader.start,
             placement: loader.placement,
-            visibility: 'labels',
             tints: tints.map((tint) =>
               agentCanvasTintAlpha(tint, loader.opacity),
             ),
@@ -351,11 +353,10 @@ export function mountAgentCanvasPresentation(
       publish();
       return;
     }
-    // The renderer owns eligibility/collision and resolves this accessory in
-    // the same chrome frame. Both anchors come from its original world placement.
+    // Use the same resolved indicator that the renderer uses for hover.
     for (const [id, frame] of workingFrames) {
-      const label = source.getFrameLabel(id);
-      if (!label) {
+      const indicator = source.getWorkingIndicator(id);
+      if (!indicator) {
         if (frame.loader) frame.loader.placement = undefined;
         continue;
       }
@@ -363,30 +364,36 @@ export function mountAgentCanvasPresentation(
         start: performance.now(),
         generation: ++loaderGeneration,
         placement: undefined,
-        opacity: label.opacity,
+        opacity: indicator.opacity,
       });
-      const { worldAnchor, offsetCssPx, angleRad } =
-        containerLabelAccessoryPlacement(label, 8);
+      const { worldAnchor, offsetCssPx, angleRad } = indicator;
       loader.placement = {
         kind: 'screen',
         worldAnchor: [worldAnchor.x, worldAnchor.y],
         offsetCssPx: [offsetCssPx.x, offsetCssPx.y],
-        sizeCssPx: [8, 8],
+        sizeCssPx: [
+          CONTAINER_WORKING_INDICATOR_SIZE_PX,
+          CONTAINER_WORKING_INDICATOR_SIZE_PX,
+        ],
         rotation: angleRad,
       };
-      loader.opacity = label.opacity;
+      loader.opacity = indicator.opacity;
     }
     publish();
   };
   const updateChrome = () => {
     rebindPage();
     measureDevWork('agent.animation.working-frames', updateWorkingFrames);
+    source.setWorkingFrames(hidden ? [] : [...workingFrames.keys()]);
     measureDevWork('agent.animation.loader-and-publish', updateLoader);
   };
   const tick = (now: number) => {
     raf = null;
     if (disposed || hidden) return;
-    let next = sceneMotion.paint(now);
+    const started = getDevTraceStore() ? performance.now() : undefined;
+    const intervalMs = previousTickAt === null ? null : now - previousTickAt;
+    const nextSceneSample = sceneMotion.paint(now);
+    let next = nextSceneSample;
     for (const [key, pending] of pendingEffects) {
       const readyAt = sceneMotion.readyAt(
         pending.id,
@@ -454,6 +461,18 @@ export function mountAgentCanvasPresentation(
       }
     }
     updateChrome();
+    if (started !== undefined) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.overlay-frame', () => ({
+        intervalMs,
+        durationMs,
+        growing: Number.isFinite(nextSceneSample),
+        pendingEffects: pendingEffects.size,
+        effects: effects.size,
+        workingFrames: workingFrames.size,
+      }));
+    }
+    previousTickAt = Number.isFinite(next) && started !== undefined ? now : null;
     wake(next);
   };
   const wake = (at = -Infinity) => {
@@ -673,6 +692,7 @@ export function mountAgentCanvasPresentation(
     }
   };
   const updateGeometry = () => {
+    const started = getDevTraceStore() ? performance.now() : undefined;
     rebindPage();
     if (!reduced() && !hidden) {
       const now = performance.now();
@@ -712,6 +732,14 @@ export function mountAgentCanvasPresentation(
       if (!effect.moving) paint(effect, q);
     }
     update();
+    if (started !== undefined && (latestRow !== null || effects.size > 0)) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.overlay-geometry', () => ({
+        durationMs,
+        effects: effects.size,
+        workingFrames: workingFrames.size,
+      }));
+    }
   };
   const offCanonical = source.subscribeCanonical((event) => {
     rebindPage();
@@ -781,6 +809,7 @@ export function mountAgentCanvasPresentation(
   const onVisibility = () => {
     hidden = documentIsHidden();
     if (hidden) {
+      source.setWorkingFrames([]);
       imageReveal.clear();
       sceneMotion.clear();
       pendingEffects.clear();
@@ -831,6 +860,7 @@ export function mountAgentCanvasPresentation(
     cache.dispose();
     effects.clear();
     workingFrames.clear();
+    source.setWorkingFrames([]);
     animations.dispose();
   };
 }

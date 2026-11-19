@@ -16,6 +16,7 @@ import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { effectiveWorldBox } from './effectiveWorldBox';
 import {
   CONTAINER_LABEL_GAP_PX,
+  CONTAINER_LABEL_HOVER_ALPHA,
   CONTAINER_LABEL_LINE_BOX_EM,
   SECTION_LABEL_PILL_PAD_X_PX,
   SECTION_LABEL_PILL_PAD_Y_PX,
@@ -33,6 +34,13 @@ import {
   resolveNodeInteractionColor,
   type NodeInteractionColors,
 } from './componentAccent';
+import { graphemeBoundaries } from '../../shapes/text/graphemeBoundaries';
+import {
+  CONTAINER_WORKING_INDICATOR_GAP_PX,
+  CONTAINER_WORKING_INDICATOR_SIZE_PX,
+  containerLabelAccessoryPlacement,
+  type ContainerWorkingIndicator,
+} from './containerLabelPresentation';
 
 interface GraphShim {
   getParent(id: string): BaseNode | null;
@@ -80,17 +88,18 @@ export function truncateToWidth(
   const ellipsisWidth = measure(ellipsis);
   if (ellipsisWidth > maxWidth) return ellipsis;
 
+  const boundaries = [...graphemeBoundaries(text), text.length];
   let lo = 0;
-  let hi = text.length;
+  let hi = boundaries.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >>> 1;
-    if (measure(text.slice(0, mid)) + ellipsisWidth <= maxWidth) {
+    if (measure(text.slice(0, boundaries[mid])) + ellipsisWidth <= maxWidth) {
       lo = mid;
     } else {
       hi = mid - 1;
     }
   }
-  return text.slice(0, lo) + ellipsis;
+  return text.slice(0, boundaries[lo]) + ellipsis;
 }
 
 /**
@@ -196,6 +205,7 @@ export interface LaidOutContainerLabel {
   pill: ContainerLabelPill | null;
   selected: boolean;
   hovered: boolean;
+  workingIndicator?: ContainerWorkingIndicator;
 }
 
 export interface LayoutContainerLabelsInputs {
@@ -205,6 +215,7 @@ export interface LayoutContainerLabelsInputs {
   viewport: ViewportState;
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
+  workingFrameIds?: ReadonlySet<string>;
   colors: ContainerLabelColors;
   /** The theme's tag for containers whose name is drawn as a pill. */
   pill: ContainerLabelPillTheme;
@@ -277,9 +288,7 @@ const LABEL_WINDOW_SLACK_PX = 64;
 
 /**
  * How interaction paints one label: whether it reads as selected or hovered,
- * and the colour that follows. Everything else about a laid-out label — where
- * it sits, what it says, whether it survived the collision pass — is
- * independent of the selection.
+ * and the colour that follows. The collision pass owns selection priority.
  */
 function labelInteraction(
   id: string,
@@ -316,11 +325,8 @@ function labelInteraction(
 }
 
 /**
- * Re-resolve only the interaction paint of an existing layout. A selection or
- * hover change moves no label and drops none, so repeating the measuring,
- * truncating and collision pass for it spends a frame's budget on a large
- * document to change one colour. Labels whose node is gone are left as they
- * were laid out; the next real layout drops them.
+ * Re-resolve interaction paint when selection priority within the candidates is
+ * unchanged. Hover affects both the name and the working indicator's opacity.
  */
 export function restyleContainerLabels(
   laid: readonly LaidOutContainerLabel[],
@@ -342,7 +348,19 @@ export function restyleContainerLabels(
       next.hovered === label.hovered &&
       next.color === label.color
       ? label
-      : { ...label, ...next };
+      : {
+          ...label,
+          ...next,
+          ...(label.workingIndicator && {
+            workingIndicator: {
+              ...label.workingIndicator,
+              opacity:
+                next.hovered && !next.selected
+                  ? CONTAINER_LABEL_HOVER_ALPHA
+                  : 1,
+            },
+          }),
+        };
   });
 }
 
@@ -351,8 +369,8 @@ export function restyleContainerLabels(
  * Walks every eligible node, resolves where its name sits through the shared
  * placement model, resolves its colour, truncates the name to the chosen edge
  * with an ellipsis (hiding only where not even the ellipsis fits), then places
- * the survivors largest-NODE-area-first and drops any whose AABB overlaps an
- * already-placed one. Returns the ordered surviving labels (largest first).
+ * the survivors in working, selected, and idle order. Within each group,
+ * larger containers get the space first.
  *
  * EVERY BOX HERE IS THE COMPLETE EFFECTIVE AFFINE — `effectiveWorldBox`, the
  * same projection `selectionScopeBoxes` measures a selection with. Rebuilding it
@@ -385,7 +403,7 @@ export function layoutPreparedContainerLabels(
   pending: readonly PreparedContainerLabel[],
   inputs: LayoutContainerLabelsInputs,
 ): LaidOutContainerLabel[] {
-  const { viewport, measure, window } = inputs;
+  const { viewport, measure, window, selectedIds, workingFrameIds } = inputs;
   const pillTheme = inputs.pill;
   // Phase 2: per label, resolve color + truncate + collision-check.
   //
@@ -406,7 +424,33 @@ export function layoutPreparedContainerLabels(
   const placedAABBs = new Map<string, Bounds>();
   const out: LaidOutContainerLabel[] = [];
 
-  for (const { id, node, placement } of pending) {
+  let ordered = pending;
+  if (workingFrameIds?.size || selectedIds.size) {
+    const working: PreparedContainerLabel[] = [];
+    const selected: PreparedContainerLabel[] = [];
+    const idle: PreparedContainerLabel[] = [];
+    for (const label of pending) {
+      const group = workingFrameIds?.has(label.id)
+        ? working
+        : selectedIds.has(label.id)
+          ? selected
+          : idle;
+      group.push(label);
+    }
+    ordered = working.concat(selected, idle);
+  }
+  const overlaps = (aabb: Bounds) =>
+    placedIndex
+      .search(aabb)
+      .some(
+        (placedId) => getIntersectionArea(aabb, placedAABBs.get(placedId)!) > 0,
+      );
+  const reserve = (key: string, aabb: Bounds) => {
+    placedIndex.insert(key, aabb);
+    placedAABBs.set(key, aabb);
+  };
+
+  for (const { id, node, placement } of ordered) {
     const screen = projectBoxLabelPlacement(placement, viewport);
     if (window) {
       // The name runs along its edge from the anchor: reach is one edge length.
@@ -431,8 +475,35 @@ export function layoutPreparedContainerLabels(
             radiusPx: SECTION_LABEL_PILL_RADIUS_PX,
           }
         : null;
-    // A tag's inset is part of what has to fit along the edge.
-    const textBudget = screen.edgeLengthPx - (pill ? 2 * pill.padXPx : 0);
+    const canPlaceIndicator =
+      workingFrameIds?.has(id) &&
+      screen.edgeLengthPx >= CONTAINER_WORKING_INDICATOR_SIZE_PX;
+    const lineHeight = pill
+      ? fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * pill.padYPx
+      : fontSize;
+    const candidateIndicator = canPlaceIndicator
+      ? containerLabelAccessoryPlacement(
+          {
+            placement: screen,
+            worldPlacement: placement,
+            bounds: boxLabelBounds(screen, { width: 0, height: lineHeight }),
+            opacity: 1,
+          },
+          CONTAINER_WORKING_INDICATOR_SIZE_PX,
+        )
+      : undefined;
+    const workingIndicator =
+      candidateIndicator && !overlaps(candidateIndicator.bounds.aabb)
+        ? candidateIndicator
+        : undefined;
+    // Reserve edge space for the marker only when it can actually be placed.
+    const textBudget =
+      screen.edgeLengthPx -
+      (pill ? 2 * pill.padXPx : 0) -
+      (workingIndicator
+        ? CONTAINER_WORKING_INDICATOR_SIZE_PX +
+          CONTAINER_WORKING_INDICATOR_GAP_PX
+        : 0);
 
     // A name is drawn whenever its edge can hold at least an ellipsis, and
     // TRUNCATED to that edge otherwise. It is never hidden for being short.
@@ -446,38 +517,29 @@ export function layoutPreparedContainerLabels(
     // canvas route to renaming one too; a frame that cannot be named from the
     // canvas because of its rotation is a frame that has lost a control.
     //
-    // Below one ellipsis there is genuinely nothing left: drawing it would
-    // paint a label wider than the frame it names. That is the only floor.
-    if (textBudget < measure(LABEL_ELLIPSIS, fontSize).width) continue;
-
-    const {
-      selected: isSelected,
-      hovered: isHovered,
-      color,
-    } = labelInteraction(id, node, pill !== null, inputs);
-
-    // Truncate the name to fit that edge. `truncateToWidth`'s strict-< guard
-    // truncates at exact-equal widths (sub-pixel clip safety), matching the
-    // legacy `text.width >= maxWidth` check.
-    const text = truncateToWidth(
-      node.name,
-      textBudget,
-      (s) => measure(s, fontSize).width,
-    );
-    // A container whose name has been emptied has nothing to draw, and the
-    // renderer already skips it for exactly that reason. Dropping it HERE too
-    // is what keeps the two in step: a label kept on this side but never
-    // painted is an invisible click target sitting over the canvas, and it is
-    // the frame under it that would stop being selectable.
-    if (text.length === 0) continue;
-    const final = measure(text, fontSize);
+    let text = '';
+    if (textBudget > 0 && node.name.trim()) {
+      if (textBudget >= measure(LABEL_ELLIPSIS, fontSize).width) {
+        text = truncateToWidth(
+          node.name,
+          textBudget,
+          (s) => measure(s, fontSize).width,
+        );
+      } else if (measure(node.name, fontSize).width <= textBudget) {
+        text = node.name;
+      }
+    }
+    if (!text && !workingIndicator) continue;
+    const final = text
+      ? measure(text, fontSize)
+      : { width: 0, height: fontSize };
     // A tag's footprint is the padded line box render-core fills, not the ink.
     const bounds = boxLabelBounds(
       screen,
-      pill
+      pill && text
         ? {
             width: final.width + 2 * pill.padXPx,
-            height: fontSize * CONTAINER_LABEL_LINE_BOX_EM + 2 * pill.padYPx,
+            height: lineHeight,
           }
         : final,
     );
@@ -488,15 +550,15 @@ export function layoutPreparedContainerLabels(
     //
     // Only PLACED labels are in the index, so a name already dropped cannot go
     // on to drop a third.
-    const { aabb } = bounds;
-    const overlapping = placedIndex
-      .search(aabb)
-      .some(
-        (placedId) => getIntersectionArea(aabb, placedAABBs.get(placedId)!) > 0,
-      );
-    if (overlapping) continue;
-    placedIndex.insert(id, aabb);
-    placedAABBs.set(id, aabb);
+    if (text && overlaps(bounds.aabb)) text = '';
+    if (!text && !workingIndicator) continue;
+    const {
+      selected: isSelected,
+      hovered: isHovered,
+      color,
+    } = labelInteraction(id, node, pill !== null, inputs);
+    if (text) reserve(`name:${id}`, bounds.aabb);
+    if (workingIndicator) reserve(`work:${id}`, workingIndicator.bounds.aabb);
 
     out.push({
       nodeId: id,
@@ -508,6 +570,12 @@ export function layoutPreparedContainerLabels(
       pill,
       selected: isSelected,
       hovered: isHovered,
+      ...(workingIndicator && {
+        workingIndicator:
+          isHovered && !isSelected
+            ? { ...workingIndicator, opacity: CONTAINER_LABEL_HOVER_ALPHA }
+            : workingIndicator,
+      }),
     });
   }
 

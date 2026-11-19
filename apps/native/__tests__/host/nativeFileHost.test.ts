@@ -99,7 +99,7 @@ describe('native files without desktop automation', () => {
       { path: '/chosen/photo.png', kind: 'file' },
       { path: '/chosen/references.png', kind: 'directory' },
     ]);
-    const result = await createNativeFileHost().pickFiles({
+    const result = await createNativeFileHost(true).pickFiles({
       kind: 'file-or-directory',
       selection: 'multiple',
     });
@@ -122,7 +122,7 @@ describe('native files without desktop automation', () => {
   });
 
   it('preserves cancellation and errors from the mixed picker', async () => {
-    const host = createNativeFileHost();
+    const host = createNativeFileHost(true);
     ports.invoke.mockResolvedValue(null);
     expect(
       await host.pickFiles({
@@ -135,6 +135,25 @@ describe('native files without desktop automation', () => {
     expect(
       await host.pickFiles({ kind: 'file-or-directory', selection: 'single' }),
     ).toEqual({ status: 'failed', code: 'system', retryable: true });
+  });
+
+  it('keeps file attachments available when the native platform has no mixed picker', async () => {
+    const path = join(directory, 'attachment.txt');
+    ports.open.mockResolvedValue([path]);
+    const result = await createNativeFileHost().pickFiles({
+      kind: 'file-or-directory',
+      selection: 'multiple',
+    });
+
+    expect(ports.invoke).not.toHaveBeenCalled();
+    expect(ports.open).toHaveBeenCalledWith({
+      multiple: true,
+      directory: false,
+    });
+    expect(result).toMatchObject({
+      status: 'selected',
+      files: [{ name: 'attachment.txt', localReference: { path } }],
+    });
   });
 
   it('acknowledges export only after the actual filesystem write completes', async () => {

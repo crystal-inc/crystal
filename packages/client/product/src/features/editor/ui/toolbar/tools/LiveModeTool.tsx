@@ -33,13 +33,17 @@ export function LiveModeTool() {
           aria-hidden='true'
           className={cn(
             'relative inline-flex h-[18px] w-[30px] shrink-0 items-center rounded-full transition-colors',
-            live ? 'bg-foreground' : 'bg-foreground/15',
+            live
+              ? 'bg-foreground dark:bg-[var(--app-switch-track-on)]'
+              : 'bg-foreground/15 dark:bg-[var(--app-switch-track-off)]',
           )}
         >
           <span
             className={cn(
               'absolute left-0.5 flex size-[14px] items-center justify-center rounded-full bg-[var(--white)] text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform motion-reduce:transition-none',
-              live ? 'translate-x-3' : 'translate-x-0',
+              live
+                ? 'translate-x-3 dark:bg-[var(--app-switch-thumb-on)] dark:text-[var(--app-switch-thumb-off)]'
+                : 'translate-x-0 dark:bg-[var(--app-switch-thumb-off)] dark:text-[var(--app-switch-thumb-on)]',
             )}
           >
             <Icon size={8} />

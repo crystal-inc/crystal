@@ -24,14 +24,10 @@
  * The COLOR is resolved TS-side (gray idle → label accent when
  * selected/hovered → component-family label accent for components/instances)
  * and baked straight into the record.
- *
- * LOD: emits NOTHING when `lodFlags.showContainerLabels` is false (zoomed too
- * far out) — the whole layout pass is skipped, matching the renderer.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import type { LodFlags } from '../../core/lod';
 import type { ViewportState } from '@repo/engine/geometry';
 import {
   CONTAINER_LABEL_ACTIVE_COLOR,
@@ -62,8 +58,7 @@ export interface CollectContainerLabelsChromeInputs {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   theme: 'light' | 'dark';
-  /** Drives the LOD gate — labels vanish when `showContainerLabels` is false. */
-  lodFlags: LodFlags;
+  workingFrameIds?: ReadonlySet<string>;
   /**
    * Measure rendered text extent. Injected so the host can supply a real canvas
    * `measureText`; tests pass a deterministic
@@ -97,15 +92,6 @@ export function createCanvasLabelMeasurer():
   };
 }
 
-/**
- * Run the shared container-label layout for the chrome inputs — the single pass
- * behind BOTH the drawn labels (`collectContainerLabelsChrome`, below) and the
- * click-to-select hit test (`ChromeProducer.hitTestLabel`), so the two can't
- * drift. Empty when LOD hides labels. Returns the laid-out survivors, each
- * carrying its resolved world placement and the screen quad that placement
- * paints into — the hit test consumes that quad, so a name is clickable exactly
- * where it is drawn, on a turned frame as much as on an upright one.
- */
 function labelColors(
   theme: CollectContainerLabelsChromeInputs['theme'],
 ): ContainerLabelColors {
@@ -126,7 +112,7 @@ function labelColors(
 
 /**
  * The same layout with only its selection and hover paint re-resolved — for a
- * frame on which nothing but the selection changed.
+ * frame on which collision priorities stayed the same.
  */
 export function restyledContainerLabels(
   laid: readonly LaidOutContainerLabel[],
@@ -144,12 +130,19 @@ export function restyledContainerLabels(
   });
 }
 
+/**
+ * Run the shared container-label layout for the chrome inputs — the single pass
+ * behind BOTH the drawn labels (`collectContainerLabelsChrome`, below) and the
+ * click-to-select hit test (`ChromeProducer.hitTestLabel`), so the two can't
+ * drift. Returns the laid-out survivors, each
+ * carrying its resolved world placement and the screen quad that placement
+ * paints into — the hit test consumes that quad, so a name is clickable exactly
+ * where it is drawn, on a turned frame as much as on an upright one.
+ */
 export function laidOutContainerLabels(
   inputs: CollectContainerLabelsChromeInputs,
   prepared?: readonly PreparedContainerLabel[],
 ): LaidOutContainerLabel[] {
-  if (!inputs.lodFlags.showContainerLabels) return [];
-
   const colors = labelColors(inputs.theme);
 
   const sources = prepared ?? prepareContainerLabels(inputs);
@@ -160,6 +153,7 @@ export function laidOutContainerLabels(
     viewport: inputs.viewport,
     selectedIds: inputs.selectedIds,
     hoveredId: inputs.hoveredId,
+    workingFrameIds: inputs.workingFrameIds,
     colors,
     pill:
       inputs.theme === 'dark'
@@ -173,13 +167,14 @@ export function laidOutContainerLabels(
 /**
  * The wire records for the laid-out survivors — the placement carried across
  * unchanged, the resolved fill flattened onto the record's one colour field.
- * Empty when LOD hides labels.
  */
 export function collectContainerLabelsChrome(
   inputs: CollectContainerLabelsChromeInputs,
   prepared?: readonly PreparedContainerLabel[],
 ): FlatChromeLabel[] {
-  return laidOutContainerLabels(inputs, prepared).map(containerLabelChrome);
+  return laidOutContainerLabels(inputs, prepared)
+    .filter((label) => label.text)
+    .map(containerLabelChrome);
 }
 
 export function containerLabelChrome(
@@ -197,6 +192,7 @@ export function containerLabelChrome(
     fontSize: l.fontSize,
     color: ((l.color << 8) | alpha) >>> 0,
     text: l.text,
+    fitBasedVisibility: true,
     ...(l.pill ? { pill: l.pill } : {}),
   };
 }

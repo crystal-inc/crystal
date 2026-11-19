@@ -1,6 +1,8 @@
 // packages/renderer/src/index.ts
 export {
   containerLabelAccessoryPlacement,
+  CONTAINER_WORKING_INDICATOR_SIZE_PX,
+  type ContainerWorkingIndicator,
   type ContainerLabelPresentation,
   type ContainerLabelSource,
 } from './rendering/helpers/containerLabelPresentation';

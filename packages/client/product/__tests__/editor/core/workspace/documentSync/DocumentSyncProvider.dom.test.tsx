@@ -799,7 +799,14 @@ it('retains the acquired document origin for small edits and recovers its exact 
   await act(async () => {
     await runtime.freezeRealtimeUpdate?.(f.doc, input);
   });
-  expect(await screen.findByText('Unsynced changes.')).toBeTruthy();
+  expect(runtime.getStatus!(f.doc.id)).toMatchObject({
+    status: 'unsynced',
+    error: null,
+  });
+  expect(screen.queryByText('Unsynced changes.')).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'Check access and retry sync' }),
+  ).toBeNull();
   const entries = await f.outbox.listEntries('account-a');
   const original = await f.outbox.get(entries[0]!.operationId);
   expect(original).toMatchObject({
@@ -957,14 +964,15 @@ it('removes revoked private content while explicit recovery keeps and rechecks t
     ).toBeNull(),
   );
   await waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
-  expect(await screen.findByText('Unsynced changes.')).toBeTruthy();
+  const retry = await screen.findByRole('button', {
+    name: 'Check access and retry sync',
+  });
+  expect(screen.queryByText('Unsynced changes.')).toBeNull();
   f.authorizeRecovery.mockRejectedValueOnce(
     Object.assign(new Error('Still no edit access'), { status: 403 }),
   );
   const user = userEvent.setup();
-  await user.click(
-    screen.getByRole('button', { name: 'Check access and retry sync' }),
-  );
+  await user.click(retry);
   expect(await screen.findByText('Still no edit access')).toBeTruthy();
   expect(await f.outbox.get(original.operationId)).toMatchObject({
     ...input,

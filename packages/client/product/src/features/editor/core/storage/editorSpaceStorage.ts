@@ -39,6 +39,7 @@ const schema = z
         id,
         hidden: z.boolean(),
         activeViewId: id.nullable(),
+        tabActivationHistory: z.array(id).optional().catch(undefined),
         // Absent in spaces saved before panes were anchored to a page.
         anchor: id.nullable().optional(),
         tabs: z.array(tab),

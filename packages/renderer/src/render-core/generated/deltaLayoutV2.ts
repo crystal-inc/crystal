@@ -475,7 +475,7 @@ export const CHROME_LABEL_OFFSETS = {
   gapPx: 24,
   fontSizePx: 28,
   color: 32,
-  _pad0: 36,
+  fitBasedVisibility: 36,
   align: 37,
   style: 38,
   _pad: 39,

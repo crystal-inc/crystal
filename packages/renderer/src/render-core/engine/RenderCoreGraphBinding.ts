@@ -1,6 +1,7 @@
 import { CanvasAnimations } from '../animations/CanvasAnimations';
 import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
 import { screenToWorld } from '@repo/engine/geometry';
+import { devTrace, getDevTraceStore } from '@repo/shared';
 import type { ExportRegionOptions } from '../readback/ExportChannel';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
@@ -92,10 +93,18 @@ export class RenderCoreGraphBinding {
   readonly sceneReveal: SceneRevealPort = {
     set: (reveals) => {
       const count = Math.min(reveals.length, 160);
-      if (this.reveals.length === count && this.reveals.every((old, index) => {
-        const next = reveals[index]!;
-        return old.nodeId === next.nodeId && old.clip === next.clip && old.opacity === next.opacity;
-      })) return;
+      if (
+        count === this.reveals.length &&
+        this.reveals.every((previous, index) => {
+          const next = reveals[index]!;
+          return (
+            previous.nodeId === next.nodeId &&
+            previous.clip === next.clip &&
+            previous.opacity === next.opacity
+          );
+        })
+      )
+        return;
       this.reveals = reveals.slice(0, count).map((reveal) => ({ ...reveal }));
       this.requestComposition();
     },
@@ -107,6 +116,11 @@ export class RenderCoreGraphBinding {
   private readonly labelListeners = new Set<() => void>();
   readonly containerLabels: ContainerLabelSource = {
     read: (id) => this.chromeProducer?.readContainerLabel(id) ?? null,
+    readWorkingIndicator: (id) =>
+      this.chromeProducer?.readWorkingIndicator(id) ?? null,
+    setWorkingFrames: (ids) => {
+      if (this.chromeProducer?.setWorkingFrames(ids)) this.requestComposition();
+    },
     subscribe: (listener) => {
       this.labelListeners.add(listener);
       return () => {
@@ -505,19 +519,35 @@ export class RenderCoreGraphBinding {
   }
 
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
-    return this.chromeProducer?.serialize(dirty, () => {
-      this.resolvingChrome = true;
-      try {
-        for (const listener of this.labelListeners) listener();
-        const sceneReveals = this.reveals.flatMap((reveal) => {
-          const id = this.serializer?.internedId(reveal.nodeId);
-          return id === undefined ? [] : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
-        });
-        return { sceneReveals, animations: this.canvasAnimations.snapshot() };
-      } finally {
-        this.resolvingChrome = false;
-      }
-    }) ?? null;
+    const started = getDevTraceStore() ? performance.now() : undefined;
+    let encoded = 0;
+    const chrome =
+      this.chromeProducer?.serialize(dirty, () => {
+        this.resolvingChrome = true;
+        try {
+          for (const listener of this.labelListeners) listener();
+          const sceneReveals = this.reveals.flatMap((reveal) => {
+            const id = this.serializer?.internedId(reveal.nodeId);
+            return id === undefined
+              ? []
+              : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
+          });
+          encoded = sceneReveals.length;
+          return { sceneReveals, animations: this.canvasAnimations.snapshot() };
+        } finally {
+          this.resolvingChrome = false;
+        }
+      }) ?? null;
+    if (started !== undefined && this.reveals.length > 0) {
+      const durationMs = performance.now() - started;
+      devTrace('design-agent.renderer-reveal', () => ({
+        requested: this.reveals.length,
+        encoded,
+        chromeBytes: chrome?.byteLength ?? 0,
+        durationMs,
+      }));
+    }
+    return chrome;
   }
 
   applyPresence(presence: GesturePresence | null): void {
@@ -526,6 +556,10 @@ export class RenderCoreGraphBinding {
 
   hitTestLabel(x: number, y: number): string | null {
     return this.chromeProducer?.hitTestLabel(x, y) ?? null;
+  }
+
+  hitTestWorkingIndicator(x: number, y: number): string | null {
+    return this.chromeProducer?.hitTestWorkingIndicator(x, y) ?? null;
   }
 
   hitTestLabelDistance(x: number, y: number): number | null {

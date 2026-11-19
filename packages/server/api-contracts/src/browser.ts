@@ -90,6 +90,7 @@ export const BrowserImageSchema = z.strictObject({
     .max(5_592_408)
     .regex(/^[A-Za-z0-9+/]+={0,2}$/),
 });
+export type BrowserImage = z.infer<typeof BrowserImageSchema>;
 export const BrowserExecutionSchema = z.strictObject({
   result: BrowserResultSchema,
   image: BrowserImageSchema.optional(),
@@ -100,6 +101,22 @@ export type BrowserExecute = (
   operationId: string,
   signal?: AbortSignal,
 ) => Promise<BrowserExecution>;
+
+/** Device/editor transport only. The agent's public browser tool still uses open. */
+export const BrowserWorkspaceInputSchema = z.union([
+  BrowserInputSchema,
+  z.strictObject({
+    action: z.literal('inspect'),
+    url: z.string().min(1).max(8192),
+  }),
+]);
+export type BrowserWorkspaceInput = z.infer<typeof BrowserWorkspaceInputSchema>;
+export type BrowserWorkspaceInspect = (
+  url: string,
+  operationId: string,
+  signal?: AbortSignal,
+) => Promise<BrowserExecution>;
+
 export const BROWSER_DESCRIPTION =
   'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. New tabs open in the right pane of the active Space by default, or in a new Space if none is active. Use placement to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(

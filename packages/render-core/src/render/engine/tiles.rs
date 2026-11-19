@@ -7,15 +7,11 @@ use crate::scene::shape::Kind;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
 use skia_safe::Surface;
 
-/// Drop a tile's cached texture plus its companion bake-factor / content-version
-/// map entries — the lockstep triple every per-tile eviction performs. Returns the
-/// removed `Surface` (if any) so the VRAM eviction can account for the freed bytes;
-/// the other callers discard it. The three maps are independent, so the removal
-/// order is unobservable. `textures` is a `TexturePool<Surface>` (remove BY VALUE →
-/// returns the surface); `bake_factors` / `tile_content_versions` are `HashMap`
-/// (remove by ref).
+/// Drop the cached texture and its companion bake metadata. VRAM eviction
+/// uses the returned surface to account for the freed bytes.
 pub(super) fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> {
     state.bake_factors.remove(&tile);
+    state.fast_baked_tiles.remove(&tile);
     state.tile_content_versions.remove(&tile);
     state.content_hash_cache.remove(tile);
     state.textures.remove(tile)

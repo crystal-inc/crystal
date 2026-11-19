@@ -3,9 +3,9 @@ import { getDisplayConfig } from '../../../src/nodes/typeConfig/accessors';
 import { createTestNode } from '../../../src/testing';
 
 describe('getDisplayConfig', () => {
-  it('frame defaults to 11px container label', () => {
+  it('frame uses a 10px container label', () => {
     const node = createTestNode('frame', {});
-    expect(getDisplayConfig(node).containerLabelFontSizePx).toBe(11);
+    expect(getDisplayConfig(node).containerLabelFontSizePx).toBe(10);
   });
 
   it('section overrides to 12px container label', () => {
