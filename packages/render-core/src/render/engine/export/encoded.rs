@@ -852,7 +852,7 @@ impl RenderState {
                     Err(error) => {
                         job.failure = Some(match error {
                             SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
-                            SceneWalkError::Limit | SceneWalkError::DepthLimit => {
+                            SceneWalkError::Limit => {
                                 ExportJobFailure::ResourceLimit
                             }
                         });
@@ -1391,7 +1391,7 @@ impl RenderState {
                 if let Err(error) = paint_result {
                     slice_failure = Some(match error {
                         crate::render::paint::PaintWalkError::Cycle => ExportJobFailure::SceneCycle,
-                        crate::render::paint::PaintWalkError::DepthLimit => {
+                        crate::render::paint::PaintWalkError::ResourceLimit => {
                             ExportJobFailure::ResourceLimit
                         }
                     });

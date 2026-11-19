@@ -34,6 +34,7 @@ it('reports an auto-layout child at its projected box, not the stated one', asyn
   });
   const boxes = new Map(result.boxes);
   expect(result.op).toBe('geometry');
+  expect(result.diagnostics).toEqual([]);
   expect(boxes.get('a')).toMatchObject({ x: 20, y: 20, width: 30, height: 30 });
   expect(boxes.get('b')).toMatchObject({ x: 60, y: 20 });
   expect(boxes.get('b')).toEqual(
@@ -42,6 +43,7 @@ it('reports an auto-layout child at its projected box, not the stated one', asyn
 });
 
 it('measures the design it was sent, whatever the open document holds', async () => {
+  const measureText = vi.fn(fixedGlyphProvider.measureText);
   // The request's design names a node no open document has: it is still measured.
   const result = await measureLocalGeometry(
     {
@@ -52,7 +54,7 @@ it('measures the design it was sent, whatever the open document holds', async ()
       ),
       rootIds: ['fresh'],
     },
-    { provider: fixedGlyphProvider, fonts: noFonts },
+    { provider: { ...fixedGlyphProvider, measureText }, fonts: noFonts },
   );
   expect(new Map(result.boxes).has('fresh')).toBe(true);
   expect(new Map(result.textExtents).get('fresh')).toEqual({
@@ -61,6 +63,8 @@ it('measures the design it was sent, whatever the open document holds', async ()
   });
   // No face is resident for the text's font: its extent is an estimate.
   expect(result.substitutedFontIds).toEqual(['fresh']);
+  // Projecting the auto-width box and reporting its content extent use the same paragraph.
+  expect(measureText).toHaveBeenCalledTimes(1);
 });
 
 it('answers unavailable when the canvas has no text metrics yet', async () => {

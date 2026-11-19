@@ -2939,8 +2939,10 @@ export class SceneGeometrySystem implements EngineSystem {
     dirty: DirtyFlags | undefined,
     patches: ReadonlyMap<string, LocalSceneComponentPatch>,
   ): void {
-    if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return;
+    if (!dirty) return;
     for (const [id, patch] of patches) {
+      dirty.fontOnlyNodes?.delete(id);
+      if (dirty.nodes.has(ALL_SENTINEL)) continue;
       dirty.nodes.add(id);
       let touched = dirty.nodeTouches.get(id);
       if (!touched) {

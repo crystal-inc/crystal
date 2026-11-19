@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import { componentsFromAttrs } from '../../src/model/attrs';
 import { childrenOf, documentEquals } from '../../src/model/document';
 import { parse } from '../../src/text/parse';
@@ -25,6 +26,42 @@ const FULL = `<Crystal version="1" baseFontSize={16}>
   </Page>
 </Crystal>
 `;
+
+it('validates text attributes without preparing an editable body for each text node', () => {
+  const xml = Array.from({ length: 64 }, (_, i) =>
+    `<Text id="text-${i}" autoResize="fixed">Hello <b>world</b></Text>`,
+  ).join('\n');
+  const options = { mode: 'lenient', fragment: { pageId: 'page', parentId: null } } as const;
+  // A catalogue entry for initial Text defaults may be initialized once.
+  parse('<Text id="warmup" />', options);
+  const get = vi.spyOn(Y.Doc.prototype, 'get');
+  try {
+    const result = parse(xml, options);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.doc.nodes.size).toBe(64);
+    expect(get.mock.calls.filter(([key]) => key === 'text-doc')).toHaveLength(0);
+  } finally {
+    get.mockRestore();
+  }
+});
+
+it('orders nested JSON keys once and preserves the rounding of bare and braced node numbers', () => {
+  const sort = vi.spyOn(Array.prototype, 'sort');
+  try {
+    const parsed = parse(
+      '<Frame id="a" x=427413302102.62646 props={{"omega":2,"alpha":[427413302102.62646,1.234567],"middle":3}} />',
+      { mode: 'lenient', fragment: { pageId: 'page', parentId: null } },
+    );
+    expect(parsed.diagnostics).toEqual([]);
+    expect(parsed.doc.nodes.get('a')?.attrs).toMatchObject({
+      x: 427413302102.6265,
+      props: { alpha: [427413302102.6266, 1.2346], middle: 3, omega: 2 },
+    });
+    expect(sort.mock.contexts.filter(keys => Array.isArray(keys) && keys.length === 3 && keys.includes('omega'))).toHaveLength(1);
+  } finally {
+    sort.mockRestore();
+  }
+});
 
 describe('parse (strict)', () => {
   it.each([

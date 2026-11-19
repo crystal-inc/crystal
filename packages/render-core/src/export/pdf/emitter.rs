@@ -85,7 +85,7 @@ fn emit_roots_pdf(
     max_memory_bytes: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
-    let estimated = estimate_vector_pdf_working_bytes(pool, roots, text_layouts)?;
+    let estimated = estimate_vector_pdf_working_bytes(pool, roots, text_layouts, framing)?;
     let output_budget = max_memory_bytes
         .checked_sub(estimated)
         .ok_or(PdfExportError::ResourceBytes)?;
@@ -142,6 +142,7 @@ fn estimate_vector_pdf_working_bytes(
     pool: &dyn ShapeSource,
     roots: &[u32],
     text_layouts: &mut dyn PdfTextLayouts,
+    framing: ExportFraming,
 ) -> Result<usize, PdfExportError> {
     // This deliberately bounds the serializer from its retained input rather
     // than guessing an average PDF size. One shape payload byte can participate
@@ -160,7 +161,7 @@ fn estimate_vector_pdf_working_bytes(
         },
     );
     while let Some(event) = walk.next_event().map_err(|error| match error {
-        SceneWalkError::Limit | SceneWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
+        SceneWalkError::Limit => PdfExportError::SceneWalkLimit,
         SceneWalkError::Cycle => PdfExportError::SceneCycle,
     })? {
         let SceneWalkEvent::Enter(id) = event else {
@@ -169,6 +170,12 @@ fn estimate_vector_pdf_working_bytes(
         let Some(shape) = pool.get(id) else {
             continue;
         };
+        if super::walk::transform_only_container(shape, framing) {
+            // Only the walk frame, affine and visited IDs stay live. This
+            // conservative allowance includes spare vector/hash capacity.
+            bytes = bytes.checked_add(1024).ok_or(PdfExportError::ResourceBytes)?;
+            continue;
+        }
         bytes = bytes
             .checked_add(PDF_NODE_FIXED_BOUND)
             .and_then(|total| {
@@ -567,7 +574,7 @@ mod memory_tests {
         });
         let mut layouts = HashMap::new();
         let estimated =
-            estimate_vector_pdf_working_bytes(&pool, &[1], &mut layouts).expect("bounded scene");
+            estimate_vector_pdf_working_bytes(&pool, &[1], &mut layouts, ExportFraming::NodeSubtree).expect("bounded scene");
         let (baseline, _) = emit_pdf_with_resource_limits(
             &pool,
             &Modifiers::new(),

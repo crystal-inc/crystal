@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import type { LocalScene } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { OPS } from '../generated/deltaLayoutV2';
@@ -443,21 +444,22 @@ function emitUninternedEffectiveDescendants(
   arrivals: DeltaArrivals,
   affectedParents: Set<string | null>,
 ): void {
-  for (const entry of orderedEffectiveChildEntries(localScene, parentId)) {
-    if (!registry.isInterned(entry.id)) {
-      records.push({ op: OPS.UPSERT, node: entry.node, parentId });
-      arrivals.record(entry.id, parentId);
-      affectedParents.add(parentId);
-    }
-    emitUninternedEffectiveDescendants(
-      localScene,
-      registry,
-      entry.id,
-      records,
-      arrivals,
-      affectedParents,
-    );
-  }
+  visitSceneHierarchy(
+    orderedEffectiveChildEntries(localScene, parentId),
+    (entry, parent) => {
+      const effectiveParent = parent?.id ?? parentId;
+      if (!registry.isInterned(entry.id)) {
+        records.push({
+          op: OPS.UPSERT,
+          node: entry.node,
+          parentId: effectiveParent,
+        });
+        arrivals.record(entry.id, effectiveParent);
+        affectedParents.add(effectiveParent);
+      }
+      return orderedEffectiveChildEntries(localScene, entry.id);
+    },
+  );
 }
 
 /**

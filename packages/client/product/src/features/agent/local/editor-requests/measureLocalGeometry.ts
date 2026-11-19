@@ -4,7 +4,7 @@ import type {
   LocalAgentEditorWorkObserver,
   LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
-import { canonicalNumber, parse } from '@repo/crystal-format';
+import { parse } from '@repo/crystal-format';
 import {
   buildRasterScene,
   subtreeIds,
@@ -12,7 +12,6 @@ import {
 } from '@repo/design-render/rasterScene';
 import { createRendererGeometryEnvironment } from '@repo/design-render/geometryEnvironment';
 import { measureSceneGeometry } from '@repo/design-render/measureSceneGeometry';
-import { normalizeTransformForWrite, type BaseNode } from '@repo/engine/nodes';
 import type { CrystalLocalBox } from '@repo/design-render/types';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { matchLiveAgentScene } from './matchLiveAgentScene';
@@ -99,30 +98,19 @@ export async function measureLocalGeometry(
       );
       work.end();
       if (candidate) {
-        const { graph, roots, sourceMatcher } = candidate;
+        const { graph, roots, nodes, sourceMatcher } = candidate;
         const nodeIds = roots.flatMap((root) => subtreeIds(graph, root));
-        // Include fonts from component libraries participating in layout as well.
-        const nodes = new Map(
-          [...sourceMatcher.scope.nodes.keys()].map((id) => [
-            id,
-            graph.getNode(id)!,
-          ]),
-        );
         // Font loading can yield to document edits. Re-certify the captured inputs before
         // the synchronous projection and fall back to the original request on any mismatch.
         const version = graph.getVersion();
+        const fonts = await loadFonts({ getAllNodes: () => nodes });
         if (
-          nodeIds.every((id) => preservesRequestedTransform(nodes.get(id)!))
+          canvas.binding.isCurrent() &&
+          canvas.binding.getGraph() === graph &&
+          graph.getVersion() === version &&
+          sourceMatcher.matches()
         ) {
-          const fonts = await loadFonts({ getAllNodes: () => nodes });
-          if (
-            canvas.binding.isCurrent() &&
-            canvas.binding.getGraph() === graph &&
-            graph.getVersion() === version &&
-            sourceMatcher.matches()
-          ) {
-            return measure(graph, nodeIds, [], fonts);
-          }
+          return measure(graph, nodeIds, [], fonts);
         }
       }
     }
@@ -201,16 +189,4 @@ export async function measureLocalGeometry(
       ]),
     };
   }
-}
-
-/** A retained native transform may have more precision than a .crystal import.
- * In that case only the request-owned materializer can supply its stated geometry. */
-function preservesRequestedTransform(node: BaseNode): boolean {
-  const transform = node.components.transform;
-  const imported = normalizeTransformForWrite(node.type, transform);
-  return (['x', 'y', 'width', 'height', 'rotation', 'skew'] as const).every(
-    (key) =>
-      imported[key] === undefined ||
-      canonicalNumber(imported[key]!) === transform[key],
-  );
 }

@@ -14,7 +14,7 @@ use crate::render::Clock;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::ImageFit;
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
+use crate::scene::shapes_pool::ShapeSource;
 use crate::tiles::grid::{
     tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
 };
@@ -211,23 +211,6 @@ pub(super) fn range_world(range: TileRange, factor: f32) -> Bounds {
     }
 }
 
-fn ancestors_visible(pool: &impl ShapeSource, id: u32) -> bool {
-    let mut current = id;
-    for _ in 0..crate::render::paint::MAX_PAINT_DEPTH {
-        let Some(shape) = pool.get(current) else {
-            return true;
-        };
-        if !shape.visible {
-            return false;
-        }
-        if shape.parent == ROOT_PARENT {
-            return true;
-        }
-        current = shape.parent;
-    }
-    false
-}
-
 pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock, deadline: f64) {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(
@@ -325,7 +308,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     || matches!(shape.kind, Kind::Instance)
                     || shape.instance_variant.is_some()
                     || shape.visible_image_refs().next().is_some()
-            }) && ancestors_visible(&state.pool, *id)
+            }) && super::frame::shown_with_ancestors(&state.pool, *id)
         });
         let mut roots: Vec<_> = needs
             .candidates
@@ -643,6 +626,7 @@ pub(super) fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod tests {
     use super::*;
+    use crate::scene::shapes_pool::ROOT_PARENT;
     use crate::delta::generated_layout_v2::{SECTION_BIT_FILLS, SECTION_BIT_IMAGE};
     use crate::render::{InstantClock, Viewport};
     use crate::scene::paint_data::{Fill, ImageRef, Paint};

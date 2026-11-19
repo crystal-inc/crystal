@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import { fontTupleKey, hasComponent, scanTextNodeFonts, type BaseNode } from '@repo/engine/nodes';
 import { serializeTokenStore } from '@repo/engine/tokens';
 import { canonicalJsonStringify, sha256 } from '@repo/shared';
@@ -219,28 +220,19 @@ class FingerprintRun {
     const fontKeys = new Set<string>();
     const programIds = new Set<string>();
     let usesTokens = false;
-    const visit = (node: BaseNode): void => {
+    const roots = rootId === null ? graph.getChildIds(null) : [rootId];
+    if (rootId !== null && !graph.getNode(rootId)) return null;
+    visitSceneHierarchy(roots, id => {
+      const node = graph.getNode(id);
+      if (!node) return;
       const reading = readNode(graph, node);
       digests.push(reading.digest);
       usesTokens ||= reading.usesTokens;
       for (const candidate of reading.candidates) candidates.push(candidate);
       for (const fontKey of reading.fontKeys) fontKeys.add(fontKey);
       for (const programId of reading.programIds) programIds.add(programId);
-      for (const childId of graph.getChildIds(node.id)) {
-        const child = graph.getNode(childId);
-        if (child) visit(child);
-      }
-    };
-    if (rootId === null) {
-      for (const id of graph.getChildIds(null)) {
-        const node = graph.getNode(id);
-        if (node) visit(node);
-      }
-    } else {
-      const root = graph.getNode(rootId);
-      if (!root) return null;
-      visit(root);
-    }
+      return graph.getChildIds(node.id);
+    });
     return { digests, candidates, usesTokens, fontKeys, programIds };
   }
 

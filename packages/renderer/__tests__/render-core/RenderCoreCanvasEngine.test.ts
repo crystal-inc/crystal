@@ -69,6 +69,7 @@ import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 import { isInteractionCostRecording } from '../../src/interactions/interactionCost';
 import { canvasStateFixture } from '../_canvasStateFixture';
 import { FixtureTextLayoutMetricsProvider } from '../text-metrics/FixtureTextLayoutMetricsProvider';
+import { clearTextIntrinsicMetricsCache } from '../../src/systems/sceneGeometry/textIntrinsicSize';
 
 /**
  * A recording {@link RenderCoreHost}: every wasm-bound call is logged so the
@@ -4199,6 +4200,76 @@ describe('per-frame push deduplication', () => {
     expect(calls.filter((c) => c.kind === 'applyDeltas')).toEqual([]);
 
     engine.destroy();
+  });
+
+  it('reflows a ready font without resending unchanged paragraphs and preserves concurrent edits', () => {
+    const { core, calls } = recordingCore();
+    const graph = createStandaloneSceneGraph();
+    const ids = Array.from({ length: 32 }, () => {
+      const text = createNode('text');
+      graph.addNode(text);
+      return text.id;
+    });
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const observed: DirtyFlags[] = [];
+    const observer: EngineSystem = {
+      name: 'observe-font-reflow',
+      init() {},
+      destroy() {},
+      update(dirty) {
+        if (dirty) observed.push(dirty);
+      },
+    };
+    engine.systems.register(observer);
+    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    flushFrames(1);
+    calls.length = 0;
+    engine.markNodesDirty(ids, 'fonts');
+    flushFrames(1);
+    expect(calls.filter((call) => call.kind === 'applyDeltas')).toEqual([]);
+    expect(observed.at(-1)?.nodeTouches.get(ids[0]!)).toEqual(new Set(['text']));
+    expect(calls.some((call) => call.kind === 'render')).toBe(true);
+
+    engine.markNodesDirty(ids, 'fonts');
+    graph.updateComponent(ids[0]!, 'transform', { x: 329 });
+    flushFrames(1);
+    expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(1);
+    engine.destroy();
+  });
+
+  it('sends a changed paragraph box after a ready font changes its metrics', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = createNode('text');
+    text.components.text!.autoResize = 'auto-height';
+    setPlainTextOnYFragment(text.components.text!.doc, 'Late font');
+    graph.addNode(text);
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    let height = 24;
+    vi.spyOn(metrics, 'measureText').mockImplementation(({ revision }) => ({
+      revision,
+      logicalSize: { width: 60, height },
+      firstLine: { blockSize: 20, baselineFromTop: 15 },
+    }));
+    const { core } = recordingCore();
+    const pool = new DecodedPoolV2();
+    core.applyDeltas = (buffer) => {
+      applyDeltaV2ToPool(pool, buffer);
+      return 0;
+    };
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SceneGeometrySystem(new SceneGeometryProjection({ textLayoutMetrics: metrics })));
+    try {
+      engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+      flushFrames(3);
+      expect(pool.get(pool.sortedIds()[0]!)?.h).toBe(24);
+      height = 48;
+      clearTextIntrinsicMetricsCache(metrics);
+      engine.markNodesDirty([text.id], 'fonts');
+      flushFrames(1);
+      expect(pool.get(pool.sortedIds()[0]!)?.h).toBe(48);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it('still pushes a NON-empty incremental delta after an edit', () => {

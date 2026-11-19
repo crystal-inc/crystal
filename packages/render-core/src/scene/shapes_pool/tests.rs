@@ -48,6 +48,30 @@ fn effect_shape(id: u32, parent: u32, visible: bool) -> Shape {
     }
 }
 
+#[test]
+fn an_override_only_backdrop_dependency_tracks_its_instance_lifetime() {
+    use crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE;
+    use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides};
+
+    let mut pool = ShapesPool::new();
+    let mut instance = kind_shape(5, ROOT_PARENT, Kind::Instance);
+    pool.upsert(instance.clone());
+    assert!(!pool.has_backdrop_or_spatial_filter());
+    instance.instance_overrides = Some(InstanceOverrides {
+        hash: 1,
+        records: vec![InstanceNodeOverride {
+            source_id: 9,
+            core_mask: INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE,
+            blend_mode: BlendMode::Multiply,
+            ..Default::default()
+        }],
+    });
+    pool.upsert(instance);
+    assert!(pool.has_backdrop_or_spatial_filter());
+    pool.remove(5);
+    assert!(!pool.has_backdrop_or_spatial_filter());
+}
+
 fn image_fill_shape(id: u32, parent: u32, visible: bool) -> Shape {
     use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint};
     Shape {
@@ -1235,4 +1259,17 @@ fn position_equality_witness_follows_dense_storage_and_owner_lifecycle() {
     drop(retained);
     pool.collect_version_history();
     assert_eq!(pool.history_entry_count_for_test(), 0);
+}
+
+#[test]
+fn a_deep_physical_chain_preserves_its_root_transform_and_cycle_checks() {
+    const DEPTH: u32 = 12_000;
+    let mut pool = ShapesPool::new();
+    for id in 1..=DEPTH {
+        pool.upsert(geo_shape(id, id - 1, 1.0, 0.0, 2.0, 2.0));
+    }
+    let world = pool.parent_world_affine(DEPTH, &Modifiers::new()).unwrap();
+    assert_eq!(world.map_point(0.0, 0.0), ((DEPTH - 1) as f32, 0.0));
+    assert!(pool.would_create_parent_cycle(1, DEPTH));
+    assert!(!pool.would_create_parent_cycle(DEPTH + 1, DEPTH));
 }

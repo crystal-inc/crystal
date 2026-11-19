@@ -249,6 +249,13 @@ function labelPriorityChanged(
   );
 }
 
+interface LabelWindowOrigin {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export class ChromeProducer {
   private readonly pendingRemoteTextLayouts = new Set<string>();
   private readonly disposeTextLayoutListener: () => void;
@@ -289,9 +296,9 @@ export class ChromeProducer {
    * full `getAllNodes()` walk + per-label `measureText`.
    */
   /** The ids the last outline pass saw previewed, so their sets settle back. */
-  private outlinePreviewIds: IdLookup = NO_PREVIEW_IDS;
+  private readonly outlinePreviewIds = this.cacheScope.slot<IdLookup>(NO_PREVIEW_IDS);
   /** The camera pan the cached label layout's window is centred on. */
-  private labelsLaidAt: { x: number; y: number } | null = null;
+  private readonly labelsLaidAt = this.cacheScope.slot<LabelWindowOrigin | null>(null);
   // Selection used to prioritize candidates in the one cached layout.
   private readonly labelSelection = this.cacheScope.slot<ReadonlySet<string>>(
     new Set(),
@@ -314,7 +321,7 @@ export class ChromeProducer {
     x: number;
     y: number;
     /** The pan its layout window is centred on; `x` / `y` follow later pans. */
-    laidAt: { x: number; y: number };
+    laidAt: LabelWindowOrigin | null;
     presence: ReturnType<SharedEngineContext['presence']['getLocalPresence']>;
     quads: readonly LabelHitInfo[];
   } | null>(null);
@@ -694,7 +701,7 @@ export class ChromeProducer {
           inputs,
         );
         if (incremental !== null && dirty.presence) {
-          for (const ids of new Set([previewIds, this.outlinePreviewIds])) {
+          for (const ids of new Set([previewIds, this.outlinePreviewIds.current])) {
             if (incremental === null || ids.size === 0) continue;
             incremental = updateComponentSetOutlines(incremental, ids, inputs, {
               previewOnly: true,
@@ -702,7 +709,7 @@ export class ChromeProducer {
           }
         }
       }
-      this.outlinePreviewIds = previewIds;
+      this.outlinePreviewIds.current = previewIds;
       const next = incremental ?? collectComponentSetOutlines(inputs);
       if (next !== previous || this.cachedComponentSetOutlines === null)
         this.cachedComponentSetOutlines = outlineRects(next);
@@ -757,7 +764,7 @@ export class ChromeProducer {
         this.workingFrameIds,
       ) ||
       // The layout covers a window around the view it was made at.
-      !this.labelWindowCovers(this.labelsLaidAt);
+      !this.labelWindowCovers(this.labelsLaidAt.current);
     if (!rebuildLabels) {
       rebuildLabels =
         dirty === undefined ||
@@ -788,7 +795,7 @@ export class ChromeProducer {
       );
       this.cachedLabelSource = labelSource;
       this.lastScale = viewport.scale;
-      this.labelsLaidAt = { x: viewport.x, y: viewport.y };
+      this.labelsLaidAt.current = this.labelWindowOrigin();
     }
 
     const spacingPointer =
@@ -975,15 +982,26 @@ export class ChromeProducer {
       : undefined;
   }
 
-  /** Is the view still inside the window a layout at `(x, y)` was made for? */
-  private labelWindowCovers(laidAt: { x: number; y: number } | null): boolean {
+  private labelWindowOrigin(): LabelWindowOrigin | null {
     const size = this.canvasCssSize();
-    if (!size) return true;
-    if (!laidAt) return false;
+    if (!size) return null;
+    const { x, y } = this.context.state.getViewport();
+    return { x, y, ...size };
+  }
+
+  /** Does the new view fit inside the actual coverage of the previous layout? */
+  private labelWindowCovers(laidAt: LabelWindowOrigin | null): boolean {
+    if (!laidAt) return true; // A detached projection laid out the whole page.
+    const size = this.canvasCssSize();
+    if (!size) return false;
     const viewport = this.context.state.getViewport();
+    const dx = laidAt.x - viewport.x;
+    const dy = laidAt.y - viewport.y;
     return (
-      Math.abs(viewport.x - laidAt.x) <= size.width &&
-      Math.abs(viewport.y - laidAt.y) <= size.height
+      dx >= -laidAt.width &&
+      dx + size.width <= 2 * laidAt.width &&
+      dy >= -laidAt.height &&
+      dy + size.height <= 2 * laidAt.height
     );
   }
 
@@ -1051,7 +1069,7 @@ export class ChromeProducer {
       scale: viewport.scale,
       x: viewport.x,
       y: viewport.y,
-      laidAt: { x: viewport.x, y: viewport.y },
+      laidAt: this.labelWindowOrigin(),
       presence,
       quads,
     };
@@ -1143,13 +1161,17 @@ export class ChromeProducer {
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */
   serialize(
     dirty?: DirtyFlags,
-    afterLabels?: () => {
+    reveals: readonly FlatSceneReveal[] | (() => {
       sceneReveals: readonly FlatSceneReveal[];
       animations: readonly CanvasAnimationSnapshotInstance[];
-    },
+    }) = [],
+    afterLabels?: () => readonly CanvasAnimationSnapshotInstance[],
   ): Uint8Array {
     const chrome = this.build(dirty);
-    return serializeChrome({ ...chrome, ...afterLabels?.() }, this.encodeText);
+    const presentation = typeof reveals === 'function'
+      ? reveals()
+      : { sceneReveals: reveals, animations: afterLabels?.() ?? [] };
+    return serializeChrome({ ...chrome, ...presentation }, this.encodeText);
   }
 
   /**

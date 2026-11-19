@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import { sameCanonical as same } from '../model/canonical';
 import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode } from '../model/types';
@@ -6,15 +7,14 @@ import type { CrystalPatch, CrystalPatchOp } from './patch';
 
 function preorder(doc: CrystalDocument): CrystalNode[] {
   const out: CrystalNode[] = [];
-  const visit = (key: string): void => {
-    for (const id of childrenOf(doc, key)) {
+  for (const page of doc.pages) {
+    visitSceneHierarchy(childrenOf(doc, parentKey(page.id, null)), id => {
       const node = doc.nodes.get(id);
-      if (!node) continue;
+      if (!node) return;
       out.push(node);
-      visit(parentKey(node.pageId, node.id));
-    }
-  };
-  for (const page of doc.pages) visit(parentKey(page.id, null));
+      return childrenOf(doc, parentKey(node.pageId, id));
+    });
+  }
   return out;
 }
 

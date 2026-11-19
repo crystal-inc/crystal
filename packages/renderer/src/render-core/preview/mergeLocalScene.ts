@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import type { LocalScene } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
@@ -57,13 +58,14 @@ export function orderedEffectiveChildEntries(
  * {@link DeltaSerializerV2} bulk path relies on so each node attaches to an
  * already-present parent.
  *
- * Assumes the effective tree is ACYCLIC (a malformed parent cycle would
- * stack-overflow the DFS) — an invariant {@link LocalScene}'s mutators maintain.
+ * The effective hierarchy is a rooted forest maintained by {@link LocalScene}.
  */
-export function mergedEntries(localScene: LocalScene): readonly MergedEntry[] {
+export function mergedEntries(
+  localScene: LocalScene,
+  roots = orderedEffectiveChildEntries(localScene, null),
+): readonly MergedEntry[] {
   const ordered: MergedEntry[] = [];
-  for (const root of orderedEffectiveChildEntries(localScene, null))
-    appendMergedSubtree(localScene, root, null, ordered);
+  appendMergedForest(localScene, roots, null, ordered);
   return ordered;
 }
 
@@ -78,7 +80,17 @@ export function appendMergedSubtree(
   parentId: string | null,
   out: MergedEntry[],
 ): void {
-  out.push({ node: entry.node, parentId });
-  for (const child of orderedEffectiveChildEntries(localScene, entry.id))
-    appendMergedSubtree(localScene, child, entry.id, out);
+  appendMergedForest(localScene, [entry], parentId, out);
+}
+
+function appendMergedForest(
+  localScene: LocalScene,
+  roots: readonly { readonly id: string; readonly node: BaseNode }[],
+  parentId: string | null,
+  out: MergedEntry[],
+): void {
+  visitSceneHierarchy(roots, (current, parent) => {
+    out.push({ node: current.node, parentId: parent?.id ?? parentId });
+    return orderedEffectiveChildEntries(localScene, current.id);
+  });
 }

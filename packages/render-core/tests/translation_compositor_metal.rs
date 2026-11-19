@@ -226,31 +226,39 @@ fn direct_plan_reuses_only_scalar_updates_and_rebuilds_for_structural_inputs() {
 
 #[test]
 fn direct_drag_defers_invisible_tile_work_and_release_resumes_it() {
-    let Some(mut state) = make_state() else {
-        return;
-    };
-    let clock = InstantClock::default();
-    state.apply_deltas(&scene(0.0));
-    settle(&mut state, &clock);
+    for (second_x, expects_raster) in [(208., false), (1_232., true)] {
+        let mut state = make_state().expect("requires Metal");
+        let clock = InstantClock::default();
+        assert_eq!(state.apply_deltas(&scene_positions(48., second_x)), 0);
+        settle(&mut state, &clock);
 
-    // Move the camera to an uncached region, then start a strict-subset group.
-    // Direct paint owns the visible frame, so the newly scheduled committed
-    // tiles must stay queued instead of competing with the gesture.
-    state.set_viewport(-1_024.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    assert!(state.set_modifier_group(&[1], 8.0, 0.0));
-    state.render(100_000.0, &clock);
-    let dragging = frame_metrics();
-    assert_eq!(dragging.tiles_rerastered, 0);
-    assert!(
-        dragging.tiles_pending_remaining > 0,
-        "direct paint must retain the committed-tile schedule for release"
-    );
+        // Pan to an uncached tile, then start a strict-subset drag. The
+        // destination is empty in one scene and contains the blue rect in the other.
+        state.set_viewport(-1_024.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        assert!(state.set_modifier_group(&[1], 8.0, 0.0));
+        state.render(100_000.0, &clock);
+        let dragging = frame_metrics();
+        assert_eq!(dragging.tiles_rerastered, 0);
+        assert_eq!(dragging.tiles_painted, 0);
+        assert!(dragging.tiles_pending_remaining > 0);
 
-    assert!(state.clean_modifiers());
-    assert_eq!(state.render(100_000.0, &clock), render_core::render::FrameType::Partial);
-    assert_eq!(frame_metrics().tiles_rerastered, 0, "the released scene is presented before its cache rebuild");
-    state.render(100_000.0, &clock);
-    assert!(frame_metrics().tiles_rerastered > 0, "the retained schedule must resume after the atomic release image");
+        assert!(state.clean_modifiers());
+        assert_eq!(state.render(100_000.0, &clock), render_core::render::FrameType::Partial);
+        let released = frame_metrics();
+        assert_eq!(released.tiles_painted, 0, "present the release before baking");
+        assert!(released.tiles_pending_remaining > 0);
+        let pixel = state.screen_pixel(230, 190);
+        assert_eq!(pixel == [0x35, 0x6f, 0xd6, 255], expects_raster);
+
+        state.render(100_000.0, &clock);
+        let resumed = frame_metrics();
+        assert!(resumed.tiles_painted > 0, "the deferred schedule must resume");
+        assert!(resumed.tiles_pending_remaining < released.tiles_pending_remaining);
+        assert_eq!(resumed.tiles_rerastered > 0, expects_raster);
+        assert_eq!(state.screen_pixel(230, 190), pixel);
+        settle(&mut state, &clock);
+        assert_eq!(frame_metrics().tiles_pending_remaining, 0);
+    }
 }
 
 #[test]

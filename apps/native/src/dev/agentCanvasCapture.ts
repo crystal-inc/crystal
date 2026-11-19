@@ -11,12 +11,21 @@ import {
   readDisplayHistory,
 } from '../host/render-core/nativePresentMetrics';
 
+function isToolStage(stage: string) {
+  return stage.startsWith('workspace.canonical.') ||
+    stage.startsWith('agent.editor.') ||
+    stage.startsWith('agent.fonts.') ||
+    stage.startsWith('agent.look.') ||
+    stage.startsWith('agent.scene.') ||
+    stage.startsWith('agent.animation.effect-');
+}
+
 // Opt-in interactive dev recording. Batch numeric observations outside measured spans.
 export function startAgentCanvasCapture() {
   const hot = import.meta.hot;
   if (!hot) return;
   const recorder = createDevWorkTimingRecorder(
-    (span) => span.stage.startsWith('agent.') || span.durationMs >= 4,
+    (span) => span.durationMs >= 4 || span.stage.startsWith('agent.') || isToolStage(span.stage),
   );
   const session = crypto.randomUUID();
   const removers: (() => void)[] = [];
@@ -188,7 +197,11 @@ export function startAgentCanvasCapture() {
           if (s.replacedCamera) batch.replacedCameras++;
         }),
         host.subscribeNativeInvokeTiming((s) => {
-          if (s.command !== 'frame_commit' || s.phase !== 'fulfilled') return;
+          if (
+            s.outputId !== 'main-canvas' ||
+            s.command !== 'frame_commit' ||
+            s.phase !== 'fulfilled'
+          ) return;
           batch.queueWaitMaxMs = Math.max(
             batch.queueWaitMaxMs,
             s.survivorWaitMs,
@@ -222,13 +235,7 @@ export function startAgentCanvasCapture() {
       value.inclusiveMs += s.durationMs;
       value.maxMs = Math.max(value.maxMs, s.durationMs);
       summary.set(s.stage, value);
-      if (
-        s.durationMs >= 4 ||
-        s.stage.startsWith('agent.editor.') ||
-        s.stage.startsWith('agent.look.') ||
-        s.stage.startsWith('agent.scene.') ||
-        s.stage.startsWith('agent.animation.effect-')
-      ) {
+      if (s.durationMs >= 4 || isToolStage(s.stage)) {
         // Other profiler spans can carry design IDs. Export only numeric/boolean metadata and the stage execution mode.
         const details = Object.fromEntries(
           Object.entries(s.details).filter(

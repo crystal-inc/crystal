@@ -417,11 +417,17 @@ fn offscreen_render_cannot_confirm_a_displayed_input() {
         .expect("applied frame ack");
     let ack = decode_frame_commit_reply(&ack).expect("ack reply wire");
     assert_eq!(ack.status, 0);
-    assert_eq!(ack.outcome, FrameCommitOutcome::Pending);
-    let reply = host
-        .frame_presentation(ack.ticket.expect("presentation ticket"))
-        .expect("post-present reply");
-    let decoded = decode_frame_commit_reply(&reply).expect("present reply wire");
+    // The autonomous renderer may have finished before the caller wakes up
+    // after the acknowledgement. Either path must report the offscreen target.
+    let decoded = if ack.outcome == FrameCommitOutcome::Pending {
+        let reply = host
+            .frame_presentation(ack.ticket.expect("presentation ticket"))
+            .expect("post-present reply");
+        decode_frame_commit_reply(&reply).expect("present reply wire")
+    } else {
+        assert!(ack.ticket.is_none());
+        ack
+    };
 
     assert_eq!(decoded.status, 0);
     assert_eq!(decoded.outcome, FrameCommitOutcome::Unsupported);
@@ -504,6 +510,9 @@ fn frame_commit_presented_acknowledges_before_any_present() {
     .expect("first presentation wire");
     assert_eq!(first.outcome, FrameCommitOutcome::Superseded);
 
+    // The legacy viewport setter shares the same mutation owner as a frame
+    // record. Re-delivering the current camera cannot replace the second input.
+    host.set_viewport(0., 0., 1., 32., 32., 1.).unwrap();
     host.wait_until_full(8, 1_000.0).expect("explicit render settles");
     let second = decode_frame_commit_reply(
         &host

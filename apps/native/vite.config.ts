@@ -3,6 +3,7 @@ import {
   documentPreviewDependencies,
   documentPreviewPrebundle,
 } from '../../packages/client/product/scripts/document-preview-assets.ts';
+import { agentFunctionTimings } from './scripts/dev/agentFunctionTimings';
 import { agentCanvasCapture } from './scripts/dev/agentCanvasCapture';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
@@ -119,6 +120,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    agentFunctionTimings(workspaceRoot),
     agentCanvasCapture(),
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),

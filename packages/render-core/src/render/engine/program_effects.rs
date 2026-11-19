@@ -83,16 +83,14 @@ pub(super) fn program_effect_ancestors(state: &RenderState, roots: &[u32]) -> Ve
     let mut seen = HashSet::new();
     for &root in roots {
         let mut current = state.pool.get(root).map(|s| s.parent);
-        let mut hops = 0;
         while let Some(id) = current {
-            if id == crate::scene::shapes_pool::ROOT_PARENT || hops > 10_000 || !seen.insert(id) {
+            if id == crate::scene::shapes_pool::ROOT_PARENT || !seen.insert(id) {
                 break;
             }
             if state.program_users.is_effect_host(id) {
                 out.push(id);
             }
             current = state.pool.get(id).map(|s| s.parent);
-            hops += 1;
         }
     }
     out
@@ -124,17 +122,10 @@ pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32>
     if !state.program_users.has_effect_hosts() {
         return out;
     }
-    let mut current = Some(id);
-    let mut hops = 0;
-    while let Some(node) = current {
-        if node == crate::scene::shapes_pool::ROOT_PARENT || hops > 10_000 {
-            break;
+    for shape in crate::scene::shapes_pool::parent_chain(&state.pool, id) {
+        if state.program_users.is_effect_host(shape.id) {
+            out.push(shape.id);
         }
-        if state.program_users.is_effect_host(node) {
-            out.push(node);
-        }
-        current = state.pool.get(node).map(|s| s.parent);
-        hops += 1;
     }
     out
 }

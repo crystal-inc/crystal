@@ -16,7 +16,8 @@ import { createHarness, type Harness } from '../../../harness/index.ts';
  *   CRYSTAL_PERF_SCENES=modern-100k,mixed-100k   scenes to run (default both)
  *   CRYSTAL_PERF_BOARDS=400                      build the first 400 boards of the named fixture
  *   CRYSTAL_PERF_AGENT_EDIT=1                  run gestures during a hosted scripted edit
- *   CRYSTAL_PERF_STAGED_INSERT=1               compare matched twenty-node insertions during pan, zoom and drag
+ *   CRYSTAL_PERF_STAGED_EDIT=1                 continuously edit twenty visible existing nodes during gestures
+ *   CRYSTAL_PERF_STAGED_INSERT=1               continuously create visible nodes during pan, zoom and drag
  *   CRYSTAL_PERF_AGENT_LOADING=1               compare gestures with three working frames
  *   CRYSTAL_PERF_OUT=<file.json>                 where the report is written
  *   CRYSTAL_PERF_STEPS=pan,drag-all              measure only steps whose
@@ -77,6 +78,16 @@ interface CanvasRect {
   height: number;
 }
 
+interface StagedResult {
+  commits: number;
+  inputs: number;
+  duringGeometry: number;
+  duringDelivery: number;
+  functionTimings?: Record<string, unknown>;
+  pixels: { x: number; y: number; rgb: number[] }[];
+  yellow: boolean;
+}
+
 interface ProbeWindow {
   __crystalPerf?: {
     loadScene(
@@ -102,8 +113,9 @@ interface ProbeWindow {
     };
     armAgentEdit(input: 'wheel' | 'pointerdown'): Promise<void>;
     finishAgentEdit(): { applied: number; targets: number; inputBefore: number; inputAfter: number };
-    armStagedInsert(agent: boolean, input: 'wheel' | 'pointerdown'): void;
-    finishStagedInsert(): Promise<number>;
+    armStagedMutation(input: 'wheel' | 'pointerdown', operation: 'insert' | 'edit', finishAfterTravel: number): Promise<void>;
+    endStagedInput(): Promise<StagedResult>;
+    finishStagedMutation(): Promise<void>;
     resizeState(ids?: string[]): {
       boxes: (CanvasRect & { id: string })[];
       selected: string[];
@@ -485,10 +497,13 @@ describe('canvas performance rig', function () {
           step.state = await state();
           if (step.failure) throw new Error(step.failure);
           if (label.includes('-staged-')) {
-            const stages = (summary as { work: { stages: Record<string, unknown> } }).work.stages;
-            const sampled = 'agent.scene-reveal.publish' in stages;
-            if (sampled !== label.includes('-staged-agent-'))
-              throw new Error(`Unexpected staged reveal activity in ${label}: ${sampled}`);
+            const stages = (summary as { work: { stages: Record<string, {count: number}> } }).work.stages;
+            const activity = label.includes('-staged-edit-') ? 'agent.animation.capture-old-geometry' : 'agent.scene-reveal.publish';
+            const commits = (report.agentMutations as Record<string, StagedResult>)[label]?.commits;
+            if (!commits || stages['workspace.canonical.apply']?.count !== commits)
+              throw new Error(`Canonical document writes during ${label}: expected ${commits}, recorded ${stages['workspace.canonical.apply']?.count}`);
+            if (!(activity in stages) || !('agent.animation.effect-prepared.edit' in stages))
+              throw new Error(`Missing agent presentation during ${label}`);
           }
           const drag = (summary as { drag?: { moved: number; created: number } }).drag;
           if (drag) {
@@ -541,6 +556,7 @@ describe('canvas performance rig', function () {
         delta: { deltaX?: number; deltaY?: number },
         holding?: 'Meta',
         legs = 1,
+        tickMs = WHEEL_MS,
       ): Promise<void> => {
         const composer = harness.input.sequence();
         const before = (await state()).viewport;
@@ -555,7 +571,7 @@ describe('canvas performance rig', function () {
             composer.wheel({
               deltaX: (delta.deltaX ?? 0) * direction,
               deltaY: (delta.deltaY ?? 0) * direction,
-              durationMs: WHEEL_MS,
+              durationMs: tickMs,
             });
         }
         if (holding) composer.keyUp(holding);
@@ -565,65 +581,97 @@ describe('canvas performance rig', function () {
           throw new Error(`Wheel input did not ${holding ? 'zoom' : 'pan'} the canvas`);
       };
 
-      if (process.env.CRYSTAL_PERF_STAGED_INSERT === '1') {
+      if (process.env.CRYSTAL_PERF_STAGED_INSERT === '1' || process.env.CRYSTAL_PERF_STAGED_EDIT === '1') {
+        const operation = process.env.CRYSTAL_PERF_STAGED_EDIT === '1' ? 'edit' : 'insert';
         const scale = Math.min(canvas.width / 4700, canvas.height / 2200);
         const position = () => {
           origin = { x: center.x - 2130 * scale, y: center.y - 900 * scale };
           return setViewport(origin.x, origin.y, scale);
         };
+        const verifyPixels = process.env.CRYSTAL_PERF_VERIFY_METAL === '1';
+        // The tracer expands a turn substantially. Keep native motion running long
+        // enough for the last instrumented response and its following display receipt.
+        const deepTiming = process.env.CRYSTAL_PERF_FUNCTIONS === '1';
+        const legs = deepTiming ? 5 : 3;
+        const tickMs = deepTiming ? 24 : WHEEL_MS;
+        const checkStagedPixels = async (beforeEdit: boolean, end?: StagedResult) => {
+          const points: { x: number; y: number; expected: number[] }[] = [];
+          const pixel = (x: number, y: number, settled: number[]) => {
+            points.push({
+              x: origin.x + x * scale,
+              y: origin.y + y * scale,
+              expected: beforeEdit ? [255, 128, 0] : end?.yellow ? [255, 255, 0] : settled,
+            });
+          };
+          for (let group = 0; group < 4; group++) {
+            const x = (group % 3) * 1480 + 120 + (group === 3 ? 320 : 0);
+            pixel(x + 220, 760, [255, 0, 255]);
+            for (let child = 0; child < 4; child++)
+              pixel(x + 60 + 100 * (child % 2), 612 + 85 * Math.floor(child / 2), [0, 255, 255]);
+          }
+          for (const point of end?.pixels ?? []) pixel(point.x, point.y, point.rgb);
+          // Wait for real Metal pixels outside the timing window. A reveal can
+          // legitimately keep some newly inserted content hidden for up to 20 s.
+          let mismatch = '';
+          await browser.waitUntil(async () => {
+            mismatch = await browser.execute(async (samples: typeof points) => {
+              const host = window as unknown as { __TAURI__: { core: {
+                invoke(command: string, args: object): Promise<ArrayBuffer | number[]>;
+              } } };
+              const pixels = samples.map(({x, y, expected}) => ({
+                x: Math.floor(x * devicePixelRatio), y: Math.floor(y * devicePixelRatio), expected,
+              }));
+              // Read a row at a time. Every point on that row comes from one Metal surface sample.
+              for (const y of new Set(pixels.map(point => point.y))) {
+                const row = pixels.filter(point => point.y === y);
+                const x = Math.min(...row.map(point => point.x));
+                const w = Math.max(...row.map(point => point.x)) - x + 1;
+                const raw = await host.__TAURI__.core.invoke('sample_pixels', { x, y, w, h: 1 });
+                const bytes = new Uint8Array(raw);
+                if (bytes.length !== w * 4) return 'Incomplete Metal pixel row at ' + y;
+                for (const point of row) {
+                  const offset = (point.x - x) * 4;
+                  if (point.expected.some((c, i) => Math.abs(c - bytes[offset+i]!) > 4))
+                    return 'Unexpected Metal pixels at ' + [point.x, y] + ': ' + bytes.slice(offset, offset+4) + ', expected ' + point.expected;
+                }
+              }
+              return '';
+            }, points);
+            return !mismatch;
+          }, { timeout: 26000, interval: 500 }).catch(error => { throw new Error(mismatch, { cause: error }); });
+        };
+        const mutations: Record<string, StagedResult> = {};
+        report.agentMutations = mutations;
         for (const gesture of ['pan', 'zoom', 'drag'] as const) {
           let dragTarget: string | null = null;
-          for (const [i, agent] of [false, true, true, false].entries()) {
-            const label = `${gesture}-staged-${agent ? 'agent' : 'control'}-${i}`;
+          for (const repetition of [1, 2]) {
+            const label = `${gesture}-staged-${operation}-agent-${repetition}`;
             if (SKIP.some((skip) => label.includes(skip)) ||
                 (ONLY.length && !ONLY.some((only) => label.includes(only)))) continue;
             await position();
-            await browser.execute((animate: boolean, input: 'wheel' | 'pointerdown') =>
-              (window as unknown as ProbeWindow).__crystalPerf!.armStagedInsert(animate, input),
-              agent, gesture === 'drag' ? 'pointerdown' : 'wheel');
+            const input = gesture === 'drag' ? 'pointerdown' : 'wheel';
+            await browser.execute((options: { input: 'wheel' | 'pointerdown'; operation: 'insert' | 'edit'; finishAfterTravel: number }) =>
+              (window as unknown as ProbeWindow).__crystalPerf!.armStagedMutation(options.input, options.operation, options.finishAfterTravel),
+              { input, operation, finishAfterTravel: gesture === 'pan' ? 48 * 30 : gesture === 'zoom' ? 8 * 30 : 2 * 30 } as const);
             try {
-              await measure(label, () => {
-                if (gesture === 'drag') return dragFirstRoot(scale, 90, undefined, at(1600 * scale, 220 * scale));
-                if (gesture === 'zoom') return wheel(24, { deltaY: 6 }, 'Meta', 15);
-                return wheel(16, { deltaX: 24, deltaY: 6 }, undefined, 19);
-              });
-              if (process.env.CRYSTAL_PERF_VERIFY_METAL === '1') {
+              if (operation === 'edit' && verifyPixels) await checkStagedPixels(true);
+              await measure(label, async () => {
+                if (gesture === 'drag') await dragFirstRoot(scale, 16 * legs, undefined, at(1600 * scale, 220 * scale));
+                else if (gesture === 'zoom') await wheel(16, { deltaY: 8 }, 'Meta', legs, tickMs);
+                else await wheel(16, { deltaX: 48, deltaY: 8 }, undefined, legs, tickMs);
+                mutations[label] = JSON.parse(await browser.execute(async () =>
+                  JSON.stringify(await (window as unknown as ProbeWindow).__crystalPerf!.endStagedInput())));
+              }, 0);
+              if (process.env.CRYSTAL_PERF_FUNCTIONS === '1' &&
+                  !Object.keys(mutations[label]?.functionTimings ?? {}).length)
+                throw new Error('The diagnostic build did not record function timings during ' + label);
+              if (verifyPixels) {
                 await position();
-                const samples: { x: number; y: number; expected: readonly number[] }[] = [];
-                const pixel = (worldX: number, worldY: number, expected: readonly number[]) => {
-                  samples.push({ x: origin.x + worldX * scale, y: origin.y + worldY * scale, expected });
-                };
-                for (let group = 0; group < 4; group++) {
-                  const x = (group % 3) * 1480 + 120 + (group === 3 ? 320 : 0);
-                  pixel(x + 220, 760, [255, 0, 255]);
-                  for (let child = 0; child < 4; child++)
-                    pixel(x + 60 + 100 * (child % 2), 612 + 85 * Math.floor(child / 2), [0, 255, 255]);
-                }
-                // The product intentionally staggers a large insert for up to 20 s.
-                // Observe the actual settled surface outside the gesture timing window.
-                let mismatch = '';
-                await browser.waitUntil(async () => {
-                  mismatch = await browser.execute(async (points: typeof samples) => {
-                  const host = window as unknown as { __TAURI__: { core: {
-                    invoke(command: string, args: object): Promise<ArrayBuffer | number[]>;
-                  } } };
-                  for (const { x, y, expected } of points) {
-                    const raw = await host.__TAURI__.core.invoke('sample_pixels', {
-                      x: Math.floor(x * devicePixelRatio), y: Math.floor(y * devicePixelRatio), w: 1, h: 1,
-                    });
-                    const rgba = new Uint8Array(raw);
-                    if (rgba.length !== 4 || expected.some((c, i) => Math.abs(c - rgba[i]!) > 4))
-                      return 'Unexpected generated pixels at ' + [x, y] + ': ' + rgba;
-                  }
-                  return '';
-                  }, samples);
-                  return !mismatch;
-                }, { timeout: 26000, interval: 500 }).catch(error => { throw new Error(mismatch, { cause: error }); });
+                await checkStagedPixels(false, mutations[label]);
               }
             } finally {
-              const inserted = await browser.execute(() =>
-                (window as unknown as ProbeWindow).__crystalPerf!.finishStagedInsert());
-              if (inserted !== 20) throw new Error(`Staged insertion applied ${inserted} blocks`);
+              await browser.execute(() =>
+                (window as unknown as ProbeWindow).__crystalPerf!.finishStagedMutation());
             }
             if (gesture === 'drag') {
               const target = (await state()).singleSelectedId;

@@ -244,7 +244,7 @@ pub struct RenderState {
     /// overwritten in place), blitted UNDER the fresh tiles in `blit_visible`, and
     /// drained per-frame once a tile's world region is covered by something newer.
     /// EMPTY at rest, so it never affects a static (golden) frame.
-    retained_prev: retained_tiles::RetainedTiles<Option<Image>>,
+    retained_prev: retained_tiles::RetainedTiles<Image>,
     viewport: Viewport,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createStandaloneSceneGraph } from "../../src/testing";
 import { createNode } from "../../src/nodes";
 import type { BaseNode } from "../../src/nodes";
@@ -6,6 +6,7 @@ import type { SceneGraphLike } from "../../src/scene";
 import type { Bounds } from "../../src/geometry";
 import {
   IDENTITY_AFFINE,
+  concatAffine,
   invertAffine,
   isFiniteAffine,
   mapAffineVector,
@@ -288,5 +289,55 @@ describe('wrapSignedDegrees', () => {
     [-0, 0],
   ])('maps %s to the canonical representative %s', (input, expected) => {
     expect(wrapSignedDegrees(input)).toBe(expected);
+  });
+});
+
+describe("local matrices during scene edits", () => {
+  it("matches all three normalized compositions at floating-point boundaries", () => {
+    for (const width of [0, 1e-12, 6.5, 1e16, Number.MAX_VALUE, Infinity]) {
+      for (const x of [-width / 2, -1e-13, -0, 1e-12, 1 / 3, Number.MAX_VALUE]) {
+        for (const flipHorizontal of [false, true]) {
+          const height = 1.125;
+          const y = -0.5625 + x;
+          const flip = { ...IDENTITY_AFFINE, a: flipHorizontal ? -1 : 1 };
+          const expected = concatAffine(concatAffine(concatAffine(
+            translateAffine(x + width / 2, y + height / 2), IDENTITY_AFFINE,
+          ), flip), translateAffine(-width / 2, -height / 2));
+          expect(transformAffine({ x, y, width, height, rotation: 0, flipHorizontal })).toStrictEqual(expected);
+        }
+      }
+    }
+  });
+
+  it("keeps the normalized matrix chain for rotated, sheared and invalid inputs", () => {
+    for (const rotation of [-0, 1e-12, 90, 141.375, Infinity]) {
+      for (const skew of [-12.75, 0, 44, NaN]) {
+        for (const flipHorizontal of [false, true]) {
+          const angle = rotation * Math.PI / 180;
+          const shear = skew * Math.PI / 180;
+          const cos = Math.cos(angle), sin = Math.sin(angle);
+          const basis = {
+            a: cos, b: sin, c: -sin * Math.cos(shear) + cos * Math.sin(shear),
+            d: cos * Math.cos(shear) + sin * Math.sin(shear), tx: 0, ty: 0,
+          };
+          const flip = { ...IDENTITY_AFFINE, a: flipHorizontal ? -1 : 1 };
+          const frame = { x: 1e-13, y: -3, width: 9.25, height: 6, rotation, skew, flipHorizontal };
+          const expected = concatAffine(concatAffine(concatAffine(
+            translateAffine(frame.x + frame.width / 2, frame.y + frame.height / 2), basis,
+          ), flip), translateAffine(-frame.width / 2, -frame.height / 2));
+          expect(transformAffine(frame)).toStrictEqual(expected);
+        }
+      }
+    }
+  });
+
+  it("does not evaluate angles for axis-aligned cards and their children", () => {
+    const cos = vi.spyOn(Math, "cos");
+    try {
+      transformAffine({ x: 12.4, y: 20, width: 22, height: 45, rotation: 0 });
+      expect(cos).not.toHaveBeenCalled();
+    } finally {
+      cos.mockRestore();
+    }
   });
 });

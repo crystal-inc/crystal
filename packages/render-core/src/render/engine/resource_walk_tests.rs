@@ -137,21 +137,18 @@ fn a_live_instance_cycle_is_rejected() {
 }
 
 #[test]
-fn a_live_instance_chain_keeps_its_depth_limit() {
+fn a_live_instance_chain_reaches_every_referenced_node() {
     let mut pool = ShapesPool::new();
-    for id in 1..=MAX_PAINT_DEPTH as u32 + 1 {
+    const LAST: u32 = 10_002;
+    for id in 1..LAST {
         let mut instance = shape(id, ROOT_PARENT, Kind::Instance);
         instance.instance_variant = Some(id + 1);
         pool.upsert(instance);
     }
-    assert_eq!(
-        occurrences(
-            EffectiveOccurrenceResourceWalk::for_indexed_roots(),
-            &pool,
-            &[1]
-        ),
-        Err(SceneWalkError::DepthLimit),
-    );
+    pool.upsert(shape(LAST, ROOT_PARENT, Kind::Rect));
+    let visited = occurrences(EffectiveOccurrenceResourceWalk::for_indexed_roots(), &pool, &[1]).unwrap();
+    assert_eq!(visited.len(), LAST as usize);
+    assert_eq!(visited.last().map(|row| row.1), Some(LAST));
 }
 
 #[test]

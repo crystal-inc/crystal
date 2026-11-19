@@ -1464,7 +1464,7 @@ fn bake_effect_island_target(
         )
         .map_err(|error| match error {
             crate::render::paint::PaintWalkError::Cycle => PdfExportError::SceneCycle,
-            crate::render::paint::PaintWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
+            crate::render::paint::PaintWalkError::ResourceLimit => PdfExportError::SceneWalkLimit,
         })?;
         // A program effect inside drew WITHOUT its effect (its content could
         // not be baked): the island is not what the canvas shows, so it is not
@@ -1514,7 +1514,7 @@ fn with_effect_island_reservation<T>(
 
 fn pdf_walk_error(error: SceneWalkError) -> PdfExportError {
     match error {
-        SceneWalkError::Limit | SceneWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
+        SceneWalkError::Limit => PdfExportError::SceneWalkLimit,
         SceneWalkError::Cycle => PdfExportError::SceneCycle,
     }
 }

@@ -547,10 +547,51 @@ impl RenderState {
         super::delta::invalidate_variants_and_repaint_instances(self, variants);
     }
 
+    /// A direct group only changes the screen. A concurrent edit can leave its
+    /// translation there, provided moving its sources cannot change another
+    /// cached occurrence or the input to a program-effect bake.
+    pub(super) fn can_keep_translation_direct(&self) -> bool {
+        if self.modifier_tiles_live || !self.modifiers.is_pure_translation_group() {
+            return false;
+        }
+        if self.pool.instance_count() == 0
+            && self.variant_facts.is_empty()
+            && self.snapshot_pool.is_empty()
+            && !self.program_users.has_effect_hosts()
+        {
+            return true;
+        }
+        let retained: std::collections::HashSet<_> =
+            self.snapshot_pool.retained_variant_ids().collect();
+        crate::scene::shapes_pool::dependent_variant_roots(
+            &self.pool,
+            self.modifiers.active_translation_roots(),
+            [],
+            |id| {
+                self.variant_facts.contains_key(&id)
+                    || retained.contains(&id)
+                    || self.program_users.is_effect_host(id)
+            },
+        )
+        .is_empty()
+    }
+
+    pub(super) fn tiles_use_committed_geometry(&self) -> bool {
+        self.direct_modifier_paint || self.compositor_translation.is_some()
+    }
+
+    pub(super) fn present_translation_directly(&mut self) {
+        self.compositor_translation = None;
+        self.compositor_uses_group = false;
+        self.direct_modifier_paint = true;
+        self.pending_modifier_ids.clear();
+        self.modifier_group_changed = false;
+    }
+
     /// Choose the cheapest correct representation once all writes for this frame
     /// are known. A pure, equal translation of every authored root can reuse the
-    /// committed tile textures directly in compose; every other modifier keeps
-    /// the established live-raster path.
+    /// committed tile textures. A subset can draw the translated scene directly
+    /// when no dependent cached output needs raster invalidation.
     pub(super) fn prepare_pending_modifiers_for_frame(&mut self) {
         if self.pending_modifier_ids.is_empty() && !self.modifier_group_changed {
             return;
@@ -594,11 +635,8 @@ impl RenderState {
             self.modifier_group_changed = false;
             return;
         }
-        if !self.modifier_tiles_live && self.modifiers.is_pure_translation_group() {
-            self.compositor_translation = None;
-            self.direct_modifier_paint = true;
-            self.pending_modifier_ids.clear();
-            self.modifier_group_changed = false;
+        if self.can_keep_translation_direct() {
+            self.present_translation_directly();
             return;
         }
         self.invalidate_pending_modifiers();

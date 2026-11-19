@@ -30,7 +30,7 @@ import {
   type Fill,
   type Stroke,
 } from '@repo/paint';
-import { perCornerValue, uniformValue } from '@repo/shared';
+import { createCacheScope, perCornerValue, uniformValue } from '@repo/shared';
 import { behaviorSpec } from './behaviorAttr';
 import { sameDocumentJson } from './canonical';
 import {
@@ -40,7 +40,7 @@ import {
   listError,
   strokeError,
 } from './paintShape';
-import { canonicalNumber, canonicalizeValue } from './numbers';
+import { canonicalNumber, canonicalizeAttributeValue, canonicalizeValue } from './numbers';
 import { NODE_TAGS } from './tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
@@ -1292,6 +1292,7 @@ export function attrsFromComponents(
   type: NodeType,
   name: string,
   components: NodeComponents,
+  onPrecisionLoss?: () => void,
 ): CrystalAttrs {
   const defaults = typeDefaults(type, components.instance !== undefined);
   const out: Record<string, CrystalAttrValue> = { name };
@@ -1306,7 +1307,7 @@ export function attrsFromComponents(
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const raw = spec.read(components);
     if (raw === undefined) continue;
-    const value = canonicalizeValue(raw);
+    const value = canonicalizeAttributeValue(raw, onPrecisionLoss);
     const nonDefault =
       !!spec.alwaysPrint || !sameDocumentJson(defaults.get(spec.attr), value);
     entries.push({ spec, value, nonDefault });
@@ -1333,20 +1334,51 @@ export function attrsFromComponents(
 /** Components whose attributes are refused up front on a node type that cannot carry them. */
 const SUPPORT_CHECKED = new Set<keyof NodeComponents>(['text', 'behavior']);
 
+// Attribute writers edit container fields and never read or write the rich-text body.
+// Keep one private Text default for the finite node catalogue. Each draft owns all
+// mutable attributes, and a materialized Text always receives its own editable body.
+const textAttrDefaults = createCacheScope().slot<ReturnType<typeof createAttrNode> | undefined>(undefined);
+function createTextAttrDraft() {
+  const defaults = (textAttrDefaults.current ??= createAttrNode('text', false));
+  const { text, ...plain } = defaults.components;
+  return {
+    name: defaults.name,
+    components: { ...structuredClone(plain), text: { ...text! } },
+  };
+}
+
+export function validateNodeAttrs(
+  type: NodeType,
+  attrs: CrystalAttrs,
+): { name: string; diagnostics: AttrDiagnostic[] } {
+  const base = type === 'text'
+    ? createTextAttrDraft()
+    : createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  const { name, diagnostics } = applyNodeAttrs(type, attrs, base);
+  return { name, diagnostics };
+}
+
 export function componentsFromAttrs(
   type: NodeType,
   attrs: CrystalAttrs,
   text: CrystalTextDoc | null,
 ): { components: NodeComponents; name: string; diagnostics: AttrDiagnostic[] } {
-  const diagnostics: AttrDiagnostic[] = [];
-  const base = createAttrNode(
-    type,
-    attrs.of !== undefined || attrs.ofSet !== undefined,
-  );
-  const draft = base.components as Draft;
-  if (type === 'text' && text !== null && draft.text) {
-    draft.text.doc = createStandaloneTextFragment(text);
+  if (type === 'text' && text !== null) {
+    const base = createTextAttrDraft();
+    base.components.text.doc = createStandaloneTextFragment(text);
+    return applyNodeAttrs(type, attrs, base);
   }
+  const base = createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  return applyNodeAttrs(type, attrs, base);
+}
+
+function applyNodeAttrs(
+  type: NodeType,
+  attrs: CrystalAttrs,
+  base: { name: string; components: NodeComponents },
+): { components: NodeComponents; name: string; diagnostics: AttrDiagnostic[] } {
+  const diagnostics: AttrDiagnostic[] = [];
+  const draft = base.components as Draft;
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const value = attrs[spec.attr];
     if (value === undefined) continue;

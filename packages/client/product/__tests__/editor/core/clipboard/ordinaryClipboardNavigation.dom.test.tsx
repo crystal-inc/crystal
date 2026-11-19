@@ -27,6 +27,7 @@ import {
   cleanup,
   render,
   screen,
+  within,
   waitFor,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -872,6 +873,10 @@ it('copies a component definition into the target workspace without foreign depe
 it('materializes inherited source Themes, color modifiers and typography subfields with source units, removing foreign Theme and text references', async () => {
   const source = await openDoc('theme-source');
   const target = await openDoc('theme-target');
+  const boundFamily = 'Clipboard themed face';
+  const boundBytes = new Uint8Array(
+    await readFile(resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf')),
+  );
   const frame = createNode('frame', {
     transform: { x: 10, y: 20, width: 200, height: 200, rotation: 0 },
     children: { clipContent: false },
@@ -905,6 +910,7 @@ it('materializes inherited source Themes, color modifiers and typography subfiel
       transform: { x: 0, y: 60, width: 160, height: 50, rotation: 0 },
       valueSources: {
         sources: {
+          'text:fontFamily': { source: '{body}', subField: 'fontFamily' },
           'text:fontSize': { source: '{body}', subField: 'fontSize' },
           'text:lineHeight': { source: '{body}', subField: 'lineHeight' },
           'text:letterSpacing': { source: '{body}', subField: 'letterSpacing' },
@@ -921,6 +927,13 @@ it('materializes inherited source Themes, color modifiers and typography subfiel
     },
   );
   await source.atomic('Fixture', () => {
+    source.addFont({
+      id: 'themed-font',
+      family: boundFamily,
+      weight: 400,
+      italic: false,
+      bytes: boundBytes,
+    });
     source.tokenStore.setBaseFontSize(24);
     source.tokenStore.addSet({
       id: 'global',
@@ -982,7 +995,7 @@ it('materializes inherited source Themes, color modifiers and typography subfiel
           value: {
             type: 'typography',
             parts: {
-              fontFamily: 'Inter',
+              fontFamily: boundFamily,
               fontWeight: '400',
               fontSize: '1.5rem',
               lineHeight: '150%',
@@ -1047,6 +1060,7 @@ it('materializes inherited source Themes, color modifiers and typography subfiel
   await user.paste(clipboard);
   const graph = target.getPages()[0]!.sceneGraph;
   await waitFor(() => expect(graph.getAllNodes().size).toBe(4));
+  expect(target.getFont('themed-font')?.bytes.byteLength).toBe(boundBytes.byteLength);
   const copiedRect = [...graph.getAllNodes().values()].find(
     (node) => node.type === 'rect',
   )!;
@@ -2164,18 +2178,11 @@ it('copies a side workspace instance into the clicked main canvas after its real
   const user = userEvent.setup();
   renderWorkspacePair(target, source);
   await screen.findByText('Ready split-component-target');
-  const mainCanvas = await waitFor(() => {
-    const canvas = document.querySelector('canvas');
-    if (!canvas) throw new Error('Canvas not mounted');
-    return canvas;
-  });
   await openWorkspaceMenu(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
+  const sideCanvas = screen.getByRole('region', { name: 'Pane 2' }).querySelector('canvas')!;
   const clipboard = await copyCanvas(user, sideCanvas);
   await source.atomic('Source edit after capture', () =>
     definitions.sceneGraph.updateComponent(variant.id, 'transform', {
@@ -2188,7 +2195,7 @@ it('copies a side workspace instance into the clicked main canvas after its real
   );
   await source.destroy();
   expect(() => source.tokenStore).toThrow();
-  await user.click(mainCanvas);
+  await user.click(document.querySelector('canvas')!);
   await user.paste(clipboard);
   const graph = target.getPages()[0]!.sceneGraph;
   await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
@@ -2249,18 +2256,12 @@ it('keeps the admitted component snapshot and clicked target while real font has
   const user = userEvent.setup();
   renderWorkspacePair(source, target);
   await screen.findByText('Ready async-component-source');
-  const mainCanvas = await waitFor(() => {
-    const canvas = document.querySelector('canvas');
-    if (!canvas) throw new Error('Main canvas not mounted');
-    return canvas;
-  });
   await openWorkspaceMenu(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
+  const sideCanvas = screen.getByRole('region', { name: 'Pane 2' }).querySelector('canvas')!;
+  const mainCanvas = screen.getByRole('region', { name: 'Pane 1' }).querySelector('canvas')!;
   const admittedClipboard = await copyCanvas(user, mainCanvas);
   let announce = () => {};
   let release = () => {};
@@ -2276,11 +2277,13 @@ it('keeps the admitted component snapshot and clicked target while real font has
     async (algorithm, data) => {
       // Web Crypto is the host I/O boundary. The real registry, transfer adapter,
       // font safety checks, copy admission and document action remain intact.
+      const input = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data);
       if (
         armed &&
-        data instanceof ArrayBuffer &&
-        data.byteLength === bytes.byteLength &&
-        new Uint8Array(data).every((value, index) => value === bytes[index])
+        input.byteLength === bytes.byteLength &&
+        input.every((value, index) => value === bytes[index])
       ) {
         armed = false;
         announce();
@@ -2689,7 +2692,6 @@ it('captures side instance Hug text with its bound source metrics and serializer
   const user = userEvent.setup();
   renderWorkspacePair(target, source);
   await screen.findByText('Ready metrics-main-target');
-  const mainCanvas = document.querySelector('canvas')!;
   // Main's authored fallback family occupies its own serializer slot before
   // the exact source face is registered. Side binds afterward, giving the
   // same captured face a different numeric id without replacing providers.
@@ -2712,18 +2714,14 @@ it('captures side instance Hug text with its bound source metrics and serializer
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  const sideCanvas = [...document.querySelectorAll('canvas')].find(
-    (canvas) => canvas !== mainCanvas,
-  )!;
+  const sideCanvas = screen.getByRole('region', { name: 'Pane 2' }).querySelector('canvas')!;
   const sideSourceFaceId = hostFonts
     .filter((font) => font.hostIndex === 1)
     .at(-1)!.familyId;
   expect(sideSourceFaceId).not.toBe(mainSourceFaceId);
-  const beforeCopy = requests.length;
   const clipboard = await copyCanvas(user, sideCanvas);
-  const capturedRequests = requests
-    .slice(beforeCopy)
-    .filter((request) => request.content.includes('Side captured'));
+  // The source renderer can reuse a measurement made while opening the view.
+  const capturedRequests = requests.filter((request) => request.content.includes('Side captured'));
   expect(capturedRequests.some((request) => request.hostIndex === 1)).toBe(
     true,
   );
@@ -2737,7 +2735,7 @@ it('captures side instance Hug text with its bound source metrics and serializer
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
   await source.destroy();
-  await user.click(mainCanvas);
+  await user.click(document.querySelector('canvas')!);
   await user.paste(clipboard);
   const graph = target.getPages()[0]!.sceneGraph;
   await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
@@ -2966,11 +2964,6 @@ it('preserves a live runtime-only font used only by an off-Page instance when fo
 });
 
 async function closeSideView(user: ReturnType<typeof userEvent.setup>) {
-  await user.pointer({
-    keys: '[MouseRight]',
-    target: screen.getByRole('tab', { selected: true }),
-  });
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Close right view' }),
-  );
+  const pane = screen.getByRole('region', { name: 'Pane 2' });
+  await user.click(within(pane).getByRole('button', { name: /^Close / }));
 }

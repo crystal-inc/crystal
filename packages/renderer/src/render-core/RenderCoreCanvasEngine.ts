@@ -835,9 +835,11 @@ export class RenderCoreCanvasEngine {
     // so it never relies on this path.) A `markAll()` with no graph edit yields
     // an empty incremental, which is correct — nothing in the committed scene
     // changed, only LOD/derived state the systems already recomputed.
-    const changedNodeIds = dirty.nodes.has(ALL_NODES_SENTINEL)
-      ? new Set([...dirty.nodes].filter((id) => id !== ALL_NODES_SENTINEL))
-      : dirty.nodes;
+    const changedNodeIds =
+      dirty.nodes.has(ALL_NODES_SENTINEL) || dirty.fontOnlyNodes?.size
+        ? new Set([...dirty.nodes].filter((id) =>
+            id !== ALL_NODES_SENTINEL && !dirty.fontOnlyNodes?.has(id)))
+        : dirty.nodes;
 
     // Push delta → viewport → chrome → presence → background → render. Factored
     // into `pushAndRender` so the deterministic `settleToFull` capture affordance
@@ -1448,9 +1450,14 @@ export class RenderCoreCanvasEngine {
     source: WakeSource = 'unattributed',
   ): void {
     if (!this.dirtyTracker || nodeIds.length === 0) return;
-    if (source === 'fonts')
-      this.remoteSceneProjection?.refreshGeometry(nodeIds);
-    for (const nodeId of nodeIds) this.dirtyTracker.markNode(nodeId);
+    const graph = source === 'fonts' ? this.context?.state.getGraph() : undefined;
+    if (graph) this.remoteSceneProjection?.refreshGeometry(nodeIds);
+    for (const nodeId of nodeIds) {
+      const node = graph?.getNode(nodeId);
+      if (node?.components.text && !node.components.instance)
+        this.dirtyTracker.markFontText(nodeId);
+      else this.dirtyTracker.markNode(nodeId);
+    }
     this.frameDriver.signalStateChange(source);
   }
 

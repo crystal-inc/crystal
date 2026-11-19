@@ -10,6 +10,7 @@
  */
 
 import * as Y from 'yjs';
+import { visitSceneHierarchy } from './visitSceneHierarchy';
 import { PersistentOrderedMap } from '../collections/PersistentOrderedMap';
 import { createCacheScope } from '@repo/shared';
 import type { BaseNode } from '../nodes/types';
@@ -174,15 +175,10 @@ export class NodeIndex {
 
   collectDescendants(id: string): string[] {
     const out: string[] = [];
-    const walk = (nid: string) => {
-      const kids = this.byParent.get(nid);
-      if (!kids) return;
-      for (const kid of kids) {
-        out.push(kid);
-        walk(kid);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.byParent.get(id) ?? [], childId => {
+      out.push(childId);
+      return this.byParent.get(childId);
+    });
     return out;
   }
 

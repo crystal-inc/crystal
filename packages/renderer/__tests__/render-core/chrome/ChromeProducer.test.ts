@@ -2634,6 +2634,33 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     return { producer, id, aabb: labelBounds(graph, id).aabb };
   }
 
+  it('accepts reveal records and an animation callback on its public serialize method', () => {
+    const producer = new ChromeProducer(makeContext());
+    const reveals = [{ id: 12, clip: 0.25, opacity: 0.5 }];
+    const animations = vi.fn(() => []);
+    expect(producer.serialize(emptyDirty(), reveals, animations)).toEqual(
+      producer.serialize(emptyDirty(), () => ({ sceneReveals: reveals, animations: [] })),
+    );
+    expect(animations).toHaveBeenCalledOnce();
+    producer.dispose();
+  });
+
+  it('paints and hits a label exposed by enlarging the canvas without a pan', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Far', { x: 600, y: 80, width: 100, height: 50 });
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 100;
+    const producer = new ChromeProducer({ ...makeContext({}, { graph }), canvas }, hitMeasure);
+    const bounds = labelBounds(graph, id).aabb;
+    const point = [bounds.x + 4, bounds.y + 4] as const;
+    expect(producer.build(emptyDirty()).labels).toEqual([]);
+    expect(producer.hitTestLabel(...point)).toBeNull();
+    canvas.width = 800;
+    expect(producer.build({ ...emptyDirty(), viewport: true }).labels.map(({ text }) => text)).toEqual(['Far']);
+    expect(producer.hitTestLabel(...point)).toBe(id);
+    producer.dispose();
+  });
+
   it('changes the painted and hittable collision winner with selection and work priority', () => {
     const graph = createStandaloneSceneGraph();
     const large = addFrame(graph, 'Large', {
@@ -3473,6 +3500,21 @@ describe('ContainerLabelPreparation source lifetime', () => {
     expect(preparation.read()).not.toBe(renamed);
     preparation.dispose();
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('prepares a frame ghost replacing a committed shape in its original position', () => {
+    const graph = createStandaloneSceneGraph();
+    const shape = createTestNode('rect');
+    graph.addNode(shape);
+    const context = makeContext({}, { graph });
+    const owner = context.localScene.forOwner('label-preview');
+    const preparation = new ContainerLabelPreparation(context);
+    expect(preparation.read().labels).toHaveLength(0);
+    owner.addGhost({ ...createTestNode('frame'), id: shape.id, name: 'Preview' }, null);
+    expect(preparation.read().labels.map(({ node }) => node.name)).toEqual(['Preview']);
+    owner.clear();
+    expect(preparation.read().labels).toHaveLength(0);
+    preparation.dispose();
   });
 
   it('rebinds component subscriptions and page identity before reusing preparation', () => {

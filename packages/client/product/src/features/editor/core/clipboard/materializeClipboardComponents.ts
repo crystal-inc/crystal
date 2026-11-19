@@ -27,17 +27,13 @@ import {
   type SceneTarget,
   type ComponentLayerPath,
   type SceneGraphLike,
+  type ResolveInstanceTreeInput,
 } from '@repo/engine/scene';
 import {
   getNodeAwareResolutionSnapshot,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { ClipboardHandler } from '@repo/renderer';
-import {
-  createInstanceTextLayoutProjection,
-  projectInstanceLayoutNode,
-  type TextLayoutMetricsProvider,
-} from '@repo/renderer/geometry-projection';
 import { wrapVariantInComponentSet } from '../operations/component-nodes/wrapVariantInComponentSet';
 import { materializeClipboardTokens } from './materializeClipboardTokens';
 
@@ -56,10 +52,9 @@ export function materializeClipboardComponents(
   graph: SceneGraphLike,
   items: ClipboardItems,
   sourceNodeIds: ReadonlyMap<string, string>,
-  metricsProvider?: TextLayoutMetricsProvider | null,
+  projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'],
 ): ClipboardItems {
   const materializedGeometry = new Set<string>();
-  const textProjection = createInstanceTextLayoutProjection(metricsProvider);
   const literal = (node: BaseNode, target: SceneTarget) =>
     materializeClipboardTokens(
       node,
@@ -73,14 +68,7 @@ export function materializeClipboardComponents(
       graph,
       components: doc.componentIndex,
       instanceId,
-      projectLayoutNode: (node, key, source) =>
-        projectInstanceLayoutNode(
-          textProjection,
-          instanceId,
-          node,
-          key,
-          source,
-        ),
+      projectLayoutNode,
     });
     if (result.status !== 'resolved')
       throw new Error('Copied component occurrence is unavailable');

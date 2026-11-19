@@ -21,6 +21,7 @@ import {
   resolveSceneTarget,
   sceneTargetKey,
   type ComponentIndexReader,
+  type ComponentSourceScene,
   type ComponentLayerPath,
   type SceneTarget,
 } from '../../src/scene';
@@ -33,7 +34,7 @@ function pathKey(path: ComponentLayerPath): string {
 }
 
 function testComponentIndex(
-  graph: SceneGraph,
+  graph: ComponentSourceScene,
   entries: {
     readonly sets: readonly BaseNode[];
     readonly variants: readonly {
@@ -554,7 +555,7 @@ describe('resolved instance tree', () => {
     });
   });
 
-  it('resolves occurrence children against a parent-owned Fill root size', () => {
+  it.each([0, 64])('resolves occurrence children against a parent-owned Fill root size at depth %i', (depth) => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'fill-root', {
       width: 40,
@@ -590,6 +591,19 @@ describe('resolved instance tree', () => {
       'fill-root-source-child',
       variant.id,
     );
+    let parentId = variant.id;
+    graph.batchUpdate(() => {
+      for (let i = 0; i < depth; i++) {
+        const id = `fill-level-${i}`;
+        parentId = addNode(graph, createTestNode('frame', {
+          transform: { width: 40, height: 20 },
+          componentLayer: { id: componentLayerId(id) },
+          children: graph.getNode(variant.id)!.components.children,
+          layoutChild: layer.components.layoutChild,
+        }), id, parentId).id;
+      }
+      if (depth) graph.moveNode(layer.id, parentId);
+    });
     const parent = addNode(
       graph,
       createTestNode('frame', {
@@ -646,7 +660,7 @@ describe('resolved instance tree', () => {
     ).toBe(200);
     expect(
       occurrence.status === 'resolved' &&
-        occurrence.tree.layers[0]?.node.components.transform.width,
+        occurrence.tree.layers.at(-1)?.node.components.transform.width,
     ).toBe(200);
   });
 
@@ -1931,7 +1945,7 @@ describe('resolved instance tree', () => {
     ).toBeUndefined();
   });
 
-  it('rejects deep clipped occurrences before quadratic path output allocation', () => {
+  it('resolves a deep clipped occurrence and materializes only requested paths and clips', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'deep-output');
     let parentId = variant.id;
@@ -1954,15 +1968,61 @@ describe('resolved instance tree', () => {
       layers: [],
     });
 
-    expect(
-      resolveInstanceTreeResult({
-        pageId: PAGE_ID,
-        graph,
-        components,
-        instanceId: root.id,
-      }),
-    ).toEqual({ status: 'rejected' });
+    const result = resolveInstanceTreeResult({ pageId: PAGE_ID, graph, components, instanceId: root.id });
+    expect(result.status).toBe('resolved');
+    if (result.status !== 'resolved') throw new Error('missing occurrence');
+    const leaf = result.tree.layers.at(-1)!;
+    expect(leaf.layerPath).toHaveLength(1_100);
+    expect(leaf.layerPath.at(-1)).toBe('layer-1099');
+    expect(leaf.clipChain.length).toBeGreaterThanOrEqual(1_099);
+    expect(leaf.target.kind === 'instance-layer' && leaf.target.layerPath).toBe(leaf.layerPath);
+    const parent = result.tree.layers.at(-2)!;
+    expect(leaf.parentTarget?.kind === 'instance-layer' && leaf.parentTarget.layerPath).toBe(parent.layerPath);
   });
+
+  it('resolves a chain of 4096 nested component instances through the innermost layer', () => {
+    const graph = createStandaloneSceneGraph();
+    const depth = 4096;
+    // Component sources can live on another page. Build its read index directly
+    // so this resolver regression does not benchmark thousands of unrelated CRDT writes.
+    const nodes = new Map<string, BaseNode>();
+    const sets: BaseNode[] = [];
+    const variants: { setId: string; node: BaseNode }[] = [];
+    const childIds = new Map<string, string[]>();
+    for (let i = 0; i < depth; i++) {
+      const setId = `set-${i}`;
+      const variantId = `variant-${i}`;
+      const set = { ...createTestNode('frame', { componentSet: { defaultVariantId: variantId, variantAxes: [] } }), id: setId };
+      const variant = { ...createTestNode('frame', { componentVariant: { coordinates: {} } }), id: variantId, parentId: setId };
+      sets.push(set);
+      variants.push({ setId, node: variant });
+      nodes.set(setId, set);
+      nodes.set(variantId, variant);
+      const leaf = i + 1 === depth;
+      const id = leaf ? 'leaf' : `instance-${i + 1}`;
+      const child = createTestNode(leaf ? 'rect' : 'frame', {
+        componentLayer: { id: componentLayerId(id) },
+        ...(leaf ? {} : { instance: { componentSetId: `set-${i + 1}`, variantId: `variant-${i + 1}` } }),
+      });
+      nodes.set(id, { ...child, id, parentId: variantId });
+      childIds.set(setId, [variantId]);
+      childIds.set(variantId, [id]);
+    }
+    const source: ComponentSourceScene = {
+      getNode: id => nodes.get(id),
+      getChildIds: id => childIds.get(id) ?? [],
+      getChildren: id => (childIds.get(id) ?? []).map(child => nodes.get(child)!),
+      getDescendants: () => { throw new Error('occurrence projection must visit direct children'); },
+    };
+    const root = instance(graph, 'root', sets[0]!, variants[0]!.node, 0, 0);
+    const components = testComponentIndex(source, { sets, variants, layers: [] });
+    const tree = resolveInstanceTree({ pageId: PAGE_ID, graph, components, instanceId: root.id });
+    expect(tree?.layers).toHaveLength(depth);
+    const leaf = tree!.layers.at(-1)!;
+    expect(leaf.node.id).toBe('leaf');
+    expect(leaf.layerPath).toHaveLength(depth);
+    graph.destroy();
+  }, 30_000);
 
   it('honors a caller-owned aggregate occurrence work budget', () => {
     const graph = createStandaloneSceneGraph();

@@ -95,7 +95,7 @@ export function mountAgentCanvasPresentation(
       loader?: {
         start: number;
         generation: number;
-        placement: CanvasAnimationInstance['placement'] | undefined;
+        placement: Extract<CanvasAnimationInstance['placement'], { kind: 'screen' }> | undefined;
         opacity: number;
       };
     }
@@ -348,16 +348,17 @@ export function mountAgentCanvasPresentation(
       look: values.some((item) => item.clipId === 'look'),
     }));
   };
-  const updateLoader = () => {
-    if (hidden) {
-      publish();
-      return;
-    }
+  const updateLoaders = (): boolean => {
+    if (hidden) return false;
+    let changed = false;
     // Use the same resolved indicator that the renderer uses for hover.
     for (const [id, frame] of workingFrames) {
       const indicator = source.getWorkingIndicator(id);
       if (!indicator) {
-        if (frame.loader) frame.loader.placement = undefined;
+        if (frame.loader?.placement) {
+          frame.loader.placement = undefined;
+          changed = true;
+        }
         continue;
       }
       const loader = (frame.loader ??= {
@@ -367,6 +368,17 @@ export function mountAgentCanvasPresentation(
         opacity: indicator.opacity,
       });
       const { worldAnchor, offsetCssPx, angleRad } = indicator;
+      const previous = loader.placement;
+      if (
+        previous &&
+        previous.worldAnchor[0] === worldAnchor.x &&
+        previous.worldAnchor[1] === worldAnchor.y &&
+        previous.offsetCssPx[0] === offsetCssPx.x &&
+        previous.offsetCssPx[1] === offsetCssPx.y &&
+        previous.rotation === angleRad &&
+        loader.opacity === indicator.opacity
+      ) continue;
+      changed = true;
       loader.placement = {
         kind: 'screen',
         worldAnchor: [worldAnchor.x, worldAnchor.y],
@@ -379,13 +391,16 @@ export function mountAgentCanvasPresentation(
       };
       loader.opacity = indicator.opacity;
     }
-    publish();
+    return changed;
   };
   const updateChrome = () => {
     rebindPage();
     measureDevWork('agent.animation.working-frames', updateWorkingFrames);
     source.setWorkingFrames(hidden ? [] : [...workingFrames.keys()]);
-    measureDevWork('agent.animation.loader-and-publish', updateLoader);
+    measureDevWork('agent.animation.loader-and-publish', () => {
+      updateLoaders();
+      publish();
+    });
   };
   const tick = (now: number) => {
     raf = null;
@@ -800,7 +815,10 @@ export function mountAgentCanvasPresentation(
   });
   const offStore = source.store.subscribe(() => measureDevWork('agent.animation.activity-update', update));
   const offGeometry = source.subscribeGeometry(() => measureDevWork('agent.animation.geometry-update', updateGeometry));
-  const offFrameLabels = source.subscribeFrameLabels?.(updateLoader);
+  const offFrameLabels = source.subscribeFrameLabels?.(() => {
+    // A camera update can republish every container label while all agent placements stay fixed.
+    if (updateLoaders()) publish();
+  });
   const offRenderer = source.subscribeRenderer?.(() => {
     animations.rebind(true);
     updateChrome();

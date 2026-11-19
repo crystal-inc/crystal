@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
+import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { childrenOf, emptyDocument, restrictToRenderScope } from '../../src/model/document';
@@ -32,6 +33,25 @@ describe('fromWorkspace', () => {
     ]) {
       expect(fromWorkspaceRenderScope(doc, scope)).toEqual(restrictToRenderScope(full, scope));
     }
+  });
+
+  it('projects and prints a deeply nested frame without losing its innermost content', () => {
+    const graph = createStandaloneSceneGraph();
+    const pageId = 'deep';
+    const depth = 6000;
+    graph.batchUpdate(() => {
+      for (let i = 0; i < depth; i++) {
+        const node = createTestNode('frame');
+        node.id = String(i);
+        graph.addNode(node, i ? String(i - 1) : null);
+      }
+    });
+    const source = fromSceneGraph(graph, pageId, { ...emptyDocument(), pages: [{ id: pageId, name: pageId }] });
+    expect(source.nodes.size).toBe(depth);
+    const text = print(source);
+    expect(text).toContain(`id="${depth - 1}"`);
+    expect(text.match(/<\/Frame>/g)).toHaveLength(depth - 1);
+    graph.destroy();
   });
 
   it('projects pages, ordered nodes, text and tokens', async () => {

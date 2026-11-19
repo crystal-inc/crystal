@@ -455,7 +455,7 @@ const reasonOrdinal = new Map<GeometryDependencyEdge['reason'], number>(
 // neighbours above them. Every value stays a small integer.
 const QUANTITY_BITS = 4;
 const REASON_BITS = 4;
-const TARGET_SHIFT = QUANTITY_BITS * 2 + REASON_BITS + 1;
+const TARGET_STRIDE = 2 ** (QUANTITY_BITS * 2 + REASON_BITS + 1);
 
 /**
  * The outgoing edges of an index, keyed like a `Map` by `taskKey` and stored
@@ -507,13 +507,14 @@ export class PackedDependencyEdges
         entry.targets.push(target);
         entry.slots.set(target, slot);
       }
-      entry.codes.push(
+      const fields =
         quantityOrdinal.get(from)! |
-          (quantityOrdinal.get(to)! << QUANTITY_BITS) |
-          (reasonOrdinal.get(reason)! << (QUANTITY_BITS * 2)) |
-          ((backEdge ? 1 : 0) << (QUANTITY_BITS * 2 + REASON_BITS)) |
-          (slot << TARGET_SHIFT),
-      );
+        (quantityOrdinal.get(to)! << QUANTITY_BITS) |
+        (reasonOrdinal.get(reason)! << (QUANTITY_BITS * 2)) |
+        ((backEdge ? 1 : 0) << (QUANTITY_BITS * 2 + REASON_BITS));
+      // Bitwise operators truncate to 32 bits. Keep the target slot in the
+      // number's high bits so a container can address every indexed child.
+      entry.codes.push(slot * TARGET_STRIDE + fields);
     });
     for (const [source, { targets, codes }] of pending) {
       const record: (string | number)[] = [targets.length];
@@ -534,7 +535,7 @@ export class PackedDependencyEdges
       const start = 1 + (record[0] as number);
       const codes = record.slice(start) as number[];
       const targetRank = (code: number) => rank(
-        record[1 + (code >>> TARGET_SHIFT)] as string,
+        record[1 + Math.floor(code / TARGET_STRIDE)] as string,
         GEOMETRY_QUANTITIES[(code >>> QUANTITY_BITS) & mask]!,
       );
       const reason = (code: number) =>
@@ -554,7 +555,7 @@ export class PackedDependencyEdges
   }
 
   get(key: string): readonly GeometryDependencyEdge[] | undefined {
-    const separator = key.indexOf('\u0000');
+    const separator = key.lastIndexOf('\u0000');
     if (separator < 0) return undefined;
     const nodeId = key.slice(0, separator);
     const fromOrdinal = quantityOrdinal.get(
@@ -634,7 +635,7 @@ export class PackedDependencyEdges
       (edges ??= []).push({
         from,
         to: {
-          nodeId: record[1 + (code >>> TARGET_SHIFT)] as string,
+          nodeId: record[1 + Math.floor(code / TARGET_STRIDE)] as string,
           quantity: GEOMETRY_QUANTITIES[(code >>> QUANTITY_BITS) & quantityMask]!,
         },
         reason:
@@ -904,24 +905,30 @@ export function buildGeometryDependencyGraph(
 ): GeometryDependencyGraph {
   const { nodeIds, depthByNodeId, documentOrderByNodeId, outgoing, signatures } =
     collectGeometryDependencies(read, rootIds);
-  const { tasks, bottomUpRank, topDownRank } = orderedTasks(
-    nodeIds,
-    depthByNodeId,
-  );
-  outgoing.orderByTask((id, quantity) => {
-    const offset = bottomUpOffset.get(quantity);
-    return offset !== undefined
-      ? bottomUpRank.get(id)! + offset
-      : topDownRank.get(id)! + topDownOffset.get(quantity)!;
-  }, compareCodeUnits);
+  let pendingOrder: ReturnType<typeof orderedTasks> | undefined = orderedTasks(nodeIds, depthByNodeId);
+  const tasks = pendingOrder.tasks;
+  // A full solve consumes tasks directly. Capture topology immediately, and pay
+  // for adjacency ordering only if a planner (or inspector) actually reads it.
+  function orderedEdges() {
+    if (pendingOrder) {
+      const { bottomUpRank, topDownRank } = pendingOrder;
+      outgoing.orderByTask((id, quantity) => {
+        const offset = bottomUpOffset.get(quantity);
+        return offset !== undefined
+          ? bottomUpRank.get(id)! + offset
+          : topDownRank.get(id)! + topDownOffset.get(quantity)!;
+      }, compareCodeUnits);
+      pendingOrder = undefined;
+    }
+    return outgoing;
+  }
   return {
     tasks,
-    // Explicit enumeration is used for inspection. Projection and incremental
-    // planning only read the quantities or the packed outgoing adjacency.
     get edges() {
-      return tasks.flatMap((task) => outgoing.get(taskKey(task)) ?? []);
+      const edges = orderedEdges();
+      return tasks.flatMap((task) => edges.get(taskKey(task)) ?? []);
     },
-    outgoing,
+    get outgoing() { return orderedEdges(); },
     depthByNodeId,
     documentOrderByNodeId,
     edgeSignatureByNodeId: signatures,

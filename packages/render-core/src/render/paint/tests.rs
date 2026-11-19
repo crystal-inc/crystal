@@ -3331,6 +3331,116 @@ fn variant_child_drag_still_updates_instance_content() {
 }
 
 #[test]
+fn visible_instance_boxes_need_no_subtree_measurement_but_overflow_still_paints() {
+    use crate::render::text::{CachedText, TextLayoutProvider};
+    use crate::scene::shapes_pool::Aabb;
+    use std::cell::Cell;
+
+    struct CountBounds(Cell<usize>);
+    impl TextLayoutProvider for CountBounds {
+        fn layout(&self, _: u32) -> Option<&CachedText> {
+            None
+        }
+
+        fn instance_bounds(
+            &self,
+            _: (u64, u64),
+            _: u32,
+            _: Option<u32>,
+            measure: &dyn Fn() -> Option<Aabb>,
+        ) -> Option<Aabb> {
+            self.0.set(self.0.get() + 1);
+            measure()
+        }
+    }
+
+    for (instance_x, child_x) in [(0., 0.), (-20., 20.)] {
+        let mut pool = ShapesPool::new();
+        let mut library = frame(1, ROOT_PARENT, 0., 0., 1., 1., 0);
+        library.visible = false;
+        pool.upsert(library);
+        pool.upsert(frame(2, 1, 0., 0., 2., 2., 0));
+        pool.upsert(rect(3, 2, child_x, 0., 2., 2., 0xff0000ff));
+        pool.upsert(frame(4, ROOT_PARENT, 0., 0., 2., 2., 0));
+        pool.upsert(Shape {
+            id: 5,
+            parent: 4,
+            kind: Kind::Instance,
+            x: instance_x,
+            instance_variant: Some(2),
+            ..Shape::default()
+        });
+
+        let count = CountBounds(Cell::new(0));
+        let vp = test_viewport();
+        let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            0,
+            &pool,
+            &Modifiers::new(),
+            &vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &count,
+            &crate::render::programs::NoPrograms,
+            crate::render::lod::lod_flags_for(vp.scale),
+            false,
+            None,
+        );
+        assert_eq!(read_px(&mut surface, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(count.0.get(), usize::from(instance_x < 0.));
+    }
+}
+
+#[test]
+fn nested_instance_culling_follows_the_outer_occurrences_painted_footprint() {
+    use crate::delta::generated_layout_v2::{
+        INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, INSTANCE_OVERRIDE_CORE_FLAG_X,
+    };
+    let mut pool = ShapesPool::new();
+    let mut library = frame(1, ROOT_PARENT, 0., 0., 1., 1., 0);
+    library.visible = false;
+    pool.upsert(library);
+    pool.upsert(frame(2, 1, 0., 0., 2., 2., 0));
+    pool.upsert(frame(3, 1, 0., 0., 0.2, 0.2, 0));
+    pool.upsert(Shape {
+        id: 4,
+        parent: 2,
+        kind: Kind::Instance,
+        instance_variant: Some(3),
+        ..Shape::default()
+    });
+    pool.upsert(rect(5, 3, 0., 0., 0.2, 0.2, 0xff0000ff));
+    pool.upsert(Shape {
+        id: 6,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: -520.,
+        instance_variant: Some(2),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 42,
+            records: vec![InstanceNodeOverride {
+                source_id: 5,
+                scope: vec![4],
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_X | INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+                x: 520.,
+                width: 2.,
+                ..Default::default()
+            }],
+        }),
+        ..Shape::default()
+    });
+    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    let pixel = read_px(&mut surface, 0, 0);
+    assert!(
+        pixel[3] > 0 && pixel[0] == 255,
+        "inherited overflow pixel {pixel:?}"
+    );
+}
+
+#[test]
 fn instance_visibility_override_is_bidirectional() {
     const VISIBLE_DEF: u32 = 7;
 
