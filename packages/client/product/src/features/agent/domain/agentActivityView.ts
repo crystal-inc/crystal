@@ -170,9 +170,7 @@ export function buildAgentActivityView(
       block.items.some((item) => item.kind === 'tool' || item.kind === 'child'),
   );
   const liveWorkKey =
-    !finished &&
-    turn.phase !== 'paused' &&
-    lastWork > lastBoundary
+    !finished && turn.phase !== 'paused' && lastWork > lastBoundary
       ? work[lastWork]!.key
       : null;
   return {

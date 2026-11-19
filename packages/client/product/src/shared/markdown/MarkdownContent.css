@@ -24,7 +24,7 @@
   font-weight: 600;
 }
 
-.markdown-content :is(p, li) {
+.markdown-content p {
   white-space: pre-wrap;
 }
 
