@@ -1,4 +1,4 @@
-use super::paint_bounds::{PaintBoundsWalk, ProjectedNode};
+use super::paint_bounds::{world_paint_bounds, PaintBoundsWalk, ProjectedNode};
 use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
 use super::RenderState;
 use crate::render::instances::subtree_painted_outset_per_side;
@@ -247,7 +247,7 @@ pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode, 
         .pool
         .get(node.id)
         .expect("a projected node belongs to its source");
-    let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
+    let local_body = if matches!(shape.kind, Kind::Text) {
         text_paint_extent(
             shape.text.as_ref(),
             node.local.w,
@@ -257,10 +257,8 @@ pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode, 
     } else {
         [0.0, 0.0, node.local.w, node.local.h]
     };
-    let [l, t, r, b] = subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
-    let aabb = node
-        .world
-        .map_rect_aabb_ltrb(body_l - l, body_t - t, body_r + r, body_b + b);
+    let reach = subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
+    let aabb = world_paint_bounds(&node.world, local_body, reach);
     let [x, y] = node.ancestor_filter_support;
     Bounds {
         x: aabb.x - x,

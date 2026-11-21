@@ -37,7 +37,7 @@ export interface ResolveSceneTargetInput {
 export interface ResolvedSceneTarget {
   readonly target: SceneTarget;
   readonly node: BaseNode;
-  /** Actual source variant of a nested occurrence, including component swaps. */
+  /** Actual source variant of this instance occurrence, including nested swaps. */
   readonly activeVariant?: BaseNode;
   readonly sourceNode: BaseNode;
   readonly rootInstance: BaseNode | undefined;

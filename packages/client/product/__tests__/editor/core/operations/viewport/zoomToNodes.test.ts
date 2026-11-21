@@ -89,6 +89,28 @@ describe('zoomToNodes', () => {
 });
 
 describe('zoomToNodes page lookup', () => {
+  it('reveals a surviving frame when another requested frame was deleted from an earlier Compact page', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `zoom-deleted-${crypto.randomUUID()}`,
+      backend: 'compact',
+    });
+    try {
+      const first = doc.getPages()[0]!;
+      const second = doc.getPage(doc.addPage('Second'))!;
+      const removed = createNode('frame');
+      const surviving = createNode('frame');
+      first.sceneGraph.addNode(removed);
+      second.sceneGraph.addNode(surviving);
+      first.sceneGraph.removeNode(removed.id);
+      useActivePageStore.getState().setActivePageId(first.id);
+
+      expect(zoomToNodes(doc, [removed.id, surviving.id], mainCanvasViewState)).toBe(true);
+      expect(useActivePageStore.getState().activePageId).toBe(second.id);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('reads only the owning page among many', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `zoom-many-${crypto.randomUUID()}`,

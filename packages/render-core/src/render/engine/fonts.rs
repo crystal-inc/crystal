@@ -1,8 +1,8 @@
 use super::delta::{stale_variants, invalidate_variants_and_repaint_instances};
 use super::resources::pinned_fonts::{FontKey, FontRegistration};
+use super::paint_bounds::resource_paint_bounds;
 use super::tiles::{drop_tile, update_subtree_tiles};
 use super::RenderState;
-use crate::render::effects::painted_outset;
 use crate::scene::shape::Kind;
 use crate::text::fonts::font_family_alias;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, Bounds, Tile};
@@ -22,8 +22,9 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
     // Collect world regions of every text node whose doc references this family.
     let mut regions: Vec<Bounds> = Vec::new();
     let mut affected: HashSet<u32> = HashSet::new();
-    let ids: Vec<u32> = state.pool.ids().collect();
-    for id in ids {
+    let committed = crate::scene::modifiers::Modifiers::default();
+    let raster_modifiers = if state.tiles_use_committed_geometry() { &committed } else { &state.modifiers };
+    for id in state.pool.ids() {
         let Some(shape) = state.pool.get(id) else {
             continue;
         };
@@ -39,15 +40,9 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
             continue;
         }
         affected.insert(id);
-        let reach = state.pool.get(id).map(painted_outset).unwrap_or(0.0);
-        if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
-            let aabb = aabb.outset(reach);
-            regions.push(Bounds {
-                x: aabb.x,
-                y: aabb.y,
-                w: aabb.w,
-                h: aabb.h,
-            });
+        // Read the old glyph ink before evicting its layout.
+        if let Some(aabb) = resource_paint_bounds(&state.pool, raster_modifiers, shape, &state.text_layouts()) {
+            regions.push(Bounds { x: aabb.x, y: aabb.y, w: aabb.w, h: aabb.h });
         }
     }
 

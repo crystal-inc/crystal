@@ -494,6 +494,7 @@ describe('resolved instance tree', () => {
       instanceId: root.id,
     })!;
 
+    expect(cold.root.activeVariant).toBe(graph.getNode(variant.id));
     expect(cold.root.node.components.transform).toMatchObject({
       width: 40,
       height: 30,

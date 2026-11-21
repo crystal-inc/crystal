@@ -416,6 +416,43 @@ it('collects distinct overridden fonts and source images from two cross-page occ
   }
 });
 
+it('uses explicit instance fills when the source changes or becomes unavailable', async () => {
+  const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'preview-explicit-fill' });
+  try {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const imageFill = (imageHash: string) => ({
+      paint: { type: 'image' as const, imageHash, scaleMode: 'fill' as const },
+      visible: true,
+      opacity: 1,
+    });
+    const variant = createNode('frame', {
+      componentVariant: { coordinates: {} },
+      fills: { fills: [imageFill('unused-image')] },
+    });
+    const set = createNode('frame', {
+      componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    const page = doc.getPage(doc.addPage('Instances'))!;
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: variant.components.transform,
+    });
+    instance.components.fills = { fills: [imageFill('own-image')] };
+    page.sceneGraph.addNode(instance);
+    const bytes = new Uint8Array([1, 2, 3]);
+    doc.addImage('own-image', bytes);
+    const images = async () => (await collectPreviewResources(doc, page, fontSource())).images;
+    expect(await images()).toEqual([{ src: 'own-image', bytes }]);
+    graph.removeNode(set.id);
+    expect(await images()).toEqual([{ src: 'own-image', bytes }]);
+  } finally {
+    await doc.destroy();
+  }
+});
+
 it('requires component context when collecting a page with instances', async () => {
   const graph = createStandaloneSceneGraph();
   graph.addNode(
