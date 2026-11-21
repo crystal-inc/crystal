@@ -1,6 +1,7 @@
-import type {
-  AgentSessionEvent,
-  AgentCanvasActivity,
+import {
+  isCodeWorkActivityId,
+  type AgentSessionEvent,
+  type AgentCanvasActivity,
 } from '@repo/api-contracts';
 import type { Point } from '@repo/engine/geometry';
 import type { AgentTimelineEvent } from '../domain/agentTimeline';
@@ -39,6 +40,7 @@ export interface AgentCanvasRun {
   readonly assignedFrameIds?: readonly string[];
   readonly frameWork?: boolean;
   readonly codeWork?: boolean;
+  readonly codeWorkTargets?: readonly { pageId: string; nodeId: string }[];
   readonly pageIds: readonly string[];
   readonly frameTargets?: readonly { pageId: string; nodeId: string }[];
 }
@@ -199,10 +201,14 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
     const frameTargets = run.frameTargets?.filter(
       (target) => !delegated.has(target.nodeId),
     );
+    const codeWorkTargets = run.codeWorkTargets?.filter(
+      (target) => !delegated.has(target.nodeId),
+    );
     runs.set(run.key, {
       ...run,
       frameIds,
       frameTargets,
+      codeWorkTargets,
       assignedFrameIds: run.assignedFrameIds?.filter(
         (id) => !delegated.has(id),
       ),
@@ -285,6 +291,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
             frameTargets: previous?.frameTargets,
             frameWork: previous?.frameWork,
             ...(previous?.codeWork && { codeWork: true }),
+            codeWorkTargets: previous?.codeWorkTargets,
           });
       } else if (
         payload.kind === 'turn.completed' ||
@@ -350,6 +357,20 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         retireWorking(owner, payload.toolCallId);
       } else if (payload.kind === 'canvas.activity') {
         const run = runs.get(owner);
+        if (isCodeWorkActivityId(payload.activityId)) {
+          const pageId = payload.pageId;
+          if (run && payload.phase === 'started') {
+            setRun({
+              ...run,
+              codeWork: true,
+              codeWorkTargets: pageId
+                ? payload.nodeIds.map((nodeId) => ({ pageId, nodeId }))
+                : [],
+            });
+            publish();
+          }
+          return;
+        }
         const establishesWork =
           payload.operation !== 'read' && payload.phase !== 'completed';
         if (establishesWork && payload.operation === 'edit') {

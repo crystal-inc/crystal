@@ -70,7 +70,7 @@ export type AgentChatItemView =
       changedIds: readonly string[];
       lookAssetRefs: readonly string[];
       name: string;
-      projectActivity?: 'check' | 'setup' | 'preview' | 'action';
+      projectActivity?: 'check' | 'detail' | 'preview' | 'action';
       photoAttribution: Readonly<{ credit: string; pageUrl: string }> | null;
       photoAttributions?: readonly Readonly<AgentPhotoAttribution>[];
       subagents: readonly Extract<AgentChatItemView, { kind: 'child' }>[];
@@ -182,7 +182,7 @@ type TimelineTool = Extract<AgentTimelineItem, { kind: 'tool' }>;
 export function isProjectToolDetail(
   item: Extract<AgentChatItemView, { kind: 'tool' }>,
 ): boolean {
-  return item.projectActivity === 'check' || item.projectActivity === 'setup';
+  return item.projectActivity === 'check' || item.projectActivity === 'detail';
 }
 
 function projectPreviewOutcomes(items: readonly AgentTimelineItem[]) {
@@ -213,8 +213,14 @@ function codeProjectChatTool(
   const [action, outcome, attempt] = item.subject?.split(':') ?? [];
   if (action === 'get' || action === 'list')
     return { projectActivity: 'check' as const };
-  if (action === 'set_preview_command' || action === 'register_preview_process')
-    return { projectActivity: 'setup' as const };
+  if (
+    action === 'set_preview_command' ||
+    action === 'register_preview_process' ||
+    action === 'get_sync' ||
+    action === 'save_sync' ||
+    action === 'remove_sync'
+  )
+    return { projectActivity: 'detail' as const };
   if (action !== 'open_preview') return { projectActivity: 'action' as const };
   const settled =
     outcome === 'waiting' && attempt ? outcomes.get(attempt) : undefined;

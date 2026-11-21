@@ -32,8 +32,9 @@ export function useCodeCanvasWork(
     for (const run of runs) {
       const sessionId = run.taskSessionId;
       if ((!run.codeWork && !run.frameWork) || !sessionId) continue;
-      const ids = run.frameTargets
-        ? run.frameTargets
+      const targets = run.codeWorkTargets ?? run.frameTargets;
+      const ids = targets
+        ? targets
             .filter((target) => target.pageId === pageId)
             .map((target) => target.nodeId)
         : (run.assignedFrameIds ??

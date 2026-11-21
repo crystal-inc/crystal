@@ -2033,6 +2033,7 @@ it.each([
     connected: false,
     sameAttempt: false,
     replacement: false,
+    alreadyInCode: true,
     view: 'Canvas',
   },
   {
@@ -2041,6 +2042,7 @@ it.each([
     connected: false,
     sameAttempt: true,
     replacement: false,
+    alreadyInCode: true,
     view: 'Preview',
   },
   {
@@ -2050,6 +2052,7 @@ it.each([
     sameAttempt: true,
     replacement: false,
     browserCard: true,
+    alreadyInCode: true,
     view: 'Preview',
   },
   {
@@ -2059,6 +2062,7 @@ it.each([
     sameAttempt: false,
     replacement: false,
     browserCard: true,
+    alreadyInCode: true,
     view: 'Canvas',
   },
   {
@@ -2067,14 +2071,33 @@ it.each([
     connected: true,
     sameAttempt: true,
     replacement: false,
+    alreadyInCode: true,
     view: 'Preview',
   },
   {
-    label: 'a matching ready attempt while Code is active',
+    label: 'a ready project preview card while Design is active',
     attemptId: 'ready-attempt',
     connected: true,
     sameAttempt: true,
     replacement: false,
+    browserCard: true,
+    view: 'Design',
+  },
+  {
+    label: 'a historical ready project preview card while Design is active',
+    attemptId: 'ready-attempt',
+    connected: true,
+    sameAttempt: true,
+    replacement: false,
+    view: 'Design',
+  },
+  {
+    label: 'a project-linked browser card without an attempt in Code',
+    attemptId: undefined,
+    connected: true,
+    sameAttempt: true,
+    replacement: false,
+    browserCard: true,
     alreadyInCode: true,
     view: 'Preview',
   },
@@ -2084,10 +2107,11 @@ it.each([
     connected: true,
     sameAttempt: true,
     replacement: true,
+    alreadyInCode: true,
     view: 'Canvas',
   },
 ])(
-  'opens $view from $label without requesting startup',
+  'shows $view after clicking $label without requesting startup',
   async ({
     attemptId,
     connected,
@@ -2220,7 +2244,7 @@ it.each([
                     true,
                     true,
                   );
-                  mode.setMode('design');
+                  mode.focusCanvas();
                 }}
               >
                 Save previous preview
@@ -2261,7 +2285,9 @@ it.each([
               references: browserCard
                 ? [
                     'code-project:admin',
-                    `code-project-preview-attempt:${attemptId}`,
+                    ...(attemptId
+                      ? [`code-project-preview-attempt:${attemptId}`]
+                      : []),
                   ]
                 : [],
             }}
@@ -2305,7 +2331,11 @@ it.each([
     await userEvent
       .setup()
       .click(screen.getByRole('button', { name: openLabel }));
-    if (attemptId && (!sameAttempt || replacement)) {
+    if (view === 'Design') {
+      expect(
+        await screen.findByText('Open Code mode to view this project preview.'),
+      ).toBeTruthy();
+    } else if (attemptId && (!sameAttempt || replacement)) {
       const status = await screen.findByText(
         'This preview attempt is no longer running.',
       );
@@ -2314,8 +2344,15 @@ it.each([
     await waitFor(() =>
       expect(screen.getByLabelText('Code view').textContent).toBe(view),
     );
-    expect(onOpenCodeMode).toHaveBeenCalledTimes(alreadyInCode ? 0 : 1);
-    if (sameAttempt && !replacement) {
+    expect(onOpenCodeMode).toHaveBeenCalledTimes(
+      attemptId || browserCard ? 0 : 1,
+    );
+    if (view === 'Design') {
+      expect(reads).toBe(0);
+      expect(create).not.toHaveBeenCalled();
+    } else if (browserCard && !attemptId) {
+      expect(reads).toBeGreaterThanOrEqual(1);
+    } else if (sameAttempt && !replacement) {
       expect(reads).toBeGreaterThanOrEqual(2);
     } else if (attemptId) {
       expect(reads).toBe(replacement ? 2 : 1);

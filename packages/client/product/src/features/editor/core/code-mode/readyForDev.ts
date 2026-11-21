@@ -1,5 +1,10 @@
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { transact, type SceneGraphLike } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
+import {
+  runWorkspaceAction,
+  submitWorkspaceCommand,
+} from '../workspace/workspaceActions';
 
 const pluginId = 'crystal.design';
 const key = 'ready-for-dev';
@@ -9,11 +14,15 @@ export function isReadyForDev(document: WorkspaceDoc, id: string): boolean {
 }
 
 export function toggleReadyForDev(document: WorkspaceDoc, id: string): void {
+  writeReadyForDev(document, id, !isReadyForDev(document, id));
+}
+
+function writeReadyForDev(document: WorkspaceDoc, id: string, ready: boolean) {
   const result = document.pluginData.writePrivate({
     targetId: id,
     pluginId,
     key,
-    value: isReadyForDev(document, id) ? '' : 'true',
+    value: ready ? 'true' : '',
   });
   if (!result.ok) throw new Error(result.error.kind);
 }
@@ -32,6 +41,74 @@ export function readyForDevCandidates(graph: SceneGraphLike | null): string[] {
   };
   visit(graph.getRootIds());
   return ids;
+}
+
+export class ReadyForDevTargetError extends Error {}
+
+/** Sets the explicit state of eligible frames and sections on one page. */
+export function setReadyForDev(
+  document: WorkspaceDoc,
+  input: { pageId: string; nodeIds: readonly string[]; readyForDev: boolean },
+  signal: AbortSignal,
+) {
+  const { pageId, readyForDev } = input;
+  const nodeIds = [...new Set(input.nodeIds)];
+  const readTargets = () => {
+    signal.throwIfAborted();
+    assertWorkspaceCanEdit(document);
+    const page = document.getPage(pageId);
+    if (!page) throw new ReadyForDevTargetError('The page is unavailable.');
+    const graph = page.sceneGraph;
+    const candidates = new Set(readyForDevCandidates(graph));
+    const frames = nodeIds.map((nodeId) => {
+      const node = graph.getNode(nodeId);
+      if (!node || !candidates.has(nodeId))
+        throw new ReadyForDevTargetError(
+          'Each target must be a visible frame or section eligible for Ready for dev on this page.',
+        );
+      return {
+        nodeId,
+        name: node.name,
+        readyForDev,
+        changed: isReadyForDev(document, nodeId) !== readyForDev,
+      };
+    });
+    // Yjs allows page-local node IDs, but the Ready for dev plugin keys use document-wide IDs.
+    if (
+      document.backend === 'yjs' &&
+      document
+        .getPages()
+        .some(
+          (other) =>
+            other.id !== pageId &&
+            nodeIds.some((id) => other.sceneGraph.getNode(id)),
+        )
+    )
+      throw new ReadyForDevTargetError(
+        'A target ID is also used on another page.',
+      );
+    return frames;
+  };
+
+  return submitWorkspaceCommand(document, () => {
+    const frames = readTargets();
+    if (!frames.some((frame) => frame.changed)) return { pageId, frames };
+    return runWorkspaceAction(
+      document,
+      readyForDev ? 'Mark as Ready for dev' : 'Remove Ready for dev',
+      () => {
+        // Revalidate after the action queue admits the write.
+        const frames = readTargets();
+        transact(document.ydoc, document, () => {
+          for (const frame of frames)
+            if (frame.changed)
+              writeReadyForDev(document, frame.nodeId, readyForDev);
+        });
+        signal.throwIfAborted();
+        return { pageId, frames };
+      },
+    );
+  });
 }
 
 export interface ReadyForDevScope {

@@ -1,10 +1,17 @@
 import { z } from 'zod';
+import { z as z4 } from 'zod/v4';
 import {
   MAX_PROGRAM_COMPILE_MESSAGE_CHARS,
   validateProgramDefinition,
   type ProgramDefinition,
 } from '@repo/paint';
 import { AgentCanvasCommitReceiptSchema } from '../agent/canvas-commit';
+import {
+  ReadyForDevInputSchema,
+  ReadyForDevResultSchema,
+  type ReadyForDevInput,
+  type ReadyForDevResult,
+} from '../agent/code-work';
 import { RealtimeAuthorSchema } from '../workspace-realtime/author';
 import {
   HostedAgentDocumentHeadSchema,
@@ -288,6 +295,7 @@ export const LOCAL_AGENT_EDITOR_TIMEOUTS = {
   browserMs: 35_000,
   importCodeViewsMs: 180_000,
   projectPreviewMs: 35_000,
+  readyForDevMs: 10_000,
   imageSearchMs: 20_000,
   compileProgramsMs: 15_000,
 } as const;
@@ -402,6 +410,14 @@ export const LocalAgentEditorRequestSchema = z.discriminatedUnion('op', [
       operationId: BrowserCallSchema.shape.operationId,
     })
     .strict(),
+  z.strictObject({
+    op: z.literal('ready-for-dev'),
+    documentId: LocalAiIdSchema,
+    libraryId: LocalAiIdSchema.optional(),
+    input: z.custom<ReadyForDevInput>(
+      (value) => ReadyForDevInputSchema.safeParse(value).success,
+    ),
+  }),
   z
     .object({
       op: z.literal('project-preview'),
@@ -671,6 +687,10 @@ export type LocalAgentCompileProgramsResult = z.infer<
   typeof LocalAgentCompileProgramsResultSchema
 >;
 
+const readyForDevEditorResult = ReadyForDevResultSchema.extend({
+  op: z4.literal('ready-for-dev'),
+});
+
 export const LocalAgentEditorResultSchema = z.union([
   z
     .object({
@@ -701,6 +721,9 @@ export const LocalAgentEditorResultSchema = z.union([
   LocalAgentImageSearchResultSchema,
   LocalAgentBrowserResultSchema,
   LocalAgentProjectPreviewResultSchema,
+  z.custom<ReadyForDevResult & { op: 'ready-for-dev' }>(
+    (value) => readyForDevEditorResult.safeParse(value).success,
+  ),
   LocalAgentGeometryResultSchema,
   LocalAgentRenderResultSchema,
   LocalAgentCaptureResultSchema,

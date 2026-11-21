@@ -138,16 +138,25 @@ function WorkspaceAction({
         return normalizeBrowserUrl(runtime.url);
       }
     : undefined;
-  const openCodePreview = async (
-    projectId?: string,
+  const openProjectPreview = async (
+    projectId: string,
     previewAttemptId?: string,
   ) => {
-    if (!editor?.isCodePresentationActive() || !projectId || !previewAttemptId)
-      onOpenCodeMode?.();
-    const host = getClientHost().localAi;
-    if (!editor || !projectId || !previewAttemptId || !host?.codeProject)
-      return;
     const session = currentProjectSession();
+    if (!previewAttemptId) {
+      const opened = await tabs.openCodeProject(
+        { id: projectId, workspaceId: document.id },
+        undefined,
+        () => assertProjectSession(session),
+      );
+      if (!opened) throw new Error('The project preview could not be opened.');
+      return;
+    }
+    if (!editor?.isCodePresentationActive())
+      throw new Error('Open Code mode to view this project preview.');
+    const host = getClientHost().localAi;
+    if (!host?.codeProject)
+      throw new Error('This project preview is unavailable on this device.');
     const activation = editor.getCodeActivationRevision();
     const isCurrent = () =>
       getCurrentDoc() === document &&
@@ -208,7 +217,9 @@ function WorkspaceAction({
     assertCurrentDocument();
     switch (action.type) {
       case 'open-code-mode':
-        await openCodePreview(action.projectId, action.previewAttemptId);
+        if (action.projectId && action.previewAttemptId)
+          await openProjectPreview(action.projectId, action.previewAttemptId);
+        else onOpenCodeMode?.();
         return;
       case 'open-design-mode':
         onOpenDesignMode?.();
@@ -223,21 +234,8 @@ function WorkspaceAction({
         return;
       }
       case 'open-browser': {
-        if (projectId && previewAttemptId) {
-          if (!onOpenCodeMode)
-            throw new Error('Open this project in Code to view the preview.');
-          await openCodePreview(projectId, previewAttemptId);
-          return;
-        }
         if (projectId) {
-          const session = currentProjectSession();
-          const opened = await tabs.openCodeProject(
-            { id: projectId, workspaceId: document.id },
-            undefined,
-            () => assertProjectSession(session),
-          );
-          if (!opened)
-            throw new Error('The project preview could not be opened.');
+          await openProjectPreview(projectId, previewAttemptId);
         } else if (!tabs.openBrowserPreview(action.url)) {
           throw new Error('The browser is unavailable.');
         }

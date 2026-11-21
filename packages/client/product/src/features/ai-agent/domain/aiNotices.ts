@@ -438,8 +438,14 @@ const PROJECT_ACTIVITY_LABELS: ReadonlyMap<string, ActivityLabels> = new Map([
   ['list', { running: 'Checking projects', completed: 'Checked projects' }],
   ['get', { running: 'Checking project', completed: 'Checked project' }],
   ['get_sync', { running: 'Checking code mappings', completed: 'Checked code mappings' }],
-  ['save_sync', { running: 'Saving code mapping', completed: 'Saved code mapping' }],
-  ['remove_sync', { running: 'Removing code mapping', completed: 'Removed code mapping' }],
+  [
+    'save_sync',
+    { running: 'Saving code mapping', completed: 'Code mapping request finished' },
+  ],
+  [
+    'remove_sync',
+    { running: 'Removing code mapping', completed: 'Code mapping request finished' },
+  ],
   [
     'set_preview_command',
     { running: 'Configuring preview', completed: 'Saved preview settings' },
@@ -465,6 +471,11 @@ export const PROJECT_ACTIVITY_LABEL = 'Project activity';
 function codeProjectLabel(subject: string | null, status: AgentToolCardStatus) {
   const [action, outcome] = subject?.split(':') ?? [];
   if (status === 'completed') {
+    if (action === 'save_sync' || action === 'remove_sync') {
+      if (outcome === 'in_sync') return 'Code is in sync';
+      if (outcome === 'out_of_sync') return 'Code is out of sync';
+      if (outcome === 'unmapped') return 'No code mapping';
+    }
     if (action === 'open_preview') {
       if (outcome === 'ready') return 'Preview ready';
       if (outcome === 'waiting') return 'Waiting for preview';
@@ -482,6 +493,38 @@ function codeProjectLabel(subject: string | null, status: AgentToolCardStatus) {
     : PROJECT_ACTIVITY_LABEL;
 }
 
+function beginWorkLabel(
+  subject: string | null,
+  count: number,
+  status: AgentToolCardStatus,
+): string {
+  if (subject === 'code:ready' && status === 'completed')
+    return `Started code work · ${readyForDevLabel('ready', count, status)}`;
+  const work = subject === 'code' ? 'code work' : 'work';
+  if (status !== 'completed') return `Starting ${work}`;
+  return count > 0
+    ? `Started ${work} on ${countWithNoun(count, ['layer', 'layers'])}`
+    : `Started ${work}`;
+}
+
+function readyForDevLabel(
+  subject: string | null,
+  count: number,
+  status: AgentToolCardStatus,
+): string {
+  const layers = count ? countWithNoun(count, ['layer', 'layers']) : 'layers';
+  if (status === 'completed') {
+    if (subject === 'ready') return `Marked ${layers} as ready for dev`;
+    if (subject === 'not_ready') return `Cleared ready for dev on ${layers}`;
+    if (subject === 'already_ready') return `${layers} already ready for dev`;
+    if (subject === 'already_not_ready') return `Ready for dev already off on ${layers}`;
+    return count > 0 ? 'Updated ready for dev' : 'Ready for dev activity';
+  }
+  if (subject === 'ready') return `Marking ${layers} as ready for dev`;
+  if (subject === 'not_ready') return `Clearing ready for dev on ${layers}`;
+  return 'Updating ready for dev';
+}
+
 /** A tool card's one-line title, from the event's structured facts. */
 export function agentToolCardLabel(
   input: Readonly<{
@@ -494,6 +537,10 @@ export function agentToolCardLabel(
 ): string {
   if (input.name === 'code_project')
     return codeProjectLabel(input.subject, input.status);
+  if (input.name === 'begin_work')
+    return beginWorkLabel(input.subject, input.count, input.status);
+  if (input.name === 'set_ready_for_dev')
+    return readyForDevLabel(input.subject, input.count, input.status);
   if (input.name === 'manage_agents') return agentManagementLabel(input);
   if (input.name === 'browser')
     return input.hasPreview && input.status === 'completed'
