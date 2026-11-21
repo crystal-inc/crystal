@@ -367,7 +367,7 @@ it('certifies an ordinary text edit from the nodes it touched, without re-projec
   );
   const session = createIsolatedGeometrySession();
   const create = vi.spyOn(WorkspaceDoc, 'createEphemeral');
-  const project = vi.spyOn(format, 'fromWorkspaceRenderScope');
+  const project = vi.spyOn(format, 'fromUnambiguousWorkspaceRenderScope');
   try {
     expect(await session.measure(inputs[0], deps)).toEqual(expected[0]);
     project.mockClear();
@@ -404,6 +404,22 @@ it('re-measures retained text only when the measuring provider changes', async (
       }),
     });
     expect(measureText).toHaveBeenCalledTimes(first * 2);
+  } finally {
+    await session.dispose();
+  }
+});
+
+it.each([
+  { rootIds: [], before: '<Frame id="a"><Rect id="b"/></Frame>', after: '<Frame id="a"/><Rect id="b"/>' },
+  { rootIds: ['a', 'b'], before: '<Frame id="a"/><Frame id="b"/>', after: '<Frame id="b"/><Frame id="a"/>' },
+  { rootIds: ['a', 'b'], before: '<Frame id="root"><Rect id="a"/><Rect id="b"/></Frame>', after: '<Frame id="root"><Rect id="b"/><Rect id="a"/></Frame>' },
+])('measures current page membership and paint order after editing $before', async ({ rootIds, before, after }) => {
+  const session = createIsolatedGeometrySession();
+  try {
+    for (const body of [before, after]) {
+      const input = { ...request(await exported(body, rootIds)), rootIds };
+      expect(await session.measure(input, deps)).toEqual(await measureIsolatedGeometry(input, deps));
+    }
   } finally {
     await session.dispose();
   }

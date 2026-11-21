@@ -19,7 +19,8 @@
 use skia_safe::{EncodedImageFormat, Matrix};
 
 use crate::export::framing::ExportFraming;
-use crate::render::instances::subtree_painted_outset;
+use crate::render::effects::painted_outset_per_side;
+use crate::render::instances::{instance_variant_footprint, resolved_painted_outset};
 use crate::render::text::{text_paint_extent, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
@@ -148,7 +149,9 @@ pub(super) fn raster_export_format_supported(format: u32) -> bool {
 /// clipped by the export edge. v1 clips to the node's own box (`contentsOnly =
 /// true`): the framing is the node's transform box, so a child that overflows is
 /// cut by the surface edge. With `contents_only = false`, the visual bounds of
-/// every descendant are unioned iteratively. `None` when the id is unknown or
+/// every descendant are unioned iteratively, including the directional footprint
+/// of each instance's variant in the instance's own coordinate system.
+/// `None` when the id is unknown or
 /// the resulting box is degenerate (≤ 0 in either axis).
 ///
 /// A TEXT node contributes `text_paint_extent` rather than its transform box:
@@ -180,24 +183,31 @@ pub(super) fn export_bounds(
             continue;
         };
         let Some(shape) = pool.get(nid) else { continue };
-        let node_aabb = pool.parent_world_affine(nid, modifiers).map(|parent| {
-            let eff = modifiers.effective_local(shape);
-            let [l, t, r, b] = if matches!(shape.kind, Kind::Text) {
-                text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
-            } else {
-                [0.0, 0.0, eff.w, eff.h]
-            };
-            // The LOCAL rect is mapped by the node's own world affine, so a
-            // rotated / skewed / mirrored text node frames around where its marks
-            // actually land rather than around an upright rectangle beside them.
-            parent.concat(&local_affine(&eff)).map_rect_aabb_ltrb(l, t, r, b)
-        });
-        let reach = if contents_only {
-            crate::render::instances::resolved_painted_outset(pool, shape)
+        let Some(parent) = pool.parent_world_affine(nid, modifiers) else { continue };
+        let eff = modifiers.effective_local(shape);
+        let world = parent.concat(&local_affine(&eff));
+        let [l, t, r, b] = if matches!(shape.kind, Kind::Text) {
+            text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
         } else {
-            subtree_painted_outset(pool, shape, modifiers, text_layout)
+            [0., 0., eff.w, eff.h]
         };
-        if let Some(aabb) = node_aabb.map(|b| b.outset(reach)) {
+        let variant = if contents_only {
+            None
+        } else {
+            instance_variant_footprint(pool, shape, modifiers, text_layout)
+        };
+        let body = if variant.is_some() {
+            let [left, top, right, bottom] = painted_outset_per_side(shape);
+            world.map_rect_aabb_ltrb(l - left, t - top, r + right, b + bottom)
+        } else {
+            world.map_rect_aabb_ltrb(l, t, r, b).outset(resolved_painted_outset(pool, shape))
+        };
+        // The occurrence and its natural-sized variant have distinct boxes.
+        // Project each before union so a rotated overflow only grows the sides it reaches.
+        let variant = variant.map(|rect| {
+            world.map_rect_aabb_ltrb(rect.left, rect.top, rect.right, rect.bottom)
+        });
+        for aabb in std::iter::once(body).chain(variant) {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
                     None => (aabb.x, aabb.y, aabb.x + aabb.w, aabb.y + aabb.h),

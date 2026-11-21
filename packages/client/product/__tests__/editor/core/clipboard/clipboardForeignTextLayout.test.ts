@@ -441,6 +441,29 @@ it('measures with the faces of copy time when a slot is replaced after the copy'
   expect(face()).toBe(1);
 });
 
+it.each(['same file', 'different file'] as const)(
+  'measures overlapping pastes with each canvas in the %s and reuses its result',
+  async (scenario) => {
+    const source = await documentState('overlap-source');
+    const first = await documentState('overlap-first');
+    const second = scenario === 'same file' ? first : await documentState('overlap-second');
+    const { instances } = await labelledSet(source);
+    const { snapshot } = copyRoots(source, [instances[0]!.id]);
+    const small = contentMetrics(() => 1);
+    const large = contentMetrics(() => 2);
+    const [a, b] = await Promise.all([
+      paste(first, snapshot, small),
+      paste(second, snapshot, large),
+    ]);
+    const height = (nodes: readonly BaseNode[]) =>
+      nodes.find((node) => node.type === 'text')!.components.transform.height;
+    expect(height(b)).toBeGreaterThan(height(a));
+    await paste(first, snapshot, small);
+    expect(small.measureText).toHaveBeenCalledTimes(1);
+    expect(large.measureText).toHaveBeenCalledTimes(1);
+  },
+);
+
 it('resolves the copied occurrences for their exact resources past the superset budget', async () => {
   const source = await documentState('superset-budget-source');
   const variant = createNode('frame');
