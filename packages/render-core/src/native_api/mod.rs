@@ -103,7 +103,7 @@ use messages::Msg;
 use present_metrics::PresentRecorder;
 #[cfg(test)]
 use r#loop::{
-    autonomous_frame_due, receive_strategy, render_until_full, reply_empty_to_unready_readback,
+    autonomous_frame, receive_strategy, render_until_full, reply_empty_to_unready_readback,
     run_thread, ReceiveStrategy,
 };
 #[cfg(test)]
@@ -147,38 +147,28 @@ mod protocol_tests {
 
     #[test]
     fn animation_demand_obeys_native_drive_resource_and_drawable_policy() {
+        use super::animation_pacing::FrameAdmission::{Ready, Wait, WaitUntil};
         let clock = Some(FrameDemand::Clock);
-        assert!(autonomous_frame_due(clock, |_| true, true, RenderDrivePolicy::Autonomous));
-        assert!(!autonomous_frame_due(clock, |_| true, false, RenderDrivePolicy::Autonomous));
-        assert!(!autonomous_frame_due(clock, |_| true, true, RenderDrivePolicy::Explicit));
-        assert!(!autonomous_frame_due(None, |_| true, true, RenderDrivePolicy::Autonomous));
-        // Owed work refused display credit does not make a frame due.
-        assert!(!autonomous_frame_due(
-            Some(FrameDemand::Continuation),
-            |_| false,
-            true,
-            RenderDrivePolicy::Autonomous
-        ));
+        let due = autonomous_frame(clock, Ready, true, RenderDrivePolicy::Autonomous);
+        assert_eq!(due, Ready(FrameDemand::Clock));
+        let deadline = std::time::Instant::now();
+        for (demand, active, policy) in [
+            (clock, false, RenderDrivePolicy::Autonomous),
+            (clock, true, RenderDrivePolicy::Explicit),
+            (None, true, RenderDrivePolicy::Autonomous),
+        ] {
+            let decision = autonomous_frame(demand, |_| WaitUntil(deadline), active, policy);
+            assert_eq!(decision, Wait);
+        }
         assert_eq!(
-            receive_strategy(
-                autonomous_frame_due(clock, |_| true, true, RenderDrivePolicy::Autonomous),
-                false,
-                true,
-                true,
-                None
-            ),
+            autonomous_frame(clock, |_| Wait, true, RenderDrivePolicy::Autonomous),
+            Wait
+        );
+        assert_eq!(
+            receive_strategy(due.ready().is_some(), false, true, true, None),
             ReceiveStrategy::Wait(Duration::from_millis(16))
         );
-        assert_eq!(
-            receive_strategy(
-                autonomous_frame_due(None, |_| true, true, RenderDrivePolicy::Autonomous),
-                false,
-                true,
-                true,
-                None
-            ),
-            ReceiveStrategy::Block
-        );
+        assert_eq!(receive_strategy(false, false, true, true, None), ReceiveStrategy::Block);
     }
 
     #[test]
