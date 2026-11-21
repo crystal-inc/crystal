@@ -1,3 +1,4 @@
+import { reportMissingRecoveryImages } from './recoveryImages';
 import * as Y from 'yjs';
 import {
   WorkspaceDoc,
@@ -24,6 +25,7 @@ export async function importLocalRecovery({
   catalog: WorkspaceCatalog;
 }): Promise<readonly WorkspaceRef[]> {
   const input = await inspectLocalRecovery({ bytes, target, catalog });
+  reportMissingRecoveryImages(input.missingOverrideImages);
   if (input.kind === 'pending') {
     const parts = input.parts;
     const binding = getLocalWorkspaceCatalogBinding(catalog)!;
@@ -158,6 +160,7 @@ export async function inspectLocalRecovery({
     const binding = getLocalWorkspaceCatalogBinding(catalog);
     if (!binding) throw Error('Native catalog is required');
     const current = await binding.captureRecovery();
+    const missing = new Set<string>();
     for (const part of parts) {
       if (part.kind === 'catalog') {
         for (const id of await binding.validateRecovery(
@@ -171,16 +174,16 @@ export async function inspectLocalRecovery({
           throw Error('Recovery belongs to a different library bootstrap');
       } else {
         await target.assertCanOpenDocument(part.workspaceId!);
-        await validate(part.workspaceId!, part.update);
+        for (const key of await validate(part.workspaceId!, part.update)) missing.add(key);
       }
     }
-    return { kind: 'pending' as const, parts };
+    return { kind: 'pending' as const, parts, missingOverrideImages: [...missing] };
   }
   const source = await decodeLocalDocumentRecovery(bytes);
   if (source.reference.origin.accountId !== target.accountId)
     throw Error('Recovery requires the same account');
-  await validate(source.reference.workspaceId, source.update);
-  return { kind: 'document' as const, source };
+  const missingOverrideImages = await validate(source.reference.workspaceId, source.update);
+  return { kind: 'document' as const, source, missingOverrideImages };
 }
 
 async function validate(workspaceId: string, update: Uint8Array) {
@@ -209,7 +212,7 @@ async function validate(workspaceId: string, update: Uint8Array) {
     for (const font of doc.getFontMetadata())
       if (!doc.getFont(font.id))
         throw Error('Recovery contains an unavailable font body');
-    await doc.captureEmbeddedSnapshot();
+    return (await doc.captureRecoverySnapshot()).missingOverrideImages;
   } finally {
     await doc.destroy();
   }

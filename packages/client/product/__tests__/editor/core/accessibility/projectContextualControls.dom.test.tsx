@@ -103,7 +103,7 @@ describe('projectContextualControls', () => {
     }
   });
 
-  it('adds connector endpoints for a selected arrow (points component) without a node.type branch', () => {
+  it('exposes each endpoint once and both rotation zones on a diagonal arrow', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
       transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
@@ -119,16 +119,16 @@ describe('projectContextualControls', () => {
 
     const controls = projectContextualControls(makeProvider(graph, [arrow.id]));
 
-    const endpoints = controls.filter((c) => c.kind === 'connector-endpoint');
+    const endpoints = controls.filter((c) => c.kind === 'segment-endpoint');
     expect(endpoints.map((c) => c.name)).toEqual([
       'Arrow — start point',
       'Arrow — end point',
     ]);
-    // A non-degenerate box also exposes the 12 selection handles alongside the endpoints.
-    expect(controls).toHaveLength(14);
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(2);
+    expect(controls).toHaveLength(4);
   });
 
-  it('exposes only endpoints for a zero-height connector (degenerate box → no handles)', () => {
+  it('keeps two endpoints and two rotation zones on a horizontal line', () => {
     const graph = createStandaloneSceneGraph();
     const line = createNode('line', {
       transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
@@ -144,10 +144,9 @@ describe('projectContextualControls', () => {
 
     const controls = projectContextualControls(makeProvider(graph, [line.id]));
 
-    expect(
-      controls.filter((c) => c.kind !== 'connector-endpoint'),
-    ).toHaveLength(0);
-    expect(controls.map((c) => c.name)).toEqual([
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(2);
+    expect(controls).toHaveLength(4);
+    expect(controls.filter((c) => c.kind === 'segment-endpoint').map((c) => c.name)).toEqual([
       'Flat line — start point',
       'Flat line — end point',
     ]);

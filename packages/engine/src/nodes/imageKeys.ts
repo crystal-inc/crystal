@@ -2,18 +2,19 @@ import type { BaseNode } from './types';
 import { textFragmentToPmJson, type TextDocJson } from './text/textDocFragment';
 
 /**
- * Every image a node draws: its image component's `src`, each image fill or
- * stroke paint, and every image an instance override puts on one of its layers.
- * A `data:` URL carries its own bytes and is not a key.
+ * The node's authored image sources, including inline images. An instance's raw
+ * overrides can include dormant layers; resolved occurrences already carry their paint.
  */
-export function nodeImageSources(node: BaseNode): string[] {
-  return imageSources(node, undefined, true);
+export function nodeImageSources(
+  node: BaseNode,
+  scope?: NodeImageScope,
+): string[] {
+  return imageSources(node, undefined, scope?.overrides ?? true);
 }
 
 /** Which images count: the node's own, or also those its overrides place. */
 export interface NodeImageScope {
-  /** Include images an instance override places on a layer (default true). An
-   * override of a layer the component no longer has places nothing. */
+  /** Include image sources in the authored override list (default true). */
   readonly overrides?: boolean;
 }
 
@@ -54,32 +55,58 @@ function imageSources(
   ]) {
     if (item.paint.type === 'image') keys.push(item.paint.imageHash);
   }
-  const scan = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) scan(item);
-      return;
-    }
-    if (value === null || typeof value !== 'object') return;
-    const record = value as Record<string, unknown>;
-    if (record.type === 'image' && typeof record.imageHash === 'string')
-      keys.push(record.imageHash);
-    for (const child of Object.values(record)) scan(child);
-  };
   const text = node.components.text;
-  scan(textJson ?? (text && textFragmentToPmJson(text.doc)));
+  collectImagePaintSources(
+    textJson ?? (text && textFragmentToPmJson(text.doc)),
+    keys,
+  );
   if (!overrides) return [...new Set(keys)];
-  for (const { property, value } of node.components.instanceOverrides
-    ?.properties ?? []) {
-    if (
-      property.kind === 'component-field' &&
-      property.component === 'image' &&
-      property.path[0] === 'src' &&
-      value.kind === 'value' &&
-      typeof value.value === 'string' &&
-      value.value !== ''
-    )
-      keys.push(value.value);
-    else scan(value);
-  }
+  for (const override of node.components.instanceOverrides?.properties ?? [])
+    keys.push(...imageOverrideSources(override));
   return [...new Set(keys)];
+}
+
+/** An authored override in either the scene or its serialized form. */
+export function imageOverrideSources(override: unknown): string[] {
+  const src = overriddenImageSource(override);
+  if (src) return [src];
+  const keys: string[] = [];
+  if (isRecord(override)) collectImagePaintSources(override.value, keys);
+  return keys;
+}
+
+/** The literal image.src override omitted from early v1 file manifests. */
+export function overriddenImageSource(override: unknown): string | undefined {
+  if (!isRecord(override)) return undefined;
+  const { property, value } = override;
+  if (
+    isRecord(property) &&
+    property.kind === 'component-field' &&
+    property.component === 'image' &&
+    Array.isArray(property.path) &&
+    property.path.length === 1 &&
+    property.path[0] === 'src' &&
+    isRecord(value) &&
+    value.kind === 'value' &&
+    typeof value.value === 'string' &&
+    value.value
+  )
+    return value.value;
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Image paints in serialized fills, strokes, rich text and override values. */
+export function collectImagePaintSources(value: unknown, keys: string[]): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectImagePaintSources(item, keys);
+  } else if (isRecord(value)) {
+    if (value.type === 'image' && typeof value.imageHash === 'string')
+      keys.push(value.imageHash);
+    for (const child of Object.values(value))
+      collectImagePaintSources(child, keys);
+  }
 }

@@ -14,6 +14,7 @@ import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import type { AccessibilityStateProvider } from './CanvasAccessibilityController';
 import {
   hoveredNodeId,
+  isLinearSegmentNode,
   projectSelectedTargets,
   selectionHasInstanceLayers,
   selectedNodeIds,
@@ -112,7 +113,12 @@ export function projectContextualControls(
         ),
       );
     }
-    if (hasComponent(node, 'points')) {
+    // A single straight segment's selection already owns its two endpoint
+    // handles. Polylines and multi-selections still expose per-node points.
+    if (
+      hasComponent(node, 'points') &&
+      !(selection.targets.size === 1 && isLinearSegmentNode(node))
+    ) {
       controls.push(
         ...projectConnectorEndpointControls(
           graph,

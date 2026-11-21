@@ -1,7 +1,7 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { findDocumentFonts } from '@repo/workspace/resources';
-import { fontTupleKey, nodeImageKeys, scanDocFontUsages } from '@repo/engine/nodes';
+import { fontTupleKey, nodeImageSources, scanDocFontUsages } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
   createInstanceTreeWorkBudget,
@@ -91,6 +91,7 @@ function occurrenceResourcePage(
         'Workspace preview component resources exceeded the resolution budget.',
       );
     if (result.status !== 'resolved') continue;
+    nodes.set(node.id, result.tree.root.node);
     for (const layer of result.tree.layers)
       nodes.set(`occurrence:${node.id}:${layer.occurrenceKey}`, layer.node);
   }
@@ -107,8 +108,7 @@ async function collectImages(
 }> {
   const sources = new Set<string>();
   for (const node of page.sceneGraph.getAllNodes().values()) {
-    if (node.components.image?.src) sources.add(node.components.image.src);
-    for (const key of nodeImageKeys(node)) sources.add(key);
+    for (const src of nodeImageSources(node, { overrides: false })) sources.add(src);
   }
 
   // An image may live outside the document and have to be fetched.

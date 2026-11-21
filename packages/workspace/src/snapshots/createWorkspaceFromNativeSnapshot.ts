@@ -1,3 +1,4 @@
+import { createSceneOverrideImageLookup } from '../resources/imageReferences';
 import {
   nodeImageKeysOfText,
   scanTextDocFonts,
@@ -270,13 +271,17 @@ export function validateNativeSnapshotResourceClosure(
   };
 
   const usedFonts = new Map<string, string>();
+  const overrideImages = createSceneOverrideImageLookup(graph);
   for (const node of graph.getAllNodes().values()) {
     // One read of the text body serves images, Token marks and fonts.
     const text: TextDocJson | undefined = node.components.text
       ? textFragmentToPmJson(node.components.text.doc)
       : undefined;
     if (node.components.image) requireImage(node.components.image.src, node.id);
-    for (const key of nodeImageKeysOfText(node, text)) requireImage(key, node.id);
+    for (const key of nodeImageKeysOfText(node, text, { overrides: false })) requireImage(key, node.id);
+    for (const [key, use] of overrideImages(node)) {
+      if (use !== 'dormant' && !key.startsWith('data:')) requireImage(key, node.id);
+    }
 
     for (const source of Object.values(
       node.components.valueSources?.sources ?? {},

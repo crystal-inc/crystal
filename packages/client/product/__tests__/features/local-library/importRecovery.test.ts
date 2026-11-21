@@ -1,3 +1,4 @@
+import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -9,7 +10,8 @@ import {
 import { createLocalDocumentRecovery } from '@/features/local-library/localDocumentRecovery';
 import { createPendingLocalRecovery } from '@/features/local-library/pendingLocalRecovery';
 import { localLibraryFixture } from '../workspace-runtime/_library';
-import { importLocalRecovery } from '@/features/local-library/importLocalRecovery';
+import { applyPatch, collectAssets, diff, fromWorkspace, parse } from '@repo/crystal-format';
+import { importLocalRecovery, inspectLocalRecovery } from '@/features/local-library/importLocalRecovery';
 import { computeImageHash } from '@repo/shared';
 import { createNode } from '@repo/engine/nodes';
 afterEach(() => installWorkspaceImageStoreProvider(null));
@@ -41,6 +43,54 @@ it('refuses recovery against a catalog from another native library before stagin
     await foreign.close();
   }
 });
+it('recovers an already-saved workspace from an older importer with a missing override body', async () => {
+  const lib = localLibraryFixture();
+  const target = await lib.host.open('test-user');
+  const catalog = await createLocalWorkspaceCatalog({ storage: target.storage, values: target.values, seedWorkspace: false });
+  const source = await WorkspaceDoc.createEphemeral({ workspaceId: lib.ref.workspaceId, imageStore: null });
+  const pageId = source.getPages()[0]!.id;
+  const image = computeImageHash(new Uint8Array([7]));
+  const overrides = [{ layerPath: ['photo'], property: { kind: 'component-field', component: 'image', path: ['src'] }, value: { kind: 'value', value: image } }];
+  const parsed = parse(`<Crystal><Page id="${pageId}"><ComponentSet id="s" axes={[]} defaultVariant="v"><Variant id="v" variant={{}}>
+    <Image id="base" layer="photo" src="original"/></Variant></ComponentSet><Instance id="inst" of="v" ofSet="s" overrides={${JSON.stringify(overrides)}}/></Page></Crystal>`, { mode: 'strict' });
+  if (!parsed.ok) throw Error('Invalid fixture');
+  try {
+    // An old importer saved the scene and the original image, with no record of the omission.
+    source.addImage('original', new Uint8Array([1]));
+    const applied = await applyPatch(source, diff(fromWorkspace(source), parsed.doc), { label: 'Legacy import' });
+    expect(applied.rejected).toEqual([]);
+    const prior = await WorkspaceDoc.createEphemeralFromSnapshot(source.captureSnapshot(), { imageStore: null });
+    let bytes: Uint8Array;
+    try {
+      await expect(prior.captureEmbeddedSnapshot()).rejects.toThrow(image);
+      bytes = await createLocalDocumentRecovery(prior, lib.ref);
+      expect(getToastsSnapshot()).toContainEqual(expect.objectContaining({ severity: 'warning', message: expect.stringContaining(image) }));
+    } finally {
+      await prior.destroy();
+    }
+    const inspected = await inspectLocalRecovery({ bytes, target, catalog });
+    expect(inspected.missingOverrideImages).toEqual([image]);
+    const [ref] = await importLocalRecovery({ bytes, target, catalog });
+    const recovered = await WorkspaceDoc.open({ workspaceId: ref!.workspaceId, storage: target.storage.forDocument(ref!.workspaceId), imageStore: null });
+    try {
+      expect(recovered.getPage(pageId)!.sceneGraph.getNode('inst')?.components.instanceOverrides?.properties).toEqual(overrides);
+      expect(await recovered.loadImage('original')).toEqual(new Uint8Array([1]));
+      await expect(collectAssets(recovered, fromWorkspace(recovered))).rejects.toThrow(image);
+      recovered.addImage(image, new Uint8Array([7]));
+      const restored = await recovered.captureRecoverySnapshot();
+      expect(restored.missingOverrideImages).toEqual([]);
+      const saved = await collectAssets(recovered, fromWorkspace(recovered));
+      expect(saved.images.get(image)).toEqual(new Uint8Array([7]));
+    } finally {
+      await recovered.destroy();
+    }
+  } finally {
+    await source.destroy();
+    await catalog.destroy();
+    await target.close();
+  }
+});
+
 it('rejects an emergency archive with unavailable external images before any append or cloud lookup', async () => {
   const lib = localLibraryFixture(),
     target = await lib.host.open('test-user');

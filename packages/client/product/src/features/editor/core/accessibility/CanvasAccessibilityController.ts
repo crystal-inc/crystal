@@ -14,6 +14,7 @@ import { effectiveSceneGraph, type CanvasStateProvider } from '@repo/renderer';
 import { resolvedInstanceGeometryGraph } from '@repo/renderer/rendering/helpers/effectiveSceneGraph';
 import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
 import { selectedNodeIds } from '@repo/renderer/selection';
+import { createCacheScope } from '@repo/shared';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
 import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';
@@ -92,6 +93,10 @@ export class CanvasAccessibilityController {
   private viewport: ReturnType<
     AccessibilityStateProvider['getViewport']
   > | null = null;
+  // Controller-owned dependency set, bounded by nodes read while projecting the
+  // current controls. Replaced at every projection and released with the mirror.
+  private readonly controlCache = createCacheScope();
+  private readonly controlGeometryIds = this.controlCache.set<string>();
   private selectedIds: ReadonlySet<string> = new Set();
   private selectionTargets: ReturnType<
     AccessibilityStateProvider['getSelection']
@@ -143,6 +148,7 @@ export class CanvasAccessibilityController {
     this.cancelPendingFrame();
     this.buildScheduler.cancel();
     this.buildDisordered = null;
+    this.controlCache.dispose();
     this.mirror?.destroy();
     this.mirror = null;
   }
@@ -458,7 +464,7 @@ export class CanvasAccessibilityController {
       // A child moving re-places the selected Auto Layout frame's gap knobs.
       const parentId = this.graph?.getNode(id)?.parentId;
       if (
-        this.selectedIds.has(id) ||
+        this.controlGeometryIds.has(id) ||
         (parentId != null && this.selectedIds.has(parentId))
       ) {
         this.reprojectContextualControls();
@@ -469,10 +475,11 @@ export class CanvasAccessibilityController {
 
   private reprojectContextualControls(): void {
     if (!this.started || this.destroyed || !this.mirror) return;
+    this.controlCache.clear();
     this.mirror.setContextualControls(
       projectContextualControls(
         this.provider,
-        this.readRuntimeState().geometryGraph ?? undefined,
+        this.readRuntimeState(this.controlGeometryIds).geometryGraph ?? undefined,
       ),
     );
   }
@@ -550,7 +557,7 @@ export class CanvasAccessibilityController {
     this.activeTool = this.provider.getActiveTool().activeTool;
   }
 
-  private readRuntimeState(): RuntimeState {
+  private readRuntimeState(readIds?: Set<string>): RuntimeState {
     const local = this.effectiveSource?.getLocalScene();
     const graph =
       this.graph && local ? effectiveSceneGraph(this.graph, local) : this.graph;
@@ -559,6 +566,7 @@ export class CanvasAccessibilityController {
     const instances = new Map<string, BaseNode | undefined>();
     const geometryGraph = graph
       ? projectedSceneGraph(graph, (id) => {
+          readIds?.add(id);
           const node = graph.getNode(id);
           if (!node || !hasComponent(node, 'instance')) return node;
           if (!instances.has(id)) {

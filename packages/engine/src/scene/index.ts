@@ -85,6 +85,7 @@ export {
   createInstanceTreeWorkBudget,
   instanceTreeWorkLimitForPage,
   createPageInstanceTreeWorkBudget,
+  createInstanceLayerLookup,
   resolveInstanceLayer,
   resolveInstanceTree,
   resolveInstanceTreeResult,

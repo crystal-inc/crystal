@@ -1,28 +1,49 @@
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  collectImagePaintSources,
+  imageOverrideSources,
+} from '@repo/engine/nodes';
+import { instanceOverrideImageUses, type WorkspaceDoc } from '@repo/workspace';
 import type { CrystalBundle, CrystalFontAsset } from '../container/container';
 import type { CrystalDocument } from '../model/types';
 
-/** Image keys referenced by `Image.src` and by image paints inside `fill` / `stroke` JSON. */
-export function referencedImageKeys(doc: CrystalDocument): Set<string> {
-  const keys = new Set<string>();
-  const scan = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) scan(item);
-      return;
-    }
-    if (value !== null && typeof value === 'object') {
-      const record = value as Record<string, unknown>;
-      if (record.type === 'image' && typeof record.imageHash === 'string')
-        keys.add(record.imageHash);
-      for (const nested of Object.values(record)) scan(nested);
-    }
-  };
+/** Map of the file's external references and whether each needs a body.
+ * Only an authored override on a confirmed dormant layer can omit one. */
+function imageReferences(doc: CrystalDocument, workspace?: WorkspaceDoc) {
+  const required = new Map<string, boolean>();
   for (const node of doc.nodes.values()) {
-    if (typeof node.attrs.src === 'string') keys.add(node.attrs.src);
-    scan(node.attrs);
-    scan(node.text);
+    const { overrides, ...attrs } = node.attrs;
+    const own: string[] = [];
+    if (typeof attrs.src === 'string' && attrs.src) own.push(attrs.src);
+    collectImagePaintSources(attrs, own);
+    collectImagePaintSources(node.text, own);
+    for (const source of own)
+      if (!source.startsWith('data:')) required.set(source, true);
+
+    if (!Array.isArray(overrides) || !overrides.length) continue;
+    const page = workspace?.getPage(node.pageId);
+    const instance = page?.sceneGraph.getNode(node.id);
+    const uses =
+      workspace && page && instance
+        ? instanceOverrideImageUses(
+            instance,
+            page.sceneGraph,
+            page.id,
+            workspace.componentIndex,
+          )
+        : undefined;
+    for (const override of overrides) {
+      for (const key of imageOverrideSources(override)) {
+        if (!key.startsWith('data:') && !required.get(key))
+          required.set(key, uses?.get(key) !== 'dormant');
+      }
+    }
   }
-  return keys;
+  return required;
+}
+
+/** All external image references in the serialized document, including dormant overrides. */
+export function referencedImageKeys(doc: CrystalDocument): Set<string> {
+  return new Set(imageReferences(doc).keys());
 }
 
 /**
@@ -38,11 +59,18 @@ export async function collectAssets(
 ): Promise<{ images: Map<string, Uint8Array>; fonts: CrystalFontAsset[] }> {
   // Async: an image may live outside the document and have to be fetched.
   const images = new Map<string, Uint8Array>();
-  const keys = [...referencedImageKeys(doc)];
+  const references = imageReferences(doc, workspace);
+  // A stored body or relocation marker is owned data, including on a dormant layer.
+  for (const [key, required] of references) {
+    if (!required && workspace.hasImage(key)) references.set(key, true);
+  }
+  const keys = [...references.keys()];
   const loaded = await Promise.all(keys.map((key) => workspace.loadImage(key)));
   keys.forEach((key, index) => {
     const bytes = loaded[index];
     if (bytes) images.set(key, bytes);
+    else if (references.get(key))
+      throw new Error(`Image '${key}' is unavailable for .crystal export`);
   });
   const fonts: CrystalFontAsset[] = [...workspace.getFonts()];
   return { images, fonts };
@@ -52,9 +80,14 @@ export async function collectAssets(
 export function restoreAssets(
   workspace: WorkspaceDoc,
   bundle: CrystalBundle,
-): void {
+  model?: CrystalDocument,
+): readonly string[] {
   for (const [key, bytes] of bundle.images) workspace.addImage(key, bytes);
   for (const font of bundle.fonts) {
     workspace.addFont(font);
   }
+  if (!model) return [];
+  return [...referencedImageKeys(model)].filter(
+    (key) => !bundle.images.has(key),
+  );
 }

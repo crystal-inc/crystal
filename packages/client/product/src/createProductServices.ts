@@ -1,3 +1,4 @@
+import { captureLocalRecoveryUpdate } from './features/local-library/recoveryImages';
 import type { QueryClient } from '@tanstack/react-query';
 import { AGENT_ANALYTICS_HEADER, agentTurnIdFromModelInputId } from '@repo/api-contracts';
 import { captureAgentAnalyticsOrigin } from './features/product-analytics/core/productAnalytics';
@@ -573,7 +574,7 @@ export function createProductServices(options: {
             accountId,
             libraryId: ref.origin.libraryId,
             workspaceId: ref.workspaceId,
-            update: (await doc.captureEmbeddedSnapshot()).update,
+            update: await captureLocalRecoveryUpdate(doc),
           });
       for (const capture of catalogRecovery) parts.push(await capture());
       const bytes = await createPendingLocalRecovery(parts);

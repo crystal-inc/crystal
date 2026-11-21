@@ -1,7 +1,10 @@
-import type { NodeLifecycleHooks, SceneGraphLike } from '@repo/engine/scene';
+import type * as Y from 'yjs';
+import { hasUnpublishedTransactions, type NodeLifecycleHooks, type SceneGraphLike } from '@repo/engine/scene';
 
 interface IndexedPage {
   readonly id: string;
+  readonly index: string;
+  readonly yNodes: Y.Map<Y.Map<unknown>>;
   readonly sceneGraph: Pick<SceneGraphLike, 'getAllNodes'>;
 }
 
@@ -17,13 +20,22 @@ export class NodePageIndex {
   private readonly singles = new Map<string, readonly string[]>();
   private readonly pages: () => readonly IndexedPage[];
 
-  /** `pages` answers the document's pages in visible order. */
-  constructor(pages: () => readonly IndexedPage[]) {
+  private readonly doc: Y.Doc;
+
+  constructor(doc: Y.Doc, pages: () => readonly IndexedPage[]) {
+    this.doc = doc;
     this.pages = pages;
   }
 
-  /** Every page holding `id`, in page order; valid once the writing batch published. */
+  /** Every page holding `id`, including writes preceding this read in an open batch. */
   lookup(id: string): readonly string[] {
+    // Graph lifecycle hooks publish at commit. Probe each mounted page's live
+    // key map while observers are pending, without decoding any node records.
+    if (hasUnpublishedTransactions(this.doc))
+      return this.pages()
+        .filter((page) => page.yNodes.has(id))
+        .sort((a, b) => a.index < b.index ? -1 : a.index > b.index ? 1 : 0)
+        .map((page) => page.id);
     const owners = (this.owners ??= this.build()).get(id);
     if (owners === undefined) return [];
     if (typeof owners === 'string') return this.single(owners);

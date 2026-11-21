@@ -9,10 +9,7 @@ import {
   type TextLayoutMetricsProvider,
 } from '@repo/renderer/text-metrics';
 import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
-import {
-  createNativeTextMeasurementCore,
-  type NativeTextMeasurementCore,
-} from '../../src/host/render-core/textMeasurementCore';
+import { createNativeTextMeasurementCore } from '../../src/host/render-core/textMeasurementCore';
 import {
   captureNativeGeometryFonts,
   createNativeGeometryFontSource,
@@ -175,16 +172,13 @@ it('replays exact installed text fonts across changes, subsets and ordered fallb
   }
 }, 30_000);
 
-it('holds registrations by reference and past its budget replays only the faces a scene uses', async () => {
+it('compacts only identical adjacent registrations and retains immutable views by reference', async () => {
   vi.stubGlobal(
     'fetch',
     async () =>
       new Response(wasm, { headers: { 'content-type': 'application/wasm' } }),
   );
-  const core: NativeTextMeasurementCore = {
-    ...inertTextMeasurement(),
-    whenReady: async () => {},
-  };
+  const core = { ...inertTextMeasurement(), whenReady: async () => {} };
   const pushed = vi.spyOn(core, 'registerFont');
   const source = createNativeGeometryFontSource(core);
   const provider = createTextLayoutMetricsChannel(
@@ -192,40 +186,153 @@ it('holds registrations by reference and past its budget replays only the faces 
     () => 1,
   );
   source.bind(provider, () => new Map());
-  const opts = { weight: 400, italic: false };
-  const faces = Array.from(
-    { length: CANDIDATE_RENDER_LIMITS.maxResources + 1 },
-    (_, id) => new Uint8Array([id % 256, id >> 8]),
+  const options = { weight: 400, italic: false };
+  const empty = { faces: [], missing: [] };
+  const bytes = Uint8Array.of(0, 1, 2, 3);
+  try {
+    const view = bytes.subarray(1, 3);
+    for (
+      let index = 0;
+      index < CANDIDATE_RENDER_LIMITS.maxResources + 1;
+      index++
+    )
+      source.install(1, 1, bytes.subarray(1, 3), options);
+    expect(pushed).toHaveBeenCalledTimes(
+      CANDIDATE_RENDER_LIMITS.maxResources + 1,
+    );
+    const first = (await captureNativeGeometryFonts(provider, [], empty))!;
+    expect(first.installations).toHaveLength(1);
+    expect(first.installations[0]!.bytes.buffer).toBe(bytes.buffer);
+    source.install(1, 1, bytes.subarray(0, 2), options);
+    source.install(1, 1, bytes.subarray(0, 3), options);
+    source.install(1, 1, view, options);
+    source.install(2, 1, view, options);
+    source.install(2, 2, view, options);
+    source.install(2, 2, view, { ...options, weight: 700 });
+    source.install(2, 2, view, { ...options, weight: 700, italic: true });
+    source.install(2, 2, view, {
+      ...options,
+      weight: 700,
+      italic: true,
+      isFallback: true,
+    });
+    source.install(2, 2, view, {
+      ...options,
+      weight: 700,
+      italic: true,
+      isFallback: true,
+      isEmoji: true,
+    });
+    const next = (await captureNativeGeometryFonts(
+      provider,
+      [],
+      empty,
+      first.cursor,
+    ))!;
+    expect(next.installations).toHaveLength(9);
+    expect(next.fromRevision).toBe(1);
+    expect(next.installations[2]!.bytes).toBe(view);
+    const overBudgetBuffer = new ArrayBuffer(
+      CANDIDATE_RENDER_LIMITS.maxInputResourceBytes + 1,
+    );
+    source.install(2, 2, new Uint8Array(overBudgetBuffer, 0, 1), options);
+    await expect(
+      captureNativeGeometryFonts(provider, [], empty, next.cursor),
+    ).resolves.toBeNull();
+  } finally {
+    source.dispose();
+    core.teardown();
+  }
+});
+
+it('returns measurement to the canvas when an old worker cannot replay its evicted fonts and ordered fallbacks', async () => {
+  vi.stubGlobal(
+    'fetch',
+    async () =>
+      new Response(wasm, { headers: { 'content-type': 'application/wasm' } }),
   );
-  faces.forEach((bytes, id) => source.install(id, id, bytes, opts));
-  expect(pushed).toHaveBeenCalledTimes(faces.length);
-  const face = (id: number) => ({
-    family: 'F' + id,
-    ...opts,
-    hash: String(id),
-    bytes: faces[id]!,
-  });
-  const used = (await captureNativeGeometryFonts(provider, [], {
-    faces: [face(3), face(7)],
-    missing: [],
-  }))!;
-  expect(used.fromRevision).toBe(0);
-  expect(used.installations.map((entry) => entry.faceId)).toEqual([3, 7]);
-  expect(used.installations[0]!.bytes).toBe(faces[3]);
-  const more = (await captureNativeGeometryFonts(
-    provider,
-    [],
-    { faces: [face(3), face(9)], missing: [] },
-    used.cursor,
-  ))!;
-  expect(more.cursor.source).toBe(used.cursor.source);
-  expect(more.fromRevision).toBe(2);
-  expect(more.installations.map((entry) => entry.faceId)).toEqual([9]);
-  source.dispose();
-  await expect(
-    captureNativeGeometryFonts(provider, [], { faces: [], missing: [] }),
-  ).resolves.toBeNull();
-  core.teardown();
+  const core = createNativeTextMeasurementCore();
+  const source = createNativeGeometryFontSource(core);
+  const worker = createWorkerGeometryFonts();
+  const families = ['Evicted', 'Earlier', 'Later', 'Absent'];
+  const ids = new Map(
+    families.map((family, index) => [
+      fontTupleKey(family, 400, false),
+      index + 1,
+    ]),
+  );
+  const provider = createTextLayoutMetricsChannel(
+    core.textLayoutMetrics,
+    (family, weight, italic) =>
+      ids.get(fontTupleKey(family, weight, italic)) ?? 0,
+  );
+  source.bind(provider, () => ids);
+  const options = { weight: 400, italic: false };
+  source.install(1, 1, latin, options);
+  source.install(2, 2, latin, { ...options, isFallback: true });
+  source.install(3, 3, inter, { ...options, isFallback: true, isEmoji: true });
+  const used = ['Later', 'Evicted', 'Absent'].map((family) => ({
+    family,
+    ...options,
+    codepoints: [],
+  }));
+  // The scene uses Later directly, so it precedes Earlier in the selected list.
+  // Evicted is unavailable in the JS registry but still lives in the canvas core.
+  const scene = {
+    faces: [
+      {
+        family: 'Later',
+        ...options,
+        isFallback: true,
+        hash: 'inter',
+        bytes: inter,
+      },
+      {
+        family: 'Earlier',
+        ...options,
+        isFallback: true,
+        hash: 'latin',
+        bytes: latin,
+      },
+    ],
+    missing: [
+      { family: 'Evicted', ...options },
+      { family: 'Absent', ...options },
+    ],
+  };
+  try {
+    const complete = (await captureNativeGeometryFonts(provider, used, scene))!;
+    const before = await worker.prepare(structuredClone(complete));
+    expect(metrics(before.provider, 'Evicted')).toEqual(
+      metrics(provider, 'Evicted'),
+    );
+    expect(metrics(before.provider, 'Absent')).toEqual(
+      metrics(provider, 'Absent'),
+    );
+    expect(metrics(provider, 'Evicted').logicalSize).not.toEqual(
+      metrics(provider, 'Absent').logicalSize,
+    );
+
+    // Valid font pushes on two unrelated slots leave both measured faces alone.
+    for (let index = 0; index < CANDIDATE_RENDER_LIMITS.maxResources; index++) {
+      const id = 100 + (index % 2);
+      source.install(id, id, inter, options);
+    }
+    await expect(
+      captureNativeGeometryFonts(provider, used, scene, complete.cursor),
+    ).resolves.toBeNull();
+    await expect(
+      captureNativeGeometryFonts(provider, used, scene),
+    ).resolves.toBeNull();
+    // An empty usage scan can still mean an empty paragraph with inherited marks.
+    await expect(
+      captureNativeGeometryFonts(provider, [], { faces: [], missing: [] }),
+    ).resolves.toBeNull();
+  } finally {
+    worker.dispose();
+    source.dispose();
+    core.teardown();
+  }
 }, 30_000);
 
 it('releases the previous output and its selected bytes even when two outputs share wire ids', async () => {

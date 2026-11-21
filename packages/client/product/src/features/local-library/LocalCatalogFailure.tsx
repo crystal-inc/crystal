@@ -1,3 +1,4 @@
+import { captureLocalRecoveryUpdate } from './recoveryImages';
 import { getOwnedLocalDocuments } from '@/features/workspace-runtime/workspaceDocumentService';
 import type { PendingRecoveryPart } from './pendingLocalRecovery';
 import { useSyncExternalStore } from 'react';
@@ -46,7 +47,7 @@ export function LocalCatalogFailure() {
               accountId: origin.accountId,
               libraryId: origin.libraryId,
               workspaceId: ref.workspaceId,
-              update: (await doc.captureEmbeddedSnapshot()).update,
+              update: await captureLocalRecoveryUpdate(doc),
             });
         const bytes = await createPendingLocalRecovery(parts);
         if (

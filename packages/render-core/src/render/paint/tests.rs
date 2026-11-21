@@ -493,6 +493,29 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
 }
 
 #[test]
+fn resizing_a_subpixel_leaf_paints_its_live_box() {
+    for parent in [ROOT_PARENT, 1] {
+        let mut pool = ShapesPool::new();
+        if parent != ROOT_PARENT {
+            pool.upsert(frame(parent, ROOT_PARENT, 0., 0., 200., 200., 0));
+        }
+        let leaf = rect(2, parent, 0., 0., 0.5, 0.5, 0xff0000ff);
+        pool.upsert(leaf.clone());
+        let mut modifiers = Modifiers::new();
+        let sample = |pool: &ShapesPool, modifiers: &Modifiers| {
+            read_px(&mut paint_to_surface(pool, modifiers, &test_viewport()), 40, 40)
+        };
+        assert_eq!(sample(&pool, &modifiers), [0; 4]);
+        modifiers.set_box(2, 0., 0., 80., 80., 0., 0., false);
+        assert_eq!(sample(&pool, &modifiers), [255, 0, 0, 255]);
+        modifiers.clean();
+        assert_eq!(sample(&pool, &modifiers), [0; 4]);
+        pool.upsert(Shape { w: 80., h: 80., ..leaf });
+        assert_eq!(sample(&pool, &modifiers), [255, 0, 0, 255]);
+    }
+}
+
+#[test]
 fn subpixel_node_with_large_shadow_is_not_skipped() {
     // A 0.6×0.6 leaf at world (10,10), but with a drop shadow radius 100
     // (reach ≈ 100 world units). Its PAINTED footprint = 0.6 + 2·100 ≈ 200.6

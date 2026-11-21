@@ -79,4 +79,3 @@ export function useSceneWithStructure() {
   const structuralVersion = useCanvasSceneStore((s) => s.structuralVersion);
   return { ...useRevisionReads(actions, structuralVersion), structuralVersion };
 }
-

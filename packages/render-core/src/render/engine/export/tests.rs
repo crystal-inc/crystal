@@ -795,6 +795,38 @@ fn contents_only_false_expands_to_the_subtree_visual_union() {
 }
 
 #[test]
+fn overflow_export_prunes_hidden_subtrees_and_keeps_the_requested_root_box() {
+    let mut pool = ShapesPool::new();
+    let mut root = solid_rect(1, 0., 0., 100., 100., 0xffffffff);
+    root.kind = Kind::Frame;
+    pool.upsert(root);
+    let mut hidden = solid_rect(2, 25000., 0., 30., 10., 0xff0000ff);
+    hidden.parent = 1;
+    hidden.kind = Kind::Frame;
+    hidden.visible = false;
+    pool.upsert(hidden);
+    let mut leaf = solid_rect(3, 1000., 0., 30., 10., 0x00ff00ff);
+    leaf.parent = 2;
+    pool.upsert(leaf);
+
+    let geometry = |id, contents_only| {
+        compute_node_export_geometry(
+            &pool,
+            &Modifiers::new(),
+            &EmptyTextLayoutProvider,
+            id,
+            1.,
+            contents_only,
+        )
+    };
+    for contents_only in [true, false] {
+        assert_eq!(geometry(1, contents_only), Some((0, 0, 100, 100)));
+        // A direct raster export of a hidden root still has a transparent canvas.
+        assert_eq!(geometry(2, contents_only), Some((25000, 0, 30, 10)));
+    }
+}
+
+#[test]
 fn directional_export_keeps_instance_overflow_inside_a_wide_frame() {
     let mut pool = ShapesPool::new();
     let mut frame = solid_rect(1, 0., 0., 3000., 100., 0xFFFFFFFF);
