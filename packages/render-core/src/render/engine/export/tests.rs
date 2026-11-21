@@ -907,6 +907,104 @@ fn directional_export_rotates_instance_overflow_and_its_child_shadow() {
     }
 }
 
+fn rotated_stroked_rect(x: f32) -> Shape {
+    use crate::scene::paint_data::{Stroke, StrokeCap, StrokePosition};
+
+    let mut rect = solid_rect(1, x, 100., 100., 100., 0xFF0000FF);
+    rect.rotation = 45.;
+    rect.strokes.push(Stroke {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        position: StrokePosition::Outside,
+        cap: StrokeCap::Butt,
+        opacity: 1.,
+        width: 20.,
+        dash: vec![],
+        dash_phase: 0.,
+        paint: PaintData::Solid { rgba: 0x0000FFFF },
+        border_contour: None,
+    });
+    rect
+}
+
+#[test]
+fn export_framing_contains_the_painted_corners_of_a_rotated_outside_stroke() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(rotated_stroked_rect(100.));
+    let modifiers = Modifiers::new();
+    // The full painter, on a roomy surface, is the independent reference.
+    let mut reference = surfaces::raster_n32_premul((300, 300)).unwrap();
+    paint_export_subtree(
+        reference.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
+        1,
+        &Matrix::default(),
+        1.,
+        Color::TRANSPARENT,
+    );
+    let tips = [(54, 150), (245, 150), (150, 54), (150, 245)];
+    for (x, y) in tips {
+        assert_eq!(read_px(&mut reference, x, y), [0, 0, 255, 255]);
+    }
+    for contents_only in [true, false] {
+        let (left, top, width, height) = compute_node_export_geometry(
+            &pool,
+            &modifiers,
+            &EmptyTextLayoutProvider,
+            1,
+            1.,
+            contents_only,
+        )
+        .unwrap();
+        for (x, y) in tips {
+            assert!(
+                (left..left + width).contains(&x) && (top..top + height).contains(&y),
+                "painted pixel ({x}, {y}) outside export ({left}, {top}, {width}, {height})",
+            );
+        }
+    }
+}
+
+#[test]
+fn visible_resource_priority_includes_the_tile_touched_by_a_rotated_stroke() {
+    use crate::scene::paint_data::{ImageFit, ImageRef};
+
+    // Move the blue tip from x=54 to x=508. The visible-resource pass must still admit
+    // the node for tile 0, even though its unstroked body begins on tile 1.
+    let mut pool = ShapesPool::new();
+    let mut image_stroke = rotated_stroked_rect(554.);
+    image_stroke.strokes[0].paint = PaintData::Image {
+        image: ImageRef {
+            asset_id: 7,
+            fit: ImageFit::Fill,
+            adjust: None,
+            crop: None,
+            tile_scale: None,
+        },
+    };
+    pool.upsert(image_stroke);
+    let tile = crate::tiles::grid::TileRange {
+        min_col: 0,
+        max_col: 0,
+        min_row: 0,
+        max_row: 0,
+    };
+    assert!(super::super::snapshot_variants::node_overlaps_range(
+        &pool,
+        &Modifiers::new(),
+        1,
+        tile,
+        &EmptyTextLayoutProvider,
+        1.,
+        1.,
+    ));
+}
+
 /// GAP 2 — variant snapshot base matrix (export). An instance renders its
 /// variant; export paints it INLINE (no viewport snapshots — empty instance
 /// provider), so the inline fallback's base matrix MUST cancel the variant's

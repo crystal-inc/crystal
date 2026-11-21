@@ -85,8 +85,11 @@ export function workspaceImageReferences(
   doc: WorkspaceDoc,
 ): ReadonlyMap<string, ImageUse> {
   const uses = new Map<string, ImageUse>();
-  for (const page of doc.getPages()) {
-    for (const node of page.sceneGraph.getAllNodes().values()) {
+  // Loading a Compact page registers its component definitions. A document
+  // capture reads every page, so register them all before resolving instances.
+  const scenes = doc.getPages().map(({ id, sceneGraph }) => ({ id, sceneGraph }));
+  for (const { id, sceneGraph } of scenes) {
+    for (const node of sceneGraph.getAllNodes().values()) {
       for (const key of nodeImageKeysOfText(node, undefined, {
         overrides: false,
       }))
@@ -94,8 +97,8 @@ export function workspaceImageReferences(
       if (node.components.instanceOverrides?.properties.length) {
         for (const [key, use] of instanceOverrideImageUses(
           node,
-          page.sceneGraph,
-          page.id,
+          sceneGraph,
+          id,
           doc.componentIndex,
         )) {
           if (!key.startsWith('data:')) record(uses, key, use);

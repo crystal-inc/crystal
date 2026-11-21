@@ -212,6 +212,51 @@ fn fallback_font_registration_still_invalidates_both_owners() {
 }
 
 #[test]
+fn font_arrival_evicts_the_tile_touched_by_a_rotated_text_shadow() {
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+
+    let mut state = fresh();
+    let mut text = state.pool.get(1).unwrap().clone();
+    text.x = 554.;
+    text.y = 100.;
+    text.w = 100.;
+    text.h = 100.;
+    text.rotation = 45.;
+    // The shadow moves left by sqrt(2) * 20 after rotation. Its footprint
+    // reaches tile 0, while the text's rotated box begins on tile 1.
+    text.effects.push(Effect {
+        kind: EffectKind::DropShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x000000FF,
+        offset: (-20., 20.),
+        radius: 0.,
+        spread: 0.,
+        program: None,
+    });
+    state.pool.upsert(text);
+    assert!(state.prepare_text_read(1));
+    state.bake_factors.insert((0, 0), 1.);
+    state.bake_factors.insert((-1, 0), 1.);
+    state.register_font(
+        99,
+        1,
+        include_bytes!("../../text/text_fonts/Inter-Regular.ttf"),
+        400,
+        0,
+        1,
+    );
+    assert!(
+        !state.bake_factors.contains_key(&(0, 0)),
+        "old shadow tile survived the font change"
+    );
+    assert!(
+        state.bake_factors.contains_key(&(-1, 0)),
+        "unrelated tile was evicted"
+    );
+}
+
+#[test]
 fn translated_text_pixels_match_forced_fresh_layout() {
     fn settle(state: &mut RenderState) {
         let clock = crate::render::InstantClock::new();

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { computeImageHash, encodeStoredImageRef } from '@repo/shared';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
+import { componentLayerId } from '@repo/engine/scene';
 import {
   WorkspaceDoc,
   atomicWithBinaryResources,
@@ -32,6 +34,56 @@ const legacy = 'a'.repeat(40);
 
 describe('workspace image store', () => {
   afterEach(() => installWorkspaceImageStoreProvider(null));
+
+  it.each(['portable', 'recovery'] as const)('recognizes a missing override image on the first %s capture with a cold library page', async (purpose) => {
+    const source = await WorkspaceDoc.createEphemeral({ workspaceId: 'cold-library' });
+    let compact: WorkspaceDoc | undefined;
+    try {
+      const canvas = source.getPages()[0]!;
+      const library = source.getPage(source.addPage('Library'))!;
+      const variant = createNode('frame', { componentVariant: { coordinates: {} } });
+      const set = createNode('frame', {
+        componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+      });
+      const photo = componentLayerId('photo');
+      const image = createNode('image', {
+        componentLayer: { id: photo },
+        image: { src: 'original', fit: 'fill' },
+      });
+      const instance = createInstanceNode({
+        componentSetId: set.id,
+        variantId: variant.id,
+        transform: variant.components.transform,
+      });
+      instance.components.instanceOverrides = {
+        properties: [{
+          layerPath: [photo],
+          property: { kind: 'component-field', component: 'image', path: ['src'] },
+          value: { kind: 'value', value: 'alternate' },
+        }],
+      };
+      await source.atomic('Set up cross-page instance', () => {
+        library.sceneGraph.addNode(set);
+        library.sceneGraph.addNode(variant, set.id);
+        library.sceneGraph.addNode(image, variant.id);
+        canvas.sceneGraph.addNode(instance);
+        source.addImage('original', bytes);
+      });
+      compact = await WorkspaceDoc.createCompactFromWorkspace(source, {
+        eagerPages: false,
+        firstPageId: canvas.id,
+      });
+      expect(compact.getPage(library.id)!.isSceneGraphLoaded).toBe(false);
+      if (purpose === 'portable') {
+        await expect(compact.captureEmbeddedSnapshot()).rejects.toThrow("Image 'alternate' is unavailable");
+      } else {
+        expect((await compact.captureRecoverySnapshot()).missingOverrideImages).toEqual(['alternate']);
+      }
+    } finally {
+      await compact?.destroy();
+      await source.destroy();
+    }
+  });
 
   it('keeps SHA-256-keyed images out of the document', async () => {
     const { store, held } = memoryStore();
