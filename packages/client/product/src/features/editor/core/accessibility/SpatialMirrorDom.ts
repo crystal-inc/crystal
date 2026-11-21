@@ -83,6 +83,9 @@ export class SpatialMirrorDom {
   private readonly childGroupOwners = new WeakMap<HTMLElement, string>();
   private readonly contextualElements = new Map<string, HTMLElement>();
   private readonly presented = new WeakMap<HTMLElement, Presentation>();
+  // Each live container remembers its last graph order by identity. Removed
+  // groups and superseded graph lists can be collected independently.
+  private readonly childOrders = new WeakMap<HTMLElement, WeakRef<readonly string[]>>();
   private busy = false;
   private destroyed = false;
 
@@ -149,16 +152,12 @@ export class SpatialMirrorDom {
     else this.root.removeAttribute('aria-busy');
   }
 
-  /**
-   * Show `node`, writing only what changed since its last upsert. Returns true
-   * when the element was (re)attached at the end of its container, so its
-   * sibling order must be settled by the caller.
-   */
-  upsert(node: AccessibleSceneNode): boolean {
-    if (this.destroyed) return false;
+  /** Show a node, writing only what changed since its last upsert. */
+  upsert(node: AccessibleSceneNode): void {
+    if (this.destroyed) return;
     if (node.hidden) {
       this.remove(node.id);
-      return false;
+      return;
     }
 
     let element = this.elements.get(node.id);
@@ -182,11 +181,11 @@ export class SpatialMirrorDom {
     this.presented.set(element, next);
 
     const container = node.parentId === null ? this.scene : this.ensureChildGroup(node.parentId);
-    if (element.parentElement === container) return false;
+    if (element.parentElement === container) return;
     const previousContainer = element.parentElement;
+    this.childOrders.delete(container);
     container.append(element);
-    this.pruneEmptyChildGroup(previousContainer);
-    return true;
+    this.childDetached(previousContainer);
   }
 
   private ensureChildGroup(parentId: string): HTMLElement {
@@ -204,8 +203,10 @@ export class SpatialMirrorDom {
     return group;
   }
 
-  private pruneEmptyChildGroup(candidate: Element | null): void {
-    if (!(candidate instanceof HTMLElement) || candidate.childElementCount > 0) return;
+  private childDetached(candidate: HTMLElement | null): void {
+    if (!candidate) return;
+    this.childOrders.delete(candidate);
+    if (candidate.childElementCount > 0) return;
     const ownerId = this.childGroupOwners.get(candidate);
     if (ownerId === undefined) return;
     candidate.remove();
@@ -230,7 +231,7 @@ export class SpatialMirrorDom {
       }
     }
     element.remove();
-    this.pruneEmptyChildGroup(parentGroup);
+    this.childDetached(parentGroup);
     return removed;
   }
 
@@ -244,9 +245,23 @@ export class SpatialMirrorDom {
     if (previous === undefined || previous === element) return;
     if (previous && previous.parentElement !== container) return;
     const next = previous ? previous.nextElementSibling : container.firstElementChild;
-    if (next !== element) container.insertBefore(element, next);
+    if (next !== element) {
+      this.childOrders.delete(container);
+      container.insertBefore(element, next);
+    }
   }
 
+  orderChildren(parentId: string | null, ids: readonly string[]): void {
+    const container = parentId === null ? this.scene : this.childGroups.get(parentId);
+    if (this.destroyed || !container || this.childOrders.get(container)?.deref() === ids) return;
+    let previous: string | null = null;
+    for (const id of ids) {
+      if (!this.elements.has(id)) continue;
+      this.placeAfter(id, previous);
+      previous = id;
+    }
+    this.childOrders.set(container, new WeakRef(ids));
+  }
 
   /**
    * Reconcile the screen-space contextual control layer to exactly `controls`:
@@ -289,6 +304,7 @@ export class SpatialMirrorDom {
   }
 
   clear(): void {
+    this.childOrders.delete(this.scene);
     this.scene.replaceChildren();
     this.elements.clear();
     this.childGroups.clear();

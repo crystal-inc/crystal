@@ -16,6 +16,7 @@ import {
 } from '@repo/crystal-format';
 import {
   materializeRasterScene,
+  requestedRasterSceneRoots,
   type RasterScene,
   type RasterSceneOutcome,
   type RasterSceneScope,
@@ -251,7 +252,7 @@ async function update(
   )
     return;
 
-  const sameRoots =
+  const sameSelection =
     next.rootIds.length === previous.scope.rootIds.length &&
     next.rootIds.every((id, index) => id === previous.scope.rootIds[index]);
   const independentRoots = () =>
@@ -262,18 +263,18 @@ async function update(
       scene.pageId,
       next.rootIds,
     );
-  if (!sameRoots && !independentRoots()) return;
+  if (!sameSelection && !independentRoots()) return;
 
   // Other boards may still be resident between requests. Diff only the requested
   // layout islands, and certify their complete source and value environment below.
-  const before = sameRoots
+  const before = sameSelection
     ? previous.scope.document
     : fromWorkspaceRenderScope(scene.workspace, next, undefined, 'geometry');
   const patch = diff(before, next.document);
   if (!patch.length) {
     // The format diff omits e.g. page reorder and removal of a text body.
     if (!documentEquals(before, next.document)) return;
-    if (sameRoots) return previous;
+    if (sameSelection) return previous;
   }
   const writes = previous.writes + patch.length;
   // Charge the whole source for each applied patch. This bounds retained strings
@@ -284,7 +285,7 @@ async function update(
   if (
     additions &&
     (scene.graph.getAllNodes().size + additions > maxNodes ||
-      (sameRoots && !independentRoots()))
+      (sameSelection && !independentRoots()))
   )
     return;
   const certification = certificationFor(scene, before, next.document, patch);
@@ -306,10 +307,14 @@ async function update(
           'geometry',
         ).matchingNodes();
   if (!scopedNodes) return;
-  const wanted = new Set(next.rootIds);
-  const roots = sameRoots
-    ? previous.view.roots
-    : scene.graph.getRootIds().filter((id) => wanted.has(id));
+  // Certification reads the new document in paint order, including nested selections.
+  const wanted = new Set(requestedRasterSceneRoots(next, scene.pageId));
+  const roots: string[] = [];
+  for (const id of scopedNodes.keys()) {
+    if (wanted.delete(id)) roots.push(id);
+    if (!wanted.size) break;
+  }
+  if (!roots.length) return;
   return {
     documentId,
     scope: next,

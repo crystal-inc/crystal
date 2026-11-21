@@ -9,6 +9,7 @@ import { childrenOf, emptyDocument, restrictToRenderScope } from '../../src/mode
 import { fromSceneGraph, fromWorkspace, fromWorkspaceRenderScope } from '../../src/scene/fromWorkspace';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from '../../src/scene/nodeConversion';
 import { print } from '../../src/text/print';
+import { preservesPrintedNode } from '../../src/scene/preservesPrintedNode';
 
 let doc: WorkspaceDoc;
 afterEach(async () => {
@@ -55,6 +56,20 @@ describe('fromWorkspace', () => {
     expect(rounded('paint', 'exact')).toBe(true);
     expect(rounded('paint', 'geometry')).toBe(false);
     expect(rounded('box', 'geometry')).toBe(true);
+  });
+
+  it('invalidates a live precision check when a text body is edited in place', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'text-precision', backend: 'yjs' });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    graph.addNode({ ...createNode('text'), id: 'label' }, null);
+    const node = graph.getNode('label')!;
+    setPlainTextOnYFragment(node.components.text!.doc, 'Hello');
+    expect(preservesPrintedNode(node, page.id, 'geometry')).toBe(true);
+    graph.editTextBody('label', body => body.applyMark('fontSize', 17.123456));
+    expect(preservesPrintedNode(node, page.id, 'geometry')).toBe(false);
+    graph.editTextBody('label', body => body.applyMark('fontSize', 17));
+    expect(preservesPrintedNode(node, page.id, 'geometry')).toBe(true);
   });
 
   it('reuses the Token projection until the store changes', async () => {

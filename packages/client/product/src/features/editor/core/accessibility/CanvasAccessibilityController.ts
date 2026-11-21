@@ -85,10 +85,6 @@ export class CanvasAccessibilityController {
   private unsubscribeComponents: (() => void) | null = null;
   private unsubscribeProvider: (() => void) | null = null;
   private pendingDirtyIds = new Set<string>();
-  // The child list each parent's mirror order reflects, by identity: graph child
-  // lists are reference-stable, so an unchanged list needs no ordering pass.
-  // Cleared with the mirror; replaced whenever a parent is ordered again.
-  private readonly orderedChildIds = new Map<string | null, readonly string[]>();
   // Parents a live build must order once it drains (null when no build runs).
   private buildDisordered: Set<string | null> | null = null;
   private scheduledFrame: ScheduledFrame | null = null;
@@ -147,7 +143,6 @@ export class CanvasAccessibilityController {
     this.cancelPendingFrame();
     this.buildScheduler.cancel();
     this.buildDisordered = null;
-    this.orderedChildIds.clear();
     this.mirror?.destroy();
     this.mirror = null;
   }
@@ -302,10 +297,7 @@ export class CanvasAccessibilityController {
    */
   private rebuild(reset: boolean): void {
     if (!this.graph || !this.mirror) return;
-    if (reset) {
-      this.mirror.clear();
-      this.orderedChildIds.clear();
-    }
+    if (reset) this.mirror.clear();
     this.mirror.setBusy(true);
     const graph = this.graph;
     const mirror = this.mirror;
@@ -354,7 +346,7 @@ export class CanvasAccessibilityController {
         )
           return;
         this.buildDisordered = null;
-        for (const parentId of disordered) this.orderChildren(parentId);
+        for (const parentId of disordered) mirror.orderChildren(parentId, this.childIdsOf(parentId));
         this.clearBusyIfSettled();
       },
     });
@@ -376,21 +368,6 @@ export class CanvasAccessibilityController {
   private childIdsOf(parentId: string | null): readonly string[] {
     if (!this.graph) return [];
     return parentId === null ? this.graph.getRootIds() : this.graph.getChildIds(parentId);
-  }
-
-  /** Put a parent's shown children in graph order; moves only misplaced ones. */
-  private orderChildren(
-    parentId: string | null,
-    childIds = this.childIdsOf(parentId),
-  ): void {
-    if (!this.mirror) return;
-    let previous: string | null = null;
-    for (const id of childIds) {
-      if (!this.mirror.getElement(id)) continue;
-      this.mirror.placeAfter(id, previous);
-      previous = id;
-    }
-    this.orderedChildIds.set(parentId, childIds);
   }
 
   private removeBranch(id: string): void {
@@ -429,10 +406,7 @@ export class CanvasAccessibilityController {
     // reads the graph live, so incoming writes never restart it.
     const building = this.buildScheduler.running;
     const describe = this.describer(this.readRuntimeState());
-    // Parent → whether a child was (re)attached; otherwise only a new child list orders it.
-    const touched = new Map<string | null, boolean>();
-    const touch = (parentId: string | null, attached: boolean) =>
-      touched.set(parentId, attached || touched.get(parentId) === true);
+    const touched = new Set<string | null>();
 
     for (const id of dirtyIds) {
       const ancestry = this.visibleAncestry(id, describe);
@@ -443,7 +417,8 @@ export class CanvasAccessibilityController {
       const missing = ancestry.find((node) => !this.mirror!.getElement(node.id));
       if (!missing) {
         const node = ancestry[ancestry.length - 1]!;
-        touch(node.parentId, this.mirror.upsert(describe(node)));
+        this.mirror.upsert(describe(node));
+        touched.add(node.parentId);
       } else if (
         building &&
         missing.parentId !== null &&
@@ -453,16 +428,14 @@ export class CanvasAccessibilityController {
         // the node there, so drop any element left where it used to be.
         this.removeBranch(id);
       } else {
-        touch(missing.parentId, true);
+        touched.add(missing.parentId);
         this.materializeBranch(missing.id, describe, building);
       }
     }
 
-    for (const [parentId, attached] of touched) {
-      const childIds = this.childIdsOf(parentId);
-      if (!attached && this.orderedChildIds.get(parentId) === childIds) continue;
+    for (const parentId of touched) {
       if (this.buildDisordered) this.buildDisordered.add(parentId);
-      else this.orderChildren(parentId, childIds);
+      else this.mirror.orderChildren(parentId, this.childIdsOf(parentId));
     }
 
     // A selected node's geometry (or its ancestor's) may have moved — reproject

@@ -104,13 +104,14 @@ export function fromWorkspace(workspace: WorkspaceDoc, onPrecisionLoss?: (id: st
   return doc;
 }
 
-/** Project only the requested layout islands, preserving document-wide Tokens and Programs. */
-export function fromWorkspaceRenderScope(
+/** Project the selected live nodes if each ID has one owner. A legacy Yjs collision
+ * needs the request's printed subtree to determine which copy the helper meant. */
+export function fromUnambiguousWorkspaceRenderScope(
   workspace: WorkspaceDoc,
   scope: RenderScope,
   onPrecisionLoss?: () => void,
   precision: ProjectionPrecision = 'exact',
-): CrystalDocument {
+): CrystalDocument | undefined {
   const metadata = workspaceMetadata(workspace);
   const nodePages = workspace.createNodePageLookup();
   const projected = new Map<string, CrystalNode>();
@@ -136,10 +137,20 @@ export function fromWorkspaceRenderScope(
     const children = pageId === undefined ? undefined : workspace.getPage(pageId)?.sceneGraph.getChildIds(isPage ? null : id);
     return children?.length ? children : undefined;
   }, scope);
-  if (!ambiguous) {
-    if (projectionRounded) onPrecisionLoss?.();
-    return { ...metadata, ...content };
-  }
+  if (ambiguous) return undefined;
+  if (projectionRounded) onPrecisionLoss?.();
+  return { ...metadata, ...content };
+}
+
+/** Project only the requested layout islands, preserving document-wide Tokens and Programs. */
+export function fromWorkspaceRenderScope(
+  workspace: WorkspaceDoc,
+  scope: RenderScope,
+  onPrecisionLoss?: () => void,
+  precision: ProjectionPrecision = 'exact',
+): CrystalDocument {
+  const scoped = fromUnambiguousWorkspaceRenderScope(workspace, scope, onPrecisionLoss, precision);
+  if (scoped) return scoped;
   // The full traversal owns legacy ID precedence. Only its selected nodes
   // determine whether rounding prevents reuse of the live scene.
   const rounded = onPrecisionLoss && new Set<string>();

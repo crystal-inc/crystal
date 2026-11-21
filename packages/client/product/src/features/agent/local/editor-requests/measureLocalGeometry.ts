@@ -77,7 +77,7 @@ export async function measureRevisionGeometry(
     return await measureLiveGeometry(
       canvas,
       request,
-      revisionSceneSource(canvas, request.revision, request.rootIds),
+      revisionSceneSource(canvas, request.revision, request.rootIds, 'geometry'),
       geometryDepsOf(deps, deps.provider),
       work,
     );

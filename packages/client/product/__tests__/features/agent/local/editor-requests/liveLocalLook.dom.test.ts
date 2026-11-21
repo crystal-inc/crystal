@@ -7,7 +7,7 @@ import * as editPlanning from '@repo/engine/operations';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { createNode, createStandaloneTextFragment } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { applyPatch, diff, fromWorkspace, parse, print, restrictToRenderScope } from '@repo/crystal-format';
+import { applyPatch, CrystalProjection, diff, fromWorkspace, parse, print, restrictToRenderScope } from '@repo/crystal-format';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { measureLocalGeometry, measureRevisionGeometry } from '@/features/agent/local/editor-requests/measureLocalGeometry';
@@ -126,6 +126,7 @@ it('draws a look whose scene uses a program in an isolated session, which report
       role: 'fill',
       source: 'half4 main(float2 p) { return half4(0, 0, 1, 1); }',
       inputs: [],
+      pass: { source: 'half4 main(float2 p) { return half4(1); }', resolutionScale: 0.1234567 },
     });
     f.graph.updateCollectionItem('root', 'fills', 'fill-0', {
       paint: { type: 'program', programId: 'wave', inputs: {} },
@@ -133,7 +134,11 @@ it('draws a look whose scene uses a program in an isolated session, which report
     f.request.crystal = print(fromWorkspace(f.doc));
     expect(await f.render()).toMatchObject({ ok: true });
     expect(f.exportSelection).not.toHaveBeenCalled();
-    expect(f.rasterize).toHaveBeenCalledOnce();
+    f.request.revision = f.doc.getRevision();
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.rasterize).toHaveBeenCalledTimes(2);
+    for (const [input] of f.rasterize.mock.calls)
+      expect(input).toMatchObject({ materialization: { resources: { programs: [{ id: 'wave', pass: { resolutionScale: 0.1235 } }] } } });
   } finally {
     await f.close();
   }
@@ -793,6 +798,12 @@ it.each([
     try {
       expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(reference);
       expect(scratch).toHaveBeenCalledTimes(borrows ? 0 : 1);
+      f.request.revision = f.doc.getRevision();
+      const live = await measureRevisionGeometry(
+        { ...request, revision: f.request.revision },
+        { ...deps, liveCanvas: f.view.session },
+      );
+      expect(live).toEqual(borrows ? reference : undefined);
       await f.render();
       expect(f.exportSelection).not.toHaveBeenCalled();
       expect(f.rasterize).toHaveBeenCalledOnce();
@@ -804,17 +815,21 @@ it('measures auto-layout spacing at the precision carried by the request', async
   const f = await fixture();
   try {
     const source = parse(`<Crystal><Page id="${f.request.pageId}" name="Home">
-      <Frame id="root" w={200} h={100} layout="row" gap={10}>
-        <Rect id="a" w={30} h={30}/><Rect id="b" w={30} h={30}/>
+      <Frame id="root" w={100} h={100} layout="row" wrap={true} padding={0} wSizing="fixed" hSizing="fixed">
+        <Rect id="a" w={50} h={30}/><Rect id="b" w={50} h={30}/>
       </Frame></Page></Crystal>`, { mode: 'strict' });
     await applyPatch(f.doc, diff(fromWorkspace(f.doc), source.doc), { label: 'Set layout', authority: { kind: 'user' } });
     const layout = f.graph.getNode('root')!.components.children!.flexLayout!;
     f.graph.updateComponent('root', 'children', {
-      flexLayout: { ...layout, distribution: { ...layout.distribution, gap: 10.1234567 } },
+      flexLayout: { ...layout, distribution: { ...layout.distribution, gap: 0.000049 } },
     });
     const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds: ['root'], crystal: print(fromWorkspace(f.doc)) };
     const deps = { provider: fixedGlyphProvider, fonts: noFonts };
     const expected = await measureLocalGeometry(request, deps);
+    expect(new Map(expected.boxes).get('b')).toMatchObject({ x: 50, y: 0 });
+    expect(await measureRevisionGeometry(
+      { ...request, revision: f.doc.getRevision() }, { ...deps, liveCanvas: f.view.session },
+    )).toBeUndefined();
     expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(expected);
   } finally {
     await f.close();
@@ -847,6 +862,9 @@ it('honors a token reference introduced by parsing the exact scoped canvas print
     try {
       expect(await measureLocalGeometry(request, { ...deps, liveCanvas: f.view.session })).toEqual(reference);
       expect(scratch).toHaveBeenCalledOnce();
+      expect(await measureRevisionGeometry(
+        { ...request, revision: f.doc.getRevision() }, { ...deps, liveCanvas: f.view.session },
+      )).toBeUndefined();
     } finally {
       scratch.mockRestore();
     }
@@ -999,6 +1017,53 @@ it('renders the prepared snapshot in isolation when the canvas moves during a re
       scratch.mockRestore();
     }
   } finally {
+    await f.close();
+  }
+});
+
+it('uses the helper page when Yjs pages contain the same requested frame ID', async () => {
+  const f = await fixture(await WorkspaceTesting.open({ workspaceId: 'colliding-agent', backend: 'yjs' }));
+  const projection = CrystalProjection.attach(f.doc);
+  try {
+    f.graph.updateComponent('root', 'transform', { width: 111 });
+    const second = f.doc.getPage(f.doc.addPage('Second'))!;
+    second.sceneGraph.addNode({
+      ...createNode('frame', { transform: { x: 0, y: 0, width: 222, height: 2 } }),
+      id: 'root',
+    });
+    const rootIds = ['root'];
+    const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds,
+      crystal: print(restrictToRenderScope(projection.current(), { rootIds })),
+      revision: f.doc.getRevision() };
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts, liveCanvas: f.view.session };
+    expect(new Map((await measureLocalGeometry(request, deps)).boxes).get('root')?.width).toBe(222);
+    expect(await measureRevisionGeometry(request, deps)).toBeUndefined();
+  } finally {
+    projection.destroy();
+    await f.close();
+  }
+});
+
+it('measures the helper subtree when a legacy ID collision hides a live child', async () => {
+  const f = await fixture(await WorkspaceTesting.open({ workspaceId: 'shadowed-child', backend: 'yjs' }));
+  const second = f.doc.getPage(f.doc.addPage('Second'))!;
+  const view = createPageCanvasSession(f.doc, second, {
+    viewId: 'second', paneId: 'other', resource: { kind: 'canvas', key: f.doc.id },
+  }, () => true);
+  try {
+    second.sceneGraph.addNode({ ...createNode('frame'), id: 'board' });
+    second.sceneGraph.addNode({ ...createNode('rect'), id: 'root' }, 'board');
+    const rootIds = ['board'];
+    const request = { op: 'geometry' as const, documentId: f.doc.id, rootIds,
+      crystal: print(restrictToRenderScope(fromWorkspace(f.doc), { rootIds })),
+      revision: f.doc.getRevision() };
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+    const expected = await measureLocalGeometry(request, deps);
+    expect(expected.boxes.map(([id]) => id)).toEqual(['board']);
+    expect(await measureLocalGeometry(request, { ...deps, liveCanvas: view.session })).toEqual(expected);
+    expect(await measureRevisionGeometry(request, { ...deps, liveCanvas: view.session })).toBeUndefined();
+  } finally {
+    view.close();
     await f.close();
   }
 });

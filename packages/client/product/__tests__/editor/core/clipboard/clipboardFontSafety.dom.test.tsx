@@ -15,9 +15,11 @@ import { WorkspaceDoc } from '@repo/workspace';
 import {
   getAllRegistered,
   registerFont,
+  onFontRegistered,
   calculateActiveFontCap,
   setCurrentDocFontCount,
 } from '@repo/renderer';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projection';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { createWorkspaceClipboardTransfer } from '@/features/editor/core/clipboard/createWorkspaceClipboardTransfer';
@@ -174,6 +176,120 @@ it('keeps an existing target font tuple and its live face intact when foreign pa
       ),
   ).toBe(true);
 });
+
+it.each(['target conflict', 'live consumer'] as const)(
+  'validates before restoring a measured clipboard face and retries after a %s',
+  async (reason) => {
+    const family = `Measured clipboard ${reason}`;
+    const source = await bound(`${family} source`);
+    const target = await bound(`${family} target`);
+    const copied = new Uint8Array(
+      await readFile(
+        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+      ),
+    );
+    const other = new Uint8Array(
+      await readFile(
+        resolve(process.cwd(), 'src/assets/fonts/InterVariable-Bold.ttf'),
+      ),
+    );
+    await registerFont(family, copied.slice().buffer);
+    const text = createNode(
+      'text',
+      {},
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: family,
+        },
+        content: { textContent: 'Copy with its face' },
+      },
+    );
+    text.components.text!.autoResize = 'auto-height';
+    await source.doc.atomic('Copy source', () =>
+      source.page.sceneGraph.addNode(text),
+    );
+    const nodes = deepCloneSubtree(
+      source.page.sceneGraph,
+      text.id,
+      'independent',
+    );
+    const snapshot = source.port.capture(
+      source.state,
+      [
+        {
+          kind: 'subtree',
+          rootId: nodes[0]!.id,
+          nodes,
+          destinationParentId: null,
+        },
+      ],
+      new Map([[nodes[0]!.id, text.id]]),
+    );
+    await source.doc.destroy();
+    await registerFont(family, other.slice().buffer);
+    const before = registered(family);
+    const metrics: TextLayoutMetricsProvider = {
+      internFont: () => 1,
+      measureText: ({ revision, boxWidth }) => ({
+        revision,
+        logicalSize: { width: boxWidth, height: 25 },
+        firstLine: { blockSize: 25, baselineFromTop: 18 },
+      }),
+    };
+    const port = createWorkspaceClipboardTransfer(
+      () => target.doc,
+      () => metrics,
+    );
+    if (reason === 'target conflict')
+      await target.doc.atomic('Conflicting font', () =>
+        target.doc.addFont({
+          id: 'owned',
+          family,
+          bytes: other,
+          weight: 400,
+          italic: false,
+        }),
+      );
+    const release = onFontRegistered(
+      () => {},
+      (face) => reason === 'live consumer' && face === before,
+    );
+    try {
+      await expect(port.preparePaste(target.state, snapshot)).rejects.toThrow(
+        reason === 'target conflict'
+          ? 'Conflicting target font tuple'
+          : 'is in use',
+      );
+      expect(registered(family) === before).toBe(true);
+    } finally {
+      release();
+    }
+    const destination =
+      reason === 'target conflict' ? await bound('Compatible target') : target;
+    // The same renderer may be rebound to another file. Its in-flight result
+    // must honor both documents independently.
+    const stillConflicting =
+      reason === 'target conflict'
+        ? expect(port.preparePaste(target.state, snapshot)).rejects.toThrow(
+            'Conflicting target font tuple',
+          )
+        : Promise.resolve();
+    const destinationPort = createWorkspaceClipboardTransfer(
+      () => destination.doc,
+      () => metrics,
+    );
+    const [result] = await Promise.all([
+      destinationPort.preparePaste(destination.state, snapshot),
+      stillConflicting,
+    ]);
+    await destination.state.commit('Retry', () => result.stageResources());
+    expect(destination.doc.getFonts().map((font) => font.family)).toEqual([
+      family,
+    ]);
+    expect(registered(family)?.hash).not.toEqual(before?.hash);
+  },
+);
 
 it('refuses a prepared foreign font after a real intervening registration before atomic staging', async () => {
   const family = 'Clipboard prepared face';
