@@ -1273,3 +1273,25 @@ fn a_deep_physical_chain_preserves_its_root_transform_and_cycle_checks() {
     assert!(pool.would_create_parent_cycle(1, DEPTH));
     assert!(!pool.would_create_parent_cycle(DEPTH + 1, DEPTH));
 }
+
+#[test]
+fn cycle_guard_walks_no_ancestors_for_a_parent_first_load_or_an_unchanged_link() {
+    // A parents-first bulk load of a deep chain used to walk the whole chain
+    // per UPSERT (O(depth²)). Neither a childless node nor a re-sent link can
+    // close a cycle, so neither takes a hop.
+    const DEPTH: u32 = 2_000;
+    let hops = || super::indexes::CYCLE_WALK_HOPS.with(|count| count.get());
+    let mut pool = ShapesPool::new();
+    let before = hops();
+    for id in 1..=DEPTH {
+        assert!(!pool.would_create_parent_cycle(id, id - 1));
+        pool.upsert(shape(id, id - 1));
+    }
+    for id in 2..=DEPTH {
+        assert!(!pool.would_create_parent_cycle(id, id - 1));
+    }
+    assert_eq!(hops(), before);
+    // A real reparent of a node with descendants still walks, and still answers.
+    assert!(pool.would_create_parent_cycle(1, DEPTH));
+    assert!(hops() > before);
+}

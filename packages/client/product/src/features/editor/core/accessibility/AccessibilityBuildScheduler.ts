@@ -25,14 +25,21 @@ export interface AccessibilityBuildPlan {
    */
   readonly priorityIds: ReadonlySet<string>;
   /**
-   * Materialize exactly one node. Returns `false` when the node is hidden — its
-   * subtree is then skipped, matching the synchronous projection's semantics.
+   * Materialize exactly one node. `false` skips a hidden node's subtree, matching
+   * the synchronous projection; `'defer'` leaves it unvisited because its parent
+   * is not shown yet, so the parent's own visit can reach it again.
    */
-  readonly materialize: (id: string) => boolean;
+  readonly materialize: (id: string) => boolean | 'defer';
   /** Refresh attempt-local read projections at each animation-frame boundary. */
   readonly beforeChunk?: () => void;
   /** Fired exactly once when the live build drains. */
   readonly onComplete: () => void;
+}
+
+/** One pending visit, with the parent it was listed under. */
+interface Visit {
+  readonly id: string;
+  readonly parentId: string | null;
 }
 
 export interface AccessibilityBuildSchedulerOptions {
@@ -61,7 +68,7 @@ export class AccessibilityBuildScheduler {
 
   private generation = 0;
   private plan: AccessibilityBuildPlan | null = null;
-  private stack: string[] = [];
+  private stack: Visit[] = [];
   private visited = new Set<string>();
   private active = false;
 
@@ -86,6 +93,22 @@ export class AccessibilityBuildScheduler {
     this.runChunk(generation);
   }
 
+  /** True once the live build has visited `id` (or was told it is shown). */
+  hasVisited(id: string): boolean {
+    return this.active && this.visited.has(id);
+  }
+
+  /** Another writer showed `id` with its whole subtree; the build skips it. */
+  markVisited(id: string): void {
+    if (this.active) this.visited.add(id);
+  }
+
+  /** Another writer removed `ids`; the build may reach them again where they now are. */
+  forget(ids: Iterable<string>): void {
+    if (!this.active) return;
+    for (const id of ids) this.visited.delete(id);
+  }
+
   /** Cancel the in-flight build; no further chunk or `onComplete` fires. */
   cancel(): void {
     this.generation++;
@@ -100,13 +123,14 @@ export class AccessibilityBuildScheduler {
    * first (in graph order), then the rest (in graph order). The frontier is
    * reversed because the DFS pops LIFO, so the first entry is visited first.
    */
-  private buildInitialStack(plan: AccessibilityBuildPlan): string[] {
+  private buildInitialStack(plan: AccessibilityBuildPlan): Visit[] {
     const priorityRoots = this.resolvePriorityRoots(plan);
-    const priorityFrontier: string[] = [];
-    const rest: string[] = [];
-    for (const root of plan.scene.getRootIds()) {
-      if (priorityRoots.has(root)) priorityFrontier.push(root);
-      else rest.push(root);
+    const priorityFrontier: Visit[] = [];
+    const rest: Visit[] = [];
+    for (const id of plan.scene.getRootIds()) {
+      const visit = { id, parentId: null };
+      if (priorityRoots.has(id)) priorityFrontier.push(visit);
+      else rest.push(visit);
     }
     return [...priorityFrontier, ...rest].reverse();
   }
@@ -149,16 +173,21 @@ export class AccessibilityBuildScheduler {
         return;
       }
 
-      const id = this.stack.pop();
-      if (id === undefined || this.visited.has(id)) continue;
+      const visit = this.stack.pop();
+      if (!visit || this.visited.has(visit.id)) continue;
+      const { id, parentId } = visit;
+      // A node moved since it was listed is visited from its current parent.
+      if (plan.scene.getParentId(id) !== parentId) continue;
       this.visited.add(id);
       materializedThisChunk++;
 
-      if (!plan.materialize(id)) continue; // hidden → skip subtree
+      const shown = plan.materialize(id);
+      if (shown === 'defer') this.visited.delete(id);
+      if (shown !== true) continue; // hidden → skip subtree
       const children = plan.scene.getChildIds(id);
       for (let i = children.length - 1; i >= 0; i--) {
         const child = children[i];
-        if (child !== undefined) this.stack.push(child);
+        if (child !== undefined) this.stack.push({ id: child, parentId: id });
       }
     }
 

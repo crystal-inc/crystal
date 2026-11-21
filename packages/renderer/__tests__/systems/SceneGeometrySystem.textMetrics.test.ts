@@ -754,6 +754,44 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     expect(provider.requests.length).toBe(1);
   });
 
+  it('keeps a page of more than 4096 texts measured', () => {
+    const { graph, node } = text();
+    const component = graph.getNode(node.id)!.components.text!;
+    const ids = Array.from({ length: 4_200 }, (_, i) => `text-${i}`);
+    const provider = constantProvider({
+      logicalSize: { width: 10, height: 10 },
+      firstLine: { blockSize: 10, baselineFromTop: 8 },
+    });
+    clearTextIntrinsicMetricsCache(provider);
+    const box = { width: 200, height: 40 };
+    const measureAll = () => {
+      for (const id of ids) measureTextIntrinsic(provider, id, component, box);
+    };
+    measureAll();
+    expect(provider.requests.length).toBe(ids.length);
+    // A second pass over the same page is answered from memory.
+    measureAll();
+    expect(provider.requests.length).toBe(ids.length);
+  });
+
+  it('answers an equal document from a fresh component value', () => {
+    const { graph, node } = text();
+    const provider = constantProvider({
+      logicalSize: { width: 129.25, height: 121.5 },
+      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+    });
+    clearTextIntrinsicMetricsCache(provider);
+    const component = graph.getNode(node.id)!.components.text!;
+    const box = { width: 200, height: 40 };
+    measureTextIntrinsic(provider, node.id, component, box);
+    // A copy of the slot (the same body, same settings) is the same request.
+    measureTextIntrinsic(provider, node.id, { ...component }, box);
+    expect(provider.requests.length).toBe(1);
+    // A setting outside the body is part of the key.
+    measureTextIntrinsic(provider, node.id, { ...component, maxLines: 2 }, box);
+    expect(provider.requests.length).toBe(2);
+  });
+
   it('re-measures when the document changes, at the next revision', () => {
     const { graph, node } = text();
     const provider = constantProvider({

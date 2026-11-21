@@ -66,3 +66,5 @@ export type {
   LocalLibraryRecoveryCopy,
 } from './localLibrary';
 export * from './localLibraryIdentity';
+
+export { createSameOriginModuleWorker } from './createSameOriginModuleWorker';

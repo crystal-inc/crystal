@@ -176,8 +176,12 @@ impl SnapshotPool {
     /// Actual retained variant ownership, including roots with no current instance
     /// references. Multiple property groups may yield the same variant identity.
     pub(crate) fn retained_variant_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.retained_instance_groups().map(|(variant, _)| variant)
+    }
+
+    pub(crate) fn retained_instance_groups(&self) -> impl Iterator<Item = (u32, u64)> + '_ {
         self.entries.keys().filter_map(|key| match key {
-            SnapshotKey::ResolvedInstance { variant_id, .. } => Some(*variant_id),
+            SnapshotKey::ResolvedInstance { variant_id, props_hash } => Some((*variant_id, *props_hash)),
             SnapshotKey::ProgramEffect { .. } => None,
         })
     }

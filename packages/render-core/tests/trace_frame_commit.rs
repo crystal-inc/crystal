@@ -53,6 +53,8 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     scene_revision: 12,
                     viewport_revision: 3,
                     presented_at_ms: 118.0,
+                    demand: Some(render_core::trace::FrameDemand::Fresh),
+                    contained_input_seq: 9,
                 }),
                 ticket: None,
                 program_pointer_live: false,
@@ -81,6 +83,8 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     scene_revision: 12,
                     viewport_revision: 3,
                     presented_at_ms: 118.0,
+                    demand: None,
+                    contained_input_seq: 7,
                 }),
                 ticket: None,
                 program_pointer_live: false,
@@ -117,6 +121,8 @@ fn presented_reply_preserves_zero_based_scene_and_viewport_revisions() {
                 scene_revision,
                 viewport_revision,
                 presented_at_ms: 6.0,
+                demand: Some(render_core::trace::FrameDemand::Continuation),
+                contained_input_seq: 3,
             }),
             ticket: None,
             program_pointer_live: false,
@@ -386,6 +392,8 @@ fn traced_render_host_links_process_frame_summary_and_present_to_the_ts_commit()
             scene_revision: context.scene_revision.unwrap(),
             viewport_revision: context.viewport_revision.unwrap(),
             presented_at_ms: present.monotonic_ms as f64,
+            demand: None,
+            contained_input_seq: context.input_seq.unwrap(),
         })
     );
 }

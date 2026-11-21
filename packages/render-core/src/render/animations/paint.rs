@@ -193,6 +193,68 @@ fn potentially_visible(p: &Primitive, m: Affine, vp: &Viewport, clip: Option<&[P
     p.samples
         .any_visible_pose(|transform| visible(p, mul(m, transform), vp, clip))
 }
+/// Separating-axis test for the convex hull of a line's four swept endpoints
+/// against the viewport enlarged by stroke and antialiasing support. The hull
+/// is the swept parallelogram for translation and bounds rotating segments.
+fn swept_stroke_intersects(points: [Point; 4], vp: &Viewport, outset: f32) -> bool {
+    if !overlaps(points.into_iter(), vp, outset) {
+        return false;
+    }
+    let center = (f64::from(vp.surface_w) / 2., f64::from(vp.surface_h) / 2.);
+    let half_size = (center.0 + f64::from(outset), center.1 + f64::from(outset));
+    for (i, a) in points.iter().enumerate() {
+        for b in &points[i + 1..] {
+            // Among all endpoint pairs are the normals of every hull edge.
+            let nx = f64::from(a.y) - f64::from(b.y);
+            let ny = f64::from(b.x) - f64::from(a.x);
+            let radius = nx.abs() * half_size.0 + ny.abs() * half_size.1;
+            let mut min = f64::INFINITY;
+            let mut max = f64::NEG_INFINITY;
+            for p in points {
+                let projection =
+                    (f64::from(p.x) - center.0) * nx + (f64::from(p.y) - center.1) * ny;
+                min = min.min(projection);
+                max = max.max(projection);
+            }
+            if min > radius || max < -radius {
+                return false;
+            }
+        }
+    }
+    true
+}
+/// A moving primitive can enter the viewport between two off-screen placements.
+/// Coordinates interpolate along a straight segment under cubic easing.
+fn swept_visible(p: &Primitive, from: Affine, to: Affine, vp: &Viewport) -> bool {
+    p.samples.any_visible_pose(|transform| {
+        let a = mul(from, transform);
+        let b = mul(to, transform);
+        if p.kind != 2 {
+            return overlaps(
+                projected_bounds(p.bounds, a)
+                    .into_iter()
+                    .chain(projected_bounds(p.bounds, b)),
+                vp,
+                1.,
+            );
+        }
+        let n = p.points.len();
+        (0..n.saturating_sub(if p.closed { 0 } else { 1 })).any(|index| {
+            let u = p.points[index];
+            let v = p.points[(index + 1) % n];
+            swept_stroke_intersects(
+                [
+                    map(a, u[0], u[1]),
+                    map(a, v[0], v[1]),
+                    map(b, u[0], u[1]),
+                    map(b, v[0], v[1]),
+                ],
+                vp,
+                p.width_css_px * vp.dpr * 0.5 + 1.,
+            )
+        })
+    })
+}
 fn selected_variant(p: &Primitive, m: Affine) -> Option<&ImageVariant> {
     let density = m[0].hypot(m[1]).max(m[2].hypot(m[3]));
     p.variants
@@ -236,6 +298,7 @@ impl AnimationPlayer {
         clips: &HashMap<u32, AnimationClip>,
         vp: &Viewport,
         show_labels: bool,
+        now_ms: f64,
     ) -> HashMap<u32, (u32, u32)> {
         let mut needs = HashMap::new();
         for playing in &self.instances {
@@ -249,7 +312,7 @@ impl AnimationPlayer {
             if clip.bounds[2] <= 0. || clip.bounds[3] <= 0. {
                 continue;
             }
-            let m = placement(&i.placement, clip.bounds, vp);
+            let m = placement(&self.growth.placement(i.id, playing.sampled_placement(now_ms)), clip.bounds, vp);
             let effective_clip = clip.clip.map(|bounds| projected_bounds(bounds, m));
             if clip
                 .clip
@@ -293,7 +356,32 @@ impl AnimationPlayer {
             if clip.bounds[2] <= 0. || clip.bounds[3] <= 0. {
                 continue;
             }
-            let base = placement(&i.placement, clip.bounds, vp);
+            let elapsed = playing.elapsed(now_ms);
+            let fade_elapsed = playing.fade_elapsed(now_ms);
+            let sampled = self.growth.placement(i.id, playing.sampled_placement(now_ms));
+            let base = placement(&sampled, clip.bounds, vp);
+            let primitives = if i.reduced_motion {
+                &clip.reduced_primitives
+            } else {
+                &clip.primitives
+            };
+            if matches!(sampled, std::borrow::Cow::Owned(_)) {
+                let target = placement(&i.placement, clip.bounds, vp);
+                let clip_can_enter = clip.clip.is_none_or(|r| {
+                    overlaps(
+                        projected_bounds(r, base)
+                            .into_iter()
+                            .chain(projected_bounds(r, target)),
+                        vp,
+                        1.,
+                    )
+                });
+                self.frame_demand |= clip_can_enter
+                    && primitives.iter().any(|p| {
+                        (p.kind == 0 || i.sampled_tint(p.tint_slot, fade_elapsed) as u8 != 0)
+                            && swept_visible(p, base, target, vp)
+                    });
+            }
             let effective_clip = clip.clip.map(|bounds| projected_bounds(bounds, base));
             if clip
                 .clip
@@ -304,12 +392,7 @@ impl AnimationPlayer {
             let time = if i.reduced_motion {
                 0.
             } else {
-                phase(clip, playing.elapsed(now_ms))
-            };
-            let primitives = if i.reduced_motion {
-                &clip.reduced_primitives
-            } else {
-                &clip.primitives
+                phase(clip, elapsed)
             };
             canvas.save();
             if let Some(bounds) = clip.clip {
@@ -333,17 +416,26 @@ impl AnimationPlayer {
                 if p.kind < 2 && image.is_none() {
                     continue;
                 }
-                self.frame_demand |= playing.moving(clip, now_ms);
+                let tint = i.sampled_tint(p.tint_slot, fade_elapsed);
+                if i.tint_fade.is_some() && p.kind != 0 && (tint as u8) == 0 {
+                    continue;
+                }
+                self.frame_demand |= !i.reduced_motion
+                    && p.kind != 0
+                    && i.tints.get(p.tint_slot as usize).is_some()
+                    && i.tint_fade
+                        .as_ref()
+                        .is_some_and(|f| fade_elapsed < f.start_ms + f.duration_ms);
+                // A single authored pose (for example an edit outline) responds to
+                // host placement and tint changes, but time cannot move its pixels.
+                let changes_with_time =
+                    p.samples.frames.len() > 1 || variant.is_some_and(|v| v.frames.len() > 1);
+                self.frame_demand |= changes_with_time && playing.moving(clip, now_ms);
                 let s = sample(p, time);
                 let m = mul(base, s.transform);
                 if s.opacity <= 0. || !visible(p, m, vp, effective_clip.as_ref()) {
                     continue;
                 }
-                let tint = i
-                    .tints
-                    .get(p.tint_slot as usize)
-                    .copied()
-                    .unwrap_or(0xffffffff);
                 let mut paint = Paint::default();
                 paint.set_anti_alias(true);
                 paint.set_color(rgba(tint));

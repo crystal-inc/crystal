@@ -29,6 +29,7 @@ export class CompactProgramRegistry implements ProgramRegistry {
 
   private readonly compact: CompactDocument;
   private readonly origin: unknown;
+  private changeCount = 0;
 
   constructor(compact: CompactDocument, origin: unknown) {
     this.compact = compact;
@@ -36,11 +37,16 @@ export class CompactProgramRegistry implements ProgramRegistry {
     this.unsubscribe = compact.subscribe(this.onChange);
   }
 
+  get version(): number {
+    return this.changeCount;
+  }
+
   private readonly onChange = (change: DocumentChange): void => {
     const ids: string[] = [];
     for (const entity of change.entities.values())
       if (entity.kind === KIND) ids.push(entity.id);
     if (ids.length === 0) return;
+    this.changeCount++;
     for (const listener of [...this.listeners]) listener(ids);
   };
 
@@ -70,6 +76,7 @@ export class CompactProgramRegistry implements ProgramRegistry {
         for (const field of PROGRAM_FIELDS)
           if (fields[field] !== undefined) props[field] = fields[field]!;
         this.compact.create(KIND, def.id, props);
+        this.changeCount++;
         return;
       }
       if (!this.compact.isLive(KIND, def.id)) {
@@ -91,12 +98,16 @@ export class CompactProgramRegistry implements ProgramRegistry {
       // it replaces all of it rather than merging field by field.
       for (const field of PROGRAM_FIELDS)
         this.compact.set(KIND, def.id, field, fields[field]);
+      this.changeCount++;
     });
   }
 
   remove(id: string): void {
     if (!this.compact.isLive(KIND, id)) return;
-    this.compact.transact(this.origin, () => this.compact.tombstone(KIND, id));
+    this.compact.transact(this.origin, () => {
+      this.compact.tombstone(KIND, id);
+      this.changeCount++;
+    });
   }
 
   findBySourceHash(hash: string): ProgramDefinition | undefined {

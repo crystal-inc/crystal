@@ -1,11 +1,10 @@
-import { agentSceneSourceMatcher, areIndependentFrameRoots, hasLivePreview } from './matchLiveAgentScene';
+import { areIndependentFrameRoots, hasLivePreview, type LiveSceneSource } from './matchLiveAgentScene';
 import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
 import { localAgentEditorWork } from './localAgentEditorWork';
 import {
   capturePreparedScene,
   frameSceneSelection,
 } from '@repo/renderer/render-core/capture';
-import { type CrystalDocument } from '@repo/crystal-format';
 import { devTrace, measureDevWork } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import {
@@ -24,16 +23,15 @@ export type LocalLookCapture = Pick<
   'pngBytes' | 'width' | 'height' | 'framing' | 'diagnostics'
 >;
 
-/** Reuse a current canvas only while it certifies the exact request-owned scene.
+/** Reuse a current canvas only while `expected` certifies the request's selected roots.
  * A miss returns to isolated rendering; it never changes the live document or camera.
  */
 export async function captureLiveLook(
   request: SceneRasterizerRequestV1,
-  source: CrystalDocument,
+  expected: LiveSceneSource,
   canvas: CanvasSession,
   pngComposer?: DetachedPngComposer,
   observer?: LocalAgentEditorWorkObserver,
-  sourceMatcher?: ReturnType<typeof agentSceneSourceMatcher>,
 ): Promise<LocalLookCapture | null> {
   const work = localAgentEditorWork(observer, request.signal);
   work.start('live-capture', 'async');
@@ -58,8 +56,6 @@ export async function captureLiveLook(
   const hasPreview = () => hasLivePreview(canvas, page.id);
   if (!engine || !exportSelection) return miss('renderer-unavailable');
   if (hasPreview()) return miss('active-preview');
-  const expected =
-    sourceMatcher ?? agentSceneSourceMatcher(canvas, source, selection.rootIds);
   if (!expected.matches()) return miss('different-source');
   // Settling publishes derived layout. Pin framing only after that publication.
   try {
@@ -81,7 +77,7 @@ export async function captureLiveLook(
   )
     return miss('scene-changed-during-settle');
   const roots = selection.rootIds;
-  if (!areIndependentFrameRoots(graph, source, page.id, roots))
+  if (!areIndependentFrameRoots(graph, expected, page.id, roots))
     return miss('non-independent-roots');
   if (prepared.value.nodeIds.some((id) => !graph.getNode(id)))
     return miss('missing-layout-context');

@@ -3,6 +3,7 @@ export {
   parentKey,
   nodeParentKey,
   childrenOf,
+  nodesInDocumentOrder,
   emptyDocument,
   documentPrograms,
   withNode,
@@ -12,6 +13,7 @@ export {
   pagesRendering,
   restrictToPages,
   restrictToRenderScope,
+  type RenderScope,
 } from './model/document';
 export { canonicalNumber, canonicalizeValue } from './model/numbers';
 export { nodeProgramIds } from './model/programs';

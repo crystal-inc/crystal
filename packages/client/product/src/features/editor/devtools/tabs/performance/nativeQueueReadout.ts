@@ -1,3 +1,4 @@
+import { sortedQuantile } from '@repo/shared';
 import type { NativeInvokeTimingSample } from '@/platform';
 
 export interface NativeQueueReadout {
@@ -36,18 +37,11 @@ export const EMPTY_NATIVE_QUEUE_READOUT: NativeQueueReadout = Object.freeze({
   closedCount: 0,
 });
 
-function percentile(sorted: readonly number[], fraction: number): number {
-  if (sorted.length === 0) return 0;
-  return sorted[
-    Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))
-  ]!;
-}
-
 function distribution(values: readonly number[]) {
   const sorted = [...values].sort((a, b) => a - b);
   return {
-    p50: percentile(sorted, 0.5),
-    p95: percentile(sorted, 0.95),
+    p50: sorted.length === 0 ? 0 : sortedQuantile(sorted, 0.5),
+    p95: sorted.length === 0 ? 0 : sortedQuantile(sorted, 0.95),
     max: sorted.at(-1) ?? 0,
   };
 }

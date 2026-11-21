@@ -46,6 +46,8 @@ import { createNativeTextMeasurementCore } from './render-core/textMeasurementCo
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
 import { createDetachedRenderCoreHostNative } from './detached-renderer/createDetachedRenderCoreHost.native';
+import type { GeometryWorkerClient } from './agent-geometry/geometryWorkerClient';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 
 function createWebviewNavigation(): NavigationHost {
   return {
@@ -196,6 +198,14 @@ interface CreateNativeHostOptions {
 export function createNativeHost(
   options: CreateNativeHostOptions = {},
 ): ClientHost {
+  let geometryWorker: Promise<GeometryWorkerClient> | undefined;
+  const loadGeometryWorker = () =>
+    (geometryWorker ??= import('./agent-geometry/nativeAgentGeometry')
+      .then(({ createNativeAgentGeometry }) => createNativeAgentGeometry())
+      .catch((error) => {
+        geometryWorker = undefined;
+        throw error;
+      }));
   const nativeInvokeTimingListeners = new Set<
     (sample: NativeInvokeTimingSample) => void
   >();
@@ -317,6 +327,7 @@ export function createNativeHost(
             : invoke('create_canvas_output', { id: outputId });
         const host = createTauriRenderCoreHost({
           outputId,
+          recordAgentFonts: options.enableLocalAi === true && viewId === 'main-canvas',
           invoke: (command, args) => {
             const send = () =>
               invoke(command, args as Parameters<typeof invoke>[1], {
@@ -399,6 +410,23 @@ export function createNativeHost(
       : {}),
     ...(options.enableLocalAi
       ? {
+          async measureAgentGeometry(...args: Parameters<NonNullable<ClientHost['measureAgentGeometry']>>) {
+            return (await loadGeometryWorker())(...args);
+          },
+          retainAgentGeometry(provider: TextLayoutMetricsProvider | null) {
+            let release: (() => void) | undefined;
+            let released = false;
+            loadGeometryWorker().then(
+              (client) => {
+                if (!released) release = client.retain(provider);
+              },
+              () => {},
+            );
+            return () => {
+              released = true;
+              release?.();
+            };
+          },
           localAi: createNativeLocalAiHost(
             (command, args) => invoke(command, args),
             (onmessage) => new Channel<unknown>(onmessage),

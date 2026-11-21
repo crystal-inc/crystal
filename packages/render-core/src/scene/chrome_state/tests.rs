@@ -1041,3 +1041,118 @@ fn truncated_retired_overlay_record_is_rejected() {
     buf.extend_from_slice(&[0u8; CHROME_FOCUS_DIM_RECORD_SIZE - 1]);
     assert_eq!(decode_chrome(&buf), Err(DeltaError::Truncated));
 }
+
+
+#[test]
+fn optional_instance_tracks_share_the_encoder_fixture_and_leave_the_next_record_aligned() {
+    use crate::render::animations::player::Placement;
+    use crate::render::animations::transition::{FadeCurve, TintFade, WorldPlacementTransition};
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    buf[CHROME_HEADER_OFFSET_ANIMATIONCOUNT..CHROME_HEADER_OFFSET_ANIMATIONCOUNT + 2]
+        .copy_from_slice(&2u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_ANIMATIONVERSION..CHROME_HEADER_OFFSET_ANIMATIONVERSION + 2]
+        .copy_from_slice(&(ANIMATION_VERSION as u16).to_le_bytes());
+    buf.extend_from_slice(include_bytes!(
+        "../../../tests/fixtures/animations/instance-transitions.bin"
+    ));
+    let instances = decode_chrome(&buf).unwrap().animations;
+    assert_eq!(
+        (
+            instances[0].id,
+            instances[0].generation,
+            instances[0].clip_id,
+            instances[0].elapsed_ms
+        ),
+        (7, 3, 2, 23.)
+    );
+    assert_eq!(
+        instances[0].placement,
+        Placement::World([10., 0., 20., 0., 20., 10., 10., 10.])
+    );
+    assert_eq!(instances[0].tints, [0xffee0080, 0x556677ff]);
+    assert_eq!(
+        instances[0].placement_transition,
+        Some(WorldPlacementTransition {
+            start_ms: 5.,
+            duration_ms: 200.,
+            from: [0., 0., 10., 0., 10., 10., 0., 10.]
+        })
+    );
+    assert_eq!(
+        instances[0].tint_fade,
+        Some(TintFade {
+            start_ms: 18.,
+            duration_ms: 120.,
+            opacity: 0.75,
+            curve: FadeCurve::CubicOut
+        })
+    );
+    assert_eq!(
+        (instances[1].id, instances[1].tints.as_slice()),
+        (8, &[0x123456ff][..])
+    );
+    assert!(instances[1].placement_transition.is_none() && instances[1].tint_fade.is_none());
+
+    let placement = CHROME_HEADER_SIZE + ANIMATION_INSTANCE_SIZE + 8;
+    let fade = placement + ANIMATION_PLACEMENT_TRANSITION_SIZE;
+    for (at, value) in [
+        (
+            CHROME_HEADER_SIZE + ANIMATION_INSTANCE_OFFSET_FLAGS,
+            8 | 16 | 1,
+        ),
+        (CHROME_HEADER_SIZE + ANIMATION_INSTANCE_OFFSET_FLAGS, 32),
+        (
+            placement + ANIMATION_PLACEMENT_TRANSITION_OFFSET_DURATION_MS,
+            0,
+        ),
+        (
+            placement + ANIMATION_PLACEMENT_TRANSITION_OFFSET_FROM0,
+            f32::NAN.to_bits(),
+        ),
+        (
+            fade + ANIMATION_TINT_FADE_OFFSET_START_MS,
+            (-1f32).to_bits(),
+        ),
+        (
+            fade + ANIMATION_TINT_FADE_OFFSET_DURATION_MS,
+            f32::INFINITY.to_bits(),
+        ),
+        (fade + ANIMATION_TINT_FADE_OFFSET_OPACITY, 2f32.to_bits()),
+        (fade + ANIMATION_TINT_FADE_OFFSET_EASING, 9),
+    ] {
+        let mut corrupt = buf.clone();
+        corrupt[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(
+            decode_chrome(&corrupt).is_err(),
+            "accepted invalid track at {at}"
+        );
+    }
+    assert!(decode_chrome(&buf[..fade + 3]).is_err());
+}
+
+#[test]
+fn frame_growth_fixture_preserves_precise_heights_quads_and_rejects_malformed_tracks() {
+    use crate::delta::generated_layout_v2::*;
+    let wire = include_bytes!("../../../tests/fixtures/animations/frame-growth.bin");
+    let c = decode_chrome(wire).unwrap();
+    let t = &c.frame_growth.tracks[0];
+    assert_eq!(
+        (t.id, t.generation, t.from, t.to, t.elapsed, t.duration),
+        (2, 1, 25.125, 80.875, 0., 300.)
+    );
+    assert_eq!(c.frame_growth.placements[&7].quad[0], 242.123456789);
+    let base =
+        wire.len() - ANIMATION_FRAME_GROWTH_PLACEMENT_SIZE - ANIMATION_FRAME_GROWTH_TRACK_SIZE;
+    for (offset, value) in [
+        (ANIMATION_FRAME_GROWTH_TRACK_OFFSET_TO_HEIGHT, 0.),
+        (ANIMATION_FRAME_GROWTH_TRACK_OFFSET_FROM_HEIGHT, f64::NAN),
+        (ANIMATION_FRAME_GROWTH_TRACK_OFFSET_DURATION_MS, -1.),
+    ] {
+        let mut bad = wire.to_vec();
+        bad[base + offset..base + offset + 8].copy_from_slice(&value.to_le_bytes());
+        assert!(decode_chrome(&bad).is_err());
+    }
+    for len in base - 4..wire.len() {
+        assert!(decode_chrome(&wire[..len]).is_err());
+    }
+}

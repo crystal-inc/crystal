@@ -5,9 +5,10 @@ import {
   fromWorkspace,
   restrictToRenderScope,
   type CrystalDocument,
+  type RenderScope,
   type CrystalNode,
 } from '@repo/crystal-format'
-import type { SceneGraph } from '@repo/engine/scene'
+import { isInComponentDefinitionByLookup, type SceneGraph } from '@repo/engine/scene'
 import type { BaseNode } from '@repo/engine/nodes'
 import { getEffectPadding, getNodeStrokeOutset, getNodeWorldCorners } from '@repo/engine/geometry'
 import { measureDevWork } from '@repo/shared'
@@ -39,11 +40,25 @@ export type RasterSceneOutcome =
 
 let sequence = 0
 
+export interface RasterSceneScope extends RenderScope {
+  readonly document: CrystalDocument
+}
+
+/** The requested layout islands and transitive component definitions, shared by live and isolated reads. */
+export function prepareRasterSceneScope(source: CrystalDocument, input: RenderScope): RasterSceneScope {
+  const document = measureDevWork('agent.raster.scope', () => restrictToRenderScope(source, input))
+  return { document, rootIds: input.rootIds, ...(input.pageId === undefined ? {} : { pageId: input.pageId }) }
+}
+
 export async function buildRasterScene(
   source: CrystalDocument,
-  input: { readonly pageId?: string; readonly rootIds: readonly string[]; readonly maxNodes: number },
+  input: RenderScope & { readonly maxNodes: number },
 ): Promise<RasterSceneOutcome> {
-  const document = measureDevWork('agent.raster.scope', () => restrictToRenderScope(source, input))
+  return materializeRasterScene(prepareRasterSceneScope(source, input), input.maxNodes)
+}
+
+export async function materializeRasterScene(input: RasterSceneScope, maxNodes: number): Promise<RasterSceneOutcome> {
+  const { document } = input
   const pageId = input.pageId
     ?? input.rootIds.map((id) => document.nodes.get(id)?.pageId).find((id) => id !== undefined)
     ?? document.pages[0]?.id
@@ -61,7 +76,7 @@ export async function buildRasterScene(
       const id = stack.pop()!
       const node = document.nodes.get(id)
       if (!node || nodes.has(id)) continue
-      if (nodes.size >= input.maxNodes) {
+      if (nodes.size >= maxNodes) {
         tooLarge = true
         return
       }
@@ -82,7 +97,7 @@ export async function buildRasterScene(
     }
   }
   if (tooLarge) {
-    return { ok: false, reason: 'too-large', detail: `page has more than ${input.maxNodes} nodes` }
+    return { ok: false, reason: 'too-large', detail: `page has more than ${maxNodes} nodes` }
   }
   for (const [key, children] of childOrder) childOrder.set(key, children.filter((id) => nodes.has(id)))
   childOrder.set(`page:${pageId}`, pageRoots.filter((id) => nodes.has(id)))
@@ -183,19 +198,8 @@ export interface SceneImageExtent {
 export function sceneImageExtents(graph: SceneGraph): ReadonlyMap<string, SceneImageExtent | null> {
   const extents = new Map<string, SceneImageExtent | null>()
   const insideComponent = new Map<string, boolean>()
-  const isInsideComponent = (id: string): boolean => {
-    const known = insideComponent.get(id)
-    if (known !== undefined) return known
-    const node = graph.getNode(id)
-    const parentId = node ? graph.getParent(id)?.id ?? null : null
-    const inside = !!node && (
-      node.components.componentVariant !== undefined
-      || node.components.componentSet !== undefined
-      || (parentId !== null && isInsideComponent(parentId))
-    )
-    insideComponent.set(id, inside)
-    return inside
-  }
+  const readNode = (id: string) => graph.getNode(id)
+  const readParentId = (id: string) => graph.getParent(id)?.id
   const use = (key: string, extent: SceneImageExtent | null): void => {
     if (!extents.has(key)) {
       extents.set(key, extent)
@@ -221,10 +225,11 @@ export function sceneImageExtents(graph: SceneGraph): ReadonlyMap<string, SceneI
       }
     }
     if (keys.length === 0) continue
-    const box = worldBoxEdges(graph, node.id)
-    const pinned = box === null || isInsideComponent(node.id)
+    const box = isInComponentDefinitionByLookup(node.id, readNode, readParentId, insideComponent)
+      ? null
+      : worldBoxEdges(graph, node.id)
     for (const { key, fit, crop } of keys) {
-      if (pinned || fit === 'tile') {
+      if (box === null || fit === 'tile') {
         use(key, null)
         continue
       }

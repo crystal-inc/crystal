@@ -61,6 +61,9 @@ struct NodeState {
     layer_size: [f32; 2],
     last_frame: u64,
     current: Image,
+    /// `current` read back to the CPU for a raster presentation: at most one
+    /// readback per step (`None` until asked, `Some(None)` when it failed).
+    raster_copy: Option<Option<Image>>,
 }
 
 impl NodeState {
@@ -85,6 +88,7 @@ pub struct ProgramStore {
     compiles: u64,
     definition_revision: u64,
     state_steps: u64,
+    state_readbacks: u64,
     /// Replaces [`MAX_STATE_BYTES`] (tests).
     state_byte_cap: Option<usize>,
 }
@@ -346,6 +350,7 @@ impl ProgramStore {
                     layer_size: inputs.size,
                     last_frame: frame,
                     current,
+                    raster_copy: None,
                 },
             );
         }
@@ -376,6 +381,7 @@ impl ProgramStore {
         self.state_steps += 1;
         state.front = back;
         state.current = state.buffers[back].image_snapshot();
+        state.raster_copy = None;
         state.last_frame = frame;
         Some(state.current.clone())
     }
@@ -466,6 +472,23 @@ impl ProgramStore {
             .get(&(node_id, wire_id))
             .filter(|s| s.state_key == program.state_key && s.layer_size == size)
             .map(|s| s.current.clone())
+    }
+
+    /// A CPU copy of the state `step_state` last returned for this node, for a
+    /// presentation drawn on a raster canvas. Read back from the GPU at most
+    /// once per step, however many tiles or presentations sample it.
+    pub(crate) fn raster_state(
+        &mut self,
+        node_id: u32,
+        wire_id: u32,
+        context: Option<&mut skia_safe::gpu::DirectContext>,
+    ) -> Option<Image> {
+        let state = self.states.get_mut(&(node_id, wire_id))?;
+        if state.raster_copy.is_none() {
+            self.state_readbacks += 1;
+            state.raster_copy = Some(state.current.make_raster_image(context, None));
+        }
+        state.raster_copy.clone().flatten()
     }
 
     /// Release every state of `node_id` (the node left the scene).
@@ -562,6 +585,11 @@ impl ProgramStore {
     /// node per frame, however many tiles draw it).
     pub fn state_step_count(&self) -> u64 {
         self.state_steps
+    }
+
+    /// How many state images have been read back for raster presentations.
+    pub fn state_readback_count(&self) -> u64 {
+        self.state_readbacks
     }
 
     /// How many (node, program) states are held.

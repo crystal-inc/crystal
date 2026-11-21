@@ -9,7 +9,6 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
-  FLEX_SOLVES_PER_CONTAINER,
   settleNestedFlexLayout,
   canonicalizeFlexState,
   createRuntimeFlexState,
@@ -45,8 +44,6 @@ export interface WireAutoLayoutProjection<
   readonly passes: number;
 }
 
-/** Historical full-sweep budget. Diagnostics report actual settlement passes. */
-export const MAX_WIRE_LAYOUT_PASSES = FLEX_SOLVES_PER_CONTAINER;
 const MAX_TRACED_UNSETTLED_IDS = 16;
 
 export function projectWireAutoLayout<Graph extends SceneGraphLike>(

@@ -1,5 +1,6 @@
 //! Thread-safe native render host and its ordered render-loop protocol.
 
+mod animation_pacing;
 mod export_replies;
 mod frame_commit;
 #[cfg(debug_assertions)]
@@ -17,11 +18,12 @@ pub use memory_experiment::{
 };
 mod present_metrics;
 mod presentation;
+mod surface_reads;
 
 pub use crate::trace::{
-    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity,
-    FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE,
-    FRAME_COMMIT_REPLY_MAGIC,
+    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, FrameDemand,
+    PresentedVisualIdentity, FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE,
+    FRAME_COMMIT_REPLY_MAGIC, FRAME_COMMIT_REPLY_VERSION,
 };
 pub use frame_commit::{
     decode_frame, decode_frame_commit, DecodedFrameCommit, Records, FRAME_ERR_BODY_LEN,
@@ -145,45 +147,35 @@ mod protocol_tests {
 
     #[test]
     fn animation_demand_obeys_native_drive_resource_and_drawable_policy() {
-        assert!(autonomous_frame_due(
-            false,
-            true,
-            true,
-            RenderDrivePolicy::Autonomous
-        ));
+        let clock = Some(FrameDemand::Clock);
+        assert!(autonomous_frame_due(clock, |_| true, true, RenderDrivePolicy::Autonomous));
+        assert!(!autonomous_frame_due(clock, |_| true, false, RenderDrivePolicy::Autonomous));
+        assert!(!autonomous_frame_due(clock, |_| true, true, RenderDrivePolicy::Explicit));
+        assert!(!autonomous_frame_due(None, |_| true, true, RenderDrivePolicy::Autonomous));
+        // Owed work refused display credit does not make a frame due.
         assert!(!autonomous_frame_due(
-            false,
-            true,
-            false,
-            RenderDrivePolicy::Autonomous
-        ));
-        assert!(!autonomous_frame_due(
-            false,
-            true,
-            true,
-            RenderDrivePolicy::Explicit
-        ));
-        assert!(!autonomous_frame_due(
-            false,
-            false,
+            Some(FrameDemand::Continuation),
+            |_| false,
             true,
             RenderDrivePolicy::Autonomous
         ));
         assert_eq!(
             receive_strategy(
-                autonomous_frame_due(false, true, true, RenderDrivePolicy::Autonomous),
+                autonomous_frame_due(clock, |_| true, true, RenderDrivePolicy::Autonomous),
                 false,
                 true,
-                true
+                true,
+                None
             ),
-            ReceiveStrategy::Retry
+            ReceiveStrategy::Wait(Duration::from_millis(16))
         );
         assert_eq!(
             receive_strategy(
-                autonomous_frame_due(false, false, true, RenderDrivePolicy::Autonomous),
+                autonomous_frame_due(None, |_| true, true, RenderDrivePolicy::Autonomous),
                 false,
                 true,
-                true
+                true,
+                None
             ),
             ReceiveStrategy::Block
         );
@@ -192,20 +184,40 @@ mod protocol_tests {
     #[test]
     fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
         assert_eq!(
-            receive_strategy(false, false, false, false),
+            receive_strategy(false, false, false, false, None),
             ReceiveStrategy::Block
         );
         assert_eq!(
-            receive_strategy(true, false, false, false),
+            receive_strategy(true, false, false, false, None),
             ReceiveStrategy::Block
         );
         assert_eq!(
-            receive_strategy(true, false, true, false),
+            receive_strategy(true, false, true, false, None),
             ReceiveStrategy::Poll
         );
         assert_eq!(
-            receive_strategy(true, false, true, true),
-            ReceiveStrategy::Retry
+            receive_strategy(true, false, true, true, None),
+            ReceiveStrategy::Wait(Duration::from_millis(16))
+        );
+    }
+
+    /// An idle loop whose settle window is still open sleeps until it closes
+    /// (or a message arrives) instead of presenting frames to count it.
+    #[test]
+    fn an_open_settle_window_wakes_the_idle_loop_without_frames() {
+        let window = Some(Duration::from_millis(80));
+        assert_eq!(
+            receive_strategy(false, false, true, false, window),
+            ReceiveStrategy::Wait(Duration::from_millis(80))
+        );
+        // A frame already due is served first; no background means no frame.
+        assert_eq!(
+            receive_strategy(true, false, true, false, window),
+            ReceiveStrategy::Poll
+        );
+        assert_eq!(
+            receive_strategy(false, false, false, false, window),
+            ReceiveStrategy::Block
         );
     }
 
@@ -214,34 +226,21 @@ mod protocol_tests {
     /// reply never lands.
     #[test]
     fn an_export_in_flight_keeps_the_loop_turning() {
-        // Clean canvas, job in flight → poll anyway.
-        assert_eq!(
-            receive_strategy(false, true, true, false),
-            ReceiveStrategy::Poll
-        );
-        // ...and STILL polls with no background, which is the case that used to
-        // park. Nothing in the loop makes an offscreen export wait for a canvas
-        // background; the only thing that kept this safe was the export messages
-        // being on the unready-readback reply list, which is a coupling this
-        // condition no longer depends on.
-        assert_eq!(
-            receive_strategy(false, true, false, false),
-            ReceiveStrategy::Poll
-        );
-        assert_eq!(
-            receive_strategy(true, true, false, false),
-            ReceiveStrategy::Poll
-        );
-        // ...and it does not wait out the frame's no-drawable back-off, which an
+        // Clean canvas, job in flight → poll anyway, with or without a background
+        // and without waiting out the frame's no-drawable back-off, which an
         // offscreen, never-presented export has no reason to serve.
-        assert_eq!(
-            receive_strategy(false, true, true, true),
-            ReceiveStrategy::Poll
-        );
-        assert_eq!(
-            receive_strategy(true, true, true, true),
-            ReceiveStrategy::Poll
-        );
+        for (due, background, retry) in [
+            (false, true, false),
+            (false, false, false),
+            (true, false, false),
+            (false, true, true),
+            (true, true, true),
+        ] {
+            assert_eq!(
+                receive_strategy(due, true, background, retry, Some(Duration::from_millis(5))),
+                ReceiveStrategy::Poll
+            );
+        }
     }
 
     #[test]
@@ -596,7 +595,7 @@ mod metal_tests {
         assert!(host.caret_rect_for(15, 1).unwrap()[2] > 0.0);
         assert!(host.selection_rects_for(22, 0, 3).unwrap().len() > 4);
         assert!(host.pm_pos_at_point(29, 30.0, 5.0).unwrap() > 0);
-        assert!(host.measure_label("Label".into(), 16.0).unwrap() > 0.0);
+        assert!(host.measure_label("Label", 16.0).unwrap() > 0.0);
         assert_eq!(
             frames.load(Ordering::SeqCst),
             0,
@@ -640,19 +639,14 @@ mod metal_tests {
     }
 
     /// A queued metrics request observes the last presentation even with pending
-    /// drawing. Only the subsequent pixel request requires completed content.
-    /// Preloading the queue pins ordering without sleep or timing thresholds.
+    /// drawing. Only the pixel request requires completed content, and it waits
+    /// for it without holding the queue.
     #[test]
     fn metrics_observe_pending_work_without_draining_the_native_loop() {
-        let Some((ctx, screen)) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE) else {
+        if metal::offscreen_pair(64, 64).is_none() {
             eprintln!("metrics observation test: no Metal device; skipping");
             return;
-        };
-        let state = RenderState::new(
-            ctx.clone(),
-            screen,
-            viewport(HOST_SIZE as f32, HOST_SIZE as f32),
-        );
+        }
         let (tx, rx) = mpsc::channel();
         let (before_tx, before_rx) = mpsc::sync_channel(1);
         let (pixels_tx, pixels_rx) = mpsc::sync_channel(1);
@@ -672,8 +666,6 @@ mod metal_tests {
             reply: pixels_tx,
         })
         .unwrap();
-        tx.send(Msg::ReadFrameMetrics { reply: after_tx }).unwrap();
-        tx.send(Msg::Shutdown).unwrap();
         let control = Arc::new(host::RenderHostControl {
             state: std::sync::Mutex::new(host::RenderHostControlState {
                 cancel_requested: false,
@@ -682,23 +674,31 @@ mod metal_tests {
             }),
             work_finished: std::sync::Condvar::new(),
         });
-        run_thread(
-            state,
-            ctx,
-            Box::new(CountingTarget {
-                frames: Arc::new(AtomicUsize::new(0)),
-            }),
-            Box::new(metal::offscreen_surface),
-            16.0,
-            RenderDrivePolicy::Autonomous,
-            None,
-            rx,
-            control,
-            #[cfg(debug_assertions)]
-            None,
-        );
+        let thread = std::thread::spawn(move || {
+            let (ctx, screen) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE).unwrap();
+            let state = RenderState::new(
+                ctx.clone(),
+                screen,
+                viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+            );
+            run_thread(
+                state,
+                ctx,
+                Box::new(CountingTarget {
+                    frames: Arc::new(AtomicUsize::new(0)),
+                }),
+                Box::new(metal::offscreen_surface),
+                16.0,
+                RenderDrivePolicy::Autonomous,
+                None,
+                rx,
+                None,
+                control,
+                #[cfg(debug_assertions)]
+                None,
+            )
+        });
         let before = decode_present_block(&before_rx.recv().unwrap());
-        let after = decode_present_block(&after_rx.recv().unwrap());
         assert_eq!(
             before.presented_frames, 0,
             "metrics must not cause a pending frame to render"
@@ -708,9 +708,13 @@ mod metal_tests {
             4,
             "pixel readback still returns complete content"
         );
+        tx.send(Msg::ReadFrameMetrics { reply: after_tx }).unwrap();
+        let after = decode_present_block(&after_rx.recv().unwrap());
+        tx.send(Msg::Shutdown).unwrap();
+        thread.join().unwrap();
         assert!(
             after.presented_frames > 0,
-            "the explicit pixel readback completed drawing"
+            "the pixel readback was answered from completed drawing"
         );
     }
 
@@ -824,6 +828,7 @@ mod metal_tests {
                 RenderDrivePolicy::Autonomous,
                 None,
                 rx,
+                None,
                 control,
                 #[cfg(debug_assertions)]
                 None,
@@ -926,6 +931,54 @@ mod metal_tests {
         host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
         assert_eq!(host.sample_pixels(0, 0, 1, 1).unwrap().len(), 4, "drained");
         Some((host, scene))
+    }
+
+    /// A pixel read-back right after a zoom samples the settled re-tile, as it
+    /// did when the settle was owed through `Partial` frames: a quiet-time host
+    /// now reaches rest by the clock, so the read-back waits for that window.
+    #[test]
+    fn a_read_back_inside_the_settle_window_samples_settled_pixels() {
+        const BLIT_STRETCH_MILLI_AT: usize = 152;
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((host, _scene)) = parked_host_on_text_scene(frames) else {
+            return;
+        };
+        let size = HOST_SIZE as f32;
+        host.set_viewport(0.0, 0.0, 1.3, size, size, 1.0).unwrap();
+        assert_eq!(host.sample_pixels(0, 0, 1, 1).unwrap().len(), 4);
+        let metrics = host.read_frame_metrics().unwrap();
+        let at = BLIT_STRETCH_MILLI_AT;
+        let stretch = u32::from_le_bytes(metrics[at..at + 4].try_into().unwrap());
+        assert_eq!(stretch, 1000, "the sample waited for the settle re-tile");
+    }
+
+    /// A read-back waiting for the settle window must not stop the render
+    /// thread: messages sent while it waits (input, metrics) are served at once.
+    #[test]
+    fn a_waiting_read_back_does_not_block_the_message_queue() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((host, _scene)) = parked_host_on_text_scene(frames) else {
+            return;
+        };
+        let size = HOST_SIZE as f32;
+        host.set_viewport(0.0, 0.0, 1.3, size, size, 1.0).unwrap();
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| {
+                let started = std::time::Instant::now();
+                assert_eq!(host.sample_pixels(0, 0, 1, 1).unwrap().len(), 4);
+                started.elapsed()
+            });
+            std::thread::sleep(Duration::from_millis(15));
+            let started = std::time::Instant::now();
+            host.read_frame_metrics().unwrap();
+            let served = started.elapsed();
+            let read = read.join().unwrap();
+            assert!(read >= Duration::from_millis(60), "the read waited for rest ({read:?})");
+            assert!(
+                served < Duration::from_millis(40),
+                "a message behind a waiting read took {served:?} (read {read:?})"
+            );
+        });
     }
 
     /// The second requested frame must submit while the accepted export remains
@@ -1090,6 +1143,7 @@ mod metal_tests {
                 RenderDrivePolicy::Autonomous,
                 None,
                 rx,
+                None,
                 control,
                 #[cfg(debug_assertions)]
                 None,

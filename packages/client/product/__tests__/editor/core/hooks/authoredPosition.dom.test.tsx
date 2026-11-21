@@ -381,8 +381,15 @@ it('rolls back live position subscriptions when a later canonical subscription f
   counts.projectionStops = 0;
   try {
     expect(() =>
-      renderHook(() =>
-        useAuthoredPosition(mounted.graph, targets, 'canonical'),
+      renderHook(
+        () => useAuthoredPosition(mounted.graph, targets, 'canonical'),
+        {
+          wrapper: ({ children }) => (
+            <WorkspaceDocProvider value={mounted.doc}>
+              {children}
+            </WorkspaceDocProvider>
+          ),
+        },
       ),
     ).toThrow('canonical subscribe failed');
     expect(counts.projectionStops).toBeGreaterThan(0);

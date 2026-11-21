@@ -145,10 +145,15 @@ class Writer {
 
   private readonly workspace: WorkspaceDoc;
   private readonly authority: ApplyAuthority;
+  /** Committed ownership; the open patch transaction is not in it yet. */
+  private readonly nodePages: (id: string) => readonly string[];
+  /** Pages this patch placed nodes on: the overlay over `nodePages`. */
+  private readonly placedPages = new Set<string>();
 
   constructor(workspace: WorkspaceDoc, authority: ApplyAuthority) {
     this.workspace = workspace;
     this.authority = authority;
+    this.nodePages = workspace.createNodePageLookup();
   }
 
   reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
@@ -159,11 +164,17 @@ class Writer {
     return this.workspace.getPage(pageId)?.sceneGraph;
   }
 
-  /** The page and graph holding `id`, searching every page. */
+  /** The first page (in page order) whose graph holds `id`, as this transaction sees it. */
   locate(id: string): { pageId: string; graph: SceneGraph; node: BaseNode } | undefined {
-    for (const page of this.workspace.getPages()) {
-      const found = page.sceneGraph.getNode(id);
-      if (found) return { pageId: page.id, graph: page.sceneGraph, node: found };
+    const owners = this.nodePages(id);
+    const candidates =
+      this.placedPages.size === 0
+        ? owners
+        : this.workspace.getPages().flatMap((page) => (owners.includes(page.id) || this.placedPages.has(page.id) ? [page.id] : []));
+    for (const pageId of candidates) {
+      const graph = this.graphOf(pageId);
+      const found = graph?.getNode(id);
+      if (graph && found) return { pageId, graph, node: found };
     }
     return undefined;
   }
@@ -268,6 +279,7 @@ class Writer {
     } catch (error) {
       return rejectAdd('engine-error', String(error));
     }
+    this.placedPages.add(node.pageId);
     this.writtenNodes.add(node.id);
     if (node.parentId === null) this.createdRoots.push(node.id);
     this.applied += 1;
@@ -364,6 +376,7 @@ class Writer {
       } catch (error) {
         return this.reject(op, 'engine-error', String(error), op.id);
       }
+      this.placedPages.add(op.pageId);
     }
     if (op.parentId === null) this.createdRoots.push(op.id);
     if (op.pageId !== found.pageId || op.parentId !== found.node.parentId) this.tokenScopeRoots.add(op.id);

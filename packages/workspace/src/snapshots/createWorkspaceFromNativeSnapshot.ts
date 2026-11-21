@@ -1,4 +1,9 @@
-import { scanDocFonts, textFragmentToPmJson, nodeImageKeys } from '@repo/engine/nodes';
+import {
+  nodeImageKeysOfText,
+  scanTextDocFonts,
+  textFragmentToPmJson,
+  type TextDocJson,
+} from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
 import {
@@ -264,9 +269,14 @@ export function validateNativeSnapshotResourceClosure(
     for (const child of value.content ?? []) collectTextTokenRefs(child, out);
   };
 
+  const usedFonts = new Map<string, string>();
   for (const node of graph.getAllNodes().values()) {
+    // One read of the text body serves images, Token marks and fonts.
+    const text: TextDocJson | undefined = node.components.text
+      ? textFragmentToPmJson(node.components.text.doc)
+      : undefined;
     if (node.components.image) requireImage(node.components.image.src, node.id);
-    for (const key of nodeImageKeys(node)) requireImage(key, node.id);
+    for (const key of nodeImageKeysOfText(node, text)) requireImage(key, node.id);
 
     for (const source of Object.values(
       node.components.valueSources?.sources ?? {},
@@ -274,11 +284,15 @@ export function validateNativeSnapshotResourceClosure(
       for (const path of findReferences(source.source))
         requireToken(path, node.id);
     }
-    if (node.components.text) {
+    if (text) {
       const references = new Set<string>();
-      const text = textFragmentToPmJson(node.components.text.doc) as PmNodeJson;
-      collectTextTokenRefs(text, references);
+      collectTextTokenRefs(text as PmNodeJson, references);
       for (const path of references) requireToken(path, node.id);
+      for (const { family, weight, italic } of scanTextDocFonts(text))
+        usedFonts.set(
+          `${family}\u0000${weight}\u0000${italic ? '1' : '0'}`,
+          `"${family}" ${weight} ${italic ? 'italic' : 'normal'}`,
+        );
     }
 
     for (const [themeGroupId, themeId] of Object.entries(
@@ -304,12 +318,9 @@ export function validateNativeSnapshotResourceClosure(
         `${family}\u0000${weight}\u0000${style === 'italic' ? '1' : '0'}`,
     ),
   );
-  for (const { family, weight, italic } of scanDocFonts(graph)) {
-    const key = `${family}\u0000${weight}\u0000${italic ? '1' : '0'}`;
+  for (const [key, label] of usedFonts) {
     if (!availableFonts.has(key)) {
-      throw new Error(
-        `Snapshot references missing font "${family}" ${weight} ${italic ? 'italic' : 'normal'}`,
-      );
+      throw new Error(`Snapshot references missing font ${label}`);
     }
   }
 }

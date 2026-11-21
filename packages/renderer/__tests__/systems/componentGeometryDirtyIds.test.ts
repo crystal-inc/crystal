@@ -3,7 +3,7 @@ import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import { expandComponentGeometryDirtyIds } from '../../src/systems/SpatialIndexSystem';
 
 const componentSet = () =>
@@ -63,7 +63,11 @@ describe('component geometry dirtiness', () => {
       const outer = componentSet(),
         inner = componentSet(),
         child = createNode('rect'),
-        local = createNode('rect');
+        local = createInstanceNode({
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          componentSetId: outer.id,
+          variantId: 'missing',
+        });
       graph.addNode(outer);
       graph.addNode(inner, outer.id);
       graph.addNode(child, inner.id);

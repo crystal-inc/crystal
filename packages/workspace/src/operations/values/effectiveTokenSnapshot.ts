@@ -34,6 +34,33 @@ export function getNodeAwareResolutionSnapshot(
   });
 }
 
+/** Reuse each effective theme's Token context during one synchronous read of a workspace. */
+export function createNodeAwareResolutionReader(doc: WorkspaceDoc, previewSelection: TokenPreviewSelection) {
+  const snapshots = new Map<string, TokenResolutionSnapshot>();
+  return (pageId: string, graph: SceneGraphLike, sceneTarget: SceneTarget) => {
+    const overrides = collectSceneTargetTokenThemeOverrides(
+      doc,
+      pageId,
+      graph,
+      sceneTarget,
+    );
+    const modeKey = JSON.stringify(
+      Object.entries(overrides ?? {}).sort(([a], [b]) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      ),
+    );
+    let snapshot = snapshots.get(modeKey);
+    if (!snapshot) {
+      snapshot = doc.tokenStore.getResolutionSnapshot({
+        previewSelection,
+        ...(overrides ? { themeOverrides: overrides } : {}),
+      });
+      snapshots.set(modeKey, snapshot);
+    }
+    return snapshot;
+  };
+}
+
 /**
  * Follow the same logical parent chain the scene resolver exposes. For an
  * instance descendant this walks component-layer ancestors first, then the
@@ -48,6 +75,7 @@ export function collectSceneTargetTokenThemeOverrides(
 ): Readonly<Record<string, string>> | null {
   let merged: Record<string, string> | null = null;
   let current: SceneTarget | null = sceneTarget;
+  const physical = new Set<string>();
   const visited = new Set<string>();
 
   const collect = (node: ReturnType<SceneGraphLike['getNode']>): void => {
@@ -60,6 +88,16 @@ export function collectSceneTargetTokenThemeOverrides(
   };
 
   while (current) {
+    if (current.kind === 'node') {
+      const node = graph.getNode(current.nodeId);
+      if (!node || physical.has(node.id)) break;
+      if (!node.components.instance) {
+        physical.add(node.id);
+        collect(node);
+        current = node.parentId === null ? null : { kind: 'node', nodeId: node.parentId };
+        continue;
+      }
+    }
     const key = JSON.stringify(current);
     if (visited.has(key)) break;
     visited.add(key);

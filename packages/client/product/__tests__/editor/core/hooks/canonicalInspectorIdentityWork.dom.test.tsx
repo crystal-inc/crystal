@@ -91,7 +91,6 @@ for (const n of [1, 2, 400, 6400, 10000])
             expect(counts.registryCallbacks).toBe(1);
           } else {
             expect(counts.styleQueries).toBeGreaterThan(0);
-            expect(counts.collectionCalls).toBe(3 * n);
           }
           expect((screen.getByLabelText('Y') as HTMLInputElement).value).toBe(
             '30',

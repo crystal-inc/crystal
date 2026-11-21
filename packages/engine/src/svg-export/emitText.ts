@@ -1,6 +1,9 @@
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
+import {
+  textFragmentToPmJson,
+  type TextDocJson,
+} from '../nodes/text/textDocFragment';
 import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,
@@ -122,6 +125,7 @@ function emitFallback(
   const paragraphs = extractParagraphs(
     node.components.text?.doc,
     node.components.fills?.fills ?? [],
+    ctx.textDocuments?.get(node),
   );
   const p = ctx.precision;
   const firstSize = firstFontSize(paragraphs);
@@ -202,13 +206,14 @@ function firstFontSize(paragraphs: readonly FallbackRun[][]): number {
 function extractParagraphs(
   doc: unknown,
   defaultFills: readonly Fill[],
+  snapshot?: TextDocJson,
 ): FallbackRun[][] {
   try {
     // textFragmentToPmJson requires a real Y.XmlFragment; the try/catch guards
     // a missing / non-fragment doc so the headless serializer never throws.
-    const json = textFragmentToPmJson(
-      doc as Parameters<typeof textFragmentToPmJson>[0],
-    );
+    const json =
+      snapshot ??
+      textFragmentToPmJson(doc as Parameters<typeof textFragmentToPmJson>[0]);
     const root = asRecord(json);
     const blocks = root && Array.isArray(root.content) ? root.content : [];
     const paragraphs = blocks.map((block) => collectRuns(block, defaultFills));

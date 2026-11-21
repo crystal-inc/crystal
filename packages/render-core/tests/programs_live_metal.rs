@@ -6,11 +6,11 @@
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
-    OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W,
-    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, PAINT_PROGRAM, SECTION_BIT_FILLS,
-    UPSERT_CORE_SIZE,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_BLUR,
+    HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS,
+    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK,
+    OFFSET_SKEW, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, PAINT_PROGRAM,
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::programs::REGISTER_PROGRAM_OK;
@@ -51,6 +51,7 @@ struct Node {
     rect: (f32, f32, f32, f32),
     skew: f32,
     program: Option<u32>,
+    blur_radius: Option<f32>,
     /// The variant an instance renders (`KIND_INSTANCE` only).
     variant: u32,
 }
@@ -63,6 +64,7 @@ fn node(id: u32, rect: (f32, f32, f32, f32), program: u32) -> Node {
         rect,
         skew: 0.0,
         program: Some(program),
+        blur_radius: None,
         variant: 0,
     }
 }
@@ -76,6 +78,7 @@ fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
         rect,
         skew: 0.0,
         program: None,
+        blur_radius: None,
         variant: 0,
     }
 }
@@ -91,7 +94,9 @@ fn instance(id: u32, rect: (f32, f32, f32, f32), variant: u32) -> Node {
 
 fn record(n: &Node) -> Vec<u8> {
     let mut sections = Vec::new();
+    let mut mask = 0u16;
     if let Some(wire_id) = n.program {
+        mask |= SECTION_BIT_FILLS;
         sections.extend_from_slice(&1u16.to_le_bytes());
         sections.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
         sections.extend_from_slice(&1.0f32.to_le_bytes());
@@ -99,6 +104,15 @@ fn record(n: &Node) -> Vec<u8> {
         sections.extend_from_slice(&wire_id.to_le_bytes());
         sections.extend_from_slice(&0u16.to_le_bytes());
         sections.extend_from_slice(&0u16.to_le_bytes());
+    }
+    if let Some(radius) = n.blur_radius {
+        mask |= SECTION_BIT_EFFECTS;
+        sections.extend_from_slice(&1u16.to_le_bytes());
+        sections.extend_from_slice(&[EFFECT_BLUR, 1, BLEND_NORMAL, 0]);
+        sections.extend_from_slice(&0u32.to_le_bytes());
+        for value in [0.0, 0.0, radius, 0.0] {
+            sections.extend_from_slice(&value.to_le_bytes());
+        }
     }
     let (x, y, w, h) = n.rect;
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
@@ -113,11 +127,6 @@ fn record(n: &Node) -> Vec<u8> {
     core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&h.to_le_bytes());
     core[OFFSET_SKEW..OFFSET_SKEW + 4].copy_from_slice(&n.skew.to_le_bytes());
     core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    let mask = if n.program.is_some() {
-        SECTION_BIT_FILLS
-    } else {
-        0
-    };
     core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&mask.to_le_bytes());
     core[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&n.variant.to_le_bytes());
     let mut record = vec![OP_UPSERT, 0, 0, 0];
@@ -245,6 +254,48 @@ fn time_comes_from_the_injected_clock() {
     // fract(0.2 × 3) = 0.6 → 153.
     let red = red_at(&mut state, 200, 200);
     assert!(red.abs_diff(153) <= 1, "time 0.2 s → red {red}");
+}
+
+fn assert_shader_animates_during_camera_move(camera: impl Fn(u8) -> (f32, f32)) {
+    let mut state = scene(&[
+        node(1, (100.0, 100.0, 200.0, 200.0), LIVE),
+        node(2, (600.0, 600.0, 100.0, 100.0), STATIC),
+    ]);
+    state.clear_fast_mode();
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    for tick in 1..=5 {
+        let (x, scale) = camera(tick);
+        assert!(state.set_viewport(x, 0.0, scale, SIZE as f32, SIZE as f32, 1.0));
+        clock.advance_ms(50.0);
+        let frame = state.render(1000.0, &clock);
+        // Read this submitted image during the gesture; draining to Full would
+        // simulate a stopped camera and miss the freeze.
+        let red = red_at(&mut state, 200, 200);
+        let expected = (f32::from(tick) * 0.15 * 255.0).round() as u8;
+        assert!(
+            red.abs_diff(expected) <= 1,
+            "tick {tick}: red {red}, expected {expected}"
+        );
+        if tick >= 3 {
+            assert_eq!(frame, FrameType::Partial, "camera settle still outstanding");
+            assert_eq!(
+                frame_metrics().tiles_painted,
+                1,
+                "only the live tile repaints"
+            );
+        }
+    }
+}
+
+#[test]
+fn time_advances_while_a_pan_keeps_fidelity_restoration_pending() {
+    assert_shader_animates_during_camera_move(|tick| (-10.0 * f32::from(tick), 1.0));
+}
+
+#[test]
+fn time_advances_while_a_zoom_keeps_retiling_pending() {
+    assert_shader_animates_during_camera_move(|tick| (0.0, 1.0 + 0.03 * f32::from(tick)));
 }
 
 #[test]
@@ -428,13 +479,8 @@ fn live_node_below_48_device_px_does_not_request_frames() {
     let sheared = |skew: f32| {
         [
             Node {
-                id: 1,
-                parent: 0,
-                kind: KIND_FRAME,
-                rect: (100.0, 100.0, 300.0, 300.0),
                 skew,
-                program: None,
-                variant: 0,
+                ..frame(1, (100.0, 100.0, 300.0, 300.0))
             },
             Node {
                 parent: 1,
@@ -999,6 +1045,49 @@ const COUNTER_PASS: &str = "half4 main(float2 p) {\n\
   return half4(r, 0, 0, 1);\n\
 }";
 
+#[test]
+fn direct_drag_steps_visible_and_arriving_states_when_gpu_overscan_is_refused() {
+    let mut blur = node(3, (800.0, 700.0, 100.0, 100.0), STATIC);
+    blur.blur_radius = Some(16.0);
+    let mut state = scene(&[
+        node(1, (460.0, 100.0, 120.0, 120.0), COUNTER),
+        node(2, (5000.0, 300.0, 120.0, 120.0), COUNTER),
+        blur,
+    ]);
+    assert_eq!(
+        state.register_program(&definition(COUNTER, STATE_MAIN, Some(COUNTER_PASS))),
+        REGISTER_PROGRAM_OK
+    );
+    let clock = TestClock::new();
+    frame_at(&mut state, &clock);
+    assert_eq!(state.programs().state_count(), 1);
+    assert_eq!(state.sample_pixels(520, 150, 1, 1), [0, 0, 0, 255]);
+
+    // The padded viewport alone exceeds 4 MiB. Actual admission must refuse
+    // it under a 2 MiB cap, independent of purgeable GPU resources.
+    state.claim_resource_budget(1).unwrap();
+    state.apply_resource_budget(1, 1, 2 << 20).unwrap();
+    for tick in 0..2 {
+        state.set_modifier_group(&[2], -4800.0 + tick as f32, 0.0);
+        clock.advance_ms(16.0);
+        let previous = state.programs().state_step_count();
+        state.render(1000.0, &clock);
+        assert_eq!(
+            frame_metrics().tiles_painted,
+            0,
+            "canonical raster is deferred"
+        );
+        assert_eq!(state.programs().state_step_count() - previous, 2);
+        // The warm counter straddles two cells. Both see one new generation.
+        for x in [480, 540] {
+            assert!(red_at(&mut state, x, 150).abs_diff(64 * (tick + 1)) <= 1);
+        }
+        let arriving = state.sample_pixels(250, 350, 1, 1);
+        assert!(arriving[0].abs_diff(64 * tick) <= 1);
+        assert_eq!(&arriving[1..], &[0, 0, 255]);
+    }
+}
+
 fn incremental(nodes: &[Node]) -> Vec<u8> {
     let mut bytes = bulk(nodes);
     bytes[10..12].copy_from_slice(&0u16.to_le_bytes());
@@ -1098,4 +1187,119 @@ fn off_screen_states_are_freed_by_the_eviction_pass_and_restart_on_return() {
         vec![0, 0, 0, 255],
         "a freed state starts again"
     );
+}
+
+#[test]
+fn native_clock_resumes_after_resize_while_older_drawables_remain_held() {
+    use render_core::native_api::{
+        FramePresentOutcome, FrameTarget, HostConfig, OffscreenTarget, PresentedFrameCallback,
+        RenderDrivePolicy, RenderHost,
+    };
+    use skia_safe::gpu::DirectContext;
+    use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+    use std::time::Duration;
+
+    struct DelayedDisplay(Sender<PresentedFrameCallback>);
+
+    impl FrameTarget for DelayedDisplay {
+        fn observes_display(&self) -> bool {
+            true
+        }
+
+        fn begin_frame(&mut self, _: &mut DirectContext, _: &mut RenderState) -> bool {
+            true
+        }
+
+        fn end_frame(&mut self, _: &mut DirectContext) -> FramePresentOutcome {
+            panic!("autonomous display submissions must observe their drawable");
+        }
+
+        fn end_frame_observed(
+            &mut self,
+            ctx: &mut DirectContext,
+            callback: PresentedFrameCallback,
+        ) -> FramePresentOutcome {
+            ctx.flush_and_submit();
+            std::thread::sleep(Duration::from_millis(2));
+            self.0.send(callback).unwrap();
+            FramePresentOutcome::Presented
+        }
+    }
+
+    let (send, submitted) = channel();
+    let host = RenderHost::spawn(
+        move || {
+            let mut target = OffscreenTarget::build_metal(128, 96)?;
+            target.target = Box::new(DelayedDisplay(send));
+            Some(target)
+        },
+        HostConfig {
+            viewport: Viewport {
+                surface_w: 128.,
+                surface_h: 96.,
+                ..Viewport::default()
+            },
+            budget: None,
+            frame_budget_ms: 100.,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    )
+    .expect("real Metal device required");
+    host.register_program(definition(LIVE, TIME_FILL, None))
+        .unwrap();
+    host.apply_deltas(bulk(&[node(1, (12., 12., 60., 60.), LIVE)]))
+        .unwrap();
+    host.set_background(0, 0, 0).unwrap();
+
+    let next_frame = || submitted.recv_timeout(Duration::from_secs(2)).unwrap();
+    // Finish startup and establish that autonomous clock pixels keep rendering.
+    for _ in 0..12 {
+        next_frame()(1.);
+    }
+    let first_clock = next_frame();
+    let clock_frame = next_frame();
+    let assert_no_submission = || {
+        assert!(matches!(
+            submitted.recv_timeout(Duration::from_millis(50)),
+            Err(RecvTimeoutError::Timeout)
+        ));
+    };
+    assert_no_submission();
+    assert_eq!(host.resize_surface(130, 96).unwrap(), 0);
+    let mut moved_frames = vec![next_frame()];
+    // Retiling after a camera change can require additional partial frames.
+    // Hold them all, as well as the previous pose, until preparation settles.
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        match submitted.recv_timeout(Duration::from_millis(50)) {
+            Ok(frame) => {
+                moved_frames.push(frame);
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "resize preparation must converge"
+                );
+            }
+            Err(RecvTimeoutError::Timeout) => break,
+            Err(RecvTimeoutError::Disconnected) => panic!("unexpected host teardown"),
+        }
+    }
+    // The layer may retain an earlier drawable after a resize or visibility
+    // change. Once the latest pose displays, the live shader must resume.
+    moved_frames.pop().unwrap()(3.);
+    let resumed_clock = next_frame();
+    let second_clock = next_frame();
+    assert_no_submission();
+    host.set_viewport(64., 0., 1., 130., 96., 1.).unwrap();
+    assert_eq!(host.sample_pixels(96, 32, 1, 1).unwrap().len(), 4);
+    let viewport_frame = next_frame();
+
+    // Resource teardown and host shutdown do not depend on a display callback.
+    host.set_resource_active(false).unwrap();
+    host.shutdown();
+    drop(first_clock);
+    drop(clock_frame);
+    drop(moved_frames);
+    drop(resumed_clock);
+    drop(second_clock);
+    drop(viewport_frame);
 }

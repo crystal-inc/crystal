@@ -3155,6 +3155,53 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     producer.dispose();
   });
 
+  it.each(['committed', 'overlay'] as const)(
+    'reuses the latest %s label position between release hit testing and paint',
+    (source) => {
+      const graph = createStandaloneSceneGraph();
+      const id = addFrame(graph, 'Moving', {
+        x: 0,
+        y: 0,
+        width: 280,
+        height: 100,
+      });
+      const context = makeContext({}, { graph });
+      const producer = new ChromeProducer(context);
+      const original = producer.build(emptyDirty()).labels;
+      const overlay = context.localScene.forOwner('drag');
+      const dirty: DirtyFlags = {
+        ...emptyDirty(),
+        isEmpty: false,
+        nodes: new Set([id]),
+        ...(source === 'overlay'
+          ? { overlayOnlyNodes: new Set([id]) }
+          : {
+              transformPositionOnly: new Map([[id, true]]),
+              nodeTouches: new Map([
+                [id, new Set<keyof NodeComponents>(['transform'])],
+              ]),
+            }),
+      };
+      if (source === 'overlay') {
+        overlay.overrideNode(id, { transform: { x: 180 } });
+      } else {
+        graph.updateComponent(id, 'transform', { x: 180 });
+      }
+
+      const preparation = vi.spyOn(ContainerLabelPreparation.prototype, 'read');
+      producer.hitTestLabel(0, 0);
+      const hitSource = preparation.mock.results.at(-1)?.value;
+      const moved = producer.build(dirty).labels;
+      expect(preparation.mock.results.at(-1)?.value).toBe(hitSource);
+      preparation.mockRestore();
+      expect(moved).not.toEqual(original);
+      const fresh = new ChromeProducer(context);
+      expect(moved).toEqual(fresh.build().labels);
+      fresh.dispose();
+      producer.dispose();
+    },
+  );
+
   it('rebuilds on a scale change, a transform touch, and a selection change', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
@@ -4117,6 +4164,7 @@ describe('ChromeProducer terminal cleanup', () => {
         'selected-component',
         'label-local',
         'label-component',
+        'label-feed',
       ].map((label, index) =>
         vi.fn(() => {
           order.push(label);
@@ -4141,7 +4189,7 @@ describe('ChromeProducer terminal cleanup', () => {
       let localSubscriptions = 0;
       const subscription = vi
         .spyOn(context.localScene, 'subscribe')
-        .mockImplementation(() => stops[localSubscriptions++ === 0 ? 0 : 2]!);
+        .mockImplementation(() => stops[[0, 2, 4][localSubscriptions++]!]!);
       const producer = new ChromeProducer(context);
       const fontStop = vi.fn(() => {
         order.push('font');
@@ -4186,6 +4234,7 @@ describe('ChromeProducer terminal cleanup', () => {
           'selected-component',
           'label-local',
           'label-component',
+          'label-feed',
           'font',
         ]);
         for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);

@@ -4,6 +4,7 @@ import {
   drainInteractionEventCosts,
 } from '@repo/renderer/interactions/interactionCost';
 import { bootEditor, type BootedEditor } from '../boot/bootEditor';
+import { addVariantFixture } from '../scene/addVariantFixture';
 import { loadScene } from '../scene/loadScene';
 import { runScript } from '../script/runScript';
 import type { Script, Step } from '../script/types';
@@ -276,6 +277,8 @@ export async function runScenario(opts: {
 
   try {
     await loadScene(booted.doc, opts.scene);
+    if (opts.script.fixture === 'variant')
+      addVariantFixture(booted.doc.getPages()[0]!.sceneGraph, 1, 4);
     // Settle the load's bulk delta first so hydration cost doesn't land in phase 1.
     booted.flushFrames(SETTLE_FRAMES_AFTER_LOAD);
     booted.resetCounters();

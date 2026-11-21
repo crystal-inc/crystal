@@ -51,6 +51,8 @@ import {
 } from '../../src/systems/SceneGeometryProjection';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import {
+  ANIMATION_FRAME_GROWTH_TRACK_OFFSET_ELAPSED_MS,
+  ANIMATION_FRAME_GROWTH_TRACK_SIZE,
   OPS,
   HEADER_SIZE,
   CHROME_HEADER_FLAGS,
@@ -884,6 +886,26 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 });
 
 describe('RenderCoreCanvasEngine', () => {
+  it('exposes frame growth only while a supporting core owns the reveal port', () => {
+    const { core } = recordingCore();
+    const legacy = new RenderCoreCanvasEngine(core, makeCanvas());
+    expect(legacy.sceneReveal.supportsFrameGrowth).toBe(false);
+    expect(() => legacy.sceneReveal.set([{
+      nodeId: 'frame', clip: 1, opacity: 1,
+      heightTransition: { generation: 1, fromHeight: 10, toHeight: 20, elapsedMs: 0, durationMs: 300 },
+    }])).toThrow('Renderer does not support frame growth');
+    legacy.destroy();
+
+    const engine = new RenderCoreCanvasEngine(
+      { ...core, supportsFrameGrowth: true },
+      makeCanvas(),
+    );
+    const port = engine.sceneReveal;
+    expect(port.supportsFrameGrowth).toBe(true);
+    engine.destroy();
+    expect(port.supportsFrameGrowth).toBe(false);
+  });
+
   it('routes wheel input from a canvas-local DOM overlay through navigation', () => {
     const { core } = recordingCore();
     const graph = seedGraph();
@@ -1617,6 +1639,41 @@ describe('RenderCoreCanvasEngine', () => {
 
       errorSpy.mockRestore();
       engine.destroy();
+    });
+
+    it.each([0, 75])('restores a growing node after in-frame BULK recovery at +%i ms', (delay) => {
+      const { core, calls } = recordingCore(undefined, [0, -5, 0]);
+      const graph = createStandaloneSceneGraph();
+      const node = createNode('rect');
+      graph.addNode(node, null);
+      const setChrome = vi.fn(core.setChrome);
+      const { engine } = initPastBulk({ ...core, supportsFrameGrowth: true, setChrome }, calls, graph);
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        engine.sceneReveal.set([{
+          nodeId: node.id, clip: 1, opacity: 1,
+          heightTransition: { generation: 1, fromHeight: 20, toHeight: 60, durationMs: 300, elapsedMs: 8 },
+        }]);
+        flushFrames(1);
+        setChrome.mockClear();
+        clock.mockReturnValue(100 + delay);
+        graph.updateComponent(node.id, 'transform', { x: 44 });
+        engine.markDirty();
+        flushFrames(1);
+        expect(calls.filter(event => event.kind === 'applyDeltas').map(event => event.bulk)).toEqual([false, true]);
+        expect(setChrome).toHaveBeenCalledTimes(1);
+        const [bytes] = setChrome.mock.calls[0]!;
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        // A single unlabelled node with one growth track has no trailing text or placements.
+        const track = bytes.byteLength - ANIMATION_FRAME_GROWTH_TRACK_SIZE;
+        expect(view.getFloat64(track + ANIMATION_FRAME_GROWTH_TRACK_OFFSET_ELAPSED_MS, true)).toBe(8 + delay);
+      } finally {
+        log.mockRestore();
+        clock.mockRestore();
+        engine.destroy();
+        graph.destroy();
+      }
     });
 
     it('a recovery re-BULK that also fails on Version fires the reload-required signal exactly once, then stops pushing further deltas', () => {

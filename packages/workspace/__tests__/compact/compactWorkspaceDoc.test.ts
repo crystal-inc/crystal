@@ -153,7 +153,7 @@ describe('WorkspaceDoc on the compact store', () => {
     const doc = await WorkspaceTesting.openCompact({ workspaceId: 'c7' });
     await flush();
     const seen: string[] = [];
-    const stop = doc.subscribeRevision((revision) => seen.push(revision));
+    const stop = doc.subscribeRevision(() => seen.push(doc.getRevision()));
     const before = doc.getRevision();
     doc.getPages()[0]!.sceneGraph.addNode(rect('a'));
     const edited = doc.getRevision();

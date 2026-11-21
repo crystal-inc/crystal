@@ -243,20 +243,26 @@ it('transfers canonical border and shadow composite fanout as owned literals aft
     source.page.sceneGraph.addNode(node);
   });
   const runner = new WorkspaceActionRunner(source.doc);
-  for (const [property, path] of [
-    ['border.all', 'border'],
-    ['effect.all', 'shadow'],
+  for (const [bindingTarget, path] of [
+    [{ kind: 'composite', property: 'border.all' }, 'border'],
+    [
+      { kind: 'composite', property: 'effect.all', effectKey: 'shadow' },
+      'shadow',
+    ],
   ] as const) {
     const applied = await runner.run('Bind composite', (mutation) =>
       setPropertySource(source.doc, mutation, {
         pageId: source.page.id,
         sceneTarget: { kind: 'node', nodeId: node.id },
-        bindingTarget: { kind: 'composite', property },
+        bindingTarget,
         authoredSource: `{${path}}`,
       }),
     );
     expect(applied.ok && applied.value.ok).toBe(true);
   }
+  expect(
+    source.page.sceneGraph.getNode(node.id)?.components.effects?.effects,
+  ).toMatchObject([{ referenceId: 'shadow', type: 'innerShadow' }]);
   const before = source.doc.captureSnapshot().update;
   const nodes = deepCloneSubtree(
     source.page.sceneGraph,

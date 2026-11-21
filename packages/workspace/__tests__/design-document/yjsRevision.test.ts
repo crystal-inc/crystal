@@ -3,6 +3,11 @@ import * as Y from 'yjs';
 import { createCacheScope, sha256 } from '@repo/shared';
 import { createYjsRevision } from '../../src/design-document/yjsRevision';
 
+vi.mock('yjs', async (importOriginal) => {
+  const yjs = await importOriginal<typeof import('yjs')>();
+  return { ...yjs, snapshot: vi.fn(yjs.snapshot) };
+});
+
 it('keeps the canonical state and deletion identity through local, remote, nested and queued writes', () => {
   const doc = new Y.Doc(),
     peer = new Y.Doc();
@@ -73,4 +78,68 @@ it('does not inspect old, unchanged structs for a new scalar revision', () => {
   revision.dispose();
   scope.dispose();
   doc.destroy();
+});
+
+it('folds unread transactions into the retained identity instead of rebuilding it', () => {
+  const doc = new Y.Doc();
+  const scope = createCacheScope();
+  const revision = createYjsRevision(doc, scope);
+  const root = doc.getMap('root');
+  const canonical = () => sha256(Y.encodeSnapshot(Y.snapshot(doc)));
+  const rebuilt = vi.mocked(Y.snapshot);
+  try {
+    doc.transact(() => {
+      for (let i = 0; i < 200; i++) root.set(String(i), i);
+    });
+    revision.read();
+    rebuilt.mockClear();
+    // Many unread transactions, deletions and inserts, then one read.
+    for (let i = 0; i < 200; i += 2) root.delete(String(i));
+    for (let i = 1; i < 200; i += 2) root.set(String(i), 'overwrite');
+    const value = revision.read();
+    expect(rebuilt).not.toHaveBeenCalled();
+    expect(value).toBe(canonical());
+    rebuilt.mockClear();
+    expect(revision.read()).toBe(value);
+    expect(rebuilt).not.toHaveBeenCalled();
+    revision.dispose();
+    root.delete('1');
+    expect(revision.read()).toBe(canonical());
+  } finally {
+    revision.dispose();
+    scope.dispose();
+    doc.destroy();
+  }
+});
+
+it('re-encodes interior deletions correctly across window boundaries', () => {
+  const doc = new Y.Doc();
+  const scope = createCacheScope();
+  const revision = createYjsRevision(doc, scope);
+  const root = doc.getMap<number>('root');
+  const canonical = () => sha256(Y.encodeSnapshot(Y.snapshot(doc)));
+  // Key i is the item at clock i.
+  const remove = (from: number, to: number) =>
+    doc.transact(() => {
+      for (let i = from; i < to; i++) root.delete(String(i));
+    });
+  try {
+    doc.transact(() => {
+      for (let i = 0; i < 20_000; i++) root.set(String(i), i);
+    });
+    doc.transact(() => {
+      for (let i = 0; i < 20_000; i += 3) root.delete(String(i));
+    });
+    expect(revision.read()).toBe(canonical());
+    // Either side of a window boundary, a range spanning several windows,
+    // and one coalescing existing ranges.
+    for (const [from, to] of [[4094, 4095], [4097, 4098], [5000, 13_000], [16_385, 16_386], [1, 3]] as const) {
+      remove(from, to);
+      expect(revision.read()).toBe(canonical());
+    }
+  } finally {
+    revision.dispose();
+    scope.dispose();
+    doc.destroy();
+  }
 });

@@ -83,6 +83,9 @@ import {
   updateCollectionItem as updateCollectionItemIn,
 } from './collectionItems';
 import { NodeIndex } from './NodeIndex';
+import { SceneShadow } from './SceneShadow';
+import { LayeredMap } from '../collections/LayeredMap';
+import { sortChildEntries } from './childOrder';
 import { BatchSiblingAllocator } from './BatchSiblingAllocator';
 import { RecentChanges, type RecentNodeChange } from './RecentChanges';
 import { SubscriptionHub } from './SubscriptionHub';
@@ -112,7 +115,7 @@ import {
   TRANSFORM_WIDTH,
   TRANSFORM_HEIGHT,
 } from './keys';
-import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
+import { indexAfter } from '../crdt/FractionalIndex';
 import {
   restoredWriteOf,
   writeCoordinate,
@@ -179,7 +182,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly origin: unknown;
 
-  private readonly shadow = new Map<string, BaseNode>();
+  private readonly shadow = new SceneShadow();
   // Precise reuse requires a fully hydrated canonical projection. Yjs keeps
   // writes after an observer rejects them, so any failed/null rebuild revokes
   // that proof for this owner. Only fresh hydration can establish it again.
@@ -573,21 +576,40 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     }
   }
 
+  getNodeCount(): number | undefined {
+    return this.readState() === null ? this.shadow.size : undefined;
+  }
+
   getAllNodes(): ReadonlyMap<string, BaseNode> {
     const state = this.readState();
     if (state === null) return this.nodeIndex.getAllNodes();
     if (state === LIVE_READ) return this.readLiveNodes();
     if (state.isEmpty) return this.nodeIndex.getAllNodes();
-    const parents = this.pendingHierarchy(state)
-      ? this.effectiveParents(state)
-      : null;
+    const hierarchy = this.pendingHierarchy(state);
+    if (!hierarchy || this.mergesPendingChildren(state)) {
+      // Unwritten nodes keep their committed parent; only the written ones
+      // are decoded, layered over the committed snapshot without copying it.
+      const nodes = LayeredMap.over(this.nodeIndex.getAllNodes());
+      for (const [id, write] of state.writes) {
+        const node = this.decodePending(state, id);
+        if (!node) {
+          nodes.delete(id);
+          continue;
+        }
+        const parentId =
+          hierarchy && write.placement
+            ? write.placement.parentId
+            : (this.shadow.get(id)?.parentId ?? null);
+        nodes.set(id, node.parentId === parentId ? node : { ...node, parentId });
+      }
+      return nodes;
+    }
+    const parents = this.effectiveParents(state);
     const nodes = new Map<string, BaseNode>();
     const add = (id: string) => {
       const node = this.decodePending(state, id);
       if (!node) return;
-      const parentId = parents
-        ? (parents.get(id) ?? null)
-        : (this.shadow.get(id)?.parentId ?? null);
+      const parentId = parents.get(id) ?? null;
       nodes.set(id, node.parentId === parentId ? node : { ...node, parentId });
     };
     for (const id of this.shadow.keys()) add(id);
@@ -612,6 +634,12 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   getChildIds(parentId: string | null): readonly string[] {
     const state = this.readState();
     if (state === null) return this.nodeIndex.sortedChildIdsOf(parentId);
+    if (state !== LIVE_READ && this.mergesPendingChildren(state)) {
+      const committed = this.nodeIndex.sortedChildEntriesOf(parentId);
+      return state.childEntriesOf(parentId, committed) === committed
+        ? this.nodeIndex.sortedChildIdsOf(parentId)
+        : state.childIdsOf(parentId, committed);
+    }
     const entries = this.transactionChildEntries(state, parentId);
     return entries === this.nodeIndex.sortedChildEntriesOf(parentId)
       ? this.nodeIndex.sortedChildIdsOf(parentId)
@@ -856,6 +884,21 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     return parents;
   }
 
+  /**
+   * Every committed link is the node's own, and every pending one was checked
+   * when it was written (`prepareHierarchyWrite`), so a parent's children are
+   * its committed ones less those that left, plus those that arrived — merged
+   * by the transaction, never by projecting the whole scene.
+   */
+  private mergesPendingChildren(state: SceneTransaction): boolean {
+    return (
+      (state.hasPlacementWrites || state.hasStructuralWrites) &&
+      !this.hasProjectedParentLinks &&
+      this.shadowProjectionComplete &&
+      !state.requiresProjection
+    );
+  }
+
   private transactionChildEntries(
     state: SceneTransaction | typeof LIVE_READ,
     parentId: string | null,
@@ -867,6 +910,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       const committed = this.nodeIndex.sortedChildEntriesOf(parentId);
       if (!state.hasPlacementWrites && !state.hasStructuralWrites)
         return committed;
+      if (this.mergesPendingChildren(state))
+        return state.childEntriesOf(parentId, committed);
       if (!this.pendingHierarchy(state)) {
         // Only sibling indices moved: membership is the committed one.
         let reordered = false;
@@ -877,43 +922,6 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           return { id: entry.id, index: placement.index };
         });
         return reordered ? sortChildEntries(entries) : committed;
-      }
-      if (
-        !this.hasProjectedParentLinks &&
-        this.shadowProjectionComplete &&
-        !state.requiresProjection
-      ) {
-        // Every committed link is the node's own, and every pending one was
-        // checked when it was written (`prepareHierarchyWrite`), so a parent's
-        // children are its committed ones less those that left, plus those
-        // that arrived. Projecting the whole scene to answer for one parent
-        // made a single reparent cost the size of the document.
-        const entries: { id: string; index: string }[] = [];
-        const written = new Set<string>();
-        for (const entry of committed) {
-          const write = state.writes.get(entry.id);
-          if (!write) {
-            entries.push(entry);
-            continue;
-          }
-          written.add(entry.id);
-          if (write.lifecycle === 'removed') continue;
-          if (!write.placement) entries.push(entry);
-          else if (write.placement.parentId === parentId)
-            entries.push({ id: entry.id, index: write.placement.index });
-        }
-        for (const id of state.pendingPlacedUnder(parentId)) {
-          const write = state.writes.get(id)!;
-          if (
-            written.has(id) ||
-            write.lifecycle === 'removed' ||
-            !write.placement ||
-            write.placement.parentId !== parentId
-          )
-            continue;
-          entries.push({ id, index: write.placement.index });
-        }
-        return sortChildEntries(entries);
       }
       parents = this.effectiveParents(state);
     }
@@ -2069,11 +2077,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.structuralCounter++;
 
     // Invalidate cached views before fan-out.
-    this.nodeIndex.invalidateAllNodes();
-    for (const pid of batch.parentsAffected)
-      this.nodeIndex.invalidateSortedChildren(pid);
-    for (const pid of batch.parentsWithReorder)
-      this.nodeIndex.invalidateSortedChildren(pid);
+    this.nodeIndex.invalidateBatch(batch);
   }
 
   /** Phase 2 — fire lifecycle hooks. */
@@ -2168,16 +2172,6 @@ export class SceneGraph implements SceneGraphCausalSubscription {
 
 /** Read-state marker: decode the store directly (see the Reads header). */
 const LIVE_READ = Symbol('live-read');
-
-function sortChildEntries<T extends { readonly id: string; readonly index: string }>(
-  entries: T[],
-): T[] {
-  return entries.sort((a, b) => {
-    const indexOrder = compareIndices(a.index, b.index);
-    if (indexOrder !== 0) return indexOrder;
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
-}
 
 /** Does `writeComponentPartial(key, partial)` write anything? A partial with
  * no field writes nothing, except for the two components it rewrites whole. */

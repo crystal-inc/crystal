@@ -700,9 +700,9 @@ it('retains bitmap bodies, font tuples and rich text independently of source edi
       bytes: replacementFontBytes,
     });
   });
-  expect(source.getFont('exact-source-face')?.bytes).toEqual(
-    replacementFontBytes,
-  );
+  expect(
+    Buffer.compare(source.getFont('exact-source-face')!.bytes, replacementFontBytes),
+  ).toBe(0);
   // Defensive reads are mutable caller values, and cannot alter the retained payload.
   source.getImage(hash)!.fill(0);
   source.getFont('exact-source-face')!.bytes.fill(0);
@@ -718,13 +718,15 @@ it('retains bitmap bodies, font tuples and rich text independently of source edi
   const graph = target.getPages()[0]!.sceneGraph;
   await waitFor(() => expect(graph.getAllNodes().size).toBe(4));
   expect(target.getImage(hash)).toEqual(imageBytes);
-  expect(target.getFont('exact-source-face')).toEqual({
+  const { bytes: pastedFontBytes, ...pastedFace } =
+    target.getFont('exact-source-face')!;
+  expect(pastedFace).toEqual({
     id: 'exact-source-face',
     family: 'Inter',
     weight: 700,
     italic: true,
-    bytes: fontBytes,
   });
+  expect(Buffer.compare(pastedFontBytes, fontBytes)).toBe(0);
   const pastedBitmap = [...graph.getAllNodes().values()].find(
     (node) => node.type === 'rect',
   )!;
@@ -768,12 +770,16 @@ it('retains bitmap bodies, font tuples and rich text independently of source edi
   expect(repeatedUpdates.reduce((sum, bytes) => sum + bytes, 0)).toBeLessThan(
     fontBytes.byteLength,
   );
-  expect(target.getFont('exact-source-face')?.bytes).toEqual(fontBytes);
+  expect(
+    Buffer.compare(target.getFont('exact-source-face')!.bytes, fontBytes),
+  ).toBe(0);
   expect(new Set(graph.getAllNodes().keys()).size).toBe(8);
   const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(control);
   documents.push(reopened);
   expect(reopened.getImage(hash)).toEqual(imageBytes);
-  expect(reopened.getFont('exact-source-face')?.bytes).toEqual(fontBytes);
+  expect(
+    Buffer.compare(reopened.getFont('exact-source-face')!.bytes, fontBytes),
+  ).toBe(0);
   expect(
     textFragmentToPmJson(
       reopened.getPages()[0]!.sceneGraph.getNode(text.id)!.components.text!.doc,
@@ -2586,7 +2592,7 @@ it('preserves current rotated and skewed occurrence corners through canonical lo
   }
 });
 
-it('captures side instance Hug text with its bound source metrics and serializer font ids while Main has different metrics', async () => {
+it('measures pasted side instance Hug text with the pasting canvas and its own font ids for the captured face', async () => {
   const target = await openDoc('metrics-main-target');
   const source = await openDoc('metrics-side-source');
   const { page, definitions, variant, child, instance } =
@@ -2666,6 +2672,9 @@ it('captures side instance Hug text with its bound source metrics and serializer
     });
   });
   const requests: { hostIndex: number; content: string; fontId: number }[] = [];
+  // Each host interns the captured face under its own id; the same face
+  // measures the same in every render-core, whichever id names it.
+  const capturedFace: (number | undefined)[] = [];
   metricsTransport = (hostIndex) => (document, _width, _height, revision) => {
     const content = new TextDecoder().decode(document);
     const view = new DataView(
@@ -2680,7 +2689,11 @@ it('captures side instance Hug text with its bound source metrics and serializer
     result.setUint32(4, revision, true);
     result.setFloat32(
       8,
-      content.includes('Side captured') ? (hostIndex === 1 ? 210 : 70) : 20,
+      content.includes('Side captured')
+        ? view.getUint32(28, true) === capturedFace[hostIndex]
+          ? 210
+          : 70
+        : 20,
       true,
     );
     result.setFloat32(12, 20, true);
@@ -2719,17 +2732,16 @@ it('captures side instance Hug text with its bound source metrics and serializer
     .filter((font) => font.hostIndex === 1)
     .at(-1)!.familyId;
   expect(sideSourceFaceId).not.toBe(mainSourceFaceId);
+  capturedFace[0] = mainSourceFaceId;
+  capturedFace[1] = sideSourceFaceId;
+  const before = requests.length;
   const clipboard = await copyCanvas(user, sideCanvas);
-  // The source renderer can reuse a measurement made while opening the view.
-  const capturedRequests = requests.filter((request) => request.content.includes('Side captured'));
-  expect(capturedRequests.some((request) => request.hostIndex === 1)).toBe(
-    true,
-  );
+  // The copy measures nothing: only another file's paste sizes the text.
   expect(
-    capturedRequests
-      .filter((request) => request.hostIndex === 1)
-      .every((request) => request.fontId === sideSourceFaceId),
-  ).toBe(true);
+    requests
+      .slice(before)
+      .some((request) => request.content.includes('Side captured')),
+  ).toBe(false);
   await closeSideView(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
@@ -2744,6 +2756,14 @@ it('captures side instance Hug text with its bound source metrics and serializer
   )!;
   expect(target.getFont('side-metrics-face')?.bytes).toEqual(sideBytes);
   expect(local.components.transform).toMatchObject({ width: 220, height: 30 });
+  expect(
+    requests.some(
+      (request) =>
+        request.hostIndex === 0 &&
+        request.content.includes('Side captured') &&
+        request.fontId === mainSourceFaceId,
+    ),
+  ).toBe(true);
   const copiedText = [...graph.getAllNodes().values()].find(
     (node) => node.id !== mainLabel.id && node.components.text,
   )!;

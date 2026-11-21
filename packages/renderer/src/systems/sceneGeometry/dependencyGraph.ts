@@ -472,14 +472,50 @@ const TARGET_STRIDE = 2 ** (QUANTITY_BITS * 2 + REASON_BITS + 1);
  * Edges of one source keep their insertion order. Owner: the dependency index
  * that holds it; it lives and is rebuilt with that index.
  */
+interface MutableQuantityRef {
+  nodeId: string;
+  quantity: GeometryQuantity;
+}
+/** The one edge view {@link PackedDependencyEdges.forEachEdge} lends a visitor. */
+const SCRATCH_EDGE: {
+  from: MutableQuantityRef;
+  to: MutableQuantityRef;
+  reason: GeometryDependencyEdge['reason'];
+  backEdge: boolean;
+} = {
+  from: { nodeId: '', quantity: GEOMETRY_QUANTITIES[0]! },
+  to: { nodeId: '', quantity: GEOMETRY_QUANTITIES[0]! },
+  reason: EDGE_REASONS[0]!,
+  backEdge: false,
+};
+
+/**
+ * Every edge leaving `task` in `index`, in no particular order, through a
+ * reused edge view (copy what you keep).
+ */
+export function forEachOutgoingEdge(
+  index: GeometryDependencyIndex,
+  task: GeometryQuantityRef,
+  visit: (edge: GeometryDependencyEdge) => void,
+): void {
+  if (index.outgoing instanceof PackedDependencyEdges) {
+    index.outgoing.forEachEdge(task.nodeId, task.quantity, visit);
+    return;
+  }
+  for (const edge of index.outgoing.get(taskKey(task)) ?? []) visit(edge);
+}
+
 export class PackedDependencyEdges
   implements ReadonlyMap<string, readonly GeometryDependencyEdge[]>
 {
   /** Per source node: neighbour count, the neighbours, then the edge codes. */
   private readonly byNode = new Map<string, (string | number)[]>();
+  /** Canonical list order, applied on the first ORDERED read (`get`, iteration). */
+  private pendingOrder: (() => void) | null = null;
 
   /** Gather neighbours before writing a source record, so wide containers stay linear. */
   append(write: (add: AddGeometryEdge) => void): void {
+    this.pendingOrder = null;
     // Gathered per source first and written once: inserting a neighbour into
     // a written record would shift its codes, quadratic for a wide container.
     const pending = new Map<
@@ -524,12 +560,36 @@ export class PackedDependencyEdges
     }
   }
 
-  /** Canonical order within each outgoing list. The full edge vector can then
-   * be read in task order without keeping a second copy of the adjacency data. */
+  /**
+   * Canonical order within each outgoing list, deferred until an ordered read.
+   * The full edge vector can then be read in task order without keeping a
+   * second copy of the adjacency data; readers that ignore order never pay it.
+   */
+  deferOrderByTask(
+    rank: (id: string, quantity: GeometryQuantity) => number,
+    compareIds: (left: string, right: string) => number,
+  ): void {
+    this.pendingOrder = () => this.orderByTask(rank, compareIds);
+  }
+
+  /** Keep every list in build order: a re-indexed forest never orders them. */
+  discardOrder(): void {
+    this.pendingOrder = null;
+  }
+
+  private settleOrder(): void {
+    const order = this.pendingOrder;
+    if (order === null) return;
+    order();
+    this.pendingOrder = null;
+  }
+
+  /** Apply the canonical order now. */
   orderByTask(
     rank: (id: string, quantity: GeometryQuantity) => number,
     compareIds: (left: string, right: string) => number,
   ): void {
+    this.pendingOrder = null;
     const mask = (1 << QUANTITY_BITS) - 1;
     for (const [id, record] of this.byNode) {
       const start = 1 + (record[0] as number);
@@ -551,10 +611,44 @@ export class PackedDependencyEdges
 
   /** Forget every edge leaving `nodeId`. */
   deleteNode(nodeId: string): void {
+    this.pendingOrder = null;
     this.byNode.delete(nodeId);
   }
 
+  /**
+   * Visit every edge leaving `(nodeId, quantity)`, in no particular order,
+   * through ONE reused edge view: copy what you keep. Allocates nothing per
+   * edge and never forces the deferred order — the closure walk's lookup.
+   */
+  forEachEdge(
+    nodeId: string,
+    quantity: GeometryQuantity,
+    visit: (edge: GeometryDependencyEdge) => void,
+  ): void {
+    const fromOrdinal = quantityOrdinal.get(quantity);
+    const record = this.byNode.get(nodeId);
+    if (fromOrdinal === undefined || !record) return;
+    const neighbours = record[0] as number;
+    const quantityMask = (1 << QUANTITY_BITS) - 1;
+    const edge = SCRATCH_EDGE;
+    edge.from.nodeId = nodeId;
+    edge.from.quantity = quantity;
+    for (let index = 1 + neighbours; index < record.length; index += 1) {
+      const code = record[index] as number;
+      if ((code & quantityMask) !== fromOrdinal) continue;
+      edge.to.nodeId = record[1 + Math.floor(code / TARGET_STRIDE)] as string;
+      edge.to.quantity =
+        GEOMETRY_QUANTITIES[(code >>> QUANTITY_BITS) & quantityMask]!;
+      edge.reason =
+        EDGE_REASONS[(code >>> (QUANTITY_BITS * 2)) & ((1 << REASON_BITS) - 1)]!;
+      edge.backEdge =
+        ((code >>> (QUANTITY_BITS * 2 + REASON_BITS)) & 1) === 1;
+      visit(edge);
+    }
+  }
+
   get(key: string): readonly GeometryDependencyEdge[] | undefined {
+    this.settleOrder();
     const separator = key.lastIndexOf('\u0000');
     if (separator < 0) return undefined;
     const nodeId = key.slice(0, separator);
@@ -578,6 +672,7 @@ export class PackedDependencyEdges
   }
 
   *entries(): MapIterator<[string, readonly GeometryDependencyEdge[]]> {
+    this.settleOrder();
     for (const [nodeId, record] of this.byNode) {
       for (const ordinal of this.fromOrdinals(record)) {
         yield [
@@ -735,6 +830,8 @@ export class GeometryDependencyForest {
       !(index.outgoing instanceof PackedDependencyEdges)
     )
       return null;
+    // The forest re-indexes roots in place and never orders its lists.
+    index.outgoing.discardOrder();
     const forest = new GeometryDependencyForest(
       index.outgoing,
       index.depthByNodeId as Map<string, number>,
@@ -905,30 +1002,24 @@ export function buildGeometryDependencyGraph(
 ): GeometryDependencyGraph {
   const { nodeIds, depthByNodeId, documentOrderByNodeId, outgoing, signatures } =
     collectGeometryDependencies(read, rootIds);
-  let pendingOrder: ReturnType<typeof orderedTasks> | undefined = orderedTasks(nodeIds, depthByNodeId);
-  const tasks = pendingOrder.tasks;
+  const { tasks, bottomUpRank, topDownRank } = orderedTasks(
+    nodeIds,
+    depthByNodeId,
+  );
   // A full solve consumes tasks directly. Capture topology immediately, and pay
   // for adjacency ordering only if a planner (or inspector) actually reads it.
-  function orderedEdges() {
-    if (pendingOrder) {
-      const { bottomUpRank, topDownRank } = pendingOrder;
-      outgoing.orderByTask((id, quantity) => {
-        const offset = bottomUpOffset.get(quantity);
-        return offset !== undefined
-          ? bottomUpRank.get(id)! + offset
-          : topDownRank.get(id)! + topDownOffset.get(quantity)!;
-      }, compareCodeUnits);
-      pendingOrder = undefined;
-    }
-    return outgoing;
-  }
+  outgoing.deferOrderByTask((id, quantity) => {
+    const offset = bottomUpOffset.get(quantity);
+    return offset !== undefined
+      ? bottomUpRank.get(id)! + offset
+      : topDownRank.get(id)! + topDownOffset.get(quantity)!;
+  }, compareCodeUnits);
   return {
     tasks,
     get edges() {
-      const edges = orderedEdges();
-      return tasks.flatMap((task) => edges.get(taskKey(task)) ?? []);
+      return tasks.flatMap((task) => outgoing.get(taskKey(task)) ?? []);
     },
-    get outgoing() { return orderedEdges(); },
+    outgoing,
     depthByNodeId,
     documentOrderByNodeId,
     edgeSignatureByNodeId: signatures,
@@ -948,15 +1039,20 @@ export function indexedFlowParent(
   nodeId: string,
 ): string | null | undefined {
   if (!index.depthByNodeId.has(nodeId)) return undefined;
-  for (const edge of index.outgoing.get(
-    taskKey({ nodeId, quantity: 'reservation-inline' }),
-  ) ?? [])
-    if (
-      edge.reason === 'container-allocation' &&
-      edge.to.quantity === 'allocated-inline'
-    )
-      return edge.to.nodeId;
-  return null;
+  let parent: string | null = null;
+  forEachOutgoingEdge(
+    index,
+    { nodeId, quantity: 'reservation-inline' },
+    (edge) => {
+      if (
+        parent === null &&
+        edge.reason === 'container-allocation' &&
+        edge.to.quantity === 'allocated-inline'
+      )
+        parent = edge.to.nodeId;
+    },
+  );
+  return parent;
 }
 
 export function planGeometryWorklist(
@@ -987,14 +1083,14 @@ export function planGeometryWorklist(
   }
   const pending = [...queued.values()];
   for (let index = 0; index < pending.length; index += 1) {
-    const current = pending[index]!;
-    for (const edge of graph.outgoing.get(taskKey(current)) ?? []) {
+    forEachOutgoingEdge(graph, pending[index]!, (edge) => {
       const key = taskKey(edge.to);
-      if (queued.has(key)) continue;
-      if (follows !== undefined && !follows(edge)) continue;
-      queued.set(key, edge.to);
-      pending.push(edge.to);
-    }
+      if (queued.has(key)) return;
+      if (follows !== undefined && !follows(edge)) return;
+      const to = { nodeId: edge.to.nodeId, quantity: edge.to.quantity };
+      queued.set(key, to);
+      pending.push(to);
+    });
   }
   return [...queued.values()].sort((left, right) =>
     compareTasks(left, right, graph, compareCodeUnits),

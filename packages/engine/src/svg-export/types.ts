@@ -70,7 +70,7 @@ export interface TextGeometryOccurrence {
 export interface SerializeSvgOptions {
   /** Namespace local SVG references when embedding independent exports. */
   idPrefix?: string;
-  /** Resolve image Fill handles to an embeddable source. */
+  /** Resolve image node and paint handles to an embeddable source. */
   image?: (hash: string) => string | null;
   /** Positioned text geometry. Absent → best-effort single-block text (lossy). */
   text?: TextGeometryProvider;
@@ -81,7 +81,7 @@ export interface SerializeSvgOptions {
   contentsOnly?: boolean;
   /** Decimal places for coordinate output. Default 3. */
   precision?: number;
-  /** Page-qualified component source used to paint instances in a region export. */
+  /** Page-qualified component source used to paint instances in an SVG export. */
   scene?: {
     readonly pageId: string;
     readonly components: ComponentIndexReader;

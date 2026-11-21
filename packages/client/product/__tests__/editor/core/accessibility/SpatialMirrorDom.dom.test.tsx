@@ -301,9 +301,7 @@ describe('SpatialMirrorDom', () => {
     mirror.upsert(last);
     mirror.upsert(middle);
     const handles = [first.id, middle.id, last.id].map((id) => mirror.getElement(id));
-    expect(typeof mirror.placeBefore).toBe('function');
-
-    mirror.placeBefore(middle.id, last.id);
+    mirror.placeAfter(middle.id, first.id);
 
     const childGroup = mirror.getElement(parent.id)!.querySelector<HTMLElement>(':scope > [role="group"]')!;
     expect([...childGroup.children].map((child) => (child as HTMLElement).dataset.nodeId)).toEqual([

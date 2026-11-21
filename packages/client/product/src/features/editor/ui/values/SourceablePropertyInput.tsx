@@ -37,7 +37,7 @@ import {
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useScenePageId } from '@/features/editor/core/hooks';
-import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
+import { useValueSource } from '@/features/editor/core/values/hooks/useValueSource';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { formatFieldNumber } from '@/features/editor/core/values/resolve/format';
@@ -237,14 +237,10 @@ export function SourceablePropertyInput({
       : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
-  useCanvasSceneStore((state) => state.version);
+  const indexed = useValueSource(nodeId, target, sceneTarget);
   const entry =
     sceneTarget && pageId && isPropertySourceTarget(target)
-      ? doc.valueSourceIndex.getSource({
-          pageId,
-          sceneTarget,
-          bindingTarget: target,
-        })
+      ? indexed
       : getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;
 

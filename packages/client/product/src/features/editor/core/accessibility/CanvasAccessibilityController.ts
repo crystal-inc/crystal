@@ -1,4 +1,4 @@
-import { describeAccessibleNode } from '@repo/engine/accessibility';
+import { describeAccessibleNode, type AccessibleSceneNode } from '@repo/engine/accessibility';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   nodeSceneTarget,
@@ -58,6 +58,8 @@ interface RuntimeState {
   readonly geometryGraph: SceneGraphLike | null;
 }
 
+type Describe = (node: BaseNode) => AccessibleSceneNode;
+
 interface ScheduledFrame {
   readonly id: number;
   readonly generation: number;
@@ -83,6 +85,12 @@ export class CanvasAccessibilityController {
   private unsubscribeComponents: (() => void) | null = null;
   private unsubscribeProvider: (() => void) | null = null;
   private pendingDirtyIds = new Set<string>();
+  // The child list each parent's mirror order reflects, by identity: graph child
+  // lists are reference-stable, so an unchanged list needs no ordering pass.
+  // Cleared with the mirror; replaced whenever a parent is ordered again.
+  private readonly orderedChildIds = new Map<string | null, readonly string[]>();
+  // Parents a live build must order once it drains (null when no build runs).
+  private buildDisordered: Set<string | null> | null = null;
   private scheduledFrame: ScheduledFrame | null = null;
   private frameGeneration = 0;
   private viewport: ReturnType<
@@ -138,6 +146,8 @@ export class CanvasAccessibilityController {
     this.disconnectComponents();
     this.cancelPendingFrame();
     this.buildScheduler.cancel();
+    this.buildDisordered = null;
+    this.orderedChildIds.clear();
     this.mirror?.destroy();
     this.mirror = null;
   }
@@ -238,11 +248,11 @@ export class CanvasAccessibilityController {
           subscribeGraph: () => () => {},
         }
       : null;
-    this.rebuild();
+    this.rebuild(true);
     const changed = (dirtyIds: Iterable<string> | null) => {
       if (!this.started || this.destroyed || this.graph !== graph) return;
       if (dirtyIds === null) {
-        this.rebuild();
+        this.rebuild(false);
         this.reprojectContextualControls();
       } else this.queueDirty(dirtyIds);
     };
@@ -255,6 +265,7 @@ export class CanvasAccessibilityController {
     this.unsubscribeGraph?.();
     this.unsubscribeGraph = null;
     this.buildScheduler.cancel();
+    this.buildDisordered = null;
     this.graph = null;
     this.effectiveSource = null;
   }
@@ -285,21 +296,28 @@ export class CanvasAccessibilityController {
   }
 
   /**
-   * Materialize the whole active page from scratch, chunked. Clears the mirror,
-   * raises `aria-busy`, and drives the tree through the build scheduler — the
-   * first chunk runs synchronously (a small page is fully built before this
-   * returns), the rest are time-sliced. Readiness includes any incremental
-   * publication queued while the build was running.
+   * Materialize the whole active page, chunked; `reset` starts from an empty
+   * mirror, otherwise existing elements are reconciled in place (diffed writes).
+   * Edits landing meanwhile apply incrementally instead of restarting the walk.
    */
-  private rebuild(): void {
+  private rebuild(reset: boolean): void {
     if (!this.graph || !this.mirror) return;
-    this.mirror.clear();
+    if (reset) {
+      this.mirror.clear();
+      this.orderedChildIds.clear();
+    }
     this.mirror.setBusy(true);
     const graph = this.graph;
     const mirror = this.mirror;
     let runtime = this.readRuntimeState();
+    let describe = this.describer(runtime);
     const priorityIds = new Set<string>(runtime.selection);
     if (runtime.editingId) priorityIds.add(runtime.editingId);
+    const disordered = new Set<string | null>();
+    // Priority branches are built out of root order.
+    if (priorityIds.size) disordered.add(null);
+    this.buildDisordered = disordered;
+    const lastPlaced = new Map<string | null, string>();
 
     this.buildScheduler.start({
       scene: {
@@ -310,13 +328,21 @@ export class CanvasAccessibilityController {
       priorityIds,
       beforeChunk: () => {
         runtime = this.readRuntimeState();
+        describe = this.describer(runtime);
       },
       materialize: (id) => {
         const node = graph.getNode(id);
         if (!node) return false;
-        const descriptor = this.describe(node, runtime);
-        if (descriptor.hidden) return false;
+        const { parentId } = node;
+        if (parentId !== null && !mirror.getElement(parentId)) return 'defer';
+        const descriptor = describe(node);
+        if (descriptor.hidden) {
+          mirror.remove(id);
+          return false;
+        }
         mirror.upsert(descriptor);
+        mirror.placeAfter(id, lastPlaced.get(parentId) ?? null);
+        lastPlaced.set(parentId, id);
         return true;
       },
       onComplete: () => {
@@ -327,9 +353,49 @@ export class CanvasAccessibilityController {
           this.mirror !== mirror
         )
           return;
+        this.buildDisordered = null;
+        for (const parentId of disordered) this.orderChildren(parentId);
         this.clearBusyIfSettled();
       },
     });
+  }
+
+  /** Per-pass memo: one runtime read describes each node at most once. */
+  private describer(runtime: RuntimeState): Describe {
+    const memo = new Map<string, AccessibleSceneNode>();
+    return (node) => {
+      let descriptor = memo.get(node.id);
+      if (!descriptor) {
+        descriptor = this.describe(node, runtime);
+        memo.set(node.id, descriptor);
+      }
+      return descriptor;
+    };
+  }
+
+  private childIdsOf(parentId: string | null): readonly string[] {
+    if (!this.graph) return [];
+    return parentId === null ? this.graph.getRootIds() : this.graph.getChildIds(parentId);
+  }
+
+  /** Put a parent's shown children in graph order; moves only misplaced ones. */
+  private orderChildren(
+    parentId: string | null,
+    childIds = this.childIdsOf(parentId),
+  ): void {
+    if (!this.mirror) return;
+    let previous: string | null = null;
+    for (const id of childIds) {
+      if (!this.mirror.getElement(id)) continue;
+      this.mirror.placeAfter(id, previous);
+      previous = id;
+    }
+    this.orderedChildIds.set(parentId, childIds);
+  }
+
+  private removeBranch(id: string): void {
+    if (!this.mirror) return;
+    this.buildScheduler.forget(this.mirror.remove(id));
   }
 
   private queueDirty(dirtyIds: Iterable<string>): void {
@@ -358,47 +424,46 @@ export class CanvasAccessibilityController {
     const dirtyIds = this.pendingDirtyIds;
     this.pendingDirtyIds = new Set();
 
-    // A dirty batch arriving while the initial chunked build is still in flight
-    // reconciles a PARTIAL mirror, so an incremental upsert could orphan a node
-    // whose parent chunk has not run yet. Fold the batch into a fresh rebuild
-    // instead: `rebuild` clears the mirror and starts a new generation, which
-    // supersedes the stale build (its queued chunks become no-ops) — no
-    // duplicate element can appear and the final DOM matches the current graph.
-    if (this.buildScheduler.running) {
-      // `rebuild` clears the mirror INCLUDING the screen-space contextual layer,
-      // so always repopulate it — an unrelated dirty node must not drop the
-      // selection's handles. `reprojectContextualControls` is O(selected) and
-      // no-ops to an empty layer when nothing is selected.
-      this.rebuild();
-      this.reprojectContextualControls();
-      return;
-    }
-
-    const runtime = this.readRuntimeState();
-    const materialized = new Set<string>();
+    // While a chunked build runs, edits inside its expanded part apply here; a
+    // node under a parent the build has not expanded is left to the build, which
+    // reads the graph live, so incoming writes never restart it.
+    const building = this.buildScheduler.running;
+    const describe = this.describer(this.readRuntimeState());
+    // Parent → whether a child was (re)attached; otherwise only a new child list orders it.
+    const touched = new Map<string | null, boolean>();
+    const touch = (parentId: string | null, attached: boolean) =>
+      touched.set(parentId, attached || touched.get(parentId) === true);
 
     for (const id of dirtyIds) {
-      if (materialized.has(id)) continue;
-      const ancestry = this.visibleAncestry(id, runtime);
+      const ancestry = this.visibleAncestry(id, describe);
       if (!ancestry) {
-        this.mirror.remove(id);
+        this.removeBranch(id);
         continue;
       }
-
-      const targetExisted = this.mirror.getElement(id) !== undefined;
-      for (const node of ancestry) {
-        if (node.id !== id && this.mirror.getElement(node.id)) continue;
-        this.mirror.upsert(this.describe(node, runtime));
-        materialized.add(node.id);
-      }
-      if (!targetExisted) {
-        for (const childId of this.graph.getChildIds(id)) {
-          this.materializeDirtyBranch(childId, runtime, materialized);
-        }
+      const missing = ancestry.find((node) => !this.mirror!.getElement(node.id));
+      if (!missing) {
+        const node = ancestry[ancestry.length - 1]!;
+        touch(node.parentId, this.mirror.upsert(describe(node)));
+      } else if (
+        building &&
+        missing.parentId !== null &&
+        !this.buildScheduler.hasVisited(missing.parentId)
+      ) {
+        // The build has not listed this parent's children yet; it will place
+        // the node there, so drop any element left where it used to be.
+        this.removeBranch(id);
+      } else {
+        touch(missing.parentId, true);
+        this.materializeBranch(missing.id, describe, building);
       }
     }
 
-    this.orderDirtyHandles(dirtyIds);
+    for (const [parentId, attached] of touched) {
+      const childIds = this.childIdsOf(parentId);
+      if (!attached && this.orderedChildIds.get(parentId) === childIds) continue;
+      if (this.buildDisordered) this.buildDisordered.add(parentId);
+      else this.orderChildren(parentId, childIds);
+    }
 
     // A selected node's geometry (or its ancestor's) may have moved — reproject
     // its contextual controls so their screen positions stay in step.
@@ -439,43 +504,14 @@ export class CanvasAccessibilityController {
     );
   }
 
-  private orderDirtyHandles(dirtyIds: ReadonlySet<string>): void {
-    if (!this.graph || !this.mirror) return;
-    const dirtyByParent = new Map<string | null, Set<string>>();
-    for (const id of dirtyIds) {
-      const node = this.graph.getNode(id);
-      if (!node || !this.mirror.getElement(id)) continue;
-      let siblings = dirtyByParent.get(node.parentId);
-      if (!siblings) {
-        siblings = new Set();
-        dirtyByParent.set(node.parentId, siblings);
-      }
-      siblings.add(id);
-    }
-
-    for (const [parentId, dirtySiblings] of dirtyByParent) {
-      const siblingIds = this.graph.getChildIds(parentId);
-      let nextVisibleId: string | null = null;
-      for (let index = siblingIds.length - 1; index >= 0; index--) {
-        const id = siblingIds[index]!;
-        if (!this.mirror.getElement(id)) continue;
-        if (dirtySiblings.has(id)) this.mirror.placeBefore(id, nextVisibleId);
-        nextVisibleId = id;
-      }
-    }
-  }
-
-  private visibleAncestry(
-    id: string,
-    runtime: RuntimeState,
-  ): BaseNode[] | null {
+  private visibleAncestry(id: string, describe: Describe): BaseNode[] | null {
     if (!this.graph) return null;
     const ancestry: BaseNode[] = [];
     let node = this.graph.getNode(id);
     if (!node) return null;
 
     while (node) {
-      if (this.describe(node, runtime).hidden) return null;
+      if (describe(node).hidden) return null;
       ancestry.push(node);
       if (!node.parentId) break;
       node = this.graph.getNode(node.parentId);
@@ -485,21 +521,18 @@ export class CanvasAccessibilityController {
     return ancestry;
   }
 
-  private materializeDirtyBranch(
-    id: string,
-    runtime: RuntimeState,
-    materialized: Set<string>,
-  ): void {
+  /** Show a node whose element is missing, with its whole visible branch. */
+  private materializeBranch(id: string, describe: Describe, building: boolean): void {
     if (!this.graph || !this.mirror) return;
     const node = this.graph.getNode(id);
     if (!node) return;
-    const descriptor = this.describe(node, runtime);
+    const descriptor = describe(node);
     if (descriptor.hidden) return;
     this.mirror.upsert(descriptor);
-    materialized.add(id);
-    for (const childId of this.graph.getChildIds(id)) {
-      this.materializeDirtyBranch(childId, runtime, materialized);
-    }
+    if (building) this.buildScheduler.markVisited(id);
+    // A fresh child group receives its children in graph order.
+    for (const childId of this.graph.getChildIds(id))
+      this.materializeBranch(childId, describe, building);
   }
 
   private describe(node: BaseNode, runtime: RuntimeState) {

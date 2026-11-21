@@ -1,6 +1,5 @@
 import {
   visitSceneHierarchy,
-  componentIndexChangeInstances,
   isComponentSourcePlacementChange,
   isComponentIndexChangeSource,
   type ComponentIndexChange,
@@ -12,6 +11,11 @@ import { getExportConfig, type BaseNode } from '@repo/engine/nodes';
 import { getNodeRotatedVisualBounds, type Bounds } from '@repo/engine/geometry';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import { regionExportRoots } from './exportResourceScope';
+import {
+  committedHierarchy,
+  componentSourceConsumers,
+  owningComponentSetIds,
+} from '../../systems/sceneGeometry/componentSourceConsumers';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import { OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
 import {
@@ -287,12 +291,17 @@ export class DeltaSerializerV2 {
     graph: SceneGraph,
     localScene: LocalScene,
     instanceResolution?: InstanceOverrideResolutionContext,
-    onForeignSourceChange?: () => void,
+    /** A source another page owns changed; `consumerIds`, when given, are the
+     * active-page instances it reaches, and nothing else needs a resync. */
+    onForeignSourceChange?: (consumerIds?: readonly string[]) => void,
     assets?: AssetRegistry,
     getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null,
     maxInstanceTextMeasurementBytes?: number,
     fonts?: WireFontIds,
     programs?: SerializerPrograms,
+    /** This page's instances whose component source changed, re-encoded by the
+     * next incremental; absent, such a change falls back to `onForeignSourceChange`. */
+    onLocalConsumersChange?: (nodeIds: readonly string[]) => void,
   ) {
     this.graph = graph;
     this.localScene = localScene;
@@ -339,9 +348,13 @@ export class DeltaSerializerV2 {
     this.unsubscribeComponents =
       components !== undefined && isComponentIndexChangeSource(components)
         ? components.subscribeComponentIndex((change) => {
-            const localChanged = this.invalidateLocalConsumers(change);
-            if (this.invalidateComponentSources(change) || localChanged) {
-              onForeignSourceChange?.();
+            const local = this.invalidateLocalConsumers(change);
+            const foreign = this.invalidateComponentSources(change);
+            if (foreign !== null)
+              onForeignSourceChange?.([...new Set([...local, ...foreign])]);
+            else if (local.length > 0) {
+              if (onLocalConsumersChange) onLocalConsumersChange(local);
+              else onForeignSourceChange?.(local);
             }
           })
         : () => {};
@@ -1067,13 +1080,17 @@ export class DeltaSerializerV2 {
     return { active, foreign: anyForeign };
   }
 
-  private invalidateComponentSources(change: ComponentIndexChange): boolean {
+  /** Invalidate the wire dependencies `change` reaches; their consumers, or
+   * `null` when it reaches none. */
+  private invalidateComponentSources(
+    change: ComponentIndexChange,
+  ): readonly string[] | null {
     if (
       change.nodeIds !== undefined &&
       change.componentSetIds.size === 0 &&
       !change.dependentInstances?.length
     )
-      return false;
+      return null;
     let invalidated = false;
     for (const [key, dependency] of this.installedDependencies) {
       if (dependency.source.address.pageId !== change.pageId) continue;
@@ -1096,7 +1113,7 @@ export class DeltaSerializerV2 {
       }
       invalidated = true;
     }
-    if (!invalidated) return false;
+    if (!invalidated) return null;
     let expanded = true;
     while (expanded) {
       expanded = false;
@@ -1125,27 +1142,34 @@ export class DeltaSerializerV2 {
         expanded = true;
       }
     }
-    return invalidated;
+    const consumers = new Set<string>();
+    for (const key of this.invalidatedDependencies)
+      for (const id of this.installedDependencies.get(key)?.consumerIds ?? [])
+        consumers.add(id);
+    return [...consumers];
   }
 
   /** Capture active-page consumers while the component index still owns the
    * exact reverse relation (including source deletion notifications). */
-  private invalidateLocalConsumers(change: ComponentIndexChange): boolean {
+  private invalidateLocalConsumers(
+    change: ComponentIndexChange,
+  ): readonly string[] {
     const resolution = this.instanceResolution;
-    if (resolution === undefined) return false;
-    let changed = false;
-    for (const consumer of componentIndexChangeInstances(
-      resolution.components,
+    if (resolution === undefined) return [];
+    const added: string[] = [];
+    for (const id of componentSourceConsumers(
+      {
+        pageId: resolution.pageId,
+        graph: this.graph,
+        components: resolution.components,
+      },
       change,
     )) {
-      if (consumer.pageId !== resolution.pageId) continue;
-      const node = this.graph.getNode(consumer.nodeId);
-      if (node?.components.instance === undefined) continue;
-      const before = this.invalidatedLocalConsumers.size;
-      this.invalidatedLocalConsumers.add(consumer.nodeId);
-      changed ||= this.invalidatedLocalConsumers.size !== before;
+      if (this.invalidatedLocalConsumers.has(id)) continue;
+      this.invalidatedLocalConsumers.add(id);
+      added.push(id);
     }
-    return changed;
+    return added;
   }
 
   private withInvalidatedLocalConsumers(
@@ -1541,28 +1565,11 @@ export class DeltaSerializerV2 {
   ): ReadonlySet<string> {
     const resolution = this.instanceResolution;
     if (resolution === undefined) return changedIds;
-    const componentSetIds = new Set<string>();
     const effectiveParent = (id: string) => {
       const parentId = this.localScene.getEffectiveParent(id);
       return parentId ? this.localScene.getEffectiveNode(parentId) : undefined;
     };
-    const collectSetAncestor = (
-      initial: BaseNode | undefined,
-      nodeAt: (id: string) => BaseNode | undefined,
-      parentOf: (node: BaseNode) => string | null | undefined,
-    ): void => {
-      let node = initial;
-      const seen = new Set<string>();
-      while (node !== undefined && !seen.has(node.id)) {
-        seen.add(node.id);
-        if (node.components.componentSet !== undefined) {
-          componentSetIds.add(node.id);
-          return;
-        }
-        const parentId = parentOf(node);
-        node = parentId ? nodeAt(parentId) : undefined;
-      }
-    };
+    const sourceEdits: string[] = [];
     for (const changedId of changedIds) {
       const effective = this.localScene.getEffectiveNode(changedId);
       const committed = this.graph.getNode(changedId);
@@ -1572,25 +1579,32 @@ export class DeltaSerializerV2 {
         isComponentSourcePlacementChange(committed, effective, effectiveParent)
       )
         continue;
-      collectSetAncestor(
-        effective,
-        (id) => this.localScene.getEffectiveNode(id),
-        (node) => this.localScene.getEffectiveParentId(node.id),
-      );
-      collectSetAncestor(
-        committed,
-        (id) => this.graph.getNode(id),
-        (node) => node.parentId,
-      );
+      sourceEdits.push(changedId);
     }
+    if (sourceEdits.length === 0) return changedIds;
+    const componentSetIds = owningComponentSetIds(
+      {
+        getNode: (id) => this.localScene.getEffectiveNode(id),
+        getParentId: (id) => this.localScene.getEffectiveParentId(id),
+      },
+      sourceEdits,
+    );
+    for (const id of owningComponentSetIds(
+      committedHierarchy(this.graph),
+      sourceEdits,
+    ))
+      componentSetIds.add(id);
     if (componentSetIds.size === 0) return changedIds;
     const expanded = new Set(changedIds);
-    for (const consumer of componentIndexChangeInstances(
-      resolution.components,
-      { pageId: resolution.pageId, componentSetIds },
-    )) {
-      if (consumer.pageId === resolution.pageId) expanded.add(consumer.nodeId);
-    }
+    for (const id of componentSourceConsumers(
+      {
+        pageId: resolution.pageId,
+        graph: this.graph,
+        components: resolution.components,
+      },
+      componentSetIds,
+    ))
+      expanded.add(id);
     return expanded;
   }
 

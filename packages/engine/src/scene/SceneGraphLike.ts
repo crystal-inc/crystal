@@ -126,6 +126,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];
   getAllNodes(): ReadonlyMap<string, BaseNode>;
+  /** Exact size of this read view when available without enumerating its nodes. */
+  getNodeCount?(): number | undefined;
   /** Live names only, without materializing node components during a write. */
   getNodeNames?(): Iterable<string>;
   getVersion(): number;

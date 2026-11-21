@@ -167,12 +167,24 @@ pub(super) fn rects_touch(a: Rect, b: Rect) -> bool {
 /// The visited set terminates malformed cycles. Self-ids are
 /// included (a candidate is trivially relevant). Pure over the pool; no Skia.
 pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> HashSet<u32> {
+    let mut relevant = HashSet::new();
+    extend_relevant(candidates.iter().copied(), pool, &mut relevant);
+    relevant
+}
+
+pub(crate) fn relevant_from_ids(candidates: impl ExactSizeIterator<Item = u32>, pool: &ShapesPool) -> crate::scratch::Recycled<HashSet<u32>> {
+    let mut relevant = crate::scratch::ID_SETS.acquire();
+    extend_relevant(candidates, pool, &mut relevant);
+    relevant
+}
+
+fn extend_relevant(candidates: impl ExactSizeIterator<Item = u32>, pool: &ShapesPool, relevant: &mut HashSet<u32>) {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::AncestorClosure,
     );
-    let mut relevant: HashSet<u32> = HashSet::with_capacity(candidates.len() * 2);
-    for &candidate in candidates {
+    relevant.reserve(candidates.len() * 2);
+    for candidate in candidates {
         let mut id = candidate;
         // Walk self → root, inserting each id. Stop at the first id already in
         // `relevant` (its ancestor chain was inserted by an earlier candidate),
@@ -190,7 +202,6 @@ pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> Ha
             id = shape.parent;
         }
     }
-    relevant
 }
 
 #[cfg(test)]

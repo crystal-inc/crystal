@@ -14,6 +14,7 @@ import {
 } from './localAgentDocumentBridge';
 import {
   createLocalAgentEditorRequestHandler,
+  retainLocalAgentEditorWork,
   type LocalAgentEditorRequestHandler,
 } from './editor-requests/handleLocalAgentEditorRequest';
 
@@ -69,6 +70,8 @@ export function createLocalAgentDocuments(
     editorRequestHandler?: (
       findDocument: (documentId: string) => WorkspaceDoc | undefined,
     ) => LocalAgentEditorRequestHandler;
+    /** Holds host work the handler relies on (a warm geometry worker) for as long as it is installed. */
+    retainEditorWork?: () => () => void;
   } = {},
 ) {
   const registered = new Map<string, Registered>();
@@ -77,7 +80,7 @@ export function createLocalAgentDocuments(
   const retiredHosts = new WeakSet<LocalAgentHost>();
   const editorRequests = new Map<
     LocalAgentHost,
-    { documents: number; release: () => void }
+    { documents: number; release: () => void; releaseWork?: () => void }
   >();
   // Canonical view ownership, including views constructed before resource registration.
   const editors = new WeakMap<WorkspaceDoc, number>();
@@ -92,6 +95,7 @@ export function createLocalAgentDocuments(
     else
       editorRequests.set(host, {
         documents: 1,
+        releaseWork: options.retainEditorWork?.(),
         release: host.handleEditorRequests(async (request, signal, observe) => {
           const entry = registered.get(request.documentId);
           if (!entry || entry.host !== host || !hasEditor(entry) || entry.libraryId !== request.libraryId)
@@ -185,6 +189,7 @@ export function createLocalAgentDocuments(
       if (!held || --held.documents > 0) return;
       editorRequests.delete(host);
       held.release();
+      held.releaseWork?.();
     };
   };
   const listeners = new Map<string, Set<() => void>>();
@@ -413,4 +418,5 @@ export type LocalAgentDocuments = ReturnType<typeof createLocalAgentDocuments>;
 export const localAgentDocuments: LocalAgentDocuments =
   createLocalAgentDocuments({
     editorRequestHandler: createLocalAgentEditorRequestHandler,
+    retainEditorWork: retainLocalAgentEditorWork,
   });

@@ -289,59 +289,31 @@ function resolveCanvasState(
     if (source.components.instance) {
       // The existing occurrence API resolves one instance tree. Reuse that one
       // result for both the active target and its direct effective children.
-      if (!trees.has(source.id))
-        trees.set(
-          source.id,
-          resolveInstanceTree({
-            ...sceneRead,
-            instanceId: source.id,
-          }),
-        );
-      const tree = trees.get(source.id);
-      const resolved =
-        target.kind === 'node'
-          ? tree?.root
-          : tree?.layers.find(
-              (layer) =>
-                sceneTargetKey(layer.target) === sceneTargetKey(target),
-            );
-      if (!resolved) return null;
-      // Logical parents are absent from the concrete graph's ancestry. Read
-      // their effective locks from this same occurrence tree so source locks
-      // and instance overrides govern descendant controls identically.
-      const occurrenceTargets = new Map(
-        [tree!.root, ...tree!.layers].map((layer) => [
-          sceneTargetKey(layer.target),
-          layer,
-        ]),
-      );
-      let parentTarget = resolved.parentTarget;
-      while (parentTarget !== null) {
-        const ancestor = occurrenceTargets.get(sceneTargetKey(parentTarget));
-        if (!ancestor) break; // Concrete page ancestors are checked below.
+      if (!trees.has(source.id)) {
+        const tree = resolveInstanceTree({ ...sceneRead, instanceId: source.id });
+        trees.set(source.id, tree);
+      }
+      const hierarchy = trees.get(source.id)?.hierarchy;
+      const resolved = hierarchy?.find(target);
+      if (!hierarchy || !resolved) return null;
+      // Logical ancestors carry effective locks and visibility from source and overrides.
+      const logicalParent = hierarchy.parentOf(resolved);
+      for (
+        let ancestor = logicalParent;
+        ancestor;
+        ancestor = hierarchy.parentOf(ancestor)
+      ) {
         if (
           ancestor.node.components.appearance.locked ||
           !ancestor.node.components.appearance.visible
         )
           return null;
-        parentTarget = ancestor.parentTarget;
       }
-      if (resolved.parentTarget !== null) {
-        const logicalParent = occurrenceTargets.get(
-          sceneTargetKey(resolved.parentTarget),
-        );
-        if (logicalParent)
-          parentLayout =
-            logicalParent.node.components.children?.flexLayout ?? null;
-      }
+      if (logicalParent)
+        parentLayout = logicalParent.node.components.children?.flexLayout ?? null;
       node = resolved.node;
       worldAffine = resolved.worldAffine;
-      const targetKey = sceneTargetKey(target);
-      const directLayers = tree!.layers.filter(
-        (layer) =>
-          layer.parentTarget !== null &&
-          sceneTargetKey(layer.parentTarget) === targetKey,
-      );
+      const directLayers = hierarchy.childrenOf(resolved);
       children = directLayers.map((layer) => layer.node);
       if (!selected && node.components.children?.flexLayout) {
         for (const layer of directLayers) {

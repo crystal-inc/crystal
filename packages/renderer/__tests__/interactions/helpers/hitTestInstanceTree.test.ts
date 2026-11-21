@@ -10,9 +10,11 @@ import { uniformValue } from '@repo/shared';
 import {
   componentLayerId,
   nodeSceneTarget,
-  type ResolvedInstanceTree,
+  InstanceTreeHierarchy,
+  type KeyedResolvedInstanceTree,
+  type ResolvedClipLink,
+  type ResolvedInstanceLayerTarget,
   type ResolvedSceneTarget,
-  sceneTargetKey,
   type SceneTarget,
 } from '@repo/engine/scene';
 import {
@@ -34,9 +36,12 @@ function clipNode(width: number, height: number, cornerRadius = 0) {
   });
 }
 
+let nextOccurrenceKey = 1;
+
 function layer(
   id: string,
   options: {
+    readonly parent?: ResolvedInstanceLayerTarget;
     readonly x?: number;
     readonly y?: number;
     readonly width?: number;
@@ -47,7 +52,7 @@ function layer(
     readonly outlineOnly?: boolean;
     readonly kind?: 'rect' | 'star' | 'text' | 'ellipse';
   } = {},
-): ResolvedSceneTarget {
+): ResolvedInstanceLayerTarget {
   const logicalId = componentLayerId(id);
   const source = createTestNode(options.outlineOnly ? 'slice' : options.kind ?? 'rect', {
     transform: {
@@ -68,36 +73,46 @@ function layer(
     height: options.height ?? 10,
     rotation: options.rotation ?? 0,
   };
+  const layerPath = [...(options.parent?.layerPath ?? []), logicalId];
   const target: SceneTarget = {
     kind: 'instance-layer',
     instanceId: root.id,
-    layerPath: [logicalId],
+    layerPath,
   };
   return {
     target,
     node: source,
     sourceNode: source,
     rootInstance: root,
-    layerPath: [logicalId],
-    parentTarget: nodeSceneTarget(root.id),
+    layerPath,
+    parentTarget: options.parent?.target ?? nodeSceneTarget(root.id),
+    occurrenceKey: nextOccurrenceKey++,
+    occurrenceParentKey: options.parent?.occurrenceKey ?? 0,
+    directOverrides: [],
     worldAffine: transformAffine(transform),
+    clipAncestor: options.clipChain?.reduce<ResolvedClipLink | null>(
+      (parent, clip) => ({ parent, clip }),
+      null,
+    ) ?? null,
     clipChain: options.clipChain ?? [],
   };
 }
 
-function tree(layers: readonly ResolvedSceneTarget[]): ResolvedInstanceTree {
+function tree(layers: readonly ResolvedInstanceLayerTarget[]): KeyedResolvedInstanceTree {
+  const resolvedRoot: ResolvedSceneTarget = {
+    target: nodeSceneTarget(root.id),
+    node: root,
+    sourceNode: root,
+    rootInstance: root,
+    layerPath: [],
+    parentTarget: null,
+    worldAffine: IDENTITY_AFFINE,
+    clipChain: [],
+  };
   return {
-    root: {
-      target: nodeSceneTarget(root.id),
-      node: root,
-      sourceNode: root,
-      rootInstance: root,
-      layerPath: [],
-      parentTarget: null,
-      worldAffine: IDENTITY_AFFINE,
-      clipChain: [],
-    },
+    root: resolvedRoot,
     layers,
+    hierarchy: new InstanceTreeHierarchy(resolvedRoot, layers),
   };
 }
 
@@ -142,7 +157,7 @@ describe('hitTestInstanceTree', () => {
       height: 10,
       outlineOnly: true,
     });
-    const scaled: ResolvedSceneTarget = {
+    const scaled: ResolvedInstanceLayerTarget = {
       ...outline,
       worldAffine: { a: 10, b: 0, c: 0, d: 10, tx: 0, ty: 0 },
     };
@@ -237,6 +252,56 @@ describe('hitTestInstanceTree', () => {
     expect(hitTestInstanceTree(tree([clipped]), { x: 50, y: 2 })).toBe(clipped);
   });
 
+  it('shares clip checks across a deep miss and stops at the first visible hit', () => {
+    const depth = 4096;
+    const body = layer('body', { width: 100, height: 100 });
+    const rounded = { node: clipNode(20, 20, 10), worldAffine: IDENTITY_AFFINE };
+    const inner = { node: clipNode(100, 100), worldAffine: IDENTITY_AFFINE };
+    const layers: ResolvedInstanceLayerTarget[] = [];
+    let parent: ResolvedClipLink | null = null;
+    let edges = 0;
+    let contours = 0;
+    const visitedLayers = new Set<number>();
+    for (let i = 0; i < depth; i++) {
+      const outer: ResolvedClipLink | null = parent;
+      const link: ResolvedClipLink = {
+        get parent(): ResolvedClipLink | null {
+          edges++;
+          return outer;
+        },
+        get clip() {
+          contours++;
+          return i === 0 ? rounded : inner;
+        },
+      };
+      layers.push({
+        ...body,
+        get node() {
+          visitedLayers.add(i);
+          return body.node;
+        },
+        clipAncestor: link,
+        get clipChain(): ResolvedSceneTarget['clipChain'] {
+          throw new Error('hit testing expanded a clip array');
+        },
+      });
+      parent = link;
+    }
+
+    expect(hitTestInstanceTree({ layers }, { x: 1, y: 1 })).toBeNull();
+    expect(visitedLayers.size).toBe(depth);
+    expect(contours).toBe(1);
+    expect(edges).toBe(depth);
+
+    visitedLayers.clear();
+    contours = 0;
+    edges = 0;
+    expect(hitTestInstanceTree({ layers }, { x: 10, y: 10 })).toBe(layers.at(-1));
+    expect(contours).toBe(depth);
+    expect(edges).toBe(depth);
+    expect([...visitedLayers]).toEqual([depth - 1]);
+  });
+
   it('forgives a near miss on a layer, the same distance anything else gets', () => {
     // A hairline layer: 40 wide and 1 tall. Without an allowance it is a
     // one-pixel target, which is exactly the complaint outside an instance too.
@@ -281,23 +346,35 @@ describe('hitTestInstanceTree', () => {
     ).toBe(above);
   });
 
+  it('resolves an instance click without materializing intermediate or unrelated path prefixes', () => {
+    const branch = layer('container');
+    const directChild = layer('child', { parent: branch });
+    const intermediate = layer('intermediate', { parent: directChild });
+    const tip = layer('tip', { parent: intermediate });
+    const unrelated = layer('unrelated');
+    for (const unused of [unrelated, intermediate]) {
+      for (const owner of [unused, unused.target]) {
+        Object.defineProperty(owner, 'layerPath', {
+          get() { throw new Error('click materialized an unused occurrence path'); },
+        });
+      }
+    }
+    const resolved = tree([unrelated, branch, directChild, intermediate, tip]);
+    const hit = hitTestInstanceTree(resolved, { x: 1, y: 1 })!;
+    const click = resolveInstanceClickTarget(resolved, hit, new Set());
+    expect(click.target).toBe(resolved.root.target);
+    expect(click.childEntry).toBe(branch.target);
+    const selected = resolveInstanceClickTarget(resolved, hit, [branch.target]);
+    expect(selected.target).toBe(branch.target);
+    expect(selected.childEntry).toBe(directChild.target);
+  });
+
   it('keeps virtual containers closed and exposes their direct child only as an entry target', () => {
     const container = layer('container');
-    const child = layer('child');
-    const childTarget: SceneTarget = {
-      kind: 'instance-layer',
-      instanceId: root.id,
-      layerPath: [componentLayerId('container'), componentLayerId('child')],
-    };
-    const nestedChild: ResolvedSceneTarget = {
-      ...child,
-      target: childTarget,
-      layerPath: childTarget.layerPath,
-      parentTarget: container.target,
-    };
-    const sibling = { ...layer('sibling'), parentTarget: container.target };
+    const nestedChild = layer('child', { parent: container });
+    const sibling = layer('sibling', { parent: container });
     const otherContainer = layer('other-container');
-    const otherChild = { ...layer('other-child'), parentTarget: otherContainer.target };
+    const otherChild = layer('child', { parent: otherContainer });
     const resolvedTree = tree([container, nestedChild, sibling, otherContainer, otherChild]);
 
     expect(
@@ -307,24 +384,31 @@ describe('hitTestInstanceTree', () => {
       resolveInstanceClickTarget(
         resolvedTree,
         nestedChild,
-        new Set([sceneTargetKey(nodeSceneTarget(root.id))]),
+        [nodeSceneTarget(root.id)],
       ),
     ).toEqual({ target: nodeSceneTarget(root.id), childEntry: container.target });
     expect(
       resolveInstanceClickTarget(
         resolvedTree,
         nestedChild,
-        new Set([sceneTargetKey(container.target)]),
+        [container.target],
       ),
     ).toEqual({ target: container.target, childEntry: nestedChild.target });
     expect(
       resolveInstanceClickTarget(
         resolvedTree,
         nestedChild,
-        new Set([sceneTargetKey(nestedChild.target)]),
+        [nestedChild.target],
       ),
     ).toEqual({ target: nestedChild.target, childEntry: null });
-    const entered = new Set([sceneTargetKey(nestedChild.target)]);
+    const staleSelection: SceneTarget[] = [
+      { kind: 'instance-layer', instanceId: 'other-instance', layerPath: nestedChild.layerPath },
+      { kind: 'instance-layer', instanceId: root.id, layerPath: [...nestedChild.layerPath, componentLayerId('removed')] },
+    ];
+    expect(resolveInstanceClickTarget(resolvedTree, sibling, staleSelection)).toEqual({
+      target: nodeSceneTarget(root.id), childEntry: container.target,
+    });
+    const entered = [nestedChild.target];
     expect(resolveInstanceClickTarget(resolvedTree, sibling, entered)).toEqual({
       target: sibling.target, childEntry: null,
     });

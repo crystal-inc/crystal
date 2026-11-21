@@ -1,4 +1,4 @@
-interface FunctionTiming {
+export interface FunctionTiming {
   calls: number;
   completed: number;
   inclusiveMs: number;

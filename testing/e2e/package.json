@@ -24,6 +24,7 @@
     "@orpc/contract": "catalog:orpc",
     "@repo/api-contracts": "workspace:*",
     "@repo/renderer": "workspace:^",
+    "@repo/shared": "workspace:^",
     "@testcontainers/minio": "12.1.0",
     "@testcontainers/postgresql": "12.1.0",
     "@testcontainers/redis": "12.1.0",

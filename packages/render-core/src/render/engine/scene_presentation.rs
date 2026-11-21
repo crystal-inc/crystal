@@ -79,9 +79,14 @@ impl ScenePresentation {
 }
 
 impl super::RenderState {
+    pub(super) fn discard_direct_paint(&mut self) {
+        self.direct_paint_plan = None;
+        self.translation_layer = None;
+    }
+
     /// Retained command owners must release stale resources together.
     pub(super) fn invalidate_paint_commands(&mut self) {
-        self.direct_paint_plan = None;
+        self.discard_direct_paint();
         self.scene_presentation.invalidate();
         self.scene_reveal_region.clear();
     }

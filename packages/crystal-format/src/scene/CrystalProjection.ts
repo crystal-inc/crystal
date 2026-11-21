@@ -4,11 +4,15 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode, CrystalPage, ParentKey } from '../model/types';
 import { canonicalProgramDefinition } from '../model/programs';
+import { PersistentMap } from '../model/persistentMap';
 import { fromSceneGraph, programsFromRegistry } from './fromWorkspace';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
 
 type Listener = (doc: CrystalDocument, changedIds: ReadonlySet<string>) => void;
+
+/** The live projection that built each snapshot; read by `CrystalProjection.revisionOf`. */
+const snapshotOwners = new WeakMap<CrystalDocument, CrystalProjection>();
 
 /** Which page's graph a sibling-list key (`page:X` / `node:P`) actually resolves against. */
 interface ResolvedParent {
@@ -23,13 +27,15 @@ interface ResolvedParent {
  * O(k + affected sibling lists), never a full re-projection.
  *
  * `current()` is a cached, immutable snapshot: cheap to call repeatedly between
- * changes, and rebuilt (copying the two Maps once) only the first time it's asked
- * for after a change. Per-node print caching is deliberately out of scope here —
+ * changes, and rebuilt only the first time it's asked for after a change. Its maps
+ * share structure with the previous snapshot, so publishing one costs the changes
+ * since, not the document. Per-node print caching is deliberately out of scope here —
  * see stage 3.
  */
 export class CrystalProjection {
-  private readonly nodes = new Map<string, CrystalNode>();
-  private readonly childOrder = new Map<ParentKey, string[]>();
+  private readonly nodes = new PersistentMap<string, CrystalNode>();
+  /** Sibling lists are replaced, never mutated in place: snapshots share them. */
+  private readonly childOrder = new PersistentMap<ParentKey, readonly string[]>();
   private pages: CrystalPage[] = [];
   /** In id order; a change re-reads only the ids it touched. */
   private programs: ReadonlyMap<string, ProgramDefinition>;
@@ -50,6 +56,7 @@ export class CrystalProjection {
    */
   private readonly pendingSourceCleanup = new Map<string, ParentKey>();
   private _revision = 0;
+  private destroyed = false;
   private readonly workspace: WorkspaceDoc;
 
   private constructor(workspace: WorkspaceDoc) {
@@ -75,6 +82,16 @@ export class CrystalProjection {
     return this._revision;
   }
 
+  /**
+   * The `WorkspaceDoc.getRevision()` of the state `doc` shows, while `doc` is still the current
+   * snapshot of a live projection: another document at that revision holds exactly this design.
+   * `undefined` for any other document, including an edited copy or a superseded snapshot.
+   */
+  static revisionOf(doc: CrystalDocument): string | undefined {
+    const owner = snapshotOwners.get(doc);
+    return owner && !owner.destroyed && owner.snapshot === doc ? owner.workspace.getRevision() : undefined;
+  }
+
   current(): CrystalDocument {
     if (!this.snapshot) {
       this.snapshot = {
@@ -84,9 +101,10 @@ export class CrystalProjection {
         themeGroups: this.tokens.themeGroups,
         programs: this.programs,
         pages: this.pages,
-        nodes: new Map(this.nodes),
-        childOrder: new Map([...this.childOrder].map(([key, ids]) => [key, [...ids]])),
+        nodes: this.nodes.snapshot(),
+        childOrder: this.childOrder.snapshot(),
       };
+      snapshotOwners.set(this.snapshot, this);
     }
     return this.snapshot;
   }
@@ -97,6 +115,7 @@ export class CrystalProjection {
   }
 
   destroy(): void {
+    this.destroyed = true;
     for (const dispose of this.pageSubscriptions.values()) dispose();
     this.pageSubscriptions.clear();
     for (const dispose of this.disposers) dispose();
@@ -155,7 +174,7 @@ export class CrystalProjection {
         this.nodes.set(id, node);
         changed.add(id);
       }
-      for (const [key, ids] of loaded.childOrder) this.childOrder.set(key, [...ids]);
+      for (const [key, ids] of loaded.childOrder) this.childOrder.set(key, ids);
       this.pageSubscriptions.set(
         page.id,
         page.sceneGraph.subscribeAll((dirty) => this.onNodesChanged(page.id, dirty)),

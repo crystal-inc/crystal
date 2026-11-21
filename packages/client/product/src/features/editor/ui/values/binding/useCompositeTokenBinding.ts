@@ -10,10 +10,8 @@ import {
   type TokenValue,
   type CompositePropertySourceTarget,
 } from '@repo/engine/tokens';
-import {
-  useScenePageId,
-  useSceneWithVersion,
-} from '@/features/editor/core/hooks';
+import { useSceneGraph, useScenePageId } from '@/features/editor/core/hooks';
+import { useSceneTargetRevision } from '@/features/editor/core/hooks/useSceneTargetRevision';
 import { setNumericPropertySource } from '@/features/editor/core/operations/values';
 import { useTokenVersion } from '@/features/editor/core/tokens';
 import {
@@ -62,10 +60,22 @@ export function useCompositeTokenBinding({
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const tokenVersion = useTokenVersion();
-  const { version: sceneVersion } = useSceneWithVersion();
+  const graph = useSceneGraph();
   const sceneTarget = useMemo<SceneTarget | undefined>(
     () => (nodeId ? { kind: 'node', nodeId } : undefined),
     [nodeId],
+  );
+  // Theme overrides on the node and its ancestors scope the resolution.
+  const sceneTargets = useMemo(
+    () => (sceneTarget ? [sceneTarget] : []),
+    [sceneTarget],
+  );
+  const sceneVersion = useSceneTargetRevision(
+    doc,
+    graph,
+    sceneTargets,
+    nodeId ?? '',
+    'except-position',
   );
   const sourceTarget = useMemo<CompositePropertySourceTarget>(
     () =>

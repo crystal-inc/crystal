@@ -21,6 +21,7 @@ export function captureScenePresentation(
   session: CanvasSession,
   isGrowing: (id: string) => boolean = () => false,
   oldGeometry = captureAgentCanvasGeometry(session),
+  readGeometry = (id: string) => readAgentCanvasGeometry(session, id),
 ): ScenePresentationReader {
   const before = session.binding.state.scene.getState().graph?.getAllNodes();
   const pageId = session.binding.getPage().id;
@@ -63,7 +64,7 @@ export function captureScenePresentation(
         )
       )
         continue;
-      const quad = readAgentCanvasGeometry(session, id);
+      const quad = readGeometry(id);
       const old = oldGeometry(id);
       if (!quad) continue;
       const toHeight = heightOf(quad);

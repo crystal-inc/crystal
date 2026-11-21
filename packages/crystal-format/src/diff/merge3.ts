@@ -1,4 +1,4 @@
-import { sameCanonical as same } from '../model/canonical';
+import { sameDocumentJson as same } from '../model/canonical';
 import { documentPrograms, parentKey } from '../model/document';
 import type { CrystalAttrs, CrystalDocument } from '../model/types';
 import { diff } from './diff';

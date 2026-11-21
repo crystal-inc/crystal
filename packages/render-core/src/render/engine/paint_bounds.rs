@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use crate::render::effects::{subtree_effect_outset_per_side, subtree_sample_outset_per_side};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::Shape;
+use crate::scratch::{scratch_pool, Recycled};
 use crate::scene::shapes_pool::{local_affine, Affine, ShapeSource, ROOT_PARENT};
 
 #[derive(Clone, Copy)]
@@ -189,6 +190,9 @@ pub(super) struct NodeContext {
     pub parent_bounds_support: [f32; 2],
 }
 
+scratch_pool!(CONTEXTS: HashMap<u32, Option<Context>>);
+scratch_pool!(CONTEXT_CHAIN: Vec<u32>);
+
 /// Paint contexts for chosen nodes, composing each shared ancestor chain once.
 /// A query that only needs the nodes carrying effects asks for those, instead
 /// of projecting every node of a region the way [`PaintBoundsWalk`] does. Lives
@@ -197,7 +201,8 @@ pub(super) struct NodeContext {
 pub(super) struct ContextMemo<'a> {
     pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
-    after: HashMap<u32, Option<Context>>,
+    after: Recycled<HashMap<u32, Option<Context>>>,
+    chain: Recycled<Vec<u32>>,
 }
 
 impl<'a> ContextMemo<'a> {
@@ -205,7 +210,8 @@ impl<'a> ContextMemo<'a> {
         Self {
             pool,
             modifiers,
-            after: HashMap::new(),
+            after: CONTEXTS.acquire(),
+            chain: CONTEXT_CHAIN.acquire(),
         }
     }
 
@@ -244,12 +250,12 @@ impl<'a> ContextMemo<'a> {
         if let Some(&memo) = self.after.get(&id) {
             return memo;
         }
-        let mut chain = Vec::new();
+        self.chain.clear();
         self.pool.get(id)?;
         let mut parents = crate::scene::shapes_pool::parent_chain(self.pool, id);
         let mut base = Some(Context::ROOT);
         for current in parents.by_ref() {
-            chain.push(current);
+            self.chain.push(current.id);
             if let Some(&memo) = self.after.get(&current.parent) {
                 base = memo;
                 break;
@@ -257,7 +263,8 @@ impl<'a> ContextMemo<'a> {
         }
         if parents.cyclic { base = None; }
         let mut context = base;
-        for shape in chain.into_iter().rev() {
+        for &id in self.chain.iter().rev() {
+            let shape = self.pool.get(id).expect("ancestor belongs to the borrowed source");
             context = context.map(|c| c.descend(shape, &self.modifiers.effective_local(shape)));
             self.after.insert(shape.id, context);
         }

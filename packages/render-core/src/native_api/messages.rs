@@ -364,6 +364,7 @@ pub(crate) enum Msg {
     },
 
     // ── lifecycle ────────────────────────────────────────────────────────────
+    AnimationDisplayAvailable,
     Shutdown,
 }
 

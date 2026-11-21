@@ -63,6 +63,7 @@ export function openSnapshot(bytes: Uint8Array): SnapshotReader {
       state,
       pageIds: [],
       isLoaded: () => true,
+      createPageNodeLookup: () => () => false,
       loadPage: () => {},
       loadAll: () => state,
     };

@@ -9,11 +9,15 @@ export function zoomToNodes(
   ids: readonly string[],
   ports: CanvasViewStatePorts,
 ): boolean {
-  const page = doc
-    .getPages()
-    .find((candidate) =>
-      ids.some((id) => candidate.sceneGraph.getNode(id) !== undefined),
-    );
+  const nodePages = doc.createNodePageLookup();
+  const owners = new Set(ids.flatMap((id) => nodePages(id)));
+  const [only] = owners;
+  const page =
+    owners.size > 1
+      ? doc.getPages().find((candidate) => owners.has(candidate.id))
+      : only === undefined
+        ? undefined
+        : doc.getPage(only);
   if (!page) return false;
   const bounds = getUnionWorldBounds(
     page.sceneGraph,

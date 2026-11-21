@@ -14,6 +14,7 @@ import {
   agentCanvasTintAlpha,
 } from './agentCanvasAnimations';
 import { createCacheScope, devTrace, getDevTraceStore, measureDevWork } from '@repo/shared';
+import { nextTopmostChangeAt } from './frame-growth/nextTopmostChangeAt';
 import {
   createAgentImageReveal,
   type AgentImageRevealSource,
@@ -62,6 +63,7 @@ interface Effect {
   readonly created: boolean;
   readonly receipt?: CanvasCommitReceipt;
   displayed: CanvasQuad;
+  growing: boolean;
   readonly settleDeadline: number;
   from: CanvasQuad;
   to: CanvasQuad;
@@ -74,6 +76,10 @@ interface Effect {
 }
 const same = (a: CanvasQuad, b: CanvasQuad) =>
   a.every((p, i) => p.x === b[i]?.x && p.y === b[i]?.y);
+const clipQuadHeight = (quad: CanvasQuad, fraction: number) =>
+  fraction < 1
+    ? interpolateCanvasQuad([quad[0], quad[1], quad[1], quad[0]], quad, fraction)
+    : quad;
 
 /** View-owned activity and geometry; playback belongs to the shared renderer. */
 export function mountAgentCanvasPresentation(
@@ -83,9 +89,11 @@ export function mountAgentCanvasPresentation(
   const animations = createAgentCanvasAnimations(
     source.getAnimationPort,
     () => performance.now(),
-    () => update(),
+    () => refreshRenderer(),
   );
   let loaderGeneration = 0;
+  // When unhinted work must next move to another board as boards grow.
+  let rankingChangeAt = Infinity;
   const workingFrames = new Map<
     string,
     {
@@ -151,16 +159,27 @@ export function mountAgentCanvasPresentation(
   let effectCounter = 0;
   const reduced = () => media?.matches ?? false;
   const paint = (effect: Effect, quad: CanvasQuad) => {
-    const fraction = sceneMotion.fraction(effect.id, performance.now());
-    const visible =
-      fraction < 1
-        ? interpolateCanvasQuad(
-            [quad[0], quad[1], quad[1], quad[0]],
-            quad,
-            fraction,
-          )
-        : quad;
-    effect.displayed = visible;
+    effect.growing = sceneMotion.hasFrame(effect.id);
+    effect.displayed = sceneMotion.rendererGrows(effect.id)
+      ? quad
+      : clipQuadHeight(quad, sceneMotion.fraction(effect.id, performance.now()));
+  };
+  // Frame reveals, previews, removals and reduced motion retain their presentation paths.
+  const canTimeEffect = (effect: Effect) =>
+    !effect.working &&
+    !effect.removed &&
+    !effect.preview &&
+    !reduced() &&
+    !sceneMotion.hasFrame(effect.id) &&
+    source.getAnimationPort()?.supportsInstanceTransitions === true;
+  const sampleMovement = (effect: Effect, now: number) => {
+    const progress = reduced()
+      ? 1
+      : Math.max(0, Math.min(1, (now - effect.start) / effect.duration));
+    const ease = 1 - (1 - progress) ** 3;
+    paint(effect, interpolateCanvasQuad(effect.from, effect.to, ease));
+    if (effect.removed) effect.opacity = 1 - ease;
+    if (progress === 1) effect.moving = false;
   };
   const remove = (effect: Effect) => {
     effects.delete(effect.key);
@@ -203,6 +222,7 @@ export function mountAgentCanvasPresentation(
               )
             : r.pageIds.length === 0 || r.pageIds.includes(source.getPageId())),
     );
+    rankingChangeAt = Infinity;
     if (active.length === 0 && settling.length === 0) {
       runFrames.clear();
       workingFrames.clear();
@@ -236,18 +256,25 @@ export function mountAgentCanvasPresentation(
       }),
     ];
     const ids = [...new Set(hinted.length ? hinted : source.getRootIds())];
-    const roots = ids
-      .flatMap((id) => {
-        const q = source.getGeometry(id);
-        if (!q) return [];
-        const fraction = sceneMotion.fraction(id, performance.now());
-        const quad =
-          fraction < 1
-            ? interpolateCanvasQuad([q[0], q[1], q[1], q[0]], q, fraction)
-            : q;
-        return [{ id, quad, ...boundsFromPoints(quad) }];
-      })
-      .sort((a, b) => a.y - b.y || a.x - b.x);
+    // Unhinted work goes to the topmost board, which a growing board can overtake.
+    const rankByBounds = !hinted.length && ids.length > 1;
+    const now = performance.now();
+    const placed = ids.flatMap((id) => {
+      const q = source.getGeometry(id);
+      if (!q) return [];
+      const grown = clipQuadHeight(q, sceneMotion.fraction(id, now));
+      // A renderer-grown board is drawn at its settled shape; the renderer clips it.
+      const quad = sceneMotion.rendererGrows(id) ? q : grown;
+      const rank = rankByBounds ? grown : quad;
+      return [{ id, quad, settled: q, ...boundsFromPoints(rank) }];
+    });
+    const roots = [...placed].sort((a, b) => a.y - b.y || a.x - b.x);
+    if (rankByBounds && roots[0] && ids.some((id) => sceneMotion.hasFrame(id))) {
+      const boards = placed.map(({ id, settled }) => ({ id, quad: settled }));
+      const at = nextTopmostChangeAt(boards, roots[0].id, sceneMotion.fractionCurve, now);
+      // One wake at the crossing; the millisecond absorbs the solver's rounding.
+      rankingChangeAt = Math.max(now, at) + 1;
+    }
     const outlined = hinted.length ? roots : roots.slice(0, 1);
     const visibleFrames = new Set(outlined.map((frame) => frame.id));
     for (const id of workingFrames.keys()) {
@@ -287,16 +314,47 @@ export function mountAgentCanvasPresentation(
             clipId: 'breathe',
             elapsedMs: now - frame.start,
             placement: agentCanvasWorldPlacement(frame.quad),
+            ...(sceneMotion.rendererGrows(id) && { growthNodeId: id }),
             tints,
             reducedMotion: reduced(),
           });
       for (const effect of effects.values()) {
+        const delegated = canTimeEffect(effect);
+        const hasMotion = delegated && effect.operation === 'edit' && effect.moving;
+        const fadeStart = effect.expires - 150;
+        const hasFade = delegated && now >= fadeStart;
         const value = {
           generation: 1,
           elapsedMs: now - effect.animationStart,
-          placement: agentCanvasWorldPlacement(effect.displayed),
+          placement: agentCanvasWorldPlacement(
+            hasMotion ? effect.to : effect.displayed,
+          ),
+          ...(sceneMotion.rendererGrows(effect.id) && { growthNodeId: effect.id }),
+          ...(hasMotion && {
+            placementTransition: {
+              from: agentCanvasWorldPlacement(effect.from).quad,
+              startMs: effect.start - effect.animationStart,
+              durationMs: effect.duration,
+            },
+          }),
           reducedMotion: reduced(),
         };
+        const tintAtOpacity = (opacity: number) =>
+          hasFade && opacity > 0
+            ? {
+                tints,
+                tintFade: {
+                  startMs: fadeStart - effect.animationStart,
+                  durationMs: 150,
+                  opacity,
+                  easing: 'linear' as const,
+                },
+              }
+            : {
+                tints: tints.map((tint) =>
+                  agentCanvasTintAlpha(tint, effect.opacity * opacity),
+                ),
+              };
         const alpha =
           effect.operation === 'edit'
             ? 1
@@ -309,9 +367,7 @@ export function mountAgentCanvasPresentation(
           ...value,
           id: `${effect.animationId}:outline`,
           clipId: 'outline',
-          tints: tints.map((tint) =>
-            agentCanvasTintAlpha(tint, effect.opacity * alpha),
-          ),
+          ...tintAtOpacity(alpha),
         });
         if (
           effect.operation !== 'edit' &&
@@ -322,9 +378,7 @@ export function mountAgentCanvasPresentation(
             ...value,
             id: `${effect.animationId}:motion`,
             clipId: effect.operation,
-            tints: tints.map((tint) =>
-              agentCanvasTintAlpha(tint, effect.opacity),
-            ),
+            ...tintAtOpacity(1),
           });
       }
       for (const [id, frame] of workingFrames) {
@@ -396,6 +450,7 @@ export function mountAgentCanvasPresentation(
   const updateChrome = () => {
     rebindPage();
     measureDevWork('agent.animation.working-frames', updateWorkingFrames);
+    wake(rankingChangeAt);
     source.setWorkingFrames(hidden ? [] : [...workingFrames.keys()]);
     measureDevWork('agent.animation.loader-and-publish', () => {
       updateLoaders();
@@ -454,25 +509,20 @@ export function mountAgentCanvasPresentation(
         continue;
       }
       if (sceneMotion.hasFrame(effect.id)) effect.moving = false;
-      if (sceneMotion.hasFrame(effect.id) || (effect.created && !effect.moving))
+      if (sceneMotion.hasFrame(effect.id) || effect.growing || (effect.created && !effect.moving))
         paint(effect, effect.to);
-      if (effect.moving) {
-        const progress = reduced()
-          ? 1
-          : Math.min(1, (now - effect.start) / effect.duration);
-        const ease = 1 - Math.pow(1 - progress, 3);
-        paint(effect, interpolateCanvasQuad(effect.from, effect.to, ease));
-        if (effect.removed) effect.opacity = 1 - ease;
-        if (progress === 1) effect.moving = false;
-      }
+      const delegated = canTimeEffect(effect);
+      const timedPlacement = delegated && effect.operation === 'edit';
+      if (effect.moving && (!timedPlacement || now >= effect.start + effect.duration))
+        sampleMovement(effect, now);
       if (!effect.working && !effect.removed) {
         const remaining = effect.expires - now;
         if (remaining < 150) effect.opacity = reduced() ? 1 : remaining / 150;
       }
-      if (effect.moving) next = now;
+      if (effect.moving && !timedPlacement) next = now;
       else if (!effect.working) {
         const fadeStart = effect.removed || reduced() ? effect.expires : effect.expires - 150;
-        next = Math.min(next, fadeStart);
+        next = Math.min(next, delegated && fadeStart <= now ? effect.expires : fadeStart);
       }
     }
     updateChrome();
@@ -581,6 +631,7 @@ export function mountAgentCanvasPresentation(
       created,
       receipt: activity.receipt,
       displayed: from,
+      growing: false,
       settleDeadline: now + 1500,
       from,
       to,
@@ -733,6 +784,8 @@ export function mountAgentCanvasPresentation(
         !effect.created &&
         performance.now() < effect.settleDeadline
       ) {
+        if (effect.moving && canTimeEffect(effect))
+          sampleMovement(effect, performance.now());
         effect.from = effect.displayed;
         effect.start = performance.now();
         effect.duration = reduced() ? 0 : 600;
@@ -809,7 +862,9 @@ export function mountAgentCanvasPresentation(
           paint(effect, effect.to);
         }
       }
-      if (sceneMotion.frameIds().length) wake();
+      // A board the renderer grows needs no JS samples; only fallback growth does.
+      if (sceneMotion.frameIds().some((id) => !sceneMotion.rendererGrows(id)))
+        wake();
       updateChrome();
     }
   });
@@ -819,9 +874,27 @@ export function mountAgentCanvasPresentation(
     // A camera update can republish every container label while all agent placements stay fixed.
     if (updateLoaders()) publish();
   });
+  const refreshRenderer = () => {
+    rebindPage();
+    const now = performance.now();
+    for (const effect of effects.values()) {
+      if (now >= effect.expires) {
+        remove(effect);
+        continue;
+      }
+      if (effect.moving) sampleMovement(effect, now);
+      else if (sceneMotion.hasFrame(effect.id)) paint(effect, effect.to);
+      if (!effect.working && !effect.removed && effect.expires - now < 150)
+        effect.opacity = reduced() ? 1 : (effect.expires - now) / 150;
+    }
+    if (!reduced() && !hidden) wake(sceneMotion.paint(now, true));
+    update();
+    if (effects.size || pendingEffects.size) wake();
+  };
   const offRenderer = source.subscribeRenderer?.(() => {
-    animations.rebind(true);
-    updateChrome();
+    // Rebuild for this port's capabilities from the original activity clock.
+    animations.clearPage();
+    refreshRenderer();
   });
   const offTints = source.subscribeTints?.(publish);
   const onVisibility = () => {
@@ -850,7 +923,13 @@ export function mountAgentCanvasPresentation(
   };
   const onInteract = () => {
     // Release queued visual effects immediately along with the content.
-    if (sceneMotion.clear() || pendingEffects.size) wake();
+    const released = sceneMotion.clear();
+    if (released) {
+      for (const effect of effects.values())
+        if (effect.growing) paint(effect, effect.to);
+      updateChrome();
+    }
+    if (released || pendingEffects.size) wake();
   };
   document.addEventListener('pointerdown', onInteract, true);
   document.addEventListener('keydown', onInteract, true);

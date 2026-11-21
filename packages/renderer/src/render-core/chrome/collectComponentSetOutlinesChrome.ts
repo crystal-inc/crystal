@@ -33,9 +33,6 @@ interface OutlineInputs {
  */
 export type ComponentSetOutlines = ReadonlyMap<string, FlatChromeRect | null>;
 
-/** Above this many previewed nodes, stale sets are found from the sets' side. */
-const PREVIEW_SCAN_FROM_SETS = 256;
-
 /** Persistent rectangular chrome for Component Sets containing 2+ variants. */
 export function collectComponentSetOutlinesChrome(
   inputs: OutlineInputs,
@@ -78,45 +75,36 @@ export function updateComponentSetOutlines(
   inputs: OutlineInputs,
   /**
    * A gesture preview moves nodes without adding, removing or retyping one, so
-   * its ids need no structural check and — when there are many of them — the
-   * sets above a change are found from the sets' side instead.
+   * its ids need no structural check, and an id the graph does not hold (a
+   * preview of a node removed since) places nothing.
    */
   { previewOnly = false }: { previewOnly?: boolean } = {},
 ): ComponentSetOutlines | null {
   const { graph } = inputs;
   const stale = new Set<string>();
-  if (previewOnly && changedIds.size > PREVIEW_SCAN_FROM_SETS) {
-    // A set above the change: one of its descendants is carried. Walking up
-    // from every carried node costs the size of the gesture on every frame;
-    // a page has few sets, and each is asked about its own subtree.
-    for (const setId of previous.keys()) {
-      if (
-        graph.getDescendants(setId).some((node) => changedIds.has(node.id))
-      )
-        stale.add(setId);
+  // Each ancestor is visited once however many changed nodes share it, so
+  // this costs the changed ids plus their distinct ancestry, never a set's
+  // whole subtree.
+  const walked = new Set<string>();
+  for (const id of changedIds.keys()) {
+    const node = graph.getNode(id);
+    if (!node) {
+      if (previewOnly) continue;
+      return null;
     }
-  } else {
-    const walked = new Set<string>();
-    for (const id of changedIds.keys()) {
-      const node = graph.getNode(id);
-      if (!node) {
-        if (previewOnly) continue;
-        return null;
-      }
-      if (
-        !previewOnly &&
-        hasComponent(node, 'componentSet') !== previous.has(id)
-      )
-        return null;
-      // A set above the change: its variants (and so its fit) may have moved.
-      for (
-        let parentId = node.parentId;
-        parentId !== null && !walked.has(parentId);
-        parentId = graph.getNode(parentId)?.parentId ?? null
-      ) {
-        walked.add(parentId);
-        if (previous.has(parentId)) stale.add(parentId);
-      }
+    if (
+      !previewOnly &&
+      hasComponent(node, 'componentSet') !== previous.has(id)
+    )
+      return null;
+    // A set above the change: its variants (and so its fit) may have moved.
+    for (
+      let parentId = node.parentId;
+      parentId !== null && !walked.has(parentId);
+      parentId = graph.getNode(parentId)?.parentId ?? null
+    ) {
+      walked.add(parentId);
+      if (previous.has(parentId)) stale.add(parentId);
     }
   }
   // A set at or below the change: its world placement may have moved.

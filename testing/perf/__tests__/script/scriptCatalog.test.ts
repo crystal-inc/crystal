@@ -19,10 +19,11 @@ describe('listScriptIds', () => {
         'pan',
         'resize',
         'rotate',
+        'variant-edit',
         'zoom',
       ]),
     );
-    expect(ids).toHaveLength(13);
+    expect(ids).toHaveLength(14);
   });
 });
 
