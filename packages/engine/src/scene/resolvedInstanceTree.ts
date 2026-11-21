@@ -605,9 +605,16 @@ function findLongestLayerPrefix(
 export function resolveInstanceLayer(
   input: ResolveInstanceTreeInput & { readonly layerPath: ComponentLayerPath },
 ): ResolvedSceneTarget | undefined {
-  if (input.layerPath.length === 0) return undefined;
+  return input.layerPath.length ? createInstanceLayerLookup(input)(input.layerPath) : undefined;
+}
+
+/** Reuse one instance root and override-path index for several synchronous
+ * reads of the same scene state. No document data is retained after the read. */
+export function createInstanceLayerLookup(
+  input: ResolveInstanceTreeInput,
+): (path: ComponentLayerPath) => ResolvedSceneTarget | undefined {
   const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
-  if (!sourceRoot) return undefined;
+  if (!sourceRoot) return () => undefined;
   const rootInstance = projectInstanceRoot(sourceRoot, input.projection);
   const context = resolveContext(input, rootInstance);
   const { source, node } = resolveEffectiveInstanceRoot({
@@ -620,8 +627,8 @@ export function resolveInstanceLayer(
     sourceRoot,
     node,
   );
-  if (source === undefined) return undefined;
-  let scope: ComponentScope = {
+  if (source === undefined) return () => undefined;
+  const rootScope: ComponentScope = {
     ownerInstance: instanceNode(effectiveRoot)!,
     source,
     variantId: rootInstance.components.instance.variantId,
@@ -629,7 +636,15 @@ export function resolveInstanceLayer(
     pathPrefix: [],
     visible: effectiveRoot.components.appearance.visible,
   };
-  let remaining = input.layerPath;
+  return (path) => resolveLayerPath(context, rootScope, path);
+}
+
+function resolveLayerPath(
+  context: ResolveContext,
+  scope: ComponentScope,
+  path: ComponentLayerPath,
+): ResolvedSceneTarget | undefined {
+  let remaining = path;
   // Only the final target leaves this walk, so it can accumulate its own array.
   const clips: ResolvedClipRegion[] = [];
   const activeVariants = new Set<string>();

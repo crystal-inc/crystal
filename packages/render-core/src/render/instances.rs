@@ -216,11 +216,14 @@ pub(crate) fn subtree_painted_outset_per_side(shapes: &dyn ShapeSource, shape: &
     let Some(footprint) = instance_variant_footprint(shapes, shape, modifiers, layouts) else {
         return own;
     };
+    // Callers add this reach to the live occurrence box. Its natural-sized
+    // variant stays anchored at the origin when the resize handle moves.
+    let (w, h) = modifiers.effective_size(shape);
     [
         own[0].max(-footprint.left),
         own[1].max(-footprint.top),
-        own[2].max(footprint.right - shape.w),
-        own[3].max(footprint.bottom - shape.h),
+        own[2].max(footprint.right - w),
+        own[3].max(footprint.bottom - h),
     ]
 }
 

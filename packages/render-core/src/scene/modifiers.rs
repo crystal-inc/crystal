@@ -443,6 +443,11 @@ impl Modifiers {
         self.boxes.get(&id).map(|b| (b.w, b.h))
     }
 
+    /// The local body dimensions used to paint this shape during a resize.
+    pub(crate) fn effective_size(&self, shape: &Shape) -> (f32, f32) {
+        self.box_dims(shape.id).unwrap_or((shape.w, shape.h))
+    }
+
     /// Return the ids that had overlays of ANY kind (the dirty ids the
     /// renderer must re-sync tiles for) AND clear all overlays. An id with
     /// several overlay kinds appears once. A second `clean()` returns an

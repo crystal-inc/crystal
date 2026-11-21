@@ -149,7 +149,7 @@ pub(super) fn raster_export_format_supported(format: u32) -> bool {
 /// clipped by the export edge. v1 clips to the node's own box (`contentsOnly =
 /// true`): the framing is the node's transform box, so a child that overflows is
 /// cut by the surface edge. With `contents_only = false`, the visual bounds of
-/// every descendant are unioned iteratively, including the directional footprint
+/// every visible descendant are unioned iteratively, including the directional footprint
 /// of each instance's variant in the instance's own coordinate system.
 /// `None` when the id is unknown or
 /// the resulting box is degenerate (≤ 0 in either axis).
@@ -167,14 +167,16 @@ pub(super) fn export_bounds(
     id: u32,
     contents_only: bool,
 ) -> Option<(f32, f32, f32, f32)> {
-    pool.get(id)?;
+    // An explicitly requested hidden root still defines its blank raster's
+    // frame. Its descendants cannot contribute pixels in either export mode.
+    let root_only = contents_only || !pool.get(id)?.visible;
     let roots = [id];
     let mut walk = SceneWalk::new(
         pool,
         &roots,
         SceneWalkOptions {
             follow_instance_variants: false,
-            visible_only: false,
+            visible_only: !root_only,
         },
     );
     let mut union: Option<(f32, f32, f32, f32)> = None;
@@ -191,7 +193,7 @@ pub(super) fn export_bounds(
         } else {
             [0., 0., eff.w, eff.h]
         };
-        let variant = if contents_only {
+        let variant = if root_only {
             None
         } else {
             instance_variant_footprint(pool, shape, modifiers, text_layout)
@@ -220,7 +222,7 @@ pub(super) fn export_bounds(
                 });
             }
         }
-        if contents_only {
+        if root_only {
             return union.map(|(l, t, r, b)| (l, t, r - l, b - t));
         }
     }

@@ -98,6 +98,24 @@ describe('NodePageIndex', () => {
     expect(lookup('dup')).toEqual([a]);
   });
 
+  it('reads additions, removals and duplicate owners inside the current batch', async () => {
+    const doc = await open();
+    const a = doc.getPages()[0]!;
+    const b = doc.getPage(doc.addPage('B'))!;
+    await add(doc, b.id, 'duplicate');
+    const lookup = doc.createNodePageLookup();
+    expect(lookup('duplicate')).toEqual([b.id]);
+    a.sceneGraph.batchUpdate(() => {
+      a.sceneGraph.addNode(rect('duplicate'));
+      expect(lookup('duplicate')).toEqual([a.id, b.id]);
+      doc.reorderPages([b.id, a.id]);
+      expect(lookup('duplicate')).toEqual([b.id, a.id]);
+      b.sceneGraph.removeNode('duplicate');
+      expect(lookup('duplicate')).toEqual([a.id]);
+    });
+    expect(lookup('duplicate')).toEqual([a.id]);
+  });
+
   it('follows received updates', async () => {
     const local = await open();
     const seed = Y.encodeStateAsUpdate(local.ydoc);

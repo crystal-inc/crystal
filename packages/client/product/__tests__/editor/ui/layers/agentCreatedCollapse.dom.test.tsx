@@ -58,6 +58,25 @@ describe('Layers collapse of agent-created containers', () => {
     expect(visible('Agent leaf')).toBe(false);
   });
 
+  it.each(['separate batches', 'one batch'])(
+    'expands user replacements for deleted agent containers with the same IDs (%s)',
+    async (batching) => {
+      const { doc, graph } = await mountTree();
+      act(() => doc.ydoc.transact(() => addNest(graph, 'Shared', null), AGENT));
+      expect(visible('Shared card')).toBe(false);
+      const replace = () => {
+        graph.removeNode('Shared-board');
+        addNest(graph, 'Shared', null);
+      };
+      act(() => {
+        if (batching === 'one batch') graph.batchUpdate(replace);
+        else replace();
+      });
+      expect(visible('Shared card')).toBe(true);
+      expect(visible('Shared leaf')).toBe(true);
+    },
+  );
+
   it('keeps user-created containers expanded, as before', async () => {
     const { graph } = await mountTree();
     act(() => addNest(graph, 'User', null));

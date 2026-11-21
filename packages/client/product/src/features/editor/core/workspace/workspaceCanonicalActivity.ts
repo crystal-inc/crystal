@@ -17,6 +17,8 @@ export type WorkspaceCanonicalCommit = Pick<
   WorkspaceCanonicalActivity,
   'generation' | 'serverSequence' | 'stateHash' | 'author'
 >;
+// Activity decorates only a bounded sample of a canonical commit.
+const ACTIVITY_SAMPLE = { maxInstances: 4096, maxAncestorVisits: 32768 };
 type Listener = (activity: WorkspaceCanonicalActivity) => void;
 type ListenerOrder = 'presentation' | 'after-presentation';
 type DocumentObservers = Record<ListenerOrder, Set<Listener>>;
@@ -91,7 +93,7 @@ export function observeWorkspaceCanonicalApply(
   const afterBefore = tracing ? performance.now() : 0;
   const changed = new Map<string, { pageId: string; nodeId: string }>();
   const record = (target: { pageId: string; nodeId: string }) => {
-    if (changed.size < 4096)
+    if (changed.size < ACTIVITY_SAMPLE.maxInstances)
       changed.set(componentNodeAddressKey(target), target);
   };
   const pages = document.getPages();
@@ -107,6 +109,7 @@ export function observeWorkspaceCanonicalApply(
     document.componentRegistry.subscribeComponentIndex((change) => {
       for (const address of document.componentRegistry.affectedInstances(
         change,
+        ACTIVITY_SAMPLE,
       ))
         record(address);
     }),
@@ -121,7 +124,7 @@ export function observeWorkspaceCanonicalApply(
   for (const page of document.getPages()) {
     if (existingPages.has(page.id) || !page.isSceneGraphLoaded) continue;
     for (const nodeId of page.sceneGraph.getAllNodes().keys()) {
-      if (changed.size >= 4096) break;
+      if (changed.size >= ACTIVITY_SAMPLE.maxInstances) break;
       record({ pageId: page.id, nodeId });
     }
   }

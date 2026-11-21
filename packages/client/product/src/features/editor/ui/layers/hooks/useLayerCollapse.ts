@@ -26,24 +26,22 @@ export function computeInitialCollapsedKeys(
   return parents;
 }
 
-/**
- * Containers an agent batch created. They start collapsed so an agent building
- * a deep design does not expand every row it writes; user-created nodes keep
- * the default (expanded) state.
- */
-export function agentCreatedCollapseKeys(
+/** Snapshot membership changes while the batch still describes the live graph. */
+function collapseChanges(
   graph: Pick<SceneGraphLike, 'getNode'>,
   batch: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts'>,
-): SceneTargetKey[] {
-  if (batch.source.kind !== 'agent') return [];
-  const keys: SceneTargetKey[] = [];
+): Map<SceneTargetKey, boolean> {
+  const changes = new Map<SceneTargetKey, boolean>();
   for (const fact of batch.facts) {
-    if (fact.kind !== 'node' || fact.change !== 'added') continue;
+    if (fact.kind !== 'node') continue;
+    if (fact.change !== 'added')
+      changes.set(sceneTargetKey(nodeSceneTarget(fact.nodeId)), false);
+    if (batch.source.kind !== 'agent' || fact.change === 'removed') continue;
     const node = graph.getNode(fact.nodeId);
     if (node && (hasComponent(node, 'children') || hasComponent(node, 'instance')))
-      keys.push(sceneTargetKey(nodeSceneTarget(node.id)));
+      changes.set(sceneTargetKey(nodeSceneTarget(fact.nodeId)), true);
   }
-  return keys;
+  return changes;
 }
 
 /** Manages the set of collapsed layer node IDs. Seeds "only roots visible"
@@ -83,16 +81,21 @@ export function useLayerCollapse() {
     }
   }
 
-  // External subscription: agent batches arrive outside React.
+  // Track node lifetimes and agent creations from external graph batches.
   useEffect(
     () =>
       graph?.subscribeAll(
         (_dirtyIds, batch) => {
-          const keys = agentCreatedCollapseKeys(graph, batch);
-          if (keys.length === 0) return;
+          const changes = collapseChanges(graph, batch);
+          if (changes.size === 0) return;
           setCollapsedKeys((prev) => {
-            const next = new Set(prev);
-            for (const key of keys) next.add(key);
+            let next = prev;
+            for (const [key, collapsed] of changes) {
+              if (next.has(key) === collapsed) continue;
+              if (next === prev) next = new Set(prev);
+              if (collapsed) next.add(key);
+              else next.delete(key);
+            }
             return next;
           });
         },

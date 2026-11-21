@@ -127,6 +127,21 @@ describe('LayerTreeProjector', () => {
     expect(rowShape(rows)).toEqual(rowShape(full()));
   });
 
+  it('refreshes every instance row after a source rename with more than 4096 consumers', async () => {
+    const { graph, project, disconnect } = await boardsPage(true);
+    const instance = graph.getNode('instance')!;
+    graph.batchUpdate(() => {
+      for (let i = 1; i <= 4096; i++)
+        graph.addNode({ ...instance, id: 'copy-' + i }, 'board-' + (i % BOARDS));
+    });
+    const countInstancesWithName = (name: string) =>
+      project().filter((row) => row.target.kind === 'instance-layer' && row.node.name === name).length;
+    expect(countInstancesWithName('Leaf')).toBe(4097);
+    graph.updateNode('leaf', { name: 'New leaf' });
+    expect(countInstancesWithName('New leaf')).toBe(4097);
+    disconnect();
+  });
+
   it('re-projects only the toggled row when a collapse key changes', async () => {
     const { graph, projector, full } = await boardsPage(false);
     const key = full().find((row) => row.node.id === 'board-3')!.key;

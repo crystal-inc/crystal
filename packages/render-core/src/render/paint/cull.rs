@@ -58,19 +58,23 @@ pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, m
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
     }
-    // Both the authored body and the variant root are contained by the full
+    // Both the live body and the variant root are contained by the full
     // painted footprint. A visible-sized box already rules out subpixel culling.
-    let mut size = s.w.max(s.h);
-    if let Some(variant) = s.instance_variant.filter(|_| matches!(s.kind, Kind::Instance)).and_then(|id| pool.get(id)) {
-        size = size.max(variant.w.max(variant.h));
-    }
+    let (w, h) = modifiers.effective_size(s);
+    let size = w.max(h);
     if size * factor >= SUB_PX_THRESHOLD {
         return false;
+    }
+    if let Some(variant) = s.instance_variant.filter(|_| matches!(s.kind, Kind::Instance)).and_then(|id| pool.get(id)) {
+        let (w, h) = modifiers.effective_size(variant);
+        if w.max(h) * factor >= SUB_PX_THRESHOLD {
+            return false;
+        }
     }
     // Resolved through an instance to its variant: a small instance whose
     // variant casts a large shadow is not a sub-pixel leaf.
     let reach = crate::render::instances::subtree_painted_outset(pool, s, modifiers, layouts);
-    let painted = s.w.max(s.h) + 2.0 * reach;
+    let painted = size + 2.0 * reach;
     painted * factor < SUB_PX_THRESHOLD
 }
 
