@@ -157,7 +157,11 @@ export class WorkspacePageGroups {
   }
 
   getGroups(): readonly PageStripGroup[] {
-    if (this.sortedGroupsCache.current) return this.sortedGroupsCache.current;
+    return this.sortedGroupsCache.current ??= this.readGroups().sort(byIndexThenId);
+  }
+
+  /** Current records, including changes whose observers have yet to publish. */
+  readGroups(): PageStripGroup[] {
     const groups: PageStripGroup[] = [];
     this.storage.forEachGroup((id, read) => {
       groups.push({
@@ -167,8 +171,6 @@ export class WorkspacePageGroups {
         index: (read(SYS_INDEX) as string | undefined) ?? '',
       });
     });
-    groups.sort(byIndexThenId);
-    this.sortedGroupsCache.current = groups;
     return groups;
   }
 
