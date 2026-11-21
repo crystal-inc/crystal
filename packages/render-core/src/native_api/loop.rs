@@ -19,7 +19,7 @@ use crate::trace::{FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity
 #[cfg(debug_assertions)]
 use crate::trace::{NativeTraceRuntime, NumericSample, TraceBatch, TraceRecord, TraceRef};
 
-use super::animation_pacing::{frame_demand, AnimationPacing, FrameDemand};
+use super::animation_pacing::{frame_demand, AnimationPacing, FrameAdmission, FrameDemand};
 use super::export_replies::ExportReplies;
 use super::frame_commit;
 use super::frame_target::{FramePresentOutcome, FrameTarget};
@@ -666,13 +666,15 @@ fn at_rest(dirty: bool, state: &RenderState) -> bool {
     !dirty && state.settle_due_ms().is_none()
 }
 
-pub(crate) fn autonomous_frame_due(
+pub(crate) fn autonomous_frame(
     demand: Option<FrameDemand>,
-    admits: impl FnOnce(FrameDemand) -> bool,
+    admit: impl FnOnce(FrameDemand) -> FrameAdmission,
     resource_active: bool,
     drive: RenderDrivePolicy,
-) -> bool {
-    resource_active && drive == RenderDrivePolicy::Autonomous && demand.is_some_and(admits)
+) -> FrameAdmission {
+    demand
+        .filter(|_| resource_active && drive == RenderDrivePolicy::Autonomous)
+        .map_or(FrameAdmission::Wait, admit)
 }
 
 fn next_wake_in(
@@ -1025,21 +1027,23 @@ pub(crate) fn run_thread(
                 || state.needs_animation_frame(now_ms),
                 dirty || settle_owed,
             );
-            autonomous_frame_due(
+            autonomous_frame(
                 demand,
-                |demand| pacing.as_ref().is_none_or(|p| p.admits(demand)),
+                |demand| {
+                    pacing.as_ref().map_or(FrameAdmission::Ready(demand), |p| p.admission(demand))
+                },
                 resource_active,
                 render_drive,
             )
-            .then_some(demand)
-            .flatten()
         };
         let demand_checked_ms = clock.now_ms();
-        let frame_due = due_demand(demand_checked_ms).is_some();
-        // A refused fresh frame also wakes when its blocking drawable goes stale.
-        let stale_drawable_in = pacing
-            .as_ref()
-            .and_then(|p| p.stale_wake_in());
+        let admission = due_demand(demand_checked_ms);
+        let stale_drawable_in = match admission {
+            FrameAdmission::WaitUntil(at) => {
+                Some(at.saturating_duration_since(std::time::Instant::now()))
+            }
+            _ => None,
+        };
         let wake_in = next_wake_in(
             settle_due.filter(|_| resource_active && render_drive == RenderDrivePolicy::Autonomous),
             surface_reads.next_deadline_ms(),
@@ -1054,7 +1058,7 @@ pub(crate) fn run_thread(
                 .map_or(0, |trace| trace.runtime.control().recording_generation()),
         );
         let next = match receive_strategy(
-            frame_due,
+            admission.ready().is_some(),
             export_replies.has_pending(),
             state.has_background(),
             retry_after_missing_drawable,
@@ -1249,7 +1253,7 @@ pub(crate) fn run_thread(
                 export_replies.publish_ready(&mut state);
             }
             None => {
-                if let Some(demand) = due_demand(clock.now_ms()) {
+                if let Some(demand) = due_demand(clock.now_ms()).ready() {
                     debug_assert!(state.has_background());
                     presentations.demand = Some(demand);
                     let attempt = present_one_frame(

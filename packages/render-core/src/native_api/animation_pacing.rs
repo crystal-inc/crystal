@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 impl FrameDemand {
     /// Unresolved drawables a frame of this kind may start behind.
-    fn window(self) -> u64 {
+    fn window(self) -> usize {
         match self {
             // Unbounded, input queued up to the swapchain depth (3 drawables)
             // and reached the display 2–3 vsyncs late. One drawable may wait for
@@ -54,8 +54,6 @@ pub(crate) struct AnimationPacing {
     credits: Mutex<Credits>,
     discarded: AtomicBool,
     static_discards: AtomicU32,
-    /// When a still-unresolved drawable stops holding back fresh input.
-    stale_after: Duration,
     wake: Sender<Msg>,
 }
 
@@ -94,30 +92,53 @@ impl Credits {
         }
     }
 
-    /// Unresolved drawables a frame of `demand` would start behind.
-    fn in_flight(&self, demand: FrameDemand, now: Instant, stale_after: Duration) -> u64 {
-        let counts =
-            |at: &&Instant| demand != FrameDemand::Fresh || now.duration_since(**at) < stale_after;
-        self.unresolved.values().filter(counts).count() as u64
+    fn admission(
+        &self,
+        demand: FrameDemand,
+        now: Instant,
+        stale_after: Duration,
+    ) -> FrameAdmission {
+        // The render thread submits in ordinal order. Fresh input can start once
+        // the oldest of the newest `window` submissions expires or resolves.
+        let Some(at) = self.unresolved.values().rev().nth(demand.window() - 1) else {
+            return FrameAdmission::Ready(demand);
+        };
+        if demand == FrameDemand::Fresh {
+            let deadline = *at + stale_after;
+            if now < deadline {
+                FrameAdmission::WaitUntil(deadline)
+            } else {
+                FrameAdmission::Ready(demand)
+            }
+        } else {
+            FrameAdmission::Wait
+        }
     }
+}
 
-    fn admits(&self, demand: FrameDemand, now: Instant, stale_after: Duration) -> bool {
-        self.in_flight(demand, now, stale_after) < demand.window()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FrameAdmission {
+    Ready(FrameDemand),
+    WaitUntil(Instant),
+    Wait,
+}
+
+impl FrameAdmission {
+    pub(crate) fn ready(self) -> Option<FrameDemand> {
+        match self {
+            Self::Ready(demand) => Some(demand),
+            _ => None,
+        }
     }
 }
 
 impl AnimationPacing {
     pub(crate) fn new(wake: Sender<Msg>) -> Arc<Self> {
-        Self::with_stale_after(wake, STALE_DRAWABLE)
-    }
-
-    fn with_stale_after(wake: Sender<Msg>, stale_after: Duration) -> Arc<Self> {
         Arc::new(Self {
             latest_submission: AtomicU64::new(0),
             credits: Mutex::new(Credits::default()),
             discarded: AtomicBool::new(false),
             static_discards: AtomicU32::new(0),
-            stale_after,
             wake,
         })
     }
@@ -131,24 +152,12 @@ impl AnimationPacing {
         self.credits().unresolved.len() as u64
     }
 
-    /// Whether a frame of `demand` may start now. A refusal arms one wake
-    /// (`Msg::AnimationDisplayAvailable`) for when a drawable resolves.
-    pub(crate) fn admits(&self, demand: FrameDemand) -> bool {
+    /// Decide admission and its possible deadline under the same display-credit lock.
+    pub(crate) fn admission(&self, demand: FrameDemand) -> FrameAdmission {
         let mut credits = self.credits();
-        let admitted = credits.admits(demand, Instant::now(), self.stale_after);
-        if !admitted {
-            credits.waiting = Some(demand);
-        }
-        admitted
-    }
-
-    /// For a refused FRESH frame: when its oldest blocking drawable goes stale.
-    pub(crate) fn stale_wake_in(&self) -> Option<Duration> {
-        let credits = self.credits();
-        (credits.waiting == Some(FrameDemand::Fresh))
-            .then(|| credits.unresolved.values().next().copied())
-            .flatten()
-            .map(|oldest| (oldest + self.stale_after).saturating_duration_since(Instant::now()))
+        let decision = credits.admission(demand, Instant::now(), STALE_DRAWABLE);
+        credits.waiting = decision.ready().is_none().then_some(demand);
+        decision
     }
 
     pub(crate) fn take_discard(&self) -> bool {
@@ -208,9 +217,12 @@ impl Drop for Submission {
 
         let mut credits = pacing.credits();
         credits.resolve(self.ordinal, self.displayed);
-        let wake = credits
-            .waiting
-            .is_some_and(|demand| credits.admits(demand, Instant::now(), pacing.stale_after));
+        let wake = credits.waiting.is_some_and(|demand| {
+            credits
+                .admission(demand, Instant::now(), STALE_DRAWABLE)
+                .ready()
+                .is_some()
+        });
         if wake {
             credits.waiting = None;
             drop(credits);
@@ -223,6 +235,12 @@ impl Drop for Submission {
 mod tests {
     use super::*;
     use std::sync::mpsc::{channel, Receiver, TryRecvError};
+
+    impl AnimationPacing {
+        fn admits(&self, demand: FrameDemand) -> bool {
+            self.admission(demand).ready().is_some()
+        }
+    }
 
     fn woke(receive: &Receiver<Msg>) -> bool {
         matches!(receive.try_recv(), Ok(Msg::AnimationDisplayAvailable))
@@ -284,18 +302,42 @@ mod tests {
     /// holding back fresh input once stale; owed work keeps waiting for it.
     #[test]
     fn fresh_input_waits_for_held_drawables_only_until_they_go_stale() {
+        let start = Instant::now();
+        let mut credits = Credits::default();
+        let stale = Duration::from_millis(100);
+        credits.submit(1, start);
+        credits.submit(2, start + stale);
+        credits.submit(3, start + stale);
+        let deadline = start + stale + stale;
+        assert_eq!(
+            credits.admission(FrameDemand::Fresh, start + stale, stale),
+            FrameAdmission::WaitUntil(deadline)
+        );
+        assert_eq!(
+            credits.admission(FrameDemand::Fresh, deadline, stale),
+            FrameAdmission::Ready(FrameDemand::Fresh)
+        );
+        assert_eq!(
+            credits.admission(FrameDemand::Clock, deadline, stale),
+            FrameAdmission::Wait
+        );
+    }
+
+    #[test]
+    fn admitting_input_disarms_a_previous_wait() {
         let (send, _receive) = channel();
-        let pacing = AnimationPacing::with_stale_after(send, Duration::from_millis(20));
-        let held = [pacing.observe(None, false), pacing.observe(None, false)];
-        assert!(!pacing.admits(FrameDemand::Fresh));
-        let wait = pacing
-            .stale_wake_in()
-            .expect("a refused fresh frame has a timed wake");
-        assert!(wait <= Duration::from_millis(20));
-        std::thread::sleep(Duration::from_millis(25));
-        assert!(pacing.admits(FrameDemand::Fresh));
-        assert!(!pacing.admits(FrameDemand::Clock));
-        drop(held);
+        let pacing = AnimationPacing::new(send);
+        let mut credits = pacing.credits();
+        let expired = Instant::now() - STALE_DRAWABLE;
+        credits.submit(1, expired);
+        credits.submit(2, expired);
+        credits.waiting = Some(FrameDemand::Fresh);
+        drop(credits);
+        assert_eq!(
+            pacing.admission(FrameDemand::Fresh),
+            FrameAdmission::Ready(FrameDemand::Fresh)
+        );
+        assert_eq!(pacing.credits().waiting, None);
     }
 
     /// A positive display retires every older submission on the ordered queue.
