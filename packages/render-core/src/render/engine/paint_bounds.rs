@@ -9,7 +9,49 @@ use crate::render::effects::{subtree_effect_outset_per_side, subtree_sample_outs
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::Shape;
 use crate::scratch::{scratch_pool, Recycled};
-use crate::scene::shapes_pool::{local_affine, Affine, ShapeSource, ROOT_PARENT};
+use crate::scene::shapes_pool::{local_affine, Aabb, Affine, ShapeSource, ROOT_PARENT};
+
+/// Paint extends in the body's local axes. Its full envelope must rotate and
+/// shear with the body before becoming a world-space axis-aligned rectangle.
+pub(super) fn world_paint_bounds(
+    world: &Affine,
+    [left, top, right, bottom]: [f32; 4],
+    [out_left, out_top, out_right, out_bottom]: [f32; 4],
+) -> Aabb {
+    world.map_rect_aabb_ltrb(
+        left - out_left,
+        top - out_top,
+        right + out_right,
+        bottom + out_bottom,
+    )
+}
+
+/// Project a single resource owner's painted body, including its current text
+/// ink or instance content. Only its own ancestor chain is read for placement.
+pub(super) fn resource_paint_bounds(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    shape: &Shape,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> Option<Aabb> {
+    let local = modifiers.effective_local(shape);
+    let world = pool
+        .parent_world_affine(shape.id, modifiers)?
+        .concat(&local_affine(&local));
+    let body = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+        crate::render::text::text_paint_extent(
+            shape.text.as_ref(),
+            local.w,
+            local.h,
+            layouts.layout(shape.id),
+        )
+    } else {
+        [0., 0., local.w, local.h]
+    };
+    let reach =
+        crate::render::instances::subtree_painted_outset_per_side(pool, shape, modifiers, layouts);
+    Some(world_paint_bounds(&world, body, reach))
+}
 
 #[derive(Clone, Copy)]
 struct Context {

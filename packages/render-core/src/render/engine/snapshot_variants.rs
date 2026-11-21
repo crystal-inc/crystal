@@ -8,7 +8,7 @@ use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME};
 use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
 use crate::render::effects::bakes_into_snapshot;
 use crate::render::instances::{
-    referenced_variant_ids, subtree_painted_outset, variant_bake_bounds, snapshot_blit_rect,
+    referenced_variant_ids, variant_bake_bounds, snapshot_blit_rect,
     variant_snapshot_size,
 };
 use crate::render::snapshot_cache::{stepped_snapshot_step, SnapshotKey};
@@ -323,13 +323,12 @@ pub(super) fn node_overlaps_range(
     let Some(shape) = pool.get(id) else {
         return false;
     };
-    let Some(aabb) = pool.world_aabb(id, modifiers) else {
-        return false;
-    };
     // Resolved through an instance to its variant: an instance whose box sits
     // just outside the interest range but whose variant shadow reaches into it
     // is visible this frame, and its group is worth baking.
-    let aabb = aabb.outset(subtree_painted_outset(pool, shape, modifiers, layouts));
+    let Some(aabb) = super::paint_bounds::resource_paint_bounds(pool, modifiers, shape, layouts) else {
+        return false;
+    };
     let node_range = world_to_tiles(
         &Bounds {
             x: aabb.x,

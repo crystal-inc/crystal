@@ -1457,6 +1457,7 @@ export function resolveInstanceTreeResult(
     const root: ResolvedSceneTarget = {
       target: nodeSceneTarget(walked.rootInstance.id),
       node: walked.rootNode,
+      activeVariant: walked.rootVariant,
       sourceNode: walked.sourceRoot,
       rootInstance: walked.rootInstance,
       layerPath: [],

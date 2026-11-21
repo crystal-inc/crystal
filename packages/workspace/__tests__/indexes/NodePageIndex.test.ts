@@ -144,6 +144,13 @@ describe('NodePageIndex', () => {
         doc.getPage(a)!.sceneGraph.transferSubtreeFrom(doc.getPage(b)!.sceneGraph, 'y', null, 0),
       );
       expect(lookup('z'), backend).toEqual([a]);
+      await doc.atomic('remove subtree', () => {
+        doc.getPage(a)!.sceneGraph.removeNode('y');
+        expect(lookup('z'), backend).toEqual([]);
+      });
+      expect(lookup('y'), backend).toEqual([]);
+      doc.removePage(a);
+      expect(lookup('x'), backend).toEqual([]);
     }
   });
 

@@ -5,6 +5,7 @@ import { fontTupleKey, nodeImageSources, scanDocFontUsages } from '@repo/engine/
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
   createInstanceTreeWorkBudget,
+  resolveEffectiveInstanceBody,
   resolveInstanceTreeResult,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -91,9 +92,13 @@ function occurrenceResourcePage(
         'Workspace preview component resources exceeded the resolution budget.',
       );
     if (result.status !== 'resolved') continue;
-    nodes.set(node.id, result.tree.root.node);
-    for (const layer of result.tree.layers)
-      nodes.set(`occurrence:${node.id}:${layer.occurrenceKey}`, layer.node);
+    const { root, layers } = result.tree;
+    nodes.set(node.id, resolveEffectiveInstanceBody(root.node, root.activeVariant));
+    for (const layer of layers)
+      nodes.set(
+        `occurrence:${node.id}:${layer.occurrenceKey}`,
+        resolveEffectiveInstanceBody(layer.node, layer.activeVariant),
+      );
   }
   return { sceneGraph: { getAllNodes: () => nodes } };
 }

@@ -551,7 +551,11 @@ export class CompactDocument {
           if (this.nodeParent.has(id)) break;
         }
       }
-      return this.nodeParent.has(id) ? this.pageOf(id) : null;
+      // Placement survives deletion for undo. Ownership queries name live
+      // canvas nodes on live pages, including earlier writes in this transaction.
+      if (!this.isLive('node', id)) return null;
+      const pageId = this.pageOf(id);
+      return pageId !== null && this.isLive('page', pageId) ? pageId : null;
     };
   }
 

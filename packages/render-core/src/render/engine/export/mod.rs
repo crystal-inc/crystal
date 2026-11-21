@@ -188,7 +188,7 @@ pub(super) fn export_bounds(
         let Some(parent) = pool.parent_world_affine(nid, modifiers) else { continue };
         let eff = modifiers.effective_local(shape);
         let world = parent.concat(&local_affine(&eff));
-        let [l, t, r, b] = if matches!(shape.kind, Kind::Text) {
+        let local_body = if matches!(shape.kind, Kind::Text) {
             text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
         } else {
             [0., 0., eff.w, eff.h]
@@ -198,12 +198,13 @@ pub(super) fn export_bounds(
         } else {
             instance_variant_footprint(pool, shape, modifiers, text_layout)
         };
-        let body = if variant.is_some() {
-            let [left, top, right, bottom] = painted_outset_per_side(shape);
-            world.map_rect_aabb_ltrb(l - left, t - top, r + right, b + bottom)
+        let reach = if variant.is_some() {
+            painted_outset_per_side(shape)
         } else {
-            world.map_rect_aabb_ltrb(l, t, r, b).outset(resolved_painted_outset(pool, shape))
+            // Preserve the export's uniform margin around the root appearance.
+            [resolved_painted_outset(pool, shape); 4]
         };
+        let body = super::paint_bounds::world_paint_bounds(&world, local_body, reach);
         // The occurrence and its natural-sized variant have distinct boxes.
         // Project each before union so a rotated overflow only grows the sides it reaches.
         let variant = variant.map(|rect| {
