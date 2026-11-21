@@ -7,6 +7,7 @@ import { emptyDocument, parentKey, projectRenderScope, restrictToRenderScope, ty
 import { canonicalProgramDefinition, programsById } from '../model/programs';
 import type { CrystalDocument, CrystalNode } from '../model/types';
 import { crystalNodeFromBaseNode } from './nodeConversion';
+import { workspaceNodePages } from './workspaceNodePages';
 import { tokenSetsFromStore } from './tokensConversion';
 
 /**
@@ -113,7 +114,7 @@ export function fromUnambiguousWorkspaceRenderScope(
   precision: ProjectionPrecision = 'exact',
 ): CrystalDocument | undefined {
   const metadata = workspaceMetadata(workspace);
-  const nodePages = workspace.createNodePageLookup();
+  const nodePages = workspaceNodePages(workspace);
   const projected = new Map<string, CrystalNode>();
   let projectionRounded = false;
   const trackRounding = onPrecisionLoss && (() => { projectionRounded = true; });
