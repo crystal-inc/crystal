@@ -1115,9 +1115,6 @@ export function createAgentSessionService(
           turnId,
           editorContext.selectedIds,
           editorContext.pageId,
-          editorContext.mode === 'code' && editorContext.selectedIds.length > 0
-            ? { codeWork: true }
-            : undefined,
         );
       }
       void queries.invalidateSessions(

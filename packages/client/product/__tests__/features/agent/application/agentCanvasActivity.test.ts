@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  AgentCanvasActivity,
-  AgentSessionEvent,
-  AgentSessionEventPayload,
+import {
+  codeWorkActivityId,
+  type AgentCanvasActivity,
+  type AgentSessionEvent,
+  type AgentSessionEventPayload,
 } from '@repo/api-contracts';
 import { createAgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
 
@@ -37,6 +38,45 @@ const scope = (
 });
 
 describe('document agent canvas activity', () => {
+  it('uses the acknowledged code targets even when the turn began in Design', () => {
+    const store = createAgentCanvasActivityStore();
+    store.ready('s1');
+    store.notePending('s1', 't1', ['selection'], 'design-page');
+    expect(store.getSnapshot().runs[0]?.codeWork).toBeUndefined();
+
+    store.receive(
+      's1',
+      event(1, {
+        ...scope('started'),
+        activityId: codeWorkActivityId('begin'),
+        pageId: 'code-page',
+        nodeIds: ['hero'],
+      }),
+      'live',
+    );
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      codeWork: true,
+      codeWorkTargets: [{ pageId: 'code-page', nodeId: 'hero' }],
+    });
+    expect(store.getSnapshot().activities).toEqual([]);
+
+    store.receive('s1', event(2, scope('started')), 'live');
+    expect(store.getSnapshot().runs[0]).toMatchObject({
+      frameTargets: [{ pageId: 'p1', nodeId: 'n1' }],
+      codeWorkTargets: [{ pageId: 'code-page', nodeId: 'hero' }],
+    });
+
+    store.receive('s1', event(3, { kind: 'turn.paused' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.receive('s1', event(4, { kind: 'turn.resumed' }), 'live');
+    expect(store.getSnapshot().runs[0]?.codeWorkTargets).toEqual([
+      { pageId: 'code-page', nodeId: 'hero' },
+    ]);
+    store.receive('s1', event(5, { kind: 'turn.cancelled' }), 'live');
+    expect(store.getSnapshot().runs).toEqual([]);
+    store.dispose();
+  });
+
   it('preserves the selected Code scope when a paused turn resumes', () => {
     const store = createAgentCanvasActivityStore();
     store.ready('s1');

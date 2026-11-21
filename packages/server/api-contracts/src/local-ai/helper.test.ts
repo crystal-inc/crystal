@@ -749,6 +749,39 @@ it('validates local browser and project preview editor requests and results stri
   ).toBe(false);
 });
 
+it('accepts only scoped Ready for dev writes and explicit confirmations', () => {
+  const input = {
+    pageId: 'page',
+    nodeIds: ['hero'],
+    readyForDev: true,
+  };
+  const request = {
+    op: 'ready-for-dev',
+    documentId: 'doc',
+    libraryId: 'library',
+    input,
+  };
+  expect(LocalAgentEditorRequestSchema.parse(request)).toEqual(request);
+  expect(
+    LocalAgentEditorRequestSchema.safeParse({
+      ...request,
+      input: { ...input, nodeIds: [] },
+    }).success,
+  ).toBe(false);
+  const result = {
+    op: 'ready-for-dev',
+    pageId: 'page',
+    frames: [
+      { nodeId: 'hero', name: 'Hero', readyForDev: true, changed: false },
+    ],
+  };
+  expect(LocalAgentEditorResultSchema.parse(result)).toEqual(result);
+  expect(
+    LocalAgentEditorResultSchema.safeParse({ ...result, frames: ['hero'] })
+      .success,
+  ).toBe(false);
+});
+
 it('carries the programs a render could not draw, bounded', () => {
   const parse = (programsNotDrawn?: unknown) =>
     LocalAgentEditorResultSchema.safeParse(

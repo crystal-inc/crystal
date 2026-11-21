@@ -69,8 +69,8 @@ function localAgentError(code: 'NOT_OPEN' | 'UNAVAILABLE' | 'TOO_LARGE') {
 export function createLocalAgentDocuments(
   options: {
     /**
-     * Builds the handler answering what the agent asks of the editor (geometry, a rendered
-     * look) for the documents registered here. It is installed on a host while any of that
+     * Builds the handler answering what the agent asks of the editor for the
+     * documents registered here. It is installed on a host while any of that
      * host's documents has an editor, and removed when the last editor closes.
      */
     editorRequestHandler?: (
@@ -87,8 +87,11 @@ export function createLocalAgentDocuments(
     { documents: number; release: () => void }
   >();
   // Canonical view ownership, including views constructed before resource registration.
-  const editors = new WeakMap<WorkspaceDoc, number>();
-  const hasEditor = (entry: Registered) => (editors.get(entry.doc) ?? 0) > 0;
+  const editors = new WeakMap<
+    WorkspaceDoc,
+    { count: number; lifetime: AbortController }
+  >();
+  const hasEditor = (entry: Registered) => editors.has(entry.doc);
   const retainEditorRequests = (entry: Registered) => {
     if (entry.releaseRequests || !hasEditor(entry)) return;
     const handler = options.editorRequestHandler;
@@ -101,9 +104,19 @@ export function createLocalAgentDocuments(
         documents: 1,
         release: host.handleEditorRequests(async (request, signal, observe) => {
           const entry = registered.get(request.documentId);
-          if (!entry || entry.host !== host || !hasEditor(entry) || entry.libraryId !== request.libraryId)
+          const editor = entry && editors.get(entry.doc);
+          if (
+            !entry ||
+            entry.host !== host ||
+            !editor ||
+            entry.libraryId !== request.libraryId
+          )
             throw localAgentError('NOT_OPEN');
-          const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
+          const lifetime = AbortSignal.any([
+            signal,
+            entry.lifetime.signal,
+            ...(request.op === 'ready-for-dev' ? [editor.lifetime.signal] : []),
+          ]);
           const note = (event: LocalAgentEditorWorkObservation) => { try { observe?.(event); } catch { /* Observations never fail document work. */ } };
           lifetime.throwIfAborted();
           if (request.op === 'hosted-snapshot') {
@@ -262,7 +275,12 @@ export function createLocalAgentDocuments(
     /** An editor view owns its exact document until its signal aborts. */
     retainEditor(doc: WorkspaceDoc, signal: AbortSignal): () => void {
       if (signal.aborted) return () => {};
-      editors.set(doc, (editors.get(doc) ?? 0) + 1);
+      const editor = editors.get(doc) ?? {
+        count: 0,
+        lifetime: new AbortController(),
+      };
+      editor.count += 1;
+      editors.set(doc, editor);
       const entry = registered.get(doc.id);
       if (entry?.doc === doc) reconcile(entry);
       let released = false;
@@ -270,12 +288,14 @@ export function createLocalAgentDocuments(
         if (released) return;
         released = true;
         signal.removeEventListener('abort', release);
-        const remaining = (editors.get(doc) ?? 1) - 1;
-        if (remaining > 0) editors.set(doc, remaining);
-        else editors.delete(doc);
+        editor.count -= 1;
+        if (editor.count === 0) {
+          editors.delete(doc);
+          editor.lifetime.abort();
+        }
         const current = registered.get(doc.id);
         if (current?.doc !== doc) return;
-        if (!remaining) current.pinned = false;
+        if (editor.count === 0) current.pinned = false;
         reconcile(current);
         notify(doc.id);
       };

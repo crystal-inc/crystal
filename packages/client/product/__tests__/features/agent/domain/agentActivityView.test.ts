@@ -1015,6 +1015,86 @@ it('keeps preview progress visible across status checks and only confirms the ma
   ).toBe('Thinking…');
 });
 
+it('keeps code mapping reads and recorded results in the tool list', () => {
+  const checking = [started, projectToolStarted(2, 'mapping', 'get_sync')];
+  expect(view(checking).current?.label).toBe('Thinking…');
+  expect(workItems(view(checking))).toMatchObject([
+    { kind: 'tool', label: 'Checking code mappings' },
+  ]);
+
+  const activity = view([
+    ...checking,
+    projectToolCompleted(3, 'mapping', 'get_sync'),
+    projectToolStarted(4, 'save', 'save_sync'),
+    projectToolCompleted(5, 'save', 'save_sync:in_sync'),
+    projectToolStarted(6, 'remove', 'remove_sync'),
+    projectToolCompleted(7, 'remove', 'remove_sync:unmapped'),
+  ]);
+  expect(activity.current?.label).toBe('Thinking…');
+  expect(activity.work).toMatchObject([
+    {
+      kind: 'activity-group',
+      items: [
+        { kind: 'tool', label: 'Checked code mappings' },
+        { kind: 'tool', label: 'Code is in sync' },
+        { kind: 'tool', label: 'No code mapping' },
+      ],
+    },
+  ]);
+});
+
+it('keeps code work and ready for dev actions in the existing tool list', () => {
+  const activity = view([
+    started,
+    event(2, {
+      kind: 'tool.started',
+      toolCallId: 'begin',
+      step: 0,
+      name: 'begin_work',
+      subject: 'code',
+      count: 0,
+    }),
+    event(3, {
+      kind: 'tool.completed',
+      toolCallId: 'begin',
+      name: 'begin_work',
+      subject: 'code:ready',
+      count: 1,
+      changedIds: [],
+      lint: null,
+    }),
+    event(4, {
+      kind: 'tool.started',
+      toolCallId: 'mark',
+      step: 1,
+      name: 'set_ready_for_dev',
+      subject: 'ready',
+      count: 2,
+    }),
+    event(5, {
+      kind: 'tool.completed',
+      toolCallId: 'mark',
+      name: 'set_ready_for_dev',
+      subject: 'ready',
+      count: 1,
+      changedIds: ['hero'],
+      lint: null,
+    }),
+  ]);
+  expect(activity.work).toMatchObject([
+    {
+      kind: 'activity-group',
+      items: [
+        {
+          kind: 'tool',
+          label: 'Started code work · Marked 1 layer as ready for dev',
+        },
+        { kind: 'tool', label: 'Marked 1 layer as ready for dev' },
+      ],
+    },
+  ]);
+});
+
 it.each([
   ['create', 'create', 'Creating project', 'Created project'],
   ['create', 'create:preparing', 'Creating project', 'Project setup started'],
