@@ -49,7 +49,7 @@ import {
   type JsonValue,
   type Rejection,
 } from '@repo/document-ops';
-import { generateId, sha256 } from '@repo/shared';
+import { createCacheScope, generateId, sha256 } from '@repo/shared';
 import type { SceneTransactionProvenance } from '../scene/changeFacts';
 import type { TextBodyEventEffect } from '../scene/textBodyEvents';
 import { CompactTextBodies } from './CompactTextBodies';
@@ -220,6 +220,10 @@ export class CompactDocument {
 
   /** Lazily decoded pages of the snapshot this document was opened from. */
   private readonly snapshot: SnapshotReader | null;
+  private readonly cacheScope = createCacheScope();
+  /** Node-row directory of each cold page. Valid while the page stays unloaded:
+   * the snapshot bytes are immutable; bounded by the snapshot's page count. */
+  private readonly coldPageLookups = this.cacheScope.map<string, (id: string) => boolean>();
 
   /**
    * Open a CDS2 snapshot LAZILY: the base chunk (pages, tokens, meta) is
@@ -361,6 +365,7 @@ export class CompactDocument {
     if (this.txn || this.pending.length > 0) throw new Error('CompactDocument.replayCommitted: document already in use');
     if (entries.length === 0) return;
     this.snapshot?.loadAll();
+    this.coldPageLookups.clear();
     for (const { seq, batch } of entries) {
       if (seq <= this.committed.headSeq) continue;
       replayBatch(this.committed, batch, seq);
@@ -381,6 +386,7 @@ export class CompactDocument {
   loadAllPages(): void {
     if (!this.snapshot) return;
     this.snapshot.loadAll();
+    this.coldPageLookups.clear();
     this.indexNodes();
   }
 
@@ -465,6 +471,11 @@ export class CompactDocument {
     return this.txn !== null;
   }
 
+  /** Graph observers and their derived indexes may still be catching up. */
+  get hasUnpublishedChanges(): boolean {
+    return this.inTransaction || this.publishing;
+  }
+
   /** The open transaction's write journal (graphs replay it for in-batch reads). */
   get journal(): readonly JournalEntry[] {
     return this.txn?.journal ?? EMPTY_JOURNAL;
@@ -519,6 +530,29 @@ export class CompactDocument {
     }
     for (const node of chain) this.pageMemo.set(node, page);
     return page;
+  }
+
+  /** Page ownership for one synchronous read. Loaded nodes use the placement index.
+   * For a cold reference CDS2 has per-page string tables, but no global row directory:
+   * resolve row ownership without hydrating pages that merely reference the ID. */
+  createNodePageLookup(): (id: string) => string | null {
+    const snapshot = this.snapshot;
+    return (id) => {
+      if (!this.nodeParent.has(id) && snapshot) {
+        for (const pageId of snapshot.pageIds) {
+          if (snapshot.isLoaded(pageId)) continue;
+          let ownsNode = this.coldPageLookups.get(pageId);
+          if (!ownsNode) {
+            ownsNode = snapshot.createPageNodeLookup(pageId);
+            this.coldPageLookups.set(pageId, ownsNode);
+          }
+          if (!ownsNode(id)) continue;
+          this.loadPage(pageId);
+          if (this.nodeParent.has(id)) break;
+        }
+      }
+      return this.nodeParent.has(id) ? this.pageOf(id) : null;
+    };
   }
 
   /** Node records placed directly under a page, in no particular order. */
@@ -577,6 +611,7 @@ export class CompactDocument {
   loadPage(pageId: string): void {
     if (!this.snapshot || this.snapshot.isLoaded(pageId)) return;
     this.snapshot.loadPage(pageId);
+    this.coldPageLookups.delete(pageId);
     this.indexNodes();
   }
 
@@ -1101,6 +1136,7 @@ export class CompactDocument {
     this.listeners.clear();
     this.afterListeners.clear();
     this.bodies.dispose();
+    this.cacheScope.dispose();
   }
 }
 

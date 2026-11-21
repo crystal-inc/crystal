@@ -286,7 +286,7 @@ pub fn snapshot_factor(w: f32, h: f32) -> Option<(f32, i32, i32)> {
 /// to that band is 1:1 sharp instead of the C.7 flat-1.0 upscale. The cap only ever
 /// LOWERS the requested step, never raises it.
 pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i32)> {
-    if w <= 0.0 || h <= 0.0 {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
         return None;
     }
     let cap = MAX_SNAPSHOT_PX as f32;
@@ -298,6 +298,19 @@ pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i
     let surface_w = (w * factor).ceil().max(1.0) as i32;
     let surface_h = (h * factor).ceil().max(1.0) as i32;
     Some((factor, surface_w, surface_h))
+}
+
+/// Overflow may grow a shared texture only while the variant's root keeps
+/// the resolution it would get on its own, including the normal texture cap.
+pub(crate) fn variant_snapshot_size(
+    variant: &Shape,
+    bake: Rect,
+    step: f32,
+) -> Option<(f32, i32, i32)> {
+    let root = snapshot_bake_bounds(variant);
+    let (root_factor, _, _) = snapshot_factor_stepped(root.width(), root.height(), step)?;
+    let size = snapshot_factor_stepped(bake.width(), bake.height(), step)?;
+    (size.0 >= root_factor).then_some(size)
 }
 
 /// The set of variant ids referenced by every `Kind::Instance` node in `pool`

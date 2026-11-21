@@ -1,7 +1,10 @@
 //! Public modifier inputs invalidate cached component consumers at shared batch boundaries.
 #![cfg(all(test, target_os = "macos", feature = "metal"))]
 use super::*;
-use crate::render::{test_fixtures::single_text, FrameType, InstantClock, Viewport};
+use crate::render::{
+    test_fixtures::{single_text, FakeClock},
+    FrameType, InstantClock, Viewport,
+};
 use crate::scene::shape::{Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
 use crate::text::doc::TextData;
@@ -748,7 +751,10 @@ fn repeat_drag_fixture() -> RenderState {
 }
 
 fn drag_frame(state: &mut RenderState) -> FrameType {
-    let outcome = state.render(16., &InstantClock::new());
+    // Compare rested GPU pixels across identical input frames. Each frame
+    // advances the scene clock and consumes a deterministic work budget.
+    let clock = FakeClock::starting_at(state.frame_counter as f64 * 16., 0.01);
+    let outcome = state.render(16., &clock);
     state.ctx.flush_submit_and_sync_cpu();
     outcome
 }

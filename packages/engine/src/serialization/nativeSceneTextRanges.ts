@@ -1,18 +1,8 @@
 import type { BaseNode } from '../nodes/types';
 import type { InstancePropertyOverride } from '../scene/componentIdentity';
-import {
-  captureTextRange,
-  resolveTextRange,
-  textRangeIdentity,
-  type TextRange,
-} from '../nodes/text/textRange';
 import type { SceneGraph } from '../scene/SceneGraph';
 import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
-import { resolveInstanceLayer } from '../scene/resolvedInstanceTree';
-import {
-  resolveSceneTarget,
-  textRangeReferenceForTarget,
-} from '../scene/resolveSceneTarget';
+import { mapInstanceTextRange } from '../scene/mapInstanceTextRange';
 
 const SNAPSHOT_PAGE = 'native-text-ranges';
 
@@ -77,54 +67,14 @@ export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
   ): readonly InstancePropertyOverride[] | undefined => {
     const properties = node.components.instanceOverrides?.properties;
     if (!properties) return undefined;
-    return properties.map((override) => {
-      const property = override.property;
-      if (!('range' in property) || !property.range) return override;
-      const resolved =
-        override.layerPath.length > 0
-          ? resolveInstanceLayer({
-              pageId,
-              graph,
-              components,
-              instanceId: node.id,
-              layerPath: override.layerPath,
-            })
-          : resolveSceneTarget({
-              pageId,
-              graph,
-              components,
-              target: { kind: 'node', nodeId: node.id },
-            });
-      const reference = resolved && textRangeReferenceForTarget(resolved);
-      if (!reference) {
-        // A portable snapshot keeps only the numeric endpoints.
-        return capture
-          ? override
-          : ({
-              ...override,
-              property: {
-                ...property,
-                range: {
-                  from: property.range.from,
-                  to: property.range.to,
-                  id: textRangeIdentity(property.range),
-                },
-              },
-            } as InstancePropertyOverride);
-      }
-      const absolute = resolveTextRange(reference, property.range);
-      const range: TextRange = capture
-        ? {
-            ...captureTextRange(reference, absolute),
-            id: textRangeIdentity(property.range),
-          }
-        : { ...absolute, id: textRangeIdentity(property.range) };
-      // Only endpoints change; the discriminated property/value pair is preserved.
-      return {
-        ...override,
-        property: { ...property, range },
-      } as InstancePropertyOverride;
-    });
+    return properties.map((override) =>
+      mapInstanceTextRange(
+        { pageId, graph, components },
+        node.id,
+        override,
+        capture ? 'anchor' : 'portable',
+      ),
+    );
   };
 }
 

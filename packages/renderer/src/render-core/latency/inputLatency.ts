@@ -38,8 +38,16 @@ export interface InputVisualIdentity {
   readonly viewportRevision: number;
 }
 
+/** Frame composition reported since native frame-reply v2. Omitted for v1. */
+interface PresentedFrameComposition {
+  /** A null demand identifies a frame rendered to drain readbacks. */
+  readonly demand?: 'fresh' | 'clock' | 'continuation' | null;
+  /** Highest input sequence applied when this frame rendered. */
+  readonly containedInputSeq?: number;
+}
+
 /** Exact visual identity acknowledged after the backend present call returns. */
-export interface PresentedVisualIdentity extends InputVisualIdentity {
+export interface PresentedVisualIdentity extends InputVisualIdentity, PresentedFrameComposition {
   readonly frameId: number;
   readonly presentedAtMs: number;
 }
@@ -73,7 +81,7 @@ export interface PixelConfirmedInputLatency
  * latency eligibility.
  */
 export interface PresentedFrameConfirmedInputLatency
-  extends ConfirmedInputLatencyBase {
+  extends ConfirmedInputLatencyBase, PresentedFrameComposition {
   readonly confirmation: 'presented-frame';
   readonly frameId: number;
   readonly inputMs: number;

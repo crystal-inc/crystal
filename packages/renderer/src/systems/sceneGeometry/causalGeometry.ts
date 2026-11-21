@@ -1,7 +1,10 @@
-import type { TransformComponent } from '@repo/engine/nodes';
+import {
+  isTextLayoutFormat,
+  type BaseNode,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
 import { resolveCurrentLayoutBox } from '@repo/engine/layout';
-import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneChangeFact, SceneGraphLike } from '@repo/engine/scene';
 import type { GeometryQuantity, GeometryQuantityRef } from './dependencyGraph';
 import type {
@@ -94,22 +97,6 @@ const ALL: readonly GeometryQuantity[] = [
   'reservation-block',
   'final-transform',
 ];
-// Geometry-bearing marks and paragraph/list attributes consumed by flattenTextDoc.
-// Paint/decorations and schema-only listSpacing do not change measured extents.
-const TEXT_GEOMETRY_KEYS = new Set([
-  'fontSize',
-  'fontFamily',
-  'fontWeight',
-  'fontStyle',
-  'lineHeight',
-  'letterSpacing',
-  'textCase',
-  'paragraphIndent',
-  'listStyle',
-  'bulletStyle',
-  'paragraphSpacing',
-  'textAlign',
-]);
 
 /*
  * Ledger input labels. One label per named property a fact reports; a later
@@ -190,7 +177,7 @@ function quantities(label: string): readonly GeometryQuantity[] {
     ];
   if (
     (label.startsWith(TEXT_FORMAT) &&
-      TEXT_GEOMETRY_KEYS.has(label.slice(TEXT_FORMAT.length))) ||
+      isTextLayoutFormat(label.slice(TEXT_FORMAT.length))) ||
     TEXT_INTRINSIC_INPUTS.has(label)
   )
     return INTRINSIC;
@@ -261,7 +248,7 @@ function factLabels(
       if (fact.content) return { labels: [TEXT_CONTENT], partial: true };
       return {
         labels: fact.formats
-          .filter((key) => TEXT_GEOMETRY_KEYS.has(key))
+          .filter(isTextLayoutFormat)
           .map((key) => `${TEXT_FORMAT}${key}`),
         partial: true,
       };

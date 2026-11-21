@@ -562,7 +562,17 @@ fn newly_discovered_current_asset_is_protected() {
         .current_image_assets()
         .any(|id| id == 78));
     assert!(state.assets.get(&78).unwrap().gpu_texture.is_some());
-    assert!(state.assets.get(&78).unwrap().last_used < state.frame_counter);
+    // Visible assets are stamped before the upload deadline, even when the
+    // frame has no upload budget.
+    assert_eq!(state.assets.get(&78).unwrap().last_used, state.frame_counter);
+    assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
+
+    // Keep pressure pinned. Once both users leave the interest region, the
+    // same resident texture must become eligible for eviction.
+    state.set_viewport(-6000., 0., 1., 512., 512., 1.);
+    state.render(0., &InstantClock::new());
+    assert!(!state.resource_needs.current_image_assets().any(|id| id == 78));
+    assert!(state.assets.get(&78).unwrap().gpu_texture.is_none());
     drop(pressure);
 }
 

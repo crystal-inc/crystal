@@ -81,6 +81,15 @@ export function cloneTextDocFragment(source: Y.XmlFragment): Y.XmlFragment {
   return createStandaloneTextFragment(textFragmentToPmJson(source));
 }
 
+/** Copy `source`'s content into an empty fragment the caller already owns. */
+export function copyTextDocFragmentInto(
+  target: Y.XmlFragment,
+  source: Y.XmlFragment,
+): Y.XmlFragment {
+  hydrateTextFragment(target, textFragmentToPmJson(source));
+  return target;
+}
+
 /** Capture a PM range as Yjs-relative endpoints that survive concurrent edits. */
 export function captureTextRelativeRange(
   fragment: Y.XmlFragment,

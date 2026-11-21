@@ -5,8 +5,7 @@ import {
 } from '@repo/engine/nodes';
 import { noteInteractionOp } from '../../interactions/interactionCost';
 import {
-  createInstanceTreeWorkBudget,
-  instanceTreeWorkLimitForPage,
+  createPageInstanceTreeWorkBudget,
   resolveEffectiveInstanceRoot,
   resolveInstanceTreeResult,
   type ComponentIndexReader,
@@ -84,6 +83,7 @@ export function effectiveSceneGraph(
         .getEffectiveChildEntries(parentId)
         .map(({ id, index }) => ({ id, index })),
     getRootIds: () => getChildIds(null),
+    getNodeCount: () => localScene.getEffectiveNodeCount?.(),
     getAllNodes: () => {
       // An empty overlay over this very graph projects every node to itself:
       // the committed map IS the answer, without copying a large page.
@@ -181,10 +181,10 @@ export function resolvedInstanceGeometryGraph(input: {
       projected.set(id, source);
       return source;
     }
-    // Counting nodes can materialize a whole projected graph. Only an instance
-    // needs this guard, and every instance in the view shares the same budget.
-    workBudget ??= createInstanceTreeWorkBudget(
-      instanceTreeWorkLimitForPage(input.graph.getAllNodes().size),
+    // Every page admits the default allowance. Only a view that spends it
+    // needs its exact cardinality, including hidden nodes and preview ghosts.
+    workBudget ??= createPageInstanceTreeWorkBudget(
+      () => input.graph.getNodeCount?.() ?? input.graph.getAllNodes().size,
     );
     const result = resolveInstanceTreeResult({
       pageId: input.pageId,

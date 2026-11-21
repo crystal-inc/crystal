@@ -25,6 +25,20 @@ function make(invoke: TauriInvoke, onHostDead?: (reason: string) => void) {
   });
 }
 
+it('advertises instance tracks only for a shell that installed the decoder marker', () => {
+  const invoke = vi.fn();
+  expect(make(invoke).supportsAnimationInstanceTransitions).toBe(false);
+  vi.stubGlobal('__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__', true);
+  try {
+    expect(make(invoke).supportsAnimationInstanceTransitions).toBe(true);
+    expect(make(invoke).supportsFrameGrowth).toBe(false);
+    vi.stubGlobal('__CRYSTAL_FRAME_GROWTH__', true);
+    expect(make(invoke).supportsFrameGrowth).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 function makeWithReadiness(
   invoke: TauriInvoke,
   onReady: () => void,

@@ -321,7 +321,7 @@ it('a new attach opens only after the previous detach closed', async () => {
 });
 
 it('exports the agent origin', () => {
-  expect(LOCAL_AGENT_ORIGIN).toEqual({ kind: 'local-agent' });
+  expect(LOCAL_AGENT_ORIGIN).toEqual({ kind: 'agent' });
 });
 
 it('edits made while a push is in flight are merged into one push', async () => {

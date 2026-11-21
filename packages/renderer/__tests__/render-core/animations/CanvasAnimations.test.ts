@@ -164,6 +164,18 @@ function setup(delayed = false, installChannel = true) {
   };
 }
 describe('canvas animation resource leases', () => {
+  it('rejects linked growth placements on older renderers before publishing them', () => {
+    const { animations } = setup();
+    const lease = animations.acquire(catalog);
+    expect(() => lease.set([{
+      ...instance,
+      growthNodeId: 'frame',
+      placement: { kind: 'world', quad: [0, 0, 10, 0, 10, 10, 0, 10] },
+    }])).toThrow('Renderer does not support frame growth');
+    expect(animations.snapshot()).toEqual([]);
+    lease.dispose();
+  });
+
   it('reports a missing HTTP image once with clip and source identity', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const s = setup(true);

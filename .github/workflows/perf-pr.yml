@@ -87,10 +87,16 @@ jobs:
           pnpm --filter @repo/product exec vitest run \
             __tests__/features/agent/local/editor-requests/liveLocalLook.dom.test.ts \
             __tests__/features/agent/local/editor-requests/measureLocalGeometry.test.ts \
+            __tests__/features/agent/local/editor-requests/isolatedGeometrySession.test.ts \
+            __tests__/features/agent/agentCanvasGeometry.dom.test.ts \
             __tests__/features/agent/agentCanvasPresentation.dom.test.ts \
+            __tests__/features/agent/agentFrameGrowth.test.ts \
             __tests__/features/workspace-preview/generation/previewFontSource.test.ts
           pnpm --filter @repo/engine exec vitest run __tests__/geometry/affine.test.ts
-          pnpm --filter @repo/renderer exec vitest run __tests__/geometry-projection/dependencyGraph.test.ts __tests__/geometry-projection/invariants/dependencyGraphOrder.invariants.test.ts
+          pnpm --filter @repo/renderer exec vitest run \
+            __tests__/geometry-projection/dependencyGraph.test.ts \
+            __tests__/geometry-projection/invariants/dependencyGraphOrder.invariants.test.ts \
+            __tests__/render-core/chrome/ChromeProducer.test.ts
           pnpm --filter @repo/crystal-format exec vitest run __tests__/model/attrs.test.ts
           pnpm --filter @repo/renderer exec vitest run __tests__/render-core/RenderCoreCanvasEngine.test.ts -t 'reflows a ready font'
 

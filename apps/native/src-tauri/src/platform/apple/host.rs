@@ -1,24 +1,15 @@
 //! Spawns the render-core `RenderHost` over the injected `CAMetalLayer`.
 //!
-//! Mirrors `packages/render-core/examples/metal_window.rs` (the reference native
-//! driver): the builder closure runs ON the render thread because
-//! `DirectContext` / `Surface` / the `FrameTarget` are `!Send`. It unifies the
-//! layer's device with Skia's, creates a device-size offscreen placeholder screen
-//! (the first `begin_frame` swaps a real drawable in over it), and wires a resize
-//! closure that applies explicit `setDrawableSize` updates on the render thread.
-//! Main-thread bounds/autoresizing can still re-derive layer geometry; the target
-//! restores committed screen dimensions before drawable acquisition.
-
-use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2_metal::MTLCommandQueue;
+//! The builder runs `LayerTarget::build` ON the render thread because
+//! `DirectContext` / `Surface` / the `FrameTarget` are `!Send` — the same recipe
+//! as `packages/render-core/examples/metal_window.rs`: one device for layer,
+//! Skia and present queue, a persistent device-size screen in the swapchain
+//! format, and a resize that keeps `drawableSize` in lockstep with it.
 
 use render_core::native_api::{
-    BuiltTarget, HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost, ResizeFn, SpawnError,
+    HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost, SpawnError,
 };
-use render_core::platform::metal::{
-    layer_surface_resize, make_context, offscreen_surface, LayerTarget, SendLayer,
-};
+use render_core::platform::metal::{LayerTarget, SendLayer};
 use render_core::render::Viewport;
 #[cfg(debug_assertions)]
 use render_core::trace::NativeTraceRuntime;
@@ -36,45 +27,10 @@ pub fn spawn_render_host(
     let dev_w = initial_drawable.0 as i32;
     let dev_h = initial_drawable.1 as i32;
 
-    let build = move || {
-        // Capture the WHOLE `SendLayer` so the explicit unsafe boundary, not
-        // a !Send raw layer, is what crosses into this render-thread builder.
-        let send_layer = send_layer;
-        // Build the GPU context ON the render thread (DirectContext is !Send).
-        let metal = make_context()?;
-        // SAFETY: the builder is executing on the render thread. The handle
-        // was created as the render half of `split_layer_handles`; from here
-        // it is used only for Metal device/drawable operations.
-        let layer = unsafe { send_layer.into_raw_unchecked() };
-        // Unify devices: the layer draws with the SAME device Skia renders
-        // with (and the queue presents on).
-        layer.setDevice(Some(&metal.device));
-        let mut skia = metal.skia;
-
-        // Initial screen = a device-size offscreen placeholder; the first
-        // `begin_frame` swaps a real drawable in over it.
-        let screen = offscreen_surface(&mut skia, dev_w, dev_h)?;
-
-        // The `resize` closure runs ON the render thread inside
-        // `resize_screen`, so it owns `setDrawableSize` — keeping the CA
-        // drawable in lockstep with the rebuilt screen surface. Main-thread
-        // bounds/autoresizing may independently change the layer geometry;
-        // `LayerTarget::begin_frame` restores the committed screen dimensions.
-        let resize: ResizeFn = layer_surface_resize(layer.clone(), Box::new(offscreen_surface));
-
-        let queue: Retained<ProtocolObject<dyn MTLCommandQueue>> = metal.queue;
-        // SAFETY: this retained clone stays inside the same render thread and
-        // is accessed by `LayerTarget` only for drawable/device operations.
-        let target_layer = unsafe { SendLayer::new_unchecked(layer) };
-        let target = Box::new(LayerTarget::new(target_layer, queue));
-
-        Some(BuiltTarget {
-            ctx: skia,
-            screen,
-            target,
-            resize,
-        })
-    };
+    // Capture the WHOLE `SendLayer` so the explicit unsafe boundary, not a
+    // !Send raw layer, crosses into the render-thread builder (DirectContext,
+    // Surface and the target are !Send and are built there).
+    let build = move || LayerTarget::build(send_layer, dev_w, dev_h);
     let config = HostConfig {
         viewport,
         budget: None,

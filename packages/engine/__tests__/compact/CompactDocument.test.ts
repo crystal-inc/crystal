@@ -298,6 +298,26 @@ describe('CompactSceneGraph — pages', () => {
     expect([...lp.getAllNodes().keys()]).toEqual([...p.getAllNodes().keys()]);
   });
 
+  it('reads each cold page directory once across node-page lookups', () => {
+    const { doc, sent } = client(serverState(['p', 'q']));
+    new CompactSceneGraph(doc, 'p').addNode(createTestNode('rect'), null);
+    const onQ = createTestNode('rect');
+    new CompactSceneGraph(doc, 'q').addNode(onQ, null);
+    const server = serverState(['p', 'q']);
+    for (const [seq, batch] of sent.entries()) applyOps(server, batch, seq + 2);
+    const lazy = CompactDocument.fromSnapshot(encodeSnapshot(server));
+    const reader = (lazy as unknown as { snapshot: { createPageNodeLookup(pageId: string): unknown } }).snapshot;
+    const directory = vi.spyOn(reader, 'createPageNodeLookup');
+    for (let i = 0; i < 3; i++) expect(lazy.createNodePageLookup()('absent')).toBeNull();
+    expect(directory).toHaveBeenCalledTimes(2);
+    expect(lazy.isPageLoaded('q')).toBe(false);
+    expect(lazy.createNodePageLookup()(onQ.id)).toBe('q');
+    expect(lazy.isPageLoaded('q')).toBe(true);
+    expect(lazy.isPageLoaded('p')).toBe(false);
+    expect(lazy.createNodePageLookup()('absent')).toBeNull();
+    expect(directory).toHaveBeenCalledTimes(2);
+  });
+
   it('publishes a remote batch with the remote source', () => {
     const state = serverState();
     const { doc } = client(state);

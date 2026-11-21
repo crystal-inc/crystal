@@ -1,14 +1,13 @@
 import { bindProductTracker } from '@/features/product-analytics/core/productAnalytics';
 import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
-import { nodeImageKeys, type ExportSetting } from '@repo/engine/nodes';
-import { encodeImageDataUrl } from '@repo/shared';
+import type { ExportSetting } from '@repo/engine/nodes';
 import {
   resolveExportChannelTarget,
   type ExportError,
   type ExportReport,
 } from '@repo/engine/export';
-import { serializeNodeToSvg } from '@repo/engine/svg-export';
+import { serializeNodeToSvgWithImages } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
@@ -140,27 +139,19 @@ async function runExportUnsafe(
   const filename = exportFilename(node.name, setting);
 
   if (setting.format === 'svg') {
-    const images = new Map<string, string>();
-    if (doc) {
-      const keys = new Set(
-        [...graph.getAllNodes().values()].flatMap(nodeImageKeys),
-      );
-      await Promise.all(
-        [...keys].map(async (key) => {
-          const bytes = await doc.loadImage(key);
-          if (bytes) images.set(key, encodeImageDataUrl(bytes));
-        }),
-      );
-    }
-    const result = serializeNodeToSvg(graph, nodeId, {
-      image: (hash) => images.get(hash) ?? null,
-      text: createTextGeometryProvider(
-        graph,
-        canvas ? canvas.getTextLayoutSource() : undefined,
-      ),
-      contentsOnly: setting.contentsOnly ?? true,
-      scene: svgExportSceneContext(doc, canonicalGraph),
-    });
+    const result = await serializeNodeToSvgWithImages(
+      graph,
+      nodeId,
+      {
+        text: createTextGeometryProvider(
+          graph,
+          canvas ? canvas.getTextLayoutSource() : undefined,
+        ),
+        contentsOnly: setting.contentsOnly ?? true,
+        scene: svgExportSceneContext(doc, canonicalGraph),
+      },
+      (key) => doc?.loadImage(key) ?? null,
+    );
     if (!result.ok) {
       const mapped = mapExportError('svg', result.error);
       notify('SVG export failed', { severity: 'error' });

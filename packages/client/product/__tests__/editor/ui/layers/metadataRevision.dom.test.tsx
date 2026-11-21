@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from 'vitest';
 import { act, cleanup, screen } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -9,8 +17,8 @@ import {
 } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { Layers } from '@/features/editor/ui/layers';
-import { buildLayerTreeProjection } from '@/features/editor/ui/layers/layerTreeProjection';
-import { useLayerMetadataRevision } from '@/features/editor/ui/layers/hooks/useLayerMetadataRevision';
+import { LayerTreeProjector } from '@/features/editor/ui/layers/layerTreeProjection';
+import { useLayerTreeProjector } from '@/features/editor/ui/layers/hooks/useLayerTreeProjector';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
@@ -22,20 +30,10 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { renderWithDoc } from '../../../_test-utils';
 
-vi.mock(
-  '@/features/editor/ui/layers/layerTreeProjection',
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import('@/features/editor/ui/layers/layerTreeProjection')
-      >();
-    return {
-      ...actual,
-      buildLayerTreeProjection: vi.fn(actual.buildLayerTreeProjection),
-    };
-  },
-);
-const projection = vi.mocked(buildLayerTreeProjection);
+let projection: MockInstance<LayerTreeProjector['project']>;
+beforeEach(() => {
+  projection = vi.spyOn(LayerTreeProjector.prototype, 'project');
+});
 const docs: WorkspaceDoc[] = [];
 const detachments: Array<() => void> = [];
 afterEach(async () => {
@@ -52,7 +50,6 @@ afterEach(async () => {
   setCurrentDoc(null);
   for (const doc of docs.splice(0)) await doc.destroy();
   vi.restoreAllMocks();
-  projection.mockClear();
 });
 function Tree() {
   return (
@@ -186,7 +183,7 @@ describe('Layers canonical metadata revision', () => {
     ).toBe('1');
   });
 
-  it('refreshes foreign virtual names and preserves full invalidation with instances', async () => {
+  it('refreshes foreign virtual names and keeps position-only batches free on instance pages', async () => {
     let sourceId = '';
     const rendered = await mountTree((doc) => {
       const graph = doc.getPages()[0]!.sceneGraph;
@@ -231,12 +228,14 @@ describe('Layers canonical metadata revision', () => {
     expect(
       screen.getByRole('treeitem', { name: 'Foreign renamed' }),
     ).toBeTruthy();
-    projection.mockClear();
     act(() => source.updateComponent('leaf', 'transform', { x: 25 }));
-    expect(projection).toHaveBeenCalled();
+    expect(
+      screen.getByRole('treeitem', { name: 'Foreign renamed' }),
+    ).toBeTruthy();
+    // Position-only batches change no row, instance pages included.
     projection.mockClear();
     act(() => graph.updateComponent('instance', 'transform', { x: 300 }));
-    expect(projection).toHaveBeenCalled();
+    expect(projection).not.toHaveBeenCalled();
     act(() => graph.removeComponent('instance', 'instance'));
     projection.mockClear();
     act(() => graph.updateComponent('instance', 'transform', { x: 350 }));
@@ -270,7 +269,7 @@ it('replaces graph subscriptions and releases both owned subscriptions on unmoun
   function Probe({ pageId }: { pageId: string }) {
     const doc = useWorkspaceDoc();
     const graph = doc.getPage(pageId)!.sceneGraph;
-    const revision = useLayerMetadataRevision(doc, graph, pageId);
+    const { revision } = useLayerTreeProjector(doc, graph, pageId);
     return <output aria-label='Layer revision'>{revision}</output>;
   }
   let firstId = '',
@@ -318,9 +317,7 @@ it('replaces graph subscriptions and releases both owned subscriptions on unmoun
     };
   });
   rendered.rerender(<Probe pageId={firstId} />);
-  expect(screen.getByLabelText('Layer revision').textContent).toMatch(
-    /^metadata:/,
-  );
+  expect(screen.getByLabelText('Layer revision').textContent).toMatch(/^\d+$/);
   rendered.rerender(<Probe pageId={secondId} />);
   expect(stopFirst).toHaveBeenCalledTimes(1);
   expect(stopIndex).toHaveBeenCalledTimes(1);

@@ -7,7 +7,14 @@ import type { BaseNode } from '../../../src/nodes/types';
 import {
   scanDocFonts,
   scanDocFontUsages,
+  scanTextDocFonts,
+  scanTextNodeFonts,
 } from '../../../src/nodes/text/scanDocFonts';
+import { textFragmentToPmJson } from '../../../src/nodes/text/textDocFragment';
+import {
+  nodeImageKeys,
+  nodeImageKeysOfText,
+} from '../../../src/nodes/imageKeys';
 
 // Build a Y.XmlFragment carrying one paragraph whose runs are described as
 // `{ text, marks? }` objects — same idea as the layout-fixture helper but
@@ -184,5 +191,51 @@ describe('scanDocFonts', () => {
     const node = makeTextNode([]);
     const scene = makeScene([node]);
     expect(scanDocFonts(scene)).toEqual([]);
+  });
+});
+
+describe('scans of an already read body', () => {
+  it('answer as the node scans do, without reading the body again', () => {
+    const node = makeTextNode([
+      { text: 'a', marks: { fontFamily: 'Roboto', fontWeight: 500 } },
+      { text: 'b', marks: { fontStyle: 'italic' } },
+    ]);
+    const json = textFragmentToPmJson(node.components.text!.doc);
+    // A frozen copy keeps the body apart from the node it described.
+    const { text: _text, ...detached } = node.components;
+    expect(scanTextDocFonts(json)).toEqual(scanTextNodeFonts(node));
+    expect(
+      nodeImageKeysOfText({ ...node, components: detached }, json),
+    ).toEqual(nodeImageKeys(node));
+  });
+
+  it('finds an image paint inside the read body of a detached node', () => {
+    const node = createTestNode('text');
+    const json = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'x',
+              marks: [
+                {
+                  type: 'fills',
+                  attrs: {
+                    value: [{ paint: { type: 'image', imageHash: 'in-text' } }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { text: _text, ...detached } = node.components;
+    expect(nodeImageKeysOfText({ ...node, components: detached }, json)).toEqual([
+      'in-text',
+    ]);
   });
 });

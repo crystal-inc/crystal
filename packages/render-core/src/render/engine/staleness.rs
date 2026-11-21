@@ -114,10 +114,11 @@ pub(super) fn tile_content_hash(
 ) -> u64 {
     const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
     let world_rect = tile_baked_world_rect(tile, bake_factor);
-    let mut ids: Vec<u32> = grid.ids_in_world(&world_rect).into_iter().collect();
-    ids.sort_unstable();
+    let mut region = super::region_scratch::RegionScratch::acquire();
+    region.query(grid, &world_rect, pool);
+    region.ids.sort_unstable();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a offset basis
-    for id in ids {
+    for &id in &region.ids {
         h = (h ^ id as u64).wrapping_mul(FNV_PRIME);
         if let Some(shape) = pool.get(id) {
             let eff = modifiers.effective_local(shape);

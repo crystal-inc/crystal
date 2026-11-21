@@ -4,6 +4,7 @@ import {
   LocalScene,
   componentLayerId,
   type ComponentIndexReader,
+  type LocalSceneChange,
 } from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
@@ -500,49 +501,88 @@ describe('label source/pose prototype', () => {
   );
   it('ignores late LocalScene/component notifications after swap and disposes every active subscription once', () => {
     const f = fixture();
-    const events: (() => void)[] = [],
+    const local: ((change: LocalSceneChange) => void)[] = [],
+      component: (() => void)[] = [],
       localDispose = vi.fn(),
       firstDispose = vi.fn(),
       secondDispose = vi.fn();
     vi.spyOn(f.ctx.localScene, 'subscribe').mockImplementation((cb) => {
-      events.push(() =>
-        cb({ revision: 1, owner: null, kind: 'override', affectedIds: [] }),
-      );
+      local.push(cb);
       return localDispose;
     });
-    const firstReader = {
+    const reader = (dispose: () => void) => ({
       ...emptyComponentIndex,
       subscribeComponentIndex: (cb: () => void) => {
-        events.push(cb);
-        return firstDispose;
+        component.push(cb);
+        return dispose;
       },
-    };
-    const secondReader = {
-      ...emptyComponentIndex,
-      subscribeComponentIndex: (cb: () => void) => {
-        events.push(cb);
-        return secondDispose;
-      },
-    };
-    f.live.components = firstReader;
+    });
+    f.live.components = reader(firstDispose);
     f.owner.read();
-    f.live.components = secondReader;
+    f.live.components = reader(secondDispose);
     const current = f.owner.read();
     expect(firstDispose).toHaveBeenCalledTimes(1);
-    events[1]!();
+    component[0]!();
     expect(f.owner.read()).toBe(current);
-    events[2]!();
+    component[1]!();
     expect(f.owner.read()).not.toBe(current);
     f.ctx.localScene = new LocalScene(f.graph);
     const changed = f.owner.read();
-    expect(localDispose).toHaveBeenCalledTimes(1);
-    events[0]!();
+    // Both subscriptions to the replaced overlay are released, once each.
+    expect(localDispose).toHaveBeenCalledTimes(local.length);
+    for (const notify of local)
+      notify({ revision: 1, owner: null, kind: 'override', affectedIds: [] });
     expect(f.owner.read()).toBe(changed);
     f.owner.dispose();
     f.owner.dispose();
     expect(secondDispose).toHaveBeenCalledTimes(1);
-    events.forEach((cb) => cb());
+    for (const notify of component) notify();
     expect(() => f.owner.read()).toThrow('Disposed');
+  });
+});
+
+describe('label topology follows changes, not the page', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('applies committed and overlay edits without walking the page', () => {
+    const f = fixture();
+    f.equalOracle();
+    const sceneWalk = vi.spyOn(f.graph, 'getAllNodes');
+    const boxes = vi.spyOn(worldBoxModule, 'effectiveWorldBox');
+    // The ids the owner re-posed for one read, checked against the oracle.
+    const reposed = () => {
+      boxes.mockClear();
+      sceneWalk.mockClear();
+      const value = f.owner.read();
+      const ids = new Set(boxes.mock.calls.map((call) => call[3]));
+      expect(sceneWalk).not.toHaveBeenCalled();
+      expect(f.equalOracle()).toBe(value);
+      return { value, ids };
+    };
+    // A node no label depends on: the source stands, nothing is re-posed.
+    const before = f.owner.read();
+    f.graph.updateComponent(f.rects[3]!, 'transform', { x: 999 });
+    f.graph.removeNode(f.rects[4]!);
+    const unrelated = reposed();
+    expect(unrelated.value).toBe(before);
+    expect(unrelated.ids).toEqual(new Set());
+    // A labelled frame's own edit re-poses its label and those below it only.
+    f.graph.updateComponent(f.backdrop.id, 'transform', { width: 260 });
+    expect(reposed().ids).toEqual(new Set([f.backdrop.id]));
+    f.graph.updateComponent(f.section.id, 'transform', { x: 30 });
+    expect(reposed().ids).toEqual(new Set([f.section.id, f.frame.id]));
+    // A derived-background write (an overlay change with its ids) likewise.
+    f.ctx.localScene
+      .forOwner(Symbol('geometry'), { role: 'derived-background' })
+      .overrideNode(f.backdrop.id, { transform: { height: 140 } });
+    expect(reposed().ids).toEqual(new Set([f.backdrop.id]));
+    // A new container joins the labels without a page walk.
+    f.graph.addNode(
+      createTestNode('frame', {
+        transform: { x: 40, y: 30, width: 200, height: 100 },
+      }),
+    );
+    expect(reposed().value.labels.length).toBe(before.labels.length + 1);
+    f.owner.dispose();
   });
 });
 
@@ -557,6 +597,8 @@ describe('label terminal cleanup with foreign unsubscribe failures', () => {
       assertChromeCleanup(first, f, {
         cacheSlots: ['topology', 'pose'],
         disposedError: 'Disposed label owner',
+        // Component sources, and the owner's own overlay feed with its ids.
+        localSubscriptions: 2,
       });
     },
   );

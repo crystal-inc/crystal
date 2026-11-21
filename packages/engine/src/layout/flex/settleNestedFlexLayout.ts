@@ -18,6 +18,15 @@ function sameBox(a: Box, b: Box): boolean {
 /** Bound unstable geometry by aggregate solver work, independently of tree depth. */
 export const FLEX_SOLVES_PER_CONTAINER = 16;
 
+export interface FlexSettlement<K> {
+  readonly converged: boolean;
+  /** `solve` refused a container; otherwise non-convergence means the
+   *  geometry kept moving past the solve budget (a layout cycle). */
+  readonly rejected: boolean;
+  readonly passes: number;
+  readonly unsettled: readonly K[];
+}
+
 /**
  * Start bottom-up for Hug. An actual geometry change dirties its container
  * (which can allocate its children) and its parent (which can fit its contents).
@@ -27,8 +36,14 @@ export const FLEX_SOLVES_PER_CONTAINER = 16;
 export function settleNestedFlexLayout<K>(
   bottomUp: readonly K[],
   solve: (id: K, changed: FlexBoxChange<K>) => boolean,
-): { converged: boolean; passes: number; unsettled: readonly K[] } {
-  if (!bottomUp.length) return { converged: true, passes: 0, unsettled: [] };
+): FlexSettlement<K> {
+  let passes = 0;
+  const settlement = (
+    converged: boolean,
+    unsettled: readonly K[],
+    rejected = false,
+  ): FlexSettlement<K> => ({ converged, rejected, passes, unsettled });
+  if (!bottomUp.length) return settlement(true, []);
   const order = new Map<K, number>();
   for (const key of bottomUp) if (!order.has(key)) order.set(key, order.size);
   const containers = [...order.keys()];
@@ -38,10 +53,8 @@ export function settleNestedFlexLayout<K>(
   const previouslyUnsettled = new Set<K>();
   let activeAllowance = 0;
   let remaining = order.size * FLEX_SOLVES_PER_CONTAINER;
-  let passes = 0;
   while (pending.length) {
-    if (remaining < pending.length)
-      return { converged: false, passes, unsettled: pending };
+    if (remaining < pending.length) return settlement(false, pending);
     remaining -= pending.length;
     passes++;
     let resizingChildren = false;
@@ -67,9 +80,7 @@ export function settleNestedFlexLayout<K>(
     };
     for (const id of pending) {
       current = id;
-      if (!solve(id, changed)) {
-        return { converged: false, passes, unsettled: pending };
-      }
+      if (!solve(id, changed)) return settlement(false, pending, true);
     }
     const next = new Set<K>();
     for (const [id, write] of writes) {
@@ -102,10 +113,9 @@ export function settleNestedFlexLayout<K>(
       activeAllowance,
       next.size * FLEX_SOLVES_PER_CONTAINER,
     );
-    if (activeAllowance < next.size)
-      return { converged: false, passes, unsettled: [...next] };
+    if (activeAllowance < next.size) return settlement(false, [...next]);
     activeAllowance -= next.size;
     pending = [...next].sort((a, b) => order.get(a)! - order.get(b)!);
   }
-  return { converged: true, passes, unsettled: [] };
+  return settlement(true, []);
 }

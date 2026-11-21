@@ -7,6 +7,7 @@ import { captureScenePresentation } from '@/features/agent/ui/scene-presentation
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import {
   captureAgentCanvasGeometry,
+  createAgentCanvasGeometrySource,
   readAgentCanvasGeometry,
 } from '@/features/agent/ui/agentCanvasGeometry';
 
@@ -109,6 +110,34 @@ it('captures resolved cross-page variant geometry even after the source changes 
     { x: 500, y: 390 },
   ]);
   expect(captured('instance')).toEqual(live);
+  const local = new LocalScene(page.sceneGraph);
+  const extra = createNode('rect');
+  page.sceneGraph.addNode(extra);
+  const detach = view.session.attachRenderer(
+    {
+      id: 'geometry-dependencies',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+    },
+    local,
+  );
+  const observed = createAgentCanvasGeometrySource(view.session);
+  let updates = 0;
+  const off = observed.subscribe(() => {
+    updates++;
+    observed.read('instance');
+  });
+  expect(observed.read('instance')).toEqual(live);
+  local
+    .forOwner(Symbol('drag'))
+    .overrideNode(extra.id, { transform: { x: 15 } });
+  expect(updates).toBe(1);
+  page.sceneGraph.updateComponent(extra.id, 'transform', { y: 16 });
+  expect(updates).toBe(2);
+  off();
+  detach();
   sources.sceneGraph.updateComponent('variant', 'transform', {
     width: 400,
     height: 140,
@@ -353,4 +382,98 @@ it('collects generic inserted subtrees in layer order even when the containing f
   ).toEqual([]);
   view.close();
   await doc.destroy();
+});
+
+it('invalidates related local and committed transforms and retains broad invalidation for unknown dependencies', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'drag-overlay-geometry',
+  });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  const first = createNode('frame');
+  const second = createNode('frame', {
+    transform: { x: 200, y: 100, width: 500, height: 400 },
+  });
+  const dragged = createNode('rect');
+  const targets = Array.from({ length: 20 }, () => createNode('rect'));
+  graph.batchUpdate(() => {
+    graph.addNode(first);
+    graph.addNode(second);
+    graph.addNode(dragged);
+    for (const target of targets) graph.addNode(target, first.id);
+  });
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'agent',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'agent' },
+    },
+    () => true,
+  );
+  const local = new LocalScene(graph);
+  const drag = local.forOwner(Symbol('pointer drag'));
+  const detach = view.session.attachRenderer(
+    {
+      id: 'agent',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+    },
+    local,
+  );
+  const geometry = createAgentCanvasGeometrySource(view.session);
+  let notifications = 0;
+  let quad = geometry.read(targets[0]!.id);
+  const render = () => {
+    notifications++;
+    for (const target of targets) geometry.read(target.id);
+    quad = geometry.read(targets[0]!.id);
+  };
+  const off = geometry.subscribe(render);
+  try {
+    render();
+    for (let x = 1; x <= 16; x++)
+      drag.overrideNode(dragged.id, { transform: { x } });
+    expect(notifications).toBe(1);
+    drag.overrideNode(first.id, { transform: { x: 82 } });
+    expect(notifications).toBe(2);
+    expect(quad).toEqual(readAgentCanvasGeometry(view.session, targets[0]!.id));
+    drag.reparent(targets[0]!.id, second.id);
+    const beforeSecondMove = quad;
+    drag.overrideNode(second.id, { transform: { y: 300 } });
+    expect(quad).not.toEqual(beforeSecondMove);
+    expect(quad).toEqual(readAgentCanvasGeometry(view.session, targets[0]!.id));
+    const ghost = createNode('rect');
+    expect(geometry.read(ghost.id)).toBeNull();
+    const beforeGhost = notifications;
+    drag.addGhost(ghost, null);
+    expect(notifications).toBe(beforeGhost + 1);
+    expect(geometry.read(ghost.id)).toEqual(
+      readAgentCanvasGeometry(view.session, ghost.id),
+    );
+    const n = notifications;
+    graph.updateComponent(dragged.id, 'transform', { y: 20 });
+    expect(notifications).toBe(n);
+    graph.updateComponent(first.id, 'transform', { x: 101 });
+    expect(notifications).toBe(n + 1);
+    graph.batchUpdate(() => {
+      graph.updateComponent(dragged.id, 'transform', { x: 71 });
+      graph.updateComponent(dragged.id, 'appearance', { visible: false });
+    });
+    expect(notifications).toBe(n + 2);
+    geometry.read('missing-target');
+    graph.updateComponent(dragged.id, 'transform', { x: 73 });
+    expect(notifications).toBe(n + 3);
+  } finally {
+    off();
+    const afterUnsubscribe = notifications;
+    drag.overrideNode(first.id, { transform: { y: 10 } });
+    expect(notifications).toBe(afterUnsubscribe);
+    detach();
+    view.close();
+    await doc.destroy();
+  }
 });

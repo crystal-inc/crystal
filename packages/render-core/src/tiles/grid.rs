@@ -312,21 +312,27 @@ impl TileGrid {
     /// decouples the index scale from the bake scale: a zoom no longer re-keys the
     /// index, so it no longer triggers an O(scene) reindex (only deltas mutate it).
     pub fn ids_in_world(&self, bounds: &Bounds) -> HashSet<u32> {
+        let mut out = HashSet::new();
+        self.visit_occupied_cells(bounds, |ids| out.extend(ids.iter().copied()));
+        out
+    }
+
+    /// Visit only occupied canonical cells, leaving deduplication and storage
+    /// to the caller (owned sets or a reusable dense-slot query).
+    pub(crate) fn visit_occupied_cells(&self, bounds: &Bounds, mut visit: impl FnMut(&HashSet<u32>)) {
         #[cfg(debug_assertions)]
         let _function_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::GridQuery,
         );
         let range = Self::index_range(bounds);
-        let mut out = HashSet::new();
         if range.is_empty() {
-            return out;
+            return;
         }
         for (_, column) in self.tile_to_ids.range(range.min_col..=range.max_col) {
             for (_, ids) in column.range(range.min_row..=range.max_row) {
-                out.extend(ids.iter().copied());
+                visit(ids);
             }
         }
-        out
     }
 
     /// Tiles a shape currently occupies, if tracked.

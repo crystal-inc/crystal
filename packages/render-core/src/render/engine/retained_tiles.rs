@@ -158,10 +158,10 @@ impl<I> RetainedTiles<I> {
     /// Remove one retained tile (VRAM eviction).
     pub(super) fn remove(&mut self, factor: f32, tile: Tile) {
         for generation in &mut self.generations {
-            if (generation.factor - factor).abs() <= FACTOR_EPS {
-                if generation.tiles.remove(&tile).flatten().is_some() {
-                    generation.snapshots -= 1;
-                }
+            if (generation.factor - factor).abs() <= FACTOR_EPS
+                && generation.tiles.remove(&tile).flatten().is_some()
+            {
+                generation.snapshots -= 1;
             }
         }
         self.generations.retain(|g| !g.tiles.is_empty());

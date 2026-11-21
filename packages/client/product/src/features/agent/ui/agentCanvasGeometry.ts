@@ -1,7 +1,9 @@
 import {
   resolveSceneTarget,
   type ResolveSceneTargetInput,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
+import { createCacheScope } from '@repo/shared';
 import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
 import type { CanvasActivityQuad } from '../application/agentCanvasActivity';
 import { effectiveSceneGraph } from '@repo/renderer/rendering/helpers/effectiveSceneGraph';
@@ -15,11 +17,13 @@ export type ReadAgentCanvasGeometry = (id: string) => CanvasQuad | null;
 export function readAgentCanvasGeometry(
   session: CanvasSession,
   id: string,
+  observe?: (graph: SceneGraphLike, id: string) => void,
 ): CanvasQuad | null {
   const graph = session.binding.state.scene.getState().graph;
   if (!graph || session.signal.aborted) return null;
   const local = session.getLocalScene();
   const effective = local ? effectiveSceneGraph(graph, local) : graph;
+  observe?.(effective, id);
   return visibleTargetCorners({
     pageId: session.binding.getPage().id,
     graph: effective,
@@ -115,4 +119,49 @@ export function captureAgentCanvasGeometry(
       components,
       target: { kind: 'node', nodeId: id },
     });
+}
+
+/** The mounted view's current world reads depend on each physical target and its
+ * effective parent chain. The page bounds the observed node IDs. A missing node or
+ * an instance keeps broad invalidation until its inputs can be identified again. */
+export function createAgentCanvasGeometrySource(session: CanvasSession) {
+  const lifetime = createCacheScope();
+  const dependencies = lifetime.set<string>();
+  let needsAllChanges = false;
+  const observe = (graph: SceneGraphLike, target: string) => {
+    if (lifetime.disposed) return;
+    let id: string | null = target;
+    while (id !== null && !needsAllChanges && !dependencies.has(id)) {
+      dependencies.add(id);
+      const node = graph.getNode(id);
+      needsAllChanges = !node || node.components.instance !== undefined;
+      id = node?.parentId ?? null;
+    }
+  };
+  return {
+    read: (id: string) => readAgentCanvasGeometry(session, id, observe),
+    subscribe(listener: () => void) {
+      const off = session.subscribeEffectiveScene((dirty, origin, batch) => {
+        // A committed transform affects world geometry only for that node and its descendants.
+        // Keep structural, appearance and unknown canonical batches broad.
+        if ((origin === 'local' || batch?.transformOnly) && dirty && !needsAllChanges) {
+          let relevant = false;
+          for (const id of dirty) {
+            if (dependencies.has(id)) {
+              relevant = true;
+              break;
+            }
+          }
+          if (!relevant) return;
+        }
+        dependencies.clear();
+        needsAllChanges = false;
+        listener();
+      });
+      return () => {
+        off();
+        lifetime.dispose();
+      };
+    },
+  };
 }

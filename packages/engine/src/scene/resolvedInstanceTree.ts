@@ -1,3 +1,4 @@
+import { InstanceTreeHierarchy } from './InstanceTreeHierarchy';
 import { instanceContentAffine } from './instanceContentAffine';
 import {
   concatAffine,
@@ -55,6 +56,12 @@ export interface ResolvedClipRegion {
   readonly worldAffine: Affine2D;
 }
 
+/** Nearest inherited clip followed by its shared outer ancestors. */
+export interface ResolvedClipLink {
+  readonly parent: ResolvedClipLink | null;
+  readonly clip: ResolvedClipRegion;
+}
+
 export interface ResolveInstanceTreeInput {
   readonly pageId: string;
   readonly graph: SceneGraphLike;
@@ -96,6 +103,7 @@ export interface ResolvedInstanceTree {
 }
 
 export interface ResolvedInstanceLayerTarget extends ResolvedSceneTarget {
+  readonly clipAncestor: ResolvedClipLink | null;
   /** Authored overrides at this occurrence, already matched during expansion. */
   readonly directOverrides: readonly InstancePropertyOverride[];
   /** Actual selected source for this occurrence, including component-property swaps. */
@@ -107,6 +115,7 @@ export interface ResolvedInstanceLayerTarget extends ResolvedSceneTarget {
 }
 
 export interface KeyedResolvedInstanceTree extends ResolvedInstanceTree {
+  readonly hierarchy: InstanceTreeHierarchy;
   readonly layers: readonly ResolvedInstanceLayerTarget[];
 }
 
@@ -125,7 +134,6 @@ interface ComponentScopeBase {
 
 interface ComponentScope extends ComponentScopeBase {
   readonly pathPrefix: ComponentLayerPath;
-  readonly clipChain: readonly ResolvedClipRegion[];
 }
 
 interface OverridePathNode {
@@ -142,9 +150,8 @@ interface PersistentLayerPath {
   readonly overrides: OverridePathNode | undefined;
 }
 
-interface PersistentClipChain {
+interface PersistentClipChain extends ResolvedClipLink {
   readonly parent: PersistentClipChain | null;
-  readonly clip: ResolvedClipRegion;
   readonly length: number;
   readonly ownerKey: number;
   readonly ownerKind: 'physical' | 'variant';
@@ -478,15 +485,6 @@ function clipRegion(
     : undefined;
 }
 
-function appendClip(
-  chain: readonly ResolvedClipRegion[],
-  node: BaseNode,
-  worldAffine: Affine2D,
-): readonly ResolvedClipRegion[] {
-  const clip = clipRegion(node, worldAffine);
-  return clip ? [...chain, clip] : chain;
-}
-
 function componentDefinitions(
   scope: ComponentScopeBase,
 ): readonly ComponentPropertyDef[] {
@@ -630,9 +628,10 @@ export function resolveInstanceLayer(
     instanceWorld: effectiveInstanceRootWorldAffine(input.graph, effectiveRoot),
     pathPrefix: [],
     visible: effectiveRoot.components.appearance.visible,
-    clipChain: [],
   };
   let remaining = input.layerPath;
+  // Only the final target leaves this walk, so it can accumulate its own array.
+  const clips: ResolvedClipRegion[] = [];
   const activeVariants = new Set<string>();
 
   while (remaining.length > 0) {
@@ -655,7 +654,6 @@ export function resolveInstanceLayer(
     const traversedPath = [...scope.pathPrefix];
     let world = scope.instanceWorld;
     let visible = scope.visible;
-    let clips = scope.clipChain;
     let targetNode: BaseNode | undefined;
     for (const source of chain) {
       const logicalId = source.components.componentLayer?.id;
@@ -690,7 +688,8 @@ export function resolveInstanceLayer(
       visible = effective.components.appearance.visible;
       if (source.id === found.source.id) targetNode = effective;
       if (source.id !== found.source.id) {
-        clips = appendClip(clips, effective, world);
+        const clip = clipRegion(effective, world);
+        if (clip) clips.push(clip);
       }
     }
     if (targetNode === undefined) return undefined;
@@ -716,6 +715,8 @@ export function resolveInstanceLayer(
       nested,
     );
     if (nestedSource === undefined) return undefined;
+    const clip = clipRegion(found.source, world);
+    if (clip) clips.push(clip);
     scope = {
       ownerInstance: nested,
       source: nestedSource.source,
@@ -723,7 +724,6 @@ export function resolveInstanceLayer(
       instanceWorld: world,
       pathPrefix: completePath,
       visible,
-      clipChain: appendClip(clips, found.source, world),
     };
   }
   return undefined;
@@ -763,6 +763,7 @@ class InstanceTreeProjectionRejected extends Error {}
 
 interface MutableInstanceTreeWorkBudget {
   remaining: number;
+  readPageSize?: () => number;
 }
 
 const instanceTreeWorkBudgetState = new WeakMap<
@@ -775,7 +776,7 @@ const instanceTreeWorkBudgetState = new WeakMap<
 export function createInstanceTreeWorkBudget(
   maxWorkUnits = DEFAULT_INSTANCE_TREE_WORK_LIMIT,
 ): InstanceTreeWorkBudget {
-  const state = {
+  const state: MutableInstanceTreeWorkBudget = {
     remaining:
       Number.isSafeInteger(maxWorkUnits) && maxWorkUnits >= 0
         ? maxWorkUnits
@@ -783,11 +784,30 @@ export function createInstanceTreeWorkBudget(
   };
   const budget = {
     get remaining(): number {
+      includePageAllowance(state);
       return state.remaining;
     },
   };
   instanceTreeWorkBudgetState.set(budget, state);
   return budget;
+}
+
+/** Size an aggregate budget on demand. Small reads fit on every page, including
+ * projected pages whose exact node count would require materializing the view. */
+export function createPageInstanceTreeWorkBudget(
+  readNodeCount: () => number,
+): InstanceTreeWorkBudget {
+  const budget = createInstanceTreeWorkBudget();
+  instanceTreeWorkBudgetState.get(budget)!.readPageSize = readNodeCount;
+  return budget;
+}
+
+function includePageAllowance(state: MutableInstanceTreeWorkBudget): void {
+  if (!state.readPageSize) return;
+  const limit = instanceTreeWorkLimitForPage(state.readPageSize());
+  delete state.readPageSize;
+  if (Number.isSafeInteger(limit))
+    state.remaining += limit - DEFAULT_INSTANCE_TREE_WORK_LIMIT;
 }
 
 function defaultInstanceTreeWalkControl(
@@ -798,37 +818,29 @@ function defaultInstanceTreeWalkControl(
     createInstanceTreeWorkBudget(DEFAULT_INSTANCE_TREE_WORK_LIMIT);
   const state = instanceTreeWorkBudgetState.get(budget);
   const reject = (): never => {
-    if (state) state.remaining = 0;
+    if (state) {
+      state.remaining = 0;
+      delete state.readPageSize;
+    }
     throw new InstanceTreeProjectionRejected();
   };
   const requireState = (): MutableInstanceTreeWorkBudget => state ?? reject();
-  const charge = (units: number): void => {
+  const admit = (units: number): MutableInstanceTreeWorkBudget => {
     const current = requireState();
-    if (
-      !Number.isSafeInteger(current.remaining) ||
-      current.remaining < 0 ||
-      !Number.isSafeInteger(units) ||
-      units < 0 ||
-      units > current.remaining
-    ) {
-      reject();
+    if (!Number.isSafeInteger(units) || units < 0) reject();
+    if (units > current.remaining) {
+      includePageAllowance(current);
+      if (units > current.remaining) reject();
     }
+    return current;
+  };
+  const charge = (units: number): void => {
+    const current = admit(units);
     current.remaining -= units;
   };
   return {
     visit: () => charge(1),
-    preflight: (pending) => {
-      const current = requireState();
-      if (
-        !Number.isSafeInteger(pending) ||
-        pending < 0 ||
-        !Number.isSafeInteger(current.remaining) ||
-        current.remaining < 0 ||
-        pending > current.remaining
-      ) {
-        reject();
-      }
-    },
+    preflight: admit,
     allocate: charge,
     cycle: () => {
       throw new InstanceTreeProjectionRejected();
@@ -1196,7 +1208,11 @@ function projectWalkedInstanceLayout(
     }
     return true;
   });
-  if (!settled.converged) return undefined;
+  if (!settled.converged) {
+    // A refused solve is not a cycle; only geometry still moving is one.
+    if (!settled.rejected) control?.cycle();
+    return undefined;
+  }
 
   const rootProjected = nodes.get(0)! as InstanceNode;
   const originalWorlds = new Map<number, Affine2D>([
@@ -1450,6 +1466,7 @@ export function resolveInstanceTreeResult(
       get layerPath() { return readPath(path); },
       parentTarget: path.parent?.length ? targetFor(path.parent) : root.target,
       worldAffine,
+      clipAncestor: clipChain,
       get clipChain() { return readClips(clipChain); },
       activeVariant,
       componentSourcePageId,
@@ -1457,7 +1474,19 @@ export function resolveInstanceTreeResult(
       occurrenceKey: path.key,
       occurrenceParentKey: path.parent?.key ?? 0,
     }));
-    return { status: 'resolved', tree: { root, layers } };
+    // This immutable projection owns its linear-size edge index. Paint-only
+    // consumers never request it.
+    let hierarchy: InstanceTreeHierarchy | undefined;
+    return {
+      status: 'resolved',
+      tree: {
+        root,
+        layers,
+        get hierarchy() {
+          return (hierarchy ??= new InstanceTreeHierarchy(root, layers));
+        },
+      },
+    };
   } catch (error) {
     if (error instanceof InstanceTreeProjectionRejected) {
       return { status: 'rejected' };
@@ -1469,7 +1498,7 @@ export function resolveInstanceTreeResult(
 /** Compatibility adapter for ordinary interactive consumers. */
 export function resolveInstanceTree(
   input: ResolveInstanceTreeInput,
-): ResolvedInstanceTree | undefined {
+): KeyedResolvedInstanceTree | undefined {
   const result = resolveInstanceTreeResult(input);
   return result.status === 'resolved' ? result.tree : undefined;
 }

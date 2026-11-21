@@ -119,10 +119,11 @@ export class RenderCoreViewportPublisher {
     core.setProgramPointer(pointer.worldX, pointer.worldY, pointer.flags);
   }
 
-  reset(): void {
+  reset(scope: 'all' | 'chrome' = 'all'): void {
+    this.lastChrome = null;
+    if (scope === 'chrome') return;
     this.lastCamera = null;
     this.lastBackground = null;
-    this.lastChrome = null;
     this.lastProgramPointer = null;
   }
 }

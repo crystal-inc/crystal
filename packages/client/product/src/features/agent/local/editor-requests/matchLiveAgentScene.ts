@@ -1,52 +1,228 @@
 import {
   canonicalNumber,
+  childrenOf,
   documentEquals,
   fromWorkspaceRenderScope,
-  restrictToRenderScope,
+  nodesInDocumentOrder,
   type CrystalDocument,
 } from '@repo/crystal-format';
+import type { RasterSceneScope } from '@repo/design-render/rasterScene';
 import { normalizeTransformForWrite, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import { areValueSourcesMaterialized } from '@repo/workspace';
 import { measureDevWork } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 
+/** What an open canvas must hold for it to answer an agent request instead of an isolated scene. */
+export interface LiveSceneSource {
+  /** Whether the canvas document still holds the requested design. */
+  matches(): boolean;
+  /** The requested scope's canonical nodes, parents first. */
+  matchingNodes(): ReadonlyMap<string, BaseNode> | undefined;
+  /** The page the request places `id` on. */
+  pageOf(id: string): string | undefined;
+  /** The scope's page roots on `pageId`: the requested roots and the component sets they render. */
+  scopeRoots(pageId: string): readonly string[];
+  /** Every page the scope reaches; a capture pins the ones other than its own. */
+  readonly pages: readonly { readonly id: string }[];
+}
+
 /** Certify just the requested design. Reuse the comparison until this workspace changes. */
 export function agentSceneSourceMatcher(
-  canvas: CanvasSession,
-  source: CrystalDocument,
-  rootIds: readonly string[],
-) {
-  const scope = { rootIds };
-  const requestedScope = measureDevWork('agent.scene.scope-request', () =>
-    restrictToRenderScope(source, scope),
-  );
-  let matchedRevision: string | undefined;
-  let roundedAttributes = false;
-  const matches = () => {
+  canvas: Pick<CanvasSession, 'document'>,
+  scope: RasterSceneScope,
+  precision: 'exact' | 'geometry' = 'exact',
+): LiveSceneSource {
+  const requestedScope = scope.document;
+  let checkedRevision: string | undefined;
+  let matchedNodes: ReadonlyMap<string, BaseNode> | undefined;
+  const matchingNodes = () => {
     const revision = canvas.document.getRevision();
-    if (revision === matchedRevision) return true;
-    matchedRevision = undefined;
-    roundedAttributes = false;
+    if (revision === checkedRevision) return matchedNodes;
+    checkedRevision = revision;
+    matchedNodes = undefined;
+    let roundedAttributes = false;
     const current = measureDevWork('agent.scene.read-canvas-scope', () =>
       fromWorkspaceRenderScope(canvas.document, scope, () => {
         roundedAttributes = true;
-      }),
+      }, precision),
     );
     if (
+      roundedAttributes ||
       !measureDevWork('agent.scene.compare-scope', () =>
         documentEquals(current, requestedScope),
       )
     )
-      return false;
-    matchedRevision = revision;
-    return true;
+      return undefined;
+    // Import normalizes retained native transforms and re-resolves authored bindings.
+    const nodes = new Map<string, BaseNode>();
+    const boundNodes: { pageId: string; node: BaseNode }[] = [];
+    // Font registration and subset codepoint order follow a fresh materialization.
+    for (const requested of nodesInDocumentOrder(requestedScope)) {
+      const node = canvas.document.getPage(requested.pageId)?.sceneGraph.getNode(requested.id);
+      if (!node || !preservesRequestedTransform(node)) return undefined;
+      nodes.set(node.id, node);
+      if (isBound(node)) boundNodes.push({ pageId: requested.pageId, node });
+    }
+    if (nodes.size !== requestedScope.nodes.size) return undefined;
+    if (boundNodes.length && !areValueSourcesMaterialized(canvas.document, boundNodes)) return undefined;
+    matchedNodes = nodes;
+    return nodes;
   };
   return {
-    matches,
-    canBorrow: () => matches() && !roundedAttributes,
+    matches: () => matchingNodes() !== undefined,
+    matchingNodes,
+    pageOf: (id) => requestedScope.nodes.get(id)?.pageId,
+    scopeRoots: (pageId) => childrenOf(requestedScope, `page:${pageId}`),
     pages: requestedScope.pages,
-    scope: requestedScope,
   };
+}
+
+/**
+ * The request names the replica state it printed (`revision`). A canvas document at that same
+ * revision holds that design exactly, so its own scene answers without reading the request's
+ * text. Its scope is the open page only: a scope reaching another page is isolated instead.
+ */
+export function revisionSceneSource(
+  canvas: Pick<CanvasSession, 'document' | 'binding'>,
+  revision: string,
+  rootIds: readonly string[],
+): LiveSceneSource {
+  let resolved:
+    | { pageId: string; scope: LiveRevisionScope | undefined }
+    | undefined;
+  const matches = () => canvas.document.getRevision() === revision;
+  const scope = (): LiveRevisionScope | undefined => {
+    if (!matches() || !canvas.binding.isCurrent()) return undefined;
+    const page = canvas.binding.getPage();
+    // One revision is one state; only the bound page can change under it.
+    if (resolved?.pageId !== page.id)
+      resolved = {
+        pageId: page.id,
+        scope: measureDevWork('agent.scene.read-revision-scope', () =>
+          revisionScope(canvas.document, page.id, canvas.binding.getGraph(), rootIds),
+        ),
+      };
+    return resolved.scope;
+  };
+  return {
+    matches: () => scope() !== undefined,
+    matchingNodes: () => scope()?.nodes,
+    pageOf: (id) => {
+      const current = scope();
+      return current?.nodes.has(id) ? resolved?.pageId : undefined;
+    },
+    scopeRoots: (pageId) =>
+      resolved?.pageId === pageId ? (scope()?.roots ?? []) : [],
+    get pages() {
+      return resolved && scope() ? [{ id: resolved.pageId }] : [];
+    },
+  };
+}
+
+interface LiveRevisionScope {
+  readonly nodes: ReadonlyMap<string, BaseNode>;
+  readonly roots: readonly string[];
+}
+
+/**
+ * The requested page roots and every component set they render, walked over the live graph the
+ * way `projectRenderScope` walks a document. `undefined` when a root is not a page root of this
+ * page, a reference reaches a set on another page, or the scope holds what a fresh import of
+ * the same state would change (a retained transform, a bound value awaiting materialization).
+ */
+function revisionScope(
+  doc: CanvasSession['document'],
+  pageId: string,
+  graph: Pick<SceneGraphLike, 'getNode' | 'getChildIds'>,
+  rootIds: readonly string[],
+): LiveRevisionScope | undefined {
+  const nodes = new Map<string, BaseNode>();
+  const roots: string[] = [];
+  const bound: { pageId: string; node: BaseNode }[] = [];
+  let elsewhere: ReadonlySet<string> | undefined;
+  const otherPageSets = () => {
+    if (elsewhere) return elsewhere;
+    const ids = new Set<string>();
+    for (const page of doc.getPages())
+      if (page.id !== pageId)
+        for (const id of doc.componentRegistry.getComponentSetIds(page.id)) ids.add(id);
+    return (elsewhere = ids);
+  };
+  const pageRoot = (id: string): string | undefined => {
+    let node = graph.getNode(id);
+    const seen = new Set<string>();
+    while (node && node.parentId !== null) {
+      if (seen.has(node.id)) return undefined;
+      seen.add(node.id);
+      node = graph.getNode(node.parentId);
+    }
+    return node?.id;
+  };
+  const queue: string[] = [];
+  // Answers stay those of a fresh import, which normalizes a retained native transform.
+  let importable = true;
+  const include = (rootId: string) => {
+    if (nodes.has(rootId)) return;
+    roots.push(rootId);
+    queue.push(rootId);
+    while (queue.length) {
+      const id = queue.pop()!;
+      const node = graph.getNode(id);
+      if (!node || nodes.has(id)) continue;
+      importable &&= preservesRequestedTransform(node);
+      nodes.set(id, node);
+      if (isBound(node)) bound.push({ pageId, node });
+      const children = graph.getChildIds(id);
+      for (let index = children.length - 1; index >= 0; index--) queue.push(children[index]!);
+    }
+  };
+  for (const id of rootIds) {
+    if (graph.getNode(id)?.parentId !== null) return undefined;
+    include(id);
+  }
+  // Component references are ids inside the instance-related components. Follow each one that
+  // names a set on this page; one naming a set elsewhere needs the isolated scene.
+  for (const node of nodes.values()) {
+    for (const value of componentReferenceValues(node)) {
+      const target = graph.getNode(value);
+      if (target) {
+        const component = target.components.componentSet || target.components.componentVariant;
+        const root = component && pageRoot(value);
+        if (root) include(root);
+      } else if (otherPageSets().has(value)) return undefined;
+    }
+  }
+  if (!importable) return undefined;
+  if (bound.length && !areValueSourcesMaterialized(doc, bound)) return undefined;
+  return { nodes, roots };
+}
+
+const COMPONENT_REFERENCE_KEYS = [
+  'instance',
+  'instanceOverrides',
+  'componentProperties',
+  'componentPropertyDefs',
+] as const;
+
+function* componentReferenceValues(node: BaseNode): Generator<string> {
+  const pending: unknown[] = COMPONENT_REFERENCE_KEYS.map(
+    (key) => node.components[key],
+  );
+  while (pending.length) {
+    const value = pending.pop();
+    if (typeof value === 'string') yield value;
+    else if (Array.isArray(value)) pending.push(...value);
+    else if (value !== null && typeof value === 'object')
+      pending.push(...Object.values(value));
+  }
+}
+
+function isBound(node: BaseNode): boolean {
+  return (
+    !!node.components.valueSources ||
+    !!node.components.instanceOverrides?.properties.length
+  );
 }
 
 export function hasLivePreview(canvas: CanvasSession, pageId: string): boolean {
@@ -63,14 +239,18 @@ export function hasLivePreview(canvas: CanvasSession, pageId: string): boolean {
 
 export function areIndependentFrameRoots(
   graph: Pick<SceneGraphLike, 'getNode'>,
-  source: CrystalDocument,
+  source: CrystalDocument | Pick<LiveSceneSource, 'pageOf'>,
   pageId: string,
   roots: Iterable<string>,
 ): boolean {
+  const pageOf =
+    'pageOf' in source
+      ? (id: string) => source.pageOf(id)
+      : (id: string) => source.nodes.get(id)?.pageId;
   for (const id of roots) {
     const node = graph.getNode(id);
     if (
-      source.nodes.get(id)?.pageId !== pageId ||
+      pageOf(id) !== pageId ||
       node?.type !== 'frame' ||
       node.parentId !== null ||
       node.components.componentSet ||
@@ -84,35 +264,22 @@ export function areIndependentFrameRoots(
 /** Match the requested frames and their layout dependencies against the canonical page. */
 export function matchLiveAgentScene(
   canvas: CanvasSession,
-  source: CrystalDocument,
-  request: { pageId?: string; rootIds: readonly string[] },
+  request: Readonly<{ pageId?: string; rootIds: readonly string[]; document?: CrystalDocument }>,
   maxNodes: number,
+  source: LiveSceneSource,
 ) {
   if (!canvas.binding.isCurrent()) return;
   const page = canvas.binding.getPage();
   if (request.pageId !== undefined && request.pageId !== page.id) return;
   if (!request.rootIds.length) return;
+  if (request.document && request.document.nodes.size > maxNodes) return;
+  const nodes = source.matchingNodes();
+  if (!nodes || nodes.size > maxNodes || source.pages.length !== 1) return;
   const selected = new Set(request.rootIds);
   const graph = canvas.binding.getGraph();
   if (!areIndependentFrameRoots(graph, source, page.id, selected)) return;
   const roots = graph.getRootIds().filter((id) => selected.has(id));
-  const sourceMatcher = agentSceneSourceMatcher(canvas, source, roots);
-  const scoped = sourceMatcher.scope;
-  if (
-    scoped.nodes.size > maxNodes ||
-    scoped.pages.length !== 1 ||
-    !sourceMatcher.canBorrow()
-  )
-    return;
-  // An instance can depend on a component outside the selected frame. Every
-  // participating node must retain the same transform as a .crystal import.
-  const nodes = new Map<string, BaseNode>();
-  for (const id of scoped.nodes.keys()) {
-    const node = graph.getNode(id);
-    if (!node || !preservesRequestedTransform(node)) return;
-    nodes.set(id, node);
-  }
-  return { graph, roots, nodes, sourceMatcher };
+  return { graph, roots, nodes, sourceMatcher: source };
 }
 
 /** A retained native transform may have more precision than a .crystal import.

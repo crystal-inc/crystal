@@ -59,6 +59,8 @@ pub const TILE_POOL_BYTES: usize = 256 * 1024 * 1024;
 pub struct TexturePool<T> {
     /// Cached tile → its texture handle. Size is bounded by `capacity`.
     textures: HashMap<Tile, Option<T>>,
+    /// Allocated texture handles. Transparent coverage has no backing surface.
+    resident_textures: usize,
     /// VRAM budget in BYTES. The derived slot capacity is `budget_bytes / TILE_BYTES`.
     budget_bytes: usize,
     /// The viewport center tile used as the origin for farthest-eviction distance.
@@ -73,6 +75,7 @@ impl<T> TexturePool<T> {
     pub fn with_budget_bytes(budget_bytes: usize) -> Self {
         Self {
             textures: HashMap::new(),
+            resident_textures: 0,
             budget_bytes,
             viewport_center: (0, 0),
         }
@@ -111,7 +114,11 @@ impl<T> TexturePool<T> {
         if !self.contains(tile) {
             self.reclaim_slot();
         }
-        self.textures.entry(tile).or_default().get_or_insert_with(make)
+        self.textures.entry(tile).or_default().get_or_insert_with(|| {
+            let texture = make();
+            self.resident_textures += 1;
+            texture
+        })
     }
 
     /// Whether this tile has a drawable result, including known transparency.
@@ -125,7 +132,9 @@ impl<T> TexturePool<T> {
         if !self.contains(tile) {
             self.reclaim_slot();
         }
-        self.textures.insert(tile, None);
+        if self.textures.insert(tile, None).flatten().is_some() {
+            self.resident_textures -= 1;
+        }
     }
 
     /// Explicitly drop `tile`'s cached texture, returning the evicted handle if it
@@ -134,7 +143,11 @@ impl<T> TexturePool<T> {
     /// stale-factor texture showing outdated content is dropped immediately, not
     /// just LRU-aged. No-op (returns `None`) for an untracked tile.
     pub fn remove(&mut self, tile: Tile) -> Option<T> {
-        self.textures.remove(&tile).flatten()
+        let texture = self.textures.remove(&tile).flatten();
+        if texture.is_some() {
+            self.resident_textures -= 1;
+        }
+        texture
     }
 
     /// Drop EVERY cached texture handle. The handles are owned (a GPU `Surface` in
@@ -144,6 +157,7 @@ impl<T> TexturePool<T> {
     /// (same `(col,row)` + bake factor → the factor-only ghost-prune can't drop them).
     pub fn clear(&mut self) {
         self.textures.clear();
+        self.resident_textures = 0;
     }
 
     /// Read the cached handle for `tile`, if present.
@@ -171,7 +185,7 @@ impl<T> TexturePool<T> {
 
     /// GPU texture bytes. Known-transparent cells use only bounded map entries.
     pub fn byte_usage(&self) -> usize {
-        self.textures.values().filter(|entry| entry.is_some()).count() * TILE_BYTES
+        self.resident_textures * TILE_BYTES
     }
 
     /// Evict the cached tile farthest (Chebyshev) from the current viewport center.
@@ -187,11 +201,10 @@ impl<T> TexturePool<T> {
             .copied()
             .max_by_key(|&tile| (chebyshev(tile, center), tile.0, tile.1));
         victim.and_then(|victim| {
-            let surface = self.textures.remove(&victim);
             // METRICS (8a.1): one farthest-from-view eviction this frame. Pure
             // observability — same contract as the save-layer tally.
             crate::metrics::bump_evictions();
-            surface.expect("victim key was just read from the map")
+            self.remove(victim)
         })
     }
 
@@ -221,7 +234,9 @@ impl<T> TexturePool<T> {
     /// made room via [`reclaim_slot`]. Pairs with the recycle path so a reused
     /// surface re-enters the map under its new tile key.
     pub fn insert_directly(&mut self, tile: Tile, surface: T) {
-        self.textures.insert(tile, Some(surface));
+        if self.textures.insert(tile, Some(surface)).flatten().is_none() {
+            self.resident_textures += 1;
+        }
     }
 }
 
@@ -345,6 +360,24 @@ mod tests {
         // scheduler will reclassify it as uncached and re-rasterize it.
         p.acquire((0, 1), || 42);
         assert!(!p.contains(far), "evicted tile is uncached");
+    }
+
+    #[test]
+    fn byte_usage_tracks_surface_transitions_and_replacements() {
+        let mut p = TexturePool::with_budget_bytes(2 * TILE_BYTES);
+        p.mark_transparent((0, 0));
+        assert_eq!(p.byte_usage(), 0);
+        p.acquire((0, 0), || 1);
+        p.insert_directly((0, 0), 2);
+        assert_eq!(p.byte_usage(), TILE_BYTES);
+        p.mark_transparent((0, 0));
+        p.mark_transparent((0, 0));
+        p.insert_directly((0, 0), 3);
+        p.acquire((1, 0), || 4);
+        assert_eq!(p.reclaim_slot(), Some(4));
+        assert_eq!(p.byte_usage(), TILE_BYTES);
+        p.clear();
+        assert_eq!(p.byte_usage(), 0);
     }
 
     #[test]

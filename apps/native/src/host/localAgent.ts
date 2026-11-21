@@ -12,7 +12,7 @@ import {
   type LocalAgentEditorWorkObservation,
   type LocalAgentUpdatePart,
 } from '@repo/api-contracts/local-ai/helper';
-import { bytesToBase64, devTrace } from '@repo/shared';
+import { base64ToBytes, bytesToBase64, devTrace } from '@repo/shared';
 import {
   LocalAgentEditorRequestError,
   type LocalAgentHost,
@@ -69,14 +69,6 @@ function abortError(signal: AbortSignal): unknown {
 function encodePayload(bytes: Uint8Array, maxBytes: number): string {
   if (bytes.byteLength > maxBytes) throw agentError('TOO_LARGE');
   return bytesToBase64(bytes);
-}
-
-function base64ToBytes(value: string): Uint8Array {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++)
-    bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 /** A structurally valid helper envelope, or null. The payload's own fields are checked by kind. */

@@ -8,6 +8,7 @@ import { agentCanvasCapture } from './scripts/dev/agentCanvasCapture';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
+import { watchWorkspaceSourcesPlugin } from '../../scripts/watch-workspace-sources.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -120,6 +121,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    watchWorkspaceSourcesPlugin(workspaceRoot),
     agentFunctionTimings(workspaceRoot),
     agentCanvasCapture(),
     analyticsSymbolsPlugin(),

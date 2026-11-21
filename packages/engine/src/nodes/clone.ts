@@ -9,8 +9,7 @@ import {
 import * as Y from 'yjs';
 import {
   cloneTextDocFragment,
-  hydrateTextFragment,
-  textFragmentToPmJson,
+  copyTextDocFragmentInto,
 } from './text/textDocFragment';
 import { cloneBehaviorParam } from './behavior';
 import {
@@ -62,9 +61,10 @@ export function cloneNodeSnapshot(nodes: readonly BaseNode[]): BaseNode[] {
   let document: Y.Doc | undefined;
   const copyText = (source: Y.XmlFragment): Y.XmlFragment => {
     document ??= new Y.Doc();
-    const target = document.getXmlFragment(String(document.share.size));
-    hydrateTextFragment(target, textFragmentToPmJson(source));
-    return target;
+    return copyTextDocFragmentInto(
+      document.getXmlFragment(String(document.share.size)),
+      source,
+    );
   };
   return nodes.map((node) =>
     cloneNodeWithIdentity(node, identity, node.id, copyText),

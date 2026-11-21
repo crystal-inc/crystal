@@ -4790,10 +4790,8 @@ fn program_fill_on_text_is_reported_once() {
     assert_eq!(reports, vec![(3, "a program fill on text draws nothing")]);
 }
 
-/// Program state lives on the GPU the live tiles draw with: a canvas without a
-/// GPU context (a raster scratch, the phantom probe, a picture recording)
-/// never allocates or advances it, so its buffers can never be a raster
-/// allocation a GPU tile later reuses.
+/// An auxiliary paint without a presentation device can sample existing
+/// state, but only the live GPU device can allocate its buffers.
 #[test]
 fn a_raster_canvas_never_allocates_or_steps_program_state() {
     use crate::render::programs::{
@@ -4855,4 +4853,80 @@ fn a_raster_canvas_never_allocates_or_steps_program_state() {
     assert_eq!(read_px(&mut surface, 50, 30)[3], 0, "no state, nothing drawn");
     assert_eq!(store.state_count(), 0);
     assert_eq!(store.state_step_count(), 0);
+}
+
+/// A raster presentation samples a CPU copy of each state: one readback per
+/// simulation step, however many tiles and presentations draw that step.
+#[test]
+fn a_raster_presentation_reads_each_state_step_back_once() {
+    use crate::render::programs::{
+        LivePrograms, PassDef, ProgramDef, ProgramFrame, ProgramStore, Role,
+    };
+    let mut store = ProgramStore::default();
+    store
+        .register(
+            3,
+            ProgramDef {
+                role: Role::Fill,
+                source: "half4 main(float2 p) { return state.eval(p * bufSize / size); }".into(),
+                inputs: Vec::new(),
+                pass: Some(PassDef {
+                    source: "half4 main(float2 p) { return half4(1, 0, 0, 1); }".into(),
+                    resolution_scale: 1.0,
+                }),
+                bleed: 0.0,
+            },
+        )
+        .unwrap();
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Rect,
+        x: 10.0,
+        y: 10.0,
+        w: 100.0,
+        h: 40.0,
+        fills: vec![Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Program {
+                wire_id: 3,
+                knobs: Vec::new(),
+            },
+        }],
+        ..Shape::default()
+    });
+    let vp = test_viewport();
+    let mut device = surfaces::raster_n32_premul((16, 16)).unwrap();
+    let mut present = |store: &mut ProgramStore, frame: u64| {
+        let programs = LivePrograms::new(store, ProgramFrame { frame, ..Default::default() })
+            .with_raster_presentation(device.canvas());
+        for _ in 0..2 {
+            let mut tile = surfaces::raster_n32_premul((512, 512)).unwrap();
+            paint_tile(
+                tile.canvas(),
+                (0, 0),
+                0,
+                &pool,
+                &Modifiers::new(),
+                &vp,
+                &crate::render::images::EmptyImageProvider,
+                &crate::render::instances::EmptyInstanceProvider,
+                &crate::render::text::EmptyTextLayoutProvider,
+                &programs,
+                crate::render::lod::lod_flags_for(vp.scale),
+                false,
+                None,
+            );
+            assert_eq!(read_px(&mut tile, 50, 30), [255, 0, 0, 255], "the state is drawn");
+        }
+    };
+    present(&mut store, 1);
+    present(&mut store, 1);
+    assert_eq!(store.state_step_count(), 1);
+    assert_eq!(store.state_readback_count(), 1);
+    present(&mut store, 2);
+    assert_eq!(store.state_step_count(), 2);
+    assert_eq!(store.state_readback_count(), 2);
 }

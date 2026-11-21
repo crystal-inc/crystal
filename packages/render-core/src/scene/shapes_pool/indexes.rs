@@ -4,6 +4,12 @@
 use super::{has_visible_effect, has_visible_image_fill, Kind, Shape, ShapesPool, ROOT_PARENT};
 use std::collections::{HashMap, HashSet};
 
+#[cfg(test)]
+thread_local! {
+    /// Ancestor hops taken by `would_create_parent_cycle` on this thread.
+    pub(crate) static CYCLE_WALK_HOPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Close changed subtrees over reverse instance uses. A retained fact root is
 /// still a dependency even after its last external instance has been detached.
 /// Scene edits, resource invalidation and screen-only reveals use the same closure.
@@ -180,6 +186,14 @@ impl ShapesPool {
         if new_parent_id == child_id {
             return true;
         }
+        // A chain reaches `child_id` only through a node parented to it, and the
+        // guard keeps every existing link acyclic: a childless node or an
+        // unchanged link answers without the O(depth) walk (bulk loads stay linear).
+        if self.children_of(child_id).is_empty()
+            || self.get(child_id).is_some_and(|shape| shape.parent == new_parent_id)
+        {
+            return false;
+        }
         let mut current = new_parent_id;
         let mut hops = 0usize;
         while current != ROOT_PARENT {
@@ -194,6 +208,8 @@ impl ShapesPool {
             }
             current = shape.parent;
             hops += 1;
+            #[cfg(test)]
+            CYCLE_WALK_HOPS.with(|count| count.set(count.get() + 1));
         }
         false
     }

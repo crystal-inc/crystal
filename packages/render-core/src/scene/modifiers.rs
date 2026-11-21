@@ -149,6 +149,7 @@ fn clamp_skew(v: f32) -> f32 {
 #[derive(Clone, Default)]
 pub struct Modifiers {
     revision: u64,
+    membership_revision: u64,
     translation_group_membership_revision: u64,
     translations: HashMap<u32, (f32, f32)>,
     translation_group: Option<TranslationGroup>,
@@ -214,7 +215,11 @@ impl Modifiers {
 
     /// Record a translation overlay for `id`. Last-write-wins.
     pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool {
-        let changed = self.translations.insert(id, (tx, ty)) != Some((tx, ty));
+        let previous = self.translations.insert(id, (tx, ty));
+        self.membership_revision = self
+            .membership_revision
+            .wrapping_add(u64::from(previous.is_none()));
+        let changed = previous != Some((tx, ty));
         self.revision = self.revision.wrapping_add(u64::from(changed));
         changed
     }
@@ -241,6 +246,9 @@ impl Modifiers {
             .as_ref()
             .is_none_or(|current| current.ids != next.ids);
         self.translation_group = Some(next);
+        self.membership_revision = self
+            .membership_revision
+            .wrapping_add(u64::from(membership_changed));
         self.revision = self.revision.wrapping_add(u64::from(changed));
         self.translation_group_membership_revision = self
             .translation_group_membership_revision
@@ -289,6 +297,16 @@ impl Modifiers {
         )
     }
 
+    pub(crate) fn active_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.active_translation_roots()
+            .chain(self.boxes.keys().copied())
+            .chain(self.corners.keys().copied())
+    }
+
+    pub(crate) fn membership_revision(&self) -> u64 {
+        self.membership_revision
+    }
+
     /// Record a full-box override for `id` (resize / rotate / scale gesture).
     /// Replaces the shape's x/y/w/h/rotation/skew/flip in `effective_local`; an
     /// active translation overlay still adds on top. Last-write-wins. `w`/`h`
@@ -316,7 +334,11 @@ impl Modifiers {
             skew: clamp_skew(skew),
             flip_horizontal,
         };
-        let changed = self.boxes.insert(id, next) != Some(next);
+        let previous = self.boxes.insert(id, next);
+        self.membership_revision = self
+            .membership_revision
+            .wrapping_add(u64::from(previous.is_none()));
+        let changed = previous != Some(next);
         self.revision = self.revision.wrapping_add(u64::from(changed));
         changed
     }
@@ -324,7 +346,11 @@ impl Modifiers {
     /// Record a corner-radius override for `id` (`[tl, tr, br, bl]`).
     /// Last-write-wins.
     pub fn set_corner(&mut self, id: u32, radii: [f32; 4]) -> bool {
-        let changed = self.corners.insert(id, radii) != Some(radii);
+        let previous = self.corners.insert(id, radii);
+        self.membership_revision = self
+            .membership_revision
+            .wrapping_add(u64::from(previous.is_none()));
+        let changed = previous != Some(radii);
         self.revision = self.revision.wrapping_add(u64::from(changed));
         changed
     }
@@ -437,6 +463,7 @@ impl Modifiers {
             .collect();
         if !ids.is_empty() {
             self.revision = self.revision.wrapping_add(1);
+            self.membership_revision = self.membership_revision.wrapping_add(1);
         }
         self.translation_group_membership_revision = self
             .translation_group_membership_revision

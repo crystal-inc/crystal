@@ -2,6 +2,11 @@ import {
   prepareLiveLookScene,
   type LocalLookScene,
 } from './prepareLiveLookScene';
+import {
+  agentSceneSourceMatcher,
+  revisionSceneSource,
+  type LiveSceneSource,
+} from './matchLiveAgentScene';
 import { collectLookPrograms } from './collectLookPrograms';
 import {
   LOCAL_AGENT_RENDER_RESULT_LIMITS,
@@ -13,10 +18,10 @@ import {
 import {
   parse,
   referencedImageKeys,
-  type CrystalDocument,
 } from '@repo/crystal-format';
 import {
-  buildRasterScene,
+  materializeRasterScene,
+  prepareRasterSceneScope,
   rootPaintsNothing,
   sceneImageKeys,
   subtreeIds,
@@ -102,8 +107,8 @@ const failure = (
 
 /**
  * Draw the requested design using the editor's font residency and canonical layout.
- * A current, matching canvas can export independent frames directly. Other scopes
- * render in isolation from the request-owned document.
+ * A canvas at the request's revision, or one matching its text, exports independent
+ * frames directly. Other scopes render in isolation from the request-owned document.
  */
 export async function renderLocalLook(
   request: RenderRequest,
@@ -129,7 +134,6 @@ export async function renderLocalLook(
   };
   const provider = deps.provider;
   if (!provider) throw canvasNotReady();
-  work.start('parse', 'sync');
   const checked = LocalAgentEditorRequestSchema.safeParse(request);
   if (!checked.success)
     return failure(
@@ -141,13 +145,116 @@ export async function renderLocalLook(
         : 'render-failed',
       'invalid request-owned render resources',
     );
+  const canvas = deps.liveCanvas;
+  const canCapture =
+    canvas?.document.id === request.documentId &&
+    !!canvas.getEngine() &&
+    !!canvas.getExportChannel()?.exportSelection;
+  // At the helper's revision the open canvas holds the request; no text is read.
+  if (canCapture && request.revision !== undefined) {
+    work.start('build', 'sync');
+    const source = revisionSceneSource(canvas, request.revision, request.rootIds);
+    const candidate = measureDevWork(
+      'agent.look.prepare-live',
+      () =>
+        prepareLiveLookScene(
+          canvas,
+          request,
+          LOCAL_LOOK_MAX_NODES,
+          source,
+          canvas.document.programs,
+        ),
+      () => ({ roots: request.rootIds.length }),
+    );
+    work.end(candidate ? 'completed' : 'failed');
+    const supplied = candidate && suppliedImages(request, new Set(sceneImageKeys(candidate.graph)));
+    if (candidate && supplied instanceof Map) {
+      tracePhase('prepare-revision');
+      return captureLookScene(candidate, {
+        request,
+        deps,
+        liveSource: () => source,
+        suppliedImages: supplied,
+        work,
+        tracePhase,
+      }, canvas);
+    }
+    // The request's own text decides what an image it supplies may be.
+    await candidate?.dispose();
+  }
+  work.start('parse', 'sync');
   deps.signal?.throwIfAborted();
   const parsed = parse(request.crystal, { mode: 'lenient' });
   work.end();
   tracePhase('parse');
   work.start('resources', 'sync', { itemCount: request.images?.length ?? 0 });
-  const referenced = referencedImageKeys(parsed.doc);
-  const suppliedImages = new Map<string, Uint8Array>();
+  const supplied = suppliedImages(request, referencedImageKeys(parsed.doc));
+  if (!(supplied instanceof Map)) return supplied;
+  work.end('completed', {
+    byteCount: [...supplied.values()].reduce(
+      (total, bytes) => total + bytes.byteLength,
+      0,
+    ),
+  });
+  const canPrepareLive = canCapture && parsed.diagnostics.length === 0;
+  work.start('build', canPrepareLive ? 'sync' : 'async');
+  const scope = prepareRasterSceneScope(parsed.doc, request);
+  const sourceMatcher = canvas?.document.id === request.documentId
+    ? agentSceneSourceMatcher(canvas, scope)
+    : undefined;
+  const context = {
+    request,
+    deps,
+    // Isolated preparation can discard unpainted or unavailable roots. Only that
+    // reduced selection needs its own dependency closure.
+    liveSource: (roots: readonly string[]) =>
+      sourceMatcher &&
+      (sameMembers(roots, scope.rootIds)
+        ? sourceMatcher
+        : agentSceneSourceMatcher(
+            canvas!,
+            prepareRasterSceneScope(scope.document, { rootIds: [...roots] }),
+          )),
+    suppliedImages: supplied,
+    work,
+    tracePhase,
+  };
+  const candidate = canPrepareLive && sourceMatcher
+    ? measureDevWork(
+        'agent.look.prepare-live',
+        () =>
+          prepareLiveLookScene(
+            canvas,
+            scope,
+            LOCAL_LOOK_MAX_NODES,
+            sourceMatcher,
+            { get: (id) => scope.document.programs?.get(id) },
+          ),
+        () => ({ nodes: parsed.doc.nodes.size, roots: request.rootIds.length }),
+      )
+    : undefined;
+  if (candidate) {
+    work.end();
+    return captureLookScene(candidate, context, canvas);
+  }
+  if (canPrepareLive) work.start('build', 'async');
+  const built = await materializeRasterScene(scope, LOCAL_LOOK_MAX_NODES);
+  work.end(built.ok ? 'completed' : 'failed');
+  if (!built.ok) return failure(built.reason, built.detail);
+  const { scene } = built;
+  return captureLookScene(
+    { ...scene, programs: scene.workspace.programs },
+    context,
+    canvas,
+  );
+}
+
+/** The image bytes a request supplies, each referenced by its design and true to its key. */
+function suppliedImages(
+  request: RenderRequest,
+  referenced: ReadonlySet<string>,
+): Map<string, Uint8Array> | LocalAgentRenderResult {
+  const supplied = new Map<string, Uint8Array>();
   for (const resource of request.images ?? []) {
     if (!referenced.has(resource.key))
       return failure(
@@ -162,64 +269,14 @@ export async function renderLocalLook(
       computeImageHash(bytes) !== resource.key
     )
       return failure('render-failed', 'request-owned image checksum mismatch');
-    suppliedImages.set(resource.key, bytes);
+    supplied.set(resource.key, bytes);
   }
-  work.end('completed', {
-    byteCount: [...suppliedImages.values()].reduce(
-      (total, bytes) => total + bytes.byteLength,
-      0,
-    ),
-  });
-  const context = {
-    request,
-    deps,
-    source: parsed.doc,
-    suppliedImages,
-    work,
-    tracePhase,
-  };
-  const canvas = deps.liveCanvas;
-  const canPrepareLive =
-    canvas?.document.id === request.documentId &&
-    !!canvas.getEngine() &&
-    !!canvas.getExportChannel()?.exportSelection &&
-    parsed.diagnostics.length === 0;
-  if (canPrepareLive) work.start('build', 'sync');
-  const candidate = canPrepareLive
-    ? measureDevWork(
-        'agent.look.prepare-live',
-        () =>
-          prepareLiveLookScene(
-            canvas,
-            parsed.doc,
-            request,
-            LOCAL_LOOK_MAX_NODES,
-          ),
-        () => ({ nodes: parsed.doc.nodes.size, roots: request.rootIds.length }),
-      )
-    : undefined;
-  if (candidate) {
-    work.end();
-    const result = await captureLookScene(candidate, context, canvas);
-    if (result && (result.ok || deps.signal?.aborted)) return result;
-    deps.signal?.throwIfAborted();
-  }
-  work.start('build', 'async');
-  const built = await buildRasterScene(parsed.doc, {
-    ...(request.pageId === undefined ? {} : { pageId: request.pageId }),
-    rootIds: request.rootIds,
-    maxNodes: LOCAL_LOOK_MAX_NODES,
-  });
-  work.end(built.ok ? 'completed' : 'failed');
-  if (!built.ok) return failure(built.reason, built.detail);
-  const { scene } = built;
-  const result = await captureLookScene(
-    { ...scene, programs: scene.workspace.programs },
-    context,
-    candidate ? undefined : canvas,
-  );
-  if (!result) throw new Error('Request-owned raster scene did not render');
-  return result;
+  return supplied;
+}
+
+function sameMembers(left: readonly string[], right: readonly string[]): boolean {
+  const members = new Set(left);
+  return members.size === new Set(right).size && right.every((id) => members.has(id));
 }
 
 async function captureLookScene(
@@ -227,20 +284,21 @@ async function captureLookScene(
   {
     request,
     deps,
-    source,
+    liveSource,
     suppliedImages,
     work,
     tracePhase,
   }: {
     request: RenderRequest;
     deps: LocalLookDeps;
-    source: CrystalDocument;
+    /** What certifies the open canvas for these selected roots, when it may draw them. */
+    liveSource: (roots: readonly string[]) => LiveSceneSource | undefined;
     suppliedImages: ReadonlyMap<string, Uint8Array>;
     work: ReturnType<typeof localAgentEditorWork>;
     tracePhase: (phase: string) => void;
   },
   canvas: CanvasSession | undefined,
-): Promise<LocalAgentRenderResult | null> {
+): Promise<LocalAgentRenderResult> {
   tracePhase('build-scene');
   devTrace('design-agent.look-scene-prepared', () => ({
     source: scene.live ? 'open-canvas' : 'request',
@@ -384,22 +442,24 @@ async function captureLookScene(
       };
       // The canvas reports no program it refused, so a look that uses programs is drawn in an
       // isolated session, which reports each one (`program-not-drawn:` diagnostics).
-      const live =
+      const expected =
         !usesPrograms &&
         canvas?.document.id === request.documentId &&
         missingImages.length === 0 &&
         fonts.missing.length === 0 &&
         (request.images ?? []).every((image) => isStoredImageKey(image.key))
-          ? await captureLiveLook(
-              rasterRequest,
-              source,
-              canvas,
-              deps.pngComposer,
-              deps.observer,
-              scene.live?.sourceMatcher,
-            )
-          : null;
-      if (scene.live && !live) return null;
+          ? (scene.live?.source ?? liveSource(selectedRoots))
+          : undefined;
+      // A miss renders this scene in isolation: a prepared live snapshot is already certified.
+      const live = expected
+        ? await captureLiveLook(
+            rasterRequest,
+            expected,
+            canvas!,
+            deps.pngComposer,
+            deps.observer,
+          )
+        : null;
       tracePhase(live ? 'capture-live' : 'capture-isolated');
       rendered = live
         ? { ok: true, artifact: live }

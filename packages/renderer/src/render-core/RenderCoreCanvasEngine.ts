@@ -424,7 +424,7 @@ export class RenderCoreCanvasEngine {
       this.markNodesDirty(nodeIds, source ?? 'fonts'),
     requestSceneStreamFrame: () =>
       this.frameDriver.signalStateChange('scene-stream'),
-    resetPushMemory: () => this.viewportPublisher.reset(),
+    resetPushMemory: (scope) => this.viewportPublisher.reset(scope),
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
     resolveAssetBytes: (key) => this.assetByteResolver?.(key) ?? null,

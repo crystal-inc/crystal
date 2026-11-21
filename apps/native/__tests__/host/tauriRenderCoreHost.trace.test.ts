@@ -21,6 +21,7 @@ import {
   createTauriRenderCoreHost,
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
+import frameReplies from '../../fixtures/frame-commit-reply-rust-pack.json';
 import { inertTextMeasurement } from './_inertTextMeasurement';
 
 const flush = (): Promise<void> =>
@@ -284,7 +285,8 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
   it.each(['trace', 'e2e'] as const)('binds a settled input to the exact native present in %s', async (mode) => {
     vi.stubEnv('VITE_E2E', mode === 'e2e' ? 'true' : 'false');
     vi.spyOn(performance, 'now').mockReturnValue(118);
-    const reply = presentedReply(7, 12, 3);
+    const packed = frameReplies.cases.find((entry) => entry.name === 'presented-safe-max')!;
+    const reply = Uint8Array.from(packed.hex.match(/../g)!, (byte) => Number.parseInt(byte, 16));
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
     const { recorder, contexts } = traceHarness();
     const probe = new InputLatencyProbe();
@@ -338,11 +340,13 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
         kind: 'confirmed',
         confirmation: 'presented-frame',
         inputSeq: 7,
-        frameId: 44,
+        frameId: Number.MAX_SAFE_INTEGER,
+        containedInputSeq: 9,
+        demand: 'fresh',
         sceneRevision: 12,
         viewportRevision: 3,
         inputMs: 100,
-        nativePresentedAtMs: 6,
+        nativePresentedAtMs: 118,
         receiptUpperBoundMs: 18,
         absoluteLatencyEligible: false,
       },

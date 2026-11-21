@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { asPureReference } from '@repo/engine/tokens';
 import {
-  useSceneWithVersion,
+  useSceneGraph,
   useSelectedIds,
 } from '@/features/editor/core/hooks';
+import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 /**
  * The Token paths currently bound anywhere on the selection — what the panel
@@ -19,12 +21,22 @@ import {
  */
 export function useAppliedTokenPaths(): ReadonlySet<string> {
   const selectedIds = useSelectedIds();
-  const { getNode, version } = useSceneWithVersion();
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const revision = useSceneDependencyRevision(
+    doc,
+    graph,
+    [...selectedIds].join('\n'),
+    (dependencies) => {
+      for (const id of selectedIds) dependencies.nodes.add(id);
+    },
+    true,
+  );
 
   return useMemo(() => {
     const applied = new Set<string>();
     for (const id of selectedIds) {
-      const sources = getNode(id)?.components.valueSources?.sources;
+      const sources = graph?.getNode(id)?.components.valueSources?.sources;
       if (!sources) continue;
       for (const entry of Object.values(sources)) {
         // A binding is a source that is a PURE reference. One that merely
@@ -36,9 +48,7 @@ export function useAppliedTokenPaths(): ReadonlySet<string> {
       }
     }
     return applied;
-    // `version` stands in for the scene's mutable contents: `getNode` is stable
-    // across edits, so without it a binding written to a selected node would
-    // not re-run this.
+    // `revision` stands in for the selected nodes' mutable contents.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIds, getNode, version]);
+  }, [selectedIds, graph, revision]);
 }

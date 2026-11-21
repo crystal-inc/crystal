@@ -88,7 +88,7 @@ pub(super) fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f
 /// Relative epsilon for "the zoom scale didn't change this frame". Compared as
 /// `(new / last).ln().abs()` so the threshold is scale-invariant (a 0.5% step
 /// counts as stable at scale 0.1 and at scale 4 alike). A continuous zoom sweep
-/// moves the scale far more than this each frame, so `render_settle_frames` stays 0.
+/// moves the scale far more than this each frame, so `zoom_motion` never rests.
 const SCALE_STABLE_EPS: f32 = 0.005;
 
 /// Max blit UPSCALE before a re-tile is forced MID-SWEEP (not waiting for the zoom
@@ -428,22 +428,20 @@ impl RenderState {
 
     /// Run one timesliced frame: schedule dirty/visible-uncached tiles, paint as
     /// many as the budget allows into per-tile GPU surfaces, then blit every
-    /// visible tile onto the screen. Returns [`FrameType::Full`] (schedule drained)
-    /// or [`FrameType::Partial`] (budget hit; the continuation is carried to the
-    /// next call).
+    /// visible tile onto the screen. Returns [`FrameType::Partial`] when raster
+    /// work, resources or camera settling require another render.
     ///
     /// The `clock` is injected: the wasm shim passes its `emscripten_get_now()`
     /// monotonic clock (which advances DURING this synchronous call, making the
     /// timeslice budget check live); a native driver passes an `Instant`-based one.
     pub fn render(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
-        // A logical frame begins when the previous one finished; a `Partial`
-        // render continues it.
+        // Raster slices of one program frame share their inputs. The host
+        // can also request another pass just to track camera motion.
         let opens_program_frame = !self.program_frame_open;
         if opens_program_frame {
             self.program_frame_id = self.program_frame_id.wrapping_add(1);
-            self.program_frame_open = true;
             // Sampled once per logical frame: every tile of it, across its
-            // `Partial` renders, draws the same instant.
+            // raster slices, draws the same instant.
             // The injected clock, not the wall clock, so a host (or a test)
             // decides what time it is. A clock that runs back reads as 0.
             let now_ms = clock.now_ms();
@@ -459,16 +457,10 @@ impl RenderState {
             moved
         };
         let frame = self.render_pass(budget_ms, clock, opens_program_frame, pointer_moved);
-        if frame == FrameType::Full {
-            self.program_frame_open = false;
-            // Something applied while this logical frame was open may have
-            // changed what is on screen: count again now, at its completion,
-            // rather than switch generations mid-frame. Nothing repaints here;
-            // an animating program found brings the next logical frame, which
-            // repaints it, and a pointer program counted wakes on the pointer.
-            if self.program_pointer_unsettled {
-                self.recount_live_programs();
-            }
+        if !self.program_frame_open && self.program_pointer_unsettled {
+            // An edit during the frame may have changed which programs are visible.
+            // Recount after painting so the host can schedule the next animation.
+            self.recount_live_programs();
         }
         frame
     }
@@ -510,6 +502,53 @@ impl RenderState {
         // what's new, the order is fixed by data deps.
         let frame_start_ms = clock.now_ms();
         state.animation_frame_ms = frame_start_ms;
+        let growth_changed = state.growth_inputs_pending;
+        if growth_changed {
+            state
+                .animation_player
+                .growth
+                .replace(&state.chrome.frame_growth, frame_start_ms);
+            state.growth_inputs_pending = false;
+        }
+        if !state.chrome.frame_growth.tracks.is_empty() || growth_changed {
+            let area = crate::tiles::grid::TileGrid::index_range(&screen_world_rect(
+                &state.content_viewport(),
+            ));
+            let (pose_changed, finished) = state.animation_player.growth.sample(
+                &state.chrome.scene_reveals,
+                frame_start_ms,
+                |row| {
+                    let onscreen = |id| {
+                        state
+                            .grid
+                            .tiles_of(id)
+                            .is_some_and(|tiles| !tiles.intersection(&area).is_empty())
+                    };
+                    onscreen(row.id)
+                        || crate::render::paint::SceneRevealPlan::new(
+                            &state.pool,
+                            std::slice::from_ref(row),
+                        )
+                        .affects(onscreen)
+                },
+            );
+            if pose_changed && state.pool.effect_node_count() > 0 {
+                state
+                    .program_effect_occurrences
+                    .get_mut()
+                    .discard_revealed();
+            }
+            if finished
+                && state
+                    .animation_player
+                    .growth
+                    .reveals(&state.chrome.scene_reveals)
+                    .is_empty()
+            {
+                state.scene_reveal_region.clear();
+                state.scene_presentation.finish();
+            }
+        }
         if state.animation_instances_pending {
             state
                 .animation_player
@@ -519,6 +558,7 @@ impl RenderState {
 
         // All modifier setters share one reverse-use closure before providers and
         // tile scheduling can consume cached variant pixels.
+        state.variant_bounds.get_mut().prepare_overlays(&state.pool, &state.modifiers);
         state.prepare_pending_modifiers_for_frame();
 
         // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
@@ -562,19 +602,13 @@ impl RenderState {
         }
         let viewport_engaged =
             state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES;
-        if presence_motion {
-            state.fast_presence_idle_frames = 0;
-        } else {
-            state.fast_presence_idle_frames = state.fast_presence_idle_frames.saturating_add(1);
-        }
-        if viewport_engaged {
-            state.fast_viewport_idle_frames = 0;
-        } else {
-            state.fast_viewport_idle_frames = state.fast_viewport_idle_frames.saturating_add(1);
-        }
+        let now_ms = clock.now_ms();
+        let settle_clock = state.settle_clock;
+        state.presence_motion.observe(presence_motion, now_ms);
+        state.viewport_motion.observe(viewport_engaged, now_ms);
         let interacting = state.fast_mode_override.unwrap_or(
-            state.fast_presence_idle_frames < FAST_MODE_IDLE_FRAMES
-                || state.fast_viewport_idle_frames < FAST_MODE_IDLE_FRAMES,
+            state.presence_motion.active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms)
+                || state.viewport_motion.active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms),
         );
         // TEST-ONLY mirror of the fast-mode decision (see the field doc).
         state.last_interacting_for_test = interacting;
@@ -609,33 +643,23 @@ impl RenderState {
         // (a pan, which keeps pushing `set_viewport`, was the only thing that
         // unfroze it: the "re-tile happens on pan, not zoom" bug). Advance a
         // RENDER-frame counter instead, so a settled-but-stale view re-tiles with no
-        // further viewport events. The loop is kept awake to RUN these frames by the
-        // `retile_owed` Partial below.
+        // further viewport events. A tick-clock host is kept awake to RUN these
+        // frames by the `retile_owed` Partial below; a quiet-time host wakes at
+        // `settle_due_ms` instead.
         let scale_stable_vs_render = if state.last_render_scale > 0.0 && state.viewport.scale > 0.0
         {
             (state.viewport.scale / state.last_render_scale).ln().abs() < SCALE_STABLE_EPS
         } else {
             (state.viewport.scale - state.last_render_scale).abs() < SCALE_STABLE_EPS
         };
-        let now_ms = clock.now_ms();
-        if scale_stable_vs_render {
-            state.render_settle_frames = state.render_settle_frames.saturating_add(1);
-        } else {
-            state.render_settle_frames = 0;
+        if !scale_stable_vs_render {
             state.last_render_scale = state.viewport.scale;
-            state.last_scale_change_ms = now_ms;
         }
-        if now_ms < state.last_scale_change_ms {
-            // A clock that went back (a host restarted its clock) restarts the
-            // quiet window rather than leaving it unreachable.
-            state.last_scale_change_ms = now_ms;
-        }
-        state.zoom_settled = state.render_settle_frames >= SETTLE_FRAMES
-            && (state.zoom_settle_quiet_ms <= 0.0
-                || now_ms - state.last_scale_change_ms >= state.zoom_settle_quiet_ms);
+        state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
+        state.zoom_settled = !state.zoom_motion.active(settle_clock, SETTLE_FRAMES, now_ms);
 
         // EAGER ZOOM RE-TILING. During a continuous sweep the scale
-        // moves every frame so `render_settle_frames` stays 0 → blit-only (~9 ms/
+        // moves every frame so `zoom_motion` never rests → blit-only (~9 ms/
         // frame). The MOMENT the user pauses (≥ SETTLE_FRAMES stable RENDER frames)
         // AND the baked tiles have drifted from the live scale (`retile_needed`, any
         // ~1 % zoom — not the old 2× band gate that left a small zoom permanently
@@ -682,7 +706,7 @@ impl RenderState {
         // tiles so the next frame pops to the real image. Each upload re-applies the
         // gated-mipmap decision for this frame's footprint.
         // A new logical frame repaints every live program on screen at its new
-        // `time`; the `Partial` renders that continue it reuse that decision.
+        // `time`; subsequent raster slices of that frame reuse that decision.
         // Before the snapshot pre-pass, which re-bakes the instances it frees.
         if opens_program_frame {
             // A state its node has not stepped for a while (off screen, or
@@ -1262,7 +1286,8 @@ impl RenderState {
         // Occurrences drawn without their program effect for want of this
         // render's on-demand bake budget: repaint their tiles in place on a
         // later render, which bakes the next share of them.
-        let frame_type = if deferred_effects.is_empty() && incomplete_effect_bakes.is_empty() {
+        let effects_complete = deferred_effects.is_empty() && incomplete_effect_bakes.is_empty();
+        let frame_type = if effects_complete {
             frame_type
         } else {
             let bake_factor = bake_vp.factor();
@@ -1301,7 +1326,12 @@ impl RenderState {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
-        let presenting = state.scene_presentation.is_pending() || !state.chrome.scene_reveals.is_empty();
+        let presenting = state.scene_presentation.is_pending()
+            || !state
+                .animation_player
+                .growth
+                .reveals(&state.chrome.scene_reveals)
+                .is_empty();
         use super::compose::VisibleRaster;
         let visible_ready = if !presenting {
             VisibleRaster::Ready
@@ -1496,31 +1526,41 @@ impl RenderState {
         // you pan". Converges: once re-tiled, `bake_scale == live scale` →
         // `retile_needed` false → sleep.
         let retile_owed = retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
-        // Stable for SETTLE_FRAMES but still inside the host's quiet time: the
-        // settle (and the snapshot / effect bakes it releases) is owed on a later
-        // frame, so the loop must not sleep before the window elapses.
-        let quiet_settle_owed = !state.zoom_settled && state.render_settle_frames >= SETTLE_FRAMES;
         // The automatic motion detector settles on render ticks. A Full reply
         // lets both hosts sleep, so keep them awake until the falling edge above
         // has scheduled full-fidelity tiles. An explicit override is owned by
         // its caller and must not create an endless render loop.
         let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
+        // Under a quiet-time clock rest is reached by time, not by rendering: the
+        // host waits for `settle_due_ms` instead of presenting frames to count.
+        let camera_settle_owed = match settle_clock {
+            super::settle::SettleClock::Ticks => retile_owed || fidelity_restore_owed,
+            super::settle::SettleClock::Quiet(_) => retile_owed && state.zoom_settled,
+        };
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
-        let effective_type = if handoff_bake_owed
+        let scene_work_owed = handoff_bake_owed
             || state.program_effect_compose_deferred
             || deferred_bakes
             || upgraded_assets
-            || retile_owed
-            || quiet_settle_owed
-            || fidelity_restore_owed
             || state.resource_needs.uploads_pending
             || state.resource_needs.text.pending()
-            || (!state.resource_needs.complete && !state.resource_needs.failed)
-        {
+            || (!state.resource_needs.complete && !state.resource_needs.failed);
+        let effective_type = if scene_work_owed || camera_settle_owed {
             FrameType::Partial
         } else {
             frame_type
         };
+
+        // Keep one time and state step across unfinished raster work. Once
+        // the camera's visible tiles are published, waiting for a sharper
+        // zoom level, restored AA or offscreen prefetch must not hold that
+        // sample for the entire gesture. The host still drains its schedule.
+        let camera_pixels_complete = (viewport_motion || camera_settle_owed)
+            && effects_complete
+            && state.inflight_metatile.is_none()
+            && !pending.has_visible_work();
+        state.program_frame_open =
+            scene_work_owed || (frame_type == FrameType::Partial && !camera_pixels_complete);
 
         // METRICS (8a.1): the frame outcome + the unpainted-tile remainder.
         // `reindex_active` / `reindex_us` are always 0: the timesliced settle

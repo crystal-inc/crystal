@@ -1,10 +1,7 @@
 import { measureDevWork } from '@repo/shared';
-import { childrenOf, type CrystalDocument } from '@repo/crystal-format';
 import type { RasterScene } from '@repo/design-render/rasterScene';
-import {
-  referencedProgramIds,
-  type ProgramRegistry,
-} from '@repo/engine/programs';
+import { referencedProgramIds, type ProgramRegistry } from '@repo/engine/programs';
+import type { ProgramDefinition } from '@repo/paint';
 import {
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
@@ -14,7 +11,7 @@ import type { CanvasSession } from '@/features/editor/core/workspace/canvasSessi
 import {
   hasLivePreview,
   matchLiveAgentScene,
-  type agentSceneSourceMatcher,
+  type LiveSceneSource,
 } from './matchLiveAgentScene';
 
 export type LocalLookScene = Pick<
@@ -25,32 +22,32 @@ export type LocalLookScene = Pick<
   dispose(): void | Promise<void>;
   live?: {
     snapshot: NativeSceneSnapshotV4;
-    sourceMatcher: ReturnType<typeof agentSceneSourceMatcher>;
+    /** Certifies that the canvas still holds what `snapshot` was encoded from. */
+    source: LiveSceneSource;
   };
 };
 
 /** Freeze the exact authored selection before any asynchronous font load or export.
- * Its isolated graph serves geometry measurement and export from the same revision.
+ * Its isolated graph serves geometry measurement, a live capture and, when the canvas
+ * changes meanwhile, the isolated render, all from the same revision.
  * An ineligible selection goes through the request-owned materializer.
  */
 export function prepareLiveLookScene(
   canvas: CanvasSession,
-  source: CrystalDocument,
-  request: { pageId?: string; rootIds: readonly string[] },
+  request: Parameters<typeof matchLiveAgentScene>[1],
   maxNodes: number,
+  source: LiveSceneSource,
+  programs: Pick<ProgramRegistry, 'get'>,
 ): LocalLookScene | undefined {
   if (
     !canvas.binding.isCurrent() ||
     hasLivePreview(canvas, canvas.binding.getPage().id)
   )
     return;
-  const candidate = matchLiveAgentScene(canvas, source, request, maxNodes);
+  const candidate = matchLiveAgentScene(canvas, request, maxNodes, source);
   if (!candidate) return;
-  const { graph, roots, sourceMatcher } = candidate;
-  if (
-    childrenOf(sourceMatcher.scope, `page:${canvas.binding.getPage().id}`)
-      .length !== roots.length
-  )
+  const { graph, roots } = candidate;
+  if (source.scopeRoots(canvas.binding.getPage().id).length !== roots.length)
     return;
   try {
     const snapshot = measureDevWork('agent.look.encode-selection', () =>
@@ -63,12 +60,12 @@ export function prepareLiveLookScene(
       snapshot.nodes.length > maxNodes
     )
       return;
-    if (
-      [...referencedProgramIds(snapshot.nodes)].some((id) =>
-        source.programs?.has(id),
-      )
-    )
-      return;
+    // Freeze the definitions too: an edit during export must not reach the isolated render.
+    const used = new Map<string, ProgramDefinition>();
+    for (const id of referencedProgramIds(snapshot.nodes)) {
+      const definition = programs.get(id);
+      if (definition) used.set(id, definition);
+    }
     const isolated = measureDevWork(
       'agent.look.decode-selection',
       () => decodeNativeSceneSnapshot(snapshot),
@@ -78,8 +75,8 @@ export function prepareLiveLookScene(
       graph: isolated,
       roots,
       diagnostics: [],
-      programs: { get: (id) => source.programs?.get(id) },
-      live: { snapshot, sourceMatcher },
+      programs: { get: (id) => used.get(id) },
+      live: { snapshot, source },
       dispose: () => isolated.destroy(),
     };
   } catch {

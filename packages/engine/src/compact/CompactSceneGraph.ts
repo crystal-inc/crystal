@@ -50,6 +50,8 @@ import type {
 import type { NodeLifecycleHooks } from '../scene/NodeLifecycleHooks';
 import type { ObserverBatch, NodeOp } from '../scene/observerBatch';
 import { NodeIndex, type ChildIndexEntry } from '../scene/NodeIndex';
+import { compareChildEntries, insertChildEntry } from '../scene/childOrder';
+import { SceneShadow } from '../scene/SceneShadow';
 import { RecentChanges, type RecentNodeChange } from '../scene/RecentChanges';
 import { SubscriptionHub } from '../scene/SubscriptionHub';
 import { rebuildNodePlacement, rebuildPositionShadow, rebuildShadow } from '../scene/shadow';
@@ -81,7 +83,7 @@ import {
   TRANSFORM_Y,
   componentPrefixOf,
 } from '../scene/keys';
-import { compareIndices, indexAfter, indexBetween } from '../crdt/FractionalIndex';
+import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import { decodeCanonicalConstraints } from '../scene/constraintsSchema';
 import { decodeCanonicalRadialShape } from '../scene/radialShapeSchema';
 import { decodeStrokeWeight } from '../scene/strokeWeightSchema';
@@ -158,7 +160,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   readonly origin: unknown;
   private readonly store: CompactDocument;
 
-  private readonly shadow = new Map<string, BaseNode>();
+  private readonly shadow = new SceneShadow();
   private readonly removedShadows = new Map<string, BaseNode>();
   private shadowProjectionComplete = true;
   private readonly nodeIndex: NodeIndex;
@@ -321,6 +323,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       const name: unknown = authored ?? view.get(SYS_NAME);
       if (typeof name === 'string') yield name;
     }
+  }
+
+  getNodeCount(): number | undefined {
+    return this.readState() === null ? this.shadow.size : undefined;
   }
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
@@ -541,15 +547,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const at = list.findIndex((entry) => entry.id === id);
     if (at !== -1) list.splice(at, 1);
     if (index === null) return;
-    const entry = { id, index };
-    let low = 0;
-    let high = list.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (compareEntries(list[mid]!, entry) < 0) low = mid + 1;
-      else high = mid;
-    }
-    list.splice(low, 0, entry);
+    insertChildEntry(list, { id, index });
   }
 
   private projectionOf(txn: TxnReads): Map<string, string | null> {
@@ -607,7 +605,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         if (parent !== parentId) continue;
         entries.push({ id, index: enginePlacement(this.store, id)?.index ?? '' });
       }
-      entries.sort(compareEntries);
+      entries.sort(compareChildEntries);
       txn.childLists.set(parentId, entries);
       return entries;
     }
@@ -625,7 +623,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     }
     if (!changed) return committed;
     for (const id of touched ?? []) entries.push({ id, index: enginePlacement(this.store, id)?.index ?? '' });
-    entries.sort(compareEntries);
+    entries.sort(compareChildEntries);
     txn.childLists.set(parentId, entries);
     return entries;
   }
@@ -1416,9 +1414,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const xyOnly = this.shadowProjectionComplete && batch.fullUpdateNodes.size === 0 && summary.xyMetadata;
     if (!xyOnly) this.nonPositionCounter++;
     if (summary.hasStructural || batch.parentChanges.size) this.structuralCounter++;
-    this.nodeIndex.invalidateAllNodes();
-    for (const pid of batch.parentsAffected) this.nodeIndex.invalidateSortedChildren(pid);
-    for (const pid of batch.parentsWithReorder) this.nodeIndex.invalidateSortedChildren(pid);
+    this.nodeIndex.invalidateBatch(batch);
   }
 
   private fireHooks(batch: CompactObserverBatch, hasStructural: boolean): void {
@@ -1494,12 +1490,6 @@ function unchangedEntry(entry: EntityChange, key: string, now: unknown): boolean
   if (!fields || typeof before !== 'object' || before === null) return true;
   for (const field of fields) if ((before as Record<string, unknown>)[field] !== undefined) return false;
   return true;
-}
-
-function compareEntries(a: ChildIndexEntry, b: ChildIndexEntry): number {
-  const order = compareIndices(a.index, b.index);
-  if (order !== 0) return order;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /** Components a transaction wrote on a node, or `null` for a full decode. */

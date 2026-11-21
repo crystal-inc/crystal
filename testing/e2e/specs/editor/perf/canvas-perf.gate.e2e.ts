@@ -1,11 +1,14 @@
 import { execSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 import { browser } from '@wdio/globals';
 
+import { NATIVE_E2E_APP_EXECUTABLE_PATH } from '../../../config/nativeE2EArtifact.ts';
 import { viewportPoint } from '../../../harness/core/input/input.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
+import { seededRandom } from '../../../scripts/canvasPerfStatistics.mjs';
 
 /**
  * Canvas performance rig. Explicit-only: it measures, it asserts nothing about
@@ -78,15 +81,62 @@ interface CanvasRect {
   height: number;
 }
 
+interface StagedOptions {
+  input: 'wheel' | 'pointerdown';
+  operation: 'insert' | 'edit';
+  presentation: 'agent' | 'plain';
+  periodMs: number;
+  writes: number;
+}
+
 interface StagedResult {
+  presentation: 'agent' | 'plain';
   commits: number;
   inputs: number;
-  duringGeometry: number;
-  duringDelivery: number;
+  writes: { index: number; scheduledAt: number; backlog: number; latenessMs?: number }[];
+  legStarts: number[];
   functionTimings?: Record<string, unknown>;
   pixels: { x: number; y: number; rgb: number[] }[];
   yellow: boolean;
 }
+
+type ProtocolGesture = 'pan' | 'zoom' | 'drag';
+
+interface ProtocolBlock {
+  index: number;
+  process: number;
+  loadGate: { passed: boolean; waitedMs: number; loadAvg1: number };
+  environment: Record<string, string>;
+  environmentAfter?: Record<string, string>;
+  turns: { label: string; arm: 'agent' | 'plain'; periodMs: number; gesture: ProtocolGesture; position: number; aaSlot?: number }[];
+}
+
+/**
+ * ABBA measurement protocol (staged runs). Blocks alternate the `plain` arm (A)
+ * and the `agent` arm (B) in ABBA or BAAB order drawn from the seed.
+ *   CRYSTAL_PERF_WRITE_PERIODS_MS=750,250,100  open-loop write period T
+ *   CRYSTAL_PERF_WRITES=16                     writes per turn
+ *   CRYSTAL_PERF_BLOCKS=5                      ABBA blocks (≥10 turns per arm)
+ *   CRYSTAL_PERF_SEED=1                        block order and bootstrap seed
+ *   CRYSTAL_PERF_GESTURES=pan                  pan, zoom, drag
+ *   CRYSTAL_PERF_MAX_LOAD=4                    1-minute load average a block waits for
+ *   CRYSTAL_PERF_LOAD_WAIT_MS=600000           then it runs and is marked rejected
+ */
+const list = (value: string | undefined, fallback: string) =>
+  (value ?? fallback).split(',').map((item) => item.trim()).filter(Boolean);
+const PROTOCOL = {
+  periodsMs: list(process.env.CRYSTAL_PERF_WRITE_PERIODS_MS, '750').map(Number),
+  writes: Number(process.env.CRYSTAL_PERF_WRITES ?? 16),
+  blocks: Number(process.env.CRYSTAL_PERF_BLOCKS ?? 5),
+  seed: Number(process.env.CRYSTAL_PERF_SEED ?? 1),
+  gestures: list(process.env.CRYSTAL_PERF_GESTURES, 'pan') as ProtocolGesture[],
+  maxLoad: Number(process.env.CRYSTAL_PERF_MAX_LOAD ?? 4),
+  loadWaitMs: Number(process.env.CRYSTAL_PERF_LOAD_WAIT_MS ?? 600_000),
+};
+const PROTOCOL_TICK_MS = 16;
+const PROTOCOL_LEG_TICKS = 30;
+const ABBA = ['plain', 'agent', 'agent', 'plain'] as const;
+const BAAB = ['agent', 'plain', 'plain', 'agent'] as const;
 
 interface ProbeWindow {
   __crystalPerf?: {
@@ -113,7 +163,7 @@ interface ProbeWindow {
     };
     armAgentEdit(input: 'wheel' | 'pointerdown'): Promise<void>;
     finishAgentEdit(): { applied: number; targets: number; inputBefore: number; inputAfter: number };
-    armStagedMutation(input: 'wheel' | 'pointerdown', operation: 'insert' | 'edit', finishAfterTravel: number): Promise<void>;
+    armStagedMutation(options: StagedOptions): Promise<void>;
     endStagedInput(): Promise<StagedResult>;
     finishStagedMutation(): Promise<void>;
     resizeState(ids?: string[]): {
@@ -232,34 +282,58 @@ const KEEP_PIDS = (process.env.CRYSTAL_PERF_KEEP_PIDS ?? '')
  * (not in CRYSTAL_PERF_KEEP_PIDS) and holds over 256 MiB is the scene's; any
  * other web process on the machine is left alone.
  */
-function endSceneWebProcess(): void {
-  const started = execSync('pgrep -f com.apple.WebKit.WebContent || true')
-    .toString()
-    .split('\n')
-    .filter((pid) => /^\d+$/.test(pid) && !KEEP_PIDS.includes(pid));
+/** WebKit content processes on this machine and their footprint in MiB. */
+function webContentFootprints(): Map<string, number> {
   // The footprint, not the resident size: under memory pressure most of a
   // large page is compressed or swapped and its resident size says little.
   const unit = { K: 1 / 1024, M: 1, G: 1024 } as const;
-  const scene = started
-    .map((pid) => {
-      const footprint = /(\d+)([KMG])\+?\s*$/.exec(
-        execSync(`top -l 1 -pid ${pid} -stats mem || true`).toString().trim(),
-      );
-      const megabytes = footprint
-        ? Number(footprint[1]) * unit[footprint[2] as keyof typeof unit]
-        : 0;
-      return { pid, megabytes };
-    })
-    .filter(({ megabytes }) => megabytes > 256)
-    .sort((a, b) => b.megabytes - a.megabytes)[0];
-  if (!scene) throw new Error('No web process holds the perf scene');
-  process.kill(Number(scene.pid), 'SIGKILL');
+  const pids = execSync('pgrep -f com.apple.WebKit.WebContent || true')
+    .toString()
+    .split('\n')
+    .filter((pid) => /^\d+$/.test(pid) && !KEEP_PIDS.includes(pid));
+  return new Map(pids.map((pid) => {
+    const footprint = /(\d+)([KMG])\+?\s*$/.exec(
+      execSync(`top -l 1 -pid ${pid} -stats mem || true`).toString().trim(),
+    );
+    return [pid, footprint ? Number(footprint[1]) * unit[footprint[2] as keyof typeof unit] : 0];
+  }));
+}
+
+/**
+ * The scene's own web process. Other Crystal apps may run on this machine, so
+ * it is the process that grew most while the scene loaded, and after a reopen
+ * the largest process that did not exist before it.
+ */
+let sceneWebProcess: string | null = null;
+let webProcessesBeforeLoad: Map<string, number> | null = null;
+function trackSceneWebProcess(before: Map<string, number>): void {
+  const growth = [...webContentFootprints()]
+    .map(([pid, megabytes]) => ({ pid, grown: megabytes - (before.get(pid) ?? 0) }))
+    .sort((a, b) => b.grown - a.grown)[0];
+  if (!growth || growth.grown < 64) throw new Error('No web process grew while the scene loaded');
+  sceneWebProcess = growth.pid;
+}
+
+/**
+ * End the app's own web process so the page comes back in a new one, which is
+ * what a user's next launch gets: a reload in place keeps the old page's
+ * memory in the same process. Without a tracked process, only one that started
+ * after the run (not in CRYSTAL_PERF_KEEP_PIDS) and holds over 256 MiB counts.
+ */
+function endSceneWebProcess(): Map<string, number> {
+  const current = webContentFootprints();
+  const scene = sceneWebProcess ?? [...current]
+    .filter(([, megabytes]) => megabytes > 256)
+    .sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!scene || !current.has(scene)) throw new Error('No web process holds the perf scene');
+  process.kill(Number(scene), 'SIGKILL');
+  return current;
 }
 
 async function reopen(nodes: number, mirror: boolean): Promise<number> {
   const startedAt = Date.now();
-  if (FRESH_PROCESS) endSceneWebProcess();
-  else
+  const killed = FRESH_PROCESS ? endSceneWebProcess() : null;
+  if (!killed)
     await browser.execute(() => {
       (
         window as unknown as { __crystalPerfStale?: boolean }
@@ -301,6 +375,10 @@ async function reopen(nodes: number, mirror: boolean): Promise<number> {
     },
     { timeout: 3 * 60_000, interval: 500 },
   );
+  if (killed)
+    sceneWebProcess = [...webContentFootprints()]
+      .filter(([pid]) => !killed.has(pid))
+      .sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const elapsed = Date.now() - startedAt;
   await browser.execute((enabled: boolean) => {
     (window as unknown as ProbeWindow).__crystalPerf!.setAccessibilityMirror(
@@ -308,6 +386,54 @@ async function reopen(nodes: number, mirror: boolean): Promise<number> {
     );
   }, mirror);
   return elapsed;
+}
+
+const shell = (command: string) => {
+  try {
+    return execSync(command, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return 'unavailable';
+  }
+};
+
+/** Thermal, power and load state; the report keeps it beside each block. */
+function captureEnvironment(): Record<string, string> {
+  return {
+    at: new Date().toISOString(),
+    loadavg: shell('sysctl -n vm.loadavg'),
+    therm: shell('pmset -g therm'),
+    power: shell('pmset -g batt').split('\n')[0] ?? 'unavailable',
+  };
+}
+
+const loadAverage = () => Number(/[\d.]+/.exec(shell('sysctl -n vm.loadavg'))?.[0] ?? NaN);
+
+/** A block starts only below the load threshold; past the wait it runs, marked failed. */
+async function waitForLoad(): Promise<ProtocolBlock['loadGate']> {
+  const startedAt = Date.now();
+  for (;;) {
+    const loadAvg1 = loadAverage();
+    const waitedMs = Date.now() - startedAt;
+    if (loadAvg1 < PROTOCOL.maxLoad) return { passed: true, waitedMs, loadAvg1 };
+    if (waitedMs >= PROTOCOL.loadWaitMs) return { passed: false, waitedMs, loadAvg1 };
+    await browser.pause(5000);
+  }
+}
+
+/** Which binary and source produced the numbers. */
+async function appIdentity() {
+  const protocol = await browser.execute(() => location.protocol);
+  const executable = existsSync(NATIVE_E2E_APP_EXECUTABLE_PATH)
+    ? createHash('sha256').update(readFileSync(NATIVE_E2E_APP_EXECUTABLE_PATH)).digest('hex')
+    : null;
+  return {
+    protocol,
+    executable: NATIVE_E2E_APP_EXECUTABLE_PATH,
+    // Tauri embeds the frontend assets in this executable, so one digest covers both.
+    executableSha256: executable,
+    gitHead: shell('git rev-parse HEAD'),
+    worktreeDiffSha256: createHash('sha256').update(shell('git diff HEAD')).digest('hex'),
+  };
 }
 
 async function setViewport(x: number, y: number, scale: number): Promise<void> {
@@ -366,6 +492,7 @@ describe('canvas performance rig', function () {
       };
 
       save();
+      if (FRESH_PROCESS) webProcessesBeforeLoad = webContentFootprints();
       const loadStartedAt = Date.now();
       // CRYSTAL_PERF_BUILD_PARTS=n builds a modern scene in n sittings with
       // a reopen between them: WebKit kills a page over its memory limit, and
@@ -399,6 +526,7 @@ describe('canvas performance rig', function () {
         }
       } else report.load = await loadScene(sceneId);
       report.loadWallMs = Date.now() - loadStartedAt;
+      if (webProcessesBeforeLoad && !sceneWebProcess) trackSceneWebProcess(webProcessesBeforeLoad);
       save();
       // CRYSTAL_PERF_REOPEN=1 reloads the app so the steps run on the file as
       // a user meets it — opened from disk — not on a scene the editor watched
@@ -499,11 +627,14 @@ describe('canvas performance rig', function () {
           if (label.includes('-staged-')) {
             const stages = (summary as { work: { stages: Record<string, {count: number}> } }).work.stages;
             const activity = label.includes('-staged-edit-') ? 'agent.animation.capture-old-geometry' : 'agent.scene-reveal.publish';
-            const commits = (report.agentMutations as Record<string, StagedResult>)[label]?.commits;
+            const result = (report.agentMutations as Record<string, StagedResult>)[label];
+            const commits = result?.commits;
             if (!commits || stages['workspace.canonical.apply']?.count !== commits)
               throw new Error(`Canonical document writes during ${label}: expected ${commits}, recorded ${stages['workspace.canonical.apply']?.count}`);
-            if (!(activity in stages) || !('agent.animation.effect-prepared.edit' in stages))
-              throw new Error(`Missing agent presentation during ${label}`);
+            // The arm switch is only meaningful if the plain arm really skips agent presentation.
+            const presented = activity in stages && 'agent.animation.effect-prepared.edit' in stages;
+            if (result.presentation === 'agent' ? !presented : 'agent.animation.effect-prepared.edit' in stages)
+              throw new Error(`${result.presentation === 'agent' ? 'Missing' : 'Unexpected'} agent presentation during ${label}`);
           }
           const drag = (summary as { drag?: { moved: number; created: number } }).drag;
           if (drag) {
@@ -581,6 +712,24 @@ describe('canvas performance rig', function () {
           throw new Error(`Wheel input did not ${holding ? 'zoom' : 'pan'} the canvas`);
       };
 
+      /** One held drag that reverses every `ticks` moves, at a constant tick. */
+      const zigzagDrag = async (start: { x: number; y: number }, legs: number, ticks: number) => {
+        const composer = harness.input.sequence();
+        composer.movePointerToViewport(viewportPoint(start.x, start.y)).pause(100).pointerDown();
+        for (let leg = 0; leg < legs; leg++)
+          for (let tick = 1; tick <= ticks; tick++) {
+            const offset = leg % 2 === 0 ? tick : ticks - tick;
+            composer
+              .movePointerToViewport(viewportPoint(
+                within(start.x + offset * 2, canvas.x, canvas.width),
+                within(start.y + offset, canvas.y, canvas.height),
+              ))
+              .pause(PROTOCOL_TICK_MS);
+          }
+        composer.pointerUp();
+        await composer.perform();
+      };
+
       if (process.env.CRYSTAL_PERF_STAGED_INSERT === '1' || process.env.CRYSTAL_PERF_STAGED_EDIT === '1') {
         const operation = process.env.CRYSTAL_PERF_STAGED_EDIT === '1' ? 'edit' : 'insert';
         const scale = Math.min(canvas.width / 4700, canvas.height / 2200);
@@ -589,11 +738,6 @@ describe('canvas performance rig', function () {
           return setViewport(origin.x, origin.y, scale);
         };
         const verifyPixels = process.env.CRYSTAL_PERF_VERIFY_METAL === '1';
-        // The tracer expands a turn substantially. Keep native motion running long
-        // enough for the last instrumented response and its following display receipt.
-        const deepTiming = process.env.CRYSTAL_PERF_FUNCTIONS === '1';
-        const legs = deepTiming ? 5 : 3;
-        const tickMs = deepTiming ? 24 : WHEEL_MS;
         const checkStagedPixels = async (beforeEdit: boolean, end?: StagedResult) => {
           const points: { x: number; y: number; expected: number[] }[] = [];
           const pixel = (x: number, y: number, settled: number[]) => {
@@ -642,45 +786,80 @@ describe('canvas performance rig', function () {
         };
         const mutations: Record<string, StagedResult> = {};
         report.agentMutations = mutations;
-        for (const gesture of ['pan', 'zoom', 'drag'] as const) {
-          let dragTarget: string | null = null;
-          for (const repetition of [1, 2]) {
-            const label = `${gesture}-staged-${operation}-agent-${repetition}`;
-            if (SKIP.some((skip) => label.includes(skip)) ||
-                (ONLY.length && !ONLY.some((only) => label.includes(only)))) continue;
-            await position();
-            const input = gesture === 'drag' ? 'pointerdown' : 'wheel';
-            await browser.execute((options: { input: 'wheel' | 'pointerdown'; operation: 'insert' | 'edit'; finishAfterTravel: number }) =>
-              (window as unknown as ProbeWindow).__crystalPerf!.armStagedMutation(options.input, options.operation, options.finishAfterTravel),
-              { input, operation, finishAfterTravel: gesture === 'pan' ? 48 * 30 : gesture === 'zoom' ? 8 * 30 : 2 * 30 } as const);
-            try {
-              if (operation === 'edit' && verifyPixels) await checkStagedPixels(true);
-              await measure(label, async () => {
-                if (gesture === 'drag') await dragFirstRoot(scale, 16 * legs, undefined, at(1600 * scale, 220 * scale));
-                else if (gesture === 'zoom') await wheel(16, { deltaY: 8 }, 'Meta', legs, tickMs);
-                else await wheel(16, { deltaX: 48, deltaY: 8 }, undefined, legs, tickMs);
-                mutations[label] = JSON.parse(await browser.execute(async () =>
-                  JSON.stringify(await (window as unknown as ProbeWindow).__crystalPerf!.endStagedInput())));
-              }, 0);
-              if (process.env.CRYSTAL_PERF_FUNCTIONS === '1' &&
-                  !Object.keys(mutations[label]?.functionTimings ?? {}).length)
-                throw new Error('The diagnostic build did not record function timings during ' + label);
-              if (verifyPixels) {
-                await position();
-                await checkStagedPixels(false, mutations[label]);
-              }
-            } finally {
-              await browser.execute(() =>
-                (window as unknown as ProbeWindow).__crystalPerf!.finishStagedMutation());
+        const app = await appIdentity();
+        // Every arm runs in this one binary; only a release webview over tauri:// counts.
+        if (app.protocol !== 'tauri:')
+          throw new Error(`The ABBA protocol measures the packaged app, not ${app.protocol}`);
+        const blocks: ProtocolBlock[] = [];
+        report.protocol = {
+          seed: PROTOCOL.seed, periodsMs: PROTOCOL.periodsMs, writes: PROTOCOL.writes,
+          gestures: PROTOCOL.gestures, freshProcess: FRESH_PROCESS, maxLoad: PROTOCOL.maxLoad,
+          operation, app, blocks,
+        };
+        const random = seededRandom(PROTOCOL.seed);
+        /** One turn: arm the write clock, drive a gesture that outlasts it, record. */
+        const turn = async (gesture: ProtocolGesture, arm: 'agent' | 'plain', periodMs: number, label: string) => {
+          await position();
+          const input = gesture === 'drag' ? 'pointerdown' : 'wheel';
+          await browser.execute((options: StagedOptions) =>
+            (window as unknown as ProbeWindow).__crystalPerf!.armStagedMutation(options),
+            { input, operation, presentation: arm, periodMs, writes: PROTOCOL.writes } as const);
+          try {
+            if (operation === 'edit' && verifyPixels) await checkStagedPixels(true);
+            // A constant tick for longer than the schedule plus its first receipt and tail.
+            const ticks = Math.ceil((PROTOCOL.writes * periodMs + 2500) / PROTOCOL_TICK_MS);
+            // Odd: the camera must end away from where it started (wheel() checks it moved).
+            const legs = Math.ceil(ticks / PROTOCOL_LEG_TICKS) | 1;
+            await measure(label, async () => {
+              if (gesture === 'drag') await zigzagDrag(at(1600 * scale, 220 * scale), legs, PROTOCOL_LEG_TICKS);
+              else if (gesture === 'zoom') await wheel(PROTOCOL_LEG_TICKS, { deltaY: 2 }, 'Meta', legs, PROTOCOL_TICK_MS);
+              else await wheel(PROTOCOL_LEG_TICKS, { deltaX: 6, deltaY: 2 }, undefined, legs, PROTOCOL_TICK_MS);
+              mutations[label] = JSON.parse(await browser.execute(async () =>
+                JSON.stringify(await (window as unknown as ProbeWindow).__crystalPerf!.endStagedInput())));
+            }, 0);
+            if (process.env.CRYSTAL_PERF_FUNCTIONS === '1' && arm === 'agent' &&
+                !Object.keys(mutations[label]?.functionTimings ?? {}).length)
+              throw new Error('The diagnostic build did not record function timings during ' + label);
+            if (verifyPixels) {
+              await position();
+              await checkStagedPixels(false, mutations[label]);
             }
-            if (gesture === 'drag') {
-              const target = (await state()).singleSelectedId;
-              if (!target || (dragTarget && target !== dragTarget))
-                throw new Error(`Staged drag selected a different target: ${dragTarget} → ${target}`);
-              dragTarget = target;
-              await harness.input.keyboard.press('Meta+z');
+          } finally {
+            await browser.execute(() =>
+              (window as unknown as ProbeWindow).__crystalPerf!.finishStagedMutation());
+          }
+          if (gesture === 'drag') await harness.input.keyboard.press('Meta+z');
+        };
+        let processIndex = 0;
+        const warmUp = async () => {
+          // One unrecorded agent turn per process: shader, cache and JIT warm-up.
+          const label = `${PROTOCOL.gestures[0]}-staged-${operation}-agent-warmup-p${processIndex}`;
+          await turn(PROTOCOL.gestures[0]!, 'agent', PROTOCOL.periodsMs[0]!, label);
+        };
+        await warmUp();
+        for (let index = 0; index < PROTOCOL.blocks; index++) {
+          if (FRESH_PROCESS && index > 0) {
+            report.reopens = [...((report.reopens as number[] | undefined) ?? []), await reopen((report.load as { nodes: number }).nodes, mirror)];
+            processIndex++;
+            await warmUp();
+          }
+          const block: ProtocolBlock = { index, process: processIndex, loadGate: await waitForLoad(), environment: captureEnvironment(), turns: [] };
+          blocks.push(block);
+          save();
+          for (const periodMs of PROTOCOL.periodsMs) {
+            for (const gesture of PROTOCOL.gestures) {
+              const order = random() < 0.5 ? ABBA : BAAB;
+              let slot = 0;
+              for (const [slotIndex, arm] of order.entries()) {
+                const label = `${gesture}-staged-${operation}-${arm}-T${periodMs}-b${index}-${slotIndex}`;
+                block.turns.push({ label, arm, periodMs, gesture, position: slotIndex, aaSlot: arm === 'plain' ? slot++ : undefined });
+                save();
+                await turn(gesture, arm, periodMs, label);
+              }
             }
           }
+          block.environmentAfter = captureEnvironment();
+          save();
         }
         return;
       }
@@ -770,27 +949,8 @@ describe('canvas performance rig', function () {
       if (PERF_FILE) {
         // ── a user's file: select all, copy, paste, doubling every round ──
         await frameFirstBoard(0.05);
-        const sceneMemory = (): number => {
-          const unit = { K: 1 / 1024, M: 1, G: 1024 } as const;
-          let largest = 0;
-          for (const pid of execSync('pgrep -f com.apple.WebKit.WebContent || true')
-            .toString()
-            .split('\n')
-            .filter((line) => /^\d+$/.test(line) && !KEEP_PIDS.includes(line))) {
-            const footprint = /(\d+)([KMG])\+?\s*$/.exec(
-              execSync(`top -l 1 -pid ${pid} -stats mem || true`)
-                .toString()
-                .trim(),
-            );
-            if (footprint)
-              largest = Math.max(
-                largest,
-                Number(footprint[1]) *
-                  unit[footprint[2] as keyof typeof unit],
-              );
-          }
-          return Math.round(largest);
-        };
+        const sceneMemory = (): number =>
+          Math.round(Math.max(0, ...webContentFootprints().values()));
         const rounds: unknown[] = [];
         report.rounds = rounds;
         for (let round = 0; round < DOUBLINGS; round++) {

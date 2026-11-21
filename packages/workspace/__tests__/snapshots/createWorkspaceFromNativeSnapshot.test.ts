@@ -390,3 +390,18 @@ it("requires image resources referenced only by a rich-text Fill", () => {
   const resources = createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] });
   expect(() => validateNativeSnapshotResourceClosure(graph, resources)).toThrow(`missing image "${'a'.repeat(64)}"`);
 });
+
+it("reads each text body once to check its images, Token marks and fonts", () => {
+  const node = createNode("text");
+  const fragment = buildTextDocFragment([{ runs: [{ text: "Hi", marks: [{ type: "fontFamily", attrs: { value: "Missing Sans" } }] }] }]);
+  let reads = 0;
+  const text = { ...node.components.text! };
+  Object.defineProperty(text, "doc", { get: () => (reads++, fragment) });
+  const counted = { ...node, components: { ...node.components, text } };
+  const graph = { getAllNodes: () => new Map([[counted.id, counted]]) };
+  const resources = createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] });
+  expect(() =>
+    validateNativeSnapshotResourceClosure(graph as unknown as Parameters<typeof validateNativeSnapshotResourceClosure>[0], resources),
+  ).toThrow('missing font "Missing Sans" 400 normal');
+  expect(reads).toBe(1);
+});

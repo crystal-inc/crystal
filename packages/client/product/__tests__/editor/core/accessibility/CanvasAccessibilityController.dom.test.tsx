@@ -1696,6 +1696,64 @@ describe('CanvasAccessibilityController', () => {
     expectMirrorMatchesGraph(host, graph);
   });
 
+  it('finishes the initial build while an edit arrives on every frame', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 40; i++) graph.addNode(sceneNode(`n${i}`));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    const materialize = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
+    new CanvasAccessibilityController(host, provider).start();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+
+    // Agent-paced edits keep landing; the build must still drain rather than
+    // restart from an empty mirror on every flush.
+    let frames = 0;
+    while (canvasRoot(host).hasAttribute('aria-busy') && frames < 200) {
+      graph.updateNode(`n${frames % 40}`, { name: `edit ${frames}` });
+      flushFrame();
+      frames++;
+    }
+    expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
+    expect(frames).toBeLessThan(60);
+    expect(materialize.mock.calls.length).toBeLessThan(40 + 2 * frames);
+    flushAllFrames();
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('re-places a node that moves under a branch a reconciling build has not reached', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('moving', 'frame'));
+    graph.addNode(sceneNode('inner'), 'moving');
+    for (let i = 0; i < 4; i++) graph.addNode(sceneNode(`filler-${i}`));
+    graph.addNode(sceneNode('outer', 'frame'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    let rebind = () => {};
+    new CanvasAccessibilityController(host, provider, {
+      getLocalScene: () => null,
+      subscribeLocalScene: (changed) => {
+        rebind = changed;
+        return () => {};
+      },
+    }).start();
+    const outer = host.querySelector('[data-node-id="outer"]');
+    // A rebind reconciles the existing mirror in chunks; `moving` is visited first.
+    installSteppingClock();
+    rebind();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+
+    graph.addNode(sceneNode('target', 'frame'), 'outer');
+    graph.moveNode('moving', 'target');
+    flushAllFrames();
+
+    expect(host.querySelector('[data-node-id="outer"]')).toBe(outer);
+    expect(
+      host.querySelector('[data-node-id="moving"]')?.parentElement?.parentElement,
+    ).toBe(host.querySelector('[data-node-id="target"]'));
+    expectMirrorMatchesGraph(host, graph);
+  });
+
   it('materializes exactly the visible active-page semantic count, excluding hidden branches', () => {
     installSteppingClock();
     const graph = createStandaloneSceneGraph();

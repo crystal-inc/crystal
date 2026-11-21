@@ -1,5 +1,8 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
+import { jsonEqual } from '@repo/engine/compact';
 import { canonicalString, sameDocumentJson } from './canonical';
+import { componentReferenceCollector } from './componentReferences';
 import type { CrystalDocument, CrystalNode, ParentKey } from './types';
 
 export function parentKey(pageId: string, parentId: string | null): ParentKey {
@@ -12,6 +15,19 @@ export function nodeParentKey(node: CrystalNode): ParentKey {
 
 export function childrenOf(doc: CrystalDocument, key: ParentKey): readonly string[] {
   return doc.childOrder.get(key) ?? [];
+}
+
+export function nodesInDocumentOrder(doc: CrystalDocument): CrystalNode[] {
+  const out: CrystalNode[] = [];
+  for (const page of doc.pages) {
+    visitSceneHierarchy(childrenOf(doc, parentKey(page.id, null)), id => {
+      const node = doc.nodes.get(id);
+      if (!node) return;
+      out.push(node);
+      return childrenOf(doc, parentKey(node.pageId, id));
+    });
+  }
+  return out;
 }
 
 const NO_PROGRAMS: ReadonlyMap<string, ProgramDefinition> = new Map();
@@ -95,35 +111,51 @@ export function documentFingerprint(doc: CrystalDocument): string {
   return canonicalString(comparableDocument(doc));
 }
 
+/** Canonical text of an immutable document section, kept with the section. */
+const sectionCanonical = new WeakMap<object, string>();
+function sameSection(a: object, b: object): boolean {
+  if (a === b) return true;
+  if (jsonEqual(a, b)) return true;
+  const canonical = (section: object) => {
+    let text = sectionCanonical.get(section);
+    if (text === undefined) sectionCanonical.set(section, (text = canonicalString(section)));
+    return text;
+  };
+  return canonical(a) === canonical(b);
+}
+
+function nonEmptyChildOrders(doc: CrystalDocument): number {
+  let count = 0;
+  for (const ids of doc.childOrder.values()) if (ids.length > 0) count += 1;
+  return count;
+}
+
+/**
+ * The same verdict as comparing `documentFingerprint`s, section by section and node by
+ * node: a canonical comparison runs only for a section or node that differs structurally.
+ */
 export function documentEquals(a: CrystalDocument, b: CrystalDocument): boolean {
-  return sameDocumentJson(comparableDocument(a), comparableDocument(b));
-}
-
-function collectStrings(value: unknown, into: Set<string>): void {
-  if (typeof value === 'string') into.add(value);
-  else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
-  else if (value !== null && typeof value === 'object')
-    for (const [key, item] of Object.entries(value)) {
-      into.add(key);
-      collectStrings(item, into);
-    }
-}
-
-/** Component-property defaults can select a source even without an instance override. */
-function collectComponentReferences(attrs: CrystalNode['attrs'], into: Set<string>): void {
-  if (attrs.ofSet !== undefined || attrs.of !== undefined) {
-    collectStrings(attrs.ofSet, into);
-    collectStrings(attrs.of, into);
-    collectStrings(attrs.overrides, into);
-    collectStrings(attrs.props, into);
+  if (a === b) return true;
+  if (a.version !== b.version || a.baseFontSize !== b.baseFontSize) return false;
+  if (a.nodes.size !== b.nodes.size || !sameSection(a.pages, b.pages)) return false;
+  for (const [id, node] of a.nodes) {
+    const other = b.nodes.get(id);
+    if (!other || !sameDocumentJson(node, other)) return false;
   }
-  if (!Array.isArray(attrs.propDefs)) return;
-  for (const definition of attrs.propDefs) {
-    // Text/boolean defaults and preferred picker choices are not rendered dependencies.
-    if (definition !== null && typeof definition === 'object' && !Array.isArray(definition)
-      && definition.type === 'instanceSwap' && typeof definition.defaultValue === 'string')
-      into.add(definition.defaultValue);
+  if (nonEmptyChildOrders(a) !== nonEmptyChildOrders(b)) return false;
+  for (const [key, ids] of a.childOrder) {
+    if (ids.length === 0) continue;
+    const other = b.childOrder.get(key);
+    if (!other || other.length !== ids.length || ids.some((id, index) => other[index] !== id)) return false;
   }
+  const programsA = documentPrograms(a);
+  const programsB = documentPrograms(b);
+  if (programsA.size !== programsB.size) return false;
+  for (const [id, program] of programsA) {
+    const other = programsB.get(id);
+    if (!other || !sameDocumentJson(program, other)) return false;
+  }
+  return sameSection(a.tokenSets, b.tokenSets) && sameSection(a.themeGroups, b.themeGroups);
 }
 
 /**
@@ -140,17 +172,15 @@ export function pagesRendering(doc: CrystalDocument, pageIds: readonly string[])
     if (list) list.push(node);
     else byPage.set(node.pageId, [node]);
   }
-  while (queue.length) {
-    const pageId = queue.pop()!;
-    const referenced = new Set<string>();
-    for (const node of byPage.get(pageId) ?? []) collectComponentReferences(node.attrs, referenced);
-    for (const id of referenced) {
-      const target = doc.nodes.get(id)?.pageId;
-      if (target !== undefined && !included.has(target)) {
-        included.add(target);
-        queue.push(target);
-      }
+  const collect = componentReferenceCollector(id => doc.nodes.get(id), id => {
+    const target = doc.nodes.get(id)?.pageId;
+    if (target !== undefined && !included.has(target)) {
+      included.add(target);
+      queue.push(target);
     }
+  });
+  while (queue.length) {
+    for (const node of byPage.get(queue.pop()!) ?? []) collect(node);
   }
   return doc.pages.map((page) => page.id).filter((id) => included.has(id));
 }
@@ -199,6 +229,7 @@ export function projectRenderScope(
   const included = new Set<string>();
   const queue: CrystalNode[] = [];
   const include = (id: string): void => {
+    if (included.has(id)) return;
     let root = readNode(id);
     const ancestors = new Set<string>();
     while (root && root.parentId !== null) {
@@ -222,11 +253,8 @@ export function projectRenderScope(
   };
   const roots = input.rootIds.length ? input.rootIds : childIds(`page:${pageId}`) ?? [];
   for (const id of roots) if (readNode(id)?.pageId === pageId) include(id);
-  for (let index = 0; index < queue.length; index++) {
-    const referenced = new Set<string>();
-    collectComponentReferences(queue[index]!.attrs, referenced);
-    for (const id of referenced) include(id);
-  }
+  const collect = componentReferenceCollector(readNode, include);
+  for (let index = 0; index < queue.length; index++) collect(queue[index]!);
   const nodes = new Map(queue.map((node) => [node.id, node]));
   const pages = new Set([pageId, ...queue.map((node) => node.pageId)]);
   const childOrder = new Map<ParentKey, readonly string[]>();

@@ -1,3 +1,6 @@
+export { ComponentSwapDependencies, componentOwnerLookup } from './ComponentSwapDependencies';
+export { mapInstanceTextRange } from './mapInstanceTextRange';
+export { portableTextFillSources } from './textFillSourceHydration';
 export { visitSceneHierarchy } from './visitSceneHierarchy';
 export type {
   SceneChangeFact,
@@ -73,12 +76,15 @@ export {
   type ResolveSceneTargetInput,
   type ResolveSceneTargetsInput,
 } from './resolveSceneTarget';
+export { InstanceTreeHierarchy } from './InstanceTreeHierarchy';
+export { createInstanceClipTest } from './instanceClipTest';
 export { instanceContentAffine } from './instanceContentAffine';
 export { isComponentSourcePlacementChange } from './componentSourcePlacement';
 export {
   resolveEffectiveInstanceRoot,
   createInstanceTreeWorkBudget,
   instanceTreeWorkLimitForPage,
+  createPageInstanceTreeWorkBudget,
   resolveInstanceLayer,
   resolveInstanceTree,
   resolveInstanceTreeResult,
@@ -86,6 +92,7 @@ export {
   type InstanceTreeWorkBudget,
   type ResolveInstanceTreeResult,
   type KeyedResolvedInstanceTree,
+  type ResolvedClipLink,
   type ResolvedClipRegion,
   type ResolvedInstanceLayerTarget,
   type ResolvedInstanceTree,
@@ -168,6 +175,7 @@ export {
   resolveChildrenIds,
   isInsideComponent,
   isInsideComponentByLookup,
+  isInComponentDefinitionByLookup,
   isValidInstanceParent,
   isComponentSetVariant,
   deepCloneSubtree,
@@ -272,3 +280,4 @@ export {
 export type { SceneChangeReader, SceneChanges } from './SceneChangeReader';
 
 export { orderedSiblingNodes } from './orderedSiblingNodes';
+export { hasUnpublishedTransactions } from '../crdt/yjsTransactions';

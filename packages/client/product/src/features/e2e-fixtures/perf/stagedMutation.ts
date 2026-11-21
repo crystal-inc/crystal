@@ -11,18 +11,29 @@ import * as Y from 'yjs';
 import { fromWorkspaceRenderScope, print } from '@repo/crystal-format';
 import { LOCAL_AGENT_ORIGIN } from '@/features/agent/local/localAgentDocumentBridge';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import { startOpenLoopWriteClock, type WriteRecord } from './openLoopWriteClock';
 
-export const STAGED_WRITE_CAPACITY = 48;
+/** Upper bound on writes per turn; the probe reserves receipt rows for them. */
+export const STAGED_WRITE_CAPACITY = 64;
+
+export interface StagedMutationOptions {
+  readonly input: 'wheel' | 'pointerdown';
+  readonly operation: 'insert' | 'edit';
+  /** `plain` applies the same canonical writes without agent activity or geometry. */
+  readonly presentation: 'agent' | 'plain';
+  readonly periodMs: number;
+  readonly writes: number;
+}
 
 /** Four cards with four children each, distributed across three existing boards. */
 export async function armStagedMutation(
   doc: WorkspaceDoc,
   agent: AgentSessionService,
-  input: 'wheel' | 'pointerdown',
-  operation: 'insert' | 'edit',
+  { input, operation, presentation, periodMs, writes }: StagedMutationOptions,
   sequence: number,
-  finishAfterTravel: number,
 ) {
+  if (!Number.isInteger(writes) || writes < 3 || writes > STAGED_WRITE_CAPACITY)
+    throw new Error(`A staged turn needs 3..${STAGED_WRITE_CAPACITY} writes, got ${writes}`);
   const page = doc.getPages()[0];
   if (!page) throw new Error('Staged canvas mutation needs an open scene');
   const graph = page.sceneGraph;
@@ -115,9 +126,7 @@ export async function armStagedMutation(
         .find((p) => p.id === page.id)!.sceneGraph;
       const transaction: Uint8Array[] = [];
       replica.ydoc.on('update', (bytes: Uint8Array) => transaction.push(bytes));
-      // More updates than the native input program can request. Each input either
-      // delivers the next helper write or arrives while its geometry is still running.
-      for (let step = 0; step < STAGED_WRITE_CAPACITY; step++) {
+      for (let step = 0; step < writes; step++) {
         const group = step % groups.length;
         const board = group % 3;
         const roots =
@@ -194,14 +203,12 @@ export async function armStagedMutation(
     | undefined;
   let firstInputAt: number | undefined;
   let firstPresentedAt: number | undefined;
-  let agentStartedAt: number | undefined;
-  let firstWriteAt: number | undefined;
-  let lastWriteAt: number | undefined;
-  let agentFinishedAt: number | undefined;
+  let turnStartedAt: number | undefined;
+  let turnFinishedAt: number | undefined;
   let lastInputAt: number | undefined;
   let before = 0,
     after = 0,
-    travel = 0;
+    inputs = 0;
   const gesture = input === 'wheel' ? 'camera' : 'drag';
   let postTurnPresentedAt: number | undefined;
   let notifyPresentation: (() => void) | undefined;
@@ -217,8 +224,8 @@ export async function armStagedMutation(
         continue;
       firstPresentedAt ??= performance.now();
       if (
-        agentFinishedAt !== undefined &&
-        sample.inputMs > agentFinishedAt &&
+        turnFinishedAt !== undefined &&
+        sample.inputMs > turnFinishedAt &&
         lastInputAt !== undefined &&
         sample.inputMs <= lastInputAt
       ) {
@@ -228,33 +235,31 @@ export async function armStagedMutation(
     }
   });
   const controller = new AbortController();
-  let inFlight: Promise<void> | undefined;
+  let clock: ReturnType<typeof startOpenLoopWriteClock> | undefined;
   let failed: unknown;
-  let commits = 0;
-  let inputs = 0;
-  let duringGeometry = 0;
   let started = false;
   let stopped = false;
   const pixels: Pixel[] = [];
-  const apply = async () => {
-    if (!run) {
-      agentStartedAt = performance.now();
-      stopFunctions = recordAgentFunctions();
-      run = startPerfAgentRun(agent, doc, page.id, boards);
-    }
-    const next = updates[commits];
-    if (!next) {
-      failed = new Error('Gesture outlasted the prepared agent writes');
-      return;
-    }
+  const applied: number[] = [];
+  const apply = async (index: number) => {
+    const next = updates[index]!;
     const row = {
       ...receipt,
-      serverSequence: sequence + commits,
-      stateHash: receipt.stateHash + '-' + commits,
+      serverSequence: sequence + index,
+      stateHash: receipt.stateHash + '-' + index,
     };
+    if (presentation === 'plain') {
+      observeWorkspaceCanonicalApply(doc, row, () =>
+        Y.applyUpdate(doc.ydoc, next.bytes, LOCAL_AGENT_ORIGIN),
+      );
+      applied[index] = performance.now();
+      if (next.pixel) pixels.push(next.pixel);
+      return;
+    }
+    run ??= startPerfAgentRun(agent, doc, page.id, boards);
     const edit = {
       kind: 'canvas.activity',
-      activityId: 'edit-' + commits,
+      activityId: 'edit-' + index,
       operation: 'edit',
       pageId: page.id,
     } as const;
@@ -268,6 +273,7 @@ export async function armStagedMutation(
       },
       () => Y.applyUpdate(doc.ydoc, next.bytes, LOCAL_AGENT_ORIGIN),
     );
+    applied[index] = performance.now();
     run.send({
       ...edit,
       phase: 'committed',
@@ -279,17 +285,14 @@ export async function armStagedMutation(
     run.send({ ...edit, phase: 'completed', nodeIds: previous });
     const review = {
       kind: 'canvas.activity',
-      activityId: 'review-' + commits,
+      activityId: 'review-' + index,
       operation: 'review',
       pageId: page.id,
       nodeIds: next.roots,
     } as const;
     run.send({ ...review, phase: 'started' });
-    lastWriteAt = performance.now();
-    firstWriteAt ??= lastWriteAt;
-    commits++;
     if (next.pixel) pixels.push(next.pixel);
-    await handle(
+    const result = await handle(
       {
         op: 'geometry',
         documentId: doc.id,
@@ -297,39 +300,44 @@ export async function armStagedMutation(
         crystal: next.crystal,
       },
       controller.signal,
-    ).then((result) => {
-      if (result.op !== 'geometry') throw new Error('Expected agent geometry');
-      const boxes = new Set(result.boxes.map(([id]) => id));
-      if (!next.ids.every((id) => boxes.has(id)))
-        throw new Error('Geometry omitted changed elements');
-    });
+    );
+    if (result.op !== 'geometry') throw new Error('Expected agent geometry');
+    const boxes = new Set(result.boxes.map(([id]) => id));
+    if (!next.ids.every((id) => boxes.has(id)))
+      throw new Error('Geometry omitted changed elements');
     run.send({ ...review, phase: 'completed' });
-    if (travel >= finishAfterTravel && commits >= 3) {
-      run.finish();
-      run = undefined;
-      agentFinishedAt = performance.now();
-      functionTimings = stopFunctions?.();
-      stopFunctions = undefined;
-    }
   };
   // A helper response enters the webview in its own task. Applying Yjs from a
   // pointer listener would charge every write directly to event dispatch.
-  const activity = new MessageChannel();
-  let pendingDelivery = false;
-  let resolveDelivery: (() => void) | undefined;
-  activity.port1.onmessage = () => {
-    pendingDelivery = false;
-    void apply()
-      .catch((error) => {
-        failed = error;
-      })
-      .finally(() => {
-        resolveDelivery?.();
-        resolveDelivery = undefined;
-        inFlight = undefined;
-      });
+  const deliver = (index: number) =>
+    new Promise<void>((resolve, reject) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel.port1.close();
+        apply(index).then(resolve, reject);
+      };
+      channel.port2.postMessage(null);
+    });
+  const startTurn = () => {
+    if (presentation === 'agent') stopFunctions = recordAgentFunctions();
+    clock = startOpenLoopWriteClock({ periodMs, writes, run: deliver });
+    turnStartedAt = clock.startedAt;
+    clock.done.then(
+      () => {
+        run?.finish();
+        run = undefined;
+        turnFinishedAt = performance.now();
+        functionTimings = stopFunctions?.();
+        stopFunctions = undefined;
+      },
+      (error: unknown) => {
+        failed ??= error;
+      },
+    );
   };
-  let duringDelivery = 0;
+  // The first sample of each leg is where a reversal shows a stale frame.
+  const legStarts: number[] = [];
+  let direction = 0;
   let lastX = 0;
   const onInput = (event: Event) => {
     if (stopped) return;
@@ -337,32 +345,27 @@ export async function armStagedMutation(
     const timestamp = inputTimestamp(event.timeStamp);
     firstInputAt ??= timestamp;
     lastInputAt = timestamp;
+    let delta: number;
     if (event instanceof WheelEvent)
-      travel += Math.abs(event.deltaX || event.deltaY);
+      delta = Math.abs(event.deltaX) >= Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     else {
       const x = (event as PointerEvent).clientX;
-      travel += Math.abs(x - lastX);
+      delta = x - lastX;
       lastX = x;
     }
-    if (agentFinishedAt !== undefined) {
-      if (timestamp > agentFinishedAt) after++;
+    if (delta !== 0 && Math.sign(delta) !== direction) {
+      direction = Math.sign(delta);
+      legStarts.push(timestamp);
+    }
+    if (turnFinishedAt !== undefined) {
+      if (timestamp > turnFinishedAt) after++;
       return;
     }
     if (firstPresentedAt === undefined || timestamp <= firstPresentedAt) {
       before++;
       return;
     }
-    if (inFlight) {
-      if (pendingDelivery) duringDelivery++;
-      else duringGeometry++;
-      return;
-    }
-    if (failed) return;
-    pendingDelivery = true;
-    inFlight = new Promise<void>((resolve) => {
-      resolveDelivery = resolve;
-    });
-    activity.port2.postMessage(null);
+    if (!clock && !failed) startTurn();
   };
   const motion = (event: Event) => {
     if (
@@ -391,9 +394,7 @@ export async function armStagedMutation(
     if (disposed) return;
     disposed = true;
     stop();
-    activity.port1.close();
-    activity.port2.close();
-    resolveDelivery?.();
+    clock?.cancel();
     controller.abort();
     unsubscribe();
     run?.finish();
@@ -404,52 +405,45 @@ export async function armStagedMutation(
       removeFixtures,
     );
   };
+  const writeRecords = () =>
+    (clock?.records ?? []).map((record: WriteRecord) => ({
+      ...record,
+      appliedAt: applied[record.index],
+      latenessMs:
+        record.startedAt === undefined ? undefined : record.startedAt - record.scheduledAt,
+    }));
   return {
     dispose,
     async endInput() {
       stop();
-      await inFlight;
       if (failed) throw failed;
       const timeline = {
         firstInputAt,
         firstPresentedAt,
-        agentStartedAt,
-        firstWriteAt,
-        lastWriteAt,
-        agentFinishedAt,
+        turnStartedAt,
+        turnFinishedAt,
         lastInputAt,
       };
       if (
         !before ||
         after < 2 ||
-        commits < 3 ||
+        !clock?.finished ||
         firstInputAt === undefined ||
         firstPresentedAt === undefined ||
-        agentStartedAt === undefined ||
-        firstWriteAt === undefined ||
-        lastWriteAt === undefined ||
-        agentFinishedAt === undefined ||
+        turnStartedAt === undefined ||
+        turnFinishedAt === undefined ||
         lastInputAt === undefined ||
         !(
           firstInputAt < firstPresentedAt &&
-          firstPresentedAt < agentStartedAt &&
-          agentStartedAt <= firstWriteAt &&
-          firstWriteAt < lastWriteAt &&
-          lastWriteAt <= agentFinishedAt &&
-          agentFinishedAt < lastInputAt
+          firstPresentedAt < turnStartedAt &&
+          turnStartedAt < turnFinishedAt &&
+          turnFinishedAt < lastInputAt
         )
       ) {
+        clock?.cancel();
         throw new Error(
-          'Gesture did not enclose the complete agent turn: ' +
-            JSON.stringify({
-              timeline,
-              before,
-              commits,
-              after,
-              inputs,
-              travel,
-              finishAfterTravel,
-            }),
+          'Gesture did not enclose the complete write schedule: ' +
+            JSON.stringify({ timeline, before, after, inputs, writes: writeRecords() }),
         );
       }
       if (postTurnPresentedAt === undefined) {
@@ -458,7 +452,7 @@ export async function armStagedMutation(
             () =>
               reject(
                 new Error(
-                  'No Metal receipt for motion after the agent finished: ' +
+                  'No Metal receipt for motion after the turn finished: ' +
                     JSON.stringify(timeline),
                 ),
               ),
@@ -471,21 +465,18 @@ export async function armStagedMutation(
         });
       }
       return {
-        timeline: {
-          ...timeline,
-          agentStartedAt,
-          agentFinishedAt,
-          postTurnPresentedAt,
-        },
+        presentation,
+        periodMs,
+        timeline: { ...timeline, turnStartedAt, turnFinishedAt, postTurnPresentedAt },
+        writes: writeRecords(),
+        legStarts,
         before,
         after,
         functionTimings,
-        commits,
+        commits: writes,
         inputs,
-        duringGeometry,
-        duringDelivery,
         pixels,
-        yellow: operation === 'edit' && commits % 2 === 0,
+        yellow: operation === 'edit' && writes % 2 === 0,
       };
     },
   };

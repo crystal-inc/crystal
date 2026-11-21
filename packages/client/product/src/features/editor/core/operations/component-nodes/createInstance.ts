@@ -1,3 +1,4 @@
+import { findScenePage } from '../../engine/scenePage';
 import {
   concatAffine,
   getWorldTransform,
@@ -154,9 +155,7 @@ export function createInstanceSync(
 function resolveSourceGraph(graph: SceneGraph, componentSetId: string): SceneGraph {
   if (graph.getNode(componentSetId)) return graph;
   const doc = getCurrentDoc();
-  const pageId = doc
-    ?.getPages()
-    .find((page) => page.sceneGraph === graph)?.id;
+  const pageId = findScenePage(doc, graph)?.id;
   if (!doc || !pageId) return graph;
   const resolved = doc.componentRegistry.resolveComponentSet({
     pageId,

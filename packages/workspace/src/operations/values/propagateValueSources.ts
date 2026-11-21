@@ -36,6 +36,7 @@ import {
   type TokenStore,
   type TokenValue,
 } from '@repo/engine/tokens';
+import { compositeSourceKey } from './compositeSourceKey';
 import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import {
   consumerAddressKey,
@@ -358,12 +359,7 @@ function resolveAndWriteConsumer(
   const compositeTarget =
     propertyTarget?.kind === 'composite' ? propertyTarget : null;
   if (entry.subField !== undefined && compositeTarget !== null) {
-    const compositeKey = JSON.stringify([
-      pageId,
-      address.sceneTarget,
-      entry.source,
-      compositeTarget,
-    ]);
+    const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
       const result = setPropertySource(doc, mutation, {

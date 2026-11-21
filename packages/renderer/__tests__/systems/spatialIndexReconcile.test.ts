@@ -1,9 +1,16 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import * as Y from 'yjs';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { drainNodeChanges } from '../_nodeChanges';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { SpatialIndex, type Bounds } from '@repo/engine/geometry';
+import {
+  SpatialIndex,
+  getNodeRotatedVisualBounds,
+  type Bounds,
+} from '@repo/engine/geometry';
 import { setIdGenerator } from '@repo/shared';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, SceneGraph } from '@repo/engine/scene';
 import {
   reconcileSpatialIndex,
   settledSceneGraph,
@@ -85,7 +92,7 @@ describe('reconcileSpatialIndex', () => {
     expect(index.search(pointRect(50, 50))).not.toContain(a.id);
   });
 
-  it('removing a subtree leaves no ghost descendant entries', () => {
+  it('removing a subtree journals and drops every removed descendant', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
     g.addNode(frame);
@@ -96,18 +103,95 @@ describe('reconcileSpatialIndex', () => {
 
     const index = new SpatialIndex();
     reconcileSpatialIndex(g, index, new Set(['__all__']));
+    g.getRecentNodeChanges();
     expect(index.size).toBe(3);
 
-    // removeNode is recursive — child + grandchild vanish too, but only the
-    // frame id is reported dirty here. The ghost sweep must clean up the
-    // descendants that never surfaced as their own removed ids.
+    // removeNode is recursive and deletes each victim: the journal names all three.
     g.removeNode(frame.id);
-    reconcileSpatialIndex(g, index, new Set([frame.id]));
+    const { nodes, nodeTouches } = drainNodeChanges(g);
+    expect(nodes).toEqual(new Set([frame.id, child.id, grandchild.id]));
+    const search = vi.spyOn(index, 'search');
+    reconcileSpatialIndex(g, index, nodes, undefined, undefined, nodeTouches);
 
-    expect(index.has(frame.id)).toBe(false);
-    expect(index.has(child.id)).toBe(false);
-    expect(index.has(grandchild.id)).toBe(false);
     expect(index.size).toBe(0);
+    // No world-spanning sweep over the remaining index.
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('a remote recursive removal journals every removed descendant', () => {
+    const local = new Y.Doc();
+    const remote = new Y.Doc();
+    const g = new SceneGraph(local, local.getMap('nodes'), { kind: 'test' });
+    const peer = new SceneGraph(remote, remote.getMap('nodes'), { kind: 'peer' });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    peer.addNode(frame);
+    peer.addNode(child, frame.id);
+    Y.applyUpdate(local, Y.encodeStateAsUpdate(remote));
+    const index = new SpatialIndex();
+    reconcileSpatialIndex(g, index, new Set(['__all__']));
+    g.getRecentNodeChanges();
+    expect(index.size).toBe(2);
+
+    const before = Y.encodeStateVector(local);
+    peer.removeNode(frame.id);
+    Y.applyUpdate(local, Y.encodeStateAsUpdate(remote, before));
+    const { nodes, nodeTouches } = drainNodeChanges(g);
+    expect(nodes).toEqual(new Set([frame.id, child.id]));
+    reconcileSpatialIndex(g, index, nodes, undefined, undefined, nodeTouches);
+    expect(index.size).toBe(0);
+  });
+
+  it('undoing an added subtree journals every node it takes away', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+    try {
+      const g = doc.getPages()[0]!.sceneGraph;
+      const index = new SpatialIndex();
+      reconcileSpatialIndex(g, index, new Set(['__all__']));
+      g.getRecentNodeChanges();
+      doc.undo.clear();
+      const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+      const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+      await doc.atomic('Add', () => {
+        g.addNode(frame);
+        g.addNode(child, frame.id);
+      });
+      let changes = drainNodeChanges(g);
+      reconcileSpatialIndex(g, index, changes.nodes, undefined, undefined, changes.nodeTouches);
+      expect(index.has(child.id)).toBe(true);
+
+      await doc.undo.undoAsync();
+      changes = drainNodeChanges(g);
+      expect(changes.nodes).toEqual(new Set([frame.id, child.id]));
+      reconcileSpatialIndex(g, index, changes.nodes, undefined, undefined, changes.nodeTouches);
+      expect(index.has(frame.id)).toBe(false);
+      expect(index.has(child.id)).toBe(false);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it('cascades to descendants only for changes that can move them', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    g.addNode(frame);
+    for (let i = 0; i < 20; i++)
+      g.addNode(createNode('rect', { transform: { x: i, y: i, width: 5, height: 5, rotation: 0 } }), frame.id);
+    const index = new SpatialIndex();
+    reconcileSpatialIndex(g, index, new Set(['__all__']));
+    g.getRecentNodeChanges();
+    const bounds = vi.fn((id: string) => getNodeRotatedVisualBounds(g, id));
+
+    g.updateComponent(frame.id, 'appearance', { opacity: 0.5 });
+    let changes = drainNodeChanges(g);
+    reconcileSpatialIndex(g, index, changes.nodes, bounds, undefined, changes.nodeTouches);
+    expect(bounds).toHaveBeenCalledTimes(1);
+
+    bounds.mockClear();
+    g.updateComponent(frame.id, 'transform', { x: 50 });
+    changes = drainNodeChanges(g);
+    reconcileSpatialIndex(g, index, changes.nodes, bounds, undefined, changes.nodeTouches);
+    expect(bounds).toHaveBeenCalledTimes(21);
   });
 
   it('indexes derived geometry at its settled bounds, never at previews', () => {
