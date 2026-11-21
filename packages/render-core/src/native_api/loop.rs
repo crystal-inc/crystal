@@ -675,6 +675,25 @@ pub(crate) fn autonomous_frame_due(
     resource_active && drive == RenderDrivePolicy::Autonomous && demand.is_some_and(admits)
 }
 
+fn next_wake_in(
+    settle_due_ms: Option<f64>,
+    read_due_ms: Option<f64>,
+    stale_drawable_in: Option<Duration>,
+    demand_checked_ms: f64,
+    now_ms: f64,
+) -> Option<Duration> {
+    // An already-checked settle is frame demand, which can be waiting for a
+    // display credit. A settle crossed since that check, or any remaining
+    // parked read, still needs a wake even if its deadline has just passed.
+    settle_due_ms
+        .filter(|due| *due > demand_checked_ms)
+        .into_iter()
+        .chain(read_due_ms)
+        .map(|due| Duration::from_secs_f64((due - now_ms).max(0.) / 1000.))
+        .chain(stale_drawable_in)
+        .min()
+}
+
 /// `wake_in`: time until owed work falls due with no message (a settle window
 /// closing). Without it, a loop with no frame due sleeps until a message.
 pub(crate) fn receive_strategy(
@@ -999,11 +1018,11 @@ pub(crate) fn run_thread(
         }
         let settle_due = state.settle_due_ms();
         // The demand of the frame the loop may start now, if any.
-        let due_demand = || {
-            let settle_owed = settle_due.is_some_and(|due| clock.now_ms() >= due);
+        let due_demand = |now_ms| {
+            let settle_owed = settle_due.is_some_and(|due| now_ms >= due);
             let demand = frame_demand(
                 fresh,
-                || state.needs_animation_frame(clock.now_ms()),
+                || state.needs_animation_frame(now_ms),
                 dirty || settle_owed,
             );
             autonomous_frame_due(
@@ -1015,24 +1034,19 @@ pub(crate) fn run_thread(
             .then_some(demand)
             .flatten()
         };
-        let frame_due = due_demand().is_some();
+        let demand_checked_ms = clock.now_ms();
+        let frame_due = due_demand(demand_checked_ms).is_some();
         // A refused fresh frame also wakes when its blocking drawable goes stale.
-        let stale_wake_ms = pacing
+        let stale_drawable_in = pacing
             .as_ref()
-            .and_then(|p| p.stale_wake_in())
-            .map(|wait| clock.now_ms() + wait.as_secs_f64() * 1000.0 + 0.5);
-        let now_ms = clock.now_ms();
-        let wake_in = settle_due
-            .filter(|_| resource_active && render_drive == RenderDrivePolicy::Autonomous)
-            .into_iter()
-            .chain(surface_reads.next_deadline_ms())
-            .chain(stale_wake_ms)
-            .map(|due| due - now_ms)
-            // A passed settle window is frame demand, paced like any owed work;
-            // it must not hide a later deadline.
-            .filter(|remaining_ms| *remaining_ms > 0.0)
-            .reduce(f64::min)
-            .map(|remaining_ms| Duration::from_secs_f64(remaining_ms / 1000.0));
+            .and_then(|p| p.stale_wake_in());
+        let wake_in = next_wake_in(
+            settle_due.filter(|_| resource_active && render_drive == RenderDrivePolicy::Autonomous),
+            surface_reads.next_deadline_ms(),
+            stale_drawable_in,
+            demand_checked_ms,
+            clock.now_ms(),
+        );
         #[cfg(debug_assertions)]
         crate::diagnostics::sync_recording_generation(
             trace
@@ -1235,7 +1249,7 @@ pub(crate) fn run_thread(
                 export_replies.publish_ready(&mut state);
             }
             None => {
-                if let Some(demand) = due_demand() {
+                if let Some(demand) = due_demand(clock.now_ms()) {
                     debug_assert!(state.has_background());
                     presentations.demand = Some(demand);
                     let attempt = present_one_frame(
@@ -1903,6 +1917,28 @@ mod owed_work_tests {
         fresh: false,
         retry_after_missing_drawable: false,
     };
+
+    #[test]
+    fn a_deadline_crossed_before_receive_wakes_without_a_message() {
+        // At 99 ms neither the frame nor the parked read was due. By the time
+        // the loop arms its receive, each can be the last source of work.
+        for (settle, read) in [(Some(100.), None), (None, Some(100.))] {
+            let wake = next_wake_in(settle, read, None, 99., 101.);
+            assert_eq!(
+                receive_strategy(false, false, true, false, wake),
+                ReceiveStrategy::Wait(Duration::ZERO)
+            );
+        }
+    }
+
+    #[test]
+    fn a_settle_already_checked_for_credit_does_not_spin_or_hide_a_parked_read() {
+        assert_eq!(next_wake_in(Some(100.), None, None, 100., 101.), None);
+        assert_eq!(
+            next_wake_in(Some(100.), Some(110.), None, 100., 101.),
+            Some(Duration::from_millis(9))
+        );
+    }
 
     /// The release presentation record says why its frame rendered and the
     /// newest input it contains, including commits that needed no ticket.

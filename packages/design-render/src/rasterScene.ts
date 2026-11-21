@@ -44,6 +44,11 @@ export interface RasterSceneScope extends RenderScope {
   readonly document: CrystalDocument
 }
 
+/** Empty rootIds selects the page's current roots, in the supplied document. */
+export function requestedRasterSceneRoots(scope: RasterSceneScope, pageId: string): readonly string[] {
+  return scope.rootIds.length ? scope.rootIds : childrenOf(scope.document, `page:${pageId}`)
+}
+
 /** The requested layout islands and transitive component definitions, shared by live and isolated reads. */
 export function prepareRasterSceneScope(source: CrystalDocument, input: RenderScope): RasterSceneScope {
   const document = measureDevWork('agent.raster.scope', () => restrictToRenderScope(source, input))
@@ -102,8 +107,7 @@ export async function materializeRasterScene(input: RasterSceneScope, maxNodes: 
   for (const [key, children] of childOrder) childOrder.set(key, children.filter((id) => nodes.has(id)))
   childOrder.set(`page:${pageId}`, pageRoots.filter((id) => nodes.has(id)))
 
-  const wanted = input.rootIds.length > 0 ? input.rootIds : childrenOf(document, `page:${pageId}`)
-  const roots = [...new Set(wanted)]
+  const roots = [...new Set(requestedRasterSceneRoots(input, pageId))]
     .filter((id) => order.has(id))
     .sort((left, right) => order.get(left)! - order.get(right)!)
   if (roots.length === 0) return { ok: false, reason: 'empty-scope', detail: 'no requested node is on the page' }

@@ -794,6 +794,87 @@ fn contents_only_false_expands_to_the_subtree_visual_union() {
     );
 }
 
+#[test]
+fn directional_export_keeps_instance_overflow_inside_a_wide_frame() {
+    let mut pool = ShapesPool::new();
+    let mut frame = solid_rect(1, 0., 0., 3000., 100., 0xFFFFFFFF);
+    frame.kind = Kind::Frame;
+    pool.upsert(frame);
+    let mut variant = solid_rect(2, 500., 300., 100., 100., 0xFFFFFFFF);
+    variant.kind = Kind::Frame;
+    pool.upsert(variant);
+    let mut child = solid_rect(3, 2500., 0., 100., 100., 0xFFFFFFFF);
+    child.parent = 2;
+    pool.upsert(child);
+    pool.upsert(Shape {
+        id: 4,
+        parent: 1,
+        kind: Kind::Instance,
+        instance_variant: Some(2),
+        w: 100.,
+        h: 100.,
+        ..Default::default()
+    });
+
+    let bounds = |id, contents_only| {
+        compute_node_export_geometry(&pool, &Modifiers::new(), &EmptyTextLayoutProvider, id, 1., contents_only)
+    };
+    assert_eq!(bounds(1, false), Some((0, 0, 3000, 100)));
+    assert_eq!(bounds(4, false), Some((0, 0, 2600, 100)));
+    assert_eq!(bounds(4, true), Some((0, 0, 100, 100)));
+
+    // Resizing the occurrence changes its own box, while its variant still
+    // paints at natural size. The footprint must use the same effective box.
+    let mut resized = Modifiers::new();
+    resized.set_box(4, 0., 0., 50., 50., 0., 0., false);
+    assert_eq!(
+        compute_node_export_geometry(&pool, &resized, &EmptyTextLayoutProvider, 4, 1., false),
+        Some((0, 0, 2600, 100))
+    );
+}
+
+#[test]
+fn directional_export_rotates_instance_overflow_and_its_child_shadow() {
+    let mut pool = ShapesPool::new();
+    let mut variant = solid_rect(1, 500., 300., 100., 100., 0xFFFFFFFF);
+    variant.kind = Kind::Frame;
+    pool.upsert(variant);
+    let mut child = solid_rect(2, 150., 30., 20., 20., 0xFFFFFFFF);
+    child.parent = 1;
+    child.effects.push(Effect {
+        kind: EffectKind::DropShadow,
+        offset: (50., 0.),
+        radius: 0.,
+        spread: 0.,
+        visible: true,
+        rgba: 0x000000FF,
+        blend_mode: BlendMode::Normal,
+        program: None,
+    });
+    pool.upsert(child);
+    pool.upsert(Shape {
+        id: 3,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        instance_variant: Some(1),
+        x: 200.,
+        y: 300.,
+        w: 100.,
+        h: 100.,
+        rotation: 90.,
+        ..Default::default()
+    });
+
+    // Local [0, 220] × [0, 100] rotates clockwise about the instance center.
+    let bounds = export_bounds(&pool, &Modifiers::new(), &EmptyTextLayoutProvider, 3, false).unwrap();
+    for (actual, expected) in [bounds.0, bounds.1, bounds.2, bounds.3]
+        .into_iter()
+        .zip([200., 300., 100., 220.])
+    {
+        assert!((actual - expected).abs() < 0.001, "unexpected bounds {bounds:?}");
+    }
+}
+
 /// GAP 2 — variant snapshot base matrix (export). An instance renders its
 /// variant; export paints it INLINE (no viewport snapshots — empty instance
 /// provider), so the inline fallback's base matrix MUST cancel the variant's

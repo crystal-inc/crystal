@@ -16,7 +16,8 @@ export {
   type RenderScope,
 } from './model/document';
 export { canonicalNumber, canonicalizeValue } from './model/numbers';
-export { nodeProgramIds } from './model/programs';
+export type { ProjectionPrecision } from './model/precision';
+export { nodeProgramIds, canonicalProgramDefinition } from './model/programs';
 export {
   ATTR_SPECS,
   ATTR_BY_NAME,
@@ -45,8 +46,9 @@ export { isWithinScope, writeScopeAllows, type ParentLookup, type TokenSetWriteG
 export { diff } from './diff/diff';
 export { applyPatchToModel } from './diff/applyToModel';
 export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';
-export { fromWorkspace, fromWorkspaceRenderScope, fromSceneGraph } from './scene/fromWorkspace';
+export { fromWorkspace, fromWorkspaceRenderScope, fromUnambiguousWorkspaceRenderScope, fromSceneGraph } from './scene/fromWorkspace';
 export { crystalNodeFromBaseNode, baseNodeFromCrystalNode } from './scene/nodeConversion';
+export { preservesPrintedNode } from './scene/preservesPrintedNode';
 export { tokenSetsFromStore } from './scene/tokensConversion';
 export {
   applyPatch,

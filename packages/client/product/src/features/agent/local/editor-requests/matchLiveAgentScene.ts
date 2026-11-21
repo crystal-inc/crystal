@@ -2,8 +2,10 @@ import {
   canonicalNumber,
   childrenOf,
   documentEquals,
-  fromWorkspaceRenderScope,
+  fromUnambiguousWorkspaceRenderScope,
   nodesInDocumentOrder,
+  preservesPrintedNode,
+  type ProjectionPrecision,
   type CrystalDocument,
 } from '@repo/crystal-format';
 import type { RasterSceneScope } from '@repo/design-render/rasterScene';
@@ -31,7 +33,7 @@ export interface LiveSceneSource {
 export function agentSceneSourceMatcher(
   canvas: Pick<CanvasSession, 'document'>,
   scope: RasterSceneScope,
-  precision: 'exact' | 'geometry' = 'exact',
+  precision: ProjectionPrecision = 'exact',
 ): LiveSceneSource {
   const requestedScope = scope.document;
   let checkedRevision: string | undefined;
@@ -43,12 +45,12 @@ export function agentSceneSourceMatcher(
     matchedNodes = undefined;
     let roundedAttributes = false;
     const current = measureDevWork('agent.scene.read-canvas-scope', () =>
-      fromWorkspaceRenderScope(canvas.document, scope, () => {
+      fromUnambiguousWorkspaceRenderScope(canvas.document, scope, () => {
         roundedAttributes = true;
       }, precision),
     );
     if (
-      roundedAttributes ||
+      !current || roundedAttributes ||
       !measureDevWork('agent.scene.compare-scope', () =>
         documentEquals(current, requestedScope),
       )
@@ -80,13 +82,14 @@ export function agentSceneSourceMatcher(
 
 /**
  * The request names the replica state it printed (`revision`). A canvas document at that same
- * revision holds that design exactly, so its own scene answers without reading the request's
- * text. Its scope is the open page only: a scope reaching another page is isolated instead.
+ * revision can borrow nodes whose printed precision and page ownership it can certify.
+ * A scope reaching another page is isolated.
  */
 export function revisionSceneSource(
   canvas: Pick<CanvasSession, 'document' | 'binding'>,
   revision: string,
   rootIds: readonly string[],
+  precision: ProjectionPrecision,
 ): LiveSceneSource {
   let resolved:
     | { pageId: string; scope: LiveRevisionScope | undefined }
@@ -100,7 +103,7 @@ export function revisionSceneSource(
       resolved = {
         pageId: page.id,
         scope: measureDevWork('agent.scene.read-revision-scope', () =>
-          revisionScope(canvas.document, page.id, canvas.binding.getGraph(), rootIds),
+          revisionScope(canvas.document, page.id, canvas.binding.getGraph(), rootIds, precision),
         ),
       };
     return resolved.scope;
@@ -136,10 +139,21 @@ function revisionScope(
   pageId: string,
   graph: Pick<SceneGraphLike, 'getNode' | 'getChildIds'>,
   rootIds: readonly string[],
+  precision: ProjectionPrecision,
 ): LiveRevisionScope | undefined {
   const nodes = new Map<string, BaseNode>();
   const roots: string[] = [];
   const bound: { pageId: string; node: BaseNode }[] = [];
+  // Compact ids are document-wide. Legacy Yjs ids are page-local and the helper's
+  // projection can represent a different copy, even at this exact replica revision.
+  const pageOwners = !doc.compactDocument && doc.getPages().length > 1
+    ? doc.createNodePageLookup()
+    : undefined;
+  const isUnambiguous = (id: string) => {
+    if (!pageOwners) return true;
+    const owners = pageOwners(id);
+    return owners.length === 1 && owners[0] === pageId;
+  };
   let elsewhere: ReadonlySet<string> | undefined;
   const otherPageSets = () => {
     if (elsewhere) return elsewhere;
@@ -160,26 +174,28 @@ function revisionScope(
     return node?.id;
   };
   const queue: string[] = [];
-  // Answers stay those of a fresh import, which normalizes a retained native transform.
-  let importable = true;
-  const include = (rootId: string) => {
-    if (nodes.has(rootId)) return;
+  const include = (rootId: string): boolean => {
+    if (nodes.has(rootId)) return true;
     roots.push(rootId);
     queue.push(rootId);
     while (queue.length) {
       const id = queue.pop()!;
       const node = graph.getNode(id);
       if (!node || nodes.has(id)) continue;
-      importable &&= preservesRequestedTransform(node);
+      if (
+        !isUnambiguous(id) ||
+        !preservesRequestedTransform(node) ||
+        !preservesPrintedNode(node, pageId, precision)
+      ) return false;
       nodes.set(id, node);
       if (isBound(node)) bound.push({ pageId, node });
       const children = graph.getChildIds(id);
       for (let index = children.length - 1; index >= 0; index--) queue.push(children[index]!);
     }
+    return true;
   };
   for (const id of rootIds) {
-    if (graph.getNode(id)?.parentId !== null) return undefined;
-    include(id);
+    if (graph.getNode(id)?.parentId !== null || !include(id)) return undefined;
   }
   // Component references are ids inside the instance-related components. Follow each one that
   // names a set on this page; one naming a set elsewhere needs the isolated scene.
@@ -187,14 +203,18 @@ function revisionScope(
     for (const value of componentReferenceValues(node)) {
       const target = graph.getNode(value);
       if (target) {
+        if (!isUnambiguous(value)) return undefined;
         const component = target.components.componentSet || target.components.componentVariant;
         const root = component && pageRoot(value);
-        if (root) include(root);
+        if (root && !include(root)) return undefined;
       } else if (otherPageSets().has(value)) return undefined;
     }
   }
-  if (!importable) return undefined;
-  if (bound.length && !areValueSourcesMaterialized(doc, bound)) return undefined;
+  if (bound.length) {
+    const baseFontSize = doc.tokenStore.getBaseFontSize();
+    if (canonicalNumber(baseFontSize) !== baseFontSize || !areValueSourcesMaterialized(doc, bound))
+      return undefined;
+  }
   return { nodes, roots };
 }
 

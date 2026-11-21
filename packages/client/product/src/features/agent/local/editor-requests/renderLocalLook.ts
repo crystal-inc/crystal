@@ -16,6 +16,7 @@ import {
   type LocalAgentRenderResult,
 } from '@repo/api-contracts/local-ai/helper';
 import {
+  canonicalProgramDefinition,
   parse,
   referencedImageKeys,
 } from '@repo/crystal-format';
@@ -153,7 +154,7 @@ export async function renderLocalLook(
   // At the helper's revision the open canvas holds the request; no text is read.
   if (canCapture && request.revision !== undefined) {
     work.start('build', 'sync');
-    const source = revisionSceneSource(canvas, request.revision, request.rootIds);
+    const source = revisionSceneSource(canvas, request.revision, request.rootIds, 'exact');
     const candidate = measureDevWork(
       'agent.look.prepare-live',
       () =>
@@ -162,7 +163,10 @@ export async function renderLocalLook(
           request,
           LOCAL_LOOK_MAX_NODES,
           source,
-          canvas.document.programs,
+          { get(id) {
+            const def = canvas.document.programs.get(id);
+            return def && canonicalProgramDefinition(def);
+          } },
         ),
       () => ({ roots: request.rootIds.length }),
     );

@@ -213,19 +213,30 @@ pub(crate) fn variant_bake_bounds(pool: &dyn ShapeSource, variant: &Shape, occur
 /// still reach on their own.
 pub(crate) fn subtree_painted_outset_per_side(shapes: &dyn ShapeSource, shape: &Shape, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> [f32; 4] {
     let own = painted_outset_per_side(shape);
-    if !matches!(shape.kind, Kind::Instance) {
-        return own;
-    }
-    let Some(variant) = shape.instance_variant.and_then(|id| shapes.get(id)) else {
+    let Some(footprint) = instance_variant_footprint(shapes, shape, modifiers, layouts) else {
         return own;
     };
-    let footprint = snapshot_blit_rect(variant, variant_bake_bounds(shapes, variant, Some(shape), modifiers, layouts));
     [
         own[0].max(-footprint.left),
         own[1].max(-footprint.top),
         own[2].max(footprint.right - shape.w),
         own[3].max(footprint.bottom - shape.h),
     ]
+}
+
+/// The resolved source subtree in the occurrence's local coordinates. An
+/// instance paints its variant at natural size, even during an instance resize.
+pub(crate) fn instance_variant_footprint(
+    shapes: &dyn ShapeSource,
+    shape: &Shape,
+    modifiers: &crate::scene::modifiers::Modifiers,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> Option<Rect> {
+    let variant = shape.instance_variant
+        .filter(|_| matches!(shape.kind, Kind::Instance))
+        .and_then(|id| shapes.get(id))?;
+    let bake = variant_bake_bounds(shapes, variant, Some(shape), modifiers, layouts);
+    Some(snapshot_blit_rect(variant, bake))
 }
 
 /// The root's own reach, including appearance inherited from its variant.
