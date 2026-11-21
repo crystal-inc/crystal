@@ -240,8 +240,8 @@ fn overflowing_child_is_indexed_for_the_complete_ancestor_filter_chain() {
     );
     let region =
         super::compose::query_paint_region(&state.grid, &state.pool, world, 1.0, &state.modifiers);
-    assert!(region.candidates.contains(&2));
-    let relevant = crate::render::paint::relevant_ids_for_tile(&region.candidates, &state.pool);
+    assert!(region.candidates().contains(&2));
+    let relevant = region.into_relevant(&state.pool);
     assert!(
         super::tile_bleed_bucket(&state.pool, &relevant, 1.0, &state.modifiers) > 0,
         "region discovery must bootstrap the ancestor filters"

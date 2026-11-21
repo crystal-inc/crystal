@@ -128,6 +128,7 @@ export {
   scanDocFonts,
   scanDocFontUsages,
   scanTextNodeFonts,
+  scanTextDocFonts,
   scanTextNodeFontUsages,
   scanNodesFontUsages,
   type UsedFont,
@@ -162,7 +163,12 @@ export {
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
 } from './text/fontDefaults';
-export { nodeImageKeys, nodeImageSources } from './imageKeys';
+export {
+  nodeImageKeys,
+  nodeImageKeysOfText,
+  nodeImageSources,
+  type NodeImageScope,
+} from './imageKeys';
 
 export {
   identifyTextFills,
@@ -173,3 +179,7 @@ export {
   mapTextRangeFills,
 } from './text/textFills';
 export type { TextFillRun } from './text/textFills';
+export {
+  TEXT_LAYOUT_FORMAT_KEYS,
+  isTextLayoutFormat,
+} from './text/textLayoutInputs';

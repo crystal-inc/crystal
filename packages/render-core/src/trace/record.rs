@@ -1,7 +1,9 @@
 use super::generated_schema_v2::*;
 
 pub const FRAME_COMMIT_REPLY_MAGIC: u32 = u32::from_le_bytes(*b"NFP1");
-pub const FRAME_COMMIT_REPLY_BYTES: usize = 52;
+/// Version 2 appends the frame's composition (demand + contained input).
+pub const FRAME_COMMIT_REPLY_VERSION: u16 = 2;
+pub const FRAME_COMMIT_REPLY_BYTES: usize = 64;
 /// Reply flags (byte 7): a pointer-reading program was on screen at the last
 /// render before this frame was applied, so a pointer change would repaint it.
 pub const FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE: u8 = 1;
@@ -18,6 +20,19 @@ pub enum FrameCommitOutcome {
     Pending = 5,
 }
 
+/// Why the native loop rendered a frame. Wire byte 52: 0 = unattributed (a
+/// read-back or settle drain), then these discriminants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FrameDemand {
+    /// Newly applied state the user is waiting to see.
+    Fresh = 1,
+    /// Pixels that change with time.
+    Clock = 2,
+    /// Owed work with nothing new to show yet: unfinished tiles, a settle.
+    Continuation = 3,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PresentedVisualIdentity {
     pub frame_id: u64,
@@ -25,6 +40,11 @@ pub struct PresentedVisualIdentity {
     pub scene_revision: u64,
     pub viewport_revision: u64,
     pub presented_at_ms: f64,
+    /// The autonomous loop's reason for this frame; `None` when unattributed.
+    pub demand: Option<FrameDemand>,
+    /// The highest input sequence applied before this frame rendered
+    /// (≥ `input_seq`, which names the ticketed commit only).
+    pub contained_input_seq: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,7 +91,7 @@ impl FrameCommitReply {
     pub fn pack(self) -> [u8; FRAME_COMMIT_REPLY_BYTES] {
         let mut out = [0; FRAME_COMMIT_REPLY_BYTES];
         out[0..4].copy_from_slice(&FRAME_COMMIT_REPLY_MAGIC.to_le_bytes());
-        out[4..6].copy_from_slice(&1u16.to_le_bytes());
+        out[4..6].copy_from_slice(&FRAME_COMMIT_REPLY_VERSION.to_le_bytes());
         out[6] = self.outcome as u8;
         if self.program_pointer_live {
             out[7] = FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE;
@@ -83,6 +103,8 @@ impl FrameCommitReply {
             out[28..36].copy_from_slice(&value.scene_revision.to_le_bytes());
             out[36..44].copy_from_slice(&value.viewport_revision.to_le_bytes());
             out[44..52].copy_from_slice(&value.presented_at_ms.to_le_bytes());
+            out[52] = value.demand.map_or(0, |demand| demand as u8);
+            out[56..64].copy_from_slice(&value.contained_input_seq.to_le_bytes());
         }
         if let Some(ticket) = self.ticket {
             out[12..20].copy_from_slice(&ticket.to_le_bytes());
@@ -94,7 +116,8 @@ impl FrameCommitReply {
 pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
     if bytes.len() != FRAME_COMMIT_REPLY_BYTES
         || u32::from_le_bytes(bytes[0..4].try_into().ok()?) != FRAME_COMMIT_REPLY_MAGIC
-        || u16::from_le_bytes(bytes[4..6].try_into().ok()?) != 1
+        || u16::from_le_bytes(bytes[4..6].try_into().ok()?) != FRAME_COMMIT_REPLY_VERSION
+        || bytes[53..56] != [0; 3]
     {
         return None;
     }
@@ -119,10 +142,19 @@ pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
             scene_revision: u64::from_le_bytes(bytes[28..36].try_into().ok()?),
             viewport_revision: u64::from_le_bytes(bytes[36..44].try_into().ok()?),
             presented_at_ms: f64::from_le_bytes(bytes[44..52].try_into().ok()?),
+            demand: match bytes[52] {
+                0 => None,
+                1 => Some(FrameDemand::Fresh),
+                2 => Some(FrameDemand::Clock),
+                3 => Some(FrameDemand::Continuation),
+                _ => return None,
+            },
+            contained_input_seq: u64::from_le_bytes(bytes[56..64].try_into().ok()?),
         };
         // Revision zero identifies the initial scene/viewport, not missing context.
         if value.frame_id == 0
             || value.input_seq == 0
+            || value.contained_input_seq < value.input_seq
             || !value.presented_at_ms.is_finite()
             || value.presented_at_ms < 0.0
         {
@@ -132,6 +164,9 @@ pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
     } else {
         None
     };
+    if outcome != FrameCommitOutcome::Presented && bytes[52..64] != [0; 12] {
+        return None;
+    }
     let ticket = if outcome == FrameCommitOutcome::Pending {
         let ticket = u64::from_le_bytes(bytes[12..20].try_into().ok()?);
         if ticket == 0 {
@@ -330,6 +365,8 @@ impl TraceRecord {
             scene_revision: self.scene_revision,
             viewport_revision: self.viewport_revision,
             presented_at_ms: self.monotonic_ms as f64,
+            demand: None,
+            contained_input_seq: self.input_seq,
         })
     }
 

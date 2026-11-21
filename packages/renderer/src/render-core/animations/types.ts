@@ -1,3 +1,4 @@
+import { ANIMATION_MAX_FRAME_GROWTH_TRACKS } from '../generated/deltaLayoutV2';
 /** Immutable, product-neutral CSS export format. Coordinates are local to bounds. */
 export type CanvasAnimationRect = readonly [
   x: number,
@@ -109,6 +110,21 @@ export interface CanvasAnimationInstance {
   /** Elapsed time on first acceptance of this ID/generation. */
   readonly elapsedMs: number;
   readonly placement: CanvasAnimationPlacement;
+  /** Clip the canonical world quad with the matching scene frame's height track. */
+  readonly growthNodeId?: string;
+  /** Ease-out cubic from this quad to placement.quad on the generation clock. */
+  readonly placementTransition?: {
+    readonly from: Extract<CanvasAnimationPlacement, { kind: 'world' }>['quad'];
+    readonly startMs: number;
+    readonly durationMs: number;
+  };
+  /** Fade the original straight alpha of every tint on the same unwrapped clock. */
+  readonly tintFade?: {
+    readonly startMs: number;
+    readonly durationMs: number;
+    readonly opacity: number;
+    readonly easing: 'linear' | 'ease-out-cubic';
+  };
   /** Straight RGBA packed as 0xRRGGBBAA; indexed by primitive tintSlot. */
   readonly tints: readonly number[];
   readonly reducedMotion: boolean;
@@ -120,6 +136,8 @@ export interface CanvasAnimationLease {
   dispose(): void;
 }
 export interface CanvasAnimationPort {
+  /** Paired renderer can sample placement and tint tracks independently of host frames. */
+  readonly supportsInstanceTransitions?: boolean;
   /** Instances with ready resources, as supplied to the renderer. */
   snapshot?(): readonly CanvasAnimationSnapshotInstance[];
   /** Completed graph binding changes retire leases; owners may now read and reacquire. */
@@ -132,5 +150,10 @@ export interface CanvasAnimationSnapshotInstance extends Omit<
   'clipId'
 > {
   readonly instanceId: number;
+  readonly growthWireId?: number;
   readonly clipId: number;
 }
+
+/** Frame-growth height tracks one chrome frame carries; render-core's decoder
+ * refuses a frame with more. Producers clamp to it, never exceed it. */
+export const MAX_FRAME_GROWTH_TRACKS = ANIMATION_MAX_FRAME_GROWTH_TRACKS;

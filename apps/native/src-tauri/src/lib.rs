@@ -356,7 +356,13 @@ pub fn run() {
         window.incognito = true;
     }
 
-    let builder = tauri::Builder::default();
+    // Advertise the decoder in this binary before a dev WebView loads newer JS.
+    let builder = tauri::Builder::default().append_invoke_initialization_script(
+        "Object.defineProperties(window, {
+            __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
+            __CRYSTAL_FRAME_GROWTH__: { value: true }
+        });",
+    );
     #[cfg(target_os = "macos")]
     let builder = local_ai::file_previews::register(builder);
     // macOS window movement belongs to the shell, including before the product

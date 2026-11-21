@@ -10,14 +10,12 @@ import {
   type PropertySourceTokenSnapshot,
   type ColorModifier,
 } from '@repo/engine/tokens';
-import {
-  resolveSceneTarget,
-  textRangeReferenceForTarget,
-} from '@repo/engine/scene';
+import { resolveSceneTarget } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations';
+import { prepareWorkspacePropertySource } from './prepareWorkspacePropertySource';
 import { applyEditIntents } from '../applyEditIntents';
 import type { ValueSourcePropagationOptions } from './propagateValueSources';
 import {
@@ -136,39 +134,10 @@ export function setPropertySource(
   input: SetPropertySourceInput,
   options: ValueSourcePropagationOptions = {},
 ): PropertySourceResult {
-  const tokens = mutation.tokens();
   const graph = mutation.scene(input.pageId);
-  const resolvedTarget = resolveSceneTarget({
-    pageId: input.pageId,
-    graph,
-    components: doc.componentIndex,
-    target: input.sceneTarget,
-  });
-  const currentNode =
-    resolvedTarget &&
-    resolvePropertySourceNode(
-      { pageId: input.pageId, graph, components: doc.componentIndex },
-      resolvedTarget,
-    );
-  const tokenSnapshot =
-    input.tokenSnapshot ??
-    toPropertySourceTokenSnapshot(
-      getNodeAwareResolutionSnapshot(doc, input.pageId, input.sceneTarget),
-    );
-  const prepared = preparePropertySource({
-    sceneTarget: input.sceneTarget,
-    bindingTarget: input.bindingTarget,
-    authoredSource: input.authoredSource,
-    preserveOverrides: input.preserveOverrides,
-    tokenSnapshot,
-    environment: { baseFontSize: tokens.getBaseFontSize() },
-    ...(currentNode ? { currentNode } : {}),
-    ...(input.modifier === undefined ? {} : { modifier: input.modifier }),
-    ...(input.textFillScope === true ? { textFillScope: true } : {}),
-    ...(resolvedTarget && textRangeReferenceForTarget(resolvedTarget)
-      ? { textRangeReference: textRangeReferenceForTarget(resolvedTarget) }
-      : {}),
-  });
+  const prepared = prepareWorkspacePropertySource(
+    doc, graph, input, mutation.tokens().getBaseFontSize(),
+  );
   const address = consumerAddress(
     prepared.ok
       ? { ...input, bindingTarget: prepared.value.bindingTarget }

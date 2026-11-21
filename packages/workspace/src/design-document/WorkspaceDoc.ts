@@ -19,6 +19,7 @@ import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
+import { NodePageIndex } from '../indexes/NodePageIndex';
 import { Persistence } from '../persistence/Persistence';
 import { prepareYjsWorkspaceUpgrade } from '../migrations/prepareYjsWorkspaceUpgrade';
 import { WORKSPACE_SCHEMA_UPGRADE_ORIGIN } from '../migrations/schemaUpgradeOrigin';
@@ -417,6 +418,10 @@ export class WorkspaceDoc {
   readonly valueSourceIndex: ValueSourceIndex;
   readonly propertySourceDiagnostics: PropertySourceDiagnostics;
   readonly componentRegistry: ComponentRegistry;
+  /** @internal Yjs node ownership behind `createNodePageLookup`. */
+  readonly nodePageIndex: NodePageIndex;
+  /** Graph → owning page, verified on every hit (WeakMap keyed by the graph). */
+  private readonly pageByGraph = new WeakMap<object, WorkspacePage>();
   /** Engine-facing read-only component lookup capability. */
   get componentIndex(): ComponentIndexReader {
     return this.componentRegistry;
@@ -685,8 +690,11 @@ export class WorkspaceDoc {
       typeof origin === 'object' && origin !== null
         ? (origin as Partial<LocalOrigin>).kind
         : undefined;
+    // An agent's update arrives through `applyUpdate`, which marks it non-local.
     const kind: SceneChangeSourceKind = !local
-      ? 'remote'
+      ? declared === 'agent'
+        ? 'agent'
+        : 'remote'
       : origin === this ||
           origin === ySyncPluginKey ||
           this.authoredGeometryOrigins.has(origin as LocalOrigin)
@@ -734,7 +742,7 @@ export class WorkspaceDoc {
   private awaitingAuthority = false;
   private freshCompletion: Promise<void> | null = null;
   private readonly hydration = createDeferred();
-  private readonly revisionListeners = new Set<(revision: string) => void>();
+  private readonly revisionListeners = new Set<() => void>();
   private revisionObserverAttached = false;
   private readonly afterRevisionTransaction = (transaction: Y.Transaction) => {
     if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
@@ -766,9 +774,14 @@ export class WorkspaceDoc {
   };
   private detachCompactRevision: (() => void) | null = null;
   private notifyRevision(): void {
-    const revision = this.getRevision();
-    for (const listener of [...this.revisionListeners]) listener(revision);
+    for (const listener of [...this.revisionListeners]) listener();
   }
+  /** Owner: this document; valid while both chains read the same; one entry. */
+  private readonly compactRevisionCache = this.cacheScope.slot<{
+    compact: string;
+    resources: string;
+    revision: string;
+  } | null>(null);
   private preparedCandidateResources: PreparedCandidateResourceBundleV1 | null =
     null;
 
@@ -1227,6 +1240,7 @@ export class WorkspaceDoc {
       this.propertySourceDiagnostics,
     );
     this.componentRegistry = new ComponentRegistry();
+    this.nodePageIndex = new NodePageIndex(() => this.getPages());
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
     this._pages = new WorkspacePages(this, () => this.yPages);
@@ -1386,9 +1400,14 @@ export class WorkspaceDoc {
     const resources = this.yjsRevision.read();
     // Compact: the effective state's chain (committed batches, then pending)
     // with the resource Y.Doc's identity — both flat in document size.
-    if (this.compactDoc)
-      return `compact-state:${sha256(`${this.compactDoc.revision}\u0000${resources}`)}`;
-    return `yjs-state:${resources}`;
+    if (!this.compactDoc) return `yjs-state:${resources}`;
+    const compact = this.compactDoc.revision;
+    const cached = this.compactRevisionCache.current;
+    if (cached?.compact === compact && cached.resources === resources)
+      return cached.revision;
+    const revision = `compact-state:${sha256(`${compact}\u0000${resources}`)}`;
+    this.compactRevisionCache.current = { compact, resources, revision };
+    return revision;
   }
 
   /**
@@ -1478,12 +1497,12 @@ export class WorkspaceDoc {
    * Yjs flattens nested transactions before emitting `afterTransaction`, so
    * an outer transaction yields exactly one notification.
    *
-   * The listener receives the cheap revision, never a materialized snapshot:
-   * this fires on every keystroke and every layout frame, so it must not carry
-   * a cost proportional to the document.
+   * The listener is only told that the document moved: this fires on every
+   * keystroke and layout frame, so a listener that needs the identity reads
+   * {@link getRevision} when it acts, at most once per state.
    */
-  subscribeRevision(listener: (revision: string) => void): () => void {
-    const subscription = (revision: string) => listener(revision);
+  subscribeRevision(listener: () => void): () => void {
+    const subscription = () => listener();
     this.revisionListeners.add(subscription);
     if (!this.revisionObserverAttached) {
       this.ydoc.on('afterTransaction', this.afterRevisionTransaction);
@@ -1522,6 +1541,33 @@ export class WorkspaceDoc {
 
   getPage(id: string): WorkspacePage | undefined {
     return this._pages.getPage(id);
+  }
+
+  /** The page whose already-built graph is `graph`. */
+  getPageBySceneGraph(graph: object | null): WorkspacePage | undefined {
+    if (graph === null) return undefined;
+    const known = this.pageByGraph.get(graph);
+    if (known && this.getPage(known.id) === known && known.isSceneGraphLoaded && known.sceneGraph === graph)
+      return known;
+    const page = this.getPages().find(
+      (candidate) => candidate.isSceneGraphLoaded && candidate.sceneGraph === graph,
+    );
+    if (page) this.pageByGraph.set(graph, page);
+    return page;
+  }
+
+  /**
+   * One lookup of the pages holding a node id, in page order (several only for
+   * ids repeated across Yjs pages). It answers committed state: nodes written by
+   * a transaction still open are not seen until it publishes.
+   */
+  createNodePageLookup(): (id: string) => readonly string[] {
+    const compact = this.compactDoc?.createNodePageLookup();
+    if (!compact) return (id) => this.nodePageIndex.lookup(id);
+    return (id) => {
+      const owner = compact(id);
+      return owner === null ? [] : [owner];
+    };
   }
 
   addPage(name: string, options: { readonly id?: string } = {}): string {
@@ -2169,6 +2215,7 @@ export class WorkspaceDoc {
     this.cacheScope.dispose();
     await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);
+    this.nodePageIndex.dispose();
     this.editingSession.dispose();
     if (this.undoDiagnosticsCleanup) {
       await attempt(this.undoDiagnosticsCleanup);

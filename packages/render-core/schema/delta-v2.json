@@ -113,7 +113,7 @@
       { "name": "snapLineCount", "type": "u16" },
       { "name": "labelCount", "type": "u16" },
       { "name": "cursorCount", "type": "u16" },
-      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover", "hoverUsesComponentAccent", "hasFocusDim"] },
+      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover", "hoverUsesComponentAccent", "hasFocusDim", "hasFrameGrowth"] },
       { "name": "theme", "type": "u8" },
       { "name": "_pad", "type": "u8" },
       { "name": "selectionColor", "type": "u32" },
@@ -299,9 +299,36 @@
     "POINTS": 65536,
     "CLIPS": 1024,
     "INSTANCES": 4096,
-    "TINTS": 256
+    "TINTS": 256,
+    "FRAME_GROWTH_TRACKS": 32
   },
+  "animationInstanceFlags": { "screen": 1, "reducedMotion": 2, "labels": 4, "placementTransition": 8, "tintFade": 16 },
+  "animationEasing": { "linear": 0, "easeOutCubic": 1 },
   "animationLayout": {
+    "frameGrowthHeader": [
+      { "name": "tracks", "type": "u16" }, { "name": "placements", "type": "u16" }
+    ],
+    "frameGrowthTrack": [
+      { "name": "nodeId", "type": "u32" }, { "name": "generation", "type": "u32" }, { "name": "previousGeneration", "type": "u32" },
+      { "name": "fromHeight", "type": "f64" }, { "name": "toHeight", "type": "f64" },
+      { "name": "elapsedMs", "type": "f64" }, { "name": "durationMs", "type": "f64" }
+    ],
+    "frameGrowthPlacement": [
+      { "name": "instanceId", "type": "u32" }, { "name": "nodeId", "type": "u32" },
+      { "name": "quad", "type": "f64x8" }
+    ],
+    "placementTransition": [
+      { "name": "startMs", "type": "f32" },
+      { "name": "durationMs", "type": "f32" },
+      { "name": "from0", "type": "f32x4" },
+      { "name": "from1", "type": "f32x4" }
+    ],
+    "tintFade": [
+      { "name": "startMs", "type": "f32" },
+      { "name": "durationMs", "type": "f32" },
+      { "name": "opacity", "type": "f32" },
+      { "name": "easing", "type": "u32" }
+    ],
     "instance": [
       { "name": "id", "type": "u32" },
       { "name": "generation", "type": "u32" },

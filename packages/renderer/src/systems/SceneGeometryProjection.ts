@@ -142,6 +142,7 @@ import {
 } from './sceneGeometry/editGeometryResult';
 import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
 import { createInstanceTextLayoutProjection } from './sceneGeometry/instanceTextLayoutProjection';
+import { componentSourceConsumers } from './sceneGeometry/componentSourceConsumers';
 export { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '../text-metrics/types';
 export {
   EditGeometryRejectedError,
@@ -1516,6 +1517,17 @@ export function materializeEngineGeometry(
       : materializeSceneGeometry(graph, change);
 }
 
+/** `patches` minus `ids`; the map itself when there is nothing to drop. */
+function withoutIds<T>(
+  patches: ReadonlyMap<string, T>,
+  ids: readonly string[],
+): ReadonlyMap<string, T> {
+  if (!ids.some((id) => patches.has(id))) return patches;
+  const kept = new Map(patches);
+  for (const id of ids) kept.delete(id);
+  return kept;
+}
+
 /** Whether {@link SceneGeometrySystem} writes this result (an admitted text prefix included). */
 function isWritableGeometry(result: GeometryProjectionResult): boolean {
   return result.diagnostics.every(
@@ -1683,6 +1695,17 @@ function containerSize(node: BaseNode): GeometrySize | null {
   return { width, height };
 }
 
+function refreshContainerSize(
+  sizes: Map<string, GeometrySize>,
+  graph: SceneGraphLike,
+  id: string,
+): void {
+  const node = graph.getNode(id);
+  const size = node && containerSize(node);
+  if (size) sizes.set(id, size);
+  else sizes.delete(id);
+}
+
 function privateSizingModes(node: BaseNode) {
   const layout = node.components.children?.flexLayout?.sizing;
   const item = node.components.layoutChild?.sizing;
@@ -1770,6 +1793,11 @@ export class SceneGeometrySystem implements EngineSystem {
     readonly view: SceneGraphLike;
   } | null>(null);
   private unsubscribeRebindComponents: (() => void) | null = null;
+  /** Active-page instances whose source changed since their last projection; their
+   * private box came from the old source and is never resumed. Owner: this system;
+   * bounded by the page's instances; taken by a projection, cleared on rebind/dispose. */
+  private readonly sourceChangedConsumers = this.cacheScope.set<string>();
+  private unsubscribeSourceConsumers: (() => void) | null = null;
 
   private dependencyGraph:
     | GeometryDependencyGraph
@@ -1788,6 +1816,22 @@ export class SceneGeometrySystem implements EngineSystem {
    * Unlike `previousContainerSizes`, never rebased by received constraints.
    */
   private containerSizes: Map<string, GeometrySize> | null = null;
+  /**
+   * Ids where `previousContainerSizes` may differ from `containerSizes`
+   * besides a frame's dirty ids: the constraint rebases received between
+   * frames. Lets a frame re-sync the two in O(changed) instead of copying.
+   */
+  private readonly previousDiverged = new Set<string>();
+  /** The graph `previousContainerSizes` is a canonical capture of while
+   * derived geometry is suspended; `null` otherwise. */
+  private suspendedSizesGraph: SceneGraphLike | null = null;
+  private readonly previousSizesWriter = {
+    get: (id: string) => this.previousContainerSizes.get(id),
+    set: (id: string, size: GeometrySize) => {
+      this.previousContainerSizes.set(id, size);
+      this.previousDiverged.add(id);
+    },
+  };
   /** Dirty ids since `containerSizes` was last refreshed, early-out frames included. */
   private readonly staleSizeIds = new Set<string>();
   private constraintTokens = new Map<string, number>();
@@ -1828,6 +1872,8 @@ export class SceneGeometrySystem implements EngineSystem {
       this.previousContainerSizes.clear();
       this.containerSizes = null;
       this.staleSizeIds.clear();
+      this.previousDiverged.clear();
+      this.suspendedSizesGraph = null;
       this.constraintTokens.clear();
       this.dependencyGraph = null;
       this.dependencyForest = null;
@@ -1944,7 +1990,7 @@ export class SceneGeometrySystem implements EngineSystem {
       this.fixedFreeTranslationEpoch.current = null;
       // Remote checkpoints already contain canonical geometry. Remember their
       // current sizes so resuming does not replay a stale parent resize.
-      this.previousContainerSizes = this.captureContainerSizes(graph);
+      this.captureSuspendedSizes(graph, dirty);
       this.containerSizes = null;
       this.version = graph.getVersion();
       this.geometryDeferred = true;
@@ -2101,7 +2147,8 @@ export class SceneGeometrySystem implements EngineSystem {
       this.version = graph.getVersion();
       return;
     }
-    const previousSizes = new Map(this.previousContainerSizes);
+    // Updated in place: the frame's end re-syncs every id written here.
+    const previousSizes = this.previousContainerSizes;
     // A commit mark belongs to a frame the commit itself resized, which is
     // dirty; an incremental frame need not ask every container for one.
     for (const [id, size] of sizesKnown
@@ -2114,6 +2161,7 @@ export class SceneGeometrySystem implements EngineSystem {
       if (token !== undefined && this.constraintTokens.get(id) !== token) {
         this.constraintTokens.set(id, token);
         previousSizes.set(id, size);
+        this.previousDiverged.add(id);
       }
     }
     if (!preservesDependencies) {
@@ -2153,6 +2201,9 @@ export class SceneGeometrySystem implements EngineSystem {
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
+    // Consumers whose source changed after this point are owed to a later frame.
+    const sourceChanged = [...this.sourceChangedConsumers];
+    for (const id of sourceChanged) this.sourceChangedConsumers.delete(id);
     const outputs = new GeometryOutputCollector(this.inputLedger, graph, (id) =>
       hasUnprovedInstanceGeometry(readGraph, id),
     );
@@ -2175,7 +2226,7 @@ export class SceneGeometrySystem implements EngineSystem {
             ? undefined
             : resumeGeometryPlan(
                 graphGeometryRead(readGraph),
-                this.privatePatches,
+                withoutIds(this.privatePatches, sourceChanged),
               ),
           settledPatches: this.privatePatches,
           outputTracking: outputs,
@@ -2289,12 +2340,16 @@ export class SceneGeometrySystem implements EngineSystem {
     // A whole-scene capture taken this frame is still the answer when the
     // frame wrote nothing canonical: a fresh view would resolve every instance
     // root again to the same sizes. Otherwise refresh through a fresh view.
+    const refreshed =
+      sizesKnown && frameDirty !== undefined
+        ? [...this.staleSizeIds, ...frameDirty.nodes]
+        : null;
     this.containerSizes =
       !sizesKnown && graph.getVersion() === readVersion
         ? currentSizes
         : this.currentContainerSizes(this.geometryReadGraph(graph), frameDirty);
     this.staleSizeIds.clear();
-    this.previousContainerSizes = new Map(this.containerSizes);
+    this.syncPreviousSizes(refreshed);
     this.version = graph.getVersion();
     this.geometryDeferred = false;
     const nativeAfter = SceneGraph.readNativeRevision(graph);
@@ -2616,6 +2671,8 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   destroy(): void {
+    this.unsubscribeSourceConsumers?.();
+    this.unsubscribeSourceConsumers = null;
     this.settledPagesUnsubscribe?.();
     this.settledPagesUnsubscribe = null;
     this.localUnsubscribe?.();
@@ -2667,11 +2724,12 @@ export class SceneGeometrySystem implements EngineSystem {
             graph,
             info.facts,
             permit !== null,
-            this.previousContainerSizes,
+            this.previousSizesWriter,
           );
         },
         { causal: true },
       ) ?? null;
+    this.subscribeSourceConsumers(graph);
     this.fixedFreeTranslationEpoch.current = null;
     this.graph = graph;
     this.deferredTextIds = new Set();
@@ -2699,7 +2757,7 @@ export class SceneGeometrySystem implements EngineSystem {
       );
     }
     this.staleSizeIds.clear();
-    this.previousContainerSizes = new Map(this.containerSizes);
+    this.syncPreviousSizes(null);
     this.constraintTokens.clear();
     this.version = -1;
     this.geometryDeferred = false;
@@ -2778,6 +2836,36 @@ export class SceneGeometrySystem implements EngineSystem {
     this.restoredVersion = this.version;
   }
 
+  /** Re-derive, in the next frame, every active-page instance a source change reaches. */
+  private subscribeSourceConsumers(graph: SceneGraphLike): void {
+    this.unsubscribeSourceConsumers?.();
+    this.unsubscribeSourceConsumers = null;
+    this.sourceChangedConsumers.clear();
+    const pageId = this.context.state.getActivePageId?.();
+    const components = this.context.state.getComponentIndex?.();
+    if (
+      pageId === undefined ||
+      components === undefined ||
+      !isComponentIndexChangeSource(components)
+    )
+      return;
+    this.unsubscribeSourceConsumers = components.subscribeComponentIndex(
+      (change) => {
+        if (this.cacheScope.disposed) return;
+        const consumers = componentSourceConsumers(
+          { pageId, graph, components },
+          change,
+        );
+        if (consumers.size === 0) return;
+        for (const id of consumers) {
+          this.sourceChangedConsumers.add(id);
+          this.context.dirtyTracker.markNode(id);
+        }
+        this.context.requestRender();
+      },
+    );
+  }
+
   private releaseRebindRead(): void {
     this.unsubscribeRebindComponents?.();
     this.unsubscribeRebindComponents = null;
@@ -2820,7 +2908,10 @@ export class SceneGeometrySystem implements EngineSystem {
     return result;
   }
 
-  /** Container sizes now: the last update's, refreshed for `dirty`'s nodes. */
+  /**
+   * Container sizes now: the last update's, refreshed in place for `dirty`'s
+   * nodes (no snapshot of the old sizes is read after this).
+   */
   private currentContainerSizes(
     graph: SceneGraphLike,
     dirty: DirtyFlags | undefined,
@@ -2831,14 +2922,54 @@ export class SceneGeometrySystem implements EngineSystem {
       dirty.nodes.has(ALL_SENTINEL)
     )
       return this.captureContainerSizes(graph);
-    const result = new Map(this.containerSizes);
-    for (const id of new Set([...this.staleSizeIds, ...dirty.nodes])) {
-      const node = graph.getNode(id);
-      const size = node && containerSize(node);
-      if (size) result.set(id, size);
-      else result.delete(id);
+    const sizes = this.containerSizes;
+    for (const id of this.staleSizeIds) refreshContainerSize(sizes, graph, id);
+    for (const id of dirty.nodes) refreshContainerSize(sizes, graph, id);
+    return sizes;
+  }
+
+  /**
+   * Make `previousContainerSizes` equal `containerSizes` again: through the
+   * ids either side changed (`refreshed` plus the rebases), or by copying
+   * when the sizes were captured whole.
+   */
+  private syncPreviousSizes(refreshed: readonly string[] | null): void {
+    const current = this.containerSizes!;
+    if (refreshed === null || this.suspendedSizesGraph !== null) {
+      this.previousContainerSizes = new Map(current);
+    } else {
+      const sync = (id: string) => {
+        const size = current.get(id);
+        if (size) this.previousContainerSizes.set(id, size);
+        else this.previousContainerSizes.delete(id);
+      };
+      for (const id of refreshed) sync(id);
+      for (const id of this.previousDiverged) sync(id);
     }
-    return result;
+    this.previousDiverged.clear();
+    this.suspendedSizesGraph = null;
+  }
+
+  /**
+   * While derived geometry is suspended, the canonical sizes: refreshed for
+   * `dirty`'s nodes over the last suspended frame's capture, else captured.
+   */
+  private captureSuspendedSizes(
+    graph: SceneGraphLike,
+    dirty: DirtyFlags | undefined,
+  ): void {
+    if (
+      this.suspendedSizesGraph === graph &&
+      dirty !== undefined &&
+      !dirty.nodes.has(ALL_SENTINEL)
+    ) {
+      const sizes = this.previousContainerSizes;
+      for (const id of dirty.nodes) refreshContainerSize(sizes, graph, id);
+      for (const id of this.previousDiverged)
+        refreshContainerSize(sizes, graph, id);
+    } else this.previousContainerSizes = this.captureContainerSizes(graph);
+    this.previousDiverged.clear();
+    this.suspendedSizesGraph = graph;
   }
 
   /** No node whose geometry a fixed-free translation could leave stale. */
@@ -2943,14 +3074,18 @@ export class SceneGeometrySystem implements EngineSystem {
     for (const [id, patch] of patches) {
       dirty.fontOnlyNodes?.delete(id);
       if (dirty.nodes.has(ALL_SENTINEL)) continue;
+      // A full update stays full: touches would narrow it to the patch's keys.
+      const full = dirty.nodes.has(id) && !dirty.nodeTouches.has(id);
       dirty.nodes.add(id);
-      let touched = dirty.nodeTouches.get(id);
-      if (!touched) {
-        touched = new Set<keyof NodeComponents>();
-        dirty.nodeTouches.set(id, touched);
+      if (!full) {
+        let touched = dirty.nodeTouches.get(id);
+        if (!touched) {
+          touched = new Set<keyof NodeComponents>();
+          dirty.nodeTouches.set(id, touched);
+        }
+        for (const key of Object.keys(patch) as (keyof NodeComponents)[])
+          touched.add(key);
       }
-      for (const key of Object.keys(patch) as (keyof NodeComponents)[])
-        touched.add(key);
       // This flush may already certify an authored XY write. Geometry can
       // subsequently resize that same node; narrow the witness alongside its
       // component touches before the serializer consumes the final frame.

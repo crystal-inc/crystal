@@ -267,11 +267,10 @@ function selectedChildAutoLayoutParentDash(
           instanceId: target.instanceId,
         })
       : null;
+  const hierarchy = tree?.hierarchy;
   const child =
     target.kind === 'instance-layer'
-      ? tree?.layers.find(
-          (layer) => sceneTargetKey(layer.target) === sceneTargetKey(target),
-        )
+      ? hierarchy?.find(target)
       : resolveSceneTarget({ ...sceneRead, target });
   const parentTarget = child?.parentTarget;
   if (!parentTarget) return null;
@@ -290,17 +289,10 @@ function selectedChildAutoLayoutParentDash(
     )
       return null;
   }
-  const parent = tree
-    ? sceneTargetKey(tree.root.target) === sceneTargetKey(parentTarget)
-      ? tree.root
-      : tree.layers.find(
-          (layer) =>
-            sceneTargetKey(layer.target) === sceneTargetKey(parentTarget),
-        )
-    : resolveSceneTarget({
-        ...sceneRead,
-        target: parentTarget,
-      });
+  const parent =
+    hierarchy && child
+      ? hierarchy.parentOf(child)
+      : resolveSceneTarget({ ...sceneRead, target: parentTarget });
   if (
     !parent?.node.components.children?.flexLayout ||
     !parent.node.components.appearance.visible

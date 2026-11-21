@@ -153,6 +153,12 @@ function nodeChangeTouches(
   return false;
 }
 
+// The label owner tracks its own committed and LocalScene changes, so only
+// dirtiness with no equivalent source signal invalidates it explicitly.
+function needsLabelPreparationInvalidation(dirty: DirtyFlags): boolean {
+  return dirty.tokens || dirty.nodes.has(ALL_SENTINEL);
+}
+
 /**
  * Components whose change can move, reshape, recolor, or add/remove a layout-grid
  * overlay band. The band geometry reads a frame's world box (`transform`) and its
@@ -747,7 +753,7 @@ export class ChromeProducer {
     // Recompute the label layout only on a label-relevant change; reuse the cache
     // otherwise. A pure pan keeps the cache (labels are pan-invariant world boxes);
     // a scale change re-runs it (ellipsis + the fits-an-ellipsis gate + collision).
-    if (dirty !== undefined && (dirty.tokens || dirty.nodes.size > 0)) {
+    if (dirty && needsLabelPreparationInvalidation(dirty)) {
       this.labelPreparation.invalidate();
     }
     const labelSource = this.labelPreparation.read();

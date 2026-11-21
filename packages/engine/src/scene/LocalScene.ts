@@ -1,4 +1,5 @@
 import { OverlayPlacements } from './OverlayPlacements';
+import { LayeredMap } from '../collections/LayeredMap';
 import type { BaseNode, NodeId } from '../nodes/types';
 import { safeEmit } from '../crdt/observerDispatch';
 import type { SceneGraphLike } from './SceneGraphLike';
@@ -586,11 +587,25 @@ export class LocalScene implements LocalSceneView {
     }
   }
 
-  getEffectiveNodeMap(): Map<NodeId, BaseNode> {
+  getEffectiveNodeCount(): number | undefined {
+    let count = this.mainScene.getNodeCount?.();
+    if (count === undefined) return;
+    const membership = new Set<NodeId>();
+    for (const state of this.owners.values()) {
+      for (const id of state.ghosts.keys()) membership.add(id);
+      for (const id of state.hidden) membership.add(id);
+    }
+    for (const id of membership) {
+      count += Number(!!this.getEffectiveNode(id)) - Number(!!this.mainScene.getNode(id));
+    }
+    return count;
+  }
+
+  getEffectiveNodeMap(): LayeredMap<NodeId, BaseNode> {
     // A committed node reads differently through the overlay only when an
     // owner hides it, overrides it or ghosts over it; every other entry is
-    // the committed node itself.
-    const nodes = new Map(this.mainScene.getAllNodes());
+    // the committed node itself, read through the layer without a copy.
+    const nodes = LayeredMap.over(this.mainScene.getAllNodes());
     const touched = new Set<NodeId>();
     const ghosts = new Set<NodeId>();
     for (const state of this.statesExcluding()) {
@@ -615,12 +630,13 @@ export class LocalScene implements LocalSceneView {
 
   getEffectiveNode(id: NodeId): BaseNode | undefined {
     const real = this.mainScene.getNode(id);
+    if (!this.owners.size) return real;
+    const cached = this.effectiveReads.get(id);
+    if (cached && cached.real === real) return cached.node;
     // A node no owner ghosts, hides or overrides IS the committed node; its
     // read is not cached. Cached, every node of a page read once kept an entry
     // for as long as the overlay stood still — live objects a full GC walks.
     if (!this.nodeTouched(id)) return real;
-    const cached = this.effectiveReads.get(id);
-    if (cached && cached.real === real) return cached.node;
     const node = this.getEffectiveNodeInternal(id);
     this.effectiveReads.set(id, { real, node });
     return node;
@@ -636,10 +652,11 @@ export class LocalScene implements LocalSceneView {
 
   getEffectiveParent(id: NodeId): NodeId | null | undefined {
     const real = this.mainScene.getNode(id);
-    // Without a ghost or a reparent claim the parent is the committed one.
-    if (!this.parentTouched(id)) return real?.parentId;
+    if (!this.owners.size) return real?.parentId;
     const cached = this.effectiveParents.get(id);
     if (cached && cached.real === real) return cached.parentId;
+    // Without a ghost or a reparent claim the parent is the committed one.
+    if (!this.parentTouched(id)) return real?.parentId;
     const parentId = this.getEffectiveParentInternal(id);
     this.effectiveParents.set(id, { real, parentId });
     return parentId;

@@ -21,9 +21,9 @@ export function createAgentSceneAnimation() {
   const inserted = createInsertedContentReveal();
   const growthBarrier = (ids: readonly string[]) =>
     growth.contentReadyAt(ids, 0);
-  const sample = (now: number): SceneReveal[] => {
+  const sample = (now: number, timedGrowth = false): SceneReveal[] => {
     const combined = new Map(
-      growth.sample(now).map((item) => [item.nodeId, item]),
+      growth.sample(now, timedGrowth).map((item) => [item.nodeId, item]),
     );
     for (const item of inserted.sample(now, growthBarrier)) {
       const background = combined.get(item.nodeId);
@@ -42,10 +42,11 @@ export function createAgentSceneAnimation() {
       inserted.accept(batch.inserted, now, growthBarrier);
     },
     sample,
-    nextSampleAt(now: number) {
-      return growth.active ? now : inserted.nextSampleAt(now);
+    nextSampleAt(now: number, timedGrowth = false) {
+      return Math.min(growth.nextSampleAt(now, timedGrowth), inserted.nextSampleAt(now));
     },
     fraction: growth.fraction,
+    fractionCurve: growth.fractionCurve,
     hasFrame: growth.hasFrame,
     frameIds: growth.frameIds,
     isPresenting(id: string) {

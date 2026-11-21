@@ -31,7 +31,7 @@ export function projectedSceneGraph(
   reads: Partial<
     Pick<
       SceneGraphLike,
-      'getChildIds' | 'getChildEntries' | 'getRootIds' | 'getAllNodes'
+      'getChildIds' | 'getChildEntries' | 'getRootIds' | 'getAllNodes' | 'getNodeCount'
     >
   > = {},
 ): SceneGraphLike {
@@ -64,6 +64,9 @@ export function projectedSceneGraph(
   };
 
   return Object.assign(Object.create(graph) as SceneGraphLike, {
+    // A projection may hide nodes. Its backing graph's count is only valid
+    // when the projection explicitly preserves membership.
+    getNodeCount: () => undefined,
     ...reads,
     captureSettledChildOrder: () => undefined,
     // A projected node's body is the one the projection hands out, so text

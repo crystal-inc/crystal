@@ -84,6 +84,10 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // Final framing rides with the native addressed artifact, not a second message.
     "export_take_geometry",
     "unregister_font",
+    // Capability probes for a browser module that may predate the feature. A
+    // native host ships with its render core, so it asks no thread for them.
+    "supports_frame_growth",
+    "supports_animation_instance_transitions",
     // The MEASUREMENT-ONLY exports. Their absence from `Msg` is the point of
     // them: they exist BECAUSE the native host cannot answer a measurement
     // synchronously (Tauri v2 has no synchronous JS→Rust call), so the native

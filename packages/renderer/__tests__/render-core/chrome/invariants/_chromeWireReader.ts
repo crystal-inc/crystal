@@ -1,5 +1,10 @@
 import {
   ANIMATION_INSTANCE_SIZE,
+  ANIMATION_INSTANCE_OFFSET_FLAGS,
+  ANIMATION_INSTANCE_FLAG_PLACEMENT_TRANSITION,
+  ANIMATION_INSTANCE_FLAG_TINT_FADE,
+  ANIMATION_PLACEMENT_TRANSITION_SIZE,
+  ANIMATION_TINT_FADE_SIZE,
   ANIMATION_INSTANCE_OFFSET_TINT_COUNT,
   CHROME_SCENE_REVEAL_RECORD_SIZE,
   CHROME_SELECTION_OFFSETS,
@@ -145,10 +150,16 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
     u16('componentSetOutlineCount') * CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
   off += u16('autoLayoutMarkCount') * 40;
   off += u16('sceneRevealCount') * CHROME_SCENE_REVEAL_RECORD_SIZE;
-  for (let n = 0; n < u16('animationCount'); n++)
+  for (let n = 0; n < u16('animationCount'); n++) {
+    const flags = view.getUint32(off + ANIMATION_INSTANCE_OFFSET_FLAGS, true);
     off +=
       ANIMATION_INSTANCE_SIZE +
       view.getUint32(off + ANIMATION_INSTANCE_OFFSET_TINT_COUNT, true) * 4;
+    if (flags & ANIMATION_INSTANCE_FLAG_PLACEMENT_TRANSITION)
+      off += ANIMATION_PLACEMENT_TRANSITION_SIZE;
+    if (flags & ANIMATION_INSTANCE_FLAG_TINT_FADE)
+      off += ANIMATION_TINT_FADE_SIZE;
+  }
   let blobAt = off;
 
   const labels: DecodedChromeLabel[] = [];

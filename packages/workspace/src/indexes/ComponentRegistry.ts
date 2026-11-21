@@ -58,6 +58,12 @@ export interface WorkspaceComponentSetEntry {
   readonly node: BaseNode;
 }
 
+/** A reference whose original foreign source page was removed. */
+export interface RemovedComponentSource {
+  readonly reference: ComponentNodeAddress;
+  readonly sourcePageId: string;
+}
+
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 
 /**
@@ -85,7 +91,7 @@ export class ComponentRegistry
   /** Qualification retained only while a removed foreign source is missing. */
   private readonly removedSourceByReference = new Map<
     string,
-    ComponentNodeAddress
+    RemovedComponentSource
   >();
   private readonly listeners = new Set<
     (change: ComponentIndexChange) => void
@@ -215,10 +221,21 @@ export class ComponentRegistry
         ),
       });
     }
-    for (const [key, address] of this.removedSourceByReference)
-      captured.removedSourceByReference.set(key, address);
+    captured.restoreRemovedSources(this.removedSourceByReference.values());
     captured.reverseInstancesDirty = true;
     return captured;
+  }
+
+  /** Removed-source qualifications are transient registry state, separate from the page graphs. */
+  *removedSourcesOnPages(pageIds: ReadonlySet<string>): Iterable<RemovedComponentSource> {
+    for (const removed of this.removedSourceByReference.values())
+      if (pageIds.has(removed.reference.pageId)) yield removed;
+  }
+
+  /** Restore a detached reader's qualifications after its page graphs have been populated. */
+  restoreRemovedSources(removed: Iterable<RemovedComponentSource>): void {
+    for (const entry of removed)
+      this.removedSourceByReference.set(componentNodeAddressKey(entry.reference), entry);
   }
 
   resolveComponentSet(
@@ -227,7 +244,7 @@ export class ComponentRegistry
     const referenceKey = componentNodeAddressKey(reference);
     const removed = this.removedSourceByReference.get(referenceKey);
     const sourcePageId =
-      removed?.pageId ??
+      removed?.sourcePageId ??
       resolvedPageId(
         reference.pageId,
         this.componentSetPages(reference.nodeId),
@@ -453,13 +470,11 @@ export class ComponentRegistry
       })) {
         dependentInstances.push(dependent);
         if (dependent.pageId !== pageId) {
-          this.removedSourceByReference.set(
-            componentNodeAddressKey({
-              pageId: dependent.pageId,
-              nodeId: componentSetId,
-            }),
-            { pageId, nodeId: componentSetId },
-          );
+          const reference = { pageId: dependent.pageId, nodeId: componentSetId };
+          this.removedSourceByReference.set(componentNodeAddressKey(reference), {
+            reference,
+            sourcePageId: pageId,
+          });
         }
       }
     }

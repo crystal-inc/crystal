@@ -6,9 +6,11 @@ import {
   type Bounds,
   type SpatialIndex,
 } from '@repo/engine/geometry';
-import { getParentingConfig, hasComponent } from '@repo/engine/nodes';
 import {
-  componentIndexChangeInstances,
+  getParentingConfig,
+  type NodeComponents,
+} from '@repo/engine/nodes';
+import {
   isComponentIndexChangeSource,
   type ComponentIndexReader,
   type LocalScene,
@@ -27,6 +29,11 @@ import {
 } from './sceneGeometry/instanceTextLayoutProjection';
 import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
 import {
+  committedHierarchy,
+  componentSourceConsumers,
+  owningComponentSetIds,
+} from './sceneGeometry/componentSourceConsumers';
+import {
   MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
   MAX_SYNC_TEXT_MEASUREMENT_BYTES,
 } from '../text-metrics/types';
@@ -41,60 +48,17 @@ export function expandComponentGeometryDirtyIds(
   dirtyIds: ReadonlySet<string>,
 ): ReadonlySet<string> {
   if (dirtyIds.has(ALL_SENTINEL)) return dirtyIds;
+  const sourceSetIds = owningComponentSetIds(
+    committedHierarchy(graph),
+    dirtyIds,
+  );
+  if (sourceSetIds.size === 0) return dirtyIds;
   const expanded = new Set(dirtyIds);
-  const sourceSetIds = new Set<string>();
-  // Call-local topology results: shared ancestor chains are read once, then
-  // discarded with this expansion. Do not retain/share visual bounds here.
-  const nearestComponentSets = new Map<string, string | null>();
-  const nearestComponentSet = (start: string | null): string | null => {
-    if (start === null) return null;
-    const cached = nearestComponentSets.get(start);
-    if (cached !== undefined) return cached;
-    const path: string[] = [];
-    const visited = new Set<string>();
-    let current: string | null = start;
-    let owner: string | null = null;
-    while (current !== null) {
-      const known = nearestComponentSets.get(current);
-      if (known !== undefined) {
-        owner = known;
-        break;
-      }
-      if (visited.has(current)) break;
-      visited.add(current);
-      const node = graph.getNode(current);
-      if (node === undefined) break;
-      if (hasComponent(node, 'componentSet')) {
-        owner = node.id;
-        nearestComponentSets.set(current, owner);
-        break;
-      }
-      path.push(current);
-      current = node.parentId;
-    }
-    for (const id of path) nearestComponentSets.set(id, owner);
-    return owner;
-  };
-  for (const id of dirtyIds) {
-    const node = graph.getNode(id);
-    if (node === undefined) continue;
-    if (hasComponent(node, 'componentSet')) sourceSetIds.add(node.id);
-    const ancestorSetId = nearestComponentSet(node.parentId);
-    if (ancestorSetId !== null) sourceSetIds.add(ancestorSetId);
-  }
-  for (const componentSetId of sourceSetIds) {
-    for (const instance of components.getInstances({
-      pageId,
-      nodeId: componentSetId,
-    })) {
-      if (
-        instance.pageId === pageId &&
-        graph.getNode(instance.nodeId) !== undefined
-      ) {
-        expanded.add(instance.nodeId);
-      }
-    }
-  }
+  for (const id of componentSourceConsumers(
+    { pageId, graph, components },
+    sourceSetIds,
+  ))
+    expanded.add(id);
   return expanded;
 }
 
@@ -105,12 +69,13 @@ export function expandComponentGeometryDirtyIds(
  * - **Full rebuild** when `dirtyIds` contains the `'__all__'` sentinel (page
  *   switch / initial sync): bulk-load every node's rotated visual AABB.
  * - **Incremental** otherwise: for each dirty id, either remove it (gone from
- *   the graph) or update its AABB. A REMOVED node triggers a ghost sweep —
- *   `SceneGraph.removeNode` is recursive, so a removed subtree's descendants
- *   may never appear as their own dirty ids; any indexed id no longer in the
- *   graph is dropped. An UPDATED node cascades to all its descendants:
- *   moving a parent frame shifts every descendant's WORLD AABB, but the engine
- *   fires no per-descendant change signal, so we must re-derive them here.
+ *   the graph) or update its AABB. Every removed node is its own dirty id —
+ *   a recursive removal deletes each victim and journals each one, locally,
+ *   remotely and through undo — so nothing else needs sweeping. A node whose
+ *   own placement may have changed cascades to its descendants: a parent's
+ *   transform moves every descendant's WORLD box with no per-child signal.
+ *
+ * `nodeTouches` is the frame's per-id component precision (absent = full).
  */
 export function reconcileSpatialIndex(
   graph: SceneGraphLike,
@@ -119,6 +84,7 @@ export function reconcileSpatialIndex(
   nodeBounds: (id: string) => Bounds = (id) =>
     getNodeRotatedVisualBounds(graph, id),
   shouldIndex: (id: string) => boolean = () => true,
+  nodeTouches?: NodeTouches,
 ): void {
   if (dirtyIds.has(ALL_SENTINEL)) {
     const allNodes = graph.getAllNodes();
@@ -134,55 +100,49 @@ export function reconcileSpatialIndex(
   // Cascade: a parent move shifts descendants' world AABBs with no per-child
   // dirty signal, so each descendant's bounds are re-derived from the current
   // graph — once, however many of its ancestors are dirty with it.
-  const { stale, sawRemoval } = staleSubtrees(graph, dirtyIds);
-  for (const id of stale) {
-    if (shouldIndex(id)) index.update(id, nodeBounds(id));
+  for (const id of staleSubtrees(graph, dirtyIds, nodeTouches)) {
+    if (!graph.getNode(id)) index.remove(id);
+    else if (shouldIndex(id)) index.update(id, nodeBounds(id));
     else index.remove(id);
-  }
-
-  // Ghost sweep: a recursive removal can take descendants with it that never
-  // surface as their own removed ids. SpatialIndex doesn't expose iteration
-  // over its keys, so we search a world-spanning rect to recover every
-  // currently-indexed id, then drop any the graph no longer knows about — so
-  // a removed subtree leaves no stale entries. Only runs on the rare frame
-  // where a removal was detected.
-  if (sawRemoval) {
-    for (const id of dirtyIds) if (!graph.getNode(id)) index.remove(id);
-    const allNodes = graph.getAllNodes();
-    const HUGE = 1e9;
-    const indexed = index.search({
-      x: -HUGE,
-      y: -HUGE,
-      width: 2 * HUGE,
-      height: 2 * HUGE,
-    });
-    for (const id of indexed) {
-      if (!allNodes.has(id)) index.remove(id);
-    }
   }
 }
 
+type NodeTouches = ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
+
 /**
- * The existing dirty ids and every descendant of them, each once, plus whether
- * any dirty id is gone from the graph.
+ * Whether a change can move a node's descendants. They are placed through
+ * their ancestors' local affines, and `nodeLocalAffine` reads `transform`
+ * alone; an unclassified (full) change may have reparented the node.
+ */
+function movesDescendants(
+  touched: ReadonlySet<keyof NodeComponents> | undefined,
+): boolean {
+  return touched === undefined || touched.size === 0 || touched.has('transform');
+}
+
+/**
+ * The dirty ids, plus every descendant of a dirty id whose change can move
+ * them, each once. Ids gone from the graph are kept so the caller drops them.
  */
 function staleSubtrees(
   graph: SceneGraphLike,
   dirtyIds: Iterable<string>,
-): { readonly stale: ReadonlySet<string>; readonly sawRemoval: boolean } {
+  nodeTouches?: NodeTouches,
+): ReadonlySet<string> {
   const stale = new Set<string>();
-  let sawRemoval = false;
+  const cascaded = new Set<string>();
   for (const id of dirtyIds) {
-    if (!graph.getNode(id)) {
-      sawRemoval = true;
-      continue;
-    }
-    // Already reached as a descendant of an earlier dirty id: so is its subtree.
-    if (stale.has(id)) continue;
     stale.add(id);
-    for (const desc of graph.getDescendants(id)) stale.add(desc.id);
+    // Reached as a descendant of an earlier cascade: so is its subtree.
+    if (cascaded.has(id) || !graph.getNode(id)) continue;
+    if (nodeTouches && !movesDescendants(nodeTouches.get(id))) continue;
+    cascaded.add(id);
+    for (const desc of graph.getDescendants(id)) {
+      stale.add(desc.id);
+      cascaded.add(desc.id);
+    }
   }
-  return { stale, sawRemoval };
+  return stale;
 }
 
 /**
@@ -199,17 +159,17 @@ function reconcileFreshIndex(
   nodeBounds: (id: string) => Bounds,
   shouldIndex: (id: string) => boolean,
 ): void {
-  const { stale } = staleSubtrees(graph, staleIds);
-  const allNodes = graph.getAllNodes();
-  if (stale.size * 2 < allNodes.size) {
+  const stale = staleSubtrees(graph, staleIds);
+  if (stale.size * 2 < (graph.getNodeCount?.() ?? graph.getAllNodes().size)) {
     for (const id of stale) {
-      if (shouldIndex(id)) index.update(id, nodeBounds(id));
+      if (!graph.getNode(id)) index.remove(id);
+      else if (shouldIndex(id)) index.update(id, nodeBounds(id));
       else index.remove(id);
     }
     return;
   }
   const entries: [string, Bounds | null][] = [];
-  for (const id of allNodes.keys()) {
+  for (const id of graph.getAllNodes().keys()) {
     if (shouldIndex(id))
       entries.push([id, stale.has(id) ? nodeBounds(id) : null]);
   }
@@ -249,6 +209,7 @@ export function reconcileInsertionIndex(
   graph: SceneGraphLike,
   index: SpatialIndex,
   dirtyIds: ReadonlySet<string>,
+  nodeTouches?: NodeTouches,
 ): void {
   reconcileSpatialIndex(
     graph,
@@ -256,6 +217,7 @@ export function reconcileInsertionIndex(
     dirtyIds,
     (id) => insertionIndexBounds(graph, id),
     (id) => canBeInsertionTarget(graph, id),
+    nodeTouches,
   );
 }
 
@@ -330,17 +292,16 @@ export class SpatialIndexSystem implements EngineSystem {
           // An instance's box can move with a source elsewhere; the next
           // resync cannot rely on the last build.
           this.fullBuild.current = null;
-          const activePageId = context.state.getActivePageId();
-          let affected = false;
-          for (const instance of componentIndexChangeInstances(
-            components,
+          const consumers = componentSourceConsumers(
+            {
+              pageId: context.state.getActivePageId(),
+              graph: context.state.getGraph(),
+              components,
+            },
             change,
-          )) {
-            if (instance.pageId !== activePageId) continue;
-            context.dirtyTracker.markNode(instance.nodeId);
-            affected = true;
-          }
-          if (affected) context.requestRender();
+          );
+          for (const id of consumers) context.dirtyTracker.markNode(id);
+          if (consumers.size > 0) context.requestRender();
         },
       );
     }
@@ -425,11 +386,14 @@ export class SpatialIndexSystem implements EngineSystem {
             dirty.nodes,
           ),
           bounds,
+          () => true,
+          dirty.nodeTouches,
         );
         reconcileInsertionIndex(
           settled,
           this.context.insertionIndex,
           dirty.nodes,
+          dirty.nodeTouches,
         );
         if (resync && isComponentIndexChangeSource(components))
           this.recordFullBuild(graph, pageId, components, this.overlayIds());

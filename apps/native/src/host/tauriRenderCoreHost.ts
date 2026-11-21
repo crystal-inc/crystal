@@ -184,6 +184,7 @@ import {
   type NativeInvokeDiagnostics,
   type NativeInvoke,
 } from './render-core/NativeInvokeQueue';
+import { createNativeGeometryFontSource } from './render-core/nativeGeometryFonts';
 import type { NativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { nativeInvokeDiagnostics } from './render-core/nativeInvokeDiagnostics';
 import { createNativePresentationReader } from './render-core/nativePresentation';
@@ -211,6 +212,8 @@ export type TauriInvoke = NativeInvoke;
 
 export interface TauriHostOptions {
   outputId?: string;
+  /** Only the agent's canonical canvas replicates its font state. */
+  recordAgentFonts?: boolean;
   invoke: TauriInvoke;
   /** Fired exactly once after the first acknowledged non-negative delta apply. */
   onReady?: () => void;
@@ -322,6 +325,9 @@ export function createTauriRenderCoreHost(
     inputLatencyProbe,
     textMeasurement,
   } = opts;
+  const geometryFonts = opts.recordAgentFonts
+    ? createNativeGeometryFontSource(textMeasurement)
+    : undefined;
   const activeTrace =
     import.meta.env.DEV &&
     traceRecorder !== undefined &&
@@ -957,7 +963,8 @@ export function createTauriRenderCoreHost(
     /** Feed the measuring and painting render-core instances from one font push. */
     registerFont(familyId, faceId, bytes, fontOpts): void {
       readCache.invalidateText();
-      textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
+      if (geometryFonts) geometryFonts.install(familyId, faceId, bytes, fontOpts);
+      else textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
       const flags =
         encodeTextFallbackFontFlag(fontOpts) | (fontOpts.isEmoji ? 0b10 : 0);
       fireVoid(
@@ -980,6 +987,9 @@ export function createTauriRenderCoreHost(
       noteOutOfBandVisibilityChange();
       fireVoid('unregister_program', { id: wireId });
     },
+    supportsFrameGrowth: Reflect.get(globalThis, '__CRYSTAL_FRAME_GROWTH__') === true,
+    supportsAnimationInstanceTransitions:
+      Reflect.get(globalThis, '__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__') === true,
     registerAnimationClip(clipId, bytes): void {
       fireVoid('register_animation_clip', withHeader([clipId], bytes));
     },
@@ -1014,6 +1024,7 @@ export function createTauriRenderCoreHost(
       return readCache.layoutSnapshot(nodeId);
     },
     /** Current-payload sizing, answered synchronously without the read cache. */
+    bindTextLayoutMetricsProvider: geometryFonts?.bind,
     textLayoutMetrics: textMeasurement.textLayoutMetrics,
     textLayoutSnapshot: textMeasurement.textLayoutSnapshot,
     /**
@@ -1101,6 +1112,7 @@ export function createTauriRenderCoreHost(
       abandonFrame(0);
       resourceBudget.dispose();
       readCache.dispose();
+      geometryFonts?.dispose();
       textMeasurement.teardown();
     },
   };

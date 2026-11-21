@@ -3,7 +3,8 @@ import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceDoc } from '@repo/workspace';
+import { decodeCompactWorkspaceCapture } from '@repo/workspace/migrations';
 import { childrenOf, emptyDocument, restrictToRenderScope } from '../../src/model/document';
 import { fromSceneGraph, fromWorkspace, fromWorkspaceRenderScope } from '../../src/scene/fromWorkspace';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from '../../src/scene/nodeConversion';
@@ -15,6 +16,57 @@ afterEach(async () => {
 });
 
 describe('fromWorkspace', () => {
+  it('reports rounding only for the canonical copy of a colliding legacy ID', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'colliding-precision', backend: 'yjs' });
+    const first = doc.getPages()[0]!;
+    const second = doc.getPage(doc.addPage('Second'))!;
+    const scoped = (id: string) => {
+      let rounded = false;
+      fromWorkspaceRenderScope(doc, { rootIds: [id] }, () => { rounded = true; });
+      return rounded;
+    };
+    await doc.atomic('seed', () => {
+      for (const [id, precisePage] of [['rounded', first], ['exact', second]] as const) {
+        for (const page of [first, second]) {
+          page.sceneGraph.addNode({ ...createTestNode('rect'), id }, null);
+          if (page === precisePage) {
+            page.sceneGraph.updateComponent(id, 'transform', { width: 10.1234567 }, { preserveFractionalTransform: true });
+          }
+        }
+      }
+    });
+    expect(scoped('rounded')).toBe(true);
+    expect(scoped('exact')).toBe(false);
+  });
+
+  it('judges rounding for geometry by what the attribute table says reaches geometry', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'geometry-precision' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode({ ...createTestNode('rect'), id: 'paint' }, null);
+    graph.addNode({ ...createTestNode('rect'), id: 'box' }, null);
+    graph.updateComponent('paint', 'appearance', { opacity: 0.123456 });
+    graph.updateComponent('paint', 'cornerRadius', { cornerRadius: { kind: 'uniform', value: 2.123456 } });
+    graph.updateComponent('box', 'transform', { width: 10.1234567 }, { preserveFractionalTransform: true });
+    const rounded = (id: string, precision: 'exact' | 'geometry') => {
+      let loss = false;
+      fromWorkspaceRenderScope(doc, { rootIds: [id] }, () => { loss = true; }, precision);
+      return loss;
+    };
+    expect(rounded('paint', 'exact')).toBe(true);
+    expect(rounded('paint', 'geometry')).toBe(false);
+    expect(rounded('box', 'geometry')).toBe(true);
+  });
+
+  it('reuses the Token projection until the store changes', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'scoped-tokens' });
+    const first = fromWorkspaceRenderScope(doc, { rootIds: [] });
+    expect(fromWorkspaceRenderScope(doc, { rootIds: [] }).tokenSets).toBe(first.tokenSets);
+    doc.tokenStore.addSet({ id: 'set', name: 'Set', tokens: {} });
+    const changed = fromWorkspaceRenderScope(doc, { rootIds: [] });
+    expect(changed.tokenSets).not.toBe(first.tokenSets);
+    expect(changed.tokenSets).toEqual(fromWorkspace(doc).tokenSets);
+  });
+
   it('projects the same ordered selection for nested, page-wide and colliding IDs', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'scoped-projection' });
     const first = doc.getPages()[0]!;
@@ -32,6 +84,40 @@ describe('fromWorkspace', () => {
       { rootIds: [], pageId: second.id }, { rootIds: ['missing'] },
     ]) {
       expect(fromWorkspaceRenderScope(doc, scope)).toEqual(restrictToRenderScope(full, scope));
+    }
+  });
+
+  it('reads only the requested Compact pages and their component dependencies after a lazy reopen', async () => {
+    const seed = await WorkspaceTesting.openCompact({ workspaceId: 'lazy-source' });
+    const active = seed.getPages()[0]!.id;
+    const other = seed.addPage('Unrelated');
+    const library = seed.addPage('Components');
+    const scope = { rootIds: ['instance'] };
+    try {
+      await seed.atomic('seed', () => {
+        const scene = seed.getPage(active)!.sceneGraph;
+        scene.addNode({ ...createNode('rect'), id: 'plain' }, null);
+        scene.addNode({ ...createNode('frame', { instance: { componentSetId: 'set', variantId: 'v' } }), id: 'instance' }, null);
+        // An instance on this cold page names both source rows without owning either.
+        seed.getPage(other)!.sceneGraph.addNode({ ...createNode('frame', { instance: { componentSetId: 'set', variantId: 'v' } }), id: 'unrelated' }, null);
+        const components = seed.getPage(library)!.sceneGraph;
+        components.addNode({ ...createNode('frame', { componentSet: { defaultVariantId: 'v', variantAxes: [] } }), id: 'set' }, null);
+        components.addNode({ ...createNode('frame', { componentVariant: { coordinates: {} } }), id: 'v' }, 'set');
+      });
+      const expected = restrictToRenderScope(fromWorkspace(seed), scope);
+      const { committed } = decodeCompactWorkspaceCapture(seed.captureSnapshot().update);
+      doc = await WorkspaceDoc.createEphemeral({ workspaceId: seed.id, backend: 'compact',
+        compact: { snapshot: committed, eagerPages: false, firstPageId: active } });
+      const isCold = (pageId: string) => !doc.getPage(pageId)!.isSceneGraphLoaded && !doc.compactDocument!.isPageLoaded(pageId);
+      expect(isCold(other) && isCold(library)).toBe(true);
+      expect([...fromWorkspaceRenderScope(doc, { rootIds: ['plain'] }).nodes.keys()]).toEqual(['plain']);
+      expect(fromWorkspaceRenderScope(doc, { rootIds: ['absent'] }).nodes.size).toBe(0);
+      expect(isCold(other) && isCold(library)).toBe(true);
+      expect(fromWorkspaceRenderScope(doc, scope)).toEqual(expected);
+      expect(doc.getPage(library)!.isSceneGraphLoaded).toBe(true);
+      expect(isCold(other)).toBe(true);
+    } finally {
+      await seed.destroy();
     }
   });
 

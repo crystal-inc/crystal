@@ -22,6 +22,7 @@
     "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts",
     "./core/PresenceProvider": "./src/core/PresenceProvider.ts",
     "./interactions/interactionCost": "./src/interactions/interactionCost.ts",
+    "./render-core/candidateRenderLimits": "./src/render-core/candidateRenderLimits.ts",
     "./render-core/candidateRenderGeometry": "./src/render-core/candidateRenderGeometry.ts",
     "./render-core/mirror": "./src/render-core/mirror/sceneMirror.ts",
     "./render-core/delta/DeltaSerializerV2": "./src/render-core/delta/DeltaSerializerV2.ts",

@@ -18,20 +18,21 @@ export function canonicalizeValue(value: CrystalAttrValue): CrystalAttrValue {
 
 /** Report numeric rounding while projecting a live node for reuse by an editor request. */
 export function canonicalizeAttributeValue(value: number, onPrecisionLoss?: () => void): number;
-export function canonicalizeAttributeValue(value: CrystalAttrValue, onPrecisionLoss?: () => void): CrystalAttrValue;
-export function canonicalizeAttributeValue(value: CrystalAttrValue, onPrecisionLoss?: () => void): CrystalAttrValue {
+export function canonicalizeAttributeValue(value: CrystalAttrValue, onPrecisionLoss?: () => void, geometryNeutralColors?: ReadonlySet<object>): CrystalAttrValue;
+export function canonicalizeAttributeValue(value: CrystalAttrValue, onPrecisionLoss?: () => void, geometryNeutralColors?: ReadonlySet<object>): CrystalAttrValue {
   if (typeof value === 'number') {
     const rounded = canonicalNumber(value);
     if (rounded !== value) onPrecisionLoss?.();
     return rounded;
   }
   if (Array.isArray(value)) {
-    return (value as readonly CrystalAttrValue[]).map(item => canonicalizeAttributeValue(item, onPrecisionLoss));
+    return (value as readonly CrystalAttrValue[]).map(item => canonicalizeAttributeValue(item, onPrecisionLoss, geometryNeutralColors));
   }
   if (value !== null && typeof value === 'object') {
     const out: Record<string, CrystalAttrValue> = {};
+    if (geometryNeutralColors?.has(value)) onPrecisionLoss = undefined;
     for (const key of Object.keys(value).sort()) {
-      out[key] = canonicalizeAttributeValue((value as Record<string, CrystalAttrValue>)[key]!, onPrecisionLoss);
+      out[key] = canonicalizeAttributeValue((value as Record<string, CrystalAttrValue>)[key]!, onPrecisionLoss, geometryNeutralColors);
     }
     return out;
   }

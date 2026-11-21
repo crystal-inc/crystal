@@ -1,3 +1,4 @@
+import { findScenePage } from '../engine/scenePage';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SerializeSvgOptions } from '@repo/engine/svg-export';
@@ -8,8 +9,6 @@ export function svgExportSceneContext(
   graph: SceneGraphLike,
 ): SerializeSvgOptions['scene'] {
   if (!doc) return undefined;
-  const page = doc
-    .getPages()
-    .find((candidate) => candidate.sceneGraph === graph);
+  const page = findScenePage(doc, graph);
   return page ? { pageId: page.id, components: doc.componentIndex } : undefined;
 }

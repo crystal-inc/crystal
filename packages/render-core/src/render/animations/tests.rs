@@ -8,6 +8,8 @@ fn instance(id: u32, elapsed: f64) -> AnimationInstance {
         clip_id: 1,
         elapsed_ms: elapsed,
         placement: Placement::World([0., 0., 10., 0., 10., 10., 0., 10.]),
+        placement_transition: None,
+        tint_fade: None,
         tints: vec![0xffffffff],
         reduced_motion: false,
         labels: false,
@@ -52,7 +54,7 @@ fn independent_instances_loop_after_intro_and_finite_fill() {
     assert!(!p.needs_frame(900.));
 }
 
-fn stroke() -> Primitive {
+fn static_stroke() -> Primitive {
     Primitive {
         kind: 2,
         tint_slot: 0,
@@ -70,6 +72,21 @@ fn stroke() -> Primitive {
         radius: 0.,
     }
 }
+fn stroke() -> Primitive {
+    let mut p = static_stroke();
+    p.samples = [0.25, 1.]
+        .into_iter()
+        .enumerate()
+        .map(|(i, opacity)| Sample {
+            time_ms: i as f32 * 100.,
+            transform: [1., 0., 0., 1., 0., 0.],
+            opacity,
+        })
+        .collect::<Vec<_>>()
+        .into();
+    p
+}
+
 #[test]
 fn opacity_only_clip_checks_one_geometry_when_offscreen() {
     let mut p = stroke();
@@ -279,7 +296,7 @@ impl crate::render::images::ImageProvider for Images {
 }
 #[test]
 fn late_image_keeps_elapsed_and_selected_atlas_uses_full_extent() {
-    let mut primitive = stroke();
+    let mut primitive = static_stroke();
     primitive.kind = 1;
     primitive.variants = vec![
         ImageVariant {
@@ -288,10 +305,16 @@ fn late_image_keeps_elapsed_and_selected_atlas_uses_full_extent() {
             width: 64,
             height: 32,
             padding: 2,
-            frames: vec![ImageFrame {
-                time_ms: 0.,
-                rect: [2., 2., 10., 10.],
-            }],
+            frames: vec![
+                ImageFrame {
+                    time_ms: 0.,
+                    rect: [2., 2., 10., 10.],
+                },
+                ImageFrame {
+                    time_ms: 50.,
+                    rect: [16., 2., 10., 10.],
+                },
+            ],
         },
         ImageVariant {
             density: 2.,
@@ -320,13 +343,13 @@ fn late_image_keeps_elapsed_and_selected_atlas_uses_full_extent() {
     );
     assert!(!p.needs_frame(1000.));
     assert_eq!(
-        p.image_needs(&defs, &viewport(), true),
+        p.image_needs(&defs, &viewport(), true, 0.),
         HashMap::from([(2, (64, 32))])
     );
     let mut vp = viewport();
     vp.dpr = 1.25;
     assert_eq!(
-        p.image_needs(&defs, &vp, true),
+        p.image_needs(&defs, &vp, true, 0.),
         HashMap::from([(3, (128, 64))])
     );
     let mut image = skia_safe::surfaces::raster_n32_premul((64, 32)).unwrap();
@@ -343,7 +366,7 @@ fn late_image_keeps_elapsed_and_selected_atlas_uses_full_extent() {
     assert_eq!(p.phase(1, &defs[&1], 1100.), Some(115.));
     // An offscreen local clip suppresses both admission and autonomous demand.
     defs.get_mut(&1).unwrap().clip = Some([200., 200., 10., 10.]);
-    assert!(p.image_needs(&defs, &viewport(), true).is_empty());
+    assert!(p.image_needs(&defs, &viewport(), true, 0.).is_empty());
     p.paint(
         surface.canvas(),
         &viewport(),
@@ -353,4 +376,338 @@ fn late_image_keeps_elapsed_and_selected_atlas_uses_full_extent() {
         true,
     );
     assert!(!p.needs_frame(1200.));
+}
+
+#[test]
+fn edit_outlines_have_no_native_time_driven_pixels() {
+    use crate::render::images::EmptyImageProvider;
+    let mut defs = clips(false);
+    let clip = defs.get_mut(&1).unwrap();
+    clip.duration_ms = 2200.;
+    clip.primitives.push(static_stroke());
+    let mut player = AnimationPlayer::default();
+    let mut instances: Vec<_> = (0..20)
+        .map(|i| {
+            let mut item = instance(i + 1, 0.);
+            let x = 2. + (i % 5) as f32 * 19.;
+            let y = 2. + (i / 5) as f32 * 24.;
+            item.placement = Placement::World([x, y, x + 10., y, x + 10., y + 10., x, y + 10.]);
+            item
+        })
+        .collect();
+    player.replace(&instances, 0.);
+    let mut surface = skia_safe::surfaces::raster_n32_premul((100, 100)).unwrap();
+    let mut previous = None;
+    let mut redundant = 0;
+    for frame in 0..132 {
+        let now = frame as f64 * 1000. / 60.;
+        surface.canvas().clear(skia_safe::Color::TRANSPARENT);
+        player.paint(
+            surface.canvas(),
+            &viewport(),
+            &EmptyImageProvider,
+            &defs,
+            now,
+            true,
+        );
+        let pixels = surface.peek_pixels().unwrap().bytes().unwrap().to_vec();
+        assert!(pixels.iter().any(|&x| x != 0));
+        if let Some(before) = &previous {
+            assert_eq!(&pixels, before);
+        }
+        previous = Some(pixels);
+        redundant += usize::from(player.needs_frame(now));
+    }
+    // A host-authored tint update still paints the new visible pose.
+    instances[0].tints[0] = 0xff0000ff;
+    player.replace(&instances, 2200.);
+    surface.canvas().clear(skia_safe::Color::TRANSPARENT);
+    player.paint(
+        surface.canvas(),
+        &viewport(),
+        &EmptyImageProvider,
+        &defs,
+        2200.,
+        true,
+    );
+    assert_ne!(
+        surface.peek_pixels().unwrap().bytes().unwrap(),
+        previous.unwrap()
+    );
+    assert_eq!(
+        redundant, 0,
+        "static outlines continued scheduling identical presentations"
+    );
+}
+
+fn quad_at(x: f32) -> [f32; 8] {
+    [x, 3., x + 10., 3., x + 10., 13., x, 13.]
+}
+
+fn painted_bytes(
+    player: &mut AnimationPlayer,
+    defs: &HashMap<u32, AnimationClip>,
+    time: f64,
+) -> Vec<u8> {
+    let mut s = skia_safe::surfaces::raster_n32_premul((100, 100)).unwrap();
+    s.canvas().clear(skia_safe::Color::TRANSPARENT);
+    player.paint(
+        s.canvas(),
+        &viewport(),
+        &crate::render::images::EmptyImageProvider,
+        defs,
+        time,
+        true,
+    );
+    s.peek_pixels().unwrap().bytes().unwrap().to_vec()
+}
+
+#[test]
+fn world_motion_and_tint_fade_match_host_sampled_pixels_at_every_millisecond() {
+    use super::transition::{FadeCurve, TintFade, WorldPlacementTransition};
+    let mut defs = clips(false);
+    defs.get_mut(&1).unwrap().primitives.push(static_stroke());
+    let mut animated = instance(1, 50.);
+    animated.placement = Placement::World(quad_at(70.));
+    animated.placement_transition = Some(WorldPlacementTransition {
+        start_ms: 50.,
+        duration_ms: 150.,
+        from: quad_at(0.),
+    });
+    animated.tint_fade = Some(TintFade {
+        start_ms: 50.,
+        duration_ms: 150.,
+        opacity: 1.,
+        curve: FadeCurve::Linear,
+    });
+    let mut sampled = animated.clone();
+    sampled.placement_transition = None;
+    sampled.tint_fade = None;
+    let mut native = AnimationPlayer::default();
+    let mut reference = AnimationPlayer::default();
+    native.replace(&[animated], 1000.);
+    for t in 0..=151 {
+        let u = (f64::from(t) / 150.).min(1.);
+        let eased = 1. - (1. - u).powi(3);
+        let from = quad_at(0.);
+        let to = quad_at(70.);
+        sampled.placement = Placement::World(std::array::from_fn(|i| {
+            (f64::from(from[i]) + (f64::from(to[i]) - f64::from(from[i])) * eased) as f32
+        }));
+        let alpha = (255. * ((150. - f64::from(t)) / 150.).max(0.)).round() as u32;
+        sampled.tints[0] = 0xffffff00 | alpha;
+        let now = 1000. + f64::from(t);
+        reference.replace(std::slice::from_ref(&sampled), now);
+        assert_eq!(
+            painted_bytes(&mut native, &defs, now),
+            painted_bytes(&mut reference, &defs, now),
+            "time {t}"
+        );
+    }
+    assert!(!native.needs_frame(2000.));
+}
+
+#[test]
+fn a_transition_crossing_the_view_enters_and_exits_but_a_remote_track_sleeps() {
+    use super::transition::WorldPlacementTransition;
+    let mut defs = clips(false);
+    defs.get_mut(&1).unwrap().primitives.push(static_stroke());
+    let mut i = instance(1, 0.);
+    i.placement = Placement::World(quad_at(160.));
+    i.placement_transition = Some(WorldPlacementTransition {
+        start_ms: 0.,
+        duration_ms: 100.,
+        from: quad_at(-30.),
+    });
+    let mut player = AnimationPlayer::default();
+    player.replace(std::slice::from_ref(&i), 0.);
+    assert!(painted_bytes(&mut player, &defs, 0.)
+        .iter()
+        .all(|&v| v == 0));
+    assert!(player.needs_frame(0.));
+    assert!(painted_bytes(&mut player, &defs, 15.)
+        .iter()
+        .any(|&v| v != 0));
+    assert!(painted_bytes(&mut player, &defs, 150.)
+        .iter()
+        .all(|&v| v == 0));
+    assert!(!player.needs_frame(150.));
+    i.placement_transition.as_mut().unwrap().from = quad_at(200.);
+    i.generation += 1;
+    player.replace(&[i], 200.);
+    painted_bytes(&mut player, &defs, 200.);
+    assert!(!player.needs_frame(200.));
+}
+
+#[test]
+fn retarget_uses_the_existing_generation_clock_and_a_late_wake_paints_the_endpoint() {
+    use super::transition::{FadeCurve, TintFade, WorldPlacementTransition};
+    let mut defs = clips(false);
+    defs.get_mut(&1).unwrap().primitives.push(static_stroke());
+    let mut i = instance(1, 0.);
+    i.placement = Placement::World(quad_at(70.));
+    i.placement_transition = Some(WorldPlacementTransition {
+        start_ms: 0.,
+        duration_ms: 60.,
+        from: quad_at(0.),
+    });
+    let mut player = AnimationPlayer::default();
+    player.replace(std::slice::from_ref(&i), 100.);
+    painted_bytes(&mut player, &defs, 100.);
+    let prior = painted_bytes(&mut player, &defs, 130.);
+    let Placement::World(sample) = *i
+        .placement_transition
+        .as_ref()
+        .unwrap()
+        .sample(&i.placement, 30.)
+    else {
+        unreachable!()
+    };
+    i.placement = Placement::World(quad_at(11.));
+    i.placement_transition = Some(WorldPlacementTransition {
+        start_ms: 30.,
+        duration_ms: 60.,
+        from: sample,
+    });
+    i.elapsed_ms = 30.;
+    player.replace(std::slice::from_ref(&i), 130.);
+    assert_eq!(painted_bytes(&mut player, &defs, 130.), prior);
+    assert_eq!(player.elapsed(1, 130.), Some(30.));
+    assert!(player.needs_frame(500.));
+    let terminal = painted_bytes(&mut player, &defs, 500.);
+    assert!(!player.needs_frame(500.));
+    let mut direct = AnimationPlayer::default();
+    i.placement_transition = None;
+    direct.replace(std::slice::from_ref(&i), 500.);
+    assert_eq!(terminal, painted_bytes(&mut direct, &defs, 500.));
+
+    i.tint_fade = Some(TintFade {
+        start_ms: 450.,
+        duration_ms: 100.,
+        opacity: 1.,
+        curve: FadeCurve::CubicOut,
+    });
+    i.elapsed_ms = 400.;
+    player.replace(std::slice::from_ref(&i), 500.);
+    assert_eq!(painted_bytes(&mut player, &defs, 500.), terminal);
+    assert!(player.needs_frame(500.));
+    assert_eq!(i.sampled_tint(0, 500.) as u8, 32);
+    assert!(painted_bytes(&mut player, &defs, 700.)
+        .iter()
+        .all(|&v| v == 0));
+    assert!(!player.needs_frame(700.));
+}
+
+#[test]
+fn an_enclosing_diamond_moving_outside_the_view_does_not_request_frames() {
+    use super::transition::WorldPlacementTransition;
+    let mut defs = clips(false);
+    defs.get_mut(&1).unwrap().primitives.push(static_stroke());
+    let from = [50., -250., 350., 50., 50., 350., -250., 50.];
+    let to = std::array::from_fn(|i| from[i] + if i % 2 == 0 { 1. } else { 0. });
+    let mut i = instance(1, 0.);
+    i.placement = Placement::World(to);
+    i.placement_transition = Some(WorldPlacementTransition {
+        start_ms: 0.,
+        duration_ms: 600.,
+        from,
+    });
+    let mut player = AnimationPlayer::default();
+    player.replace(&[i], 0.);
+    assert!(painted_bytes(&mut player, &defs, 0.)
+        .iter()
+        .all(|&v| v == 0));
+    assert!(!player.needs_frame(0.));
+}
+
+#[test]
+fn delayed_clip_and_later_retarget_keep_visible_continuity_and_independent_clocks() {
+    use super::transition::{FadeCurve, TintFade, WorldPlacementTransition};
+    let mut defs = clips(false);
+    defs.get_mut(&1).unwrap().primitives.push(static_stroke());
+    let mut player = AnimationPlayer::default();
+    let mut item = instance(1, 0.);
+    item.placement = Placement::World(quad_at(80.));
+    item.placement_transition = Some(WorldPlacementTransition {
+        from: quad_at(0.),
+        start_ms: 0.,
+        duration_ms: 600.,
+    });
+    // The initial clip arrives 100 ms later than its sender's epoch.
+    player.replace(std::slice::from_ref(&item), 100.);
+    let outgoing = painted_bytes(&mut player, &defs, 300.);
+
+    // At receipt the sender is 100 ms into a new 600 ms segment. Its
+    // authored departure pose is ahead of the visible native outline.
+    item.elapsed_ms = 400.;
+    item.placement = Placement::World(quad_at(10.));
+    item.placement_transition = Some(WorldPlacementTransition {
+        from: quad_at(70.),
+        start_ms: 300.,
+        duration_ms: 600.,
+    });
+    player.replace(std::slice::from_ref(&item), 300.);
+    assert_eq!(painted_bytes(&mut player, &defs, 300.), outgoing);
+    assert_eq!(player.elapsed(1, 300.), Some(200.));
+    let intermediate = painted_bytes(&mut player, &defs, 350.);
+    assert_ne!(intermediate, outgoing, "retarget must advance immediately");
+
+    // Five hundred milliseconds of authored motion remained when the new
+    // segment arrived. Its deadline survives the asymmetric delivery.
+    assert!(matches!(
+        player.instances[0].sampled_placement(799.),
+        std::borrow::Cow::Owned(_)
+    ));
+    assert!(matches!(
+        player.instances[0].sampled_placement(800.),
+        std::borrow::Cow::Borrowed(Placement::World(q)) if *q == quad_at(10.)
+    ));
+
+    // Adding a fade and repeating the placement definition cannot reset its
+    // clock. A subsequent geometry retarget cannot change the running fade.
+    item.elapsed_ms = 500.; // unchanged placement must keep its accepted anchor
+    item.tint_fade = Some(TintFade {
+        start_ms: 500.,
+        duration_ms: 150.,
+        opacity: 1.,
+        curve: FadeCurve::Linear,
+    });
+    player.replace(std::slice::from_ref(&item), 350.);
+    assert_eq!(painted_bytes(&mut player, &defs, 350.), intermediate);
+    item.elapsed_ms = 750.; // delivered with different latency; same fade
+    item.placement_transition = None;
+    player.replace(std::slice::from_ref(&item), 425.);
+    let mut reference = AnimationPlayer::default();
+    let mut expected = item.clone();
+    expected.tint_fade = None;
+    expected.tints[0] = 0xffffff80;
+    reference.replace(&[expected], 425.);
+    assert_eq!(
+        painted_bytes(&mut player, &defs, 425.),
+        painted_bytes(&mut reference, &defs, 425.)
+    );
+    assert!(painted_bytes(&mut player, &defs, 501.)
+        .iter()
+        .all(|&v| v == 0));
+    assert!(!player.needs_frame(501.));
+
+    // A new player has no prior native pose; catch up from the authored
+    // segment on late binding instead of replaying the beginning.
+    item.elapsed_ms = 600.;
+    item.tint_fade = None;
+    item.placement_transition = Some(WorldPlacementTransition {
+        from: quad_at(0.),
+        start_ms: 300.,
+        duration_ms: 600.,
+    });
+    let mut rebound = AnimationPlayer::default();
+    rebound.replace(std::slice::from_ref(&item), 1000.);
+    let mut explicit = item.clone();
+    explicit.placement_transition = None;
+    explicit.placement = Placement::World(quad_at(8.75));
+    reference.replace(&[explicit], 1000.);
+    assert_eq!(
+        painted_bytes(&mut rebound, &defs, 1000.),
+        painted_bytes(&mut reference, &defs, 1000.)
+    );
 }

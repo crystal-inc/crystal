@@ -1,9 +1,7 @@
 import {
   fontTupleKey,
-  scanTextNodeFonts,
-  textFragmentToPmJson,
   type BaseNode,
-  nodeImageKeys,
+  type TextDocJson,
 } from '@repo/engine/nodes';
 import {
   getAllRegistered,
@@ -14,26 +12,39 @@ import {
   type RegisteredFont,
 } from '@repo/renderer';
 import {
+  getNodeAwareResolutionSnapshot,
   workspaceRefKey,
   type WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,
 } from '@repo/workspace';
 import {
+  createWorkspaceDocumentImageReader,
   getWorkspaceDocumentRef,
   getWorkspaceDocumentImageReader,
 } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projection';
 import { findScenePage } from '../engine/scenePage';
-import { captureClipboardTextLayout } from './captureClipboardTextLayout';
+import {
+  clipboardNeedsTextLayout,
+  clipboardOccurrenceLayout,
+  visitClipboardOccurrences,
+} from './clipboardOccurrences';
 import { materializeClipboardComponents } from './materializeClipboardComponents';
 import {
   freezeClipboardSource,
   frozenClipboardWorkspace,
-  frozenComponentNodes,
+  type FrozenClipboardSource,
 } from './frozenClipboardSource';
-import { hasClipboardTextToken } from './materializeClipboardTokens';
+import {
+  hasClipboardTextToken,
+  materializeClipboardTokens,
+} from './materializeClipboardTokens';
 import { materializeClipboardImages } from './materializeClipboardImages';
 import { materializeClipboardPrograms } from './materializeClipboardPrograms';
+import {
+  createClipboardTextReader,
+  type ClipboardTextReader,
+} from './clipboardTextReader';
 import { programSourceHash, referencedProgramIds } from '@repo/engine/programs';
 import type { ProgramDefinition } from '@repo/paint';
 type ClipboardTransferPort = NonNullable<
@@ -48,6 +59,45 @@ interface CapturedFont {
   readonly documentResourceId?: string;
   readonly options: RegisterFontOptions;
   readonly unicodeRanges: RegisteredFont['unicodeRanges'];
+}
+
+type CapturedResources = ReturnType<typeof captureResources>;
+
+/**
+ * Bytes a copy may retain beyond its authored resources for the variants its
+ * occurrences could render. Past it, the copy resolves what they do render.
+ */
+const MAX_CLIPBOARD_SUPERSET_BYTES = 32 * 1024 * 1024;
+
+/** Document-owned bytes `pool` holds beyond what `uses` selects; registry faces are shared. */
+function retainedBytes(
+  pool: CapturedResources,
+  uses: ReturnType<typeof clipboardResourceUses>,
+): number {
+  const selected = selectClipboardResources(pool, uses);
+  const images = new Set(selected.images);
+  const fonts = new Set(selected.fonts);
+  let bytes = 0;
+  for (const image of pool.images)
+    if (!images.has(image)) bytes += image.bytes.byteLength;
+  for (const font of pool.fonts)
+    if (!fonts.has(font) && font.documentResourceId !== undefined)
+      bytes += font.resource.bytes.byteLength;
+  return bytes;
+}
+
+/** Foreign bodies may replace only unused slots; authored ones follow the document. */
+async function registerCapturedFonts(
+  fonts: readonly CapturedFont[],
+  foreign: boolean,
+): Promise<void> {
+  for (const font of foreign ? fonts : changedRegistrations(fonts)) {
+    const { family, bytes } = font.resource;
+    await registerFont(family, new Uint8Array(bytes).buffer, {
+      ...font.options,
+      ...(foreign ? { preserveLiveConsumers: true } : {}),
+    });
+  }
 }
 
 function clipboardWorkspaceKey(doc: WorkspaceDoc): string {
@@ -71,132 +121,134 @@ export function createWorkspaceClipboardTransfer(
   return {
     capture(state, items, sourceNodeIds) {
       const doc = documentFor(state);
-      const pageId = findScenePage(doc, state.getGraph())!.id;
+      const graph = state.getGraph();
+      const pageId = findScenePage(doc, graph)!.id;
       const nodes = subtreeNodes(items);
-      // A clipboard snapshot must not pin the source's entire scene graph.
-      // Closed sources use their captured origin's authorized read lease.
-      const source = new WeakRef(doc);
-      const reader = getWorkspaceDocumentImageReader(doc);
-      const loadImage = async (key: string): Promise<Uint8Array | null> => {
-        const current = source.deref();
-        if (current && !current.ydoc.isDestroyed) {
-          try {
-            return await current.loadImage(key);
-          } catch (error) {
-            if (
-              !reader ||
-              (!current.ydoc.isDestroyed &&
-                !(error instanceof DOMException && error.name === 'AbortError'))
-            )
-              throw error;
-          }
-        }
-        return reader ? reader(key) : null;
-      };
+      const loadImage =
+        getWorkspaceDocumentImageReader(doc) ??
+        createWorkspaceDocumentImageReader(doc);
       // The form another file receives (every instance frozen into its own
       // local component) costs work per copied instance, and only a paste into
       // ANOTHER file reads it. The copy freezes only what that form is derived
       // from — the component sets and Tokens it uses — and derives it there.
-      const metrics = getTextLayoutMetrics?.() ?? null;
+      const text = createClipboardTextReader();
       const frozen = freezeClipboardSource(
         doc,
         pageId,
-        state.getGraph(),
+        graph,
         items,
         sourceNodeIds,
+        text,
       );
-      const definitionNodes = frozenComponentNodes(frozen);
-      const projectLayout = captureClipboardTextLayout(
-        doc,
-        pageId,
-        state.getGraph(),
-        items,
-        sourceNodeIds,
-        definitionNodes,
-        metrics,
-      );
-      const authoredUses = clipboardResourceUses(nodes);
-      const availableUses = clipboardResourceUses(
-        definitionNodes,
-        authoredUses,
-      );
-      const candidates = [...nodes, ...definitionNodes];
-      // A token or instance override can choose a face absent from all physical
-      // text nodes. Freeze possible slots now and select the actual ones from
-      // the resolved appearance, which may be requested after the source closes.
-      const hasFontTokens = Object.values(frozen.tokens.tokens).some((token) =>
-        ['fontFamily', 'fontWeight', 'typography', 'fontStyle'].includes(
-          token.type,
-        ),
-      );
-      const computedFonts = candidates.some(
-        ({ components }) =>
+      const definitions = frozen.componentNodes;
+      const definitionNodes = definitions.map(({ node }) => node);
+      const authoredUses = clipboardResourceUses(nodes, text);
+      const boundSelectionFonts =
+        !!frozen.tokens &&
+        nodes.some((node) => hasFontBinding(node, text.body(node)));
+      // Fonts resolved through Tokens in each placement's theme cannot be
+      // bounded from the frozen definitions; every other occurrence resource can.
+      const occurrenceFonts =
+        [...nodes, ...definitionNodes].some(({ components }) =>
           components.instanceOverrides?.properties.some(
             ({ property }) =>
-              property.kind === 'text-field' &&
-              ['fontFamily', 'fontWeight', 'fontStyle'].includes(
-                property.field,
-              ),
-          ) ||
-          (hasFontTokens &&
-            components.text &&
-            (Object.keys(components.valueSources?.sources ?? {}).some((key) =>
-              key.startsWith('text:'),
-            ) ||
-              hasClipboardTextToken(
-                textFragmentToPmJson(components.text.doc),
-              ))),
-      );
-      const resources = captureResources(doc, availableUses, computedFonts);
-      const direct =
-        definitionNodes.length || computedFonts
-          ? selectClipboardResources(resources, authoredUses)
-          : resources;
+              property.kind === 'text-field' && fontFields.has(property.field),
+          ),
+        ) ||
+        (!!frozen.tokens &&
+          definitions.some(({ node, text: body }) =>
+            hasFontBinding(node, body?.doc),
+          )) ||
+        (boundSelectionFonts &&
+          nodes.some(({ components }) => components.componentSet));
+      const computedFonts = boundSelectionFonts || occurrenceFonts;
+      // A superset of what the copy's occurrences render: every frozen
+      // variant's resources. The foreign paste selects what it draws.
+      const supersetUses = clipboardResourceUses([], text, authoredUses);
+      for (const node of nodes)
+        for (const id of text.imageKeys(node)) supersetUses.imageIds.add(id);
+      for (const { node, text: body } of definitions) {
+        for (const id of text.imageKeys(node, body?.doc))
+          supersetUses.imageIds.add(id);
+        if (body)
+          for (const tuple of text.fontTuples(node, body.doc))
+            supersetUses.fontTuples.add(tuple);
+      }
+      let resources: CapturedResources | undefined;
+      let occurrences = occurrenceFonts;
+      if (!occurrences) {
+        resources = captureResources(doc, supersetUses);
+        // The superset retains every frozen variant's bodies. Past the budget,
+        // resolve the occurrences for exactly the ones they render instead.
+        occurrences =
+          retainedBytes(resources, authoredUses) > MAX_CLIPBOARD_SUPERSET_BYTES;
+      }
+      let availableUses = supersetUses;
+      let resourceCaptureFailure: string | undefined;
+      if (occurrences || boundSelectionFonts) {
+        const uses = clipboardResourceUses(
+          [],
+          text,
+          occurrences ? authoredUses : supersetUses,
+        );
+        try {
+          visitClipboardOccurrences(doc, pageId, graph, items, sourceNodeIds, {
+            occurrences,
+            visit(node, target) {
+              for (const id of text.imageKeys(node, undefined, { overrides: false }))
+                uses.imageIds.add(id);
+              if (!node.components.text) return false;
+              const bound =
+                computedFonts && hasFontBinding(node, text.body(node));
+              const effective = bound
+                ? materializeClipboardTokens(
+                    node,
+                    getNodeAwareResolutionSnapshot(doc, pageId, target),
+                    doc.tokenStore.getBaseFontSize(),
+                  )
+                : node;
+              for (const tuple of text.fontTuples(effective))
+                uses.fontTuples.add(tuple);
+              return bound;
+            },
+          });
+          availableUses = uses;
+        } catch (error) {
+          // Broken foreign appearance still permits copying the authored selection.
+          resourceCaptureFailure =
+            error instanceof Error ? error.message : String(error);
+        }
+        if (availableUses !== supersetUses || !resources)
+          resources = captureResources(doc, availableUses);
+      }
+      const direct = selectClipboardResources(resources!, authoredUses);
       const directFonts = new Set(direct.fonts);
       // Check only indirect slots. Direct resources follow the ordinary paste path.
       const indirect = {
         images: [...availableUses.imageIds].filter(
           (id) => !authoredUses.imageIds.has(id),
         ),
-        fonts: resources.fonts.filter((font) => !directFonts.has(font)),
-      };
-      const clipboardWorkspaceKeyAtCopy = clipboardWorkspaceKey(doc);
-      const programs = capturePrograms(doc, candidates);
-      const prepareForeignForm = async () => {
-        const source = await frozenClipboardWorkspace(frozen, items);
-        try {
-          const literals = materializeClipboardComponents(
-            source.doc,
-            source.pageId,
-            source.graph,
-            items,
-            new Map(subtreeNodes(items).map((node) => [node.id, node.id])),
-            projectLayout,
-          );
-          // Definitions include inactive variants. Only transfer the resources
-          // used by the authored copy and the occurrence it actually renders.
-          const uses = clipboardResourceUses(
-            subtreeNodes(literals),
-            authoredUses,
-          );
-          return new WorkspaceClipboardSnapshot(
-            clipboardWorkspaceKeyAtCopy,
-            literals,
-            selectClipboardResources(resources, uses),
-            loadImage,
-            programs,
-          );
-        } finally {
-          await source.doc.destroy();
-        }
+        fonts: resources!.fonts.filter((font) => !directFonts.has(font)),
       };
       return new WorkspaceClipboardSnapshot(
-        clipboardWorkspaceKeyAtCopy,
+        clipboardWorkspaceKey(doc),
         items,
         direct,
         loadImage,
-        programs,
-        prepareForeignForm,
+        capturePrograms(doc, [...nodes, ...definitionNodes]),
+        {
+          frozen,
+          needsLayout: clipboardNeedsTextLayout([
+            ...nodes.map((node) => ({ node })),
+            ...definitions.map(({ node, text: body }) => ({
+              node,
+              autoResize: body?.autoResize,
+            })),
+          ]),
+          resources: resources!,
+          authoredUses,
+          resourceCaptureFailure,
+        },
         indirect,
       );
     },
@@ -204,7 +256,10 @@ export function createWorkspaceClipboardTransfer(
       if (!(snapshot instanceof WorkspaceClipboardSnapshot))
         throw new Error('Unsupported clipboard snapshot');
       const doc = documentFor(state);
-      const captured = await snapshot.forPaste(doc);
+      const captured = await snapshot.forPaste(
+        doc,
+        getTextLayoutMetrics?.() ?? null,
+      );
       await captured.loadStoredImages();
       const { items, resources } = captured.prepareFor(
         clipboardWorkspaceKey(doc),
@@ -216,16 +271,7 @@ export function createWorkspaceClipboardTransfer(
       // Foreign imports restore captured bodies. Authored paste follows current
       // resources in its bound workspace, including later logical font updates.
       const preparedFonts = captured.fontsFor(doc);
-      const registrations = captured.isForeign(doc)
-        ? preparedFonts
-        : changedRegistrations(preparedFonts);
-      for (const font of registrations) {
-        const { family, bytes } = font.resource;
-        await registerFont(family, new Uint8Array(bytes).buffer, {
-          ...font.options,
-          ...(captured.isForeign(doc) ? { preserveLiveConsumers: true } : {}),
-        });
-      }
+      await registerCapturedFonts(preparedFonts, captured.isForeign(doc));
       return {
         items: programs.items,
         stageResources: () => {
@@ -273,28 +319,60 @@ export function createWorkspaceClipboardTransfer(
   };
 }
 
+const fontFields = new Set(['fontFamily', 'fontWeight', 'fontStyle']);
+const fontBindingKeys = Array.from(fontFields, (field) => `text:${field}`);
+
+/** `body` is the node's text read as PM-JSON, absent when it has none. */
+function hasFontBinding(
+  { components }: BaseNode,
+  body: TextDocJson | undefined,
+): boolean {
+  return (
+    body !== undefined &&
+    (fontBindingKeys.some(
+      (key) => components.valueSources?.sources[key] !== undefined,
+    ) ||
+      hasClipboardTextToken(body, fontFields))
+  );
+}
+
+/** Image keys an instance's overrides set as a layer's `src`. */
 interface IndirectClipboardResources {
   readonly images: readonly string[];
   readonly fonts: readonly CapturedFont[];
 }
 
+interface ForeignClipboardSource {
+  readonly resourceCaptureFailure?: string;
+  readonly frozen: FrozenClipboardSource;
+  /** Occurrence text whose box the pasting canvas measures. */
+  readonly needsLayout: boolean;
+  readonly resources: CapturedResources;
+  readonly authoredUses: ReturnType<typeof clipboardResourceUses>;
+}
+
 class WorkspaceClipboardSnapshot {
-  private foreignForm: Promise<WorkspaceClipboardSnapshot> | undefined;
+  private foreignForm:
+    | {
+        readonly form: Promise<WorkspaceClipboardSnapshot>;
+        readonly measured: boolean;
+      }
+    | undefined;
   private readonly workspaceKey: string;
   private readonly authored: ClipboardItems;
-  private readonly resources: ReturnType<typeof captureResources>;
+  private readonly resources: CapturedResources;
   private readonly loadImage: (key: string) => Promise<Uint8Array | null>;
   private readonly programs: readonly ProgramDefinition[];
-  private prepareForeign?: () => Promise<WorkspaceClipboardSnapshot>;
+  private foreignSource?: ForeignClipboardSource;
   private readonly indirect?: IndirectClipboardResources;
   private pendingImageLoad?: Promise<void>;
   constructor(
     workspaceKey: string,
     authored: ClipboardItems,
-    resources: ReturnType<typeof captureResources>,
+    resources: CapturedResources,
     loadImage: (key: string) => Promise<Uint8Array | null>,
     programs: readonly ProgramDefinition[] = [],
-    prepareForeign?: () => Promise<WorkspaceClipboardSnapshot>,
+    foreignSource?: ForeignClipboardSource,
     indirect?: IndirectClipboardResources,
   ) {
     this.workspaceKey = workspaceKey;
@@ -302,11 +380,15 @@ class WorkspaceClipboardSnapshot {
     this.resources = resources;
     this.loadImage = loadImage;
     this.programs = programs;
-    this.prepareForeign = prepareForeign;
+    this.foreignSource = foreignSource;
     this.indirect = indirect;
   }
-  async forPaste(doc: WorkspaceDoc): Promise<WorkspaceClipboardSnapshot> {
-    if (!this.prepareForeign && !this.foreignForm) return this;
+  /** `metrics` belongs to the pasting canvas; the copy keeps no renderer. */
+  async forPaste(
+    doc: WorkspaceDoc,
+    metrics: TextLayoutMetricsProvider | null = null,
+  ): Promise<WorkspaceClipboardSnapshot> {
+    if (!this.foreignSource && !this.foreignForm) return this;
     const foreign = this.isForeign(doc);
     if (!foreign) {
       // Same-file instances keep their live definitions. Only resolve a frozen
@@ -324,13 +406,11 @@ class WorkspaceClipboardSnapshot {
       )
         return this;
     }
-    if (!this.foreignForm) {
-      this.foreignForm = this.prepareForeign!();
-      this.prepareForeign = undefined;
-    }
-    if (foreign) return this.foreignForm;
+    // Only another file's paste sizes occurrence text; resources do not depend on it.
+    const form = this.foreignFormFor(foreign ? metrics : null);
+    if (foreign) return form;
     // An unresolved occurrence can still be pasted as an authored instance.
-    const resolved = await this.foreignForm.catch(() => this);
+    const resolved = await form.catch(() => this);
     return new WorkspaceClipboardSnapshot(
       this.workspaceKey,
       this.authored,
@@ -338,6 +418,75 @@ class WorkspaceClipboardSnapshot {
       this.loadImage,
       this.programs,
     );
+  }
+  private foreignFormFor(
+    metrics: TextLayoutMetricsProvider | null,
+  ): Promise<WorkspaceClipboardSnapshot> {
+    const source = this.foreignSource;
+    const measure = !!metrics && !!source?.needsLayout;
+    if (this.foreignForm && (this.foreignForm.measured || !measure))
+      return this.foreignForm.form;
+    const form = this.materializeForeign(source!, measure ? metrics : null);
+    this.foreignForm = { form, measured: measure };
+    // Keep the frozen source while a later paste may still need it measured.
+    if (measure || !source!.needsLayout) this.foreignSource = undefined;
+    return form;
+  }
+  private async materializeForeign(
+    {
+      frozen,
+      resources,
+      authoredUses,
+      resourceCaptureFailure,
+    }: ForeignClipboardSource,
+    metrics: TextLayoutMetricsProvider | null,
+  ): Promise<WorkspaceClipboardSnapshot> {
+    if (resourceCaptureFailure !== undefined)
+      throw new Error(resourceCaptureFailure);
+    const source = await frozenClipboardWorkspace(frozen);
+    try {
+      const materialize = (
+        layout?: ReturnType<typeof clipboardOccurrenceLayout>,
+      ) =>
+        materializeClipboardComponents(
+          source.doc,
+          source.pageId,
+          source.graph,
+          frozen.items,
+          new Map(
+            subtreeNodes(this.authored).map((node) => [node.id, node.id]),
+          ),
+          layout,
+        );
+      // Text is measured against the copy's own faces. Register them first
+      // when the process registry no longer holds them as they were copied.
+      const restore =
+        metrics && changedRegistrations(resources.fonts).length > 0;
+      let literals = materialize(
+        metrics && !restore ? clipboardOccurrenceLayout(metrics) : undefined,
+      );
+      // Definitions include inactive variants. Transfer only resources used by
+      // the authored copy and the occurrence it renders.
+      const uses = clipboardResourceUses(
+        subtreeNodes(literals),
+        createClipboardTextReader(),
+        authoredUses,
+      );
+      const selected = selectClipboardResources(resources, uses);
+      if (metrics && restore) {
+        await registerCapturedFonts(selected.fonts, true);
+        literals = materialize(clipboardOccurrenceLayout(metrics));
+      }
+      return new WorkspaceClipboardSnapshot(
+        this.workspaceKey,
+        literals,
+        selected,
+        this.loadImage,
+        this.programs,
+      );
+    } finally {
+      await source.doc.destroy();
+    }
   }
   /**
    * Images the copy could not read synchronously live outside the source
@@ -703,20 +852,22 @@ function stageProgramDefinitions(
 
 function clipboardResourceUses(
   nodes: readonly BaseNode[],
+  text: ClipboardTextReader,
   base?: { imageIds: ReadonlySet<string>; fontTuples: ReadonlySet<string> },
 ) {
   const imageIds = new Set(base?.imageIds);
   const fontTuples = new Set(base?.fontTuples);
+  // A copied instance's overrides reach the paste only where it draws them.
   for (const node of nodes) {
-    for (const key of nodeImageKeys(node)) imageIds.add(key);
-    for (const font of scanTextNodeFonts(node))
-      fontTuples.add(fontTupleKey(font.family, font.weight, font.italic));
+    for (const key of text.imageKeys(node, undefined, { overrides: false }))
+      imageIds.add(key);
+    for (const tuple of text.fontTuples(node)) fontTuples.add(tuple);
   }
   return { imageIds, fontTuples };
 }
 
 function selectClipboardResources(
-  pool: ReturnType<typeof captureResources>,
+  pool: CapturedResources,
   uses: ReturnType<typeof clipboardResourceUses>,
 ) {
   return {
@@ -736,7 +887,6 @@ function selectClipboardResources(
 function captureResources(
   doc: WorkspaceDoc,
   { imageIds, fontTuples }: ReturnType<typeof clipboardResourceUses>,
-  computedFonts: boolean,
 ) {
   const missingImages: string[] = [];
   const images = [...imageIds].flatMap((id) => {
@@ -747,13 +897,14 @@ function captureResources(
     }
     return [{ id, bytes }];
   });
-  const hasText = computedFonts || fontTuples.size > 0;
+  const hasText = fontTuples.size > 0;
   const registeredFonts = hasText ? getAllRegistered() : [];
   const fonts: CapturedFont[] = [];
   if (hasText) {
+    // Document resources belong to named tuples. The registry supplies the
+    // physical fallback faces that were available to the copied text.
     for (const header of doc.getFontMetadata()) {
       if (
-        !computedFonts &&
         !fontTuples.has(
           fontTupleKey(header.family, header.weight, header.italic),
         )
@@ -765,7 +916,7 @@ function captureResources(
   }
   for (const font of registeredFonts) {
     const tuple = fontTupleKey(font.family, font.weight, font.italic);
-    if (!computedFonts && !fontTuples.has(tuple) && !font.isFallback) continue;
+    if (!fontTuples.has(tuple) && !font.isFallback) continue;
     const options = capturedFontOptions(font);
     // A stored canonical face does not represent another runtime subset.
     // Reuse an owned identical body/ID, but retain each physical registration.
@@ -789,7 +940,9 @@ function captureResources(
         family: font.family,
         weight: font.weight,
         italic: font.italic,
-        bytes: new Uint8Array(font.buffer.slice(0)),
+        // A registered face is an immutable leaf: share it rather than copy
+        // every fallback body (CJK faces are megabytes) on each copy.
+        bytes: new Uint8Array(font.buffer),
         axes: font.defaultAxes ? { ...font.defaultAxes } : undefined,
         subsetTag: font.subsetTag,
         unicodeRanges: cloneRanges(font.unicodeRanges),
@@ -856,7 +1009,11 @@ function resourceFontOptions(
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((value, index) => value === b[index]);
+  if (a.length !== b.length) return false;
+  if (a.buffer === b.buffer && a.byteOffset === b.byteOffset) return true;
+  for (let index = 0; index < a.length; index++)
+    if (a[index] !== b[index]) return false;
+  return true;
 }
 
 function equalFonts(

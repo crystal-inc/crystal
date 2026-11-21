@@ -1977,6 +1977,8 @@ describe('resolved instance tree', () => {
     expect(leaf.clipChain.length).toBeGreaterThanOrEqual(1_099);
     expect(leaf.target.kind === 'instance-layer' && leaf.target.layerPath).toBe(leaf.layerPath);
     const parent = result.tree.layers.at(-2)!;
+    expect(leaf.clipAncestor?.parent).toBe(parent.clipAncestor);
+    expect(leaf.clipAncestor?.clip).toBe(leaf.clipChain.at(-1));
     expect(leaf.parentTarget?.kind === 'instance-layer' && leaf.parentTarget.layerPath).toBe(parent.layerPath);
   });
 
@@ -2021,6 +2023,15 @@ describe('resolved instance tree', () => {
     const leaf = tree!.layers.at(-1)!;
     expect(leaf.node.id).toBe('leaf');
     expect(leaf.layerPath).toHaveLength(depth);
+    const hierarchy = tree!.hierarchy;
+    const selected = hierarchy.find({
+      kind: 'instance-layer',
+      instanceId: root.id,
+      layerPath: leaf.layerPath,
+    });
+    expect(selected).toBe(leaf);
+    expect(hierarchy.parentOf(leaf)).toBe(tree!.layers[depth - 2]);
+    expect(hierarchy.childrenOf(tree!.root)).toEqual([tree!.layers[0]]);
     graph.destroy();
   }, 30_000);
 

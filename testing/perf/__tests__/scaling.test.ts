@@ -294,6 +294,26 @@ describe('real scenario execution', () => {
     },
   );
 
+  it('variant-edit publishes changes and signals frames independently of scene size', async () => {
+    const script = readScript('variant-edit');
+    const gates = loadScalingGates(GATES_PATH).filter((gate) => gate.script === script.id);
+    const metrics = ['deltaRecords', 'framesSignalled'] as const;
+    expect(gates.map((gate) => gate.metric).sort()).toEqual([...metrics]);
+    const points = { deltaRecords: [] as ScalingPoint[], framesSignalled: [] as ScalingPoint[] };
+    for (const scene of gates[0]!.scenes) {
+      const results = await runScenario({ scene, script });
+      for (const metric of metrics) {
+        for (const phase of ['cold', 'warm'])
+          expect(sumMetricAcrossPhases(results.filter((r) => r.phase === phase), metric)).toBeGreaterThan(0);
+        points[metric].push(point(scene, sumMetricAcrossPhases(results, metric)));
+      }
+    }
+    for (const metric of metrics) {
+      const gate = gates.find((candidate) => candidate.metric === metric)!;
+      expect(evaluateScalingSeries(gate, points[metric]).pass).toBe(true);
+    }
+  }, 60_000);
+
   /** The one test exercising the FULL pipeline — `runScalingGate` itself, not
    *  `evaluateScalingSeries` fed pre-computed points like the other two. */
   it(

@@ -390,6 +390,12 @@ impl ProgramProvider for NoPrograms {
 pub struct LivePrograms<'a> {
     store: RefCell<&'a mut ProgramStore>,
     frame: ProgramFrame,
+    /// The screen device when the presentation itself uses a CPU tile or a
+    /// picture recorder. Its state buffers still belong to the live GPU scene.
+    presentation_device: Option<&'a Canvas>,
+    /// The presentation draws on CPU tiles: sample the store's CPU copy of
+    /// each state, read back once per step.
+    raster_states: bool,
     /// What the frame's pre-pass baked, by node id.
     baked: Option<&'a HashMap<u32, EffectContent>>,
     /// Bakes made on demand (instance occurrences, nodes the pre-pass did not
@@ -409,12 +415,24 @@ impl<'a> LivePrograms<'a> {
         Self {
             store: RefCell::new(store),
             frame,
+            presentation_device: None,
+            raster_states: false,
             baked: None,
             occurrences: None,
             local_occurrences: RefCell::new(OccurrenceBakes::default()),
             live_content: None,
             deferred: RefCell::new(Vec::new()),
         }
+    }
+
+    pub(crate) fn with_presentation_device(mut self, screen: &'a Canvas) -> Self {
+        self.presentation_device = Some(screen);
+        self
+    }
+
+    pub(crate) fn with_raster_presentation(mut self, screen: &'a Canvas) -> Self {
+        self.raster_states = true;
+        self.with_presentation_device(screen)
     }
 
     /// Keep on-demand bakes in `store` (the caller validates its token).
@@ -460,22 +478,29 @@ impl ProgramProvider for LivePrograms<'_> {
             // live state (which would keep whatever step it had reached).
             let mut alloc = |w: i32, h: i32| allocate_on_device(canvas, w, h);
             Some(store.first_state(fill.wire_id, fill.knobs, &inputs, &mut alloc)?)
-        } else if canvas.recording_context().is_some() {
-            // The live tiles draw on the GPU: only a GPU canvas allocates and
-            // advances state, on its own device.
-            let mut alloc = |w: i32, h: i32| allocate_on_device(canvas, w, h);
-            Some(store.step_state(
+        } else if let Some(device) = self
+            .presentation_device
+            .or_else(|| canvas.recording_context().is_some().then_some(canvas))
+        {
+            // Advance only the stateful fills the walk reaches. All cells
+            // sample the same GPU image for this logical frame.
+            let mut alloc = |w: i32, h: i32| allocate_on_device(device, w, h);
+            let image = store.step_state(
                 fill.node_id,
                 fill.wire_id,
                 fill.knobs,
                 &inputs,
                 self.frame.frame,
                 &mut alloc,
-            )?)
+            )?;
+            if self.raster_states {
+                store.raster_state(fill.node_id, fill.wire_id, device.direct_context().as_mut())
+            } else {
+                Some(image)
+            }
         } else {
-            // A raster scratch, the phantom probe or a picture recording never
-            // allocates or steps state: it samples what the GPU tiles produced,
-            // or draws nothing.
+            // A read-only raster or recording (for example a probe) samples
+            // existing state without affecting live playback.
             Some(store.current_state(fill.node_id, fill.wire_id, fill.size)?)
         };
         store.fill_shader(fill.wire_id, fill.knobs, &inputs, state.as_ref())

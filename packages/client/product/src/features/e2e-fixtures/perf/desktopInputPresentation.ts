@@ -58,11 +58,8 @@ export async function measureDesktopInput(
   const outcomes: Record<string, number> = {};
   let mutationStarted: number | undefined;
   let agentWindow: { from: number; to: number } | undefined;
-  const receipts: {
-    inputMs: number;
-    bound: number;
-    nativeMinusInput: number;
-  }[] = [];
+  // A ticket proves one drawable was shown. Untagged drawables have no reply.
+  const presented: Extract<InputLatencySample, { confirmation: 'presented-frame' }>[] = [];
   return {
     markAgentWindow(from: number, to: number) {
       agentWindow = { from, to };
@@ -72,17 +69,15 @@ export async function measureDesktopInput(
     },
     observe(samples: readonly InputLatencySample[]) {
       for (const sample of samples) {
-        if (!('inputSeq' in sample) || sample.inputSeq <= start) continue;
-        outcomes[sample.kind] = (outcomes[sample.kind] ?? 0) + 1;
         if (
           sample.kind === 'confirmed' &&
           sample.confirmation === 'presented-frame'
         ) {
-          receipts.push({
-            inputMs: sample.inputMs,
-            bound: sample.receiptUpperBoundMs,
-            nativeMinusInput: sample.nativePresentedAtMs - sample.inputMs,
-          });
+          // Even a ticket from before this turn can present after its first input.
+          presented.push(sample);
+        }
+        if ('inputSeq' in sample && sample.inputSeq > start) {
+          outcomes[sample.kind] = (outcomes[sample.kind] ?? 0) + 1;
         }
       }
     },
@@ -91,6 +86,7 @@ export async function measureDesktopInput(
         getInputLatencyProbe(canvas) === probe
           ? lastReservedInputSequence(probe) - start
           : null;
+      const receipts = presented.filter((sample) => sample.inputSeq > start);
       const after = await sampleOffset(read);
       const offset = before && after && intersect(before, after);
       const p95 = (values: number[]) =>
@@ -100,34 +96,47 @@ export async function measureDesktopInput(
               95,
             )
           : null;
-      const summarize = (samples: typeof receipts) => {
+      // `raw` keeps per-input bounds for the offline cluster bootstrap by turn.
+      const summarize = (samples: typeof receipts, keepRaw = false) => {
         const lower: number[] = [];
         const upper: number[] = [];
+        const raw: { inputSeq: number; frameId: number; inputMs: number; latestNativeInputMs: number; lower: number; upper: number }[] = [];
         let inconsistent = 0;
         if (offset) {
-          for (const { nativeMinusInput, bound } of samples) {
+          for (const { nativePresentedAtMs, receiptUpperBoundMs, inputSeq, frameId, inputMs } of samples) {
+            const nativeMinusInput = nativePresentedAtMs - inputMs;
             const lo = Math.max(
               0,
               nativeMinusInput - offset.upper - JS_CLOCK_QUANTUM_MS,
             );
             const hi = Math.min(
-              bound + 2 * JS_CLOCK_QUANTUM_MS,
+              receiptUpperBoundMs + 2 * JS_CLOCK_QUANTUM_MS,
               nativeMinusInput - offset.lower + JS_CLOCK_QUANTUM_MS,
             );
             if (lo > hi) inconsistent++;
             else {
               lower.push(lo);
               upper.push(hi);
+              if (keepRaw) raw.push({
+                inputSeq, frameId, inputMs, lower: lo, upper: hi,
+                latestNativeInputMs: inputMs + offset.upper + JS_CLOCK_QUANTUM_MS,
+              });
             }
           }
         }
+        const calibrated = !!offset && lower.length > 0 && inconsistent === 0;
+        lower.sort((a, b) => a - b);
+        upper.sort((a, b) => a - b);
+        const boundsAt = (percent: number) =>
+          calibrated
+            ? { lower: percentile(lower, percent), upper: percentile(upper, percent) }
+            : null;
         return {
           displayed: samples.length,
           inconsistent,
-          displayedInputP95Ms:
-            offset && samples.length && !inconsistent
-              ? { lower: p95(lower), upper: p95(upper) }
-              : null,
+          displayedInputP95Ms: boundsAt(95),
+          displayedInputMaxMs: boundsAt(100),
+          ...(keepRaw ? { raw } : {}),
         };
       };
       const startMs = mutationStarted;
@@ -135,9 +144,17 @@ export async function measureDesktopInput(
       return {
         offered,
         outcomes,
+        presentationCoverage: offered === null ? 'unknown' : 'ticketed',
+        presentations: presented.map(({ frameId, nativePresentedAtMs, demand, containedInputSeq }) => ({
+          frameId, presentedAtMs: nativePresentedAtMs,
+          ...(demand === undefined ? {} : { demand }),
+          ...(containedInputSeq === undefined ? {} : { containedInputSeq }),
+        })),
         outstanding: offered === null ? null : offered - resolved,
-        receiptUpperBoundP95Ms: p95(receipts.map((r) => r.bound)),
+        receiptUpperBoundP95Ms: p95(receipts.map((r) => r.receiptUpperBoundMs)),
         calibrationWidthMs: offset ? offset.upper - offset.lower : null,
+        /** Native-clock ms minus JS ms, as an interval: maps inputs onto Metal presentation times. */
+        clockOffset: offset || null,
         ...summarize(receipts),
         duringAgent: agentWindow
           ? summarize(
@@ -145,6 +162,7 @@ export async function measureDesktopInput(
                 ({ inputMs }) =>
                   inputMs >= agentWindow!.from && inputMs <= agentWindow!.to,
               ),
+              true,
             )
           : null,
         // The manual reproduction showed stalls immediately after a tool write.

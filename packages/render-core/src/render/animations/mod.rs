@@ -1,7 +1,9 @@
 //! Immutable sampled animation definitions shared by every rendering backend.
 pub mod decode;
+pub mod frame_growth;
 pub mod paint;
 pub mod player;
+pub mod transition;
 
 #[derive(Debug)]
 pub struct AnimationClip {

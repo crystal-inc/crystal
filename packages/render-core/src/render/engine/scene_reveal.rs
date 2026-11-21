@@ -82,16 +82,12 @@ impl SceneRevealRegion {
         if self.prepared.as_ref().is_none_or(|prepared| {
             prepared.scene != scene
                 || prepared.viewport != viewport
-                || !prepared.ids.iter().copied().eq(state
-                    .chrome
-                    .scene_reveals
+                || !prepared.ids.iter().copied().eq(state.animation_player.growth.reveals(&state.chrome.scene_reveals)
                     .iter()
                     .map(|reveal| reveal.id))
         }) {
             self.clear();
-            let ids: Vec<_> = state
-                .chrome
-                .scene_reveals
+            let ids: Vec<_> = state.animation_player.growth.reveals(&state.chrome.scene_reveals)
                 .iter()
                 .map(|reveal| reveal.id)
                 .collect();
@@ -391,9 +387,9 @@ impl Region {
         reveal: &mut Option<SceneRevealPlan>,
     ) -> bool {
         let lod = state.lod_flags;
-        let pose = &state.chrome.scene_reveals;
+        let pose = state.animation_player.growth.reveals(&state.chrome.scene_reveals);
         if let Some(pixels) = &self.pixels {
-            if pixels.pose == *pose && pixels.lod == lod && pixels.fast_mode == fast_mode {
+            if pixels.pose == pose && pixels.lod == lod && pixels.fast_mode == fast_mode {
                 return true;
             }
         } else {
@@ -432,7 +428,7 @@ impl Region {
             &self.plan,
             Some(reveal.get_or_insert_with(|| SceneRevealPlan::new(&state.pool, pose))),
         );
-        pixels.pose.clone_from(pose);
+        pose.clone_into(&mut pixels.pose);
         pixels.lod = lod;
         pixels.fast_mode = fast_mode;
         true
@@ -451,7 +447,7 @@ mod tests {
 
     const SIZE: (i32, i32) = (1024, 768);
 
-    fn rect(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
+    pub(super) fn rect(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
         Shape {
             id,
             parent,
@@ -1132,3 +1128,7 @@ mod tests {
         assert!(compose(&mut state, true) > 200, "backdrop blend");
     }
 }
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+#[path = "scene_reveal/frame_growth_tests.rs"]
+mod frame_growth_metal_tests;

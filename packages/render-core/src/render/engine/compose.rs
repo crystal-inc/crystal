@@ -12,7 +12,7 @@ use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::programs::ProgramProvider;
 use crate::render::paint::{
-    paint_region, paint_region_root_slice, relevant_ids_for_tile, RegionPaintPlan, SceneRevealPlan,
+    paint_region, paint_region_root_slice, relevant_from_ids, RegionPaintPlan, SceneRevealPlan,
 };
 use crate::render::text::TextLayoutProvider;
 use crate::render::{paint_tile, LodFlags, Viewport};
@@ -26,6 +26,12 @@ use skia_safe::{
     gpu, sampling_options::FilterMode, Color, Paint, PictureRecorder, Rect, SamplingOptions,
     Surface,
 };
+
+#[cfg(test)]
+thread_local! {
+    /// CPU scratch surfaces allocated by `paint_presentation_raster_tiles`.
+    static RASTER_PRESENTATION_SCRATCHES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 const METATILE_UNITS_PER_SLICE: usize = 1_024;
 const METATILE_SAVE_LAYERS_PER_SLICE: u32 = 8;
@@ -257,7 +263,7 @@ fn paint_one_tile_region(
             modifiers,
         )
     });
-    if region.candidates.is_empty() {
+    if region.candidates().is_empty() {
         textures.mark_transparent(tile);
         return;
     }
@@ -395,7 +401,7 @@ pub(super) fn paint_tile_batch_with_effects(
     world.h *= tiles_h as f32;
     let region =
         prepared_region.unwrap_or_else(|| query_paint_region(grid, pool, world, factor, modifiers));
-    if region.candidates.is_empty() {
+    if region.candidates().is_empty() {
         for tile in batch.tiles() {
             textures.mark_transparent(tile);
         }
@@ -641,14 +647,18 @@ fn publish_metatile(
 }
 
 pub(super) struct PaintRegion {
-    pub candidates: std::collections::HashSet<u32>,
-    relevant: Option<std::collections::HashSet<u32>>,
+    candidates: crate::scratch::Recycled<super::region_scratch::RegionScratch>,
+    relevant: Option<crate::scratch::Recycled<std::collections::HashSet<u32>>>,
     bucket: i32,
 }
 
 impl PaintRegion {
-    fn into_relevant(self, pool: &ShapesPool) -> std::collections::HashSet<u32> {
-        self.relevant.unwrap_or_else(|| relevant_ids_for_tile(&self.candidates, pool))
+    pub(super) fn candidates(&self) -> &[u32] {
+        &self.candidates.ids
+    }
+
+    pub(super) fn into_relevant(self, pool: &ShapesPool) -> crate::scratch::Recycled<std::collections::HashSet<u32>> {
+        self.relevant.unwrap_or_else(|| relevant_from_ids(self.candidates.ids.iter().copied(), pool))
     }
 
     /// The bleed bucket (device px) the region's candidates were padded by.
@@ -678,42 +688,53 @@ pub(super) fn query_paint_region_including(
     modifiers: &Modifiers,
     moving: impl Iterator<Item = u32> + Clone,
 ) -> PaintRegion {
+    query_paint_region_with(grid, pool, world, factor, modifiers, 0, |_, ids| {
+        moving.clone().for_each(ids);
+    })
+}
+
+pub(super) fn query_paint_region_with(
+    grid: &TileGrid,
+    pool: &ShapesPool,
+    world: crate::tiles::grid::Bounds,
+    factor: f32,
+    modifiers: &Modifiers,
+    minimum_bucket: i32,
+    mut include: impl FnMut(&crate::tiles::grid::Bounds, &mut dyn FnMut(u32)),
+) -> PaintRegion {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::RegionQuery,
     );
-    let mut candidates = grid.ids_in_world(&world);
-    candidates.extend(moving.clone());
-    if pool.effect_node_count() == 0 {
-        return PaintRegion {
-            candidates,
-            relevant: None,
-            bucket: 0,
-        };
+    let mut candidates = super::region_scratch::RegionScratch::acquire();
+    let mut bucket = minimum_bucket;
+    let mut bounds = world;
+    if bucket > 0 {
+        bounds = padded_region(world, bucket as f32 / factor);
     }
-    let mut bucket = 0;
     loop {
-        let relevant = relevant_ids_for_tile(&candidates, pool);
+        candidates.query(grid, &bounds, pool);
+        include(&bounds, &mut |id| candidates.insert(pool, id));
+        if pool.effect_node_count() == 0 {
+            return PaintRegion { candidates, relevant: None, bucket };
+        }
+        let relevant = relevant_from_ids(candidates.ids.iter().copied(), pool);
         let required = tile_bleed_bucket(pool, &relevant, factor, modifiers);
         if required <= bucket {
-            return PaintRegion {
-                candidates,
-                relevant: Some(relevant),
-                bucket,
-            };
+            return PaintRegion { candidates, relevant: Some(relevant), bucket };
         }
+        // Each repeat advances to a strictly larger finite bleed bucket.
         bucket = required;
-        let pad = bucket as f32 / factor;
-        let padded = crate::tiles::grid::Bounds {
-            x: world.x - pad,
-            y: world.y - pad,
-            w: world.w + 2.0 * pad,
-            h: world.h + 2.0 * pad,
-        };
-        candidates = grid.ids_in_world(&padded);
-        candidates.extend(moving.clone());
-        // Each repeat advances to a strictly larger finite bleed bucket. The
-        // padding is always relative to the original output region, not itself.
+        bounds = padded_region(world, bucket as f32 / factor);
+    }
+}
+
+fn padded_region(world: crate::tiles::grid::Bounds, pad: f32) -> crate::tiles::grid::Bounds {
+    crate::tiles::grid::Bounds {
+        x: world.x - pad,
+        y: world.y - pad,
+        w: world.w + 2.0 * pad,
+        h: world.h + 2.0 * pad,
     }
 }
 
@@ -871,7 +892,12 @@ pub(super) fn time_compose_passes(
         .get()
         .expect("render host must supply background before composition");
     paint_background(state.screen.canvas(), background, &vp);
-    if !state.chrome.scene_reveals.is_empty() {
+    if !state
+        .animation_player
+        .growth
+        .reveals(&state.chrome.scene_reveals)
+        .is_empty()
+    {
         state.scene_presentation.clear();
         let mut region = std::mem::take(&mut state.scene_reveal_region);
         let composed = region.compose(
@@ -883,7 +909,13 @@ pub(super) fn time_compose_passes(
         );
         state.scene_reveal_region = region;
         if !composed {
-            let reveal = SceneRevealPlan::new(&state.pool, &state.chrome.scene_reveals);
+            let reveal = SceneRevealPlan::new(
+                &state.pool,
+                state
+                    .animation_player
+                    .growth
+                    .reveals(&state.chrome.scene_reveals),
+            );
             if needs_reveal_paint(state, canonical_tiles_ready, &reveal) {
                 let _ = paint_direct_scene(
                     state,
@@ -913,7 +945,7 @@ pub(super) fn time_compose_passes(
                 let _ =
                     paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None, None);
             }
-            state.direct_paint_plan = None;
+            state.discard_direct_paint();
         } else {
             state.scene_presentation.replay(state.screen.canvas());
         }
@@ -1004,37 +1036,48 @@ fn paint_presentation_raster_tiles(
     let factor = vp.factor();
     let world = super::tile_space::screen_world_rect(&vp);
     let range = crate::tiles::grid::world_to_tiles(&world, vp.scale, vp.dpr);
+    let moved_ids = state.translated_subtrees.get(&state.pool, &state.modifiers);
+    let moving = super::moving_paint_regions::MovingPaintRegions::new(state, &moved_ids, factor);
     let program_frame = state.program_frame();
-    let canvas = output.unwrap_or_else(|| state.screen.canvas());
+    let screen = state.screen.canvas();
+    let canvas = output.unwrap_or(screen);
     let images = super::providers::ExportAssets(&state.assets);
     let instances = crate::render::instances::EmptyInstanceProvider;
     let text = TextLayouts(&state.text_layout, &state.text_override_layout, Some(&state.variant_bounds));
     let programs = crate::render::programs::LivePrograms::new(&mut state.programs, program_frame)
+        .with_raster_presentation(screen)
         .with_effect_content(&state.program_effect_frame_bakes)
         .with_occurrence_bakes(&state.program_effect_occurrences)
         .with_live_content(&state.program_live_content);
     let size = TILE_SIZE as i32;
-    let info = skia_safe::ImageInfo::new(
-        (size, size),
-        skia_safe::ColorType::RGBA8888,
-        skia_safe::AlphaType::Premul,
-        None,
-    );
     let mut sampled_bytes: usize = 0;
-    let moving = super::translated_subtrees(&state.pool, &state.modifiers);
+    // One scratch per bleed bucket serves every tile of the presentation (the
+    // cell is copied out before the next tile clears it); buckets are few.
+    let mut scratches: Vec<(i32, skia_safe::Surface)> = Vec::new();
     for tile in range.tiles() {
-        let region = query_paint_region_including(
+        let region = query_paint_region_with(
             &state.grid,
             &state.pool,
             crate::tiles::grid::tile_baked_world_rect(tile, factor),
             factor,
             &state.modifiers,
-            moving.iter().copied(),
+            moving.bleed,
+            |bounds, ids| moving.extend(bounds, ids),
         );
         let margin = region.bucket;
-        let mut scratch =
-            skia_safe::surfaces::raster_n32_premul((size + 2 * margin, size + 2 * margin))?;
-        prepare_region_with_bleed(&mut scratch, margin, true);
+        let index = match scratches.iter().position(|(held, _)| *held == margin) {
+            Some(index) => index,
+            None => {
+                let side = size + 2 * margin;
+                scratches.push((margin, skia_safe::surfaces::raster_n32_premul((side, side))?));
+                #[cfg(test)]
+                RASTER_PRESENTATION_SCRATCHES.with(|count| count.set(count.get() + 1));
+                scratches.len() - 1
+            }
+        };
+        let surface = &mut scratches[index].1;
+        surface.canvas().restore_to_count(1);
+        prepare_region_with_bleed(surface, margin, true);
         let relevant = region.into_relevant(&state.pool);
         if let Some(reveal) = reveal {
             let mut plan = crate::render::paint::ViewportPaintPlan::new(&relevant, &state.pool);
@@ -1044,24 +1087,18 @@ fn paint_presentation_raster_tiles(
                 tx: -world.x, ty: -world.y, surface_w: TILE_SIZE, surface_h: TILE_SIZE, ..vp
             };
             crate::render::paint::paint_viewport(
-                scratch.canvas(), &state.pool, &state.modifiers, &cell, &images, &instances,
+                surface.canvas(), &state.pool, &state.modifiers, &cell, &images, &instances,
                 &text, &programs, state.lod_flags, fast_mode, &plan, Some(reveal),
             );
         } else {
             paint_tile(
-                scratch.canvas(), tile, margin, &state.pool, &state.modifiers, &vp,
+                surface.canvas(), tile, margin, &state.pool, &state.modifiers, &vp,
                 &images, &instances, &text, &programs, state.lod_flags, fast_mode, Some(&relevant),
             );
         }
-        let mut pixels = vec![0; size as usize * size as usize * 4];
-        if !scratch.read_pixels(&info, &mut pixels, size as usize * 4, (margin, margin)) {
-            return None;
-        }
-        let image = skia_safe::images::raster_from_data(
-            &info,
-            skia_safe::Data::new_copy(&pixels),
-            size as usize * 4,
-        )?;
+        // A subset snapshot of a raster surface copies exactly the output cell,
+        // once; the GPU upload at flush keeps it alive, never the padded scratch.
+        let image = surface.image_snapshot_with_bounds(skia_safe::IRect::from_xywh(margin, margin, size, size))?;
         canvas.draw_image_rect_with_sampling_options(
             &image,
             None,
@@ -1069,7 +1106,7 @@ fn paint_presentation_raster_tiles(
             SamplingOptions::from(FilterMode::Linear),
             &Paint::default(),
         );
-        sampled_bytes = sampled_bytes.saturating_add(pixels.len());
+        sampled_bytes = sampled_bytes.saturating_add(size as usize * size as usize * 4);
     }
     // An effect occurrence left for want of budget: this presentation is
     // painted again on a later render.
@@ -1100,12 +1137,17 @@ fn ensure_direct_paint_plan(state: &mut RenderState) {
     // Without effect bleed, query_paint_region reads exactly the canonical
     // index tiles. Pan within that range changes the live transform and cull
     // rect, but neither the ordered tree nor its retained paint bodies.
-    let coverage =
-        if !state.chrome.scene_reveals.is_empty() && state.pool.effect_node_count() == 0 {
-            DirectPaintCoverage::IndexTiles(TileGrid::index_range(&world))
-        } else {
-            DirectPaintCoverage::ViewportOrigin([vp.tx.to_bits(), vp.ty.to_bits()])
-        };
+    let coverage = if !state
+        .animation_player
+        .growth
+        .reveals(&state.chrome.scene_reveals)
+        .is_empty()
+        && state.pool.effect_node_count() == 0
+    {
+        DirectPaintCoverage::IndexTiles(TileGrid::index_range(&world))
+    } else {
+        DirectPaintCoverage::ViewportOrigin([vp.tx.to_bits(), vp.ty.to_bits()])
+    };
     let key = DirectPaintPlanKey {
         scene: state.pool.scene_revision(),
         grid: state.grid.membership_revision(),
@@ -1124,7 +1166,7 @@ fn ensure_direct_paint_plan(state: &mut RenderState) {
         .is_none_or(|plan| plan.key != key)
     {
         let candidates_start = crate::metrics::now();
-        let moving = super::translated_subtrees(&state.pool, &state.modifiers);
+        let moving = state.translated_subtrees.get(&state.pool, &state.modifiers);
         let region = query_paint_region_including(
             &state.grid, &state.pool, world, factor, &state.modifiers, moving.iter().copied(),
         );
@@ -1137,6 +1179,8 @@ fn ensure_direct_paint_plan(state: &mut RenderState) {
         let mut paint = crate::render::paint::ViewportPaintPlan::new(&relevant, &state.pool);
         paint.sampling_outset = sampling_outset;
         crate::metrics::with_metrics(|m| m.direct_tree_us = crate::metrics::elapsed_us(tree_start));
+        let previous = state.translation_layer.take();
+        state.translation_layer = super::translation_damage::TranslationLayer::prepare(state, &relevant, previous);
         state.direct_paint_plan = Some(DirectPaintPlan { key, paint });
         crate::metrics::with_metrics(|m| m.direct_plan_builds = 1);
     }
@@ -1186,6 +1230,8 @@ fn paint_direct_scene(
     let program_frame = state.program_frame();
     let RenderState {
         screen,
+        ctx,
+        budget,
         pool,
         modifiers,
         assets,
@@ -1193,6 +1239,7 @@ fn paint_direct_scene(
         text_override_layout,
         variant_bounds,
         direct_paint_plan,
+        translation_layer,
         programs,
         program_effect_frame_bakes,
         program_effect_occurrences,
@@ -1200,7 +1247,8 @@ fn paint_direct_scene(
         program_effect_compose_deferred,
         ..
     } = &mut *state;
-    let target = output.unwrap_or_else(|| screen.canvas());
+    let screen = screen.canvas();
+    let target = output.unwrap_or(screen);
     let has_scratch = scratch.is_some();
     let canvas = if let Some(surface) = &mut scratch {
         surface.canvas().clear(Color::TRANSPARENT);
@@ -1213,13 +1261,28 @@ fn paint_direct_scene(
     let instances = RenderedInstances(instance_images, instance_hashes.as_ref());
     let text = TextLayouts(text_layout, text_override_layout, Some(variant_bounds));
     let programs = crate::render::programs::LivePrograms::new(programs, program_frame)
+        .with_presentation_device(screen)
         .with_effect_content(program_effect_frame_bakes)
         .with_occurrence_bakes(program_effect_occurrences)
         .with_live_content(program_live_content);
-    let plan = &direct_paint_plan
-        .as_ref()
-        .expect("direct paint plan must exist")
-        .paint;
+    let plan = &direct_paint_plan.as_ref().expect("direct paint plan must exist").paint;
+    if output.is_none() && reveal.is_none() && !has_scratch {
+        if let Some(layer) = translation_layer.as_mut() {
+            let painted = layer.compose(
+                screen, ctx, *budget, &vp, lod, fast_mode, pool, modifiers,
+                |canvas, damage_world| crate::render::paint::paint_viewport_region(
+                    canvas, pool, modifiers, &vp, &images, &instances, &text, &programs,
+                    lod, fast_mode, plan, None, damage_world,
+                ),
+            );
+            if painted {
+                return Some(0);
+            }
+            // Allocation refusal or unrepresentable coordinates: the direct painter
+            // remains authoritative for the rest of this plan's lifetime.
+            *translation_layer = None;
+        }
+    }
     // Canonical tiles render onto transparency, then compose over the page.
     // Direct presentation uses the same isolated scene for drags, reveals
     // and release. Root blends and backdrop filters only sample scene content.
@@ -1685,10 +1748,8 @@ mod tests {
                     &Modifiers::new(),
                 );
                 assert!(region.bucket > 0);
-                assert_eq!(region.candidates, HashSet::from([2, 3]));
-                let context = region
-                    .relevant
-                    .unwrap_or_else(|| super::relevant_ids_for_tile(&region.candidates, &pool));
+                assert_eq!(region.candidates().iter().copied().collect::<HashSet<_>>(), HashSet::from([2, 3]));
+                let context = region.into_relevant(&pool).clone();
                 let expected = if inherited_variant {
                     HashSet::from([2, 3])
                 } else {
@@ -1738,10 +1799,8 @@ mod tests {
             &Modifiers::new(),
         );
         assert_eq!(region.bucket, 0);
-        assert_eq!(region.candidates, HashSet::from([2]));
-        let context = region
-            .relevant
-            .unwrap_or_else(|| super::relevant_ids_for_tile(&region.candidates, &pool));
+        assert_eq!(region.candidates(), &[2]);
+        let context = region.into_relevant(&pool).clone();
         assert_eq!(context, HashSet::from([1, 2]));
     }
 
@@ -1840,7 +1899,7 @@ mod tests {
             region.bucket, 128,
             "the first 64px query discovers a filter needing 128px input support"
         );
-        assert!(region.candidates.contains(&2));
+        assert!(region.candidates().contains(&2));
     }
 
     #[test]
@@ -1997,5 +2056,54 @@ impl DirectPaintPlan {
 impl DirectPaintPlan {
     pub(super) fn retained_bytes_for_test(&self) -> usize {
         self.paint.retained_bytes_for_test()
+    }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod raster_presentation_tests {
+    use super::{paint_presentation_raster_tiles, RASTER_PRESENTATION_SCRATCHES};
+    use super::super::RenderState;
+    use crate::render::{InstantClock, Viewport};
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+
+    #[test]
+    fn the_raster_fallback_shares_scratch_and_the_moved_set_across_tiles() {
+        let (ctx, surface) =
+            crate::platform::metal::offscreen_pair(2048, 1024).expect("real Metal required");
+        let mut state = RenderState::new(
+            ctx,
+            surface,
+            Viewport { surface_w: 2048., surface_h: 1024., ..Default::default() },
+        );
+        crate::testing::configure_test_background(&mut state);
+        assert_eq!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0), 0);
+        let mut shape = state.pool.get(1).unwrap().clone();
+        shape.effects = vec![Effect { program: None,
+            kind: EffectKind::Blur,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            rgba: 0,
+            offset: (0., 0.),
+            radius: 8.,
+            spread: 0.,
+        }];
+        state.pool.upsert(shape);
+        super::super::tiles::reindex_grid(&mut state);
+        for _ in 0..16 {
+            state.render(1000., &InstantClock::new());
+        }
+        state.set_modifier_group(&[1], 256., 0.);
+        let walks = state.translated_subtrees.walks();
+        for step in 0..3 {
+            state.set_modifier_group(&[1], 256. + step as f32, 0.);
+            let before = RASTER_PRESENTATION_SCRATCHES.with(|count| count.get());
+            let bytes = paint_presentation_raster_tiles(&mut state, false, None, None)
+                .expect("raster fallback paints");
+            let tiles = bytes / (super::TILE_SIZE as usize * super::TILE_SIZE as usize * 4);
+            let scratches = RASTER_PRESENTATION_SCRATCHES.with(|count| count.get()) - before;
+            assert!(tiles >= 8, "the presentation spans many tiles: {tiles}");
+            assert!(scratches <= 2, "one scratch per bleed bucket, not per tile: {scratches}");
+        }
+        assert!(state.translated_subtrees.walks() - walks <= 1, "one subtree walk per membership");
     }
 }

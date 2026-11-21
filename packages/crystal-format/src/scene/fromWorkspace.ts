@@ -2,6 +2,7 @@ import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type { ProjectionPrecision } from '../model/precision';
 import { emptyDocument, parentKey, projectRenderScope, restrictToRenderScope, type RenderScope } from '../model/document';
 import { canonicalProgramDefinition, programsById } from '../model/programs';
 import type { CrystalDocument, CrystalNode } from '../model/types';
@@ -15,19 +16,27 @@ import { tokenSetsFromStore } from './tokensConversion';
  * per-call copy would be O(n^2) over a page's node count) and assembles the
  * result once. `into` itself is never mutated.
  */
-export function fromSceneGraph(graph: SceneGraph, pageId: string, into: CrystalDocument): CrystalDocument {
+export function fromSceneGraph(
+  graph: SceneGraph,
+  pageId: string,
+  into: CrystalDocument,
+  onPrecisionLoss?: (id: string) => void,
+  precision: ProjectionPrecision = 'exact',
+): CrystalDocument {
   const nodes = new Map(into.nodes);
   const childOrder = new Map(into.childOrder);
-  const children = (parentId: string | null) => {
-    const key = parentKey(pageId, parentId);
+  const stack: { key: ReturnType<typeof parentKey>; ids: readonly string[]; next: number; order: string[] }[] = [];
+  const pushChildren = (parentId: string | null) => {
     const ids = graph.getChildIds(parentId);
-    return { key, ids, next: 0, order: [...(childOrder.get(key) ?? [])] };
+    if (!ids.length) return;
+    const key = parentKey(pageId, parentId);
+    stack.push({ key, ids, next: 0, order: [...(childOrder.get(key) ?? [])] });
   };
-  const stack = [children(null)];
+  pushChildren(null);
   while (stack.length) {
     const frame = stack[stack.length - 1]!;
     if (frame.next === frame.ids.length) {
-      if (frame.ids.length) childOrder.set(frame.key, frame.order);
+      childOrder.set(frame.key, frame.order);
       stack.pop();
       continue;
     }
@@ -35,51 +44,88 @@ export function fromSceneGraph(graph: SceneGraph, pageId: string, into: CrystalD
     if (nodes.has(id)) continue;
     const node = graph.getNode(id);
     if (!node) continue;
-    nodes.set(id, crystalNodeFromBaseNode(node, pageId));
+    const rounded = onPrecisionLoss && (() => onPrecisionLoss(id));
+    nodes.set(id, crystalNodeFromBaseNode(node, pageId, rounded, precision));
     frame.order.push(id);
-    stack.push(children(id));
+    pushChildren(id);
   }
   return { ...into, nodes, childOrder };
 }
 
+/** One registry's canonical definitions, valid while its `version` holds: the
+ * version moves with the write itself, so no reader sees a stale projection. */
+const projectedPrograms = new WeakMap<
+  ProgramRegistry,
+  { version: number; programs: ReadonlyMap<string, ProgramDefinition> }
+>();
+
 /** The registry's valid definitions as the format holds them: canonical, in id order. */
 export function programsFromRegistry(registry: ProgramRegistry): ReadonlyMap<string, ProgramDefinition> {
-  return programsById(registry.list().map(canonicalProgramDefinition));
+  const version = registry.version;
+  const cached = projectedPrograms.get(registry);
+  if (cached?.version === version) return cached.programs;
+  const programs = programsById(registry.list().map(canonicalProgramDefinition));
+  projectedPrograms.set(registry, { version, programs });
+  return programs;
+}
+
+type TokenStore = WorkspaceDoc['tokenStore'];
+/** One store's projected Tokens, rebuilt when its canonical state or base font size moves.
+ * Read outside a token write batch only: its version moves when the batch publishes. */
+const projectedTokens = new WeakMap<
+  TokenStore,
+  { version: number; baseFontSize: number; tokens: ReturnType<typeof tokenSetsFromStore> }
+>();
+
+function storeTokens(store: TokenStore): ReturnType<typeof tokenSetsFromStore> {
+  const version = store.getStoreVersion();
+  const baseFontSize = store.getBaseFontSize();
+  const cached = projectedTokens.get(store);
+  if (cached?.version === version && cached.baseFontSize === baseFontSize) return cached.tokens;
+  const tokens = tokenSetsFromStore(store);
+  projectedTokens.set(store, { version, baseFontSize, tokens });
+  return tokens;
 }
 
 function workspaceMetadata(workspace: WorkspaceDoc): CrystalDocument {
-  const tokens = tokenSetsFromStore(workspace.tokenStore);
   return {
     ...emptyDocument(),
-    ...tokens,
+    ...storeTokens(workspace.tokenStore),
     programs: programsFromRegistry(workspace.programs),
     pages: workspace.getPages().map((page) => ({ id: page.id, name: page.name })),
   };
 }
 
-export function fromWorkspace(workspace: WorkspaceDoc): CrystalDocument {
+export function fromWorkspace(workspace: WorkspaceDoc, onPrecisionLoss?: (id: string) => void, precision: ProjectionPrecision = 'exact'): CrystalDocument {
   let doc = workspaceMetadata(workspace);
-  for (const page of workspace.getPages()) doc = fromSceneGraph(page.sceneGraph, page.id, doc);
+  for (const page of workspace.getPages()) {
+    doc = fromSceneGraph(page.sceneGraph, page.id, doc, onPrecisionLoss, precision);
+  }
   return doc;
 }
 
 /** Project only the requested layout islands, preserving document-wide Tokens and Programs. */
-export function fromWorkspaceRenderScope(workspace: WorkspaceDoc, scope: RenderScope, onPrecisionLoss?: () => void): CrystalDocument {
+export function fromWorkspaceRenderScope(
+  workspace: WorkspaceDoc,
+  scope: RenderScope,
+  onPrecisionLoss?: () => void,
+  precision: ProjectionPrecision = 'exact',
+): CrystalDocument {
   const metadata = workspaceMetadata(workspace);
-  const pages = workspace.getPages();
-  const graphs = new Map(pages.map(page => [page.id, page.sceneGraph]));
+  const nodePages = workspace.createNodePageLookup();
   const projected = new Map<string, CrystalNode>();
+  let projectionRounded = false;
+  const trackRounding = onPrecisionLoss && (() => { projectionRounded = true; });
   let ambiguous = false;
   const node = (id: string) => {
     const previous = projected.get(id);
     if (previous) return previous;
-    let found: CrystalNode | undefined;
-    for (const [pageId, graph] of graphs) {
-      const value = graph.getNode(id);
-      if (!value) continue;
-      if (found) { ambiguous = true; break; }
-      found = crystalNodeFromBaseNode(value, pageId, onPrecisionLoss);
-    }
+    const owners = nodePages(id);
+    // An id repeated across Yjs pages resolves through the full traversal below.
+    if (owners.length > 1) ambiguous = true;
+    const owner = owners[0];
+    const value = owner === undefined ? undefined : workspace.getPage(owner)?.sceneGraph.getNode(id);
+    const found = owner !== undefined && value ? crystalNodeFromBaseNode(value, owner, trackRounding, precision) : undefined;
     if (found) projected.set(id, found);
     return found;
   };
@@ -87,9 +133,25 @@ export function fromWorkspaceRenderScope(workspace: WorkspaceDoc, scope: RenderS
     const isPage = key.startsWith('page:');
     const id = key.slice(5);
     const pageId = isPage ? id : projected.get(id)?.pageId;
-    const children = pageId === undefined ? undefined : graphs.get(pageId)?.getChildIds(isPage ? null : id);
+    const children = pageId === undefined ? undefined : workspace.getPage(pageId)?.sceneGraph.getChildIds(isPage ? null : id);
     return children?.length ? children : undefined;
   }, scope);
-  // The format's full traversal owns precedence for legacy colliding IDs.
-  return ambiguous ? restrictToRenderScope(fromWorkspace(workspace), scope) : { ...metadata, ...content };
+  if (!ambiguous) {
+    if (projectionRounded) onPrecisionLoss?.();
+    return { ...metadata, ...content };
+  }
+  // The full traversal owns legacy ID precedence. Only its selected nodes
+  // determine whether rounding prevents reuse of the live scene.
+  const rounded = onPrecisionLoss && new Set<string>();
+  const full = fromWorkspace(workspace, rounded && (id => rounded.add(id)), precision);
+  const canonical = restrictToRenderScope(full, scope);
+  if (rounded) {
+    for (const id of rounded) {
+      if (canonical.nodes.has(id)) {
+        onPrecisionLoss?.();
+        break;
+      }
+    }
+  }
+  return canonical;
 }

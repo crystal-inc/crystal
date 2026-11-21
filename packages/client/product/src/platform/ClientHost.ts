@@ -6,6 +6,9 @@ import type {
 import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
 import type { LocalLibraryHost } from './localLibrary';
 export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import type { UsedFontUsage } from '@repo/engine/nodes';
+import type { SceneFonts } from '../features/agent/local/editor-requests/sceneFonts';
 import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
@@ -22,6 +25,7 @@ import type {
   LocalAgentEditorRequest,
   LocalAgentEditorWorkObserver,
   LocalAgentEditorResult,
+  LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
 import type {
   AgentModelDiscovery,
@@ -657,6 +661,16 @@ export interface ClientHost {
   files: FileHost;
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
+  /** Measure the supplied design off the interaction thread when the host can reproduce its metrics. */
+  measureAgentGeometry?(
+    request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,
+    provider: TextLayoutMetricsProvider,
+    loadFonts: (usages: readonly UsedFontUsage[], signal: AbortSignal) => Promise<SceneFonts>,
+    signal: AbortSignal,
+    observer?: LocalAgentEditorWorkObserver,
+  ): Promise<LocalAgentGeometryResult | null>;
+  /** Keep {@link measureAgentGeometry} warm (and prime it with `provider`'s fonts) until released. */
+  retainAgentGeometry?(provider: TextLayoutMetricsProvider | null): () => void;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
   /** Present when the host can sample colors outside the application. */

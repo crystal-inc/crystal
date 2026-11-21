@@ -253,8 +253,11 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             needs.users.retain(|id, _| state.pool.get(*id).is_some());
             needs.observed_images.clear();
         }
-        let moving = direct_translation.then(|| super::translated_subtrees(&state.pool, &state.modifiers))
-            .unwrap_or_default();
+        let moving = if direct_translation {
+            state.translated_subtrees.get(&state.pool, &state.modifiers)
+        } else {
+            Default::default()
+        };
         needs.candidates = if interest.is_empty() {
             HashSet::new()
         } else {
@@ -287,7 +290,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     factor: key.factor,
                     world: region,
                     bleed: found.bucket() as f32 / vp.factor(),
-                    candidates: found.candidates,
+                    candidates: found.candidates().iter().copied().collect(),
                 });
             }
             candidates_within(
@@ -297,7 +300,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             )
         };
         // Grid filtering uses committed positions; moving sources remain eligible.
-        needs.candidates.extend(moving);
+        needs.candidates.extend(moving.iter().copied());
         #[cfg(debug_assertions)]
         let visibility_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ResourceVisibility,

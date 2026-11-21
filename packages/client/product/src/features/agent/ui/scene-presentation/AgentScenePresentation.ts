@@ -12,6 +12,7 @@ export interface AgentScenePresentationSource {
     oldGeometry: ReadAgentCanvasGeometry,
   ): ScenePresentationReader;
   setReveals?(reveals: readonly SceneReveal[]): void;
+  supportsFrameGrowth?(): boolean;
   getPageId(): string;
   getAncestorIds?(id: string): readonly string[];
 }
@@ -27,6 +28,7 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
   } | null = null;
   let expiry: ReturnType<typeof setTimeout> | null = null;
   let wasActive = false;
+  let nextSample = Infinity;
   const clearPending = () => {
     pending = null;
     if (expiry !== null) clearTimeout(expiry);
@@ -35,6 +37,7 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
   const clear = () => {
     clearPending();
     animation.clear();
+    nextSample = Infinity;
     const released = wasActive;
     wasActive = false;
     if (released) source.setReveals?.([]);
@@ -45,6 +48,7 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
     const { ids, read, serverSequence } = pending;
     const started = getDevTraceStore() ? performance.now() : undefined;
     const batch = measureDevWork('agent.scene-reveal.resolve', () => read(ids), () => ({ targets: ids.length }));
+    if (batch.frames.length || batch.inserted.length || batch.cancelled?.length) nextSample = -Infinity;
     measureDevWork('agent.scene-reveal.accept', () => animation.accept(batch, now), () => ({
       frames: batch.frames.length, inserted: batch.inserted.length, cancelled: batch.cancelled?.length ?? 0,
     }));
@@ -104,9 +108,13 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
       // ticks only advance the presentation of the last resolved geometry.
       resolve(now);
     },
-    paint(now: number) {
+    paint(now: number, replay = false) {
+      // Other effects may still be moving while every inserted subtree is held.
+      // Their ticks cannot change the scene before its own next sample deadline.
+      if (!replay && now < nextSample) return nextSample;
       const started = getDevTraceStore() ? performance.now() : undefined;
-      const paint = measureDevWork('agent.scene-reveal.sample', () => animation.sample(now));
+      const timedGrowth = source.supportsFrameGrowth?.() === true;
+      const paint = measureDevWork('agent.scene-reveal.sample', () => animation.sample(now, timedGrowth));
       if (paint.length || wasActive) measureDevWork(
         'agent.scene-reveal.publish',
         () => source.setReveals?.(paint),
@@ -125,10 +133,15 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
           pageId: source.getPageId(),
         }));
       wasActive = paint.length > 0;
-      return wasActive ? animation.nextSampleAt(now) : Infinity;
+      nextSample = wasActive ? animation.nextSampleAt(now, timedGrowth) : Infinity;
+      return nextSample;
     },
     fraction: animation.fraction,
+    fractionCurve: animation.fractionCurve,
     hasFrame: animation.hasFrame,
+    rendererGrows(id: string) {
+      return animation.hasFrame(id) && source.supportsFrameGrowth?.() === true;
+    },
     frameIds: animation.frameIds,
     readyAt(
       id: string,
@@ -136,14 +149,12 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
       now: number,
       operation: 'edit' | 'read' | 'look' | 'review',
     ) {
+      if (operation === 'edit' && !created) return now;
       const ids = [id, ...(source.getAncestorIds?.(id) ?? [])];
-      return operation === 'edit'
-        ? created
-          ? animation.hasFrame(id)
-            ? animation.insertionReadyAt(ids, now)
-            : animation.contentReadyAt(ids, now)
-          : now
-        : animation.scanReadyAt(ids, now);
+      if (operation !== 'edit') return animation.scanReadyAt(ids, now);
+      return animation.hasFrame(id)
+        ? animation.insertionReadyAt(ids, now)
+        : animation.contentReadyAt(ids, now);
     },
     clear,
   };

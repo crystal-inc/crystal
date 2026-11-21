@@ -13,11 +13,11 @@
 //!  ── previous end_frame returned ──┐
 //!                                   │  between_frames  (messages, deltas, idle)
 //!            begin_frame entry ─────┤
-//!                                   │  next_drawable   (BLOCKS on swapchain backpressure)
-//!            begin_frame returned ──┤
-//!                                   │  render          (the whole RenderState::render)
+//!                                   │  render          (begin_frame + RenderState::render)
 //!                 render returned ──┤
-//!                                   │  present         (flush_and_submit + present_drawable)
+//!                                   │  next_drawable   (submit, then BLOCK on swapchain backpressure)
+//!   acquire_presentation returned ──┤
+//!                                   │  present         (copy into the drawable + present)
 //!              end_frame returned ──┘
 //!  └──────────── present_to_present ─────────────────────────────────────────┘
 //! ```
@@ -84,21 +84,22 @@ pub struct NativePresentMetrics {
     /// handling (frame commits, delta apply, chrome), export stepping, failed
     /// drawable attempts, and idle. Not renderer work — the loop's other life.
     pub between_frames_us: u32,
-    /// The `begin_frame` call that acquired the drawable. On the on-screen target
-    /// this is `nextDrawable()`, which Apple documents as BLOCKING on swapchain
-    /// backpressure — the number that separates "we are slow" from "we are being
-    /// paced by the display".
+    /// The `acquire_presentation` call, after render: submitting the frame and,
+    /// on the on-screen target, `nextDrawable()`, which Apple documents as
+    /// BLOCKING on swapchain backpressure — the number that separates "we are
+    /// slow" from "we are being paced by the display".
     pub next_drawable_us: u32,
-    /// `RenderState::render` — scene work: decode, text layout, tile paint, blit.
+    /// `begin_frame` + `RenderState::render` — scene work: decode, text layout,
+    /// tile paint, blit. `begin_frame` itself never waits.
     pub render_us: u32,
-    /// The `end_frame` call: `flush_and_submit` plus presenting the drawable.
+    /// The `end_frame` call: copying into the drawable and presenting it.
     pub present_us: u32,
     /// Cycles that reached `end_frame` since the render thread started. The
     /// reader divides its own delta of this by its own wall-clock delta to get a
     /// true average frame rate, independent of how often it polls.
     pub presented_frames: u32,
-    /// `begin_frame` returns that produced no drawable (pool momentarily
-    /// exhausted, or a drawable whose size no longer matches the screen surface).
+    /// Attempts that produced no drawable (pool exhausted past the layer's
+    /// timeout, or a drawable whose size no longer matches the screen surface).
     /// Cheap to ignore when small; a climbing number is backpressure or a resize
     /// race, and either way the frame did not happen.
     pub missed_drawables: u32,
@@ -253,12 +254,12 @@ impl PresentRecorder {
         self.attempt_started_us = ms_to_us(now_ms);
     }
 
-    /// `begin_frame` returned `true` — the drawable is in hand.
+    /// `acquire_presentation` returned `true` — the drawable is in hand.
     pub(crate) fn drawable_acquired(&mut self, now_ms: f64) {
         self.drawable_acquired_us = ms_to_us(now_ms);
     }
 
-    /// `begin_frame` returned `false` — no frame this turn.
+    /// `begin_frame` or `acquire_presentation` returned `false` — no frame shown.
     pub(crate) fn drawable_missed(&mut self) {
         self.latest.missed_drawables = self.latest.missed_drawables.saturating_add(1);
     }
@@ -272,15 +273,15 @@ impl PresentRecorder {
     /// the cycle.
     pub(crate) fn presented(&mut self, now_ms: f64) {
         let presented_us = ms_to_us(now_ms);
-        self.latest.next_drawable_us = span_us(self.attempt_started_us, self.drawable_acquired_us);
-        self.latest.render_us = span_us(self.drawable_acquired_us, self.render_returned_us);
+        self.latest.render_us = span_us(self.attempt_started_us, self.render_returned_us);
+        self.latest.next_drawable_us = span_us(self.render_returned_us, self.drawable_acquired_us);
         // This same native cycle already records render_us. Count it at its
         // owner, including while a blocked WebView cannot renew a metrics lease.
         let ms = self.latest.render_us / 1000;
         let band = if ms < 16 { ms } else { (15 + ms / 16).min(31) };
         let count = &mut self.render_bands[band as usize];
         *count = count.saturating_add(1);
-        self.latest.present_us = span_us(self.render_returned_us, presented_us);
+        self.latest.present_us = span_us(self.drawable_acquired_us, presented_us);
         match self.last_present_us {
             // The first presented frame has no predecessor to measure against:
             // reporting the time since thread start would be a made-up interval.
@@ -337,10 +338,10 @@ mod tests {
     }
 
     /// Drive one full cycle at explicit instants (ms).
-    fn cycle(recorder: &mut PresentRecorder, begin: f64, acquired: f64, rendered: f64, end: f64) {
+    fn cycle(recorder: &mut PresentRecorder, begin: f64, rendered: f64, acquired: f64, end: f64) {
         recorder.cycle_started(begin);
-        recorder.drawable_acquired(acquired);
         recorder.render_returned(rendered);
+        recorder.drawable_acquired(acquired);
         recorder.presented(end);
     }
 
@@ -348,7 +349,7 @@ mod tests {
     fn measured_render_bands_include_all_submissions_and_keep_the_budget_boundary_exact() {
         let mut recorder = PresentRecorder::new();
         for ms in [0.1, 15.999, 16.0, 31.999, 32.0, 255.0, 256.0, 800.0] {
-            cycle(&mut recorder, 0., 0., ms, ms);
+            cycle(&mut recorder, 0., ms, ms, ms);
         }
         assert_eq!(recorder.render_bands.iter().sum::<u32>(), 8);
         assert_eq!(recorder.render_bands[15..18], [1, 2, 1]);
@@ -362,7 +363,7 @@ mod tests {
     #[test]
     fn the_first_presented_frame_reports_no_interval_but_real_phases() {
         let mut recorder = PresentRecorder::new();
-        cycle(&mut recorder, 10.0, 14.0, 20.0, 21.0);
+        cycle(&mut recorder, 10.0, 16.0, 20.0, 21.0);
 
         let snapshot = recorder.snapshot();
         assert_eq!(snapshot.present_to_present_us, 0);
@@ -381,8 +382,8 @@ mod tests {
     #[test]
     fn the_four_phases_sum_to_present_to_present() {
         let mut recorder = PresentRecorder::new();
-        cycle(&mut recorder, 0.0, 0.5, 8.0, 8.25);
-        cycle(&mut recorder, 9.0, 12.0, 20.0, 20.5);
+        cycle(&mut recorder, 0.0, 7.5, 8.0, 8.25);
+        cycle(&mut recorder, 9.0, 17.0, 20.0, 20.5);
 
         let s = recorder.snapshot();
         assert_eq!(
@@ -435,8 +436,8 @@ mod tests {
     #[test]
     fn a_blocking_drawable_acquisition_is_reported_as_drawable_time() {
         let mut recorder = PresentRecorder::new();
-        cycle(&mut recorder, 0.0, 0.1, 1.0, 1.1);
-        cycle(&mut recorder, 1.2, 16.4, 17.2, 17.3);
+        cycle(&mut recorder, 0.0, 0.9, 1.0, 1.1);
+        cycle(&mut recorder, 1.2, 2.0, 17.2, 17.3);
 
         let s = recorder.snapshot();
         assert!(

@@ -24,6 +24,7 @@
 import { createCacheScope } from '@repo/shared';
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import type { CollectionKey } from './SceneGraphLike';
+import { mergeChildEntries, type ChildOrderEntry } from './childOrder';
 
 /** What a transaction did to one node's existence. A node deleted and
  * re-created under the same id within one transaction is `created`. */
@@ -86,6 +87,21 @@ export class SceneTransaction {
     readonly revision: number;
     readonly parents: ReadonlyMap<string, string | null>;
   } | null>(null);
+  /** Ids whose placement or existence was written, in write order (repeats
+   * allowed); a child order cached below is current up to `logLength`. */
+  private readonly hierarchyLog: string[] = [];
+  private readonly hierarchyIds = new Set<string>();
+  /** - `childOrders`: a parent's merged child order and its ids, caught up
+   *   with later hierarchy writes on the next read; capacity is the parents
+   *   read in this transaction. */
+  private readonly childOrders = this.cacheScope.map<
+    string | null,
+    {
+      logLength: number;
+      entries: readonly ChildOrderEntry[];
+      ids: readonly string[] | undefined;
+    }
+  >();
 
   constructor(token: object) {
     this.token = token;
@@ -144,11 +160,84 @@ export class SceneTransaction {
     return this.placedUnder.get(parentId) ?? NO_IDS;
   }
 
+  /**
+   * Children of `parentId` in this transaction, given its committed sorted
+   * children, while every effective parent is a raw link (no projection).
+   * The first read merges the pending writes into `committed`; later reads
+   * merge only what was written since, so an insert-then-read loop costs one
+   * placement per insert rather than a sort of the whole sibling list.
+   */
+  childEntriesOf(
+    parentId: string | null,
+    committed: readonly ChildOrderEntry[],
+  ): readonly ChildOrderEntry[] {
+    return this.childOrderOf(parentId, committed).entries;
+  }
+
+  childIdsOf(
+    parentId: string | null,
+    committed: readonly ChildOrderEntry[],
+  ): readonly string[] {
+    const order = this.childOrderOf(parentId, committed);
+    order.ids ??= order.entries.map(({ id }) => id);
+    return order.ids;
+  }
+
+  private childOrderOf(
+    parentId: string | null,
+    committed: readonly ChildOrderEntry[],
+  ): {
+    logLength: number;
+    entries: readonly ChildOrderEntry[];
+    ids: readonly string[] | undefined;
+  } {
+    let order = this.childOrders.get(parentId);
+    const logLength = this.hierarchyLog.length;
+    if (order?.logLength === logLength) return order;
+    let entries: readonly ChildOrderEntry[];
+    if (!order) {
+      entries = mergeChildEntries(
+        committed,
+        this.hierarchyIds,
+        this.placedEntries(this.pendingPlacedUnder(parentId), parentId),
+      );
+    } else {
+      const changed = new Set(this.hierarchyLog.slice(order.logLength));
+      entries = mergeChildEntries(
+        order.entries,
+        changed,
+        this.placedEntries(changed, parentId),
+      );
+    }
+    if (order && entries === order.entries) {
+      order.logLength = logLength;
+      return order;
+    }
+    order = { logLength, entries, ids: undefined };
+    this.childOrders.set(parentId, order);
+    return order;
+  }
+
+  private placedEntries(
+    ids: Iterable<string>,
+    parentId: string | null,
+  ): ChildOrderEntry[] {
+    const out: ChildOrderEntry[] = [];
+    for (const id of ids) {
+      const write = this.writes.get(id)!;
+      if (write.lifecycle !== 'removed' && write.placement?.parentId === parentId)
+        out.push({ id, index: write.placement.index });
+    }
+    return out;
+  }
+
   private place(
     id: string,
     write: PendingNodeWrite,
     placement: PendingPlacement | undefined,
   ): void {
+    this.hierarchyLog.push(id);
+    this.hierarchyIds.add(id);
     if (write.placement)
       this.placedUnder.get(write.placement.parentId)?.delete(id);
     write.placement = placement;

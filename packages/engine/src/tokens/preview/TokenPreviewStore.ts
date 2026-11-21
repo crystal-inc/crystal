@@ -22,6 +22,10 @@ interface PreviewEntry {
   readonly token: MaterializedToken;
 }
 
+function latestEntry(previous: PreviewEntry | undefined, next: PreviewEntry): PreviewEntry {
+  return !previous || next.sequence > previous.sequence ? next : previous;
+}
+
 type Listener = (change: TokenPreviewChange) => void;
 
 /** Owner-scoped, ID-addressed token substitutions used only by effective reads. */
@@ -80,6 +84,17 @@ export class TokenPreviewStore {
     return this.owners.size > 0;
   }
 
+  /** Effective, immutable substitutions at this instant, independent of owner lifetimes. */
+  captureEffectiveTokens(): readonly MaterializedToken[] {
+    const effective = new Map<TokenId, PreviewEntry>();
+    for (const entries of this.owners.values()) {
+      for (const [id, entry] of entries) {
+        effective.set(id, latestEntry(effective.get(id), entry));
+      }
+    }
+    return Array.from(effective.values(), (entry) => entry.token);
+  }
+
   /** Canonical data plus exactly this owner's substitutions. */
   getForOwner(
     canonical: MaterializedToken,
@@ -96,8 +111,7 @@ export class TokenPreviewStore {
     for (const [owner, entries] of this.owners) {
       if (owner === excludingOwner) continue;
       const candidate = entries.get(canonical.id);
-      if (candidate && (!winner || candidate.sequence > winner.sequence))
-        winner = candidate;
+      if (candidate) winner = latestEntry(winner, candidate);
     }
     return winner?.token ?? canonical;
   }

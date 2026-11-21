@@ -135,13 +135,14 @@ mod walk;
 mod tests;
 
 pub use cull::relevant_ids_for_tile;
+pub(crate) use cull::relevant_from_ids;
 pub use entry::{
     bake_program_effect_content, paint_export_root_slice, paint_export_roots, paint_export_subtree,
     paint_tile, snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
 pub(crate) use entry::{
-    paint_region, paint_region_root_slice, paint_viewport,
+    paint_region, paint_region_root_slice, paint_viewport, paint_viewport_region,
     RegionPaintPlan, ViewportPaintPlan,
 };
 

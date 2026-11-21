@@ -1,9 +1,11 @@
-import { useState, useCallback } from 'react';
-import type { BaseNode } from '@repo/engine/nodes';
+import { useState, useCallback, useEffect } from 'react';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   nodeSceneTarget,
   sceneTargetKey,
   type SceneGraph,
+  type SceneGraphCausalBatchInfo,
+  type SceneGraphLike,
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
@@ -22,6 +24,26 @@ export function computeInitialCollapsedKeys(
       parents.add(sceneTargetKey(nodeSceneTarget(node.parentId)));
   }
   return parents;
+}
+
+/**
+ * Containers an agent batch created. They start collapsed so an agent building
+ * a deep design does not expand every row it writes; user-created nodes keep
+ * the default (expanded) state.
+ */
+export function agentCreatedCollapseKeys(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  batch: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts'>,
+): SceneTargetKey[] {
+  if (batch.source.kind !== 'agent') return [];
+  const keys: SceneTargetKey[] = [];
+  for (const fact of batch.facts) {
+    if (fact.kind !== 'node' || fact.change !== 'added') continue;
+    const node = graph.getNode(fact.nodeId);
+    if (node && (hasComponent(node, 'children') || hasComponent(node, 'instance')))
+      keys.push(sceneTargetKey(nodeSceneTarget(node.id)));
+  }
+  return keys;
 }
 
 /** Manages the set of collapsed layer node IDs. Seeds "only roots visible"
@@ -60,6 +82,24 @@ export function useLayerCollapse() {
       setCollapsedKeys(computeInitialCollapsedKeys(nodes));
     }
   }
+
+  // External subscription: agent batches arrive outside React.
+  useEffect(
+    () =>
+      graph?.subscribeAll(
+        (_dirtyIds, batch) => {
+          const keys = agentCreatedCollapseKeys(graph, batch);
+          if (keys.length === 0) return;
+          setCollapsedKeys((prev) => {
+            const next = new Set(prev);
+            for (const key of keys) next.add(key);
+            return next;
+          });
+        },
+        { causal: true },
+      ),
+    [graph],
+  );
 
   return { collapsedKeys, setCollapsedKeys, toggleCollapse };
 }

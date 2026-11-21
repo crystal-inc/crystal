@@ -281,6 +281,7 @@ impl RenderHost {
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
         let (tx, rx) = mpsc::channel::<Msg>();
+        let display_wake = tx.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), SpawnError>>(1);
         let control = Arc::new(RenderHostControl {
             state: Mutex::new(RenderHostControlState {
@@ -330,6 +331,7 @@ impl RenderHost {
                     config.render_drive,
                     registration_ack,
                     rx,
+                    Some(display_wake),
                     Arc::clone(&thread_control),
                     #[cfg(debug_assertions)]
                     trace,

@@ -584,7 +584,7 @@ Plus:
 - `subscribe(cb)` — emit revisioned owner/kind/affected-id changes; projectors can ignore their own output and invalidate narrowly.
 - `handleRealNodeRemoved(realId)` — cleanup cascade when a real node disappears from `SceneGraph` (drops any claim/override/hide/reorder on it; cascade-removes ghosts parented under it).
 - Root predicates + iterators (`hasGhost`, `isReparented`, `ghostIds`, `reparentedIds`, …) expose the merged projection for renderer introspection.
-- `getEffectiveNodeMap()` — every effective node keyed by id, in `getEffectiveNodes()` order. It copies the committed map and reads only the nodes an owner hides, overrides or ghosts, so a whole-page read over a non-empty overlay does not pass every node through it.
+- `getEffectiveNodeMap()` — every effective node keyed by id, in `getEffectiveNodes()` order. It is a read-only layered view over the committed map (no copy) and reads only the nodes an owner hides, overrides or ghosts, so a whole-page read over a non-empty overlay does not pass every node through it.
 
 `forOwner(owner, { role: 'derived-background' })` registers a lower-precedence
 layer for private derived geometry. Registration survives empty-state pruning

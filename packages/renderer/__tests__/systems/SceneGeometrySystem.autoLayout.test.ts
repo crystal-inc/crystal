@@ -29,7 +29,7 @@ import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import type { TextLayoutMetricsProvider } from '../../src/text-metrics/types';
 import { clearTextIntrinsicMetricsCache } from '../../src/systems/sceneGeometry/textIntrinsicSize';
 import type { LayoutResult } from '../../src/shapes/text/types';
-import { resolvedInstanceGeometryGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
+import { effectiveSceneGraph, resolvedInstanceGeometryGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
 
 function makeContext(
   g: ReturnType<typeof createStandaloneSceneGraph>,
@@ -76,6 +76,37 @@ const SYSTEM_LAYOUT: FlexLayout = {
 };
 
 describe('SceneGeometrySystem dependency graph lifecycle', () => {
+  it('resolves instance geometry with a local override without materializing the page', () => {
+    const graph = createStandaloneSceneGraph();
+    const variant = createNode('frame', { componentVariant: { coordinates: {} } });
+    const set = createNode('frame', {
+      componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+    });
+    const instance = createInstanceNode({
+      transform: variant.components.transform,
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(instance);
+    const local = geometryTestScene(graph);
+    const drag = local.forOwner('drag');
+    drag.overrideNode(instance.id, { transform: { x: 42 } });
+    drag.addGhost(createNode('rect'), null);
+    const effective = effectiveSceneGraph(graph, local);
+    const allNodes = vi.spyOn(effective, 'getAllNodes');
+    const geometry = resolvedInstanceGeometryGraph({
+      pageId: 'page',
+      graph: effective,
+      components: createTestComponentIndex(graph),
+    });
+    expect(geometry.getNode(instance.id)?.components.transform.x).toBe(42);
+    expect(geometry.rejectedInstanceId()).toBeUndefined();
+    expect(effective.getNodeCount?.()).toBe(4);
+    expect(allNodes).not.toHaveBeenCalled();
+  });
+
   it('reads ordinary geometry without enumerating the page for an instance budget', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect');

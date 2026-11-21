@@ -292,6 +292,7 @@ pub struct ChromeState {
     pub animations: Vec<crate::render::animations::player::AnimationInstance>,
     /// Ephemeral screen presentation, never applied to shape geometry or exports.
     pub scene_reveals: Vec<ChromeSceneReveal>,
+    pub frame_growth: crate::render::animations::frame_growth::FrameGrowthSnapshot,
     pub selection: Vec<ChromeSelection>,
     pub snap_lines: Vec<SnapLine>,
     /// Marquee selection rectangle (axis-aligned, rotation 0). `None` = no marquee.

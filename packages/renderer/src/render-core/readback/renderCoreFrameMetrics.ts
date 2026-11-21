@@ -187,6 +187,8 @@ export type WakeSource =
    * and splitting them needs a change in that file.
    */
   | 'resource-push'
+  /** A component source on the active page changed: exactly its instances. */
+  | 'component-source'
   /**
    * The scene delta streaming a large scene in after its first frame: the
    * roots the canvas did not show yet, a bounded batch per frame, until the
@@ -233,6 +235,7 @@ export const WAKE_SOURCES: readonly WakeSource[] = Object.freeze([
   'surface-resize',
   'context-restore',
   'resource-push',
+  'component-source',
   'scene-stream',
   'debug-toggle',
   'local-scene',

@@ -4,7 +4,7 @@ use super::tiles::{
 };
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
-use crate::scene::shapes_pool::dependent_variant_roots;
+use crate::scene::shapes_pool::{dependent_variant_roots, ShapeSource};
 #[cfg(test)]
 use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::tiles::grid::TileGrid;
@@ -76,19 +76,25 @@ pub(super) fn stale_variants(
 ) -> std::collections::HashSet<u32> {
     let snapshots: std::collections::HashSet<u32> =
         state.snapshot_pool.retained_variant_ids().collect();
+    let bounds = state.variant_bounds.borrow();
     changed_variant_roots(&state.pool, applied, |id| {
-        state.variant_facts.contains_key(&id) || snapshots.contains(&id)
+        state.variant_facts.contains_key(&id) || snapshots.contains(&id) || bounds.contains(id)
     })
 }
 
 /// Invalidate one dependency closure for facts, snapshots and instance tiles.
 /// Compute it before eviction so dormant cached roots participate in the walk.
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
 pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
+    let dirty = stale_variants(state, applied);
+    invalidate_changed_variants(state, applied, dirty);
+}
+
+fn invalidate_changed_variants(state: &mut RenderState, applied: &AppliedDelta, dirty: std::collections::HashSet<u32>) {
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::DeltaVariantInvalidate,
     );
-    let dirty = stale_variants(state, applied);
     if !applied.removed.is_empty() {
         // Removed parent chains are gone. Preserve the conservative fact reset.
         state.variant_facts.clear();
@@ -204,6 +210,9 @@ impl RenderState {
         // A direct paint plan owns structural data from one exact scene
         // revision. Release it at the mutation boundary, including rejected
         // deltas, so a large old scene is not retained until a later render.
+        // Carry only the independently owned translation pixels across a successful
+        // local edit. Every early exit (bulk or rejection) drops them.
+        let previous_layer = self.translation_layer.take();
         self.invalidate_paint_commands();
         // Resolve old ownership before a removal/reparent. A screen-only drag
         // has no live tile pixels to materialize. The direct painter includes
@@ -227,6 +236,8 @@ impl RenderState {
         // (`invalidate_stale_variants`), so the wholesale drop only ever survives
         // a failed delta.
         self.variant_refs_dirty = true;
+        let previous_scene = self.pool.scene_revision();
+        let previous_instance_count = self.pool.instance_count();
         let applied = {
             #[cfg(debug_assertions)]
             let _scope = crate::diagnostics::functions::Scope::enter(
@@ -248,6 +259,21 @@ impl RenderState {
 
         if applied.bulk {
             self.scene_presentation.clear();
+            // A bulk starts a new node namespace. No prior height or linked
+            // world placement may be adopted by a reused numeric node ID.
+            let old = std::mem::take(&mut self.chrome.frame_growth);
+            if !old.tracks.is_empty() || !old.placements.is_empty() {
+                self.chrome
+                    .scene_reveals
+                    .retain(|row| !old.tracks.iter().any(|t| t.id == row.id));
+                self.chrome
+                    .animations
+                    .retain(|i| !old.placements.contains_key(&i.id));
+                self.animation_instances_pending = true;
+            }
+            self.animation_player.discard_frame_growth(&old);
+            self.growth_inputs_pending = false;
+            self.scene_reveal_region.clear();
             self.resource_needs = Default::default();
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
@@ -356,6 +382,16 @@ impl RenderState {
             self.programs
                 .retain_node_states(id, self.program_users.programs_of(id));
         }
+        let dirty_variants = stale_variants(self, &applied);
+        // Instance edits can change which owner supplied overrides or which
+        // variant a nested swap draws. Leave those to the full revision reset.
+        if applied.removed.is_empty()
+            && self.pool.instance_count() == previous_instance_count
+            && applied.upserted.iter().all(|&id| self.pool.get(id).is_none_or(|s|
+                s.instance_variant.is_none() && s.instance_overrides.is_none() && s.component_props.is_none()))
+        {
+            self.variant_bounds.get_mut().advance_scene(previous_scene, &self.pool, &dirty_variants);
+        }
         self.validate_translation_after_scene_delta();
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
@@ -380,7 +416,7 @@ impl RenderState {
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty
         // above never reaches them). TS parity with InstanceRenderer's per-variant
         // regeneration, extended to the instance tiles the snapshot-only path missed.
-        invalidate_stale_variants(self, &applied);
+        invalidate_changed_variants(self, &applied, dirty_variants);
         // REORDER changes paint order only (membership + geometry untouched), so
         // the MOVED children's tiles must re-rasterize to show the new z-order.
         // `apply_delta_v2` already diffed old vs new order and handed us exactly
@@ -394,6 +430,11 @@ impl RenderState {
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
         // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
+        if self.direct_modifier_paint {
+            self.translation_layer = previous_layer.and_then(|layer| {
+                layer.after_delta(previous_scene, &self.pool, &applied)
+            });
+        }
         Ok(!applied.upserted.is_empty()
             || !applied.removed.is_empty()
             || !applied.reordered_moved.is_empty())

@@ -2,8 +2,9 @@
 //! whose render loop runs on its own thread renders back to back between input
 //! commits, so stable RENDER frames alone say nothing about the user pausing:
 //! with a quiet time set, the settle re-tile waits for the clock, however many
-//! frames run in between. With none set (a host rendering once per input frame)
-//! the frame count alone settles, as before.
+//! frames run in between, and the host is told when to wake for it instead of
+//! being kept awake by `Partial` frames. With none set (a host rendering once
+//! per input frame) the frame count alone settles, as before.
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
@@ -17,7 +18,7 @@ use skia_safe::{
 };
 
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::render::{Clock, FrameType, RenderState, Viewport};
 
 const SURFACE: i32 = 1024;
 
@@ -79,7 +80,7 @@ fn quiet_time_holds_the_settle_retile_however_many_frames_render() {
         eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
         return;
     };
-    state.set_zoom_settle_quiet_ms(120.0);
+    state.set_settle_quiet_ms(120.0);
     let clock = ManualClock(Cell::new(0.0));
     assert_eq!(hold(&mut state, &clock, 1.0, 4), 1000);
 
@@ -109,4 +110,88 @@ fn without_a_quiet_time_stable_frames_settle_as_before() {
     assert_eq!(hold(&mut state, &clock, 1.0, 4), 1000);
     assert_eq!(hold(&mut state, &clock, 1.3, 1), 1000);
     assert_eq!(hold(&mut state, &clock, 1.3, 3), 1300);
+}
+
+/// Render until the schedule drains; returns the last frame type.
+fn drain(state: &mut RenderState, clock: &ManualClock) -> FrameType {
+    for _ in 0..64 {
+        if state.render(1000.0, clock) == FrameType::Full {
+            return FrameType::Full;
+        }
+    }
+    FrameType::Partial
+}
+
+#[test]
+fn a_quiet_time_host_waits_for_rest_by_the_clock_instead_of_rendering_partials() {
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        return;
+    };
+    state.set_settle_quiet_ms(120.0);
+    let clock = ManualClock(Cell::new(0.0));
+    clock.0.set(200.0);
+    assert_eq!(drain(&mut state, &clock), FrameType::Full);
+    assert_eq!(state.settle_due_ms(), None);
+
+    // A drag tick: fast mode engages, the frame completes Full (nothing owed
+    // NOW), and the host is told when fidelity must be restored.
+    clock.0.set(300.0);
+    state.set_modifier(1, 4.0, 0.0);
+    assert_eq!(drain(&mut state, &clock), FrameType::Full);
+    assert!(state.fast_mode_active_for_test());
+    assert_eq!(state.settle_due_ms(), Some(420.0));
+
+    // Frames inside the window (fresh input elsewhere) do not end it early.
+    clock.0.set(419.0);
+    state.render(1000.0, &clock);
+    assert!(state.fast_mode_active_for_test());
+    assert_eq!(state.settle_due_ms(), Some(420.0));
+
+    // At the due time one frame restores fidelity and nothing stays due.
+    clock.0.set(420.0);
+    state.render(1000.0, &clock);
+    assert!(!state.fast_mode_active_for_test());
+    assert_eq!(drain(&mut state, &clock), FrameType::Full);
+    assert_eq!(state.settle_due_ms(), None);
+}
+
+#[test]
+fn a_quiet_time_zoom_is_due_at_the_end_of_its_window_and_settles_in_one_wake() {
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        return;
+    };
+    state.set_settle_quiet_ms(120.0);
+    let clock = ManualClock(Cell::new(200.0));
+    assert_eq!(drain(&mut state, &clock), FrameType::Full);
+
+    clock.0.set(300.0);
+    state.set_viewport(0.0, 0.0, 1.3, SURFACE as f32, SURFACE as f32, 1.0);
+    // The stretched view owes a re-tile, but not before the window closes:
+    // the frame does not hold the loop awake with Partials.
+    assert_eq!(drain(&mut state, &clock), FrameType::Full);
+    assert_eq!(frame_metrics().bake_scale_milli, 1000);
+    assert_eq!(state.settle_due_ms(), Some(420.0));
+
+    clock.0.set(420.0);
+    drain(&mut state, &clock);
+    assert_eq!(frame_metrics().bake_scale_milli, 1300);
+    assert_eq!(state.settle_due_ms(), None);
+}
+
+#[test]
+fn a_tick_clock_host_keeps_partial_frames_and_never_sets_a_due_time() {
+    let Some(mut state) = make_state() else {
+        eprintln!("zoom_settle_quiet: no system-default Metal device — skipping");
+        return;
+    };
+    let clock = ManualClock(Cell::new(0.0));
+    drain(&mut state, &clock);
+    state.set_modifier(1, 4.0, 0.0);
+    assert_eq!(state.render(1000.0, &clock), FrameType::Partial);
+    assert!(state.fast_mode_active_for_test());
+    assert_eq!(state.settle_due_ms(), None);
+    assert_eq!(drain(&mut state, &clock), FrameType::Full);
+    assert!(!state.fast_mode_active_for_test());
 }

@@ -19,6 +19,21 @@ function addRect(id: string, parentId: string | null, index?: number): void {
 }
 
 describe('CrystalProjection', () => {
+  it('names the workspace revision only of its current snapshot', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'proj-revision' });
+    projection = CrystalProjection.attach(doc);
+    const first = projection.current();
+    expect(CrystalProjection.revisionOf(first)).toBe(doc.getRevision());
+    // An edited copy is not the replica's state.
+    expect(CrystalProjection.revisionOf({ ...first })).toBeUndefined();
+    addRect('r', null);
+    expect(CrystalProjection.revisionOf(first)).toBeUndefined();
+    const second = projection.current();
+    expect(CrystalProjection.revisionOf(second)).toBe(doc.getRevision());
+    projection.destroy();
+    expect(CrystalProjection.revisionOf(second)).toBeUndefined();
+  });
+
   it('tracks node adds, updates, moves, reorders and removes', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'proj-1' });
     projection = CrystalProjection.attach(doc);
@@ -72,6 +87,25 @@ describe('CrystalProjection', () => {
 
     await doc.atomic('page rm', () => { doc.removePage('two'); });
     expect(projection.current().pages.map((p) => p.id)).not.toContain('two');
+  });
+
+  it('shares unchanged structure between snapshots and never changes a published one', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'proj-share' });
+    await doc.atomic('add', () => { addRect('f1', null); addRect('a', 'f1'); addRect('f2', null); addRect('b', 'f2'); });
+    projection = CrystalProjection.attach(doc);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const before = projection.current();
+    await doc.atomic('update', () => graph.updateComponent('a', 'transform', { x: 42 }));
+    const after = projection.current();
+    expect(after.nodes.get('a')?.attrs.x).toBe(42);
+    expect(before.nodes.get('a')?.attrs.x).toBe(1);
+    // Only the edited node's record and its own sibling list are new.
+    expect(after.nodes.get('b')).toBe(before.nodes.get('b'));
+    expect(after.childOrder.get('node:f2')).toBe(before.childOrder.get('node:f2'));
+    await doc.atomic('remove', () => graph.removeNode('f2'));
+    expect(before.nodes.has('b')).toBe(true);
+    expect(projection.current().nodes.has('b')).toBe(false);
+    expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
   });
 
   it('stops observing after destroy', async () => {

@@ -11,7 +11,10 @@ export const FRAME_VERSION = 2;
 export const FRAME_HEADER_SIZE = 12;
 export const FRAME_RECORD_TAG_SIZE = 8;
 export const FRAME_REPLY_MAGIC = 0x3150464e; // ASCII `NFP1`, little-endian.
-export const FRAME_REPLY_SIZE = 52;
+/** v2 appends the frame composition (bytes 52..64); v1 is the 52-byte prefix. */
+export const FRAME_REPLY_VERSION = 2;
+export const FRAME_REPLY_SIZE = 64;
+const FRAME_REPLY_V1_SIZE = 52;
 /**
  * Reply flags (byte 7): a pointer-reading program was on screen at the render
  * thread's last render before the frame was applied. Mirrors the Rust
@@ -68,10 +71,21 @@ export type FrameCommitOutcome =
   | 'unsupported'
   | 'pending';
 
+/** Why the native loop rendered a presented frame (`null`: a read-back drain). */
+export type NativeFrameDemand = Exclude<PresentedVisualIdentity['demand'], undefined>;
+export type NativePresentedFrame = PresentedVisualIdentity;
+
+const FRAME_DEMANDS: readonly NativeFrameDemand[] = [
+  null,
+  'fresh',
+  'clock',
+  'continuation',
+];
+
 export interface DecodedFrameCommitReply {
   readonly status: number;
   readonly outcome: FrameCommitOutcome;
-  readonly presented?: PresentedVisualIdentity;
+  readonly presented?: NativePresentedFrame;
   /** On `pending`: the ticket `frame_presentation` resolves to the final reply. */
   readonly ticket?: number;
   /**
@@ -98,16 +112,27 @@ export function decodeFrameCommitReply(
     return { status: reply, outcome: 'status-only', programPointerLive: false };
   }
   const bytes = decodeNativeBytes(reply);
-  if (!bytes || bytes.byteLength !== FRAME_REPLY_SIZE) return null;
+  if (!bytes) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const version = bytes.byteLength >= 6 ? view.getUint16(4, true) : 0;
+  const size = version === 1 ? FRAME_REPLY_V1_SIZE : FRAME_REPLY_SIZE;
+  if (version < 1 || version > FRAME_REPLY_VERSION || bytes.byteLength !== size)
+    return null;
   if (view.getUint32(0, true) !== FRAME_REPLY_MAGIC) return null;
-  if (view.getUint16(4, true) !== 1) return null;
+  if (version === 2 && bytes.subarray(53, 56).some((byte) => byte !== 0))
+    return null;
   const outcome = REPLY_OUTCOMES[view.getUint8(6)];
   if (outcome === undefined) return null;
   const flags = view.getUint8(7);
   if ((flags & ~FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0) return null;
   const programPointerLive = (flags & FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0;
   const status = view.getInt32(8, true);
+  if (
+    version === 2 &&
+    outcome !== 'presented' &&
+    bytes.subarray(52, 64).some((byte) => byte !== 0)
+  )
+    return null;
   if (outcome === 'pending') {
     const ticket = Number(view.getBigUint64(12, true));
     if (!Number.isSafeInteger(ticket) || ticket < 1) return null;
@@ -127,17 +152,28 @@ export function decodeFrameCommitReply(
     return null;
   const presentedAtMs = view.getFloat64(44, true);
   if (!Number.isFinite(presentedAtMs) || presentedAtMs < 0) return null;
+  const identity = {
+    frameId: values[0]!,
+    inputSeq: values[1]!,
+    sceneRevision: values[2]!,
+    viewportRevision: values[3]!,
+    presentedAtMs,
+  };
+  if (version === 1)
+    return { status, outcome, programPointerLive, presented: identity };
+  const demand = FRAME_DEMANDS[view.getUint8(52)];
+  const containedInputSeq = Number(view.getBigUint64(56, true));
+  if (
+    demand === undefined ||
+    !Number.isSafeInteger(containedInputSeq) ||
+    containedInputSeq < identity.inputSeq
+  )
+    return null;
   return {
     status,
     outcome,
     programPointerLive,
-    presented: {
-      frameId: values[0]!,
-      inputSeq: values[1]!,
-      sceneRevision: values[2]!,
-      viewportRevision: values[3]!,
-      presentedAtMs,
-    },
+    presented: { ...identity, demand, containedInputSeq },
   };
 }
 

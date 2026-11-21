@@ -579,41 +579,34 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
   const graph = new SceneGraph(ydoc, ydoc.getMap<Y.Map<unknown>>('nodes'), {
     kind: 'native-scene-snapshot',
   });
-  const byId = new Map(snapshot.nodes.map((node) => [node.id, node]));
-  const added = new Set<string>();
-  const add = (nodeId: string): void => {
-    if (added.has(nodeId)) return;
-    const node = byId.get(nodeId)!;
-    if (node.parentId) add(node.parentId);
-    const components: Record<string, unknown> = {};
-    for (const [key, component] of Object.entries(node.components)) {
-      if (key === 'text') {
-        const text = component as NativeTextComponentSnapshot;
-        const { doc, ...properties } = cloneCanonicalJson(text);
-        components.text = {
-          ...properties,
-          doc: createStandaloneTextFragment(doc as TextDocJson),
-        };
-      } else {
-        components[key] = cloneCanonicalJson(component);
-      }
-    }
-    graph.addNode(
-      {
-        id: node.id,
-        type: node.type,
-        name: node.name,
-        parentId: node.parentId,
-        components: components as never,
-      },
-      node.parentId,
-      undefined,
-      { preserveFractionalTransform: true },
-    );
-    added.add(node.id);
-  };
   graph.batchUpdate(() => {
-    for (const node of snapshot.nodes) add(node.id);
+    for (const node of snapshot.nodes) {
+      const components: Record<string, unknown> = {};
+      for (const [key, component] of Object.entries(node.components)) {
+        if (key === 'text') {
+          const text = component as NativeTextComponentSnapshot;
+          const { doc, ...properties } = cloneCanonicalJson(text);
+          components.text = {
+            ...properties,
+            doc: createStandaloneTextFragment(doc as TextDocJson),
+          };
+        } else {
+          components[key] = cloneCanonicalJson(component);
+        }
+      }
+      graph.addNode(
+        {
+          id: node.id,
+          type: node.type,
+          name: node.name,
+          parentId: node.parentId,
+          components: components as never,
+        },
+        node.parentId,
+        undefined,
+        { preserveFractionalTransform: true },
+      );
+    }
   });
   reanchorNativeInstanceTextRanges(graph);
   return graph;

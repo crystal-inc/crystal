@@ -302,3 +302,39 @@ describe('semantic change facts revise exactly the geometry inputs the raw Yjs e
       expect(labels, label).toContain(label);
   });
 });
+
+describe('text layout formats', () => {
+  it('a paragraph wrap-strategy edit revises the text intrinsic geometry', () => {
+    const doc = new Y.Doc();
+    const graph = new SceneGraph(doc, doc.getMap('nodes'), {});
+    add(graph, 'text', 't');
+    const labels: string[] = [];
+    graph.subscribeAll(
+      (_ids, info: SceneGraphCausalBatchInfo) => {
+        for (const fact of info.facts)
+          labels.push(...geometryFactInputs(fact).labels);
+      },
+      { causal: true },
+    );
+    doc.transact(() =>
+      graph.editTextBody('t', (body) =>
+        body.applyParagraphAttr('textWrapStrategy', 'balance'),
+      ),
+    );
+    expect(labels).toContain('text.format.textWrapStrategy');
+  });
+
+  it('paint-only formats revise no geometry', () => {
+    for (const key of ['fills', 'textDecoration', 'listSpacing', 'order'])
+      expect(
+        geometryFactInputs({
+          kind: 'textBody',
+          nodeId: 't',
+          replaced: false,
+          content: false,
+          formats: [key],
+        }).labels,
+        key,
+      ).toEqual([]);
+  });
+});

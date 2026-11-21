@@ -1,7 +1,7 @@
 import { percentile } from '@/features/editor/bench/metrics';
 import { measureDesktopInput } from './desktopInputPresentation';
 import { startPerfAgentRun } from './agentCanvasRun';
-import { armStagedMutation, STAGED_WRITE_CAPACITY } from './stagedMutation';
+import { armStagedMutation, STAGED_WRITE_CAPACITY, type StagedMutationOptions } from './stagedMutation';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import { nativeQueueReadout } from '@/features/editor/devtools/tabs/performance/nativeQueueReadout';
 import type { NativeInvokeTimingSample } from '@/platform/ClientHost';
@@ -749,7 +749,7 @@ export interface E2EPerfProbe {
   beginAgentLoading(targets: string[]): void;
   workingAgentFrames(): string[];
   endAgentLoading(): boolean;
-  armStagedMutation(input: 'wheel' | 'pointerdown', operation: 'insert' | 'edit', finishAfterTravel: number): Promise<void>;
+  armStagedMutation(options: StagedMutationOptions): Promise<void>;
   endStagedInput: Awaited<ReturnType<typeof armStagedMutation>>['endInput'];
   finishStagedMutation(): Promise<void>;
   /** Launch the loopback stack's scripted agent on the first real gesture event. */
@@ -863,13 +863,13 @@ export function installE2EPerfProbe(
       endLoading();
       return true;
     },
-    async armStagedMutation(input, operation, finishAfterTravel) {
+    async armStagedMutation(options) {
       const doc = currentDoc();
       if (!doc || mutation) throw new Error('Staged mutation requires an idle open document');
       if (!agent) throw new Error('Staged agent mutation needs the canvas activity service');
       // Reserve consecutive rows for all writes and their fixture removal.
       stagedSequence += STAGED_WRITE_CAPACITY + 1;
-      mutation = armStagedMutation(doc, agent, input, operation, stagedSequence, finishAfterTravel);
+      mutation = armStagedMutation(doc, agent, options, stagedSequence);
       try {
         await mutation;
       } catch (error) {
@@ -881,8 +881,10 @@ export function installE2EPerfProbe(
       const run = await mutation;
       if (!run) throw new Error('No active staged gesture');
       const result = await run.endInput();
-      if (active) active.agentWindow = { from: result.timeline.agentStartedAt, to: result.timeline.agentFinishedAt };
-      presentation?.markAgentWindow(result.timeline.agentStartedAt, result.timeline.agentFinishedAt);
+      // Both arms share the write-clock window, so `duringAgent` compares like with like.
+      const { turnStartedAt, turnFinishedAt } = result.timeline;
+      if (active) active.agentWindow = { from: turnStartedAt, to: turnFinishedAt };
+      presentation?.markAgentWindow(turnStartedAt, turnFinishedAt);
       return result;
     },
     async finishStagedMutation() {

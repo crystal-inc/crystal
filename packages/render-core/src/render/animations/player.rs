@@ -1,6 +1,7 @@
-//! One relative clock anchor per instance generation. Camera and resource changes
-//! never reset phase. The frame owner accepts replacements with its injected clock.
-use super::AnimationClip;
+//! Clip phase survives same-generation updates. Each changed presentation segment
+//! adopts its own sender elapsed time at acceptance on the host clock.
+use super::{transition::WorldPlacementTransition, AnimationClip};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,20 +21,38 @@ pub struct AnimationInstance {
     pub clip_id: u32,
     pub elapsed_ms: f64,
     pub placement: Placement,
+    pub placement_transition: Option<super::transition::WorldPlacementTransition>,
     pub tints: Vec<u32>,
+    pub tint_fade: Option<super::transition::TintFade>,
     pub reduced_motion: bool,
     /// Generic label accessory: shares the chrome owner's held label LOD gate.
     pub labels: bool,
 }
+#[derive(Clone, Copy)]
+struct PlaybackClock {
+    accepted_ms: f64,
+    elapsed_ms: f64,
+}
+impl PlaybackClock {
+    fn elapsed(self, now: f64) -> f64 {
+        self.elapsed_ms + (now - self.accepted_ms).max(0.)
+    }
+}
+struct PlayingPlacement {
+    track: WorldPlacementTransition,
+    clock: PlaybackClock,
+}
 pub(super) struct Playing {
     pub instance: AnimationInstance,
-    pub accepted_ms: f64,
-    pub elapsed_ms: f64,
+    clip_clock: PlaybackClock,
+    placement: Option<PlayingPlacement>,
+    fade_clock: PlaybackClock,
 }
 #[derive(Default)]
 pub struct AnimationPlayer {
     pub(super) instances: Vec<Playing>,
     pub(super) frame_demand: bool,
+    pub(crate) growth: super::frame_growth::FrameGrowthPlayer,
 }
 impl AnimationPlayer {
     pub fn replace(&mut self, instances: &[AnimationInstance], now_ms: f64) {
@@ -48,20 +67,26 @@ impl AnimationPlayer {
                     p.instance.generation == instance.generation
                         && p.instance.clip_id == instance.clip_id
                 }) {
-                    p.instance = instance.clone();
+                    p.replace_presentation(instance, now_ms);
                     p
                 } else {
-                    Playing {
-                        instance: instance.clone(),
-                        accepted_ms: now_ms,
-                        elapsed_ms: instance.elapsed_ms,
-                    }
+                    Playing::new(instance, now_ms)
                 }
             })
             .collect();
         if self.instances.is_empty() {
             self.frame_demand = false;
         }
+    }
+    pub(crate) fn discard_frame_growth(
+        &mut self,
+        previous: &super::frame_growth::FrameGrowthSnapshot,
+    ) {
+        self.instances.retain(|playing| {
+            !previous.placements.contains_key(&playing.instance.id)
+                && !self.growth.links_instance(playing.instance.id)
+        });
+        self.growth = Default::default();
     }
     pub fn elapsed(&self, id: u32, now_ms: f64) -> Option<f64> {
         self.instances
@@ -79,8 +104,69 @@ impl AnimationPlayer {
     }
 }
 impl Playing {
+    fn new(instance: &AnimationInstance, now: f64) -> Self {
+        let clock = PlaybackClock {
+            accepted_ms: now,
+            elapsed_ms: instance.elapsed_ms,
+        };
+        Self {
+            instance: instance.clone(),
+            clip_clock: clock,
+            placement: instance
+                .placement_transition
+                .clone()
+                .map(|track| PlayingPlacement { track, clock }),
+            fade_clock: clock,
+        }
+    }
+    fn replace_presentation(&mut self, next: &AnimationInstance, now: f64) {
+        let clock = PlaybackClock {
+            accepted_ms: now,
+            elapsed_ms: next.elapsed_ms,
+        };
+        if self.instance.placement_transition != next.placement_transition
+            || self.instance.placement != next.placement
+            || self.instance.reduced_motion != next.reduced_motion
+        {
+            self.placement = next.placement_transition.clone().map(|mut track| {
+                // The clip can have arrived long before this command. A new
+                // segment uses its sender's current unwrapped time, and an
+                // overlapping retarget departs from the actual native pose.
+                let end = track.start_ms + track.duration_ms;
+                if (track.start_ms..end).contains(&next.elapsed_ms) {
+                    if let Cow::Owned(Placement::World(from)) = self.sampled_placement(now) {
+                        track.from = from;
+                        track.start_ms = next.elapsed_ms;
+                        track.duration_ms = end - next.elapsed_ms;
+                    }
+                }
+                PlayingPlacement { track, clock }
+            });
+        }
+        if self.instance.tint_fade != next.tint_fade
+            || self.instance.reduced_motion != next.reduced_motion
+        {
+            self.fade_clock = clock;
+        }
+        self.instance = next.clone();
+    }
+    pub(super) fn sampled_placement(&self, now: f64) -> Cow<'_, Placement> {
+        if let Some(placement) = self
+            .placement
+            .as_ref()
+            .filter(|_| !self.instance.reduced_motion)
+        {
+            return placement
+                .track
+                .sample(&self.instance.placement, placement.clock.elapsed(now));
+        }
+        Cow::Borrowed(&self.instance.placement)
+    }
     pub(super) fn elapsed(&self, now: f64) -> f64 {
-        self.elapsed_ms + (now - self.accepted_ms).max(0.)
+        self.clip_clock.elapsed(now)
+    }
+    pub(super) fn fade_elapsed(&self, now: f64) -> f64 {
+        self.fade_clock.elapsed(now)
     }
     pub(super) fn moving(&self, clip: &AnimationClip, now: f64) -> bool {
         !self.instance.reduced_motion

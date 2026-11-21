@@ -9,7 +9,7 @@ use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
 use crate::render::effects::bakes_into_snapshot;
 use crate::render::instances::{
     referenced_variant_ids, subtree_painted_outset, variant_bake_bounds, snapshot_blit_rect,
-    snapshot_factor_stepped,
+    variant_snapshot_size,
 };
 use crate::render::snapshot_cache::{stepped_snapshot_step, SnapshotKey};
 use crate::render::snapshot_variant;
@@ -267,19 +267,16 @@ pub(super) fn group_is_promotable(
 
 /// Whether one variant's snapshot is worth its VRAM at this bake step.
 ///
-/// The surface covers the variant's box plus everything its effects paint
-/// outside it, so it is not bounded by the variant's size — and the texture cap
-/// only refuses a single dimension over 4096, which a very wide effect reaches
-/// while staying under. Past the budget share the trade has inverted: the inline
-/// walk renders the same picture for no resident bytes at all.
+/// Price the resolved footprint at the root's bake scale. If descendant
+/// overflow would reduce that scale, or the surface exceeds its share of
+/// VRAM, the group draws inline.
 fn snapshot_fits_budget(pool: &ShapesPool, variant_id: u32, representative: Option<u32>, step: f32, cap_bytes: usize, modifiers: &Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> bool {
     let Some(variant) = pool.get(variant_id) else {
         return false;
     };
     let bake = variant_bake_bounds(pool, variant, representative.and_then(|id| pool.get(id)), modifiers, layouts);
-    let Some((_, surf_w, surf_h)) = snapshot_factor_stepped(bake.width(), bake.height(), step)
-    else {
-        return false; // degenerate box — nothing to bake
+    let Some((_, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
+        return false;
     };
     let bytes = (surf_w as usize)
         .saturating_mul(surf_h as usize)
@@ -557,16 +554,13 @@ pub(super) fn snapshot_referenced_variants(
     let step = band_snapshot_step(state);
     let frame = state.frame_counter;
 
-    // PROMOTED groups: total instance count ≥ the P7 threshold. Below it a group's
-    // instances paint the variant subtree INLINE (through their own override lens),
-    // sharper at zoom and cheaper in VRAM for the common used-once-or-twice case.
-    let promoted = selected_promoted_groups(state, &groups, step);
-
     // MID-ZOOM-SWEEP SKIP (mirrors the C.7 path): never bake mid-sweep — a fast
     // zoom bringing many instances on-screen would be a bake storm. Blit whatever
     // step each promoted group last baked (`peek_any` — soft fallback, never BLANK).
     if is_mid_zoom_sweep(state) {
-        for &(vid, h) in &promoted {
+        let retained: Vec<_> = state.snapshot_pool.retained_instance_groups().collect();
+        for (vid, h) in retained {
+            if !selected_group_fits(state, &groups, (vid, h), step) { continue; }
             let representative = selected_group_representative(group_instances, vid, h);
             let Some(blit) = variant_blit_rect(&state.pool, vid, representative, &state.modifiers, &state.text_layouts()) else {
                 continue;
@@ -589,7 +583,7 @@ pub(super) fn snapshot_referenced_variants(
     // it would just be re-evicted. (Promotion above is camera-INDEPENDENT; this only
     // decides WHICH promoted groups bake this frame.)
     let visible_groups =
-        selected_visible_groups(state, &groups, &promoted, &state.resource_needs.candidates);
+        selected_visible_groups(state, &groups, step, &state.resource_needs.candidates);
 
     // Groups whose snapshot ACTUALLY (re)baked this frame — their instances repaint.
     let mut baked_now: Vec<(u32, u64)> = Vec::new();
@@ -681,10 +675,8 @@ pub(super) fn snapshot_referenced_variants(
         let bake = variant_bake_bounds(&state.pool, variant, representative.and_then(|id| state.pool.get(id)), &state.modifiers, &state.text_layouts());
         let blit = snapshot_blit_rect(variant, bake);
         let (vx, vy) = (bake.left, bake.top);
-        let Some((factor, surf_w, surf_h)) =
-            snapshot_factor_stepped(bake.width(), bake.height(), step)
-        else {
-            continue; // degenerate variant box
+        let Some((factor, surf_w, surf_h)) = variant_snapshot_size(variant, bake, step) else {
+            continue;
         };
         // Borrow the representative only inside the cache's bake closure. A
         // cache hit must not clone component values or normalized paint payloads.
@@ -1067,6 +1059,60 @@ mod tests {
         );
     }
 
+    #[test]
+    fn descendant_overflow_can_expand_the_texture_only_at_the_roots_bake_scale() {
+        let cap = crate::budget::VramBudget::desktop().cap_bytes();
+        for (width, child_x, clipped, expected) in [
+            (100., 100_000., false, false),
+            (100., 100_000., true, true),
+            (100., 400., false, true),
+            // At 2x the root already needs the dimension cap. Keep that
+            // existing factor if possible, or use inline paint.
+            (8000., 400., false, true),
+            (8000., 9000., false, false),
+            (0., 400., false, false),
+        ] {
+            let mut pool = ShapesPool::new();
+            pool.upsert(Shape {
+                w: width,
+                h: 100.,
+                clip_content: clipped,
+                ..node(10, 0)
+            });
+            pool.upsert(Shape { x: child_x, ..node(11, 10) });
+            assert_eq!(
+                group_is_promotable(3, false, false, || snapshot_fits_budget(
+                    &pool, 10, None, 2., cap, &Modifiers::default(),
+                    &crate::render::text::EmptyTextLayoutProvider,
+                )),
+                expected,
+                "width={width}, child_x={child_x}, clipped={clipped}"
+            );
+        }
+    }
+
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[test]
+    fn snapshot_admission_only_measures_groups_in_the_resource_candidates() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(128, 128).unwrap();
+        let mut state = RenderState::new(ctx, screen, Default::default());
+        for variant in [10, 20] {
+            state.pool.upsert(node(variant, 0));
+            for n in 1..=3 {
+                state.pool.upsert(Shape {
+                    kind: Kind::Instance,
+                    instance_variant: Some(variant),
+                    ..node(variant * 10 + n, 0)
+                });
+            }
+        }
+        let groups = prepare_instance_groups(&mut state);
+        let visible = selected_visible_groups(&state, &groups, 1., &HashSet::from([101]));
+        assert!(visible.contains_key(&(10, 0)));
+        assert!(state.variant_bounds.borrow().contains(10));
+        assert!(!state.variant_bounds.borrow().contains(20));
+    }
+
     // ── compute_props_hash — referenced-only, order-stable, zero fast-path ──
 
     #[test]
@@ -1206,38 +1252,27 @@ mod tests {
 }
 
 // Shared snapshot selection used by both baking and resource-plan preparation.
-fn selected_promoted_groups(
+fn selected_group_fits(
     state: &RenderState,
     groups: &InstanceGroups,
+    key: (u32, u64),
     step: f32,
-) -> HashSet<(u32, u64)> {
-    let group_counts = &groups.counts;
-    let inline_only_groups = &groups.inline_only;
-    let variant_facts = &state.variant_facts;
-    let cap_bytes = state.budget.cap_bytes();
-    let promoted: HashSet<(u32, u64)> = group_counts
-        .iter()
-        .filter(|(&(vid, h), &c)| {
-            let facts = variant_facts.get(&vid);
-            group_is_promotable(
-                c,
-                inline_only_groups.contains(&(vid, h)),
-                // A variant with no cached facts has not been scanned, so nothing
-                // has cleared it for isolation.
-                facts.is_none_or(|f| f.needs_live_backdrop),
-                || snapshot_fits_budget(
-                    &state.pool, vid, selected_group_representative(&groups.members, vid, h), step, cap_bytes, &state.modifiers, &state.text_layouts(),
-                ),
-            )
-        })
-        .map(|(&g, _)| g)
-        .collect();
-    promoted
+) -> bool {
+    let (variant, hash) = key;
+    group_is_promotable(
+        groups.counts.get(&key).copied().unwrap_or(0),
+        groups.inline_only.contains(&key),
+        state.variant_facts.get(&variant).is_none_or(|facts| facts.needs_live_backdrop),
+        || snapshot_fits_budget(
+            &state.pool, variant, selected_group_representative(&groups.members, variant, hash),
+            step, state.budget.cap_bytes(), &state.modifiers, &state.text_layouts(),
+        ),
+    )
 }
 fn selected_visible_groups(
     state: &RenderState,
     groups: &InstanceGroups,
-    promoted: &HashSet<(u32, u64)>,
+    step: f32,
     candidates: &HashSet<u32>,
 ) -> HashMap<(u32, u64), Vec<u32>> {
     let instance_hashes = &groups.hashes;
@@ -1249,10 +1284,11 @@ fn selected_visible_groups(
         let Some(&hash) = instance_hashes.get(&id) else {
             continue;
         };
-        if promoted.contains(&(vid, hash)) {
+        if groups.counts.get(&(vid, hash)).is_some_and(|&n| n >= VARIANT_SNAPSHOT_MIN_INSTANCES) {
             visible_groups.entry((vid, hash)).or_default().push(id);
         }
     }
+    visible_groups.retain(|&key, _| selected_group_fits(state, groups, key, step));
     visible_groups
 }
 fn selected_group_representative(
@@ -1275,8 +1311,7 @@ pub(super) fn selected_resource_representatives(
     candidates: &HashSet<u32>,
 ) -> Vec<u32> {
     let groups = prepare_instance_groups(state);
-    let promoted = selected_promoted_groups(state, &groups, band_snapshot_step(state));
-    selected_visible_groups(state, &groups, &promoted, candidates)
+    selected_visible_groups(state, &groups, band_snapshot_step(state), candidates)
         .keys()
         .filter_map(|&(vid, h)| selected_group_representative(&groups.members, vid, h))
         .collect()

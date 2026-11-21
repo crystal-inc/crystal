@@ -10,7 +10,8 @@ import {
   createTestNode,
   createTestComponentIndex,
 } from '@repo/engine/testing';
-import { buildLayerTreeProjection } from '@/features/editor/ui/layers/layerTreeProjection';
+import { LayerTreeProjector } from '@/features/editor/ui/layers/layerTreeProjection';
+import { buildLayerTreeProjection, rowShape } from './_layerRows';
 
 vi.mock('@repo/engine/scene', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/engine/scene')>();
@@ -89,6 +90,47 @@ it('opens and closes a 4096-level instance while preserving canonical row keys w
     expect(build(new Set([root])).map((row) => row.key)).toEqual([root]);
   } finally {
     readKey.mockImplementation(original);
+    graph.destroy();
+  }
+}, 30000);
+
+it('retains O(rows) references for 4096 nested frames and rebuilds only the changed path', () => {
+  const depth = 4096;
+  const graph = createStandaloneSceneGraph();
+  graph.batchUpdate(() => {
+    for (let i = 0; i < depth; i++)
+      graph.addNode(
+        { ...createTestNode('frame'), id: 'f' + i, name: 'Frame ' + i },
+        i ? 'f' + (i - 1) : undefined,
+      );
+  });
+  const components = createTestComponentIndex(graph);
+  const projector = new LayerTreeProjector('page', graph, components);
+  const none: ReadonlySet<SceneTargetKey> = new Set();
+  try {
+    expect(projector.project(['f0'], none)).toHaveLength(depth);
+    // One own row plus one child link per slice; never a copy per ancestor.
+    expect(projector.retainedReferences()).toBeLessThanOrEqual(2 * depth);
+    graph.updateNode('f' + (depth - 1), { name: 'Renamed leaf' });
+    projector.invalidateNodes(['f' + (depth - 1)]);
+    const rows = projector.project(['f0'], none);
+    expect(projector.stats.slicesBuilt).toBe(depth);
+    expect(projector.stats.rowsProjected).toBe(depth);
+    expect(projector.retainedReferences()).toBeLessThanOrEqual(2 * depth);
+    expect(rowShape(rows)).toEqual(
+      rowShape(
+        buildLayerTreeProjection({
+          graph,
+          pageId: 'page',
+          components,
+          rootIds: ['f0'],
+          collapsedKeys: none,
+        }),
+      ),
+    );
+    expect(rows.at(-1)?.node.name).toBe('Renamed leaf');
+  } finally {
+    projector.dispose();
     graph.destroy();
   }
 }, 30000);

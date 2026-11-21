@@ -132,17 +132,15 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         .bake_factors
         .iter()
         .filter(|(&tile, &bf)| {
-            (bf - outgoing_factor).abs() <= 1e-3 && tile_on_screen(tile, bf, &vp)
+            (bf - outgoing_factor).abs() <= 1e-3
+                && tile_on_screen(tile, bf, &vp)
+                && state.textures.contains(tile)
         })
         .map(|(&tile, _)| tile)
         .collect();
     let snapshots: Vec<_> = outgoing
         .into_iter()
-        .filter_map(|tile| {
-            state.textures.contains(tile).then(|| {
-                (tile, state.textures.get_mut(tile).map(|surface| surface.image_snapshot()))
-            })
-        })
+        .map(|tile| (tile, state.textures.get_mut(tile).map(|surface| surface.image_snapshot())))
         .collect();
     state
         .retained_prev

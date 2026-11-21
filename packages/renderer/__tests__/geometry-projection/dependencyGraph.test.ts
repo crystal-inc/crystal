@@ -14,6 +14,7 @@ import {
   GeometryDependencyForest,
   PackedDependencyEdges,
   geometryRootOf,
+  indexedFlowParent,
   planGeometryWorklist,
   touchesPreserveGeometryDependencies,
 } from '../../src/systems/sceneGeometry/dependencyGraph';
@@ -41,6 +42,37 @@ describe('geometry quantity dependency graph', () => {
       expect(sort).toHaveBeenCalledOnce();
     } finally {
       sort.mockRestore();
+    }
+  });
+
+  it('never orders edges for readers that ignore order', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { children: {clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT} });
+    const child = createNode('rect', {layoutChild: DEFAULT_FLEX_ITEM_LAYOUT});
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    const sort = vi.spyOn(PackedDependencyEdges.prototype, 'orderByTask');
+    const get = vi.spyOn(PackedDependencyEdges.prototype, 'get');
+    try {
+      const read = graphGeometryRead(graph);
+      const snapshot = buildGeometryDependencyGraph(read, compareCodeUnits);
+      // The closure walk and the flow-parent lookup read edges unordered.
+      expect(
+        planGeometryWorklist(
+          snapshot,
+          [{ nodeId: child.id, quantity: 'intrinsic-inline', reason: 'node-change' }],
+          compareCodeUnits,
+        ).length,
+      ).toBeGreaterThan(1);
+      expect(indexedFlowParent(snapshot, child.id)).toBe(frame.id);
+      // Adopting the page index re-roots it in place, unordered.
+      const forest = GeometryDependencyForest.adopt(snapshot)!;
+      forest.replaceRoots(read, [frame.id]);
+      expect(sort).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+    } finally {
+      sort.mockRestore();
+      get.mockRestore();
     }
   });
 

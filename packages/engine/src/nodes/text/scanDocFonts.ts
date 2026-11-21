@@ -32,6 +32,7 @@ import {
   resolveLeafFontTuple,
 } from './fontDefaults';
 import { fontTupleKey } from './fontTupleKey';
+import type { TextDocJson } from './textDocFragment';
 
 export interface UsedFont {
   family: string;
@@ -74,6 +75,13 @@ export function scanDocFonts(scene: SceneLike): UsedFont[] {
 /** Font tuples used by one text node, without constructing a scene adapter. */
 export function scanTextNodeFonts(node: BaseNode): UsedFont[] {
   return usedFonts(scanFontUsageNodes([node]));
+}
+
+/** Font tuples used by one text body its caller already read as PM-JSON. */
+export function scanTextDocFonts(json: TextDocJson): UsedFont[] {
+  const used = new Map<string, MutableFontUsage>();
+  walkTextDoc(json as PMBlock, used);
+  return usedFonts([...used.values()]);
 }
 
 /** Font tuples plus codepoints used by one text node. */
@@ -132,9 +140,13 @@ function scanFontUsageNodes(nodes: Iterable<BaseNode>): MutableFontUsage[] {
       );
       continue;
     }
-    walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, used);
+    walkTextDoc(json, used);
   }
   return Array.from(used.values());
+}
+
+function walkTextDoc(json: PMBlock, used: Map<string, MutableFontUsage>): void {
+  walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, used);
 }
 
 function walk(

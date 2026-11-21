@@ -1824,12 +1824,12 @@ describe('derived-background LocalScene echoes', () => {
     );
     const dirty = {
       nodes: new Set(['text']),
-      nodeTouches: new Map(),
+      nodeTouches: new Map([['text', new Set(['text'])]]),
       editing: false,
     };
     f.system.update(dirty as never);
     // The private resize reached this frame's consumers with its exact touch…
-    expect(dirty.nodeTouches.get('text')).toEqual(new Set(['transform']));
+    expect(dirty.nodeTouches.get('text')).toEqual(new Set(['text', 'transform']));
     // …so forwarding its LocalScene change into the next frame is an echo.
     expect(seen.filter((entry) => entry.refed)).toHaveLength(1);
     // Another owner's edit is a real invalidation, inside or outside a frame.

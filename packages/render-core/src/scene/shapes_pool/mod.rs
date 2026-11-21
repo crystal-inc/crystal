@@ -332,8 +332,13 @@ impl ShapesPool {
         self.shapes.is_empty()
     }
 
+    /// Dense storage position, valid until the next mutation of the pool.
+    pub(crate) fn slot_of(&self, id: u32) -> Option<usize> {
+        self.id_to_idx.get(&id).copied()
+    }
+
     pub fn get(&self, id: u32) -> Option<&Shape> {
-        self.id_to_idx.get(&id).map(|&idx| &self.shapes[idx])
+        self.slot_of(id).map(|idx| &self.shapes[idx])
     }
 
     /// Iterator over every live shape id in the pool (unordered — callers that

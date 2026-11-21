@@ -1,5 +1,5 @@
 import { uniformValue } from '@repo/shared';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { LocalScene } from '../../src/scene/LocalScene';
 
 import {
@@ -450,6 +450,29 @@ describe('LocalScene — mechanic #5 (reorder)', () => {
 });
 
 describe('LocalScene — queries (effective view)', () => {
+  it('reuses a warm node and reparent without scanning overlay owners again', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect');
+    const parent = createNode('frame');
+    graph.addNode(node);
+    graph.addNode(parent);
+    const local = new LocalScene(graph);
+    local.forOwner('unrelated').addGhost(createNode('rect'), null);
+    const owner = local.forOwner('active');
+    owner.overrideNode(node.id, { transform: { x: 13 } });
+    owner.reparent(node.id, parent.id);
+    const projected = local.getEffectiveNode(node.id);
+    expect(local.getEffectiveParentId(node.id)).toBe(parent.id);
+    const scans = vi.spyOn(local['owners'], 'values');
+    expect(local.getEffectiveNode(node.id)).toBe(projected);
+    expect(local.getEffectiveParentId(node.id)).toBe(parent.id);
+    expect(scans).not.toHaveBeenCalled();
+    owner.releaseOverride(node.id);
+    owner.releaseReparent(node.id);
+    expect(local.getEffectiveNode(node.id)).toBe(graph.getNode(node.id));
+    expect(local.getEffectiveParentId(node.id)).toBeNull();
+  });
+
   it('getEffectiveNode returns ghost verbatim for ghost id', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
