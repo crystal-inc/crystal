@@ -85,11 +85,11 @@ export class CrystalProjection {
   /**
    * The `WorkspaceDoc.getRevision()` of the state `doc` shows, while `doc` is still the current
    * snapshot of a live projection: another document at that revision holds exactly this design.
-   * `undefined` for any other document, including an edited copy or a superseded snapshot.
+   * `undefined` for any other document, including an edited copy, a superseded snapshot or a view without revision proof.
    */
   static revisionOf(doc: CrystalDocument): string | undefined {
     const owner = snapshotOwners.get(doc);
-    return owner && !owner.destroyed && owner.snapshot === doc ? owner.workspace.getRevision() : undefined;
+    return owner && !owner.destroyed && owner.snapshot === doc ? owner.workspace.getRevision?.() : undefined;
   }
 
   current(): CrystalDocument {
