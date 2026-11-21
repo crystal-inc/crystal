@@ -3,6 +3,7 @@ import { createTestNode } from '@repo/engine/testing';
 import type { ProgramDefinition } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { CrystalProjection } from '../../src/scene/CrystalProjection';
 import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace, fromWorkspaceRenderScope } from '../../src/scene/fromWorkspace';
 import type { CrystalNode } from '../../src/model/types';
@@ -51,6 +52,27 @@ describe('node page lookup consumers', () => {
     });
     expect(result.rejected).toEqual([]);
     expect(graph.getNode('new')?.components.transform.x).toBe(37);
+  });
+
+  it('edits and projects live pages when a workspace view lacks indexed lookup and revision proof', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'legacy-view', backend: 'compact' });
+    const page = doc.addPage('Second page');
+    Object.defineProperties(doc, {
+      createNodePageLookup: { value: undefined },
+      getRevision: { value: undefined },
+    });
+    const result = await applyPatch(doc, [
+      { op: 'add', node: rect('artboard', page, null, 'frame'), index: 0 },
+      { op: 'set', id: 'artboard', attrs: { x: 37 }, unset: [] },
+    ], { label: 'Edit' });
+    expect(result.rejected).toEqual([]);
+    expect(fromWorkspaceRenderScope(doc, { rootIds: ['artboard'] }).nodes.get('artboard')?.attrs.x).toBe(37);
+    const projection = CrystalProjection.attach(doc);
+    try {
+      expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
+    } finally {
+      projection.destroy();
+    }
   });
 
   it('locates nodes this patch placed earlier, across pages, inside its transaction', async () => {
