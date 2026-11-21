@@ -314,6 +314,44 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
 }
 
 #[test]
+fn resizing_an_instance_keeps_its_variant_shadow_across_tiles() {
+    use render_core::delta::generated_layout_v2::{KIND_INSTANCE, OFFSET__RESERVED};
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("instance resize shadow: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, Viewport::default());
+    render_core::testing::configure_test_background(&mut state);
+    let scene = |width| {
+        let mut delta = bulk_header(2);
+        let mut appearance = fills_section(RED);
+        appearance.extend(effects_section(0x00ff00ff, (270., 0.), 0., 0.));
+        let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+        let variant = core_bytes(1, 0, KIND_FRAME, 2000., 0., 300., 100., mask);
+        write_upsert(&mut delta, &variant, &appearance);
+        let mut instance = core_bytes(2, 0, KIND_INSTANCE, 0., 0., width, 100., 0);
+        instance[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&1u32.to_le_bytes());
+        write_upsert(&mut delta, &instance, &[]);
+        delta
+    };
+    let shadow_pixel = |state: &mut RenderState| {
+        for _ in 0..8 {
+            render_once(state);
+        }
+        state.sample_pixels(544, 30, 1, 1)
+    };
+
+    assert_eq!(state.apply_deltas(&scene(800.)), 0);
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
+    state.set_modifier_box(2, 0., 0., 300., 100., 0., 0., false);
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
+    state.clean_modifiers();
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
+    assert_eq!(state.apply_deltas(&scene(300.)), 0);
+    assert_eq!(shadow_pixel(&mut state), [0, 255, 0, 255]);
+}
+
+#[test]
 fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
     // P3 (per-side painted reach). A drop shadow's Gaussian WRITES out to 3σ =
     // 1.5·radius past the silhouette (σ = radius/2, see `shadow_sigma`) — but the

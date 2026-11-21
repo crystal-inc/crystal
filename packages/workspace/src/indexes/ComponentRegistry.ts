@@ -119,42 +119,48 @@ export class ComponentRegistry
       : undefined;
   }
 
-  /** Direct and nested consumers, bounded and qualified by their owning page. */
+  /**
+   * All direct and transitive consumers, qualified by page. Invalidation needs
+   * the full closure. A decorative observer may explicitly request a sample.
+   */
   affectedInstances(
     change: ComponentIndexChange,
+    sample?: { maxInstances: number; maxAncestorVisits: number },
   ): readonly ComponentNodeAddress[] {
     const queue: ComponentNodeAddress[] = [];
     const queued = new Set<string>();
     const walked = new Set<string>();
     const enqueue = (address: ComponentNodeAddress) => {
       const key = componentNodeAddressKey(address);
-      if (queued.size < 4096 && !queued.has(key)) {
+      if (!queued.has(key)) {
         queued.add(key);
         queue.push(address);
       }
     };
-    for (const address of componentIndexChangeInstances(this, change))
+    const maxInstances = sample?.maxInstances ?? Infinity;
+    const maxAncestorVisits = sample?.maxAncestorVisits ?? Infinity;
+    if (maxInstances <= 0) return queue;
+    for (const address of componentIndexChangeInstances(this, change)) {
       enqueue(address);
-    let work = 0;
-    for (let i = 0; i < queue.length && work < 32768; i++) {
+      if (queue.length >= maxInstances) return queue;
+    }
+    for (let i = 0; i < queue.length; i++) {
       const address = queue[i]!;
       const graph = this.pages.get(address.pageId)?.graph;
-      let node = graph?.getNode(address.nodeId);
-      while (node && graph && work++ < 32768) {
-        const key = componentNodeAddressKey({
-          pageId: address.pageId,
-          nodeId: node.id,
-        });
+      if (!graph) continue;
+      let node = graph.getNode(address.nodeId);
+      while (node) {
+        if (walked.size >= maxAncestorVisits) return queue;
+        const key = componentNodeAddressKey({ pageId: address.pageId, nodeId: node.id });
         if (walked.has(key)) break;
         walked.add(key);
-        if (hasComponent(node, 'componentSet'))
-          for (const consumer of this.getInstances({
-            pageId: address.pageId,
-            nodeId: node.id,
-          }))
+        if (hasComponent(node, 'componentSet')) {
+          for (const consumer of this.getInstances({ pageId: address.pageId, nodeId: node.id })) {
             enqueue(consumer);
-        node =
-          node.parentId === null ? undefined : graph.getNode(node.parentId);
+            if (queue.length >= maxInstances) return queue;
+          }
+        }
+        node = node.parentId === null ? undefined : graph.getNode(node.parentId);
       }
     }
     return queue;

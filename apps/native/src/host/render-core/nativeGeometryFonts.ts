@@ -45,23 +45,16 @@ export interface NativeGeometryFontPacket {
   readonly missing: SceneFonts['missing'];
 }
 
-/**
- * An ordered replay of font registrations. Its id is the worker's source identity, so a
- * new log always starts a fresh worker core. A complete log holds every registration of its
- * output; a partial one only the registrations of faces measured scenes asked for.
- */
+/** One output's complete, ordered replay. Its identity starts a fresh worker core. */
 interface FontLog {
   readonly id: number;
-  readonly complete: boolean;
   readonly entries: Installation[];
-  readonly members: Set<Installation>;
   readonly buffers: Set<ArrayBufferLike>;
   bytes: number;
 }
 
 interface BoundOutput {
-  /** The log a capture replays, after adding any registration `faces` need. */
-  select(faces: readonly LocalEditorFontFace[]): FontLog | null;
+  readLog(): FontLog | null;
   readFontIds(): ReadonlyMap<string, number>;
   whenReady(): Promise<void>;
 }
@@ -71,19 +64,24 @@ let nextLog = 1;
 // immediately, even if an in-flight request still holds a reference to the provider.
 const outputFor = new WeakMap<TextLayoutMetricsProvider, BoundOutput>();
 
-function createLog(complete: boolean): FontLog {
-  return {
-    id: nextLog++,
-    complete,
-    entries: [],
-    members: new Set(),
-    buffers: new Set(),
-    bytes: 0,
-  };
-}
-
 /** Admit one registration within a candidate render's resource budget. */
 function append(log: FontLog, entry: Installation): boolean {
+  // The same adjacent push is idempotent, including its effects on fallback
+  // and emoji selection. An intervening push can change either selection.
+  const last = log.entries.at(-1);
+  if (
+    last &&
+    last.familyId === entry.familyId &&
+    last.faceId === entry.faceId &&
+    last.bytes.buffer === entry.bytes.buffer &&
+    last.bytes.byteOffset === entry.bytes.byteOffset &&
+    last.bytes.byteLength === entry.bytes.byteLength &&
+    last.options.weight === entry.options.weight &&
+    last.options.italic === entry.options.italic &&
+    !!last.options.isFallback === !!entry.options.isFallback &&
+    !!last.options.isEmoji === !!entry.options.isEmoji
+  )
+    return true;
   const added = log.buffers.has(entry.bytes.buffer)
     ? 0
     : entry.bytes.buffer.byteLength;
@@ -93,7 +91,6 @@ function append(log: FontLog, entry: Installation): boolean {
   )
     return false;
   log.entries.push(entry);
-  log.members.add(entry);
   log.buffers.add(entry.bytes.buffer);
   log.bytes += added;
   return true;
@@ -105,38 +102,17 @@ function append(log: FontLog, entry: Installation): boolean {
  * fallback or emoji flag on an existing face has ordered effects across faces.
  * Replaying only the current registry, or only the last push per face, is lossy.
  *
- * Font bytes are the registry's immutable buffers, so the log holds references, never
- * copies. Past its budget it falls back to replaying, on demand, only the registrations of
- * faces a measured scene uses (located by buffer identity), instead of disabling replay.
+ * The output owns the log and holds the immutable registration buffers by reference.
+ * On exceeding either replay budget, release the history: selected registry faces
+ * cannot recover evicted native faces or the order in which fallback roles changed.
+ * The canonical provider can still measure text; textless geometry needs no replay.
  */
 export function createNativeGeometryFontSource(
   core: NativeTextMeasurementCore,
 ) {
-  let log: FontLog | null = createLog(true);
-  const registered = new WeakMap<ArrayBufferLike, Map<string, Installation>>();
-  const restart = () => {
-    const previous = log;
-    log = createLog(false);
-    devTrace('design-agent.geometry-font-replay-partial', () => ({
-      previousRegistrations: previous?.entries.length ?? 0,
-      previousBytes: previous?.bytes ?? 0,
-    }));
-    return log;
-  };
-  const select = (faces: readonly LocalEditorFontFace[]) => {
-    if (!log || log.complete) return log;
-    const wanted = faces.flatMap((face) => [
-      ...(registered.get(face.bytes.buffer)?.values() ?? []),
-    ]);
-    const missing = (target: FontLog) =>
-      wanted.filter((entry) => !target.members.has(entry));
-    let target = log;
-    if (!missing(target).every((entry) => append(target, entry))) {
-      target = restart();
-      if (!missing(target).every((entry) => append(target, entry))) return null;
-    }
-    return target;
-  };
+  const scope = createCacheScope();
+  const log = scope.slot<FontLog | null>(null);
+  log.current = { id: nextLog++, entries: [], buffers: new Set(), bytes: 0 };
   return {
     install(
       familyId: number,
@@ -144,11 +120,19 @@ export function createNativeGeometryFontSource(
       bytes: Uint8Array,
       options: FontOptions,
     ) {
-      const entry = { familyId, faceId, bytes, options: { ...options } };
-      let byFace = registered.get(bytes.buffer);
-      if (!byFace) registered.set(bytes.buffer, (byFace = new Map()));
-      byFace.set(`${familyId}:${faceId}`, entry);
-      if (log?.complete && !append(log, entry)) restart();
+      const current = log.current;
+      if (
+        current &&
+        !append(current, { familyId, faceId, bytes, options: { ...options } })
+      ) {
+        const { length: registrations } = current.entries;
+        const retainedBytes = current.bytes;
+        scope.clear();
+        devTrace('design-agent.geometry-font-replay-exhausted', () => ({
+          registrations,
+          retainedBytes,
+        }));
+      }
       core.registerFont(familyId, faceId, bytes, options);
     },
     bind(
@@ -156,13 +140,13 @@ export function createNativeGeometryFontSource(
       readFontIds: BoundOutput['readFontIds'],
     ) {
       outputFor.set(provider, {
-        select,
+        readLog: () => log.current,
         readFontIds,
         whenReady: core.whenReady,
       });
     },
     dispose() {
-      log = null;
+      scope.dispose();
     },
   };
 }
@@ -178,13 +162,13 @@ export async function captureNativeGeometryFonts(
   if (!output || fonts.faces.length > CANDIDATE_RENDER_LIMITS.maxResources)
     return null;
   await output.whenReady();
-  let log = output.select(fonts.faces);
+  let log = output.readLog();
   if (!log) return null;
   let module: WebAssembly.Module | undefined;
   if (previous?.source !== log.id) {
     module = await getCompiledMeasurementModule();
-    // Registrations may have arrived meanwhile. A changed log is still a new source.
-    log = output.select(fonts.faces);
+    // Registrations may have exhausted the log, or the output may have closed.
+    log = output.readLog();
     if (!log) return null;
   }
   const sameSource = previous?.source === log.id;

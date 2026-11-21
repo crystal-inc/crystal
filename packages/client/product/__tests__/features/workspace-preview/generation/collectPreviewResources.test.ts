@@ -386,6 +386,11 @@ it('collects distinct overridden fonts and source images from two cross-page occ
       instance.components.instanceOverrides = {
         properties: [
           {
+            layerPath: [componentLayerId('deleted-photo')],
+            property: { kind: 'component-field', component: 'image', path: ['src'] },
+            value: { kind: 'value', value: 'unavailable-dormant-image' },
+          },
+          {
             layerPath: [layer],
             property: { kind: 'text-field', field: 'fontFamily' },
             value: { kind: 'value', value: family },

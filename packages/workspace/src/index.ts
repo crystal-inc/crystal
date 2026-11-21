@@ -280,3 +280,5 @@ export {
 } from './design-document/WorkspaceRef';
 
 export { mergeHooks } from './design-document/WorkspacePages';
+
+export { createSceneOverrideImageLookup, instanceOverrideImageUses } from './resources/imageReferences';

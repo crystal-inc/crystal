@@ -1268,6 +1268,26 @@ describe('CanvasAccessibilityController', () => {
     expect(setControls).toHaveBeenCalledTimes(1);
   });
 
+  it('moves the selected child’s screen-space handles when a grandparent moves', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('board', 'frame'));
+    graph.addNode(sceneNode('frame', 'frame'), 'board');
+    graph.addNode(sceneNode('selected'), 'frame');
+    const state = makeProvider(graph);
+    state.setSelection(new Set(['selected']));
+    const host = document.createElement('div');
+    const controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+    const left = () => host.querySelector<HTMLElement>(
+      '[aria-label="selected — top left resize handle"]',
+    )!.style.left;
+    expect(left()).toBe('-4px');
+    graph.updateComponent('board', 'transform', { x: 75 });
+    flushFrame();
+    expect(left()).toBe('71px');
+    controller.destroy();
+  });
+
   it('reprojects contextual controls when a child of the selection changes', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('parent', 'frame'));

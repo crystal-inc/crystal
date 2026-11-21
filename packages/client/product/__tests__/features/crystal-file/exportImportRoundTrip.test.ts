@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
-import { fromWorkspace, print, unpack } from '@repo/crystal-format';
+import { collectAssets, fromWorkspace, pack, print, unpack } from '@repo/crystal-format';
 import { save as hostSave } from '../../_setup/clientHost';
 import { createFakeWorkspaceCatalog, fakeProjectId, fakeTeamId } from '../workspace-catalog/_fakeCatalog';
 import { exportCrystalDocument } from '@/features/crystal-file/exportCrystal';
@@ -23,6 +23,49 @@ async function deleteDatabase(name: string): Promise<void> {
 }
 
 describe('crystal export → import → export', () => {
+  it.each([true, false])('recovers a v1 file whose exporter omitted an override image (source layer present: %s)', async (hasLayer) => {
+    const overrides = [{
+      layerPath: ['photo'],
+      property: { kind: 'component-field', component: 'image', path: ['src'] },
+      value: { kind: 'value', value: 'alternate' },
+    }];
+    const text = `<Crystal><Page id="p"><ComponentSet id="s" axes={[]} defaultVariant="v"><Variant id="v" variant={{}}>
+      ${hasLayer ? '<Image id="original-image" layer="photo" src="original"/>' : ''}
+      </Variant></ComponentSet><Instance id="i" of="v" ofSet="s" overrides={${JSON.stringify(overrides)}}/></Page></Crystal>`;
+    const file = pack({ text, images: new Map(hasLayer ? [['original', new Uint8Array([1])]] : []), fonts: [] });
+    const result = await importCrystalFile(fileOf(file, 'older.crystal'), {
+      catalog: createFakeWorkspaceCatalog().catalog,
+      location: { kind: 'project', teamId: fakeTeamId, projectId: fakeProjectId },
+      generateId: () => `legacy-override-${hasLayer}`,
+    });
+    created.add(result.workspaceId);
+    result.dispose();
+    const doc = await WorkspaceDoc.open({ workspaceId: result.workspaceId });
+    try {
+      const { snapshot: captured, missingOverrideImages } = await doc.captureRecoverySnapshot();
+      expect(missingOverrideImages).toEqual(hasLayer ? ['alternate'] : []);
+      const recovered = await WorkspaceDoc.createEphemeralFromSnapshot(captured, { imageStore: null });
+      try {
+        expect(recovered.getPages()[0]!.sceneGraph.getNode('i')?.components.instanceOverrides?.properties).toEqual(overrides);
+        expect((await recovered.captureRecoverySnapshot()).missingOverrideImages).toEqual(missingOverrideImages);
+        if (hasLayer) {
+          await expect(recovered.captureEmbeddedSnapshot()).rejects.toThrow('alternate');
+          expect(result.warnings).toEqual([expect.objectContaining({ reason: expect.stringContaining('alternate') })]);
+          await expect(collectAssets(recovered, fromWorkspace(recovered))).rejects.toThrow('alternate');
+        } else {
+          expect((await collectAssets(recovered, fromWorkspace(recovered))).images.size).toBe(0);
+        }
+        recovered.addImage('alternate', new Uint8Array([2]));
+        expect((await recovered.captureRecoverySnapshot()).missingOverrideImages).toEqual([]);
+        expect((await collectAssets(recovered, fromWorkspace(recovered))).images.get('alternate')).toEqual(new Uint8Array([2]));
+      } finally {
+        await recovered.destroy();
+      }
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('exports a zip whose design.crystal re-imports to a byte-identical print, with the image restored', async () => {
     const { doc, imageBytes } = await seededWorkspace();
     let saved: Uint8Array | null = null;

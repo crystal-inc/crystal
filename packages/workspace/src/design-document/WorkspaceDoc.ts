@@ -14,7 +14,7 @@
 
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import * as Y from 'yjs';
-import { nodeImageKeys } from '@repo/engine/nodes';
+import { workspaceImageReferences } from '../resources/imageReferences';
 import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
@@ -1240,7 +1240,7 @@ export class WorkspaceDoc {
       this.propertySourceDiagnostics,
     );
     this.componentRegistry = new ComponentRegistry();
-    this.nodePageIndex = new NodePageIndex(() => this.getPages());
+    this.nodePageIndex = new NodePageIndex(this.ydoc, () => this.getPages());
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
     this._pages = new WorkspacePages(this, () => this.yPages);
@@ -1450,6 +1450,16 @@ export class WorkspaceDoc {
 
   /** Deliberate portable capture, including external/pending image bodies. Never on the edit path. */
   async captureEmbeddedSnapshot(): Promise<WorkspaceDocumentSnapshot> {
+    return (await this.embedSnapshotImages('portable')).snapshot;
+  }
+
+  /** Emergency recovery retains a legacy file's image-source overrides even if its
+   * exporter omitted their bytes. The caller reports those omissions with the copy. */
+  captureRecoverySnapshot() {
+    return this.embedSnapshotImages('recovery');
+  }
+
+  private async embedSnapshotImages(purpose: 'portable' | 'recovery') {
     const snapshot = this.captureSnapshot();
     const compact = isCompactWorkspaceCapture(snapshot.update)
       ? decodeCompactWorkspaceCapture(snapshot.update)
@@ -1458,11 +1468,10 @@ export class WorkspaceDoc {
     try {
       Y.applyUpdate(copy, compact?.resources ?? snapshot.update);
       const images = copy.getMap<Uint8Array>(IMAGES);
-      const keys = new Set(images.keys());
-      // Synchronous with the capture: subsequent edits cannot add resources to this copy.
-      for (const page of this.getPages())
-        for (const node of page.sceneGraph.getAllNodes().values())
-          for (const key of nodeImageKeys(node)) keys.add(key);
+      // Classify references against the captured graph before any external body read yields.
+      const references = workspaceImageReferences(this);
+      const missingOverrideImages: string[] = [];
+      const keys = new Set([...images.keys(), ...references.keys()]);
       for (const key of keys) {
         const held = images.get(key);
         const stored =
@@ -1475,16 +1484,24 @@ export class WorkspaceDoc {
         // Resolve the captured marker, never a mutable alias in the live Doc.
         const bytes =
           stored === null ? null : await this.imageStore?.load(stored);
-        if (!bytes)
+        if (!bytes) {
+          const use = references.get(key);
+          if (!held && use === 'dormant') continue;
+          if (!held && use === 'override-source' && purpose === 'recovery') {
+            missingOverrideImages.push(key);
+            continue;
+          }
           throw new Error(`Image '${key}' is unavailable for portable capture`);
+        }
         images.set(key, bytes.slice());
       }
       const resources = Y.encodeStateAsUpdate(copy);
       return {
-        ...snapshot,
-        update: compact
-          ? encodeCompactWorkspaceCapture({ ...compact, resources })
-          : resources,
+        snapshot: {
+          ...snapshot,
+          update: compact ? encodeCompactWorkspaceCapture({ ...compact, resources }) : resources,
+        },
+        missingOverrideImages,
       };
     } finally {
       copy.destroy();
@@ -1558,8 +1575,7 @@ export class WorkspaceDoc {
 
   /**
    * One lookup of the pages holding a node id, in page order (several only for
-   * ids repeated across Yjs pages). It answers committed state: nodes written by
-   * a transaction still open are not seen until it publishes.
+   * ids repeated across Yjs pages). Reads include earlier writes in an open batch.
    */
   createNodePageLookup(): (id: string) => readonly string[] {
     const compact = this.compactDoc?.createNodePageLookup();

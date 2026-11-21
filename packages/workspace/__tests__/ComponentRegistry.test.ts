@@ -186,16 +186,16 @@ describe('ComponentRegistry', () => {
     addFamily(source.graph, 'A', 'variant-A');
     source.graph.addNode(instance('nested-B', 'B', 'variant-B'), 'variant-A');
     consumer.graph.addNode(instance('visible-A', 'A', 'variant-A'));
-    expect(
-      registry.affectedInstances({
-        pageId: 'source',
-        nodeIds: new Set(['variant-B']),
-        componentSetIds: new Set(['B']),
-      }),
-    ).toEqual([
-      { pageId: 'source', nodeId: 'nested-B' },
-      { pageId: 'consumer', nodeId: 'visible-A' },
-    ]);
+    const change = {
+      pageId: 'source',
+      nodeIds: new Set(['variant-B']),
+      componentSetIds: new Set(['B']),
+    };
+    const nested = { pageId: 'source', nodeId: 'nested-B' };
+    const visible = { pageId: 'consumer', nodeId: 'visible-A' };
+    expect(registry.affectedInstances(change)).toEqual([nested, visible]);
+    expect(registry.affectedInstances(change, { maxInstances: 1, maxAncestorVisits: 50 })).toEqual([nested]);
+    expect(registry.affectedInstances(change, { maxInstances: 50, maxAncestorVisits: 1 })).toEqual([nested]);
     source.graph.destroy();
     source.ydoc.destroy();
     consumer.graph.destroy();

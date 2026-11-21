@@ -14,10 +14,13 @@
 //!     animation wake condition directly before sleeping or painting.
 //!   * `set_modifier_group` / `update_modifier_group` — group drag modifiers
 //!     travel in the atomic `FrameCommit` payload, not separate messages.
-//!   * `set_program_pointer` — the program pointer travels in the same payload;
-//!     `program_pointer_live_visible` is read from the frame-metrics readback.
+//!   * `set_program_pointer` — the program pointer travels in the same payload.
+//!     `program_pointer_maybe_live` travels back in the frame commit acknowledgement.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
+//!     This includes `program_diagnostics_len` for the diagnostics byte buffer.
+//!   * `export_node_at` / `export_region_png` — the native `ExportNode` request
+//!     carries the program time and `ExportRegion` carries the requested format.
 //!   * `export_step` / `export_status` / `export_take` / `export_take_geometry` —
 //!     completed framing rides inside the native artifact; the render loop owns
 //!     stepping and terminal publication,
@@ -36,7 +39,8 @@
 //!     `RenderState`, so there's nothing to marshal onto the render thread —
 //!     unlike `unregister_asset`, which DOES evict and so carries `UnregisterAsset`.
 //!
-//! And the VARIANTS with no export twin (besides the lifecycle-only `Shutdown`).
+//! And the VARIANTS with no export twin (besides the lifecycle-only `Shutdown`
+//! and `AnimationDisplayAvailable`, which wakes the native render thread).
 //! Both exist because the native renderer lives on its OWN thread while the wasm
 //! one runs inside the caller's tick, so each is a native transport concern the
 //! browser host has no question to ask about:

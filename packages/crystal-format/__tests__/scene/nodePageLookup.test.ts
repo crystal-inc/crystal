@@ -37,6 +37,22 @@ describe('node page lookup consumers', () => {
     expect(reads.reduce((sum, read) => sum + read.mock.calls.length, 0)).toBeLessThanOrEqual(2);
   });
 
+  it('locates an insertion made by its caller in the same unpublished Yjs batch', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'outer-batch', backend: 'yjs' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    expect(doc.createNodePageLookup()('new')).toEqual([]);
+    const result = await doc.atomic('Add and position', () => {
+      let positioning!: ReturnType<typeof applyPatch>;
+      graph.batchUpdate(() => {
+        graph.addNode({ ...createTestNode('rect'), id: 'new' }, null);
+        positioning = applyPatch(doc, [{ op: 'set', id: 'new', attrs: { x: 37 }, unset: [] }], { label: 'Position' });
+      });
+      return positioning;
+    });
+    expect(result.rejected).toEqual([]);
+    expect(graph.getNode('new')?.components.transform.x).toBe(37);
+  });
+
   it('locates nodes this patch placed earlier, across pages, inside its transaction', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'locate-overlay', backend: 'yjs' });
     const a = doc.getPages()[0]!.id;

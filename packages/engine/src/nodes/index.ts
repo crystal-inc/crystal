@@ -166,6 +166,9 @@ export {
 export {
   nodeImageKeys,
   nodeImageKeysOfText,
+  collectImagePaintSources,
+  imageOverrideSources,
+  overriddenImageSource,
   nodeImageSources,
   type NodeImageScope,
 } from './imageKeys';

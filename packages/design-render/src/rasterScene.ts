@@ -9,10 +9,10 @@ import {
   type CrystalNode,
 } from '@repo/crystal-format'
 import { isInComponentDefinitionByLookup, type SceneGraph } from '@repo/engine/scene'
-import type { BaseNode } from '@repo/engine/nodes'
+import { nodeImageSources, type BaseNode } from '@repo/engine/nodes'
 import { getEffectPadding, getNodeStrokeOutset, getNodeWorldCorners } from '@repo/engine/geometry'
 import { measureDevWork } from '@repo/shared'
-import { WorkspaceDoc } from '@repo/workspace'
+import { createSceneOverrideImageLookup, WorkspaceDoc } from '@repo/workspace'
 
 /**
  * The page a raster draws, as a live scene graph in an ephemeral, unpersisted workspace.
@@ -164,20 +164,13 @@ export async function materializeRasterScene(input: RasterSceneScope, maxNodes: 
   }
 }
 
-/** Image keys the scene references: image nodes' `src` and every image paint's `imageHash`. */
+/** Images the rasterizer needs, including rich text and active instance overrides. */
 export function sceneImageKeys(graph: SceneGraph): readonly string[] {
   const keys = new Set<string>()
-  const paints = (items: readonly { paint?: unknown }[] | undefined): void => {
-    for (const item of items ?? []) {
-      const paint = item.paint as { type?: unknown; imageHash?: unknown } | undefined
-      if (paint?.type === 'image' && typeof paint.imageHash === 'string') keys.add(paint.imageHash)
-    }
-  }
-  for (const node of graph.getAllNodes().values() as Iterable<BaseNode>) {
-    const components = node.components
-    if (components.image && typeof components.image.src === 'string') keys.add(components.image.src)
-    paints(components.fills?.fills)
-    paints(components.strokes?.strokes)
+  const overrideImages = createSceneOverrideImageLookup(graph)
+  for (const node of graph.getAllNodes().values()) {
+    for (const source of nodeImageSources(node, { overrides: false })) keys.add(source)
+    for (const [key, use] of overrideImages(node)) if (use !== 'dormant') keys.add(key)
   }
   return [...keys].sort()
 }

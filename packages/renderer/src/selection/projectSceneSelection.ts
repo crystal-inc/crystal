@@ -17,6 +17,8 @@ import {
 } from '@repo/engine/scene';
 import { resolvedTargetVisualBounds } from './resolvedSelectionGeometry';
 
+export { isLinearSegmentNode } from './linearSegmentSelection';
+
 /** Renderer-facing read model; Product owns mutation and ordering semantics. */
 export interface RendererSceneSelection {
   /** Immutable between selection writes; hover and drop-target changes retain it. */

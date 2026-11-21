@@ -1,3 +1,4 @@
+import { captureLocalRecoveryUpdate } from './recoveryImages';
 import * as Y from 'yjs';
 import {
   parseWorkspaceRef,
@@ -22,7 +23,7 @@ export async function createLocalDocumentRecovery(
   const ref = parseWorkspaceRef(reference);
   if (ref.origin.kind !== 'local' || ref.workspaceId !== doc.id)
     throw Error('Recovery identity does not match this local file');
-  const update = (await doc.captureEmbeddedSnapshot()).update;
+  const update = await captureLocalRecoveryUpdate(doc);
   const header = new TextEncoder().encode(
     JSON.stringify({
       version: 1,

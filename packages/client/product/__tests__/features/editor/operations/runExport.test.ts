@@ -729,7 +729,7 @@ describe('runExport effective geometry', () => {
   });
 });
 
-it('keeps an export with its starting account while the save dialog is pending', async () => {
+it.each([false, true])('records an export only within its consenting account lifetime (switch accounts: %s)', async (switchAccounts) => {
   await setup();
   const { AnalyticsOutbox } =
     await import('@/features/product-analytics/core/analyticsOutbox');
@@ -745,7 +745,15 @@ it('keeps an export with its starting account while the save dialog is pending',
     send: vi.fn(),
   });
   const uninstall = installProductAnalytics(analytics);
+  cleanups.push(uninstall);
+  const consent = {
+    accountGeneration: 1,
+    deviceGeneration: 1,
+    deviceId: crypto.randomUUID(),
+    purposes: { product: true, replay: false, diagnostics: false },
+  };
   await analytics.bindAccount('a', 'local');
+  await analytics.setConsent(consent);
   let finish: (() => void) | undefined;
   vi.mocked(saveFile).mockImplementationOnce(
     () =>
@@ -758,17 +766,22 @@ it('keeps an export with its starting account while the save dialog is pending',
     setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
   });
   await vi.waitFor(() => expect(finish).toBeDefined());
-  await analytics.bindAccount('b', 'hosted');
+  if (switchAccounts) {
+    await analytics.bindAccount('b', 'hosted');
+    await analytics.setConsent(consent);
+  }
   finish!();
-  await exporting;
-  expect((await analytics.snapshot()).events).toEqual([]);
-  await analytics.bindAccount('a');
-  expect((await analytics.snapshot()).events).toMatchObject([
-    {
+  expect((await exporting).ok).toBe(true);
+  const events = (await analytics.snapshot()).events;
+  if (switchAccounts) {
+    expect(events).toEqual([]);
+    await analytics.bindAccount('a');
+    expect((await analytics.snapshot()).events).toEqual([]);
+  } else {
+    expect(events).toMatchObject([{
       storage: 'local',
       data: { type: 'output', kind: 'export', status: 'succeeded' },
-    },
-  ]);
-  uninstall();
+    }]);
+  }
   await analytics.close();
 });
