@@ -1,13 +1,12 @@
 import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { createWorkspaceNodePageLookup, type WorkspaceDoc } from '@repo/workspace';
 import type { ProjectionPrecision } from '../model/precision';
 import { emptyDocument, parentKey, projectRenderScope, restrictToRenderScope, type RenderScope } from '../model/document';
 import { canonicalProgramDefinition, programsById } from '../model/programs';
 import type { CrystalDocument, CrystalNode } from '../model/types';
 import { crystalNodeFromBaseNode } from './nodeConversion';
-import { workspaceNodePages } from './workspaceNodePages';
 import { tokenSetsFromStore } from './tokensConversion';
 
 /**
@@ -114,7 +113,7 @@ export function fromUnambiguousWorkspaceRenderScope(
   precision: ProjectionPrecision = 'exact',
 ): CrystalDocument | undefined {
   const metadata = workspaceMetadata(workspace);
-  const nodePages = workspaceNodePages(workspace);
+  const nodePages = createWorkspaceNodePageLookup(workspace, 'all');
   const projected = new Map<string, CrystalNode>();
   let projectionRounded = false;
   const trackRounding = onPrecisionLoss && (() => { projectionRounded = true; });

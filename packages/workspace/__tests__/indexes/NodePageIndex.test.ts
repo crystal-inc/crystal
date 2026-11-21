@@ -98,6 +98,25 @@ describe('NodePageIndex', () => {
     expect(lookup('dup')).toEqual([a]);
   });
 
+  it('orders duplicate owners by their live group placement inside a graph batch', async () => {
+    const doc = await open();
+    const root = doc.getPages()[0]!;
+    const member = doc.addPage('Group member');
+    const group = doc.addPageGroup('Group', 'blue', [member]);
+    await add(doc, root.id, 'duplicate');
+    await add(doc, member, 'duplicate');
+    const lookup = doc.createNodePageLookup();
+    expect(lookup('duplicate')).toEqual([root.id, member]);
+
+    root.sceneGraph.batchUpdate(() => {
+      root.sceneGraph.updateNode('duplicate', { name: 'Edited' });
+      expect(lookup('duplicate')).toEqual([root.id, member]);
+      doc.movePageGroup(group, { before: root.id });
+      expect(lookup('duplicate')).toEqual([member, root.id]);
+    });
+    expect(lookup('duplicate')).toEqual([member, root.id]);
+  });
+
   it('reads additions, removals and duplicate owners inside the current batch', async () => {
     const doc = await open();
     const a = doc.getPages()[0]!;

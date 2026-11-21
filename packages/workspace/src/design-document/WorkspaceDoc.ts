@@ -19,6 +19,7 @@ import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
+import { createCompactNodePageLookup } from '../indexes/workspaceNodePageLookup';
 import { NodePageIndex } from '../indexes/NodePageIndex';
 import { Persistence } from '../persistence/Persistence';
 import { prepareYjsWorkspaceUpgrade } from '../migrations/prepareYjsWorkspaceUpgrade';
@@ -1240,7 +1241,7 @@ export class WorkspaceDoc {
       this.propertySourceDiagnostics,
     );
     this.componentRegistry = new ComponentRegistry();
-    this.nodePageIndex = new NodePageIndex(this.ydoc, () => this.getPages());
+    this.nodePageIndex = new NodePageIndex(this.ydoc, () => this.getPages(), () => this._pageGroups.readGroups());
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
     this._pages = new WorkspacePages(this, () => this.yPages);
@@ -1578,12 +1579,8 @@ export class WorkspaceDoc {
    * ids repeated across Yjs pages). Reads include earlier writes in an open batch.
    */
   createNodePageLookup(): (id: string) => readonly string[] {
-    const compact = this.compactDoc?.createNodePageLookup();
-    if (!compact) return (id) => this.nodePageIndex.lookup(id);
-    return (id) => {
-      const owner = compact(id);
-      return owner === null ? [] : [owner];
-    };
+    if (this.compactDoc) return createCompactNodePageLookup(this.compactDoc);
+    return (id) => this.nodePageIndex.lookup(id);
   }
 
   addPage(name: string, options: { readonly id?: string } = {}): string {

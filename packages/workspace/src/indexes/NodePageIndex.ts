@@ -1,9 +1,13 @@
 import type * as Y from 'yjs';
 import { hasUnpublishedTransactions, type NodeLifecycleHooks, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  buildPageStripEntries,
+  flattenPageStrip,
+  type PageStripGroup,
+  type PageStripPage,
+} from '../design-document/pageStripOrder';
 
-interface IndexedPage {
-  readonly id: string;
-  readonly index: string;
+interface IndexedPage extends PageStripPage {
   readonly yNodes: Y.Map<Y.Map<unknown>>;
   readonly sceneGraph: Pick<SceneGraphLike, 'getAllNodes'>;
 }
@@ -19,23 +23,30 @@ export class NodePageIndex {
   /** One shared single-owner answer per page, so a lookup allocates nothing. */
   private readonly singles = new Map<string, readonly string[]>();
   private readonly pages: () => readonly IndexedPage[];
-
+  private readonly readGroups: () => readonly PageStripGroup[];
   private readonly doc: Y.Doc;
 
-  constructor(doc: Y.Doc, pages: () => readonly IndexedPage[]) {
+  constructor(
+    doc: Y.Doc,
+    pages: () => readonly IndexedPage[],
+    readGroups: () => readonly PageStripGroup[],
+  ) {
     this.doc = doc;
     this.pages = pages;
+    this.readGroups = readGroups;
   }
 
   /** Every page holding `id`, including writes preceding this read in an open batch. */
   lookup(id: string): readonly string[] {
     // Graph lifecycle hooks publish at commit. Probe each mounted page's live
     // key map while observers are pending, without decoding any node records.
-    if (hasUnpublishedTransactions(this.doc))
-      return this.pages()
-        .filter((page) => page.yNodes.has(id))
-        .sort((a, b) => a.index < b.index ? -1 : a.index > b.index ? 1 : 0)
-        .map((page) => page.id);
+    if (hasUnpublishedTransactions(this.doc)) {
+      const matches = this.pages().filter((page) => page.yNodes.has(id));
+      // Indices are local to a group. Both membership and group position
+      // can change before the cached strip publishes.
+      const ordered = matches.length < 2 ? matches : flattenPageStrip(buildPageStripEntries(matches, this.readGroups()));
+      return ordered.map((page) => page.id);
+    }
     const owners = (this.owners ??= this.build()).get(id);
     if (owners === undefined) return [];
     if (typeof owners === 'string') return this.single(owners);
