@@ -20,6 +20,8 @@ export {
   type NodeLifecycleHooks,
 } from '@repo/engine/scene';
 
+export { createCompactNodePageLookup, createWorkspaceNodePageLookup } from './indexes/workspaceNodePageLookup';
+
 export type {
   DraftWorkspaceLocation,
   DraftWorkspaceQuery,

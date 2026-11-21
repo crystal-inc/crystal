@@ -11,6 +11,7 @@ import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
+  createWorkspaceNodePageLookup,
   captureValueSourceResolutions,
   reconcileValueSources,
   type ValueSourceResolutionSnapshot,
@@ -23,7 +24,6 @@ import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/a
 import { sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
-import { workspaceNodePages } from './workspaceNodePages';
 
 /**
  * An agent may never remove a page. Frame or Token Set assignments restrict
@@ -151,7 +151,7 @@ class Writer {
   constructor(workspace: WorkspaceDoc, authority: ApplyAuthority) {
     this.workspace = workspace;
     this.authority = authority;
-    this.nodePages = workspaceNodePages(workspace);
+    this.nodePages = createWorkspaceNodePageLookup(workspace, 'first');
   }
 
   reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
