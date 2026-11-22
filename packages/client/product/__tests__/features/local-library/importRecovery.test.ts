@@ -1,6 +1,9 @@
-import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { collectAssets, fromWorkspace } from '@repo/crystal-format';
+import { createNode } from '@repo/engine/nodes';
+import { computeImageHash } from '@repo/shared';
+import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import {
   WorkspaceDoc,
   createLocalWorkspaceCatalog,
@@ -9,11 +12,9 @@ import {
 } from '@repo/workspace';
 import { createLocalDocumentRecovery } from '@/features/local-library/localDocumentRecovery';
 import { createPendingLocalRecovery } from '@/features/local-library/pendingLocalRecovery';
-import { localLibraryFixture } from '../workspace-runtime/_library';
-import { applyPatch, collectAssets, diff, fromWorkspace, parse } from '@repo/crystal-format';
 import { importLocalRecovery, inspectLocalRecovery } from '@/features/local-library/importLocalRecovery';
-import { computeImageHash } from '@repo/shared';
-import { createNode } from '@repo/engine/nodes';
+import { localLibraryFixture } from '../workspace-runtime/_library';
+import { installLegacyImageOverride } from './_legacyImageRecovery';
 afterEach(() => installWorkspaceImageStoreProvider(null));
 it('refuses recovery against a catalog from another native library before staging any content', async () => {
   const lib = localLibraryFixture(),
@@ -29,7 +30,7 @@ it('refuses recovery against a catalog from another native library before stagin
     workspaceId: 'same-id',
     imageStore: null,
   });
-  const bytes = await createLocalDocumentRecovery(source, lib.ref);
+  const { bytes } = await createLocalDocumentRecovery(source, lib.ref);
   const before = vi.mocked(lib.journal.append).mock.calls.length;
   try {
     await expect(
@@ -48,29 +49,23 @@ it('recovers an already-saved workspace from an older importer with a missing ov
   const target = await lib.host.open('test-user');
   const catalog = await createLocalWorkspaceCatalog({ storage: target.storage, values: target.values, seedWorkspace: false });
   const source = await WorkspaceDoc.createEphemeral({ workspaceId: lib.ref.workspaceId, imageStore: null });
-  const pageId = source.getPages()[0]!.id;
-  const image = computeImageHash(new Uint8Array([7]));
-  const overrides = [{ layerPath: ['photo'], property: { kind: 'component-field', component: 'image', path: ['src'] }, value: { kind: 'value', value: image } }];
-  const parsed = parse(`<Crystal><Page id="${pageId}"><ComponentSet id="s" axes={[]} defaultVariant="v"><Variant id="v" variant={{}}>
-    <Image id="base" layer="photo" src="original"/></Variant></ComponentSet><Instance id="inst" of="v" ofSet="s" overrides={${JSON.stringify(overrides)}}/></Page></Crystal>`, { mode: 'strict' });
-  if (!parsed.ok) throw Error('Invalid fixture');
   try {
-    // An old importer saved the scene and the original image, with no record of the omission.
-    source.addImage('original', new Uint8Array([1]));
-    const applied = await applyPatch(source, diff(fromWorkspace(source), parsed.doc), { label: 'Legacy import' });
-    expect(applied.rejected).toEqual([]);
+    const { image, overrides, pageId } = await installLegacyImageOverride(source);
     const prior = await WorkspaceDoc.createEphemeralFromSnapshot(source.captureSnapshot(), { imageStore: null });
     let bytes: Uint8Array;
     try {
       await expect(prior.captureEmbeddedSnapshot()).rejects.toThrow(image);
-      bytes = await createLocalDocumentRecovery(prior, lib.ref);
-      expect(getToastsSnapshot()).toContainEqual(expect.objectContaining({ severity: 'warning', message: expect.stringContaining(image) }));
+      const file = await createLocalDocumentRecovery(prior, lib.ref);
+      bytes = file.bytes;
+      expect(file.missingOverrideImages).toEqual([image]);
+      expect(getToastsSnapshot()).toEqual([]);
     } finally {
       await prior.destroy();
     }
     const inspected = await inspectLocalRecovery({ bytes, target, catalog });
     expect(inspected.missingOverrideImages).toEqual([image]);
     const [ref] = await importLocalRecovery({ bytes, target, catalog });
+    expect(getToastsSnapshot()).toEqual([]);
     const recovered = await WorkspaceDoc.open({ workspaceId: ref!.workspaceId, storage: target.storage.forDocument(ref!.workspaceId), imageStore: null });
     try {
       expect(recovered.getPage(pageId)!.sceneGraph.getNode('inst')?.components.instanceOverrides?.properties).toEqual(overrides);
@@ -159,7 +154,7 @@ it('imports complete image recovery without constructing a hosted image provider
     .sceneGraph.addNode(
       createNode('image', { image: { src: key, fit: 'cover' } }),
     );
-  const bytes = await createLocalDocumentRecovery(source, lib.ref);
+  const { bytes } = await createLocalDocumentRecovery(source, lib.ref);
   const cloud = vi.fn(() => ({
     peek: () => null,
     put: () => {},
@@ -196,7 +191,7 @@ it('restores a complete emergency document as an idempotent separate native file
   const source = await WorkspaceDoc.createEphemeral({ workspaceId: 'same-id' });
   source.renamePage(source.getPages()[0]!.id, 'Retained unsaved edit');
   const ref: WorkspaceRef = { workspaceId: source.id, origin: lib.ref.origin };
-  const bytes = await createLocalDocumentRecovery(source, ref);
+  const { bytes } = await createLocalDocumentRecovery(source, ref);
   try {
     const first = await importLocalRecovery({ bytes, target, catalog });
     const second = await importLocalRecovery({ bytes, target, catalog });

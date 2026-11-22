@@ -1,4 +1,3 @@
-import { reportMissingRecoveryImages } from './recoveryImages';
 import * as Y from 'yjs';
 import {
   WorkspaceDoc,
@@ -8,11 +7,12 @@ import {
   type WorkspaceRef,
 } from '@repo/workspace';
 import { createImportedWorkspace } from '@repo/workspace/operations';
+import { digestBytes } from '@/features/local-library-migration/migrationManifest';
 import type { LocalLibraryHandle } from '@/platform';
 import { decodeLocalDocumentRecovery } from './localDocumentRecovery';
-import { decodePendingLocalRecovery } from './pendingLocalRecovery';
-import { digestBytes } from '@/features/local-library-migration/migrationManifest';
 import { acquireLocalImportedDocument } from './openLocalWorkspaceDocument';
+import { decodePendingLocalRecovery } from './pendingLocalRecovery';
+
 /** Explicit recovery import. Complete files become separate copies; pending library
  * archives can only be reapplied to their exact original native account/library. */
 export async function importLocalRecovery({
@@ -25,7 +25,6 @@ export async function importLocalRecovery({
   catalog: WorkspaceCatalog;
 }): Promise<readonly WorkspaceRef[]> {
   const input = await inspectLocalRecovery({ bytes, target, catalog });
-  reportMissingRecoveryImages(input.missingOverrideImages);
   if (input.kind === 'pending') {
     const parts = input.parts;
     const binding = getLocalWorkspaceCatalogBinding(catalog)!;

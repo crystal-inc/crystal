@@ -2,8 +2,10 @@ import {
   createIsolatedGeometrySession,
   LocalAgentEditorRequestError,
 } from '@repo/product/isolated-geometry';
-import { createWorkerGeometryFonts } from '../render-core/nativeGeometryFonts';
-import type { NativeGeometryFontPacket } from '../render-core/nativeGeometryFonts';
+import {
+  createWorkerGeometryFonts,
+  type NativeGeometryFontPacket,
+} from '../render-core/nativeGeometryFonts';
 import type {
   GeometryWorkerCommand,
   GeometryWorkerReply,

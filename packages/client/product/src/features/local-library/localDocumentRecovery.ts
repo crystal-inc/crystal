@@ -1,10 +1,10 @@
-import { captureLocalRecoveryUpdate } from './recoveryImages';
 import * as Y from 'yjs';
 import {
   parseWorkspaceRef,
   type WorkspaceRef,
   type WorkspaceDoc,
 } from '@repo/workspace';
+import type { LocalRecoveryFile } from './saveLocalRecovery';
 const MAGIC = new TextEncoder().encode('CLRC1');
 async function digest(bytes: Uint8Array) {
   return [
@@ -19,11 +19,13 @@ async function digest(bytes: Uint8Array) {
 export async function createLocalDocumentRecovery(
   doc: WorkspaceDoc,
   reference: WorkspaceRef,
-): Promise<Uint8Array> {
+): Promise<LocalRecoveryFile> {
   const ref = parseWorkspaceRef(reference);
   if (ref.origin.kind !== 'local' || ref.workspaceId !== doc.id)
     throw Error('Recovery identity does not match this local file');
-  const update = await captureLocalRecoveryUpdate(doc);
+  const { snapshot, missingOverrideImages } =
+    await doc.captureRecoverySnapshot();
+  const update = snapshot.update;
   const header = new TextEncoder().encode(
     JSON.stringify({
       version: 1,
@@ -38,7 +40,7 @@ export async function createLocalDocumentRecovery(
   new DataView(result.buffer).setUint32(5, header.byteLength, true);
   result.set(header, 9);
   result.set(update, 9 + header.byteLength);
-  return result;
+  return { bytes: result, missingOverrideImages };
 }
 export async function decodeLocalDocumentRecovery(
   bytes: Uint8Array,

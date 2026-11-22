@@ -1,5 +1,4 @@
 import { expect, it, vi } from 'vitest';
-import { fromWorkspaceRenderScope, parse, print } from '@repo/crystal-format';
 import * as format from '@repo/crystal-format';
 import { createRetainedGeometryScene } from '@/features/agent/local/editor-requests/retainedGeometryScene';
 import {
@@ -30,7 +29,7 @@ const request = (crystal: string): LocalGeometryRequest => ({
 async function exported(body: string, rootIds = ['root']) {
   const input = { ...request(crystalPage(body)), rootIds };
   const built = await buildRasterScene(
-    parse(input.crystal, { mode: 'strict' }).doc,
+    format.parse(input.crystal, { mode: 'strict' }).doc,
     {
       rootIds: input.rootIds,
       maxNodes: 20,
@@ -38,7 +37,7 @@ async function exported(body: string, rootIds = ['root']) {
   );
   if (!built.ok) throw new Error('Invalid fixture scene');
   try {
-    return print(fromWorkspaceRenderScope(built.scene.workspace, input));
+    return format.print(format.fromWorkspaceRenderScope(built.scene.workspace, input));
   } finally {
     await built.scene.dispose();
   }
@@ -136,7 +135,7 @@ it('bounds all resident islands even when the requested board fits the node limi
     '<Frame id="root"/><Frame id="poster"><Rect id="accent"/></Frame>';
   const prepare = async (body: string, rootIds: string[]) =>
     prepareRasterSceneScope(
-      parse(await exported(body, rootIds), { mode: 'strict' }).doc,
+      format.parse(await exported(body, rootIds), { mode: 'strict' }).doc,
       { rootIds },
     );
   const inputs = [
@@ -151,7 +150,7 @@ it('bounds all resident islands even when the requested board fits the node limi
         'file',
         input,
         2,
-        print(input.document).length,
+        format.print(input.document).length,
         async (result) => result.ok && result.scene.graph.getAllNodes().size,
       );
       expect(size).toBe(2);
@@ -173,7 +172,7 @@ it('releases accumulated source payloads even below the node and write limits', 
     for (const [i, width] of [31, 32, 32, 33].entries()) {
       const text = crystal.replace('w={31}', 'w={' + width + '}');
       const scope = prepareRasterSceneScope(
-        parse(text, { mode: 'strict' }).doc,
+        format.parse(text, { mode: 'strict' }).doc,
         { rootIds: ['root'] },
       );
       expect(
@@ -324,7 +323,7 @@ it('bounds accumulated scratch edits and drops a failed incremental patch before
   const read = (width: number) => {
     const input = request(source.replace('w={31}', 'w={' + width + '}'));
     const scope = prepareRasterSceneScope(
-      parse(input.crystal, { mode: 'strict' }).doc,
+      format.parse(input.crystal, { mode: 'strict' }).doc,
       input,
     );
     return scenes.read(
