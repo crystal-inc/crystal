@@ -15,6 +15,7 @@ import {
   resolveTextOverride,
 } from './componentProperties';
 import type {
+  AlternateVariantLayers,
   ComponentIndexReader,
   ComponentSourceScene,
   ResolvedComponentSet,
@@ -584,28 +585,67 @@ function variantNode(
   });
 }
 
-function findLongestLayerPrefix(
+interface LayerPrefix {
+  source: BaseNode;
+  consumed: number;
+}
+
+function variantAddress(scope: ComponentScope) {
+  return {
+    pageId: scope.source.address.pageId,
+    componentSetId: scope.source.address.nodeId,
+    variantId: scope.variantId,
+  };
+}
+
+function preferredPrefix(
   context: ResolveContext,
   scope: ComponentScope,
   remaining: ComponentLayerPath,
-): { readonly source: BaseNode; readonly consumed: number } | undefined {
+): LayerPrefix | undefined {
+  const address = variantAddress(scope);
   for (let length = remaining.length; length > 0; length--) {
     const source = context.components.getVariantLayer({
-      pageId: scope.source.address.pageId,
-      componentSetId: scope.source.address.nodeId,
-      variantId: scope.variantId,
+      ...address,
       layerPath: remaining.slice(0, length),
     });
     if (source) return { source, consumed: length };
   }
-  return undefined;
+}
+
+function* layerPrefixes(
+  context: ResolveContext,
+  scope: ComponentScope,
+  remaining: ComponentLayerPath,
+  alternates: AlternateVariantLayers | undefined,
+): Generator<LayerPrefix> {
+  if (!alternates) {
+    const found = preferredPrefix(context, scope, remaining);
+    if (found) yield found;
+    return;
+  }
+  const address = variantAddress(scope);
+  for (let length = remaining.length; length > 0; length--) {
+    const path = remaining.slice(0, length);
+    const source = context.components.getVariantLayer({
+      ...address,
+      layerPath: path,
+    });
+    if (source && (length === remaining.length || source.components.instance))
+      yield { source, consumed: length };
+    for (const other of alternates(path))
+      if (length === remaining.length || other.components.instance)
+        yield { source: other, consumed: length };
+  }
 }
 
 /** Resolve one instance-layer path in time proportional to its nesting depth. */
 export function resolveInstanceLayer(
   input: ResolveInstanceTreeInput & { readonly layerPath: ComponentLayerPath },
 ): ResolvedSceneTarget | undefined {
-  return input.layerPath.length ? createInstanceLayerLookup(input)(input.layerPath) : undefined;
+  return input.layerPath.length
+    ? createInstanceLayerLookup(input)(input.layerPath)
+    : undefined;
 }
 
 /** Reuse one instance root and override-path index for several synchronous
@@ -627,7 +667,7 @@ export function createInstanceLayerLookup(
     sourceRoot,
     node,
   );
-  if (source === undefined) return () => undefined;
+  if (!source) return () => undefined;
   const rootScope: ComponentScope = {
     ownerInstance: instanceNode(effectiveRoot)!,
     source,
@@ -636,80 +676,227 @@ export function createInstanceLayerLookup(
     pathPrefix: [],
     visible: effectiveRoot.components.appearance.visible,
   };
-  return (path) => resolveLayerPath(context, rootScope, path);
+  const key = variantSourceKey(rootScope);
+  const variant = variantNode(context, rootScope);
+  const alternates = context.components.alternateVariantLayers?.(variantAddress(rootScope));
+  return (path) => resolveLayerPath(context, rootScope, path, key, variant, alternates);
 }
 
 function resolveLayerPath(
   context: ResolveContext,
   scope: ComponentScope,
   path: ComponentLayerPath,
+  key: string,
+  variant: BaseNode | undefined,
+  alternates: AlternateVariantLayers | undefined,
 ): ResolvedSceneTarget | undefined {
   let remaining = path;
-  // Only the final target leaves this walk, so it can accumulate its own array.
   const clips: ResolvedClipRegion[] = [];
-  const activeVariants = new Set<string>();
-
-  while (remaining.length > 0) {
-    const cycleKey = variantSourceKey(scope);
-    if (activeVariants.has(cycleKey)) return undefined;
-    activeVariants.add(cycleKey);
-
-    const variant = variantNode(context, scope);
-    if (!variant) return undefined;
-    const found = findLongestLayerPrefix(context, scope, remaining);
-    if (!found) return undefined;
-    const chain = sourceChain(scope.source.scene, variant.id, found.source.id);
-    if (!chain) return undefined;
-
-    const definitions = componentDefinitions(scope);
-    const completePath = [
-      ...scope.pathPrefix,
-      ...remaining.slice(0, found.consumed),
-    ];
-    const traversedPath = [...scope.pathPrefix];
-    let world = scope.instanceWorld;
-    let visible = scope.visible;
-    let targetNode: BaseNode | undefined;
-    for (const source of chain) {
-      const logicalId = source.components.componentLayer?.id;
-      if (source.id !== variant.id && logicalId !== undefined) {
-        traversedPath.push(logicalId);
-      }
-      const sourcePath =
-        source.id === variant.id ? scope.pathPrefix : traversedPath;
-      const propertyVisible =
-        visible &&
-        (source.id === variant.id
-          ? source.components.appearance.visible
-          : isChildVisibleInInstance(source, scope.ownerInstance, definitions));
-      const componentText =
-        source.id === variant.id
-          ? null
-          : resolveTextOverride(scope.ownerInstance, source, definitions);
-      const effective = effectiveNode(
+  const active = new Set<string>();
+  while (remaining.length && variant) {
+    if (active.has(key)) return;
+    if (alternates)
+      return resolveSharedPath(
         context,
-        scope.source.address.pageId,
-        source,
-        sourcePath,
-        propertyVisible,
-        componentText,
+        scope,
+        remaining,
+        active,
+        clips,
+        alternates,
       );
-      world = concatAffine(
-        world,
-        source.id === variant.id
-          ? instanceContentAffine(effective)
-          : nodeLocalAffine(effective),
-      );
-      visible = effective.components.appearance.visible;
-      if (source.id === found.source.id) targetNode = effective;
-      if (source.id !== found.source.id) {
-        const clip = clipRegion(effective, world);
-        if (clip) clips.push(clip);
-      }
-    }
-    if (targetNode === undefined) return undefined;
+    active.add(key);
+    const found = preferredPrefix(context, scope, remaining);
+    if (!found) return;
+    const next = resolveLayerPrefix(
+      context,
+      scope,
+      remaining,
+      variant,
+      found,
+      clips,
+    );
+    if (!next || 'target' in next) return next;
+    scope = next;
+    remaining = remaining.slice(found.consumed);
+    key = variantSourceKey(scope);
+    variant = variantNode(context, scope);
+    alternates = context.components.alternateVariantLayers?.(variantAddress(scope));
+  }
+}
 
-    const result = resolvedLayer(
+/** Only ambiguous variants need backtracking. Successful candidates always take their own
+ * transform and clipping. A failed suffix is reusable if the ancestors that blocked
+ * it are still active. Within one query the suffix fixes every root override; membership
+ * depends only on the selected variant and its owner's component property values (swaps). */
+function resolveSharedPath(
+  context: ResolveContext,
+  scope: ComponentScope,
+  remaining: ComponentLayerPath,
+  active: Set<string>,
+  clips: ResolvedClipRegion[],
+  alternates: AlternateVariantLayers,
+): ResolvedSceneTarget | undefined {
+  const absent = new Set<string>();
+  const blocked = new Map<string, Set<string>[]>();
+  const frames: {
+    scope: ComponentScope;
+    remaining: ComponentLayerPath;
+    variant: BaseNode;
+    key: string;
+    proof: string;
+    blockers?: Set<string>;
+    clipCount: number;
+    prefixes: Generator<LayerPrefix>;
+  }[] = [];
+  function noteBlocker(key: string) {
+    const frame = frames.at(-1);
+    if (frame) (frame.blockers ??= new Set()).add(key);
+  }
+  const contains = (superset: ReadonlySet<string>, subset: ReadonlySet<string>) => {
+    for (const key of subset) if (!superset.has(key)) return false;
+    return true;
+  };
+  function enter(
+    scope: ComponentScope,
+    remaining: ComponentLayerPath,
+    alternatives?: AlternateVariantLayers,
+  ) {
+    const key = variantSourceKey(scope);
+    if (active.has(key)) {
+      noteBlocker(key);
+      return;
+    }
+    const proof = JSON.stringify([
+      key,
+      remaining.length,
+      scope.ownerInstance.components.componentProperties?.values,
+    ]);
+    if (absent.has(proof)) return;
+    const prior = blocked.get(proof)?.find(keys => contains(active, keys));
+    if (prior) {
+      for (const key of prior) noteBlocker(key);
+      return;
+    }
+    const variant = variantNode(context, scope);
+    if (!variant) return;
+    active.add(key);
+    frames.push({
+      scope,
+      remaining,
+      variant,
+      key,
+      proof,
+      clipCount: clips.length,
+      prefixes: layerPrefixes(
+        context,
+        scope,
+        remaining,
+        alternatives ??
+          context.components.alternateVariantLayers?.(variantAddress(scope)),
+      ),
+    });
+  }
+  enter(scope, remaining, alternates);
+  while (frames.length) {
+    const frame = frames[frames.length - 1]!;
+    clips.length = frame.clipCount;
+    const candidate = frame.prefixes.next();
+    if (candidate.done) {
+      active.delete(frame.key);
+      frames.pop();
+      const keys = frame.blockers;
+      // This variant is entered on every visit to the same suffix. Only
+      // blockers still outside the frame constrain reuse in another branch.
+      keys?.delete(frame.key);
+      if (!keys?.size) {
+        absent.add(frame.proof);
+        blocked.delete(frame.proof);
+      } else {
+        const prior = blocked.get(frame.proof) ?? [];
+        // Keep minimal sufficient blocker sets; supersets add no evidence.
+        const relevant = prior.filter(other => !contains(other, keys));
+        relevant.push(keys);
+        blocked.set(frame.proof, relevant);
+        for (const key of keys) noteBlocker(key);
+      }
+      continue;
+    }
+    const found = candidate.value;
+    const next = resolveLayerPrefix(
+      context,
+      frame.scope,
+      frame.remaining,
+      frame.variant,
+      found,
+      clips,
+    );
+    if (!next) continue;
+    if ('target' in next) return next;
+    enter(next, frame.remaining.slice(found.consumed));
+  }
+}
+
+function resolveLayerPrefix(
+  context: ResolveContext,
+  scope: ComponentScope,
+  remaining: ComponentLayerPath,
+  variant: BaseNode,
+  found: LayerPrefix,
+  clips: ResolvedClipRegion[],
+): ResolvedSceneTarget | ComponentScope | undefined {
+  const chain = sourceChain(scope.source.scene, variant.id, found.source.id);
+  if (!chain) return;
+
+  const definitions = componentDefinitions(scope);
+  const completePath = [
+    ...scope.pathPrefix,
+    ...remaining.slice(0, found.consumed),
+  ];
+  const traversedPath = [...scope.pathPrefix];
+  let world = scope.instanceWorld;
+  let visible = scope.visible;
+  let targetNode: BaseNode | undefined;
+  for (const source of chain) {
+    const logicalId = source.components.componentLayer?.id;
+    if (source.id !== variant.id && logicalId !== undefined) {
+      traversedPath.push(logicalId);
+    }
+    const sourcePath =
+      source.id === variant.id ? scope.pathPrefix : traversedPath;
+    const propertyVisible =
+      visible &&
+      (source.id === variant.id
+        ? source.components.appearance.visible
+        : isChildVisibleInInstance(source, scope.ownerInstance, definitions));
+    const componentText =
+      source.id === variant.id
+        ? null
+        : resolveTextOverride(scope.ownerInstance, source, definitions);
+    const effective = effectiveNode(
+      context,
+      scope.source.address.pageId,
+      source,
+      sourcePath,
+      propertyVisible,
+      componentText,
+    );
+    world = concatAffine(
+      world,
+      source.id === variant.id
+        ? instanceContentAffine(effective)
+        : nodeLocalAffine(effective),
+    );
+    visible = effective.components.appearance.visible;
+    if (source.id === found.source.id) targetNode = effective;
+    if (source.id !== found.source.id) {
+      const clip = clipRegion(effective, world);
+      if (clip) clips.push(clip);
+    }
+  }
+  if (targetNode === undefined) return;
+
+  if (found.consumed === remaining.length)
+    return resolvedLayer(
       context.rootInstance,
       found.source,
       targetNode,
@@ -717,31 +904,27 @@ function resolveLayerPath(
       world,
       clips,
     );
-    remaining = remaining.slice(found.consumed);
-    if (remaining.length === 0) return result;
 
-    const nested = instanceNode(result.node);
-    if (!nested) return undefined;
-    const nestedSource = nestedComponentScope(
-      context,
-      scope.source.address.pageId,
-      scope.ownerInstance,
-      definitions,
-      nested,
-    );
-    if (nestedSource === undefined) return undefined;
-    const clip = clipRegion(found.source, world);
-    if (clip) clips.push(clip);
-    scope = {
-      ownerInstance: nested,
-      source: nestedSource.source,
-      variantId: nestedSource.variantId,
-      instanceWorld: world,
-      pathPrefix: completePath,
-      visible,
-    };
-  }
-  return undefined;
+  const nested = instanceNode(targetNode);
+  if (!nested) return;
+  const nestedSource = nestedComponentScope(
+    context,
+    scope.source.address.pageId,
+    scope.ownerInstance,
+    definitions,
+    nested,
+  );
+  if (nestedSource === undefined) return;
+  const clip = clipRegion(found.source, world);
+  if (clip) clips.push(clip);
+  return {
+    ownerInstance: nested,
+    source: nestedSource.source,
+    variantId: nestedSource.variantId,
+    instanceWorld: world,
+    pathPrefix: completePath,
+    visible,
+  };
 }
 
 interface InstanceTreeWalkControl {

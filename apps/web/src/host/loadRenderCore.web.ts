@@ -254,6 +254,7 @@ export interface RenderCoreModule {
     height: number,
     dpr: number,
     background: number,
+    textWorkingBytes: number,
   ) => number;
   _export_step: () => number;
   _export_status: (id: number) => number;

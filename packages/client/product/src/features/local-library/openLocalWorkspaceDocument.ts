@@ -23,7 +23,6 @@ const owners = new WeakMap<WorkspaceDoc, ResourceOwner>();
 export async function acquireLocalImportedDocument(
   binding: LocalWorkspaceCatalogBinding,
   document: WorkspaceDocOptions & { storage: WorkspaceStorageBinding },
-  missingImages?: ReadonlySet<string>,
 ) {
   const lease = await binding.acquireDocument?.(document.workspaceId);
   if (lease && lease.storage.poolKey !== document.storage.poolKey) {
@@ -34,7 +33,6 @@ export async function acquireLocalImportedDocument(
     document: { ...document, storage: lease?.storage ?? document.storage },
     values: lease?.values ?? binding.values,
     releaseStorage: () => lease?.close() ?? Promise.resolve(),
-    missingImages,
   });
 }
 
@@ -42,7 +40,6 @@ export async function openLocalWorkspaceDocument(input: {
   document: WorkspaceDocOptions & { storage: WorkspaceStorageBinding };
   values: KeyedValueStore;
   releaseStorage(): Promise<void>;
-  missingImages?: ReadonlySet<string>;
 }) {
   const images = createLocalImageStore(
     input.values,
@@ -100,9 +97,6 @@ export async function openLocalWorkspaceDocument(input: {
     });
   }
   const canonical = owner;
-  const finishImport =
-    input.missingImages &&
-    canonical.resources.acceptImportedPlaceholders(input.missingImages);
   let releasing: Promise<void> | undefined;
   return {
     doc,
@@ -117,10 +111,8 @@ export async function openLocalWorkspaceDocument(input: {
         await canonical.resources.prepare('direct');
       } while (canonical.resources.pending());
       await doc.flushPersistence();
-      finishImport?.();
     },
     close(): Promise<void> {
-      finishImport?.();
       return (releasing ??= (async () => {
         await canonical.images.flush();
         await doc.destroy();

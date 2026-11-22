@@ -29,6 +29,7 @@ import {
   encodeGesture,
   encodeDocumentPreview,
   selectPagePreview,
+  isPreviewOverEntryLimit,
 } from './previewCodec';
 
 type AppliedHead = Pick<
@@ -291,8 +292,9 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
         return encodeAuthoredPreview(this.scenePreview, this.frameSequence);
       if (this.sharedGesture)
         return encodeGesture(this.sharedGesture, this.frameSequence);
-    } catch {
-      return undefined;
+    } catch (error) {
+      if (isPreviewOverEntryLimit(error)) return undefined;
+      throw error;
     }
     return this.finishing;
   }

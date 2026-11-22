@@ -106,6 +106,45 @@ function addFamily(
 }
 
 describe('ComponentRegistry', () => {
+  it('keeps the remaining physical layer under a shared logical address after moves and removals', () => {
+    const { graph, ydoc } = freshGraph();
+    const registry = new ComponentRegistry();
+    graph.setHooks(registry.createHooksForPage('page', () => graph));
+    const first = addFamily(graph, 'set', 'variant');
+    graph.addNode(componentVariant('other'), 'set');
+    graph.addNode(componentLayer('second', 'layer'), 'variant');
+    graph.addNode(componentLayer('third', 'layer'), 'variant');
+    const address = {
+      pageId: 'page',
+      componentSetId: 'set',
+      variantId: 'variant',
+      layerPath: [componentLayerId('layer')],
+    };
+    const snapshot = registry.captureReader();
+    expect(registry.getVariantLayer(address)?.id).toBe('third');
+    expect(
+      [
+        ...(registry.alternateVariantLayers(address)?.(address.layerPath) ??
+          []),
+      ].map((node) => node.id),
+    ).toEqual([first, 'second']);
+    graph.moveNode('third', 'other');
+    expect(registry.getVariantLayer(address)?.id).toBe('second');
+    graph.removeNode('second');
+    expect(registry.getVariantLayer(address)?.id).toBe(first);
+    expect([
+      ...(registry.alternateVariantLayers(address)?.(address.layerPath) ?? []),
+    ]).toEqual([]);
+    expect(snapshot.getVariantLayer(address)?.id).toBe('third');
+    expect(
+      [...snapshot.alternateVariantLayers!(address)!(address.layerPath)].map(
+        (node) => node.id,
+      ),
+    ).toEqual([first, 'second']);
+    graph.destroy();
+    ydoc.destroy();
+  });
+
   it('uses the settled hierarchy snapshot after an unrelated insertion', () => {
     const { graph, ydoc } = freshGraph();
     const registry = new ComponentRegistry();

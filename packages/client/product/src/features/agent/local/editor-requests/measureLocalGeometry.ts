@@ -77,7 +77,7 @@ export async function measureRevisionGeometry(
     return await measureLiveGeometry(
       canvas,
       request,
-      revisionSceneSource(canvas, request.revision, request.rootIds, 'geometry'),
+      revisionSceneSource(canvas, request.revision, request.rootIds, 'geometry', LOCAL_GEOMETRY_LIMITS.maxNodes),
       geometryDepsOf(deps, deps.provider),
       work,
     );

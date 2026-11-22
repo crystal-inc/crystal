@@ -182,11 +182,20 @@ async function answer(
       signal.throwIfAborted();
     }
     if (provider && deps.measureAgentGeometry) {
-      const measured = await deps.measureAgentGeometry(
-        request, provider,
-        (usages, signal) => collectUsedSceneFonts(usages, deps.fonts, signal),
-        signal, observer,
-      );
+      // The worker only moves the work off this thread: when it cannot answer,
+      // this thread measures, as it always could.
+      const measured = await deps
+        .measureAgentGeometry(
+          request, provider,
+          (usages, signal) => collectUsedSceneFonts(usages, deps.fonts, signal),
+          signal, observer,
+        )
+        .catch((error: unknown) => {
+          if (signal.aborted || error instanceof LocalAgentEditorRequestError)
+            throw error;
+          console.warn('[local-agent] off-thread geometry failed; measuring here', error);
+          return null;
+        });
       signal.throwIfAborted();
       if (measured) return measured;
     }

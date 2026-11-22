@@ -80,7 +80,14 @@ export function serializeComponents(
  */
 function admitPreviewEntries(count: number): void {
   if (count > MAX_COLLABORATION_PREVIEW_ENTRIES)
-    throw new Error('TOO_MANY_AUTHORED_PREVIEW_ENTRIES');
+    throw new Error(TOO_MANY_ENTRIES);
+}
+
+const TOO_MANY_ENTRIES = 'TOO_MANY_AUTHORED_PREVIEW_ENTRIES';
+
+/** Whether `error` is a preview refused for carrying more entries than the protocol allows. */
+export function isPreviewOverEntryLimit(error: unknown): boolean {
+  return error instanceof Error && error.message === TOO_MANY_ENTRIES;
 }
 
 export function encodeGesture(

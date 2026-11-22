@@ -50,18 +50,18 @@ function imageSources(
   collectTextImageSources(node, textJson, keys);
   if (overrides)
     for (const override of node.components.instanceOverrides?.properties ?? [])
-      keys.push(...imageOverrideSources(override));
+      imageOverrideSources(override, keys);
   return [...new Set(keys)];
 }
 
-function collectSurfacePaintSources(node: BaseNode, into: string[]): void {
+function visitSurfacePaintSources(node: BaseNode, visit: (source: string) => void): void {
   for (const items of [
     node.components.fills?.fills,
     node.components.strokes?.strokes,
   ]) {
     if (!items) continue;
     for (const { paint } of items)
-      if (paint.type === 'image') into.push(paint.imageHash);
+      if (paint.type === 'image') visit(paint.imageHash);
   }
 }
 
@@ -75,12 +75,33 @@ function collectTextImageSources(
   if (body) collectImagePaintSources(body, into);
 }
 
+function visitSurfaceSources(node: BaseNode, visit: (source: string, field: 'src' | 'paint') => void): void {
+  const src = node.components.image?.src;
+  if (src) visit(src, 'src');
+  visitSurfacePaintSources(node, (key) => visit(key, 'paint'));
+}
+
 /** Sources on the layer itself: its image, fills and strokes. */
 export function nodeSurfaceImageSources(node: BaseNode): string[] {
-  const src = node.components.image?.src;
-  const keys = src ? [src] : [];
-  collectSurfacePaintSources(node, keys);
-  return keys;
+  const sources: string[] = [];
+  visitSurfaceSources(node, (key) => sources.push(key));
+  return sources;
+}
+
+export type ImageBodyUse = 'linked' | 'required';
+
+/** An image layer can link to an external original. An image paint needs embedded bytes. */
+export function imageBodyUse(source: string, field: 'src' | 'paint'): ImageBodyUse {
+  return field === 'src' && isLinkedImageSource(source) ? 'linked' : 'required';
+}
+
+export function nodeSurfaceImageUses(node: BaseNode): ReadonlyMap<string, ImageBodyUse> | undefined {
+  let uses: Map<string, ImageBodyUse> | undefined;
+  visitSurfaceSources(node, (key, field) => {
+    uses ??= new Map();
+    uses.set(key, imageBodyUse(key, field));
+  });
+  return uses;
 }
 
 /** Fills, strokes and rich-text runs name paint assets independently of image.src. */
@@ -89,7 +110,7 @@ export function nodeImagePaintSources(
   textJson?: TextDocJson,
 ): string[] {
   const keys: string[] = [];
-  collectSurfacePaintSources(node, keys);
+  visitSurfacePaintSources(node, (key) => keys.push(key));
   collectTextImageSources(node, textJson, keys);
   return keys;
 }
@@ -101,11 +122,10 @@ export function isLinkedImageSource(src: string): boolean {
 }
 
 /** An authored override in either the scene or its serialized form. */
-export function imageOverrideSources(override: unknown): string[] {
+export function imageOverrideSources(override: unknown, keys: string[] = []): string[] {
   const src = overriddenImageSource(override);
-  if (src) return [src];
-  const keys: string[] = [];
-  if (isRecord(override)) collectImagePaintSources(override.value, keys);
+  if (src) keys.push(src);
+  else if (isRecord(override)) collectImagePaintSources(override.value, keys);
   return keys;
 }
 

@@ -301,13 +301,16 @@ describe('CompactSceneGraph — pages', () => {
   it('reads each cold page directory once across node-page lookups', () => {
     const { doc, sent } = client(serverState(['p', 'q']));
     new CompactSceneGraph(doc, 'p').addNode(createTestNode('rect'), null);
-    const onQ = createTestNode('rect');
+    const onQ = { ...createTestNode('rect'), name: 'display-name' };
     new CompactSceneGraph(doc, 'q').addNode(onQ, null);
     const server = serverState(['p', 'q']);
     for (const [seq, batch] of sent.entries()) applyOps(server, batch, seq + 2);
     const lazy = CompactDocument.fromSnapshot(encodeSnapshot(server));
     const reader = (lazy as unknown as { snapshot: { createPageNodeLookup(pageId: string): unknown } }).snapshot;
     const directory = vi.spyOn(reader, 'createPageNodeLookup');
+    expect(lazy.mayContainNode('display-name')).toBe(false);
+    expect(lazy.mayContainNode(onQ.id)).toBe(true);
+    expect(lazy.isPageLoaded('q')).toBe(false);
     for (let i = 0; i < 3; i++) expect(lazy.createNodePageLookup()('absent')).toBeNull();
     expect(directory).toHaveBeenCalledTimes(2);
     expect(lazy.isPageLoaded('q')).toBe(false);

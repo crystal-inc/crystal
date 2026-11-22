@@ -1,6 +1,7 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import {
+  VariantLayerIndex,
   componentNodeAddressKey,
   visitSceneHierarchy,
   isComponentSourcePlacementChange,
@@ -48,7 +49,7 @@ interface PageComponentIndex {
   readonly componentSetIds: Set<string>;
   readonly componentSetIdByVariantId: Map<string, string>;
   readonly variantIdsByComponentSetId: Map<string, Set<string>>;
-  readonly layerNodeIdByVariantIdAndPath: Map<string, Map<string, string>>;
+  readonly layerNodeIdByVariantIdAndPath: Map<string, VariantLayerIndex<string>>;
   readonly indexedByNodeId: Map<string, IndexedNode>;
   readonly instanceComponentSetIdByNodeId: Map<string, string>;
 }
@@ -218,7 +219,7 @@ export class ComponentRegistry
         layerNodeIdByVariantIdAndPath: new Map(
           [...page.layerNodeIdByVariantIdAndPath].map(([id, layers]) => [
             id,
-            new Map(layers),
+            layers.copy(),
           ]),
         ),
         indexedByNodeId: new Map(),
@@ -317,6 +318,23 @@ export class ComponentRegistry
       .get(address.variantId)
       ?.get(layerPathKey(address.layerPath));
     return nodeId === undefined ? undefined : page.graph.getNode(nodeId);
+  }
+
+  alternateVariantLayers(address: ComponentVariantAddress) {
+    const page = this.pages.get(address.pageId);
+    if (
+      page?.componentSetIdByVariantId.get(address.variantId) !==
+      address.componentSetId
+    )
+      return;
+    const layers = page.layerNodeIdByVariantIdAndPath.get(address.variantId);
+    if (!layers?.hasSharedPaths) return;
+    return function* (path: readonly string[]) {
+      for (const id of layers.alternates(layerPathKey(path))) {
+        const node = page.graph.getNode(id);
+        if (node) yield node;
+      }
+    };
   }
 
   getInstances(
@@ -668,9 +686,9 @@ export class ComponentRegistry
       const byPath = getOrCreate(
         page.layerNodeIdByVariantIdAndPath,
         layer.variantId,
-        () => new Map(),
+        () => new VariantLayerIndex<string>(),
       );
-      byPath.set(layer.pathKey, node.id);
+      byPath.add(layer.pathKey, node.id);
     }
 
     const instanceComponentSetId = node.components.instance?.componentSetId;
@@ -718,12 +736,9 @@ export class ComponentRegistry
       const byPath = page.layerNodeIdByVariantIdAndPath.get(
         indexed.layer.variantId,
       );
-      if (byPath?.get(indexed.layer.pathKey) === nodeId) {
-        byPath.delete(indexed.layer.pathKey);
-        if (byPath.size === 0) {
-          page.layerNodeIdByVariantIdAndPath.delete(indexed.layer.variantId);
-        }
-      }
+      byPath?.remove(indexed.layer.pathKey, nodeId);
+      if (byPath?.size === 0)
+        page.layerNodeIdByVariantIdAndPath.delete(indexed.layer.variantId);
     }
     if (indexed.instanceComponentSetId) {
       page.instanceComponentSetIdByNodeId.delete(nodeId);

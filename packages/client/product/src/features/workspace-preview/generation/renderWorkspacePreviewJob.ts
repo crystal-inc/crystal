@@ -2,6 +2,7 @@ import type { ViewportState } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraphLike } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
 import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
+import { sceneTextWorkingBytes } from '@repo/renderer/render-core/readback/export/textWorkingBytes';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import type { prepareCandidateRenderGeometryReadWithMetrics } from '@repo/renderer/render-core/candidateRenderGeometry';
 import { capturePreparedScene } from '@repo/renderer/render-core/capture';
@@ -256,6 +257,8 @@ export async function renderPreviewPage({
         dpr: 1,
         background: format === 'png' ? 0 : cssToRgb24(background),
         format,
+        // A region lays out every text of the page, past the default's ~500 paragraphs.
+        textWorkingBytes: sceneTextWorkingBytes(page.sceneGraph),
       },
       signal,
     });

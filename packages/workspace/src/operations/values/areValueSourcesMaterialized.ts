@@ -1,7 +1,7 @@
 import { jsonEqual } from '@repo/engine/compact';
 import type { BaseNode } from '@repo/engine/nodes';
 import { planEditIntents } from '@repo/engine/operations';
-import { hasUnpublishedTransactions, resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
+import { resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
 import { bindingTargetKey, type TokenResolutionSnapshot } from '@repo/engine/tokens';
 import { compositeSourceKey } from './compositeSourceKey';
 import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
@@ -27,7 +27,7 @@ export function areValueSourcesMaterialized(
   nodes: Iterable<{ node: BaseNode; pageId: string }>,
 ): boolean {
   // Raw sync writes can reach the scene before the binding index sees them.
-  if (hasUnpublishedTransactions(doc.ydoc) || doc.compactDocument?.hasUnpublishedChanges) return false;
+  if (doc.hasUnpublishedChanges) return false;
   const snapshotFor = createNodeAwareResolutionReader(doc, { kind: 'canonical' });
   const baseFontSize = doc.tokenStore.getBaseFontSize();
   for (const { node, pageId } of nodes) {

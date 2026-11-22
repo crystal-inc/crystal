@@ -1,3 +1,4 @@
+import type { BaseNode } from '@repo/engine/nodes';
 import type {
   ComponentIndexChange,
   SceneGraphLike,
@@ -14,6 +15,11 @@ export interface SceneDependencies {
   readonly nodes: Set<string>;
   /** Roots whose whole subtree was read, so a node added or moved under one counts. */
   readonly subtreeRoots: Set<string>;
+  /** Covered roots whose members were not listed: a removal or move out is
+   * traced through the scene as it was before the batch
+   * (`wasUnderCoveredRoot`), and a component change reaching an instance under
+   * them counts. */
+  readonly structureSubtrees: Set<string>;
   /** Parents whose direct child list was read; `null` is the page's root list. */
   readonly childLists: Set<string | null>;
   /** Instances resolved through a component source, and the sets they render. */
@@ -27,6 +33,7 @@ export function createSceneDependencies(): SceneDependencies {
   return {
     nodes: new Set(),
     subtreeRoots: new Set(),
+    structureSubtrees: new Set(),
     childLists: new Set(),
     instances: new Set(),
     componentSets: new Set(),
@@ -48,27 +55,10 @@ export function addSceneNodeDependency(
   }
 }
 
-/** Record a whole subtree read: its members (so a removal or move out counts),
- * the instances in it, and its root (so an addition or move in counts). */
-export function addSceneSubtreeDependency(
-  graph: SceneGraphLike,
-  dependencies: SceneDependencies,
-  rootId: string,
-): void {
-  dependencies.subtreeRoots.add(rootId);
-  const pending = [rootId];
-  while (pending.length > 0) {
-    const id = pending.pop()!;
-    addSceneNodeDependency(graph, dependencies, id);
-    for (const child of graph.getChildIds(id))
-      if (!dependencies.nodes.has(child)) pending.push(child);
-  }
-}
-
 /**
  * A resolved target reads its own node, its ancestor chain (world placement,
  * clips, inherited Token Themes), a container's subtree (style membership and
- * descendants' paint) and, inside an instance, the component source that
+ * descendants' paint, covered by its root) and, inside an instance, the component source that
  * instance renders. Siblings and unrelated subtrees never reach it.
  */
 export function collectSceneTargetDependencies(
@@ -80,8 +70,12 @@ export function collectSceneTargetDependencies(
     const ownId = target.kind === 'node' ? target.nodeId : target.instanceId;
     if (target.kind === 'node') {
       const node = graph.getNode(target.nodeId);
-      if (node?.components.children || graph.getChildIds(target.nodeId).length)
-        addSceneSubtreeDependency(graph, dependencies, target.nodeId);
+      // Covered by its root alone: walking the members would cost every
+      // reader the whole subtree on each collection.
+      if (node?.components.children || graph.getChildIds(target.nodeId).length) {
+        dependencies.subtreeRoots.add(target.nodeId);
+        dependencies.structureSubtrees.add(target.nodeId);
+      }
     }
     // The target itself may already be recorded by its own subtree walk; its
     // ancestors still have to be.
@@ -144,6 +138,27 @@ export function isSceneChangeAffected(
 }
 
 /**
+ * Whether any changed node sat under a covered root in `previous`, the scene
+ * before the batch: a removal or a move out of an unlisted subtree leaves no
+ * trace in the scene after it.
+ */
+export function wasUnderCoveredRoot(
+  previous: ReadonlyMap<string, BaseNode>,
+  dependencies: SceneDependencies,
+  changedIds: Iterable<string>,
+): boolean {
+  const roots = dependencies.structureSubtrees;
+  for (const id of changedIds) {
+    let parentId = previous.get(id)?.parentId ?? null;
+    while (parentId !== null) {
+      if (roots.has(parentId)) return true;
+      parentId = previous.get(parentId)?.parentId ?? null;
+    }
+  }
+  return false;
+}
+
+/**
  * Whether a component-index change can move a read: it names a set an instance
  * renders or a listed instance, rebuilds a page while instances are read, or
  * changes a component set itself while the set list is read. Nested consumers
@@ -152,10 +167,30 @@ export function isSceneChangeAffected(
  */
 export function isComponentChangeAffected(
   doc: WorkspaceDoc,
+  graph: SceneGraphLike,
   dependencies: SceneDependencies,
   change: ComponentIndexChange,
 ): boolean {
-  const { instances, componentSets } = dependencies;
+  const { instances, componentSets, structureSubtrees } = dependencies;
+  if (structureSubtrees.size > 0) {
+    if (change.nodeIds === undefined) return true;
+    // A node changed under a covered root already reached the reader through
+    // the graph; here only an instance a component source change reaches does.
+    const covered: SceneDependencies = {
+      ...dependencies,
+      nodes: new Set(),
+      childLists: new Set(),
+    };
+    if (
+      (change.componentSetIds.size > 0 || change.dependentInstances) &&
+      isSceneChangeAffected(
+        graph,
+        covered,
+        doc.componentRegistry.affectedInstances(change).map(({ nodeId }) => nodeId),
+      )
+    )
+      return true;
+  }
   if (dependencies.componentSetList) {
     if (change.nodeIds === undefined) return true;
     for (const id of change.nodeIds)

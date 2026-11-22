@@ -5,16 +5,48 @@ import {
   createTestComponentIndex,
 } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
+import { ComponentRegistry } from '@repo/workspace';
 import {
   LocalScene,
+  componentLayerId,
+  resolveInstanceLayer,
   nodeSceneTarget,
   resolveSceneTarget,
 } from '@repo/engine/scene';
 import { drawnSceneRead } from '../../src/interactions/helpers/drawnSceneRead';
 import { makeHarness } from '../interactions/_selectionHarness';
 import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
+import { projectedComponentIndex } from '../../src/rendering/helpers/projectedComponentIndex';
 
 describe('effectiveSceneGraph enumeration', () => {
+  it('uses the visible shared layer and its projected geometry when the preferred source is hidden', () => {
+    const graph = createStandaloneSceneGraph();
+    const components = new ComponentRegistry();
+    const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+    const set = createTestNode('frame', { componentSet: { defaultVariantId: variant.id, variantAxes: [] } });
+    const instance = createTestNode('frame', { instance: { componentSetId: set.id, variantId: variant.id } });
+    const id = componentLayerId('shared');
+    const visible = createTestNode('rect', { componentLayer: { id } });
+    const hidden = createTestNode('rect', { componentLayer: { id } });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(visible, variant.id);
+    graph.addNode(hidden, variant.id);
+    graph.addNode(instance);
+    const pageId = 'page';
+    components.rebuildPage(pageId, graph);
+    const local = new LocalScene(graph);
+    const owner = local.forOwner(Symbol('preview'));
+    owner.setHidden(hidden.id, true);
+    owner.overrideNode(visible.id, { transform: { x: 37 } });
+    const view = effectiveSceneGraph(graph, local);
+    const read = { pageId, graph: view, components: projectedComponentIndex(pageId, view, components) };
+    const target = resolveInstanceLayer({ ...read, instanceId: instance.id, layerPath: [id] });
+    expect(target?.sourceNode.id).toBe(visible.id);
+    expect(target?.worldAffine.tx).toBe(37);
+    graph.destroy();
+  });
+
   it('uses the same effective values as point reads, including previews and ghosts', () => {
     const graph = createStandaloneSceneGraph();
     const original = createNode('frame');

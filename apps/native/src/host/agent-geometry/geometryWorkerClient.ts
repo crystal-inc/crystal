@@ -58,6 +58,11 @@ interface Job {
  * failure or a worker reporting untrustworthy state retires it: a domain error
  * or an abandoned request leaves it warm.
  */
+/** How long a new worker may take to load before it counts as failed. */
+const STARTUP_TIMEOUT_MS = 5_000;
+/** How long a cancelled job may keep the worker before it is retired. */
+const ABANDON_GRACE_MS = 5_000;
+
 export function createGeometryWorkerClient(
   start: () => GeometryWorkerPort,
   capture: typeof captureNativeGeometryFonts,
@@ -90,11 +95,17 @@ export function createGeometryWorkerClient(
   }
   function connect(): Replica {
     const target: Replica = { port: start(), ready: false, cursor: null };
+    // A worker whose module never loads may report nothing at all.
+    const startup = setTimeout(() => {
+      if (!target.ready)
+        broken(target, new Error('Geometry worker did not start'));
+    }, STARTUP_TIMEOUT_MS);
     target.port.onmessage = ({ data }) => {
       if (replica !== target) return;
       if (data.type === 'ready') {
         if (target.ready) return;
         target.ready = true;
+        clearTimeout(startup);
         const onReady = target.onReady;
         target.onReady = undefined;
         onReady?.();
@@ -154,9 +165,17 @@ export function createGeometryWorkerClient(
         complete();
       };
       // Answer the caller now; the worker stays busy until it acknowledges.
+      // One that never does would hold every later job behind it: past a
+      // grace period it is retired and the queue moves on to a fresh one.
       const abandon = (complete: () => void) => {
         settle(complete);
-        if (target) post(target, { type: 'cancel', id: job.id });
+        if (!target) return;
+        const worker = target;
+        post(worker, { type: 'cancel', id: job.id });
+        setTimeout(() => {
+          if (active === job)
+            broken(worker, new Error('Geometry worker did not release a cancelled job'));
+        }, ABANDON_GRACE_MS);
       };
       const job: Job = {
         id: ++sequence,
@@ -211,8 +230,14 @@ export function createGeometryWorkerClient(
               return;
             case 'error':
               if (data.fatal) retire();
+              // A fatal error is the worker failing, not the request: the
+              // caller can still measure on its own thread.
               settle(() =>
-                reject(new LocalAgentEditorRequestError(data.code, data.detail)),
+                reject(
+                  data.fatal
+                    ? new Error(`Geometry worker failed: ${data.detail}`)
+                    : new LocalAgentEditorRequestError(data.code, data.detail),
+                ),
               );
               finished(job);
               return;

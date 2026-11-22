@@ -57,9 +57,9 @@ pub(crate) struct AnimationPacing {
     wake: Sender<Msg>,
 }
 
-/// Unresolved drawables a FRESH frame keeps waiting behind. Core Animation can
-/// keep a drawable's callback past a resize or visibility change; without
-/// expiry fresh input would wait on it forever (~6 vsyncs at 60 Hz).
+/// How long an unresolved drawable holds back any frame. Core Animation can keep
+/// a drawable's callback past a resize or visibility change; without expiry the
+/// loop would wait on it forever (~6 vsyncs at 60 Hz).
 const STALE_DRAWABLE: Duration = Duration::from_millis(100);
 /// Unresolved submissions tracked at once; older ones are taken as resolved.
 const MAX_TRACKED_SUBMISSIONS: usize = 16;
@@ -98,20 +98,16 @@ impl Credits {
         now: Instant,
         stale_after: Duration,
     ) -> FrameAdmission {
-        // The render thread submits in ordinal order. Fresh input can start once
+        // The render thread submits in ordinal order. A frame can start once
         // the oldest of the newest `window` submissions expires or resolves.
         let Some(at) = self.unresolved.values().rev().nth(demand.window() - 1) else {
             return FrameAdmission::Ready(demand);
         };
-        if demand == FrameDemand::Fresh {
-            let deadline = *at + stale_after;
-            if now < deadline {
-                FrameAdmission::WaitUntil(deadline)
-            } else {
-                FrameAdmission::Ready(demand)
-            }
+        let deadline = *at + stale_after;
+        if now < deadline {
+            FrameAdmission::WaitUntil(deadline)
         } else {
-            FrameAdmission::Wait
+            FrameAdmission::Ready(demand)
         }
     }
 }
@@ -299,9 +295,9 @@ mod tests {
     }
 
     /// A drawable whose callback never arrives (held past a resize) stops
-    /// holding back fresh input once stale; owed work keeps waiting for it.
+    /// holding back any frame once stale: owed tiles and animations resume too.
     #[test]
-    fn fresh_input_waits_for_held_drawables_only_until_they_go_stale() {
+    fn every_demand_waits_for_held_drawables_only_until_they_go_stale() {
         let start = Instant::now();
         let mut credits = Credits::default();
         let stale = Duration::from_millis(100);
@@ -317,10 +313,16 @@ mod tests {
             credits.admission(FrameDemand::Fresh, deadline, stale),
             FrameAdmission::Ready(FrameDemand::Fresh)
         );
-        assert_eq!(
-            credits.admission(FrameDemand::Clock, deadline, stale),
-            FrameAdmission::Wait
-        );
+        for demand in [FrameDemand::Clock, FrameDemand::Continuation] {
+            assert!(matches!(
+                credits.admission(demand, start + stale, stale),
+                FrameAdmission::WaitUntil(_)
+            ));
+            assert_eq!(
+                credits.admission(demand, start + stale + stale + stale, stale),
+                FrameAdmission::Ready(demand)
+            );
+        }
     }
 
     #[test]

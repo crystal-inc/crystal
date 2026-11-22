@@ -2422,6 +2422,34 @@ describe('SelectionHandler Auto Layout spacing', () => {
     t.handler.destroy();
   });
 
+  it('does not let a label that yields to the content under it outrank a spacing knob', async () => {
+    const t = spacing();
+    t.graph.addNode(
+      { ...createNode('frame', { transform: { x: 0, y: 0, width: 50, height: 50 } }), id: 'other' },
+      null,
+    );
+    const originalPlugin = t.ctx.getPlugin;
+    t.ctx.getPlugin = (name) =>
+      name === 'containerLabels'
+        ? ({ hitTestLabel: () => 'other', hitTestLabelDistance: () => 0 } as never)
+        : originalPlugin(name);
+    // Off the knob centre but within its reach, so a label at distance 0
+    // would otherwise be the nearer target.
+    let press: { x: number; y: number } | null = null;
+    // Away from the frame's left edge, where its resize handle would win.
+    for (let dy = -8; dy <= 8 && !press; dy++)
+      for (let dx = -2; dx <= 6 && !press; dx++) {
+        const point = { x: 410 + dx, y: 500 + dy };
+        const hit = resolveAutoLayoutCanvasState(t.ctx, point)?.editHit;
+        if (hit?.handle.id === 'padding:left' && hit.distancePx > 0 && hit.knobDistancePx <= 8)
+          press = point;
+      }
+    expect(press).not.toBeNull();
+    await send(t, 'pointerdown', press!.x, press!.y);
+    expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe('padding:left');
+    t.handler.destroy();
+  });
+
   function spacing(
     gap = 20,
     direction: 'horizontal' | 'vertical' = 'horizontal',

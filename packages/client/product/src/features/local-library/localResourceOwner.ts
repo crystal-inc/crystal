@@ -1,6 +1,7 @@
 import { createCacheScope, devTrace, sha256 } from '@repo/shared';
 import {
-  nodeSurfaceImageSources,
+  nodeSurfaceImageUses,
+  type ImageBodyUse,
   scanTextNodeFontUsages,
   type UsedFontUsage,
   type BaseNode,
@@ -93,7 +94,7 @@ const imageComponents = new Set<keyof NodeComponents>([
 interface DirtyResources {
   text: boolean;
   image: boolean;
-  previousImages?: readonly string[];
+  previousImages?: ReadonlyMap<string, ImageBodyUse>;
 }
 /** Incremental resource admission for one exact native document. Pending nodes are canonical unfinished work. */
 export function createLocalResourceOwner(
@@ -118,7 +119,6 @@ export function createLocalResourceOwner(
   let disposed = false,
     initialized = false;
   let preparing: Promise<void> | null = null;
-  let importedPlaceholders: ReadonlySet<string> | undefined;
   let initialAttach = true;
   const attach = () => {
     const current = new Set(doc.getPages().map((page) => page.id));
@@ -153,7 +153,7 @@ export function createLocalResourceOwner(
             previousImages: previous?.image
               ? previous.previousImages
               : image && change.previous
-                ? nodeSurfaceImageSources(change.previous)
+                ? nodeSurfaceImageUses(change.previous)
                 : undefined,
           });
         }
@@ -323,13 +323,14 @@ export function createLocalResourceOwner(
       else for (const font of resources) doc.addFont(font);
     }
   };
-  const checkImages = async (node: BaseNode, previous?: readonly string[]) => {
-    const retained = previous && new Set(previous);
-    for (const id of nodeSurfaceImageSources(node)) {
-      if (id.startsWith('data:') || retained?.has(id)) continue;
+  const checkImages = async (node: BaseNode, previous?: ReadonlyMap<string, ImageBodyUse>) => {
+    const uses = nodeSurfaceImageUses(node);
+    if (!uses) return;
+    for (const [id, use] of uses) {
+      if (id.startsWith('data:') || previous?.get(id) === use) continue;
       if (
         !(await doc.loadImage(id)) &&
-        (!importedPlaceholders?.has(id) || doc.hasImage(id))
+        !doc.isImportedImagePlaceholder(id, use)
       ) {
         throw new LocalResourceUnavailableError(
           'A required image is missing from this local file. Restore a recovery copy or import the original image again.',
@@ -339,12 +340,6 @@ export function createLocalResourceOwner(
   };
   return {
     pending,
-    acceptImportedPlaceholders(keys: ReadonlySet<string>) {
-      importedPlaceholders = keys;
-      return () => {
-        if (importedPlaceholders === keys) importedPlaceholders = undefined;
-      };
-    },
     /** Deliberate import/recovery audit, never part of an ordinary reopen. */
     auditExisting() {
       attach();

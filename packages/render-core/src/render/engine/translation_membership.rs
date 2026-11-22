@@ -11,9 +11,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
+use crate::scene::shapes_pool::ShapesPool;
 
-/// Owner: `RenderState`. Valid while the pool's scene revision and the
+/// Owner: `RenderState`. Valid while the pool's child membership and the
 /// modifiers' membership revision hold (both monotonic on the live state).
 /// Capacity: one set, replaced on change.
 #[derive(Default)]
@@ -28,7 +28,7 @@ impl TranslatedSubtrees {
     /// The moved ids for the live `pool` and `modifiers`. Callers must pass
     /// the render state's own pool and modifiers: the key is their revisions.
     pub(super) fn get(&mut self, pool: &ShapesPool, modifiers: &Modifiers) -> Arc<HashSet<u32>> {
-        let key = (pool.scene_revision(), modifiers.membership_revision());
+        let key = (pool.child_membership_revision(), modifiers.membership_revision());
         if self.key != Some(key) {
             self.ids = Arc::new(walk(pool, modifiers));
             self.key = Some(key);
@@ -96,5 +96,36 @@ mod tests {
         modifiers.clean();
         assert!(cache.get(&pool, &modifiers).is_empty());
         assert_eq!(cache.walks(), 4);
+    }
+
+    #[test]
+    fn agent_edits_reuse_the_dragged_subtree_until_its_members_change() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(1, ROOT_PARENT));
+        pool.upsert(shape(2, ROOT_PARENT));
+        for id in 3..=10_002 {
+            pool.upsert(shape(id, 1));
+        }
+        let mut modifiers = Modifiers::new();
+        modifiers.set_translation_group(&[1], 0., 0.);
+        let mut cache = TranslatedSubtrees::default();
+        assert_eq!(cache.get(&pool, &modifiers).len(), 10_001);
+        for i in 0..20 {
+            let mut edit = shape(3 + i, 1);
+            edit.opacity = 0.5;
+            pool.upsert(edit);
+            modifiers.update_translation_group(i as f32, 0.);
+            assert_eq!(cache.get(&pool, &modifiers).len(), 10_001);
+        }
+        assert!(pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
+        assert_eq!(cache.get(&pool, &modifiers).len(), 10_001);
+        assert_eq!(cache.walks(), 1);
+        pool.upsert(shape(3, 2));
+        assert!(!cache.get(&pool, &modifiers).contains(&3));
+        pool.remove(4);
+        assert!(!cache.get(&pool, &modifiers).contains(&4));
+        pool.clear();
+        pool.upsert(shape(1, ROOT_PARENT));
+        assert_eq!(*cache.get(&pool, &modifiers), HashSet::from([1]));
     }
 }

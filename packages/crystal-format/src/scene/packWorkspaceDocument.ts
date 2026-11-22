@@ -31,7 +31,15 @@ export async function packWorkspaceDocument(
     if (!alias) {
       alias = digest;
       let suffix = 0;
-      while (reserved.has(alias)) alias = `embedded-${digest}-${++suffix}`;
+      while (reserved.has(alias)) {
+        const stored = images.get(alias);
+        if (
+          stored?.length === bytes.length &&
+          computeImageHash(stored) === digest
+        )
+          break;
+        alias = `embedded-${digest}-${++suffix}`;
+      }
       reserved.add(alias);
       byDigest.set(digest, alias);
     }

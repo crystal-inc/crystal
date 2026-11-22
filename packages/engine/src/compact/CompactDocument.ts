@@ -532,21 +532,33 @@ export class CompactDocument {
     return page;
   }
 
-  /** Page ownership for one synchronous read. Loaded nodes use the placement index.
-   * For a cold reference CDS2 has per-page string tables, but no global row directory:
-   * resolve row ownership without hydrating pages that merely reference the ID. */
-  createNodePageLookup(): (id: string) => string | null {
+  private *coldPagesContainingNode(id: string): Generator<string> {
     const snapshot = this.snapshot;
+    if (!snapshot) return;
+    for (const pageId of snapshot.pageIds) {
+      if (snapshot.isLoaded(pageId)) continue;
+      let ownsNode = this.coldPageLookups.get(pageId);
+      if (!ownsNode) {
+        ownsNode = snapshot.createPageNodeLookup(pageId);
+        this.coldPageLookups.set(pageId, ownsNode);
+      }
+      if (ownsNode(id)) yield pageId;
+    }
+  }
+
+  /** A cold row may be deleted. Callers that can decline on a possible match need not decode its page. */
+  mayContainNode(id: string): boolean {
+    if (this.isLive('node', id)) return true;
+    if (!this.snapshot || this.nodeParent.has(id)) return false;
+    return !this.coldPagesContainingNode(id).next().done;
+  }
+
+  /** Page ownership for one synchronous read. Loaded nodes use the placement index.
+   * Resolve cold row ownership without hydrating pages that merely reference the ID. */
+  createNodePageLookup(): (id: string) => string | null {
     return (id) => {
-      if (!this.nodeParent.has(id) && snapshot) {
-        for (const pageId of snapshot.pageIds) {
-          if (snapshot.isLoaded(pageId)) continue;
-          let ownsNode = this.coldPageLookups.get(pageId);
-          if (!ownsNode) {
-            ownsNode = snapshot.createPageNodeLookup(pageId);
-            this.coldPageLookups.set(pageId, ownsNode);
-          }
-          if (!ownsNode(id)) continue;
+      if (!this.nodeParent.has(id) && this.snapshot) {
+        for (const pageId of this.coldPagesContainingNode(id)) {
           this.loadPage(pageId);
           if (this.nodeParent.has(id)) break;
         }

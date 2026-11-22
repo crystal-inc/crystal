@@ -26,7 +26,11 @@ vi.mock(
     ...(await importOriginal<
       typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
     >()),
-    useWorkspaceDoc: () => ({ getPages: () => [] }),
+    useWorkspaceDoc: () => ({
+      getPages: () => [],
+      getPage: () => undefined,
+      createNodePageLookup: () => () => [],
+    }),
   }),
 );
 

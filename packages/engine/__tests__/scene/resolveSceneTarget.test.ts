@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { nodeLocalAffine, nodeWorldAffine } from '../../src/geometry';
 import type { ComponentIndexReader } from '../../src/scene/ComponentIndexReader';
+import { componentLayerId } from '../../src/scene/componentIdentity';
+import { resolveInstanceTree } from '../../src/scene/resolvedInstanceTree';
 import {
   resolveSceneTarget,
   resolveSceneTargets,
@@ -103,6 +105,47 @@ describe('resolveSceneTarget', () => {
       components: { transform: { width: 240, height: 120, rotation: 25 } },
     });
     expect(resolved?.worldAffine).toEqual(nodeLocalAffine(resolved!.node));
+  });
+
+  it('resolves shared paths and preserves the order of their logical and physical children', () => {
+    const graph = createStandaloneSceneGraph();
+    const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    const addLayer = (parent: string, id: string) => {
+      const layer = createTestNode('frame', { componentLayer: { id: componentLayerId(id) } });
+      graph.addNode(layer, parent);
+      return layer;
+    };
+    const first = addLayer(variant.id, 'shared');
+    const second = addLayer(variant.id, 'shared');
+    const firstLeaf = addLayer(first.id, 'leaf');
+    const secondLeaf = addLayer(second.id, 'leaf');
+    const unique = addLayer(second.id, 'unique');
+    const instance = createNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+    });
+    graph.addNode(instance);
+    const input = { pageId: 'page', graph, components: createTestComponentIndex(graph) };
+    const targets = [['shared'], ['shared', 'leaf'], ['shared', 'unique']].map((layerPath) => ({
+      kind: 'instance-layer' as const, instanceId: instance.id, layerPath: layerPath.map(componentLayerId),
+    }));
+    expect(resolveSceneTargets({ ...input, targets }).map((match) => match.sourceNode.id))
+      .toEqual([first.id, firstLeaf.id, unique.id]);
+    expect(resolveSceneTarget({ ...input, target: targets[2]! })?.sourceNode.id).toBe(unique.id);
+    const tree = resolveInstanceTree({ ...input, instanceId: instance.id })!;
+    const copies = tree.hierarchy.childrenOf(tree.root);
+    for (const copy of copies) {
+      expect(tree.hierarchy.logicalChildrenOf(copy).map((child) => child.sourceNode.id))
+        .toEqual([firstLeaf.id, secondLeaf.id, unique.id]);
+    }
+    expect(tree.hierarchy.childrenOf(copies[0]!).map((child) => child.sourceNode.id))
+      .toEqual([firstLeaf.id]);
+    expect(tree.hierarchy.childrenOf(copies[1]!).map((child) => child.sourceNode.id))
+      .toEqual([secondLeaf.id, unique.id]);
   });
 
   it('shares one occurrence projection across a multi-target selection', () => {

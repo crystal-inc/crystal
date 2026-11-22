@@ -81,12 +81,15 @@ impl ScenePresentation {
 impl super::RenderState {
     pub(super) fn discard_direct_paint(&mut self) {
         self.direct_paint_plan = None;
-        self.translation_layer = None;
     }
 
     /// Retained command owners must release stale resources together.
     pub(super) fn invalidate_paint_commands(&mut self) {
         self.discard_direct_paint();
+        self.invalidate_recorded_scene();
+    }
+
+    pub(super) fn invalidate_recorded_scene(&mut self) {
         self.scene_presentation.invalidate();
         self.scene_reveal_region.clear();
     }
@@ -101,8 +104,7 @@ impl super::RenderState {
         if let Some(plan) = &self.direct_paint_plan {
             plan.invalidate_bodies(ids);
         }
-        self.scene_presentation.invalidate();
-        self.scene_reveal_region.clear();
+        self.invalidate_recorded_scene();
     }
 }
 

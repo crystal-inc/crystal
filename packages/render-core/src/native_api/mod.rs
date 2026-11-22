@@ -956,17 +956,17 @@ mod metal_tests {
             let read = scope.spawn(|| {
                 let started = std::time::Instant::now();
                 assert_eq!(host.sample_pixels(0, 0, 1, 1).unwrap().len(), 4);
-                started.elapsed()
+                (started.elapsed(), std::time::Instant::now())
             });
             std::thread::sleep(Duration::from_millis(15));
-            let started = std::time::Instant::now();
             host.read_frame_metrics().unwrap();
-            let served = started.elapsed();
-            let read = read.join().unwrap();
+            let served_at = std::time::Instant::now();
+            let (read, read_at) = read.join().unwrap();
             assert!(read >= Duration::from_millis(60), "the read waited for rest ({read:?})");
+            // Ordering, not a wall-clock bound: a loaded machine slows both replies.
             assert!(
-                served < Duration::from_millis(40),
-                "a message behind a waiting read took {served:?} (read {read:?})"
+                served_at < read_at,
+                "a message behind a waiting read was answered only after it (read {read:?})"
             );
         });
     }

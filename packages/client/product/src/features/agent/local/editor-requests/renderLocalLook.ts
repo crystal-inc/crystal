@@ -154,7 +154,7 @@ export async function renderLocalLook(
   // At the helper's revision the open canvas holds the request; no text is read.
   if (canCapture && request.revision !== undefined) {
     work.start('build', 'sync');
-    const source = revisionSceneSource(canvas, request.revision, request.rootIds, 'exact');
+    const source = revisionSceneSource(canvas, request.revision, request.rootIds, 'exact', LOCAL_LOOK_MAX_NODES);
     const candidate = measureDevWork(
       'agent.look.prepare-live',
       () =>

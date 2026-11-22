@@ -77,6 +77,17 @@ describe('Layers collapse of agent-created containers', () => {
     },
   );
 
+  it('restores a collapsed row when Undo brings its node back', async () => {
+    const { doc, graph } = await mountTree();
+    act(() => doc.ydoc.transact(() => addNest(graph, 'Kept', null), AGENT));
+    expect(visible('Kept card')).toBe(false);
+    await act(() => doc.atomic('Delete', () => graph.removeNode('Kept-board')));
+    expect(visible('Kept board')).toBe(false);
+    await act(() => doc.undo.undo());
+    expect(visible('Kept board')).toBe(true);
+    expect(visible('Kept card')).toBe(false);
+  });
+
   it('keeps user-created containers expanded, as before', async () => {
     const { graph } = await mountTree();
     act(() => addNest(graph, 'User', null));

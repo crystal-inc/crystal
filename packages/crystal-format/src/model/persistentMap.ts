@@ -86,6 +86,9 @@ class MapSnapshot<K, V> implements ReadonlyMap<K, V> {
   private readonly base: ReadonlyMap<K, V>;
   private readonly changes: ReadonlyMap<K, Entry<V>>;
   readonly size: number;
+  /** The snapshot flattened on its first full read: it never changes, so every
+   * later iteration is a native one. */
+  private flat: Map<K, V> | null = null;
 
   constructor(base: ReadonlyMap<K, V>, changes: ReadonlyMap<K, Entry<V>>, size: number) {
     this.base = base;
@@ -94,32 +97,46 @@ class MapSnapshot<K, V> implements ReadonlyMap<K, V> {
   }
 
   get(key: K): V | undefined {
-    return lookup(this.base, this.changes, key);
+    return this.flat ? this.flat.get(key) : lookup(this.base, this.changes, key);
   }
 
   has(key: K): boolean {
+    if (this.flat) return this.flat.has(key);
     const entry = this.changes.get(key);
     return entry ? !entry.removed : this.base.has(key);
   }
 
   forEach(callback: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown): void {
-    for (const [key, value] of this) callback.call(thisArg, value, key, this);
+    this.native().forEach((value, key) => callback.call(thisArg, value, key, this));
   }
 
-  *entries(): MapIterator<[K, V]> {
-    yield* iterate(this.base, this.changes);
+  entries(): MapIterator<[K, V]> {
+    return this.native().entries();
   }
 
-  *keys(): MapIterator<K> {
-    for (const [key] of this.entries()) yield key;
+  keys(): MapIterator<K> {
+    return this.native().keys();
   }
 
-  *values(): MapIterator<V> {
-    for (const [, value] of this.entries()) yield value;
+  values(): MapIterator<V> {
+    return this.native().values();
   }
 
   [Symbol.iterator](): MapIterator<[K, V]> {
     return this.entries();
+  }
+
+  private native(): ReadonlyMap<K, V> {
+    if (this.changes.size === 0) return this.base;
+    if (this.flat) return this.flat;
+    // A native copy of the base, then the changes: a moved key goes last.
+    const flat = new Map(this.base);
+    for (const [key, entry] of this.changes) {
+      if (entry.removed || entry.moved) flat.delete(key);
+      if (!entry.removed) flat.set(key, entry.value);
+    }
+    this.flat = flat;
+    return flat;
   }
 }
 

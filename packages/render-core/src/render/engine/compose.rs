@@ -1165,6 +1165,7 @@ fn ensure_direct_paint_plan(state: &mut RenderState) {
         .as_ref()
         .is_none_or(|plan| plan.key != key)
     {
+        let older = state.direct_paint_plan.take();
         let candidates_start = crate::metrics::now();
         let moving = state.translated_subtrees.get(&state.pool, &state.modifiers);
         let region = query_paint_region_including(
@@ -1178,9 +1179,10 @@ fn ensure_direct_paint_plan(state: &mut RenderState) {
         let tree_start = crate::metrics::now();
         let mut paint = crate::render::paint::ViewportPaintPlan::new(&relevant, &state.pool);
         paint.sampling_outset = sampling_outset;
+        if let Some(older) = older {
+            paint.adopt_retained(older.paint);
+        }
         crate::metrics::with_metrics(|m| m.direct_tree_us = crate::metrics::elapsed_us(tree_start));
-        let previous = state.translation_layer.take();
-        state.translation_layer = super::translation_damage::TranslationLayer::prepare(state, &relevant, previous);
         state.direct_paint_plan = Some(DirectPaintPlan { key, paint });
         crate::metrics::with_metrics(|m| m.direct_plan_builds = 1);
     }
@@ -1230,8 +1232,6 @@ fn paint_direct_scene(
     let program_frame = state.program_frame();
     let RenderState {
         screen,
-        ctx,
-        budget,
         pool,
         modifiers,
         assets,
@@ -1239,7 +1239,6 @@ fn paint_direct_scene(
         text_override_layout,
         variant_bounds,
         direct_paint_plan,
-        translation_layer,
         programs,
         program_effect_frame_bakes,
         program_effect_occurrences,
@@ -1266,23 +1265,6 @@ fn paint_direct_scene(
         .with_occurrence_bakes(program_effect_occurrences)
         .with_live_content(program_live_content);
     let plan = &direct_paint_plan.as_ref().expect("direct paint plan must exist").paint;
-    if output.is_none() && reveal.is_none() && !has_scratch {
-        if let Some(layer) = translation_layer.as_mut() {
-            let painted = layer.compose(
-                screen, ctx, *budget, &vp, lod, fast_mode, pool, modifiers,
-                |canvas, damage_world| crate::render::paint::paint_viewport_region(
-                    canvas, pool, modifiers, &vp, &images, &instances, &text, &programs,
-                    lod, fast_mode, plan, None, damage_world,
-                ),
-            );
-            if painted {
-                return Some(0);
-            }
-            // Allocation refusal or unrepresentable coordinates: the direct painter
-            // remains authoritative for the rest of this plan's lifetime.
-            *translation_layer = None;
-        }
-    }
     // Canonical tiles render onto transparency, then compose over the page.
     // Direct presentation uses the same isolated scene for drags, reveals
     // and release. Root blends and backdrop filters only sample scene content.
@@ -2047,6 +2029,23 @@ fn paint_filtered_batch(
 }
 
 impl DirectPaintPlan {
+    /// Keep this plan's traversal across a scene edit the caller has proven
+    /// leaves its relevant set and bleed bucket alone: it was current before
+    /// the edit and no node entered or left a tile. The retained program then
+    /// refreshes only the edited nodes.
+    pub(super) fn keep_across_edit(
+        &mut self,
+        previous: u64,
+        pool: &ShapesPool,
+        grid: &TileGrid,
+        ids: impl IntoIterator<Item = u32>,
+    ) {
+        if self.key.scene == previous && self.key.grid == grid.membership_revision() {
+            self.key.scene = pool.scene_revision();
+            self.paint.keep_across_edit(previous, self.key.scene, ids);
+        }
+    }
+
     pub(super) fn invalidate_bodies(&self, ids: impl IntoIterator<Item = u32>) {
         self.paint.invalidate_bodies(ids);
     }

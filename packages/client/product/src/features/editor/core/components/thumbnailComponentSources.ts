@@ -114,6 +114,7 @@ export function thumbnailComponentSources(
     getComponentSet: (address) => index.getComponentSet(address),
     getVariant: (address) => index.getVariant(address),
     getVariantLayer: (address) => index.getVariantLayer(address),
+    alternateVariantLayers: (address) => index.alternateVariantLayers?.(address),
     getInstances: (address) => index.getInstances(address),
   };
 }

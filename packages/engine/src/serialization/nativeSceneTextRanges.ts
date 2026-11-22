@@ -2,13 +2,14 @@ import type { BaseNode } from '../nodes/types';
 import type { InstancePropertyOverride } from '../scene/componentIdentity';
 import type { SceneGraph } from '../scene/SceneGraph';
 import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
+import { VariantLayerIndex } from '../scene/VariantLayerIndex';
 import { mapInstanceTextRange } from '../scene/mapInstanceTextRange';
 
 const SNAPSHOT_PAGE = 'native-text-ranges';
 
 /** The complete portable graph contains its component dependency closure. */
 function snapshotComponents(graph: SceneGraph): ComponentIndexReader {
-  const layers = new Map<string, Map<string, BaseNode>>();
+  const layers = new Map<string, VariantLayerIndex<BaseNode>>();
   const componentSet = (id: string) => {
     const node = graph.getNode(id);
     return node?.components.componentSet ? node : undefined;
@@ -19,6 +20,27 @@ function snapshotComponents(graph: SceneGraph): ComponentIndexReader {
       ? node
       : undefined;
   };
+  function variantLayers(componentSetId: string, variantId: string) {
+    if (!variant(componentSetId, variantId)) return undefined;
+    let index = layers.get(variantId);
+    if (!index) {
+      index = new VariantLayerIndex<BaseNode>();
+      const stack: { node: BaseNode; path: string[] }[] = graph
+        .getChildren(variantId)
+        .map((node) => ({ node, path: [] }));
+      while (stack.length > 0) {
+        const current = stack.pop()!;
+        const path = current.node.components.componentLayer
+          ? [...current.path, current.node.components.componentLayer.id]
+          : current.path;
+        index.add(JSON.stringify(path), current.node);
+        for (const node of graph.getChildren(current.node.id))
+          stack.push({ node, path });
+      }
+      layers.set(variantId, index);
+    }
+    return index;
+  }
   return {
     resolveComponentSet: ({ nodeId }) => {
       const node = componentSet(nodeId);
@@ -29,26 +51,11 @@ function snapshotComponents(graph: SceneGraph): ComponentIndexReader {
     getComponentSet: ({ nodeId }) => componentSet(nodeId),
     getVariant: ({ componentSetId, variantId }) =>
       variant(componentSetId, variantId),
-    getVariantLayer: ({ componentSetId, variantId, layerPath }) => {
-      if (!variant(componentSetId, variantId)) return undefined;
-      let index = layers.get(variantId);
-      if (!index) {
-        index = new Map();
-        const stack: { node: BaseNode; path: string[] }[] = graph
-          .getChildren(variantId)
-          .map((node) => ({ node, path: [] }));
-        while (stack.length > 0) {
-          const current = stack.pop()!;
-          const path = current.node.components.componentLayer
-            ? [...current.path, current.node.components.componentLayer.id]
-            : current.path;
-          index.set(JSON.stringify(path), current.node);
-          for (const node of graph.getChildren(current.node.id))
-            stack.push({ node, path });
-        }
-        layers.set(variantId, index);
-      }
-      return index.get(JSON.stringify(layerPath));
+    getVariantLayer: ({ componentSetId, variantId, layerPath }) =>
+      variantLayers(componentSetId, variantId)?.get(JSON.stringify(layerPath)),
+    alternateVariantLayers: ({ componentSetId, variantId }) => {
+      const index = variantLayers(componentSetId, variantId);
+      return index?.hasSharedPaths ? (path) => index.alternates(JSON.stringify(path)) : undefined;
     },
     getInstances: () => [],
   };

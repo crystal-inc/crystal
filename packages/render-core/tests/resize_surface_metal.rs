@@ -228,7 +228,7 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     use objc2_quartz_core::CAMetalLayer;
     use render_core::native_api::FrameTarget;
     use render_core::platform::metal::{
-        layer_surface_resize, make_context, offscreen_surface, LayerTarget, SendLayer,
+        layer_screen_surface, layer_surface_resize, make_context, LayerTarget, SendLayer,
     };
     use std::cell::Cell;
     use std::rc::Rc;
@@ -237,7 +237,8 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
         eprintln!("no system-default Metal device — skipping resize recovery");
         return;
     };
-    let screen = offscreen_surface(&mut metal.skia, 64, 48).unwrap();
+    // The swapchain-format screen the host renders into: presenting copies it.
+    let screen = layer_screen_surface(&mut metal.skia, 64, 48).unwrap();
     let mut state = RenderState::new(
         metal.skia.clone(),
         screen,
@@ -249,6 +250,8 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     );
     let layer = CAMetalLayer::new();
     layer.setDevice(Some(&metal.device));
+    layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
+    layer.setFramebufferOnly(false);
     layer.setDrawableSize(CGSize::new(64.0, 48.0));
     let fail = Rc::new(Cell::new(true));
     let allocation_fails = fail.clone();
@@ -258,7 +261,7 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
             if allocation_fails.get() {
                 None
             } else {
-                offscreen_surface(ctx, w, h)
+                layer_screen_surface(ctx, w, h)
             }
         }),
     );
@@ -278,7 +281,8 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
         unsafe { SendLayer::new_unchecked(layer.clone()) },
         metal.queue,
     );
-    let acquired = target.begin_frame(&mut metal.skia, &mut state);
+    assert!(target.begin_frame(&mut metal.skia, &mut state));
+    let acquired = target.acquire_presentation(&mut metal.skia, &mut state);
     assert_eq!(
         layer.drawableSize(),
         CGSize::new(64.0, 48.0),
@@ -294,7 +298,8 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     );
     assert_eq!(state.screen_size(), (80, 60));
     assert_eq!(layer.drawableSize(), CGSize::new(80.0, 60.0));
-    let acquired = target.begin_frame(&mut metal.skia, &mut state);
+    assert!(target.begin_frame(&mut metal.skia, &mut state));
+    let acquired = target.acquire_presentation(&mut metal.skia, &mut state);
     assert_eq!(state.screen_size(), (80, 60));
     assert!(acquired, "successful retry must acquire the new-size drawable");
     target.end_frame(&mut metal.skia);
