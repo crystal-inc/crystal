@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { CompactDocument, CompactSceneGraph } from '@repo/engine/compact';
 import { SceneGraph, SceneSchemaError } from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
@@ -7,6 +8,44 @@ import {
 } from '@repo/engine/testing';
 
 describe('independent scene change consumers', () => {
+  it.each(['yjs', 'compact'])(
+    'retains only the first relevant pre-edit value on %s',
+    (kind) => {
+      const doc = new CompactDocument();
+      doc.transact(null, () =>
+        doc.create('page', 'p', {
+          'sys:name': 'Page',
+          'sys:placement': { parentId: null, index: 'a0' },
+        }),
+      );
+      const graph =
+        kind === 'yjs'
+          ? createStandaloneSceneGraph()
+          : new CompactSceneGraph(doc, 'p');
+      const reader = graph.createChangeReader(new Set(['image']));
+      const ordinary = graph.createChangeReader();
+      try {
+        const node = createTestNode('image');
+        graph.addNode(node);
+        graph.updateComponent(node.id, 'image', { src: 'first' });
+        expect(reader.read().get(node.id)?.previous).toBeNull();
+        graph.updateComponent(node.id, 'transform', { x: 10 });
+        expect(reader.read().get(node.id)?.previous).toBeUndefined();
+        graph.updateComponent(node.id, 'image', { src: 'second' });
+        graph.updateComponent(node.id, 'image', { src: 'third' });
+        expect(
+          reader.read().get(node.id)?.previous?.components.image?.src,
+        ).toBe('first');
+        expect(ordinary.read().get(node.id)?.previous).toBeUndefined();
+      } finally {
+        reader.dispose();
+        ordinary.dispose();
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
+
   it('retains precise changes for a slower reader despite another reader and coherent journal drains', () => {
     const graph = createStandaloneSceneGraph();
     const node = { ...createTestNode('rect'), id: 'shared' };

@@ -490,6 +490,11 @@ export class RenderCoreCanvasEngine {
     this.graphBinding.registerAsset(src, bytes);
   }
 
+  /** The original encoded image already held by this renderer, including resolved URLs. */
+  getLoadedImageBytes(src: string): Uint8Array | undefined {
+    return this.graphBinding.getLoadedImageBytes(src);
+  }
+
   init(
     container: HTMLDivElement,
     stateProvider: CanvasStateProvider,

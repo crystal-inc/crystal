@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { pack, unpack } from '../../src/container/container';
+import { MAX_ENTRY_BYTES, pack, unpack } from '../../src/container/container';
 import { collectAssets, restoreAssets } from '../../src/scene/assets';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 
@@ -243,6 +243,13 @@ describe('container', () => {
     });
     expect(() => unpack(zipOf(wrongVersion))).not.toThrow();
     expect(unpack(zipOf(wrongVersion))).toMatchObject({ ok: false });
+  });
+
+  it('fails the export before saving an image that exceeds the v1 reader limit', () => {
+    const bytes = new Uint8Array(MAX_ENTRY_BYTES + 1);
+    expect(() =>
+      pack({ text: 'x', images: new Map([['photo', bytes]]), fonts: [] }),
+    ).toThrow(/assets\/images\/photo.*size/i);
   });
 
   it('rejects a container entry over the decompressed-size cap without inflating it', () => {
