@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::modifiers::Modifiers;
 use super::paint_data::{BlendMode, Paint};
-use super::shape::{Kind, Shape};
+use super::shape::{Kind, NodeChange, Shape};
 use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
 mod affine;
@@ -81,6 +81,11 @@ pub trait ShapeSource {
     fn scene_revision(&self) -> u64 {
         0
     }
+    /// Revision of the inputs of this node's own recorded body, on the scene
+    /// clock. A source without per-node stamps answers its scene revision.
+    fn paint_stamp(&self, _id: u32) -> u64 {
+        self.scene_revision()
+    }
 
     fn roots(&self) -> &[u32] {
         self.children_of(ROOT_PARENT)
@@ -116,6 +121,7 @@ pub struct ShapesPool {
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
+    child_membership_revision: u64,
     // Parent and position in the authoritative sibling list, for sparse traversal.
     child_orders: HashMap<u32, (u32, usize)>,
     // Revisions of authored text inputs (base style, property values and normalized
@@ -125,6 +131,9 @@ pub struct ShapesPool {
     text_versions: HashMap<u32, u64>,
     // Writer-visible revision counts wire UPSERTs, independently of cache inputs.
     text_readback_revisions: HashMap<u32, u64>,
+    // Scene-clock stamp of each node's last body-input change (`NodeChange::BODY`
+    // or insertion), aligned with dense shape storage like `position_reflexive`.
+    paint_stamps: Vec<u64>,
     // PER-KIND/PER-FEATURE LIVE COUNTS (8 perf: O(changed) idle frame). Maintained
     // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
     // for a node category the scene LACKS short-circuits in O(1) instead of scanning
@@ -258,9 +267,11 @@ impl ShapesPool {
             id_to_idx: HashMap::new(),
             position_reflexive: Vec::new(),
             by_parent: HashMap::new(),
+            child_membership_revision: 0,
             child_orders: HashMap::new(),
             text_versions: HashMap::new(),
             text_readback_revisions: HashMap::new(),
+            paint_stamps: Vec::new(),
             text_count: 0,
             image_count: 0,
             instance_count: 0,
@@ -282,6 +293,7 @@ impl ShapesPool {
 
     pub fn clear(&mut self) {
         let change_revision = self.begin_change();
+        self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         if let Some(revision) = change_revision {
             let shapes: Vec<(u32, Shape)> = self
                 .shapes
@@ -309,6 +321,7 @@ impl ShapesPool {
         self.child_orders.clear();
         self.text_versions.clear();
         self.text_readback_revisions.clear();
+        self.paint_stamps = Vec::new();
         self.text_count = 0;
         self.image_count = 0;
         self.instance_count = 0;
@@ -363,6 +376,11 @@ impl ShapesPool {
         }
     }
 
+    /// See `ShapeSource::paint_stamp`. Zero for an unknown id.
+    pub(crate) fn paint_stamp(&self, id: u32) -> u64 {
+        self.slot_of(id).map_or(0, |slot| self.paint_stamps[slot])
+    }
+
     pub(crate) fn text_readback_revision(&self, id: u32) -> u64 {
         self.text_readback_revisions.get(&id).copied().unwrap_or(0)
     }
@@ -380,7 +398,13 @@ impl ShapesPool {
         self.child_orders.get(&id).copied()
     }
 
+    /// The last insertion, removal, reparent or clear. Sibling order is immaterial to membership.
+    pub(crate) fn child_membership_revision(&self) -> u64 {
+        self.child_membership_revision
+    }
+
     fn append_child(&mut self, parent: u32, id: u32) {
+        self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         let children = self.by_parent.entry(parent).or_default();
         self.child_orders.insert(id, (parent, children.len()));
         children.push(id);
@@ -480,6 +504,12 @@ impl ShapesPool {
     /// append under the new one). A not-yet-present parent is fine — its child
     /// list is created eagerly, so a child can arrive before its parent.
     pub fn upsert(&mut self, shape: Shape) {
+        self.replace_shape(shape);
+    }
+
+    /// `upsert`, answering what the replacement changed (an insertion is
+    /// `HIERARCHY`). The classification is the shape's own; the pool stamps it.
+    pub(crate) fn replace_shape(&mut self, shape: Shape) -> NodeChange {
         let id = shape.id;
         let new_parent = shape.parent;
         let position_reflexive = shape.eq(&shape);
@@ -514,8 +544,16 @@ impl ShapesPool {
             self.text_versions.insert(id, self.pin_registry.revision());
         }
 
+        let change = self
+            .get(id)
+            .map_or(NodeChange::HIERARCHY | NodeChange::BODY, |old| shape.change_from(old));
+        let stamp = self.pin_registry.revision();
+
         if let Some(&idx) = self.id_to_idx.get(&id) {
             self.position_reflexive[idx] = position_reflexive;
+            if change.contains(NodeChange::BODY) {
+                self.paint_stamps[idx] = stamp;
+            }
             let old_parent = self.shapes[idx].parent;
             if old_parent != new_parent {
                 self.unlink_from_parent(old_parent, id);
@@ -529,10 +567,12 @@ impl ShapesPool {
             self.index_shape(&shape, 1);
             let idx = self.shapes.len();
             self.position_reflexive.push(position_reflexive);
+            self.paint_stamps.push(stamp);
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
             self.append_child(new_parent, id);
         }
+        change
     }
 
     /// Recursively remove a shape and all its descendants (matches the engine's
@@ -610,6 +650,7 @@ impl ShapesPool {
         // buckets (both in lockstep — the bucket must never retain a removed id).
         let last = self.shapes.len() - 1;
         self.position_reflexive.swap_remove(idx);
+        self.paint_stamps.swap_remove(idx);
         let victim = self.shapes.swap_remove(idx);
         self.index_shape(&victim, -1);
         if idx != last {
@@ -621,6 +662,7 @@ impl ShapesPool {
 
     /// Remove `id` from `parent`'s ordered child list, preserving order.
     fn unlink_from_parent(&mut self, parent: u32, id: u32) {
+        self.child_membership_revision = self.child_membership_revision.wrapping_add(1);
         if let Some(children) = self.by_parent.get_mut(&parent) {
             if let Some(pos) = children.iter().position(|&c| c == id) {
                 children.remove(pos);
@@ -694,6 +736,10 @@ impl ShapeSource for ShapesPool {
 
     fn text_version(&self, id: u32) -> u64 {
         self.version_of(id)
+    }
+
+    fn paint_stamp(&self, id: u32) -> u64 {
+        ShapesPool::paint_stamp(self, id)
     }
 
     fn scene_revision(&self) -> u64 {

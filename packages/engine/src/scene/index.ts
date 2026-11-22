@@ -77,6 +77,7 @@ export {
   type ResolveSceneTargetsInput,
 } from './resolveSceneTarget';
 export { InstanceTreeHierarchy } from './InstanceTreeHierarchy';
+export { VariantLayerIndex } from './VariantLayerIndex';
 export { createInstanceClipTest } from './instanceClipTest';
 export { instanceContentAffine } from './instanceContentAffine';
 export { isComponentSourcePlacementChange } from './componentSourcePlacement';

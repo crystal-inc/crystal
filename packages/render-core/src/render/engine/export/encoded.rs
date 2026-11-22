@@ -257,7 +257,23 @@ impl RenderState {
         request: RegionExportRequest,
         format: RegionExportFormat,
     ) -> ExportRequestId {
-        self.accept_export(ExportRequest::Region(request, format), Modifiers::new())
+        self.begin_region_export_with_text_budget(request, format, DEFAULT_EXPORT_TEXT_WORKING_BYTES)
+    }
+
+    /// [`RenderState::begin_region_export_with_format`] with its own text-layout
+    /// working budget (`export_text_working_bytes`; `0` = the default). A region
+    /// lays out every text of the document, so a page preview sizes it to the page.
+    pub fn begin_region_export_with_text_budget(
+        &mut self,
+        request: RegionExportRequest,
+        format: RegionExportFormat,
+        text_working_bytes: usize,
+    ) -> ExportRequestId {
+        self.accept_export_with(
+            ExportRequest::Region(request, format),
+            Modifiers::new(),
+            export_text_working_bytes(text_working_bytes),
+        )
     }
 
     /// Put `request` at the back of the export queue — and, when nothing is ahead

@@ -42,7 +42,7 @@ function resolvedChildren(
     if (!tree) return [];
     const hierarchy = tree.hierarchy;
     const layer = hierarchy.find(parent.target);
-    return layer ? hierarchy.childrenOf(layer) : [];
+    return layer ? hierarchy.logicalChildrenOf(layer) : [];
   }
   return read.graph.getChildIds(parent.node.id).flatMap((id) => {
     const child = countedResolveSceneTarget({

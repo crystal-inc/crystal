@@ -102,7 +102,8 @@ export function componentSourceConsumers(
     for (const setId of owningComponentSetIds(hierarchy, found)) {
       if (visitedSets.has(setId)) continue;
       visitedSets.add(setId);
-      next.push(...components.getInstances({ pageId, nodeId: setId }));
+      for (const instance of components.getInstances({ pageId, nodeId: setId }))
+        next.push(instance);
     }
     pending = next;
   }

@@ -51,7 +51,6 @@ export class CommittedWorkspaceError extends Error {
   }
 }
 export interface RegisterImportedWorkspaceOptions {
-  missingImageKeys?: ReadonlySet<string>;
   catalog: WorkspaceCatalog;
   workspaceName: string;
   workspaceId?: string;

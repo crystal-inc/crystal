@@ -157,7 +157,8 @@ function certifyTouched(
       const current = stack.pop()!;
       ids.add(current);
       parents.add(current);
-      stack.push(...childrenOf(doc, parentKey(scene.pageId, current)));
+      for (const child of childrenOf(doc, parentKey(scene.pageId, current)))
+        stack.push(child);
     }
   };
   for (const op of patch) {

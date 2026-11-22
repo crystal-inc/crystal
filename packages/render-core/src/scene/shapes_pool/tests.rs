@@ -1295,3 +1295,28 @@ fn cycle_guard_walks_no_ancestors_for_a_parent_first_load_or_an_unchanged_link()
     assert!(pool.would_create_parent_cycle(1, DEPTH));
     assert!(hops() > before);
 }
+
+#[test]
+fn paint_stamps_follow_body_inputs_only_and_never_repeat() {
+    let mut pool = ShapesPool::new();
+    let base = Shape { id: 1, w: 10., h: 10., ..Shape::default() };
+    pool.upsert(base.clone());
+    let inserted = pool.paint_stamp(1);
+    assert!(inserted > 0);
+    let mut moved = base.clone();
+    moved.x = 5.;
+    moved.opacity = 0.5;
+    moved.parent = 7;
+    pool.upsert(moved.clone());
+    assert_eq!(pool.update_position(1, 9., 9.), Some(true));
+    assert_eq!(pool.paint_stamp(1), inserted, "placement, scope and hierarchy keep the body");
+    let mut resized = moved;
+    resized.w = 11.;
+    pool.upsert(resized);
+    let resized_stamp = pool.paint_stamp(1);
+    assert!(resized_stamp > inserted);
+    pool.remove(1);
+    assert_eq!(pool.paint_stamp(1), 0);
+    pool.upsert(base);
+    assert!(pool.paint_stamp(1) > resized_stamp, "a reinserted id is a new body");
+}

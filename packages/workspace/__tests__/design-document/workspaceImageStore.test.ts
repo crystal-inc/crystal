@@ -35,6 +35,63 @@ const legacy = 'a'.repeat(40);
 describe('workspace image store', () => {
   afterEach(() => installWorkspaceImageStoreProvider(null));
 
+  it.each(['yjs', 'compact'] as const)('preserves imported missing-image provenance on %s and stops trusting it after repair', async (backend) => {
+    const { store, held } = memoryStore();
+    const source = await WorkspaceDoc.createEphemeral({ workspaceId: 'placeholder', backend, imageStore: store });
+    let reopened: WorkspaceDoc | undefined;
+    try {
+      const removed = 'no-longer-used';
+      source.recordImportedImagePlaceholders([key, removed], 'required');
+      const graph = source.getPages()[0]!.sceneGraph;
+      const photo = createNode('image', { image: { src: key, fit: 'fill' } });
+      const old = createNode('image', { image: { src: removed, fit: 'fill' } });
+      graph.addNode(photo);
+      graph.addNode(old);
+      graph.removeNode(old.id);
+      const file = await source.captureRecoverySnapshot();
+      expect(file.missingOverrideImages).toEqual([key]);
+      await expect(source.captureEmbeddedSnapshot()).rejects.toThrow(key);
+      reopened = await WorkspaceDoc.createEphemeralFromSnapshot(file.snapshot, { imageStore: store });
+      expect(reopened.isImportedImagePlaceholder(key, 'required')).toBe(true);
+      await expect(atomicWithBinaryResources(reopened, 'Rejected repair', {
+        fonts: [], images: [{id: key, bytes}],
+      }, () => { throw Error('Rejected'); })).rejects.toThrow('Rejected');
+      expect(reopened.ydoc.getMap('images').has(key)).toBe(false);
+      held.clear();
+      expect((await reopened.captureRecoverySnapshot()).missingOverrideImages).toEqual([key]);
+      reopened.addImage(key, bytes);
+      expect((await reopened.captureRecoverySnapshot()).missingOverrideImages).toEqual([]);
+      held.clear();
+      await expect(reopened.captureRecoverySnapshot()).rejects.toThrow(key);
+      expect(reopened.isImportedImagePlaceholder(key, 'required')).toBe(false);
+    } finally {
+      await reopened?.destroy();
+      await source.destroy();
+    }
+  });
+
+  it('merges independent imported references and keeps them when a Yjs workspace is converted to Compact', async () => {
+    const source = await WorkspaceDoc.createEphemeral({workspaceId: 'merged-images', imageStore: null});
+    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(source.captureSnapshot(), {imageStore: null});
+    let compact: WorkspaceDoc | undefined;
+    try {
+      source.recordImportedImagePlaceholders(['__proto__'], 'required');
+      const link = 'https://example.org/photo.png';
+      peer.recordImportedImagePlaceholders([link], 'linked');
+      Y.applyUpdate(source.ydoc, peer.captureSnapshot().update);
+      compact = await WorkspaceDoc.createCompactFromWorkspace(source);
+      for (const doc of [source, compact]) {
+        expect(doc.isImportedImagePlaceholder('__proto__', 'required')).toBe(true);
+        expect(doc.isImportedImagePlaceholder(link, 'linked')).toBe(true);
+        expect(doc.isImportedImagePlaceholder(link, 'required')).toBe(false);
+      }
+    } finally {
+      await compact?.destroy();
+      await peer.destroy();
+      await source.destroy();
+    }
+  });
+
   it.each(['portable', 'recovery'] as const)('recognizes a missing override image on the first %s capture with a cold library page', async (purpose) => {
     const source = await WorkspaceDoc.createEphemeral({ workspaceId: 'cold-library' });
     let compact: WorkspaceDoc | undefined;

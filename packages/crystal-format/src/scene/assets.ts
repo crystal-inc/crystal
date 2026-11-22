@@ -1,25 +1,24 @@
-import { isLinkedImageSource } from '@repo/engine/nodes';
+import { imageBodyUse } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalBundle, CrystalFontAsset } from '../container/container';
 import { visitCrystalImageSources } from '../model/imageSources';
 import type { CrystalDocument } from '../model/types';
 
-/** The design keeps image references even when their original bytes are unavailable. */
-function imageKeys(doc: CrystalDocument, includeLinks: boolean): Set<string> {
-  const keys = new Set<string>();
-  for (const node of doc.nodes.values()) {
+function visitExternalImages(
+  doc: CrystalDocument,
+  visit: Parameters<typeof visitCrystalImageSources>[1],
+): void {
+  for (const node of doc.nodes.values())
     visitCrystalImageSources(node, (source, kind) => {
-      if (!source || source.startsWith('data:')) return;
-      if (includeLinks || kind === 'paint' || !isLinkedImageSource(source))
-        keys.add(source);
+      if (source && !source.startsWith('data:')) visit(source, kind);
     });
-  }
-  return keys;
 }
 
 /** All external image references in the serialized document, including dormant overrides. */
 export function referencedImageKeys(doc: CrystalDocument): Set<string> {
-  return imageKeys(doc, true);
+  const keys = new Set<string>();
+  visitExternalImages(doc, (key) => keys.add(key));
+  return keys;
 }
 
 /** Collect available image originals from this design and all registered fonts. */
@@ -54,7 +53,14 @@ export function restoreAssets(
 ): readonly string[] {
   for (const [key, bytes] of bundle.images) workspace.addImage(key, bytes);
   for (const font of bundle.fonts) workspace.addFont(font);
-  return model
-    ? [...imageKeys(model, false)].filter((key) => !bundle.images.has(key))
-    : [];
+  if (!model) return [];
+  const missing = new Set<string>();
+  const links = new Set<string>();
+  visitExternalImages(model, (key, kind) => {
+    if (bundle.images.has(key)) return;
+    (imageBodyUse(key, kind) === 'linked' ? links : missing).add(key);
+  });
+  workspace.recordImportedImagePlaceholders(missing, 'required');
+  workspace.recordImportedImagePlaceholders(links, 'linked');
+  return [...missing];
 }

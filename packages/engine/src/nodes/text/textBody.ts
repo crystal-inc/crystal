@@ -127,8 +127,6 @@ let lastRevision = 0;
 /** Owner: the fragment itself (weak). Valid while observed; capacity is the
  * set of live, revision-queried bodies. */
 const revisions = new WeakMap<Y.XmlFragment, number>();
-/** The transaction whose deep observers last advanced a body's revision. */
-const publishedIn = new WeakMap<Y.XmlFragment, Y.Transaction>();
 /** A body's revision while edited inside unpublished transactions, keyed by
  * the document's write stamp. Owner: the fragment (weak); one entry each. */
 const drafts = new WeakMap<Y.XmlFragment, { stamp: string; revision: number }>();
@@ -141,7 +139,14 @@ interface TransactionTracker {
 /** Owner: the document (weak); one tracker per revision-queried document. */
 const trackers = new WeakMap<Y.Doc, TransactionTracker>();
 /** Owner: the transaction (weak). `changed` only grows, so its size validates. */
-const touched = new WeakMap<Y.Transaction, WeakMap<Y.XmlFragment, { size: number; dirty: boolean }>>();
+type BodyWrite = { size: number; dirty: boolean } | 'published';
+const touched = new WeakMap<Y.Transaction, WeakMap<Y.XmlFragment, BodyWrite>>();
+
+function transactionBodies(tx: Y.Transaction): WeakMap<Y.XmlFragment, BodyWrite> {
+  let bodies = touched.get(tx);
+  if (!bodies) touched.set(tx, (bodies = new WeakMap()));
+  return bodies;
+}
 
 function advanceTextBodyRevision(fragment: Y.XmlFragment): void {
   if (revisions.has(fragment)) revisions.set(fragment, ++lastRevision);
@@ -163,11 +168,11 @@ function trackerOf(doc: Y.Doc): TransactionTracker {
   return tracker;
 }
 
-/** Did `tx` write anywhere inside `fragment`? */
-function touches(tx: Y.Transaction, fragment: Y.XmlFragment): boolean {
-  let byFragment = touched.get(tx);
-  if (!byFragment) touched.set(tx, (byFragment = new WeakMap()));
+/** Did this transaction write inside the body without publishing its revision yet? */
+function hasUnpublishedBodyWrite(tx: Y.Transaction, fragment: Y.XmlFragment): boolean {
+  const byFragment = transactionBodies(tx);
   const known = byFragment.get(fragment);
+  if (known === 'published') return false;
   if (known && (known.dirty || known.size === tx.changed.size)) return known.dirty;
   let dirty = false;
   for (const type of tx.changed.keys()) {
@@ -200,10 +205,9 @@ function writeStamp(doc: Y.Doc, open: Iterable<Y.Transaction>): string {
 function unpublishedRevision(fragment: Y.XmlFragment, doc: Y.Doc, known: number): number {
   const tracker = trackerOf(doc);
   if (tracker.complete) {
-    const published = publishedIn.get(fragment);
     let dirty = false;
     for (const tx of tracker.open)
-      if (tx !== published && touches(tx, fragment)) {
+      if (hasUnpublishedBodyWrite(tx, fragment)) {
         dirty = true;
         break;
       }
@@ -246,7 +250,7 @@ export function textBodyRevision(fragment: Y.XmlFragment): number {
   trackerOf(doc);
   revisions.set(fragment, revision);
   fragment.observeDeep((_events, tx) => {
-    publishedIn.set(fragment, tx);
+    transactionBodies(tx).set(fragment, 'published');
     advanceTextBodyRevision(fragment);
   });
   return revision;

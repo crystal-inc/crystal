@@ -21,6 +21,12 @@ import {
 } from '@/features/crystal-file/exportCrystal';
 import { registerImportedWorkspace } from '@/features/workspace-catalog/application/registerImportedWorkspace';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
+import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
+import { createLocalDocumentRecovery } from '@/features/local-library/localDocumentRecovery';
+import {
+  importLocalRecovery,
+  inspectLocalRecovery,
+} from '@/features/local-library/importLocalRecovery';
 import { saveFile } from '@/platform/saveFile';
 import { localLibraryFixture } from '../workspace-runtime/_library';
 import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
@@ -78,6 +84,45 @@ it('reopens a native .crystal import with both a stored photo and missing image 
       expect(graph.getNode('linked')?.components.image?.src).toBe(url);
       expect(await reopened.doc.loadImage(missing)).toBeNull();
       expect(await reopened.doc.loadImage(stored)).toEqual(bytes);
+      const page = reopened.doc.getPage('p')!;
+      const copies = await duplicateNodes(
+        { nodeIds: ['photo', 'placeholder', 'linked', 'paint'] },
+        { doc: reopened.doc, page, graph },
+        () => {},
+      );
+      expect(copies).toMatchObject({ ok: true });
+      const target = await lib.host.open(lib.ref.origin.accountId);
+      try {
+        const { bytes: backup } = await createLocalDocumentRecovery(
+          reopened.doc,
+          lib.ref,
+        );
+        const recovery = { bytes: backup, target, catalog };
+        const inspection = await inspectLocalRecovery(recovery);
+        expect([...inspection.missingOverrideImages].sort()).toEqual(
+          ['absent-paint', missing].sort(),
+        );
+        const [copyRef] = await importLocalRecovery(recovery);
+        const copy = await documents.open(copyRef!, new AbortController().signal);
+        try {
+          expect(await copy.doc.loadImage(stored)).toEqual(bytes);
+          for (const id of ['placeholder', 'linked', 'paint'])
+            expect(copy.doc.getPage('p')!.sceneGraph.getNode(id)?.components)
+              .toEqual(graph.getNode(id)?.components);
+          await expect(copy.doc.atomic('Use external link as a new image paint', () => {
+            copy.doc.getPage('p')!.sceneGraph.addNode(createNode('rect', {
+              fills: { fills: [{
+                opacity: 1, visible: true,
+                paint: { type: 'image', imageHash: url, scaleMode: 'fill' },
+              }] },
+            }));
+          })).rejects.toThrow(/required image/i);
+        } finally {
+          await copy.close();
+        }
+      } finally {
+        await target.close();
+      }
       await reopened.doc.atomic('Move placeholder', () => {
         graph.updateComponent('placeholder', 'transform', { x: 43 });
       });

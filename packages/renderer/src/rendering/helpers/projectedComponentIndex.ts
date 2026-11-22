@@ -28,6 +28,16 @@ export function projectedComponentIndex(
       projectedNode(address.pageId, components.getVariant(address)),
     getVariantLayer: (address) =>
       projectedNode(address.pageId, components.getVariantLayer(address)),
+    alternateVariantLayers: (address) => {
+      const read = components.alternateVariantLayers?.(address);
+      if (!read) return;
+      return function* (path) {
+        for (const source of read(path)) {
+          const node = projectedNode(address.pageId, source);
+          if (node) yield node;
+        }
+      };
+    },
     getInstances: (address) => components.getInstances(address),
   };
 }

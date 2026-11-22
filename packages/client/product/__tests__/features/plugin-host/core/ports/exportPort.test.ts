@@ -20,7 +20,11 @@ describe('createExportPort', () => {
     });
     graph.addNode(node);
     const port = createExportPort(
-      { getPages: () => [{ id: 'page', sceneGraph: graph }] } as never,
+      {
+        getPages: () => [{ id: 'page', sceneGraph: graph }],
+        getPageBySceneGraph: (scene: unknown) =>
+          scene === graph ? { id: 'page', sceneGraph: graph } : undefined,
+      } as never,
       {
         dependencies: {
           getGraph: () => graph,
@@ -58,6 +62,8 @@ describe('createExportPort', () => {
     try {
       const port = createExportPort({
         getPages: () => [{ sceneGraph: graph }],
+        getPageBySceneGraph: (scene: unknown) =>
+          scene === graph ? { sceneGraph: graph } : undefined,
       } as never);
 
       await expect(

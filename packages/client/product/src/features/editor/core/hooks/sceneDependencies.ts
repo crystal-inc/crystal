@@ -1,10 +1,12 @@
 import { useMemo, useSyncExternalStore } from 'react';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
   createSceneDependencies,
   isComponentChangeAffected,
   isSceneChangeAffected,
+  wasUnderCoveredRoot,
   type SceneDependencies,
 } from '../engine/sceneDependencies';
 
@@ -86,6 +88,9 @@ export function createSceneDependencyTracker(
   let revision = 0;
   let dependencies = collect ? recollect() : createSceneDependencies();
   let observed = stampNow();
+  // The scene as of `observed`: an immutable snapshot, so a removal or move out
+  // of a covered subtree can be read back after the batch that made it.
+  let previousNodes: ReadonlyMap<string, BaseNode> = graph?.getAllNodes() ?? new Map();
   const listeners = new Set<() => void>();
   let detach: (() => void) | null = null;
   const emit = () => {
@@ -105,7 +110,10 @@ export function createSceneDependencyTracker(
   const syncIndex = () => {
     const needed =
       attached &&
-      (dependencies.instances.size > 0 || dependencies.componentSetList);
+      graph !== null &&
+      (dependencies.instances.size > 0 ||
+        dependencies.structureSubtrees.size > 0 ||
+        dependencies.componentSetList);
     if (needed === (stopIndex !== null)) return;
     if (!needed) {
       stopIndex!();
@@ -117,7 +125,8 @@ export function createSceneDependencyTracker(
       registry.subscribeComponentIndex(listener),
     )((change) => {
       observed = { ...observed, components: stampNow().components };
-      if (isComponentChangeAffected(doc, dependencies, change)) invalidate();
+      if (graph && isComponentChangeAffected(doc, graph, dependencies, change))
+        invalidate();
     });
   };
   const attach = () => {
@@ -127,8 +136,19 @@ export function createSceneDependencyTracker(
     )((dirty) => {
       const previous = observed;
       observed = stampNow();
+      const before = previousNodes;
+      previousNodes = graph.getAllNodes();
       if (!graph.hasCompleteShadowProjection()) return invalidate();
-      if (!isSceneChangeAffected(graph, dependencies, dirty)) return;
+      const structural = previous.structure !== observed.structure;
+      if (
+        !isSceneChangeAffected(graph, dependencies, dirty) &&
+        !(
+          structural &&
+          dependencies.structureSubtrees.size > 0 &&
+          wasUnderCoveredRoot(before, dependencies, dirty)
+        )
+      )
+        return;
       // A reparent keeps the non-position epoch but moves the structure.
       if (
         ignorePositionOnly &&
@@ -161,6 +181,7 @@ export function createSceneDependencyTracker(
     adopt(collected: SceneDependencies, stamp: SceneDependencyStamp) {
       dependencies = collected;
       observed = stamp;
+      if (graph) previousNodes = graph.getAllNodes();
       syncIndex();
       // A change between that render and its commit was judged against the
       // previous set; re-read rather than trust it.
@@ -177,6 +198,7 @@ export function createSceneDependencyTracker(
         }
         if (stale(observed)) {
           observed = stampNow();
+          if (graph) previousNodes = graph.getAllNodes();
           invalidate();
         }
       }

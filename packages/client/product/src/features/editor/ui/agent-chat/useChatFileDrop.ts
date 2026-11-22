@@ -9,8 +9,6 @@ import { useMountEffect } from '@repo/shared/react';
 import { getClientHost, type PickedFile } from '@/platform';
 import { pickedFilesFromFileList } from '@/platform/pickedFilesFromFileList';
 
-type ViewportPosition = Readonly<{ x: number; y: number }>;
-
 function carriesFiles(event: DragEvent<HTMLElement>) {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
@@ -18,7 +16,7 @@ function carriesFiles(event: DragEvent<HTMLElement>) {
 export function useChatFileDrop(
   panel: RefObject<HTMLElement | null>,
   enabled: boolean,
-  onFiles: (files: readonly PickedFile[], point: ViewportPosition) => void,
+  onFiles: (files: readonly PickedFile[]) => void,
 ) {
   const fileHost = getClientHost().files;
   const [over, setOver] = useState(false);
@@ -48,7 +46,7 @@ export function useChatFileDrop(
           void event.pickFiles().then((files) => {
             if (mounted && panel.current === root && !root.closest('[inert]') &&
                 latest.current.enabled && files.length) {
-              latest.current.onFiles(files, event.position);
+              latest.current.onFiles(files);
             }
           });
         } else {
@@ -94,7 +92,7 @@ export function useChatFileDrop(
           event.stopPropagation();
           setOver(false);
           if (enabled && files.length) {
-            onFiles(files, { x: event.clientX, y: event.clientY });
+            onFiles(files);
           }
         },
       };

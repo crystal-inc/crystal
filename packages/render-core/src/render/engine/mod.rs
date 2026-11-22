@@ -87,7 +87,6 @@ mod text_delta_layout_tests_metal;
 mod tile_delta_projection_tests_metal;
 mod tile_space;
 mod tiles;
-mod translation_damage;
 mod translation_membership;
 mod moving_paint_regions;
 mod region_scratch;
@@ -347,7 +346,6 @@ pub struct RenderState {
     /// replacement, fallback, gesture end, or owner drop releases it. Capacity is
     /// fixed at one, so an invalid key replaces rather than grows retained memory.
     direct_paint_plan: Option<compose::DirectPaintPlan>,
-    translation_layer: Option<translation_damage::TranslationLayer>,
     translated_subtrees: translation_membership::TranslatedSubtrees,
     /// Whether the current modifier set has already been rasterized into live
     /// tiles. Prevents switching mid-gesture from live pixels to a compositor
@@ -717,7 +715,6 @@ impl RenderState {
             scene_presentation: Default::default(),
             scene_reveal_region: Default::default(),
             direct_paint_plan: None,
-            translation_layer: None,
             translated_subtrees: Default::default(),
             modifier_tiles_live: false,
             modifier_group_changed: false,
@@ -886,6 +883,9 @@ pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) 
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod modifier_invalidation_tests;
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod direct_paint_tests_metal;
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod metatile_tests;

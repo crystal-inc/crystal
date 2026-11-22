@@ -104,6 +104,29 @@ it('passes the original design, canvas provider and on-demand font loader to the
   }
 });
 
+it('measures locally when the off-thread worker fails', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const host = vi.fn<HostGeometry>(async () => {
+    throw new Error('Geometry worker did not start');
+  });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const result = await handleLocalAgentEditorRequest(
+      GEOMETRY,
+      new AbortController().signal,
+      { ...deps(() => doc), canvas: () => undefined, measureAgentGeometry: host },
+    );
+    expect(host).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      op: 'geometry',
+      boxes: [['a', { width: 10, height: 10 }]],
+    });
+  } finally {
+    warn.mockRestore();
+    await doc.destroy();
+  }
+});
+
 it('measures the requested design locally when the host declines its metrics', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
   const host = vi.fn<HostGeometry>(async () => null);

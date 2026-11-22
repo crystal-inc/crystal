@@ -39,6 +39,7 @@ export function agentSceneSourceMatcher(
   let checkedRevision: string | undefined;
   let matchedNodes: ReadonlyMap<string, BaseNode> | undefined;
   const matchingNodes = () => {
+    if (canvas.document.hasUnpublishedChanges) return undefined;
     const revision = canvas.document.getRevision();
     if (revision === checkedRevision) return matchedNodes;
     checkedRevision = revision;
@@ -47,7 +48,7 @@ export function agentSceneSourceMatcher(
     const current = measureDevWork('agent.scene.read-canvas-scope', () =>
       fromUnambiguousWorkspaceRenderScope(canvas.document, scope, () => {
         roundedAttributes = true;
-      }, precision),
+      }, precision, requestedScope),
     );
     if (
       !current || roundedAttributes ||
@@ -90,11 +91,12 @@ export function revisionSceneSource(
   revision: string,
   rootIds: readonly string[],
   precision: ProjectionPrecision,
+  maxNodes: number,
 ): LiveSceneSource {
   let resolved:
     | { pageId: string; scope: LiveRevisionScope | undefined }
     | undefined;
-  const matches = () => canvas.document.getRevision() === revision;
+  const matches = () => !canvas.document.hasUnpublishedChanges && canvas.document.getRevision() === revision;
   const scope = (): LiveRevisionScope | undefined => {
     if (!matches() || !canvas.binding.isCurrent()) return undefined;
     const page = canvas.binding.getPage();
@@ -103,7 +105,7 @@ export function revisionSceneSource(
       resolved = {
         pageId: page.id,
         scope: measureDevWork('agent.scene.read-revision-scope', () =>
-          revisionScope(canvas.document, page.id, canvas.binding.getGraph(), rootIds, precision),
+          revisionScope(canvas.document, page.id, canvas.binding.getGraph(), rootIds, precision, maxNodes),
         ),
       };
     return resolved.scope;
@@ -140,13 +142,15 @@ function revisionScope(
   graph: Pick<SceneGraphLike, 'getNode' | 'getChildIds'>,
   rootIds: readonly string[],
   precision: ProjectionPrecision,
+  maxNodes: number,
 ): LiveRevisionScope | undefined {
   const nodes = new Map<string, BaseNode>();
   const roots: string[] = [];
   const bound: { pageId: string; node: BaseNode }[] = [];
   // Compact ids are document-wide. Legacy Yjs ids are page-local and the helper's
   // projection can represent a different copy, even at this exact replica revision.
-  const pageOwners = !doc.compactDocument && doc.getPages().length > 1
+  const hasOtherPages = doc.getPages().length > 1;
+  const pageOwners = !doc.compactDocument && hasOtherPages
     ? doc.createNodePageLookup()
     : undefined;
   const isUnambiguous = (id: string) => {
@@ -154,20 +158,11 @@ function revisionScope(
     const owners = pageOwners(id);
     return owners.length === 1 && owners[0] === pageId;
   };
-  let elsewhere: ReadonlySet<string> | undefined;
-  const otherPageSets = () => {
-    if (elsewhere) return elsewhere;
-    const ids = new Set<string>();
-    for (const page of doc.getPages())
-      if (page.id !== pageId)
-        for (const id of doc.componentRegistry.getComponentSetIds(page.id)) ids.add(id);
-    return (elsewhere = ids);
-  };
   const pageRoot = (id: string): string | undefined => {
     let node = graph.getNode(id);
     const seen = new Set<string>();
     while (node && node.parentId !== null) {
-      if (seen.has(node.id)) return undefined;
+      if (seen.has(node.id) || seen.size >= maxNodes) return undefined;
       seen.add(node.id);
       node = graph.getNode(node.parentId);
     }
@@ -176,12 +171,18 @@ function revisionScope(
   const queue: string[] = [];
   const include = (rootId: string): boolean => {
     if (nodes.has(rootId)) return true;
+    if (nodes.size >= maxNodes) return false;
     roots.push(rootId);
     queue.push(rootId);
     while (queue.length) {
       const id = queue.pop()!;
       const node = graph.getNode(id);
       if (!node || nodes.has(id)) continue;
+      const children = graph.getChildIds(id);
+      // A page is a forest. This node, its children and the pending siblings
+      // belong to one previously unvisited root. Check their size before
+      // projecting attributes or starting a legacy cross-page ownership lookup.
+      if (nodes.size + 1 + queue.length + children.length > maxNodes) return false;
       if (
         !isUnambiguous(id) ||
         !preservesRequestedTransform(node) ||
@@ -189,7 +190,6 @@ function revisionScope(
       ) return false;
       nodes.set(id, node);
       if (isBound(node)) bound.push({ pageId, node });
-      const children = graph.getChildIds(id);
       for (let index = children.length - 1; index >= 0; index--) queue.push(children[index]!);
     }
     return true;
@@ -205,9 +205,11 @@ function revisionScope(
       if (target) {
         if (!isUnambiguous(value)) return undefined;
         const component = target.components.componentSet || target.components.componentVariant;
-        const root = component && pageRoot(value);
-        if (root && !include(root)) return undefined;
-      } else if (otherPageSets().has(value)) return undefined;
+        if (component && !nodes.has(value)) {
+          const root = pageRoot(value);
+          if (root === undefined || !include(root)) return undefined;
+        }
+      } else if (hasOtherPages && doc.mayContainNode(value)) return undefined;
     }
   }
   if (bound.length) {
@@ -232,9 +234,10 @@ function* componentReferenceValues(node: BaseNode): Generator<string> {
   while (pending.length) {
     const value = pending.pop();
     if (typeof value === 'string') yield value;
-    else if (Array.isArray(value)) pending.push(...value);
-    else if (value !== null && typeof value === 'object')
-      pending.push(...Object.values(value));
+    else if (value !== null && typeof value === 'object') {
+      const children = Array.isArray(value) ? value : Object.values(value);
+      for (const child of children) pending.push(child);
+    }
   }
 }
 

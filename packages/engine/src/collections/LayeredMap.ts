@@ -5,8 +5,10 @@
  * layer obeys native `Map` semantics exactly, including iteration order: a
  * replaced key keeps its place, a new or re-added key goes last. Costs are
  * proportional to the changes: building one is O(changes), `get` / `has` /
- * `size` are O(1), and iteration is one pass over `base` plus the appended
- * keys.
+ * `size` are O(1). Iteration is native: over `base` itself while nothing
+ * changed, otherwise over one flat copy built on the first full read and kept
+ * until the next write, so a page walked several times per batch costs at
+ * most the one copy a snapshot used to.
  */
 export class LayeredMap<K, V> implements ReadonlyMap<K, V> {
   readonly #base: ReadonlyMap<K, V>;
@@ -16,6 +18,8 @@ export class LayeredMap<K, V> implements ReadonlyMap<K, V> {
   readonly #removed: Set<K>;
   /** Keys after `base`, in insertion order (new, or deleted and re-added). */
   readonly #appended: Map<K, V>;
+  /** The whole map, flattened on the first full read after a change; a write drops it. */
+  #flat: Map<K, V> | null = null;
 
   private constructor(
     base: ReadonlyMap<K, V>,
@@ -54,11 +58,13 @@ export class LayeredMap<K, V> implements ReadonlyMap<K, V> {
   }
 
   has(key: K): boolean {
+    if (this.#flat) return this.#flat.has(key);
     if (this.#appended.has(key)) return true;
     return !this.#removed.has(key) && this.#base.has(key);
   }
 
   get(key: K): V | undefined {
+    if (this.#flat) return this.#flat.get(key);
     if (this.#appended.has(key)) return this.#appended.get(key);
     if (this.#removed.has(key)) return undefined;
     if (this.#patched.has(key)) return this.#patched.get(key);
@@ -66,6 +72,7 @@ export class LayeredMap<K, V> implements ReadonlyMap<K, V> {
   }
 
   set(key: K, value: V): this {
+    this.#flat = null;
     if (this.#appended.has(key)) this.#appended.set(key, value);
     else if (!this.#removed.has(key) && this.#base.has(key))
       this.#patched.set(key, value);
@@ -74,6 +81,7 @@ export class LayeredMap<K, V> implements ReadonlyMap<K, V> {
   }
 
   delete(key: K): boolean {
+    this.#flat = null;
     if (this.#appended.delete(key)) return true;
     if (this.#removed.has(key) || !this.#base.has(key)) return false;
     this.#removed.add(key);
@@ -81,43 +89,37 @@ export class LayeredMap<K, V> implements ReadonlyMap<K, V> {
     return true;
   }
 
-  *entries(): MapIterator<[K, V]> {
-    if (this.#removed.size === 0 && this.#patched.size === 0) {
-      yield* this.#base.entries();
-    } else {
-      for (const [key, value] of this.#base) {
-        if (this.#removed.has(key)) continue;
-        yield [key, this.#patched.has(key) ? this.#patched.get(key)! : value];
-      }
+  /** The map to iterate natively: `base` while nothing changed, else the flat copy. */
+  #native(): ReadonlyMap<K, V> {
+    if (this.changeCount === 0) return this.#base;
+    if (this.#flat) return this.#flat;
+    const flat = new Map<K, V>();
+    for (const [key, value] of this.#base) {
+      if (this.#removed.has(key)) continue;
+      flat.set(key, this.#patched.has(key) ? this.#patched.get(key)! : value);
     }
-    yield* this.#appended.entries();
+    for (const [key, value] of this.#appended) flat.set(key, value);
+    this.#flat = flat;
+    return flat;
   }
 
-  *keys(): MapIterator<K> {
-    for (const key of this.#base.keys()) {
-      if (!this.#removed.has(key)) yield key;
-    }
-    yield* this.#appended.keys();
+  entries(): MapIterator<[K, V]> {
+    return this.#native().entries();
   }
 
-  *values(): MapIterator<V> {
-    if (this.#removed.size === 0 && this.#patched.size === 0) {
-      yield* this.#base.values();
-    } else {
-      for (const [key, value] of this.#base) {
-        if (this.#removed.has(key)) continue;
-        yield this.#patched.has(key) ? this.#patched.get(key)! : value;
-      }
-    }
-    yield* this.#appended.values();
+  keys(): MapIterator<K> {
+    return this.#native().keys();
+  }
+
+  values(): MapIterator<V> {
+    return this.#native().values();
   }
 
   forEach(
     callbackfn: (value: V, key: K, map: ReadonlyMap<K, V>) => void,
     thisArg?: unknown,
   ): void {
-    for (const [key, value] of this.entries())
-      callbackfn.call(thisArg, value, key, this);
+    this.#native().forEach((value, key) => callbackfn.call(thisArg, value, key, this));
   }
 
   [Symbol.iterator](): MapIterator<[K, V]> {

@@ -346,6 +346,20 @@ describe('hitTestInstanceTree', () => {
     ).toBe(above);
   });
 
+  it('enters children across occurrences of the same selected logical parent', () => {
+    const first = layer('shared');
+    const selected = layer('first-child', { parent: first });
+    const second = layer('shared');
+    const hit = layer('second-child', { parent: second });
+    const resolved = tree([first, selected, second, hit]);
+    expect(resolveInstanceClickTarget(resolved, hit, [selected.target])).toEqual({
+      target: hit.target, childEntry: null,
+    });
+    expect(resolveInstanceClickTarget(resolved, second, [first.target])).toEqual({
+      target: second.target, childEntry: null,
+    });
+  });
+
   it('resolves an instance click without materializing intermediate or unrelated path prefixes', () => {
     const branch = layer('container');
     const directChild = layer('child', { parent: branch });

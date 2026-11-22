@@ -295,25 +295,14 @@ function resolveCanvasState(
       }
       const hierarchy = trees.get(source.id)?.hierarchy;
       const resolved = hierarchy?.find(target);
-      if (!hierarchy || !resolved) return null;
-      // Logical ancestors carry effective locks and visibility from source and overrides.
-      const logicalParent = hierarchy.parentOf(resolved);
-      for (
-        let ancestor = logicalParent;
-        ancestor;
-        ancestor = hierarchy.parentOf(ancestor)
-      ) {
-        if (
-          ancestor.node.components.appearance.locked ||
-          !ancestor.node.components.appearance.visible
-        )
-          return null;
-      }
-      if (logicalParent)
-        parentLayout = logicalParent.node.components.children?.flexLayout ?? null;
+      if (!hierarchy || !resolved || !hierarchy.isVisibleAndUnlocked(resolved))
+        return null;
+      const parent = hierarchy.parentOf(resolved);
+      if (parent)
+        parentLayout = parent.node.components.children?.flexLayout ?? null;
       node = resolved.node;
       worldAffine = resolved.worldAffine;
-      const directLayers = hierarchy.childrenOf(resolved);
+      const directLayers = hierarchy.logicalChildrenOf(resolved);
       children = directLayers.map((layer) => layer.node);
       if (!selected && node.components.children?.flexLayout) {
         for (const layer of directLayers) {

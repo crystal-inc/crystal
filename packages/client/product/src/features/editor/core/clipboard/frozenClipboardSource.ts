@@ -238,6 +238,59 @@ function usesClipboardTokens(
   return !!components.text && hasClipboardTextToken(text.json(components.text));
 }
 
+/** Restore passes: each drops everything the previous one could not read. */
+const MAX_TOKEN_RESTORE_PASSES = 4;
+
+/**
+ * Rebuild the source's Tokens in `doc`. The source may hold state the engine
+ * tolerates but an import refuses (two peers naming one path at once, a Token
+ * Theme naming a Set a peer removed): each refused Token, or the refused entry
+ * itself, is left out, as it could not resolve at copy time either, so damage
+ * elsewhere in the file never blocks the paste.
+ */
+function restoreFrozenTokens(
+  doc: WorkspaceDoc,
+  input: ReturnType<typeof serializeCapturedTokenStore>,
+): void {
+  let store = structuredClone(input);
+  for (let pass = 1; ; pass++) {
+    const prepared = prepareTokenStoreImport(doc.tokenStore, store, 'replace');
+    if (prepared.ok) {
+      if (applyPreparedTokenStoreImport(doc.tokenStore, prepared.value).ok) return;
+      break;
+    }
+    let dropped = false;
+    for (const { path } of prepared.diagnostics)
+      dropped =
+        dropRefused(
+          store,
+          path[0] === 'tokens' ? path.slice(0, 2) : path,
+        ) || dropped;
+    if (!dropped || pass === MAX_TOKEN_RESTORE_PASSES) break;
+  }
+  throw new Error('The copied Tokens could not be restored');
+}
+
+/** Remove the entry `path` names; whether anything was removed. */
+function dropRefused(root: unknown, path: readonly (string | number)[]): boolean {
+  if (path.length < 2) return false;
+  let parent: unknown = root;
+  for (const key of path.slice(0, -1)) {
+    if (parent === null || typeof parent !== 'object') return false;
+    parent = (parent as Record<string | number, unknown>)[key];
+  }
+  const last = path[path.length - 1]!;
+  if (Array.isArray(parent)) {
+    if (typeof last !== 'number' || last >= parent.length) return false;
+    parent.splice(last, 1);
+    return true;
+  }
+  if (parent === null || typeof parent !== 'object' || !(last in parent))
+    return false;
+  delete (parent as Record<string | number, unknown>)[last];
+  return true;
+}
+
 /**
  * A detached document holding the frozen source and the copied clones, on
  * pages with the source's ids and order, where the foreign form is derived as
@@ -253,23 +306,16 @@ export async function frozenClipboardWorkspace(
   });
   try {
     if (frozen.tokens) {
-      const prepared = prepareTokenStoreImport(
-        doc.tokenStore,
-        serializeCapturedTokenStore(frozen.tokens.store),
-        'replace',
-      );
-      if (
-        !prepared.ok ||
-        !applyPreparedTokenStoreImport(doc.tokenStore, prepared.value).ok
-      )
-        throw new Error('The copied Tokens could not be restored');
+      restoreFrozenTokens(doc, serializeCapturedTokenStore(frozen.tokens.store));
       const { previews } = frozen.tokens;
       if (previews.length) {
         const layer = doc.tokenStore
           .getPreviewStore()
           .forOwner(Symbol('clipboard'));
         layer.batch(() => {
-          for (const token of previews) layer.set(token);
+          // A preview of a Token the restore left out has nothing to override.
+          for (const token of previews)
+            if (doc.tokenStore.getToken(token.id)) layer.set(token);
         });
       }
     }

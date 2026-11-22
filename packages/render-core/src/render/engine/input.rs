@@ -188,7 +188,6 @@ impl RenderState {
         self.scene_presentation.invalidate();
         self.note_program_visibility_change();
         self.coverage.clear();
-        self.translation_layer = None;
         self.screen = screen;
         self.viewport.surface_w = width;
         self.viewport.surface_h = height;
@@ -220,9 +219,6 @@ impl RenderState {
             );
             warn_swap_screen_size_mismatch_once(old, new);
             return;
-        }
-        if self.translation_layer.is_some() && self.screen.image_info() != screen.image_info() {
-            self.translation_layer = None;
         }
         self.screen = screen;
     }
@@ -325,7 +321,6 @@ impl RenderState {
 
         self.scene_presentation.invalidate();
         self.note_program_visibility_change();
-        self.translation_layer = None;
         self.viewport.tx = x;
         self.viewport.ty = y;
         self.viewport.scale = scale;

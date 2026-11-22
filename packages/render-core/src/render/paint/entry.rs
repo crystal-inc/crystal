@@ -53,6 +53,17 @@ impl ViewportPaintPlan {
         }).is_ok()
     }
 
+    /// See `RetainedProgramCache::keep_across_edit`.
+    pub(crate) fn keep_across_edit(&mut self, previous: u64, current: u64, ids: impl IntoIterator<Item = u32>) {
+        self.retained.get_mut().keep_across_edit(previous, current, ids);
+    }
+
+    /// Replace `older` for the same viewport owner. Its traversal is rebuilt
+    /// here; its recorded bodies are reused where their inputs are unchanged.
+    pub(crate) fn adopt_retained(&mut self, older: Self) {
+        self.retained.get_mut().adopt(older.retained.into_inner());
+    }
+
     /// What these nodes draw changed — new paragraphs for a text node — while
     /// their place in the scene did not. The traversal plan stands; only their
     /// recorded bodies are recorded again.
@@ -557,33 +568,11 @@ pub(crate) fn paint_viewport(
     plan: &ViewportPaintPlan,
     reveal: Option<&super::SceneRevealPlan>,
 ) {
-    paint_viewport_region(canvas, pool, modifiers, viewport, images, instances, text_layout, programs,
-        lod, fast_mode, plan, reveal, None);
-}
-
-/// The device scissor is already established by the scene-layer owner. A world
-/// cull limits which intersecting bodies the same ordered walk submits.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_viewport_region(
-    canvas: &Canvas,
-    pool: &ShapesPool,
-    modifiers: &Modifiers,
-    viewport: &Viewport,
-    images: &dyn ImageProvider,
-    instances: &dyn InstanceProvider,
-    text_layout: &dyn TextLayoutProvider,
-    programs: &dyn ProgramProvider,
-    lod: LodFlags,
-    fast_mode: bool,
-    plan: &ViewportPaintPlan,
-    reveal: Option<&super::SceneRevealPlan>,
-    damage_world: Option<Rect>,
-) {
     // Compile a reveal’s retained commands after its viewport plan recurs.
     let retained = reveal.is_none() || plan.painted_reveal.replace(true);
     paint_viewport_impl(
         canvas, pool, modifiers, viewport, images, instances, text_layout, programs,
-        lod, fast_mode, plan, reveal, retained, damage_world,
+        lod, fast_mode, plan, reveal, retained,
     );
 }
 
@@ -617,7 +606,6 @@ pub(crate) fn paint_viewport_oracle(
         plan,
         reveal,
         false,
-        None,
     );
 }
 
@@ -636,7 +624,6 @@ fn paint_viewport_impl(
     plan: &ViewportPaintPlan,
     scene_reveals: Option<&super::SceneRevealPlan>,
     retained: bool,
-    damage_world: Option<Rect>,
 ) {
     let factor = viewport.factor();
     if factor <= 0.0 {
@@ -654,7 +641,7 @@ fn paint_viewport_impl(
         scene_reveals,
         pool,
         modifiers,
-        tile_world: damage_world.unwrap_or(world),
+        tile_world: world,
         factor,
         blur_sigma_cap: if plan.sampling_outset > 0. {
             plan.sampling_outset / 3.

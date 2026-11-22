@@ -41,7 +41,9 @@ use crate::delta::generated_layout_v2::{
     OP_UPSERT, OP_POSITION, POSITION_RECORD_SIZE, POSITION_OFFSET_ID, POSITION_OFFSET_X,
     POSITION_OFFSET_Y, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
 };
+use crate::scene::shape::NodeChange;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use std::collections::HashMap;
 
 /// Header field offsets within the 12-byte header.
 const HEADER_OFFSET_VERSION: usize = 4;
@@ -78,6 +80,19 @@ pub struct AppliedDelta {
     /// them down: whatever renders a subtree as one unit (a program effect's
     /// node image) changes when a node under it goes.
     pub removed_ancestors: Vec<u32>,
+    /// What each touched id's records changed, merged across the buffer:
+    /// classified where the old and new shape are both in hand. A removed id
+    /// (cascade included) is `HIERARCHY`, a reordered one `ORDER`. Empty for
+    /// a bulk, which replaces everything.
+    pub changes: HashMap<u32, NodeChange>,
+}
+
+impl AppliedDelta {
+    pub(crate) fn note(&mut self, id: u32, change: NodeChange) {
+        if !self.bulk {
+            *self.changes.entry(id).or_default() |= change;
+        }
+    }
 }
 
 /// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
@@ -188,7 +203,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                         }
                     }
                     applied.upserted.push(shape.id);
-                    pool.upsert(shape);
+                    let id = shape.id;
+                    let change = pool.replace_shape(shape);
+                    applied.note(id, change);
                 }
             }
             OP_POSITION => {
@@ -214,6 +231,7 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     f32_at(buf, body_off + POSITION_OFFSET_Y),
                 ) == Some(true) {
                     applied.upserted.push(id);
+                    applied.note(id, NodeChange::PLACEMENT);
                 }
             }
             OP_REMOVE => {
@@ -233,7 +251,11 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     applied.removed_ancestors.push(ancestor);
                     current = pool.get(ancestor).map(|shape| shape.parent);
                 }
-                applied.removed.extend(pool.remove(id));
+                let removed = pool.remove(id);
+                for &gone in &removed {
+                    applied.note(gone, NodeChange::HIERARCHY);
+                }
+                applied.removed.extend(removed);
             }
             OP_REORDER => {
                 // Body: parent u32 + count u32 + ids u32×count.
@@ -253,6 +275,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 let Some(moved) = pool.reorder_children(parent, &ids) else {
                     return Err(DeltaError::BadReorder);
                 };
+                for &id in &moved {
+                    applied.note(id, NodeChange::ORDER);
+                }
                 applied.reordered_moved.extend(moved);
             }
             other => return Err(DeltaError::UnknownOp(other)),
