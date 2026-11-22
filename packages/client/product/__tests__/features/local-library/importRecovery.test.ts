@@ -70,7 +70,9 @@ it('recovers an already-saved workspace from an older importer with a missing ov
     try {
       expect(recovered.getPage(pageId)!.sceneGraph.getNode('inst')?.components.instanceOverrides?.properties).toEqual(overrides);
       expect(await recovered.loadImage('original')).toEqual(new Uint8Array([1]));
-      await expect(collectAssets(recovered, fromWorkspace(recovered))).rejects.toThrow(image);
+      const partial = await collectAssets(recovered, fromWorkspace(recovered));
+      expect(partial.images.has(image)).toBe(false);
+      expect(partial.images.get('original')).toEqual(new Uint8Array([1]));
       recovered.addImage(image, new Uint8Array([7]));
       const restored = await recovered.captureRecoverySnapshot();
       expect(restored.missingOverrideImages).toEqual([]);

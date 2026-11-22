@@ -14,6 +14,8 @@ import {
 } from '@repo/workspace/operations';
 
 export interface MaterializeWorkspaceOptions {
+  /** Image references the source archive itself could not display. */
+  missingImageKeys?: ReadonlySet<string>;
   catalog: WorkspaceCatalog;
   workspaceName: string;
   workspaceId?: string;
@@ -47,6 +49,7 @@ export async function materializeWorkspace({
   registeredWorkspace,
   workspaceId: requestedWorkspaceId,
   attemptId,
+  missingImageKeys,
   cacheKey,
   prepare,
   location,
@@ -80,7 +83,8 @@ export async function materializeWorkspace({
       cacheKey,
       namespace,
       acquireDocument: local
-        ? (document) => acquireLocalImportedDocument(local, document)
+        ? (document) =>
+            acquireLocalImportedDocument(local, document, missingImageKeys)
         : undefined,
       attemptId: namespace ? (attemptId ?? `import:${workspaceId}`) : undefined,
       isRegistered: namespace

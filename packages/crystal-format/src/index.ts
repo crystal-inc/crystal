@@ -77,3 +77,5 @@ export {
   workspacePageFingerprints,
   type PageFingerprintWorkspace,
 } from './fingerprint/pageFingerprint';
+
+export { packWorkspaceDocument } from './scene/packWorkspaceDocument';

@@ -1093,8 +1093,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   }
 
   /** Start independent delivery at current content; caller seeds once and owns disposal. */
-  createChangeReader() {
-    const reader = this.recentChanges.createReader();
+  createChangeReader(previousFor?: ReadonlySet<keyof NodeComponents>) {
+    const reader = this.recentChanges.createReader(previousFor);
     return {
       read: () => this.withShadowPrecision(reader.read()),
       dispose: () => reader.dispose(),
@@ -1907,7 +1907,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       batch.parentsAffected.add(previousParentId);
       batch.parentsAffected.add(parentId);
       batch.reparented.set(id, { previousParentId, parentId });
-      this.recentChanges.recordFullChange(id);
+      this.recentChanges.recordFullChange(id, node);
     }
   }
 
@@ -1941,7 +1941,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
             this.nodeIndex.indexRemove(id, prev.parentId ?? null);
           }
           this.shadow.delete(id);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           break;
         }
         case 'recreated': {
@@ -1953,19 +1953,19 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           this.shadow.delete(id);
           const yNode = this.yNodes.get(id);
           if (!yNode) {
-            this.recentChanges.recordChanged(id, true);
+            this.recentChanges.recordChanged(id, true, prev);
             break;
           }
           const node = rebuildShadow(yNode);
           if (this.destroyed) return { xyMetadata: false, hasStructural };
           if (!node) {
             this.shadowProjectionComplete = false;
-            this.recentChanges.recordChanged(id, true);
+            this.recentChanges.recordChanged(id, true, prev);
             break;
           }
           this.shadow.set(id, node);
           this.nodeIndex.indexAdd(id, node.parentId ?? null);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           // Fresh sys:index written; invalidate parent's sort cache.
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
@@ -2019,6 +2019,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
             prefixes,
             !canReuseShadow && precision === true ? false : precision,
             fullUpdate,
+            canReuseShadow ? prev : undefined,
           );
           break;
         }
@@ -2057,7 +2058,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       batch.parentsAffected.add(previousParentId);
       batch.parentsAffected.add(parentId);
       batch.reparented.set(id, { previousParentId, parentId });
-      this.recentChanges.recordFullChange(id);
+      this.recentChanges.recordFullChange(id, node);
     }
   }
 

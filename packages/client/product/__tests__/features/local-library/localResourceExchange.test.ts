@@ -1,3 +1,4 @@
+import { redPixelPng } from '@repo/engine/testing';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
@@ -9,7 +10,8 @@ import {
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
-import { unpack } from '@repo/crystal-format';
+import { pack, unpack } from '@repo/crystal-format';
+import { computeImageHash } from '@repo/shared';
 import { getAllRegistered, createFontLoader } from '@repo/renderer';
 import { loadDocumentFonts } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import * as resourceOwners from '@/features/local-library/localResourceOwner';
@@ -32,6 +34,91 @@ const createOwner = resourceOwners.createLocalResourceOwner;
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('reopens a native .crystal import with both a stored photo and missing image references', async () => {
+  const bytes = redPixelPng();
+  const stored = computeImageHash(bytes);
+  const missing = computeImageHash(new Uint8Array([1]));
+  const url = 'https://example.org/missing.png';
+  const archive = pack({
+    text: `<Crystal><Page id="p">
+      <Image id="photo" src="${stored}"/><Image id="placeholder" src="${missing}"/>
+      <Image id="linked" src="${url}"/>
+      <Rect id="paint" fill={[{"paint":{"type":"image","imageHash":"absent-paint","scaleMode":"fill"},"opacity":1,"visible":true}]}/>
+    </Page></Crystal>`,
+    images: new Map([[stored, bytes]]),
+    fonts: [],
+  });
+  const lib = localLibraryFixture(crypto.randomUUID(), false);
+  const catalog = await createLocalWorkspaceCatalog({
+    storage: lib.storage,
+    values: lib.values,
+    seedWorkspace: false,
+  });
+  const documents = createWorkspaceDocumentService({ localLibrary: lib.host });
+  try {
+    const { userId } = await catalog.getLocalIdentity();
+    const imported = await importCrystalFile(
+      new File([archive.slice()], 'Photos.crystal'),
+      {
+        catalog,
+        location: { kind: 'draft', userId },
+        generateId: () => 'same-id',
+      },
+    );
+    await imported.dispose();
+    const reopened = await documents.open(
+      lib.ref,
+      new AbortController().signal,
+    );
+    try {
+      const graph = reopened.doc.getPage('p')!.sceneGraph;
+      expect(graph.getNode('placeholder')?.components.image?.src).toBe(missing);
+      expect(graph.getNode('linked')?.components.image?.src).toBe(url);
+      expect(await reopened.doc.loadImage(missing)).toBeNull();
+      expect(await reopened.doc.loadImage(stored)).toEqual(bytes);
+      await reopened.doc.atomic('Move placeholder', () => {
+        graph.updateComponent('placeholder', 'transform', { x: 43 });
+      });
+      expect(graph.getNode('placeholder')?.components.transform.x).toBe(43);
+      await reopened.doc.atomic('Fit placeholder', () => {
+        graph.updateComponent('placeholder', 'image', { fit: 'cover' });
+      });
+      expect(graph.getNode('placeholder')?.components.image?.fit).toBe('cover');
+      await reopened.doc.atomic('Change paint opacity', () => {
+        const fills = graph.getNode('paint')!.components.fills!.fills;
+        graph.replaceCollectionItems(
+          'paint',
+          'fills',
+          fills.map((item) => ({ ...item, opacity: 0.5 })),
+        );
+      });
+      expect(graph.getNode('paint')?.components.fills?.fills[0]?.opacity).toBe(
+        0.5,
+      );
+      await expect(
+        reopened.doc.atomic('Replace with unknown image', () => {
+          graph.updateComponent('placeholder', 'image', { src: 'new-missing' });
+        }),
+      ).rejects.toThrow(/required image/i);
+      await expect(exportCrystalDocument(reopened.doc, 'Photos')).resolves.toBe(
+        'saved',
+      );
+      const saved = vi.mocked(saveFile).mock.calls.at(-1)?.[0];
+      if (!(saved instanceof Uint8Array)) throw Error('No archive saved');
+      const result = unpack(saved);
+      if (!result.ok) throw Error(result.error);
+      expect(result.bundle.images).toEqual(new Map([[stored, bytes]]));
+      for (const key of [missing, 'absent-paint', url])
+        expect(result.bundle.text).toContain(key);
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    await documents.flush();
+    await catalog.destroy();
+  }
 });
 
 function fontPorts() {

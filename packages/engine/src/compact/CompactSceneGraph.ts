@@ -418,8 +418,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return this.structuralCounter;
   }
 
-  createChangeReader() {
-    const reader = this.recentChanges.createReader();
+  createChangeReader(previousFor?: ReadonlySet<keyof NodeComponents>) {
+    const reader = this.recentChanges.createReader(previousFor);
     return {
       read: () => this.withShadowPrecision(reader.read()),
       dispose: () => reader.dispose(),
@@ -1321,7 +1321,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             this.nodeIndex.indexRemove(id, prev.parentId ?? null);
           }
           this.shadow.delete(id);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           break;
         }
         case 'recreated': {
@@ -1334,12 +1334,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
           const node = rebuildShadow(this.readView.reset(id));
           if (!node) {
             this.shadowProjectionComplete = false;
-            this.recentChanges.recordChanged(id, true);
+            this.recentChanges.recordChanged(id, true, prev);
             break;
           }
           this.shadow.set(id, node);
           this.nodeIndex.indexAdd(id, node.parentId ?? null);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
         }
@@ -1373,7 +1373,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
           }
           if (prev) next.parentId = prev.parentId;
           this.shadow.set(id, next);
-          this.recentChanges.recordTouchedChange(id, prefixes, precision, fullUpdate);
+          this.recentChanges.recordTouchedChange(id, prefixes, precision, fullUpdate, prev);
           break;
         }
         default:
@@ -1405,7 +1405,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       batch.parentsAffected.add(previousParentId);
       batch.parentsAffected.add(parentId);
       batch.reparented.set(id, { previousParentId, parentId });
-      this.recentChanges.recordFullChange(id);
+      this.recentChanges.recordFullChange(id, node);
     }
   }
 

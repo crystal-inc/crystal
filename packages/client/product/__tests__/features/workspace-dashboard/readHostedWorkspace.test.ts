@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { sha256 } from '@repo/shared';
+import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { WorkspaceDoc } from '@repo/workspace';
 import { unpack, parse } from '@repo/crystal-format';
@@ -49,11 +50,19 @@ async function fixture() {
   resources.push(() => source.destroy());
   let canExport = true;
   const requests: Request[] = [];
+  const images = new Map<string, Response>();
   const scope = createHostedCatalogScope({
     baseUrl: 'https://api.test',
     session: signedInProductAuth().session,
     fetch: async (request) => {
       requests.push(request);
+      const path = new URL(request.url).pathname;
+      if (path.startsWith('/rpc/documents/source/images/')) {
+        return (
+          images.get(path.slice('/rpc/documents/source/images/'.length)) ??
+          new Response(null, { status: 404 })
+        );
+      }
       return Response.json({
         json: {
           id: 'source',
@@ -120,6 +129,7 @@ async function fixture() {
     runtime,
     origin,
     requests,
+    images,
     read,
     accept,
     socket: () => socket,
@@ -152,6 +162,55 @@ it('copies an unopened hosted source through actual authenticated snapshot hydra
   expect(f.socket()?.sent.map((value) => JSON.parse(value).kind)).toEqual([
     'hello',
   ]);
+});
+it('embeds hosted image bytes that live outside the snapshot with the original share link', async () => {
+  const f = await fixture();
+  const bytes = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+    ),
+    (ch) => ch.charCodeAt(0),
+  );
+  const key = sha256(bytes);
+  f.images.set(key, new Response(bytes));
+  f.source
+    .getPages()[0]!
+    .sceneGraph.addNode(
+      createNode('image', { image: { src: key, fit: 'fill' } }),
+    );
+  const reading = f.read();
+  f.runtime.links.remember(
+    'https://app.test/workspace/source?linkId=replacement',
+  );
+  await f.accept();
+  const archive = unpack((await reading).bytes);
+  if (!archive.ok) throw new Error(archive.error);
+  expect(archive.bundle.images.get(key)).toEqual(bytes);
+  const reads = f.requests.filter((request) =>
+    new URL(request.url).pathname.endsWith('/images/' + key),
+  );
+  expect(reads).toHaveLength(1);
+  expect(reads[0]!.headers.get('x-crystal-resource-link')).toBe('original');
+});
+it('distinguishes an absent hosted image from a failed asset request', async () => {
+  const f = await fixture();
+  const key = sha256(Uint8Array.of(1));
+  f.source
+    .getPages()[0]!
+    .sceneGraph.addNode(
+      createNode('image', { image: { src: key, fit: 'fill' } }),
+    );
+  const reading = f.read();
+  await f.accept();
+  const archive = unpack((await reading).bytes);
+  if (!archive.ok) throw new Error(archive.error);
+  expect(archive.bundle.images.has(key)).toBe(false);
+  expect(archive.bundle.text).toContain(key);
+  f.images.set(key, new Response(null, { status: 403 }));
+  const denied = expect(f.read()).rejects.toMatchObject({ status: 403 });
+  await vi.waitFor(() => expect(f.socket()?.readyState).toBe(0));
+  await f.accept();
+  await denied;
 });
 it('uses the immutable original source link even after replacement while hydrating', async () => {
   const f = await fixture();

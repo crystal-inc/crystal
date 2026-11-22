@@ -28,6 +28,14 @@ import type { SceneGraphsByPage } from './scene/SceneGraphLike';
 import { hasComponent } from './nodes/guards';
 import { TokenStore } from './tokens/TokenStore';
 
+/** A decodable, opaque red 1×1 RGBA image for resource round trips. */
+export function redPixelPng() {
+  return Uint8Array.from(
+    atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='),
+    (char) => char.charCodeAt(0),
+  );
+}
+
 type CreateTestNodeInit = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>
 > & {

@@ -166,7 +166,11 @@ export {
 export {
   nodeImageKeys,
   nodeImageKeysOfText,
+  nodeImagePaintSources,
+  nodeSurfaceImageSources,
+  isLinkedImageSource,
   collectImagePaintSources,
+  visitImagePaintSources,
   imageOverrideSources,
   overriddenImageSource,
   nodeImageSources,
