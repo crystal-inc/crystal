@@ -33,14 +33,15 @@ describe('nativeQueueReadout', () => {
       sample(3, 20, 40, 2),
     ]);
 
+    // Type-7 quantiles: p95 of [1, 2, 20] is 2 + 0.9 · 18.
     expect(readout).toMatchObject({
       count: 3,
       waitP50: 2,
-      waitP95: 20,
+      waitP95: expect.closeTo(18.2, 10),
       serviceP50: 8,
-      serviceP95: 40,
+      serviceP95: expect.closeTo(36.8, 10),
       totalP50: 10,
-      totalP95: 60,
+      totalP95: expect.closeTo(55, 10),
       latestBacklog: 3,
       coalescedTotal: 5,
     });

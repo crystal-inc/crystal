@@ -159,27 +159,3 @@ export async function measureReconcileMs(
   await reconcile();
   return Date.now() - start;
 }
-
-/**
- * The `fraction` (0..1) percentile of `samples` using nearest-rank. Pure — the
- * reconcile/viewport p95 gates read this over their collected sample arrays.
- */
-export function percentile(
-  samples: readonly number[],
-  fraction: number,
-): number {
-  if (samples.length === 0) {
-    throw new Error("percentile requires at least one sample");
-  }
-  if (fraction < 0 || fraction > 1) {
-    throw new Error("percentile fraction must be within [0, 1]");
-  }
-  const sorted = [...samples].sort((left, right) => left - right);
-  const rank = Math.ceil(fraction * sorted.length);
-  const index = Math.min(sorted.length - 1, Math.max(0, rank - 1));
-  const value = sorted[index];
-  if (value === undefined) {
-    throw new Error("percentile computed an out-of-range rank");
-  }
-  return value;
-}

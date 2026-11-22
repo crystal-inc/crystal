@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
 import * as Y from 'yjs';
 import type { NodeType } from '../nodes/types';
 import {
@@ -14,6 +15,7 @@ import {
 import {
   canonicalJsonStringify,
   cloneCanonicalJson,
+  deepFreeze,
   hashCanonicalJsonValue,
 } from '@repo/shared';
 import {
@@ -51,16 +53,16 @@ export {
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value as Record<string, unknown>))
-      deepFreeze(child);
-  }
-  return value;
+// Owned by the recursively frozen, defensively cloned result. Foreign inputs (even
+// shallow-frozen ones) are validated on each admission. Entries die with their snapshot.
+const verifiedSnapshots = new WeakMap<object, { digest?: string }>();
+
+function isVerifiedSnapshot(candidate: unknown): candidate is NativeSceneSnapshotV4 {
+  return typeof candidate === 'object' && candidate !== null && verifiedSnapshots.has(candidate);
 }
 
 function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
+  if (isVerifiedSnapshot(candidate)) return candidate;
   const input = cloneCanonicalJson(candidate, {
     label: 'snapshot',
     maxBytes: NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
@@ -151,19 +153,17 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
   // Transport authored layout unchanged, including dormant Hug/Fill dependencies.
   // createRuntimeFlexState owns their context-dependent resolution, as on the canvas.
 
-  const state = new Map<string, 0 | 1 | 2>();
-  const visitCycle = (id: string, depth = 0): void => {
-    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
-      throw new Error('Scene hierarchy exceeds maximum depth');
-    if (state.get(id) === 1)
-      throw new Error(`Scene hierarchy contains a cycle at "${id}"`);
-    if (state.get(id) === 2) return;
-    state.set(id, 1);
-    for (const childId of children.get(id) ?? [])
-      visitCycle(childId, depth + 1);
-    state.set(id, 2);
-  };
-  for (const id of byId.keys()) visitCycle(id);
+  // Parent links are single-valued and every non-null parent was validated above.
+  // A node unreachable from all detached roots therefore belongs to (or descends from) a cycle.
+  const reachable = new Set<string>();
+  visitSceneHierarchy(detached, id => {
+    reachable.add(id);
+    return children.get(id);
+  });
+  if (reachable.size !== byId.size) {
+    const id = [...byId.keys()].find(id => !reachable.has(id));
+    throw new Error(`Scene hierarchy contains a cycle in the ancestry of "${id}"`);
+  }
 
   const definitionOwners = indexComponentPropertyDefinitionOwners(
     byId.values(),
@@ -204,7 +204,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
       parent?.components.componentSet ? parent.id : target.id,
     );
   };
-  const permitSubtree = (id: string): void => {
+  const permitSubtree = (rootId: string): void => visitSceneHierarchy([rootId], id => {
     if (permitted.has(id)) return;
     permitted.add(id);
     const node = byId.get(id)!;
@@ -221,8 +221,8 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
     )) {
       enqueueDependencyRoot(ref);
     }
-    for (const childId of children.get(id) ?? []) permitSubtree(childId);
-  };
+    return children.get(id);
+  });
   let dependencyCursor = 0;
   while (dependencyCursor < dependencyQueue.length) {
     permitSubtree(dependencyQueue[dependencyCursor++]!);
@@ -236,14 +236,12 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
 
   const expected: string[] = [];
   const ordered = new Set<string>();
-  const append = (id: string, depth = 0): void => {
-    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
-      throw new Error('Scene hierarchy exceeds maximum depth');
+  const append = (rootId: string): void => visitSceneHierarchy([rootId], id => {
     if (ordered.has(id)) return;
     ordered.add(id);
     expected.push(id);
-    for (const child of children.get(id) ?? []) append(child, depth + 1);
-  };
+    return children.get(id);
+  });
   for (const id of rootIds as string[]) {
     const root = byId.get(id)!;
     if (root.parentId) {
@@ -268,7 +266,9 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
     );
   }
 
-  return deepFreeze(input as unknown as NativeSceneSnapshotV4);
+  const snapshot = deepFreeze(input as unknown as NativeSceneSnapshotV4);
+  verifiedSnapshots.set(snapshot, {});
+  return snapshot;
 }
 
 function dependencyRoot(graph: SceneGraph, id: string): string {
@@ -313,7 +313,7 @@ export function collectNativeSceneSelectedNodeIds(
     const parent = target.parentId ? byId.get(target.parentId) : undefined;
     pending.push(parent?.components.componentSet ? parent.id : target.id);
   };
-  const includeSubtree = (id: string): void => {
+  const includeSubtree = (rootId: string): void => visitSceneHierarchy([rootId], id => {
     if (included.has(id)) return;
     included.add(id);
     const node = byId.get(id)!;
@@ -330,8 +330,8 @@ export function collectNativeSceneSelectedNodeIds(
     )) {
       enqueueDependencyRoot(ref);
     }
-    for (const childId of children.get(id) ?? []) includeSubtree(childId);
-  };
+    return children.get(id);
+  });
   while (pendingCursor < pending.length) {
     includeSubtree(pending[pendingCursor++]!);
   }
@@ -402,9 +402,7 @@ export function encodeNativeSceneSnapshot(
     return owner ? runtimeNodeToSnapshot(owner, owner.parentId) : undefined;
   };
   const includeSubtree = (rootId: string): void => {
-    const walk = (id: string, depth: number): void => {
-      if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
-        throw new Error('Scene hierarchy exceeds maximum depth');
+    visitSceneHierarchy([rootId], id => {
       if (included.has(id)) return;
       const runtime = graph.getNode(id);
       if (!runtime) throw new Error(`Missing scene node "${id}"`);
@@ -431,9 +429,8 @@ export function encodeNativeSceneSnapshot(
         dependencyCandidates.add(root);
         pending.push(root);
       }
-      for (const childId of graph.getChildIds(id)) walk(childId, depth + 1);
-    };
-    walk(rootId, 0);
+      return graph.getChildIds(id);
+    });
   };
   for (const rootId of rootIds) {
     const owningComponentSetId = dependencyRoot(graph, rootId);
@@ -483,17 +480,16 @@ export function encodeNativeSceneSnapshot(
   const nodes: NativeSceneNodeSnapshot[] = [];
   const portableInstanceRanges = nativeInstanceTextRangeMapper(graph);
   const emitted = new Set<string>();
-  const emit = (id: string, parentId: string | null, depth = 0): void => {
-    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
-      throw new Error('Scene hierarchy exceeds maximum depth');
+  const emit = (rootId: string, rootParentId: string | null): void => visitSceneHierarchy([rootId], id => {
+    const runtime = graph.getNode(id);
+    if (!runtime) throw new Error(`Missing scene node "${id}"`);
+    const parentId = id === rootId ? rootParentId : runtime.parentId;
     if (
       selectedRootParentIds.has(id) &&
       selectedRootParentIds.get(id) !== parentId
     )
       return;
     if (emitted.has(id)) return;
-    const runtime = graph.getNode(id);
-    if (!runtime) throw new Error(`Missing scene node "${id}"`);
     emitted.add(id);
     const properties = portableInstanceRanges(runtime, false);
     nodes.push(
@@ -510,8 +506,8 @@ export function encodeNativeSceneSnapshot(
         parentId,
       ),
     );
-    for (const childId of graph.getChildIds(id)) emit(childId, id, depth + 1);
-  };
+    return graph.getChildIds(id);
+  });
   for (const id of rootIds) {
     const retainedDependencyRootId = retainedDependencyRootIds.get(id);
     if (retainedDependencyRootId) emit(retainedDependencyRootId, null);
@@ -583,43 +579,35 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
   const graph = new SceneGraph(ydoc, ydoc.getMap<Y.Map<unknown>>('nodes'), {
     kind: 'native-scene-snapshot',
   });
-  const byId = new Map(snapshot.nodes.map((node) => [node.id, node]));
-  const added = new Set<string>();
-  const add = (nodeId: string): void => {
-    if (added.has(nodeId)) return;
-    const node = byId.get(nodeId)!;
-    if (node.parentId) add(node.parentId);
-    const components: Record<string, unknown> = {};
-    for (const [key, component] of Object.entries(node.components)) {
-      if (key === 'text') {
-        const text = component as NativeTextComponentSnapshot;
-        components.text = {
-          ...cloneCanonicalJson(text),
-          doc: createStandaloneTextFragment(
-            cloneCanonicalJson(text.doc) as TextDocJson,
-          ),
-        };
-      } else if (key === 'themeOverrides') {
-        components.themeOverrides = cloneCanonicalJson(component);
-      } else {
-        components[key] = cloneCanonicalJson(component);
+  graph.batchUpdate(() => {
+    for (const node of snapshot.nodes) {
+      const components: Record<string, unknown> = {};
+      for (const [key, component] of Object.entries(node.components)) {
+        if (key === 'text') {
+          const text = component as NativeTextComponentSnapshot;
+          const { doc, ...properties } = cloneCanonicalJson(text);
+          components.text = {
+            ...properties,
+            doc: createStandaloneTextFragment(doc as TextDocJson),
+          };
+        } else {
+          components[key] = cloneCanonicalJson(component);
+        }
       }
+      graph.addNode(
+        {
+          id: node.id,
+          type: node.type,
+          name: node.name,
+          parentId: node.parentId,
+          components: components as never,
+        },
+        node.parentId,
+        undefined,
+        { preserveFractionalTransform: true },
+      );
     }
-    graph.addNode(
-      {
-        id: node.id,
-        type: node.type,
-        name: node.name,
-        parentId: node.parentId,
-        components: components as never,
-      },
-      node.parentId,
-      undefined,
-      { preserveFractionalTransform: true },
-    );
-    added.add(node.id);
-  };
-  for (const node of snapshot.nodes) add(node.id);
+  });
   reanchorNativeInstanceTextRanges(graph);
   return graph;
 }
@@ -777,13 +765,20 @@ export function canonicalizeNativeSceneSnapshot(input: unknown): string {
  * string, or the two digests disagree.
  */
 export function hashNativeSceneSnapshot(input: unknown): string {
-  return hashCanonicalJsonValue(nativeSceneSnapshotIdentityValue(input));
+  const snapshot = validateAndCloneSnapshot(input);
+  const verification = verifiedSnapshots.get(snapshot)!;
+  return (verification.digest ??= hashCanonicalJsonValue(nativeSceneSnapshotIdentityValue(snapshot)));
 }
 
 export function parseNativeSceneSnapshot(
   input: unknown,
 ): NativeSceneSnapshotV4 {
-  return validateAndCloneSnapshot(input);
+  if (!isVerifiedSnapshot(input)) return validateAndCloneSnapshot(input);
+  // Parsing transfers an independent snapshot to its caller. All nested data
+  // was cloned and frozen at admission, so owners can share it and its digest.
+  const snapshot = Object.freeze({ ...input });
+  verifiedSnapshots.set(snapshot, verifiedSnapshots.get(input)!);
+  return snapshot;
 }
 
 /**

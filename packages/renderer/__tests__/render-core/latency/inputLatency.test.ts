@@ -52,6 +52,7 @@ describe('input latency evidence semantics', () => {
         viewportRevision: 3,
         gesture: 'drag',
         frameId: 9,
+        inputMs: 100,
         nativePresentedAtMs: 5,
         receiptUpperBoundMs: 30,
         absoluteLatencyEligible: false,

@@ -38,12 +38,14 @@ let nextId = 0;
 let currentId: number | null = null;
 
 /** The composition root grants this capability only to a DEV profiler sink. */
-export function createDevWorkTimingRecorder(): DevWorkTimingRecorder {
+export function createDevWorkTimingRecorder(
+  accepts?: (span: DevWorkTiming) => boolean,
+): DevWorkTimingRecorder {
   let spans: DevWorkTiming[] = [];
   let dropped = 0;
   let disposed = false;
   const receive = (span: DevWorkTiming): void => {
-    if (disposed) return;
+    if (disposed || (accepts && !accepts(span))) return;
     if (spans.length >= MAX_SPANS) {
       dropped += 1;
       return;

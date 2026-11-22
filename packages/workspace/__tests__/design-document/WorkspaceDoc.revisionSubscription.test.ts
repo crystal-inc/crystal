@@ -8,8 +8,8 @@ describe('WorkspaceDoc revision subscriptions', () => {
       workspaceId: 'revision-observation',
     });
     const revisions: string[] = [];
-    const unsubscribe = doc.subscribeRevision((revision) =>
-      revisions.push(revision),
+    const unsubscribe = doc.subscribeRevision(() =>
+      revisions.push(doc.getRevision()),
     );
     const expectNotification = (write: () => void): void => {
       const before = revisions.length;
@@ -118,8 +118,8 @@ describe('WorkspaceDoc revision subscriptions', () => {
       workspaceId: 'revision-outer-transaction',
     });
     const revisions: string[] = [];
-    const unsubscribe = doc.subscribeRevision((revision) =>
-      revisions.push(revision),
+    const unsubscribe = doc.subscribeRevision(() =>
+      revisions.push(doc.getRevision()),
     );
 
     WorkspaceTesting.runYTransaction(doc, () => {
@@ -139,21 +139,30 @@ describe('WorkspaceDoc revision subscriptions', () => {
     await doc.destroy();
   });
 
-  it('computes one revision per transaction and fans it out to every subscriber', async () => {
+  it('signals subscribers without computing the revision, and memoizes it per state', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'revision-shared-fanout',
     });
     const getRevision = vi.spyOn(doc, 'getRevision');
-    const revisions: string[][] = [[], [], [], []];
-    const unsubscribes = revisions.map((values) =>
-      doc.subscribeRevision((revision) => values.push(revision)),
+    const counts = [0, 0, 0, 0];
+    const unsubscribes = counts.map((_, index) =>
+      doc.subscribeRevision(() => {
+        counts[index] = (counts[index] ?? 0) + 1;
+      }),
     );
+    const read = vi.spyOn(
+      (doc as unknown as { yjsRevision: { read(): string } }).yjsRevision,
+      'read',
+    );
+    const page = doc.getPages()[0]!;
+    for (let index = 0; index < 5; index += 1)
+      page.sceneGraph.addNode(createTestNode('rect'));
 
-    doc.getPages()[0]!.sceneGraph.addNode(createTestNode('rect'));
-
-    expect(getRevision).toHaveBeenCalledOnce();
-    expect(revisions.every((values) => values.length === 1)).toBe(true);
-    expect(new Set(revisions.map((values) => values[0])).size).toBe(1);
+    expect(counts).toEqual([5, 5, 5, 5]);
+    expect(getRevision).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    const revision = doc.getRevision();
+    expect(doc.getRevision()).toBe(revision);
 
     for (const unsubscribe of unsubscribes) unsubscribe();
     await doc.destroy();
@@ -169,8 +178,8 @@ describe('WorkspaceDoc revision subscriptions', () => {
     source.addImage('remote-image', new Uint8Array([1, 2, 3]));
 
     const revisions: string[] = [];
-    const unsubscribe = target.subscribeRevision((revision) =>
-      revisions.push(revision),
+    const unsubscribe = target.subscribeRevision(() =>
+      revisions.push(target.getRevision()),
     );
     const previousRevision = target.getRevision();
 

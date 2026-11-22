@@ -38,6 +38,7 @@ import {
   FILE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
+  PERF_GATES,
   TRANSFORM_SPECS,
 } from './_expectedProductSpecs.ts';
 
@@ -122,7 +123,7 @@ test('every discovered spec belongs to exactly one real primary suite', () => {
 });
 
 test('creation profile metadata and explicit native gates are registered', () => {
-  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
+  assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES, ...PERF_GATES]);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     'specs/teams/live-collaboration.e2e.ts',
     'specs/teams/live-collaboration-tools.e2e.ts',
@@ -143,6 +144,7 @@ test('creation profile metadata and explicit native gates are registered', () =>
     'specs/editor/creation/create-star.e2e.ts',
     'specs/editor/creation/frame-held-capture.e2e.ts',
     ...NATIVE_GATES,
+    ...PERF_GATES,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
     'specs/auth/sign-up-journey.e2e.ts',
     ...TRANSFORM_SPECS,

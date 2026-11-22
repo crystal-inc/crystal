@@ -15,7 +15,7 @@ const URL_PATTERN = /https?:\/\/[^\s<>"']+/g;
 
 /**
  * The `token` of the ONE link in `text` that points at `confirmPagePath`, or null. Two such
- * links is null as well: picking one would be a guess, and a guess that picks the wrong token
+ * links with different tokens is null as well: picking one would be a guess, and a guess that picks the wrong token
  * fails later as a baffling "invalid token" instead of here.
  */
 export function confirmTokenFromMessage(
@@ -34,11 +34,16 @@ export function confirmTokenFromMessage(
       confirmLinks.push(url);
     }
   }
-  if (confirmLinks.length !== 1) {
+  // The mail repeats its one link (the button, then "paste this link"), so the
+  // same token seen twice is still one link; two DIFFERENT tokens is a guess.
+  const tokens = new Set(
+    confirmLinks.map((link) => link.searchParams.get('token') ?? ''),
+  );
+  if (tokens.size !== 1) {
     return null;
   }
-  const token = confirmLinks[0]!.searchParams.get('token');
-  return token === null || token === '' ? null : token;
+  const [token] = tokens;
+  return token === undefined || token === '' ? null : token;
 }
 
 interface MailpitSummary {

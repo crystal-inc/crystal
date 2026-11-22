@@ -117,6 +117,7 @@ describe('createNativeHost', () => {
   it('provides native capabilities without exposing target identity', () => {
     const host = createNativeHost();
 
+    expect(host.measureAgentGeometry).toBeUndefined();
     expect(host).not.toHaveProperty('runtime');
     expect(host).not.toHaveProperty('os');
     expect(host.renderer.kind).toBe('native');
@@ -262,7 +263,8 @@ describe('createNativeHost', () => {
       return undefined;
     });
     try {
-      const host = createNativeHost();
+      const host = createNativeHost({ enableLocalAi: true });
+      expect(host.measureAgentGeometry).toBeDefined();
       if (host.renderer.kind !== 'native')
         throw new Error('Expected native renderer');
       const options = {
@@ -271,6 +273,7 @@ describe('createNativeHost', () => {
         onHostDead() {},
       };
       const first = host.renderer.createHost(options);
+      expect(first.bindTextLayoutMetricsProvider).toBeUndefined();
       const firstId = first.outputId;
       expect(firstId).toBeTruthy();
       first.teardown();
@@ -296,6 +299,7 @@ describe('createNativeHost', () => {
         ...options,
         outputId: 'main-canvas',
       });
+      expect(main.bindTextLayoutMetricsProvider).toBeDefined();
       main.teardown();
       expect(invoke).not.toHaveBeenCalledWith('close_canvas_output', {
         id: 'main-canvas',

@@ -173,42 +173,43 @@ export function isPersistableSkew(skewDeg: number): boolean {
  */
 export function transformAffine(t: TransformComponent): Affine2D {
   const { x, y, width, height, rotation, skew, flipHorizontal } = t;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const flip = flipHorizontal ? -1 : 1;
+  // Composition normalizes the translated centre before moving the origin
+  // back. Both roundings matter for very large boxes and sub-epsilon offsets.
+  const originX = normalize(x + centerX);
+  const originY = normalize(y + centerY);
+  if (rotation === 0 && (skew ?? 0) === 0 && Number.isFinite(width) && Number.isFinite(height)) {
+    return {
+      a: flip, b: 0, c: 0, d: 1,
+      tx: normalize(-centerX * flip + originX),
+      ty: normalize(-centerY + originY),
+    };
+  }
   const radians = (rotation * Math.PI) / 180;
   const cos = Math.cos(radians);
   const sin = Math.sin(radians);
   const skewRadians = ((skew ?? 0) * Math.PI) / 180;
   const cosSkew = Math.cos(skewRadians);
   const sinSkew = Math.sin(skewRadians);
-  const flip = flipHorizontal ? -1 : 1;
-  const centerX = width / 2;
-  const centerY = height / 2;
   const skewX = -sin * cosSkew + cos * sinSkew;
   const skewY = cos * cosSkew + sin * sinSkew;
-
-  // Compose in scalars so each node allocates only its final matrix. Keep
-  // concatAffine's association and normalization at every composition stage.
-  // Zero factors matter for non-finite inputs and must not be simplified away.
-  const centeredA = normalize(1 * cos + 0 * sin);
-  const centeredB = normalize(0 * cos + 1 * sin);
-  const centeredC = normalize(1 * skewX + 0 * skewY);
-  const centeredD = normalize(0 * skewX + 1 * skewY);
-  const centeredX = normalize(1 * 0 + 0 * 0 + (x + centerX));
-  const centeredY = normalize(0 * 0 + 1 * 0 + (y + centerY));
-
-  const reflectedA = normalize(centeredA * flip + centeredC * 0);
-  const reflectedB = normalize(centeredB * flip + centeredD * 0);
-  const reflectedC = normalize(centeredA * 0 + centeredC * 1);
-  const reflectedD = normalize(centeredB * 0 + centeredD * 1);
-  const reflectedX = normalize(centeredA * 0 + centeredC * 0 + centeredX);
-  const reflectedY = normalize(centeredB * 0 + centeredD * 0 + centeredY);
-
+  // Invalid angles propagate through every matrix product, including zero
+  // coefficients. Preserve that behaviour for callers validating a transform.
+  if (!Number.isFinite(cos) || !Number.isFinite(cosSkew)) {
+    const basis = { a: cos, b: sin, c: skewX, d: skewY, tx: 0, ty: 0 };
+    const centered = concatAffine(translateAffine(x + centerX, y + centerY), basis);
+    return concatAffine(concatAffine(centered, scaleAffine(flip, 1)), translateAffine(-centerX, -centerY));
+  }
+  const a = normalize(cos * flip);
+  const b = normalize(sin * flip);
+  const c = normalize(skewX);
+  const d = normalize(skewY);
   return {
-    a: normalize(reflectedA * 1 + reflectedC * 0),
-    b: normalize(reflectedB * 1 + reflectedD * 0),
-    c: normalize(reflectedA * 0 + reflectedC * 1),
-    d: normalize(reflectedB * 0 + reflectedD * 1),
-    tx: normalize(reflectedA * -centerX + reflectedC * -centerY + reflectedX),
-    ty: normalize(reflectedB * -centerX + reflectedD * -centerY + reflectedY),
+    a, b, c, d,
+    tx: normalize(a * -centerX + c * -centerY + originX),
+    ty: normalize(b * -centerX + d * -centerY + originY),
   };
 }
 

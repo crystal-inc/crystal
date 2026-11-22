@@ -87,10 +87,11 @@ impl RenderState {
         cancel_inflight_metatile(self);
         self.bleed_scratches = Default::default();
         self.phantom_temp = None;
-        self.direct_paint_plan = None;
+        self.discard_direct_paint();
         self.scene_reveal_region.clear();
         self.snapshot_pool.clear();
         self.retained_text_layout.clear();
+        *self.variant_bounds.get_mut() = Default::default();
         self.text_layout.clear();
         self.text_override_layout.clear();
         self.resource_needs = Default::default();

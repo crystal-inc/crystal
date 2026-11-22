@@ -365,8 +365,9 @@ function assertReadsMatchLegacy(graph: SceneGraph, label: string): void {
   }
   check(
     'getAllNodes()',
-    outcome(() => graph.getAllNodes()),
-    outcome(() => legacy.getAllNodes()),
+    // Compared as entries in order: the snapshot may be a layered map.
+    outcome(() => new Map(graph.getAllNodes())),
+    outcome(() => new Map(legacy.getAllNodes())),
   );
 }
 

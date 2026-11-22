@@ -1,4 +1,5 @@
 import type { BaseNode, NodeComponents, NodeId } from '../nodes/types';
+import type { LayeredMap } from '../collections/LayeredMap';
 
 export type LocalSceneComponentPatch = {
   [K in keyof NodeComponents]?: NonNullable<NodeComponents[K]> extends object
@@ -76,6 +77,16 @@ export interface LocalSceneView {
   releaseOwner(owner: OverlayOwner): void;
   /** Stream the effective committed nodes and preview ghosts, once per ID. */
   getEffectiveNodes(): IterableIterator<BaseNode>;
+  /**
+   * The same nodes in the same order, keyed by id, as a map the caller owns.
+   * A layer over the committed map: costs one read per node the overlay
+   * touches, where the stream reads every node of the page through it.
+   */
+  getEffectiveNodeMap(): LayeredMap<NodeId, BaseNode>;
+  /** Effective membership, counted from the backing page and its ghost/visibility changes. */
+  getEffectiveNodeCount?(): number | undefined;
+  /** Every id some owner claims a parent for. */
+  reparentedIds(): IterableIterator<NodeId>;
   getEffectiveNode(id: NodeId): BaseNode | undefined;
   getEffectiveNodeExcluding(
     id: NodeId,

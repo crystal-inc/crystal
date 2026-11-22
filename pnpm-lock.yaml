@@ -1806,6 +1806,9 @@ importers:
       '@repo/renderer':
         specifier: workspace:^
         version: link:../../packages/renderer
+      '@repo/shared':
+        specifier: workspace:^
+        version: link:../../packages/shared
       '@testcontainers/minio':
         specifier: 12.1.0
         version: 12.1.0
@@ -1878,6 +1881,9 @@ importers:
 
   testing/perf:
     dependencies:
+      '@repo/crystal-format':
+        specifier: workspace:*
+        version: link:../../packages/crystal-format
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine

@@ -30,6 +30,7 @@ export type ExportRequest =
       readonly dpr: number;
       readonly background: number;
       readonly format?: RasterExportFormat;
+      readonly textWorkingBytes?: number;
     }
   | {
       readonly kind: 'pdf';

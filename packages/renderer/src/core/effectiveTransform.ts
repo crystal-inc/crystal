@@ -313,36 +313,46 @@ export function resolveEffectiveWorldAffine(
 ): Affine2D {
   const cached = frame.worldAffines.get(nodeId);
   if (cached) return cached;
-  if (frame.resolvingWorld.has(nodeId)) {
-    throw new Error(
-      `resolveEffectiveWorldAffine('${nodeId}'): cycle detected at '${nodeId}'`,
-    );
-  }
 
-  const node = graph.getNode(nodeId);
-  if (!node) return IDENTITY_AFFINE;
-  frame.resolvingWorld.add(nodeId);
+  const lineage: BaseNode[] = [];
+  let currentId: string | null = nodeId;
+  let world = IDENTITY_AFFINE;
   try {
-    const parentWorld = node.parentId
-      ? resolveEffectiveWorldAffine(
-          graph,
-          worldTransformCache,
-          node.parentId,
-          frame,
-        )
-      : IDENTITY_AFFINE;
-    const local = resolveEffectiveLocalTransform(
-      graph,
-      worldTransformCache,
-      nodeId,
-      frame,
-    );
-    if (!local) return IDENTITY_AFFINE;
-    const world = concatAffine(parentWorld, transformAffine(local));
-    frame.worldAffines.set(nodeId, world);
+    while (currentId !== null) {
+      const known = frame.worldAffines.get(currentId);
+      if (known) {
+        world = known;
+        break;
+      }
+      if (frame.resolvingWorld.has(currentId)) {
+        throw new Error(
+          `resolveEffectiveWorldAffine('${nodeId}'): cycle detected at '${currentId}'`,
+        );
+      }
+      const node = graph.getNode(currentId);
+      if (!node) break;
+      frame.resolvingWorld.add(currentId);
+      lineage.push(node);
+      currentId = node.parentId;
+    }
+    // A drag override may read its parent's effective world transform while
+    // decoding its local position. Publish ancestors before their children.
+    for (let i = lineage.length - 1; i >= 0; i--) {
+      const id = lineage[i]!.id;
+      const local = resolveEffectiveLocalTransform(
+        graph,
+        worldTransformCache,
+        id,
+        frame,
+      );
+      world = local
+        ? concatAffine(world, transformAffine(local))
+        : IDENTITY_AFFINE;
+      frame.worldAffines.set(id, world);
+    }
     return world;
   } finally {
-    frame.resolvingWorld.delete(nodeId);
+    for (const node of lineage) frame.resolvingWorld.delete(node.id);
   }
 }
 

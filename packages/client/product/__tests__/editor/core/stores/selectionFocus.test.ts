@@ -63,6 +63,28 @@ it('publishes one terminal Layers intent while preview membership stays live', (
   finish(true);
   expect(store().selectionCommitVersion).toBe(version + 1);
 });
+it('holds the selection panels present while a pointer interaction is pending', () => {
+  store().setSelection([c]);
+  const held = store().settledSelection;
+  expect(held).toBe(store().selection);
+  const finish = store().beginSelectionInteraction();
+  preview(a);
+  preview(a, b);
+  // The canvas reads the live selection; a panel still reads the held one.
+  expect(store().selection.targets.size).toBe(2);
+  expect(store().settledSelection).toBe(held);
+  finish(true);
+  expect(store().settledSelection).toBe(store().selection);
+});
+it('catches the presented selection up when the interaction is cancelled', () => {
+  const finish = store().beginSelectionInteraction();
+  preview(a);
+  finish(false);
+  expect(store().settledSelection).toBe(store().selection);
+  // No interaction pending: a preview write is presented at once.
+  preview(b);
+  expect(store().settledSelection).toBe(store().selection);
+});
 it('cancelled and late preview writes never reveal Layers', () => {
   const version = store().selectionCommitVersion,
     finish = store().beginSelectionInteraction();

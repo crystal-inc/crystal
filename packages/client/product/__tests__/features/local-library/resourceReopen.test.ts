@@ -22,7 +22,7 @@ it('captures every canonical root and exact resource bytes even while the disk i
     .getMap('future-plugin-root')
     .set('private', new Uint8Array([8, 0, 7]));
   const before = Y.encodeStateAsUpdate(opened.doc.ydoc);
-  const container = await createLocalDocumentRecovery(opened.doc, lib.ref);
+  const { bytes: container } = await createLocalDocumentRecovery(opened.doc, lib.ref);
   const decoded = await decodeLocalDocumentRecovery(container);
   expect(decoded.update).toEqual(before);
   expect(decoded.reference).toEqual(lib.ref);

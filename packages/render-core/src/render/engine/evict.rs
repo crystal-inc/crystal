@@ -288,9 +288,10 @@ fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut Evicti
     let mut entries: Vec<(f32, Tile, usize, bool)> = state
         .retained_prev
         .entries()
-        .map(|(factor, tile, image)| {
+        .filter_map(|(factor, tile, image)| {
+            let image = image.as_ref()?;
             let px = (image.width() as usize) * (image.height() as usize) * 4;
-            (factor, tile, px, tile_on_screen(tile, factor, &live))
+            Some((factor, tile, px, tile_on_screen(tile, factor, &live)))
         })
         .collect();
     // Off-screen first (zero visible cost), on-screen after (momentary blank at
@@ -333,7 +334,7 @@ fn evict_cold_tiles(
         .bake_factors
         .keys()
         .copied()
-        .filter(|t| !warm.tile_is_visible(*t))
+        .filter(|t| !warm.tile_is_visible(*t) && state.textures.get(*t).is_some())
         .collect();
     cold.sort_by_key(|t| std::cmp::Reverse(crate::tiles::pending::chebyshev(*t, center)));
 

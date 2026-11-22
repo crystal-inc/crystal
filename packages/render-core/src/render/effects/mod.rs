@@ -103,7 +103,7 @@ pub use reach::{
     body_painted_outset_per_side, content_outset_per_side, painted_outset,
     painted_outset_per_side, subtree_effect_outset_per_side, subtree_sample_outset_per_side,
 };
-pub(crate) use reach::filter_sample_reach;
+pub(crate) use reach::{filter_sample_reach, PaintReach};
 pub use registry::{
     bakes_into_snapshot, blocks_blur_fusion, claims_bleed_margin, definition_for_kind,
     degrades_in_pdf, hidden_without_shadows, reach_contribution, reads_node_image,

@@ -7,7 +7,7 @@
  */
 
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import type { LocalScene, SceneGraph, SceneGraphBatchInfo } from '@repo/engine/scene';
 import type { PresenceProvider } from '@repo/renderer';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentPresence } from './presenceProvider';
@@ -69,7 +69,7 @@ export interface EffectiveSceneNodeSource {
   getGraph():
     | (Pick<SceneGraph, 'getNode' | 'subscribeNodes'> & {
         subscribeAll(
-          listener: (dirtyIds: ReadonlySet<NodeId>) => void,
+          listener: (dirtyIds: ReadonlySet<NodeId>, batch?: SceneGraphBatchInfo) => void,
         ): () => void;
       })
     | null;
@@ -88,13 +88,16 @@ export function getEffectiveSceneNodeFrom(
   );
 }
 
+export type EffectiveSceneChangeListener = (
+  dirtyIds: Iterable<NodeId> | null,
+  origin: 'canonical' | 'local' | 'rebind',
+  batch?: SceneGraphBatchInfo,
+) => void;
+
 /** Observe affected IDs, including later additions; null signals a source rebind. */
 export function subscribeEffectiveSceneChangesFrom(
   source: EffectiveSceneNodeSource,
-  listener: (
-    dirtyIds: Iterable<NodeId> | null,
-    origin: 'canonical' | 'local' | 'rebind',
-  ) => void,
+  listener: EffectiveSceneChangeListener,
 ): () => void {
   return observeEffectiveSceneFrom(source, null, listener);
 }
@@ -113,10 +116,7 @@ export function subscribeEffectiveSceneNodesFrom(
 function observeEffectiveSceneFrom(
   source: EffectiveSceneNodeSource,
   ids: ReadonlySet<NodeId> | null,
-  listener: (
-    dirtyIds: Iterable<NodeId> | null,
-    origin: 'canonical' | 'local' | 'rebind',
-  ) => void,
+  listener: EffectiveSceneChangeListener,
 ): () => void {
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
@@ -135,7 +135,7 @@ function observeEffectiveSceneFrom(
     const graph = source.getGraph();
     unsubscribeGraph = ids
       ? graph?.subscribeNodes(ids, () => listener(ids, 'canonical'))
-      : graph?.subscribeAll((dirtyIds) => listener(dirtyIds, 'canonical'));
+      : graph?.subscribeAll((dirtyIds, batch) => listener(dirtyIds, 'canonical', batch));
   };
   const rebind = () => {
     bindScene();

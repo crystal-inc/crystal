@@ -193,7 +193,7 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
     },
   });
 
-  if (import.meta.env.DEV) inheritInputLatencyHost(wrapped, host);
+  inheritInputLatencyHost(wrapped, host);
 
   return {
     host: wrapped,

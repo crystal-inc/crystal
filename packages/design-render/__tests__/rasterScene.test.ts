@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing'
 import { parse } from '@repo/crystal-format'
 import { buildRasterScene, sceneImageExtents } from '../src/rasterScene'
 
@@ -25,6 +26,24 @@ describe('sceneImageExtents', () => {
     expect(extents.get('shared')).toEqual({ width: 120, height: 200 })
     expect(extents.get('paint')).toEqual({ width: 300, height: 50 })
   })
+
+  it('measures images below ten thousand nested frames', () => {
+    const graph = createStandaloneSceneGraph()
+    try {
+      graph.batchUpdate(() => {
+        let parent: string | null = null
+        for (let i = 0; i < 10_000; i++) {
+          const id = String(i)
+          graph.addNode({ ...createTestNode('frame'), id }, parent)
+          parent = id
+        }
+        graph.addNode(createTestNode('image', { image: { src: 'deep', fit: 'fill' } }), parent)
+      })
+      expect(sceneImageExtents(graph).get('deep')).toEqual({ width: 100, height: 100 })
+    } finally {
+      graph.destroy()
+    }
+  }, 30_000)
 
   it('scales a crop up by the share of the source it samples', async () => {
     const extents = await extentsOf(`<Image id="a" x={0} y={0} w={100} h={100} src="cropped" fit="crop" crop={[0.25,0,0.5,0,0.5,0]} />`)

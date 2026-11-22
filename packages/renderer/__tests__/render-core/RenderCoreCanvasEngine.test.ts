@@ -3,7 +3,7 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { redPixelPng, createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   buildTextDocFragment,
   createNode,
@@ -30,6 +30,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
+import { InputLatencyProbe, installInputLatencyProbe } from '../../src/render-core/latency';
 import { clip as animationClip } from './animations/_fixture';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
@@ -50,6 +51,8 @@ import {
 } from '../../src/systems/SceneGeometryProjection';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import {
+  ANIMATION_FRAME_GROWTH_TRACK_OFFSET_ELAPSED_MS,
+  ANIMATION_FRAME_GROWTH_TRACK_SIZE,
   OPS,
   HEADER_SIZE,
   CHROME_HEADER_FLAGS,
@@ -68,6 +71,7 @@ import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 import { isInteractionCostRecording } from '../../src/interactions/interactionCost';
 import { canvasStateFixture } from '../_canvasStateFixture';
 import { FixtureTextLayoutMetricsProvider } from '../text-metrics/FixtureTextLayoutMetricsProvider';
+import { clearTextIntrinsicMetricsCache } from '../../src/systems/sceneGeometry/textIntrinsicSize';
 
 /**
  * A recording {@link RenderCoreHost}: every wasm-bound call is logged so the
@@ -882,6 +886,26 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 });
 
 describe('RenderCoreCanvasEngine', () => {
+  it('exposes frame growth only while a supporting core owns the reveal port', () => {
+    const { core } = recordingCore();
+    const legacy = new RenderCoreCanvasEngine(core, makeCanvas());
+    expect(legacy.sceneReveal.supportsFrameGrowth).toBe(false);
+    expect(() => legacy.sceneReveal.set([{
+      nodeId: 'frame', clip: 1, opacity: 1,
+      heightTransition: { generation: 1, fromHeight: 10, toHeight: 20, elapsedMs: 0, durationMs: 300 },
+    }])).toThrow('Renderer does not support frame growth');
+    legacy.destroy();
+
+    const engine = new RenderCoreCanvasEngine(
+      { ...core, supportsFrameGrowth: true },
+      makeCanvas(),
+    );
+    const port = engine.sceneReveal;
+    expect(port.supportsFrameGrowth).toBe(true);
+    engine.destroy();
+    expect(port.supportsFrameGrowth).toBe(false);
+  });
+
   it('routes wheel input from a canvas-local DOM overlay through navigation', () => {
     const { core } = recordingCore();
     const graph = seedGraph();
@@ -905,6 +929,10 @@ describe('RenderCoreCanvasEngine', () => {
     engine.interactions.register(new NavigationHandler());
     engine.init(container, provider, makePresence());
 
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(canvas, probe);
+
     const wheel = new WheelEvent('wheel', {
       bubbles: true,
       cancelable: true,
@@ -916,12 +944,23 @@ describe('RenderCoreCanvasEngine', () => {
     textEditorOverlay.dispatchEvent(wheel);
 
     expect(wheel.defaultPrevented).toBe(true);
+    const identity = probe.claimLatestPendingIdentity();
+    expect(identity).toMatchObject({
+      sceneRevision: graph.getVersion(), viewportRevision: 1, inputSeq: 1,
+    });
+    probe.onCommit(identity!, false);
     expect(provider.getViewport()).toEqual({
       x: expect.closeTo(-4.142_136),
       y: expect.closeTo(-8.284_271),
       scale: expect.closeTo(1.414_214),
     });
 
+    // Neither a wheel outside the interaction surface nor a zero camera move
+    // should acquire a visual identity.
+    document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 }));
+    textEditorOverlay.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    expect(probe.claimLatestPendingIdentity()).toBeNull();
+    uninstall();
     engine.destroy();
   });
 
@@ -1602,6 +1641,41 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it.each([0, 75])('restores a growing node after in-frame BULK recovery at +%i ms', (delay) => {
+      const { core, calls } = recordingCore(undefined, [0, -5, 0]);
+      const graph = createStandaloneSceneGraph();
+      const node = createNode('rect');
+      graph.addNode(node, null);
+      const setChrome = vi.fn(core.setChrome);
+      const { engine } = initPastBulk({ ...core, supportsFrameGrowth: true, setChrome }, calls, graph);
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        engine.sceneReveal.set([{
+          nodeId: node.id, clip: 1, opacity: 1,
+          heightTransition: { generation: 1, fromHeight: 20, toHeight: 60, durationMs: 300, elapsedMs: 8 },
+        }]);
+        flushFrames(1);
+        setChrome.mockClear();
+        clock.mockReturnValue(100 + delay);
+        graph.updateComponent(node.id, 'transform', { x: 44 });
+        engine.markDirty();
+        flushFrames(1);
+        expect(calls.filter(event => event.kind === 'applyDeltas').map(event => event.bulk)).toEqual([false, true]);
+        expect(setChrome).toHaveBeenCalledTimes(1);
+        const [bytes] = setChrome.mock.calls[0]!;
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        // A single unlabelled node with one growth track has no trailing text or placements.
+        const track = bytes.byteLength - ANIMATION_FRAME_GROWTH_TRACK_SIZE;
+        expect(view.getFloat64(track + ANIMATION_FRAME_GROWTH_TRACK_OFFSET_ELAPSED_MS, true)).toBe(8 + delay);
+      } finally {
+        log.mockRestore();
+        clock.mockRestore();
+        engine.destroy();
+        graph.destroy();
+      }
+    });
+
     it('a recovery re-BULK that also fails on Version fires the reload-required signal exactly once, then stops pushing further deltas', () => {
       // codes: [init bulk OK, incremental REJECTED, recovery bulk REJECTED (Version)].
       const { core, calls } = recordingCore(undefined, [0, -5, -2]);
@@ -2078,6 +2152,30 @@ describe('RenderCoreCanvasEngine', () => {
       );
       return g;
     }
+
+    it('retains the original bytes of a painted URL for export until the engine is destroyed', async () => {
+      const src = 'blob:https://editor.test/picture';
+      const bytes = redPixelPng();
+      const fetch = vi.fn().mockResolvedValue(new Response(bytes));
+      vi.stubGlobal('fetch', fetch);
+      const { core, assets } = pushRecordingCore();
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      try {
+        engine.systems.register(new SpatialIndexSystem());
+        engine.init(document.createElement('div'), makeStateProvider(imageGraph(src)).provider, makePresence());
+        flushFrames(1);
+        await vi.waitFor(() => expect(assets.some((asset) => asset.len === bytes.length)).toBe(true));
+        const original = engine.getLoadedImageBytes(src);
+        expect(original).toEqual(bytes);
+        original!.fill(0);
+        expect(engine.getLoadedImageBytes(src)).toEqual(bytes);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        engine.destroy();
+        vi.unstubAllGlobals();
+      }
+      expect(engine.getLoadedImageBytes(src)).toBeUndefined();
+    });
 
     it('pushes an already-registered asset to the core, keyed by the serializer assetId', () => {
       const src = 'img-already-loaded';
@@ -4185,6 +4283,76 @@ describe('per-frame push deduplication', () => {
     engine.destroy();
   });
 
+  it('reflows a ready font without resending unchanged paragraphs and preserves concurrent edits', () => {
+    const { core, calls } = recordingCore();
+    const graph = createStandaloneSceneGraph();
+    const ids = Array.from({ length: 32 }, () => {
+      const text = createNode('text');
+      graph.addNode(text);
+      return text.id;
+    });
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const observed: DirtyFlags[] = [];
+    const observer: EngineSystem = {
+      name: 'observe-font-reflow',
+      init() {},
+      destroy() {},
+      update(dirty) {
+        if (dirty) observed.push(dirty);
+      },
+    };
+    engine.systems.register(observer);
+    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    flushFrames(1);
+    calls.length = 0;
+    engine.markNodesDirty(ids, 'fonts');
+    flushFrames(1);
+    expect(calls.filter((call) => call.kind === 'applyDeltas')).toEqual([]);
+    expect(observed.at(-1)?.nodeTouches.get(ids[0]!)).toEqual(new Set(['text']));
+    expect(calls.some((call) => call.kind === 'render')).toBe(true);
+
+    engine.markNodesDirty(ids, 'fonts');
+    graph.updateComponent(ids[0]!, 'transform', { x: 329 });
+    flushFrames(1);
+    expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(1);
+    engine.destroy();
+  });
+
+  it('sends a changed paragraph box after a ready font changes its metrics', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = createNode('text');
+    text.components.text!.autoResize = 'auto-height';
+    setPlainTextOnYFragment(text.components.text!.doc, 'Late font');
+    graph.addNode(text);
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    let height = 24;
+    vi.spyOn(metrics, 'measureText').mockImplementation(({ revision }) => ({
+      revision,
+      logicalSize: { width: 60, height },
+      firstLine: { blockSize: 20, baselineFromTop: 15 },
+    }));
+    const { core } = recordingCore();
+    const pool = new DecodedPoolV2();
+    core.applyDeltas = (buffer) => {
+      applyDeltaV2ToPool(pool, buffer);
+      return 0;
+    };
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SceneGeometrySystem(new SceneGeometryProjection({ textLayoutMetrics: metrics })));
+    try {
+      engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+      flushFrames(3);
+      expect(pool.get(pool.sortedIds()[0]!)?.h).toBe(24);
+      height = 48;
+      clearTextIntrinsicMetricsCache(metrics);
+      engine.markNodesDirty([text.id], 'fonts');
+      flushFrames(1);
+      expect(pool.get(pool.sortedIds()[0]!)?.h).toBe(48);
+    } finally {
+      engine.destroy();
+    }
+  });
+
   it('still pushes a NON-empty incremental delta after an edit', () => {
     const { engine, calls, graph } = mounted();
 
@@ -4326,6 +4494,58 @@ describe('acknowledged canonical position updates', () => {
 });
 
 describe('shared canvas animation composition', () => {
+  it('composes agent reveals without resyncing the scene during fades and staggered holds', () => {
+    const { core } = recordingCore();
+    const counts: number[] = [];
+    core.setChrome = (bytes) => counts.push(
+      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        .getUint16(CHROME_HEADER_OFFSETS.sceneRevealCount, true),
+    );
+    const graph = seedGraph();
+    const nodeId = [...graph.getAllNodes().keys()][0]!;
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    try {
+      flushFrames(4);
+      const markAll = vi.spyOn(DirtyTracker.prototype, 'markAll');
+      const poll = vi.spyOn(DirtyTracker.prototype, 'poll');
+      const set = (opacity: number) => engine.sceneReveal.set([{ nodeId, clip: 1, opacity }]);
+      set(0);
+      flushFrames(1);
+      expect(counts.at(-1)).toBe(1);
+      expect(markAll).not.toHaveBeenCalled();
+      expect(poll).not.toHaveBeenCalled();
+      for (let i = 0; i < 120; i++) {
+        set(0);
+        expect(rafQueue).toHaveLength(0);
+      }
+      set(0.5);
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      const current = { nodeId, clip: 1, opacity: 0.75 };
+      engine.sceneReveal.set([current]);
+      flushFrames(1);
+      current.opacity = 1;
+      engine.sceneReveal.set([current]);
+      expect(rafQueue).toHaveLength(1);
+      flushFrames(1);
+      // A label subscriber can release the reveal during chrome serialization.
+      const unsubscribe = engine.containerLabels.subscribe(() => engine.sceneReveal.set([]));
+      set(0.25);
+      flushFrames(1);
+      unsubscribe();
+      expect(counts.at(-1)).toBe(0);
+      expect(rafQueue).toHaveLength(0);
+      engine.sceneReveal.set([]);
+      flushFrames(1);
+      expect(counts.at(-1)).toBe(0);
+      expect(markAll).not.toHaveBeenCalled();
+      expect(poll).not.toHaveBeenCalled();
+    } finally {
+      engine.destroy();
+    }
+  });
+
   it('captures label subscriber updates atomically without extra rearm, and later updates wake composition', async () => {
     const { core } = recordingCore();
     const captured: number[] = [];

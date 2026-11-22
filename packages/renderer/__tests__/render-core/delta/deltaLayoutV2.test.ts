@@ -299,6 +299,7 @@ describe('delta layout v2', () => {
       HAS_HOVER: 0x02,
       HOVER_USES_COMPONENT_ACCENT: 0x04,
       HAS_FOCUS_DIM: 0x08,
+      HAS_FRAME_GROWTH: 0x10,
     });
     expect(CHROME_SELECTION_FLAGS).toEqual({
       USES_COMPONENT_ACCENT: 0x01,

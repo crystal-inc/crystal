@@ -3,6 +3,10 @@ import { z } from 'zod';
 export const COLLABORATION_PROTOCOL_VERSION = 1 as const;
 export const MAX_COLLABORATION_STATE_BYTES = 256 * 1024;
 export const MAX_COLLABORATION_PARTICIPANTS = 64;
+/** How many overrides, ghosts, hides, reparents and reorders one gesture may carry. */
+export const MAX_COLLABORATION_PREVIEW_ENTRIES = 4096;
+/** How many selected nodes one view may share; a publisher over it shares none. */
+export const MAX_COLLABORATION_SELECTED_NODES = 1024;
 export const COLLABORATION_LEASE_MS = 45_000;
 const id = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,511}$/);
 const seq = z.number().int().nonnegative().safe();
@@ -154,7 +158,7 @@ export const CollaborationGestureSchema = z
         (frame.reorders?.length ?? 0),
       Object.keys(gesture.sceneOverrides ?? {}).length,
     );
-    if (count > 4096)
+    if (count > MAX_COLLABORATION_PREVIEW_ENTRIES)
       context.addIssue({
         code: 'custom',
         message: 'Too many aggregate preview entries',
@@ -234,7 +238,7 @@ export const CollaborationViewSchema = z
       .object({ x: z.number().finite(), y: z.number().finite() })
       .strict()
       .nullable(),
-    selectedNodeIds: z.array(id).max(1024),
+    selectedNodeIds: z.array(id).max(MAX_COLLABORATION_SELECTED_NODES),
     textSelection: CollaborationTextSelectionSchema.optional(),
     activity: z.enum(['idle', 'active']),
     gesture: CollaborationGestureSchema.optional(),

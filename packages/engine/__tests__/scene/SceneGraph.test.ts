@@ -7,6 +7,7 @@ import {
 } from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { rebuildShadow } from '../../src/scene/shadow';
+import { buildNodeYMap } from '../../src/scene/nodeWrites';
 import { textBodyStoreFor } from '../../src/scene/textBodyStore';
 import { TEXT_BODY } from '../../src/scene/keys';
 import { SceneSchemaError } from '../../src/scene/errors';
@@ -155,6 +156,30 @@ describe('SceneGraph MVP', () => {
         'Bare 4',
       ]);
     });
+  });
+
+  it('retains old sibling order while publishing only the changed hierarchy', () => {
+    const { graph, ydoc } = freshGraph();
+    graph.addNode(makeFrame('frame'));
+    graph.addNode(makeRect('first'), 'frame');
+    graph.addNode(makeRect('second'), 'frame');
+    const before = graph.captureSettledChildOrder()!;
+    expect(before.get('frame')).toEqual(['first', 'second']);
+    graph.updateComponent('first', 'transform', { width: 85 });
+    expect(graph.captureSettledChildOrder()).toBe(before);
+    graph.batchUpdate(() => {
+      graph.reorderChildren('frame', ['second', 'first']);
+      expect(graph.captureSettledChildOrder()).toBeUndefined();
+    });
+    const reordered = graph.captureSettledChildOrder()!;
+    expect(reordered.get('frame')).toEqual(['second', 'first']);
+    expect(reordered.get(null)).toBe(before.get(null));
+    graph.removeNode('frame');
+    expect(graph.captureSettledChildOrder()!.has('frame')).toBe(false);
+    graph.destroy();
+    ydoc.destroy();
+    expect(before.get('frame')).toEqual(['first', 'second']);
+    expect(reordered.get('frame')).toEqual(['second', 'first']);
   });
 
   describe('addNode / getNode', () => {
@@ -1494,6 +1519,63 @@ describe('SceneGraph.replaceCollectionItems', () => {
 });
 
 describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () => {
+  it('checks shared ancestors once when publishing many moves into a nested frame', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    const ids = Array.from({ length: 32 }, (_, i) => `move-${i}`);
+    graph.batchUpdate(() => {
+      graph.addNode(makeFrame('outer'));
+      graph.addNode(makeFrame('inner'), 'outer');
+      for (const id of ids) graph.addNode(makeRect(id));
+    });
+    const read = vi.spyOn(yNodes.get('outer')!, 'get');
+    ydoc.transact(() => {
+      for (const id of ids) yNodes.get(id)!.set(SYS_PARENT_ID, 'inner');
+    });
+    const parentReads = read.mock.calls.filter(([key]) => key === SYS_PARENT_ID).length;
+    read.mockRestore();
+    expect(graph.getChildIds('inner')).toEqual(ids);
+    expect(parentReads).toBeLessThanOrEqual(1);
+  });
+
+  it('publishes an inserted subtree without reading unrelated parent links', () => {
+    const { graph, yNodes } = freshGraph();
+    graph.addNode(makeFrame('existing'));
+    const existing = yNodes.get('existing')!;
+    const read = vi.spyOn(existing, 'get');
+    graph.batchUpdate(() => {
+      graph.addNode(makeFrame('new-root'));
+      graph.addNode(makeRect('new-child'), 'new-root');
+    });
+    const parentReads = read.mock.calls.filter(([key]) => key === SYS_PARENT_ID).length;
+    read.mockRestore();
+    expect(graph.getChildIds('new-root')).toEqual(['new-child']);
+    expect(parentReads).toBe(0);
+  });
+
+  it('projects a cycle wholly inside an inserted subtree', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    ydoc.transact(() => {
+      for (const [id, parent] of [['c', 'b'], ['a', 'c'], ['b', 'a']] as const) {
+        yNodes.set(id, buildNodeYMap(makeFrame(id), parent, indexAfter(null)));
+      }
+    });
+    expect(graph.getNode('a')?.parentId).toBeNull();
+    expect(graph.getNode('b')?.parentId).toBe('a');
+    expect(graph.getNode('c')?.parentId).toBe('b');
+  });
+
+  it('roots a child when its newly added parent cannot be decoded', () => {
+    const { graph, ydoc, yNodes } = freshGraph();
+    ydoc.transact(() => {
+      const parent = new Y.Map<unknown>();
+      yNodes.set('malformed', parent);
+      parent.set(SYS_PARENT_ID, null);
+      yNodes.set('child', buildNodeYMap(makeRect('child'), 'malformed', indexAfter(null)));
+    });
+    expect(graph.getNode('child')?.parentId).toBeNull();
+    expect(graph.getNode('malformed')).toBeFalsy();
+  });
+
   it('seeds sibling groups once when a batch adds children under many new parents', () => {
     const { graph, yNodes } = freshGraph();
     const scans = vi.spyOn(yNodes, Symbol.iterator);
@@ -1512,7 +1594,9 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
       'parent-39-a',
       'parent-39-b',
     ]);
-    expect(scansDuringInsert).toBe(1);
+    // The batch's first allocation precedes any hierarchy write, so each
+    // group is seeded from the committed index as it is touched: no scan.
+    expect(scansDuringInsert).toBe(0);
   });
 
   it('does not rescan the scene for each reordered parent in one batch', () => {
@@ -1536,7 +1620,8 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     });
     scan.mockRestore();
     expect(graph.getChildIds('parent-39')).toEqual(['b-39', 'c-39', 'a-39']);
-    expect(scansDuringBatch).toBe(1);
+    // Seeded per touched parent from the committed index: no scan at all.
+    expect(scansDuringBatch).toBe(0);
   });
 
   it('keeps newly introduced parents, reorder invalidation and later transactions in sync', () => {
@@ -1559,6 +1644,24 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
       graph.addNode(makeRect('f'), 'existing', 1);
     });
     expect(graph.getChildIds('existing')).toEqual(['c', 'f', 'b']);
+  });
+
+  it('appends fresh siblings without searching the previously appended group', () => {
+    const { graph } = freshGraph();
+    const searches = vi.spyOn(Array.prototype, 'findIndex');
+    let siblingSearches: number;
+    try {
+      graph.batchUpdate(() => {
+        for (let i = 0; i < 128; i++) graph.addNode(makeRect(`append-${i}`));
+      });
+      siblingSearches = searches.mock.contexts.filter(
+        group => Array.isArray(group) && group[0]?.sysIndex !== undefined,
+      ).length;
+    } finally {
+      searches.mockRestore();
+    }
+    expect(siblingSearches).toBe(0);
+    expect(graph.getRootIds()).toHaveLength(128);
   });
 
   it('bulk append inside batchUpdate stays near-linear (10k roots well under the quadratic wall)', () => {

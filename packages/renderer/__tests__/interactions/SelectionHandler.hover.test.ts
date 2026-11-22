@@ -1114,6 +1114,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     );
     const sceneScan = vi.spyOn(graph, 'getAllNodes');
     const overlayScan = vi.spyOn(h.ctx.localScene, 'getEffectiveNodes');
+    const overlayMap = vi.spyOn(h.ctx.localScene, 'getEffectiveNodeMap');
     try {
       handler.onPointerMove(move(80, 20), canvas);
       expect(h.selection.hoveredId).toBeNull();
@@ -1125,6 +1126,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       expect(h.selection.selectedIds.has('preview-ghost')).toBe(false);
       expect(sceneScan).not.toHaveBeenCalled();
       expect(overlayScan).not.toHaveBeenCalled();
+      expect(overlayMap).not.toHaveBeenCalled();
     } finally {
       handler.destroy();
       preview.clear();

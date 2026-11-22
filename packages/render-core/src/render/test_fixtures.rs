@@ -1,5 +1,32 @@
-//! Shared text input for paint and resource-lifecycle tests; no renderer or oracle state.
+//! Shared inputs for render-core tests.
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
+
+/// Each clock read advances the injected time by a fixed step.
+pub(crate) struct FakeClock {
+    time: std::cell::Cell<f64>,
+    step: f64,
+}
+
+impl FakeClock {
+    pub(crate) fn new(step: f64) -> Self {
+        Self::starting_at(0., step)
+    }
+
+    pub(crate) fn starting_at(start: f64, step: f64) -> Self {
+        Self {
+            time: std::cell::Cell::new(start),
+            step,
+        }
+    }
+}
+
+impl crate::render::Clock for FakeClock {
+    fn now_ms(&self) -> f64 {
+        let time = self.time.get();
+        self.time.set(time + self.step);
+        time
+    }
+}
 
 pub(crate) fn single_text(
     content: &str,

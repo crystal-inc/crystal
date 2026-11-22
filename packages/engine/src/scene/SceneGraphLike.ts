@@ -104,6 +104,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getNodeLive(id: string): BaseNode | undefined;
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
+  /** Immutable authored sibling order. Unavailable for transaction-local or projected hierarchies. */
+  captureSettledChildOrder?(): ReadonlyMap<string | null, readonly string[]> | undefined;
   /** Reference-stable id array outside writes; cached until the parent's child
    *  set changes. During an active write transaction it reflects earlier
    *  same-transaction mutations. Pass `null` for the root list. */
@@ -124,6 +126,8 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];
   getAllNodes(): ReadonlyMap<string, BaseNode>;
+  /** Exact size of this read view when available without enumerating its nodes. */
+  getNodeCount?(): number | undefined;
   /** Live names only, without materializing node components during a write. */
   getNodeNames?(): Iterable<string>;
   getVersion(): number;
@@ -136,8 +140,9 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
    * A failed observer may revoke this without advancing the graph version. */
   hasCompleteShadowProjection?(): boolean;
 
-  /** Independent pending delivery for a long-lived consumer; dispose on rebind/close. */
-  createChangeReader?(): SceneChangeReader;
+  /** Independent pending delivery. previousFor retains the prior node on the first relevant
+   * edit, while its projection is complete. Dispose the reader on rebind/close. */
+  createChangeReader?(previousFor?: ReadonlySet<keyof NodeComponents>): SceneChangeReader;
 
   // --- Writes ---
   addNode(

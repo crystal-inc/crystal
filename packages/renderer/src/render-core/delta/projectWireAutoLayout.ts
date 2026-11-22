@@ -9,6 +9,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
+  settleNestedFlexLayout,
   canonicalizeFlexState,
   createRuntimeFlexState,
   resolveFlexLayout,
@@ -18,14 +19,6 @@ import {
   projectInstanceLayoutNode,
   type InstanceTextLayoutProjection,
 } from '../../systems/sceneGeometry/instanceTextLayoutProjection';
-
-function sameGeometry(left: BaseNode, right: BaseNode): boolean {
-  const a = left.components.transform;
-  const b = right.components.transform;
-  return (
-    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
-  );
-}
 
 /** Resolve instance roots, then settle any enclosing physical Flex islands for
  * one wire batch without persisting derived geometry into the document. */
@@ -41,16 +34,16 @@ export interface WireAutoLayoutProjection<
   /** Component reader whose active-page source nodes use the effective view. */
   readonly resolution: InstanceOverrideResolutionContext | undefined;
   /**
-   * False when the Flex islands were still moving at the pass cap. `nodes`
+   * False when Flex allocations exhaust their convergence budget. `nodes`
    * then carries the batch's geometry from before any Flex solve (instances
    * still resolved), as the scene geometry projection keeps stored geometry
    * when it cannot settle — a layout that never settles must not take the rest
    * of the page off the wire with it.
    */
   readonly converged: boolean;
+  readonly passes: number;
 }
 
-export const MAX_WIRE_LAYOUT_PASSES = 16;
 const MAX_TRACED_UNSETTLED_IDS = 16;
 
 export function projectWireAutoLayout<Graph extends SceneGraphLike>(
@@ -191,19 +184,10 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     }
     return children;
   };
-  let unsettledIds: readonly string[] = [];
-  for (let pass = 0; pass < MAX_WIRE_LAYOUT_PASSES; pass += 1) {
-    // Convergence concerns the complete pass: no node joined the batch and
-    // every node the pass rewrote ends with its geometry from before it. Only
-    // rewritten nodes are remembered (their first value this pass) instead of
-    // copying the whole batch per pass.
-    const sizeBeforePass = nodes.size;
-    const rewritten = new Map<string, BaseNode | undefined>();
-    const rewrite = (id: string, node: BaseNode): void => {
-      if (!rewritten.has(id)) rewritten.set(id, nodes.get(id));
-      nodes.set(id, node);
-    };
-    for (const sourceContainer of containers) {
+  const settlement = settleNestedFlexLayout(
+    containers.map((node) => node.id),
+    (id, changed) => {
+      const sourceContainer = inputById.get(id)!;
       const container = effectiveOf(sourceContainer.id, sourceContainer);
       const children = effectiveChildren(container.id).map((child) =>
         effectiveOf(child.id, child),
@@ -218,7 +202,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
           ? effectiveNode(container.parentId)?.components.children?.flexLayout
           : null) ?? null,
       );
-      if (authored === null) continue;
+      if (authored === null) return true;
       const canonical = canonicalizeFlexState(authored);
       if (
         canonical.diagnostics.length > 0 ||
@@ -237,8 +221,15 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
           transform: { ...container.components.transform, ...result.container },
         },
       };
-      if (!sameGeometry(container, nextContainer)) {
-        rewrite(container.id, nextContainer);
+      if (
+        changed(
+          container.id,
+          container.parentId,
+          container.components.transform,
+          nextContainer.components.transform,
+        )
+      ) {
+        nodes.set(container.id, nextContainer);
       }
       for (const [childId, geometry] of result.items) {
         const child = nodes.get(childId);
@@ -250,33 +241,33 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
             transform: { ...child.components.transform, ...geometry },
           },
         };
-        if (sameGeometry(child, nextChild)) continue;
-        rewrite(childId, nextChild);
+        if (
+          changed(
+            childId,
+            container.id,
+            child.components.transform,
+            nextChild.components.transform,
+          )
+        ) {
+          nodes.set(childId, nextChild);
+        }
       }
-    }
-    // A nested Hug container can shrink before its parent assigns Fill again.
-    // Convergence concerns the complete pass, not those intermediate sizes.
-    if (
-      nodes.size === sizeBeforePass &&
-      [...rewritten].every(
-        ([id, before]) =>
-          before !== undefined && sameGeometry(before, nodes.get(id)!),
-      )
-    ) {
-      return {
-        nodes,
-        occurrences,
-        graph: projectionGraph,
-        resolution: effectiveResolution,
-        converged: true,
-      };
-    }
-    unsettledIds = [...rewritten.keys()];
-  }
+      return true;
+    },
+  );
+  if (settlement.converged)
+    return {
+      nodes,
+      occurrences,
+      graph: projectionGraph,
+      resolution: effectiveResolution,
+      converged: true,
+      passes: settlement.passes,
+    };
   devTrace('delta-serializer.layout-unsettled', () => ({
-    passes: MAX_WIRE_LAYOUT_PASSES,
-    unsettledCount: unsettledIds.length,
-    unsettledIds: unsettledIds.slice(0, MAX_TRACED_UNSETTLED_IDS),
+    passes: settlement.passes,
+    unsettledCount: settlement.unsettled.length,
+    unsettledIds: settlement.unsettled.slice(0, MAX_TRACED_UNSETTLED_IDS),
   }));
   return {
     nodes: unsolved,
@@ -284,5 +275,6 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     graph: projectionGraph,
     resolution: effectiveResolution,
     converged: false,
+    passes: settlement.passes,
   };
 }

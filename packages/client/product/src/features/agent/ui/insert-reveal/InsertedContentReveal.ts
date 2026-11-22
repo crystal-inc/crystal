@@ -46,6 +46,14 @@ export function createInsertedContentReveal() {
   };
   return {
     sample,
+    nextSampleAt(now: number) {
+      let next = Infinity;
+      for (const item of tracks.values()) {
+        if (item.showAt <= now) return now;
+        next = Math.min(next, item.showAt);
+      }
+      return next;
+    },
     accept(
       items: readonly InsertedContent[],
       now: number,

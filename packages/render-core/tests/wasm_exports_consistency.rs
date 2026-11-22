@@ -143,6 +143,7 @@ fn addressed_export_adapter_signatures_are_exact() {
                     "height",
                     "dpr",
                     "background",
+                    "text_working_bytes",
                 ],
                 "number",
             ),
@@ -689,6 +690,7 @@ fn region_parameter_order_matches_every_host_adapter() {
             "height",
             "dpr",
             "background",
+            "text_working_bytes",
         ],
         "number",
     );

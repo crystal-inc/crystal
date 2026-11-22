@@ -388,6 +388,73 @@ fn assert_promoted_override_caption(normalized: bool) {
     );
 }
 
+#[test]
+fn glyphs_outside_the_caption_box_survive_instance_promotion() {
+    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("real Metal required");
+    let mut state = RenderState::new(ctx, screen, Viewport {
+        scale: 1., dpr: 1., surface_w: SIZE as f32, surface_h: SIZE as f32, ..Default::default()
+    });
+    crate::testing::configure_test_background(&mut state);
+    let mut variant = frame(VARIANT, 0, 30., 30., 140., 12.);
+    variant.clip_content = false;
+    state.pool.upsert(variant);
+    state.pool.upsert(label_saying(LABEL, VARIANT, 2., 4., 140., 8., 64., "Ag"));
+    for i in 0..INSTANCES {
+        let mut inst = frame(100 + i, 0, 30. + i as f32 * 180., 500., 140., 12.);
+        inst.kind = Kind::Instance;
+        inst.instance_variant = Some(VARIANT);
+        state.pool.upsert(inst);
+    }
+    super::tiles::reindex_grid(&mut state);
+    let clock = InstantClock::new();
+    for _ in 0..32 { state.render(1000., &clock); }
+    assert!(state.snapshot_pool.variant_count() > 0);
+    let original = state.sample_pixels(30, 50, 140, 50);
+    let instance = state.sample_pixels(30, 520, 140, 50);
+    assert!(original.chunks_exact(4).any(|px| px[0] < 100),
+        "the original must paint ink below the caption box");
+    assert_eq!(original.iter().zip(&instance).filter(|(a, b)| a != b).count(), 0,
+        "the same glyph crosses into the tile below a promoted instance");
+}
+
+#[test]
+fn inline_instance_culls_its_overridden_caption_with_the_paragraph_it_draws() {
+    use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides};
+    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("real Metal required");
+    let mut state = RenderState::new(ctx, screen, Viewport {
+        scale: 1., dpr: 1., surface_w: SIZE as f32, surface_h: SIZE as f32, ..Default::default()
+    });
+    crate::testing::configure_test_background(&mut state);
+    let mut variant = frame(VARIANT, 0, 5000., 0., 180., 8.);
+    variant.clip_content = false;
+    state.pool.upsert(variant);
+    state.pool.upsert(label_saying(LABEL, VARIANT, 0., 0., 180., 8., 12., "i"));
+    let reference = label_saying(300, 0, 250., 470., 180., 8., 120., "Ag");
+    let mut instance = frame(100, 0, 40., 470., 180., 8.);
+    instance.kind = Kind::Instance;
+    instance.instance_variant = Some(VARIANT);
+    instance.instance_overrides = Some(InstanceOverrides {
+        hash: 42,
+        records: vec![InstanceNodeOverride {
+            source_id: LABEL,
+            section_mask: crate::delta::generated_layout_v2::SECTION_BIT_TEXT,
+            text: reference.text.clone(),
+            ..Default::default()
+        }],
+    });
+    state.pool.upsert(instance);
+    state.pool.upsert(reference);
+    super::tiles::reindex_grid(&mut state);
+    let clock = InstantClock::new();
+    for _ in 0..32 { state.render(1000., &clock); }
+    assert_eq!(state.snapshot_pool.variant_count(), 0, "requires inline instance paint");
+    let expected = state.sample_pixels(250, 520, 180, 90);
+    let actual = state.sample_pixels(40, 520, 180, 90);
+    assert!(expected.chunks_exact(4).any(|px| px[0] < 100));
+    assert_eq!(expected.iter().zip(&actual).filter(|(a, b)| a != b).count(), 0,
+        "the override's ink must continue into the second tile");
+}
+
 /// A caption ADDED to a component after its instances are already on screen.
 ///
 /// The variant's facts — including which text it draws — are cached across

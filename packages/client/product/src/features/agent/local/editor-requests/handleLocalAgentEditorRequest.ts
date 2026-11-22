@@ -17,10 +17,11 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { getClientHost, LocalAgentEditorRequestError } from '@/platform';
 import { getWorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import {
+  collectUsedSceneFonts,
   editorFontResourceSource,
   type FontResourceSource,
 } from './localEditorFonts';
-import { measureLocalGeometry } from './measureLocalGeometry';
+import { measureLocalGeometry, measureRevisionGeometry } from './measureLocalGeometry';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { localAgentEditorWork } from './localAgentEditorWork';
@@ -28,7 +29,7 @@ import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
 import { compileLocalPrograms } from './compileLocalPrograms';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
-import type { BrowserHost } from '@/platform';
+import type { BrowserHost, ClientHost } from '@/platform';
 import type { FontFamilyResolver } from '@repo/workspace/web-import';
 
 export type LocalAgentEditorRequestHandler = (
@@ -42,6 +43,7 @@ export interface LocalAgentEditorRequestDeps {
   findDocument(documentId: string): WorkspaceDoc | undefined;
   /** The canvas's canonical text metrics, read per request; `null` until it is ready. */
   provider(): TextLayoutMetricsProvider | null;
+  measureAgentGeometry?: ClientHost['measureAgentGeometry'];
   rasterizer(): SceneRasterizerV1;
   /** The host's program compile check, if it has one. */
   compilePrograms?: SceneRasterizerHostFactoryV1['compilePrograms'];
@@ -53,8 +55,8 @@ export interface LocalAgentEditorRequestDeps {
 
 /**
  * Answers one thing the on-device agent asks of the editor. The request names an open local
- * document (an unknown one is `unavailable`), but what is measured or drawn is the design text
- * the request carries; the document only serves its images.
+ * document (an unknown one is `unavailable`). What is measured or drawn is the design text the
+ * request carries, or the open canvas when its document is at the request's `revision`.
  *
  * The work stops when `signal` aborts (the subscription ended) or once the helper's own budget
  * for the op has passed: the helper answers the agent `timeout` then and ignores a late answer,
@@ -171,20 +173,33 @@ async function answer(
     }
   }
   if (request.op === 'geometry') {
-    const work = localAgentEditorWork(observer, signal);
-    work.start('geometry', 'async');
-    try {
-      const result = await measureLocalGeometry(request, {
-        provider: deps.provider(),
-        fonts: deps.fonts,
-        signal,
-      });
-      work.end();
-      return result;
-    } catch (error) {
-      work.fail();
-      throw error;
+    const provider = deps.provider();
+    const geometryDeps = { provider, fonts: deps.fonts, signal, observer };
+    // At the helper's revision the open canvas holds the request; no text is read.
+    if (request.revision !== undefined) {
+      const live = await measureRevisionGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
+      if (live) return live;
+      signal.throwIfAborted();
     }
+    if (provider && deps.measureAgentGeometry) {
+      // The worker only moves the work off this thread: when it cannot answer,
+      // this thread measures, as it always could.
+      const measured = await deps
+        .measureAgentGeometry(
+          request, provider,
+          (usages, signal) => collectUsedSceneFonts(usages, deps.fonts, signal),
+          signal, observer,
+        )
+        .catch((error: unknown) => {
+          if (signal.aborted || error instanceof LocalAgentEditorRequestError)
+            throw error;
+          console.warn('[local-agent] off-thread geometry failed; measuring here', error);
+          return null;
+        });
+      signal.throwIfAborted();
+      if (measured) return measured;
+    }
+    return measureLocalGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
   }
   const reader = getWorkspaceDocumentImageReader(doc);
   return renderLocalLook(request, {
@@ -199,6 +214,14 @@ async function answer(
   });
 }
 
+/** Keep the host's off-thread geometry warm while the editor answers agent requests. */
+export function retainLocalAgentEditorWork(): () => void {
+  return (
+    getClientHost().retainAgentGeometry?.(getActiveTextLayoutMetricsProvider()) ??
+    (() => {})
+  );
+}
+
 /** The editor's handler over its open local documents: canvas metrics, fonts and renderer. */
 export function createLocalAgentEditorRequestHandler(
   findDocument: (documentId: string) => WorkspaceDoc | undefined,
@@ -207,6 +230,7 @@ export function createLocalAgentEditorRequestHandler(
   const deps: LocalAgentEditorRequestDeps = {
     findDocument,
     provider: getActiveTextLayoutMetricsProvider,
+    measureAgentGeometry: getClientHost().measureAgentGeometry,
     canvas: (doc) => {
       const canvas = mainCanvasSession.read()?.session;
       return canvas?.document === doc ? canvas : undefined;

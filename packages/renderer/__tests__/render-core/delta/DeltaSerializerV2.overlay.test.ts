@@ -863,6 +863,94 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     }
   });
 
+  it('releases several overrides in one frame and returns them to committed', () => {
+    const graph = createStandaloneSceneGraph();
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const rect = createNode('rect', {
+        transform: { x: i * 20, y: 0, width: 10, height: 10, rotation: 0 },
+      });
+      ids.push(rect.id);
+      graph.addNode(rect, null);
+    }
+    const overlay = new LocalScene(graph);
+    const owner = overlay.forOwner('test');
+    for (const id of ids) owner.overrideNode(id, { transform: { y: 40 } });
+    const s = new DeltaSerializerV2(graph, overlay);
+    const buffers: ArrayBuffer[] = [s.serializeBulk()];
+    buffers.push(s.serializeIncremental());
+
+    // Release four of six at once, in an order unlike the snapshot's.
+    for (const id of [ids[4]!, ids[1]!, ids[3]!, ids[0]!]) {
+      owner.overrideNode(id, { transform: { y: 0 } });
+      owner.remove(id);
+    }
+    buffers.push(s.serializeIncremental());
+    assertStreamEqualsBulk(buffers, s, graph, overlay);
+  });
+
+  it('a frame over a large carried overlay visits only what changed', () => {
+    const graph = createStandaloneSceneGraph();
+    const ids: string[] = [];
+    for (let i = 0; i < 2000; i++) {
+      const rect = createNode('rect', {
+        transform: { x: i, y: 0, width: 1, height: 1, rotation: 0 },
+      });
+      ids.push(rect.id);
+      graph.addNode(rect, null);
+    }
+    const overlay = new LocalScene(graph);
+    // Derived geometry keeps private boxes for much of a page.
+    const derived = overlay.forOwner('derived', { role: 'derived-background' });
+    for (const id of ids) derived.overrideNode(id, { transform: { height: 2 } });
+    const s = new DeltaSerializerV2(graph, overlay);
+    const buffers: ArrayBuffer[] = [s.serializeBulk()];
+    buffers.push(s.serializeIncremental());
+
+    /** Counts every walk over the carried snapshot. */
+    class CountingMap<K, V> extends Map<K, V> {
+      walks = 0;
+      override [Symbol.iterator]() {
+        this.walks++;
+        return super[Symbol.iterator]();
+      }
+      override keys() {
+        this.walks++;
+        return super.keys();
+      }
+      override values() {
+        this.walks++;
+        return super.values();
+      }
+      override entries() {
+        this.walks++;
+        return super.entries();
+      }
+      override forEach(
+        callback: (value: V, key: K, map: Map<K, V>) => void,
+        thisArg?: unknown,
+      ) {
+        this.walks++;
+        super.forEach(callback, thisArg);
+      }
+    }
+    const internals = s as unknown as { overlayPrev: Map<string, unknown> };
+    const carried = new CountingMap<string, unknown>();
+    for (const [id, state] of internals.overlayPrev) carried.set(id, state);
+    internals.overlayPrev = carried;
+
+    // A camera frame: nothing changed.
+    const idle = s.serializeIncremental();
+    expect(new DataView(idle).getUint32(6, true)).toBe(0);
+    // One private box settles somewhere else.
+    derived.overrideNode(ids[7]!, { transform: { height: 3 } });
+    buffers.push(idle, s.serializeIncremental());
+
+    expect(carried.walks).toBe(0);
+    expect(internals.overlayPrev).toBe(carried);
+    assertStreamEqualsBulk(buffers, s, graph, overlay);
+  });
+
   it('does NOT re-emit untouched committed nodes during an active-overlay frame', () => {
     const graph = createStandaloneSceneGraph();
     // 50 committed roots, none touched by the overlay.

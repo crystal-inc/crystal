@@ -1,7 +1,10 @@
 //! Public modifier inputs invalidate cached component consumers at shared batch boundaries.
 #![cfg(all(test, target_os = "macos", feature = "metal"))]
 use super::*;
-use crate::render::{test_fixtures::single_text, FrameType, InstantClock, Viewport};
+use crate::render::{
+    test_fixtures::{single_text, FakeClock},
+    FrameType, InstantClock, Viewport,
+};
 use crate::scene::shape::{Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
 use crate::text::doc::TextData;
@@ -748,7 +751,10 @@ fn repeat_drag_fixture() -> RenderState {
 }
 
 fn drag_frame(state: &mut RenderState) -> FrameType {
-    let outcome = state.render(16., &InstantClock::new());
+    // Compare rested GPU pixels across identical input frames. Each frame
+    // advances the scene clock and consumes a deterministic work budget.
+    let clock = FakeClock::starting_at(state.frame_counter as f64 * 16., 0.01);
+    let outcome = state.render(16., &clock);
     state.ctx.flush_submit_and_sync_cpu();
     outcome
 }
@@ -767,7 +773,7 @@ fn drag_rest(state: &mut RenderState) {
     panic!("drag did not reach a rested Full endpoint within 300 frames");
 }
 
-fn repeat_drag_position(state: &mut RenderState, ids: &[u32], translation: (f32, f32)) {
+fn move_document_nodes(state: &mut RenderState, ids: &[u32], translation: (f32, f32)) {
     use crate::delta::generated_layout_v2 as layout;
     let mut bytes = layout::DELTA_MAGIC_BYTES.to_vec();
     bytes.extend_from_slice(&layout::DELTA_V2_VERSION.to_le_bytes());
@@ -783,7 +789,107 @@ fn repeat_drag_position(state: &mut RenderState, ids: &[u32], translation: (f32,
         bytes.extend_from_slice(&(shape.y + translation.1).to_le_bytes());
     }
     assert_eq!(state.apply_deltas(&bytes), 0);
+}
+
+fn repeat_drag_position(state: &mut RenderState, ids: &[u32], translation: (f32, f32)) {
+    move_document_nodes(state, ids, translation);
     assert!(state.clean_modifiers());
+}
+
+#[test]
+fn document_writes_during_a_drag_and_reveal_keep_committed_tiles() {
+    use crate::scene::chrome_state::ChromeSceneReveal;
+
+    let mut actual = repeat_drag_fixture();
+    let mut reference = repeat_drag_fixture();
+    drag_rest(&mut actual);
+    drag_rest(&mut reference);
+    for (index, dx) in [8., 16., 24., 32., 40.].into_iter().enumerate() {
+        if index == 0 {
+            assert!(actual.set_modifier_group(&[1], dx, 0.));
+        } else {
+            assert!(actual.update_modifier_group(dx, 0.));
+        }
+        // The first write can arrive before the group's first paint. Later
+        // pointer-only frames must not start re-baking the moving rectangle.
+        if index % 2 == 0 {
+            for state in [&mut actual, &mut reference] {
+                move_document_nodes(state, &[2], (4., 0.));
+            }
+        }
+        move_document_nodes(&mut reference, &[1], (8., 0.));
+        let opacity = (index + 1) as f32 / 6.;
+        for state in [&mut actual, &mut reference] {
+            state.chrome.scene_reveals = vec![ChromeSceneReveal {
+                id: 2,
+                clip: 1.,
+                opacity,
+            }];
+        }
+        drag_frame(&mut actual);
+        assert!(actual.direct_modifier_paint);
+        assert_eq!(crate::metrics::frame_metrics().tiles_rerastered, 0);
+        drag_frame(&mut reference);
+        assert_eq!(
+            actual.read_screen_rgba_for_test(),
+            reference.read_screen_rgba_for_test()
+        );
+    }
+    // Commit the last drag pose then clean. The selected and separately
+    // edited rectangles must land in their authored positions immediately.
+    repeat_drag_position(&mut actual, &[1], (40., 0.));
+    for state in [&mut actual, &mut reference] {
+        assert!(state.set_chrome(&[]));
+        drag_frame(state);
+    }
+    assert_eq!(
+        actual.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test()
+    );
+    drag_rest(&mut actual);
+    drag_rest(&mut reference);
+    assert_eq!(
+        actual.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test()
+    );
+}
+
+#[test]
+fn introducing_a_remote_variant_use_during_drag_updates_its_pixels() {
+    use crate::delta::generated_layout_v2::{KIND_FRAME, KIND_INSTANCE};
+
+    let mut state = repeat_drag_fixture();
+    let mut source = state.pool.get(1).unwrap().clone();
+    source.parent = 17;
+    state.pool.upsert(source);
+    let variant = core_record(17, ROOT_PARENT, KIND_FRAME, 0., 64., 64., 0);
+    assert_eq!(state.apply_deltas(&records(&[variant])), 0);
+    tiles::reindex_grid(&mut state);
+    drag_rest(&mut state);
+    assert!(state.set_modifier_group(&[1], 10., 0.));
+    drag_frame(&mut state);
+    assert!(state.direct_modifier_paint);
+    let instances: Vec<_> = (25..29)
+        .map(|id| {
+            core_record(
+                id,
+                ROOT_PARENT,
+                KIND_INSTANCE,
+                120. + (id - 25) as f32 * 90.,
+                64.,
+                64.,
+                17,
+            )
+        })
+        .collect();
+    assert_eq!(state.apply_deltas(&records(&instances)), 0);
+    drag_frame(&mut state);
+    assert!(state.modifier_tiles_live && !state.direct_modifier_paint);
+    for id in 25..29 {
+        let x = state.pool.get(id).unwrap().x as i32;
+        let pixel = state.sample_pixels(x + 42, 25, 1, 1);
+        assert_eq!(pixel, vec![0xf0, 0x20, 0x30, 0xff], "instance {id}");
+    }
 }
 
 // Independent renderer owns rested canonical A. Select the expected drawing

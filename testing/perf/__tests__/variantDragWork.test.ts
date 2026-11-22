@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { addVariantFixture } from '../src/scene/addVariantFixture';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { createDevWorkTimingRecorder } from '@repo/shared';
@@ -22,55 +22,7 @@ it.each([
     const graph = editor.doc.getPages()[0]!.sceneGraph;
     const recorder = createDevWorkTimingRecorder();
     try {
-      graph.batchUpdate(() => {
-        graph.addNode({
-          ...createNode('frame', {
-            transform: { x: 40, y: 40, width: 500, height: 500, rotation: 0 },
-            componentSet: { defaultVariantId: 'variant', variantAxes: [] },
-          }),
-          id: 'set',
-        });
-        graph.addNode(
-          {
-            ...createNode('frame', {
-              transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
-              componentVariant: { coordinates: {} },
-            }),
-            id: 'variant',
-          },
-          'set',
-        );
-        for (let i = 0; i < descendants; i++)
-          graph.addNode(
-            {
-              ...createNode('rect', {
-                transform: {
-                  x: (i % 100) * 4,
-                  y: Math.floor(i / 100) * 4,
-                  width: 2,
-                  height: 2,
-                  rotation: 0,
-                },
-              }),
-              id: `content-${i}`,
-            },
-            'variant',
-          );
-        for (let i = 0; i < instances; i++)
-          graph.addNode({
-            ...createNode('frame', {
-              transform: {
-                x: 700 + (i % 100) * 20,
-                y: 40 + Math.floor(i / 100) * 20,
-                width: 12,
-                height: 12,
-                rotation: 0,
-              },
-              instance: { componentSetId: 'set', variantId: 'variant' },
-            }),
-            id: `instance-${i}`,
-          });
-      });
+      addVariantFixture(graph, descendants, instances);
       editor.setViewport({ x: 0, y: 0, scale: 1 });
       editor.flushFrames(8);
       editor.select([nodeSceneTarget('variant')]);

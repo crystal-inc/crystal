@@ -3,11 +3,31 @@ import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
-import { projectAutoLayout } from '../../../src/systems/sceneGeometry/defaultStages';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { projectOrderedAutoLayout } from '../../../src/systems/sceneGeometry/defaultStages';
 import { graphGeometryRead } from '../../../src/systems/sceneGeometry/readPlan';
 import type { GeometryReadView } from '../../../src/systems/sceneGeometry/types';
 
 describe('auto-layout visibility', () => {
+  it('does not walk the hierarchy for nodes that cannot run flex layout', () => {
+    const graph = createStandaloneSceneGraph();
+    const ids = Array.from({ length: 100 }, () => {
+      const node = createTestNode('rect');
+      graph.addNode(node);
+      return node.id;
+    });
+    const base = graphGeometryRead(graph);
+    let parentReads = 0;
+    projectOrderedAutoLayout({
+      ...base,
+      getParentId(id) {
+        parentReads++;
+        return base.getParentId(id);
+      },
+    }, ids);
+    expect(parentReads).toBe(0);
+  });
+
   it('walks each ancestor chain once, not once per node under it', () => {
     const graph = createStandaloneSceneGraph();
     const ids: string[] = [];
@@ -15,6 +35,7 @@ describe('auto-layout visibility', () => {
     for (let depth = 0; depth < 200; depth += 1) {
       const node = createTestNode('frame');
       graph.addNode(node, parent);
+      graph.updateComponent(node.id, 'children', { flexLayout: DEFAULT_FLEX_LAYOUT });
       ids.push(node.id);
       parent = node.id;
     }
@@ -27,7 +48,7 @@ describe('auto-layout visibility', () => {
         return base.getNode(id);
       },
     };
-    projectAutoLayout(counted, ids);
+    projectOrderedAutoLayout(counted, ids.reverse());
     // Linear in the chain: a per-node walk to the root is ~200²/2 = 20 000.
     expect(reads).toBeLessThan(2_000);
   });

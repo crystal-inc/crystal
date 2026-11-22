@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+import { serializeNodeToSvg, serializeNodeToSvgWithImages } from '../../src/svg-export/serialize';
 import type { ExportElementOutcome, ExportReport } from '../../src/export';
 
 const droppedImageDetails = (report: ExportReport): (string | undefined)[] =>
@@ -26,6 +26,34 @@ describe('serializeNodeToSvg — image', () => {
     expect(svg).toContain('href="data:image/png;base64,AAAA"');
     expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: img.id }]);
   });
+
+  it.each([64, 40])('omits an unavailable %i-digit stored image and reports its node', async (length) => {
+    const graph = createStandaloneSceneGraph();
+    const key = 'a'.repeat(length);
+    const img = createNode('image', { image: { src: key, fit: 'fill' } });
+    graph.addNode(img);
+
+    const { svg, report } = await serializeNodeToSvgWithImages(graph, img.id, {}, () => null);
+    expect(svg).not.toContain('<image');
+    expect(report.outcomes).toEqual([expect.objectContaining({
+      kind: 'omitted', nodeId: img.id, reason: expect.objectContaining({ code: 'image-asset-missing' }),
+    })]);
+    // A caller of the synchronous API may resolve bare handles after serialization.
+    expect(serializeNodeToSvg(graph, img.id).svg).toContain(`href="${key}"`);
+    const embedded = 'data:image/png;base64,AAAA';
+    expect(serializeNodeToSvg(graph, img.id, { image: () => embedded }).svg).toContain(`href="${embedded}"`);
+  });
+
+  it.each(['https://example.org/logo.png', '../media/logo.png', 'data:image/png;base64,AAAA'])(
+    'preserves the original image URL %s after a store miss', async (src) => {
+      const graph = createStandaloneSceneGraph();
+      const img = createNode('image', { image: { src, fit: 'fill' } });
+      graph.addNode(img);
+      const { svg, report } = await serializeNodeToSvgWithImages(graph, img.id, {}, () => null);
+      expect(svg).toContain(`href="${src}"`);
+      expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: img.id }]);
+    },
+  );
 
   it('emits one omitted outcome per dropped image attribute (fit / adjustments / crop / tileScale)', () => {
     const graph = createStandaloneSceneGraph();

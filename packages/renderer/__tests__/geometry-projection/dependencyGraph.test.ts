@@ -12,7 +12,9 @@ import {
   buildGeometryDependencyGraph,
   buildGeometryDependencyIndex,
   GeometryDependencyForest,
+  PackedDependencyEdges,
   geometryRootOf,
+  indexedFlowParent,
   planGeometryWorklist,
   touchesPreserveGeometryDependencies,
 } from '../../src/systems/sceneGeometry/dependencyGraph';
@@ -23,6 +25,64 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 describe('geometry quantity dependency graph', () => {
+  it('orders captured edges only when a caller actually traverses them', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { children: {clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT} });
+    const child = createNode('rect', {layoutChild: DEFAULT_FLEX_ITEM_LAYOUT});
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    const sort = vi.spyOn(PackedDependencyEdges.prototype, 'orderByTask');
+    try {
+      const snapshot = buildGeometryDependencyGraph(graphGeometryRead(graph), compareCodeUnits);
+      expect(snapshot.tasks.length).toBeGreaterThan(0);
+      expect(sort).not.toHaveBeenCalled();
+      graph.removeNode(child.id);
+      expect(snapshot.edges.some(edge => edge.to.nodeId === child.id)).toBe(true);
+      expect(snapshot.outgoing.size).toBeGreaterThan(0);
+      expect(sort).toHaveBeenCalledOnce();
+    } finally {
+      sort.mockRestore();
+    }
+  });
+
+  it('never orders edges for readers that ignore order', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { children: {clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT} });
+    const child = createNode('rect', {layoutChild: DEFAULT_FLEX_ITEM_LAYOUT});
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    const sort = vi.spyOn(PackedDependencyEdges.prototype, 'orderByTask');
+    const get = vi.spyOn(PackedDependencyEdges.prototype, 'get');
+    try {
+      const read = graphGeometryRead(graph);
+      const snapshot = buildGeometryDependencyGraph(read, compareCodeUnits);
+      // The closure walk and the flow-parent lookup read edges unordered.
+      expect(
+        planGeometryWorklist(
+          snapshot,
+          [{ nodeId: child.id, quantity: 'intrinsic-inline', reason: 'node-change' }],
+          compareCodeUnits,
+        ).length,
+      ).toBeGreaterThan(1);
+      expect(indexedFlowParent(snapshot, child.id)).toBe(frame.id);
+      // Adopting the page index re-roots it in place, unordered.
+      const forest = GeometryDependencyForest.adopt(snapshot)!;
+      forest.replaceRoots(read, [frame.id]);
+      expect(sort).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+    } finally {
+      sort.mockRestore();
+      get.mockRestore();
+    }
+  });
+
+  it('retrieves outgoing edges for node ids containing the task-key separator', () => {
+    const edges = new PackedDependencyEdges();
+    const id = 'parent\0frame';
+    edges.append((add) => add(id, 'final-transform', 'child', 'allocated-block', 'container-allocation'));
+    expect(edges.get(id + '\0final-transform')?.[0]?.to.nodeId).toBe('child');
+  });
+
   it('keeps the index across layout edits that change no edge, and only those', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -119,7 +179,16 @@ describe('geometry quantity dependency graph', () => {
     expect(touched('group-a')).toContain('group');
   });
 
-  it('re-indexes only the page roots a structural change touched', () => {
+  it.each([
+    ['built over the page', (read: ReturnType<typeof graphGeometryRead>) =>
+      GeometryDependencyForest.build(read)],
+    // What the first structural edit after a whole-scene projection gets:
+    // the page's own index, taken over instead of derived again.
+    ['adopted from a whole-page graph', (read: ReturnType<typeof graphGeometryRead>) =>
+      GeometryDependencyForest.adopt(
+        buildGeometryDependencyGraph(read, compareCodeUnits),
+      )!],
+  ])('re-indexes only the page roots a structural change touched (%s)', (_name, create) => {
     const graph = createStandaloneSceneGraph();
     const add = (
       id: string,
@@ -140,7 +209,8 @@ describe('geometry quantity dependency graph', () => {
     add('b11', 'rect', 'b1');
     add('c', 'frame');
     const read = graphGeometryRead(graph);
-    const forest = GeometryDependencyForest.build(read);
+    const forest = create(read);
+    expect(forest.rootOf('b11')).toBe('b');
     const apply = (changed: readonly string[]) => {
       const roots = new Set<string>();
       for (const id of changed) {
@@ -179,6 +249,75 @@ describe('geometry quantity dependency graph', () => {
         expect(orderWithin(forest.index, ids)).toEqual(orderWithin(fresh, ids));
       }
     }
+  });
+
+  it('answers every source task with exactly its edges, in their order', () => {
+    const graph = createStandaloneSceneGraph();
+    const add = (
+      id: string,
+      type: 'frame' | 'text' | 'rect',
+      parentId?: string,
+      init: Parameters<typeof createNode>[1] = {},
+    ) => {
+      const node = createNode(type, init);
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    add('wide', 'frame', undefined, {
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+        },
+      },
+    });
+    // Enough children that a target slot needs more than a few bits.
+    for (let index = 0; index < 300; index += 1)
+      add(`c${index}`, index % 3 === 0 ? 'text' : 'rect', 'wide', {
+        ...(index % 7 === 0
+          ? {
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                participation: 'absolute',
+              },
+            }
+          : {}),
+      });
+    add('loose', 'frame');
+    add('inner', 'text', 'loose');
+    const read = graphGeometryRead(graph);
+    const full = buildGeometryDependencyGraph(read, compareCodeUnits);
+
+    const expected = new Map<string, string[]>();
+    for (const edge of full.edges) {
+      const key = `${edge.from.nodeId}\u0000${edge.from.quantity}`;
+      expected.set(key, [...(expected.get(key) ?? []), JSON.stringify(edge)]);
+    }
+    const stored = [...full.outgoing].map(
+      ([key, edges]) => [key, edges.map((edge) => JSON.stringify(edge))] as const,
+    );
+    expect(new Map(stored)).toEqual(expected);
+    expect(full.outgoing.size).toBe(expected.size);
+    for (const [key, edges] of expected)
+      expect(full.outgoing.get(key)?.map((edge) => JSON.stringify(edge))).toEqual(
+        edges,
+      );
+    expect(full.outgoing.get('c1\u0000baseline')).toBeUndefined();
+    expect(full.outgoing.get('absent\u0000final-transform')).toBeUndefined();
+
+    // A rebuilt subtree answers the same as a freshly indexed page.
+    const forest = GeometryDependencyForest.build(read);
+    graph.moveNode('c5', 'loose');
+    forest.replaceRoots(read, ['wide', 'loose']);
+    const fresh = buildGeometryDependencyIndex(read);
+    const asStrings = (index: typeof fresh) =>
+      new Map(
+        [...index.outgoing].map(([key, edges]) => [
+          key,
+          edges.map((edge) => JSON.stringify(edge)),
+        ]),
+      );
+    expect(asStrings(forest.index)).toEqual(asStrings(fresh));
   });
 
   it('plans the same work from the unsorted index as from the full graph', () => {

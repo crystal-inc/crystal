@@ -1,10 +1,6 @@
 import { WorkspaceDoc } from '@repo/workspace';
-import {
-  collectAssets,
-  fromWorkspace,
-  pack,
-  print,
-} from '@repo/crystal-format';
+import { fromWorkspace, packWorkspaceDocument } from '@repo/crystal-format';
+import { fetchDocumentImage } from '@/features/document-images/fetchDocumentImage';
 import { LocalMutationDeniedError } from '@repo/engine/scene';
 import {
   createHostedCatalogApi,
@@ -51,14 +47,26 @@ export async function readHostedWorkspace(
     return result;
   };
   const metadata = await assertExport();
-  const document = await WorkspaceDoc.createEphemeral({
-    workspaceId: origin.resource.id,
-    onFreshDocument: async () => 'await-authority',
-  });
-  const head = createWorkspaceHeadController(origin.resource.id);
   const refuseWrite = () => {
     throw new LocalMutationDeniedError('The copy source is read only.');
   };
+  const document = await WorkspaceDoc.createEphemeral({
+    workspaceId: origin.resource.id,
+    onFreshDocument: async () => 'await-authority',
+    imageStore: {
+      peek: () => null,
+      put: refuseWrite,
+      load: (key) =>
+        fetchDocumentImage(
+          runtime.scope.endpoint,
+          transport.fetch,
+          origin.resource.id,
+          key,
+          { signal },
+        ),
+    },
+  });
+  const head = createWorkspaceHeadController(origin.resource.id);
   let client: ReturnType<typeof createWorkspaceRealtimeClient> | undefined;
   const createClient = () =>
     createWorkspaceRealtimeClient({
@@ -88,13 +96,10 @@ export async function readHostedWorkspace(
       await document.completeFreshHydration('authoritative');
     document.installLocalMutationGuard(refuseWrite);
     await assertExport();
-    const model = fromWorkspace(document);
-    const assets = await collectAssets(document, model);
-    const bytes = pack({
-      text: print(model),
-      images: assets.images,
-      fonts: assets.fonts,
-    });
+    const bytes = await packWorkspaceDocument(
+      document,
+      fromWorkspace(document),
+    );
     await assertExport();
     return { bytes, name: metadata.name };
   } finally {

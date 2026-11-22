@@ -24,6 +24,10 @@ export interface ComponentLayerAddress extends ComponentVariantAddress {
   readonly layerPath: ComponentLayerPath;
 }
 
+export type AlternateVariantLayers = (
+  path: ComponentLayerPath,
+) => Iterable<BaseNode>;
+
 /** Read-only hierarchy of the page that owns one resolved component source. */
 export interface ComponentSourceScene {
   getNode(nodeId: NodeId): BaseNode | undefined;
@@ -59,6 +63,10 @@ export interface ComponentIndexReader {
   getComponentSet(address: ComponentNodeAddress): BaseNode | undefined;
   getVariant(address: ComponentVariantAddress): BaseNode | undefined;
   getVariantLayer(address: ComponentLayerAddress): BaseNode | undefined;
+  /** Only variants with shared paths supply other physical candidates. */
+  alternateVariantLayers?(
+    address: ComponentVariantAddress,
+  ): AlternateVariantLayers | undefined;
   getInstances(
     componentSet: ComponentNodeAddress,
   ): readonly ComponentNodeAddress[];

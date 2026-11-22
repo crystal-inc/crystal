@@ -457,6 +457,34 @@ describe('layoutContainerLabels', () => {
     expect(out.find((label) => label.nodeId === 'f')!.pill).toBeNull();
   });
 
+  it('lays out, and measures, only the labels near the window it is given', () => {
+    const graph = lgraph({
+      near: lframe('near', 'Near', { x: 10, y: 20, width: 200, height: 80 }),
+      far: lframe('far', 'Far', { x: 50_000, y: 20, width: 200, height: 80 }),
+    });
+    const measured: string[] = [];
+    const measure: typeof lmeasure = (text, fontSize) => {
+      measured.push(text);
+      return lmeasure(text, fontSize);
+    };
+    const window = { x: -800, y: -600, width: 2400, height: 1800 };
+
+    const windowed = layoutContainerLabels(
+      layoutInputs({ graph, measure, window }),
+    );
+    expect(windowed.map((label) => label.nodeId)).toEqual(['near']);
+    // The far frame's name was never measured: that is the cost being cut.
+    expect(measured.some((text) => text.startsWith('Far'))).toBe(false);
+
+    // Without a window the whole page is laid out, as before.
+    const whole = layoutContainerLabels(layoutInputs({ graph }));
+    expect(whole.map((label) => label.nodeId).sort()).toEqual(['far', 'near']);
+    // The near label is the same either way.
+    expect(windowed[0]).toEqual(
+      whole.find((label) => label.nodeId === 'near'),
+    );
+  });
+
   it('lays out one label per eligible frame, anchored on the visual top edge', () => {
     const graph = lgraph({
       a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }),
@@ -657,6 +685,62 @@ describe('layoutContainerLabels', () => {
     });
     const out = layoutContainerLabels(layoutInputs({ graph }));
     expect(out.map((l) => l.nodeId).sort()).toEqual(['a', 'b']);
+  });
+
+  it('measures only the visible name across a page with ten thousand distant frames', () => {
+    const frames = Object.fromEntries(Array.from({ length: 10_000 }, (_, index) => [
+      String(index), lframe(String(index), 'Frame ' + index, {
+        x: index * 1_000, y: 50, width: 200, height: 100,
+      }),
+    ]));
+    const graph = lgraph(frames);
+    const measured = new Set<string>();
+    const laid = layoutContainerLabels(layoutInputs({
+      graph,
+      window: { x: 0, y: 0, width: 100, height: 100 },
+      measure(text, size) {
+        measured.add(text);
+        return lmeasure(text, size);
+      },
+    }));
+    expect(laid.map(({ text }) => text)).toEqual(['Frame 0']);
+    expect(measured).toEqual(new Set(['…', 'Frame 0']));
+  });
+
+  it('keeps text measurement local for a continuous row of edge-adjacent frames', () => {
+    // The reverse priority walk encounters these from the visible end first.
+    // The frame edges touch, while the short drawn names are far apart.
+    const frames = Object.fromEntries(Array.from({ length: 500 }, (_, index) => [
+      'id-' + index, lframe('id-' + index, 'F' + index, {
+        x: index * 200, y: 50, width: 200, height: 100 + index,
+      }),
+    ]));
+    const measured = new Set<string>();
+    const laid = layoutContainerLabels(layoutInputs({
+      graph: lgraph(frames),
+      window: { x: 0, y: 0, width: 100, height: 100 },
+      measure(text, size) {
+        measured.add(text);
+        return lmeasure(text, size);
+      },
+    }));
+    expect(laid[0]?.text).toBe('F0');
+    expect(measured.size).toBeLessThan(5);
+  });
+
+  it('preserves the visible winners of a collision chain that starts outside the window', () => {
+    const graph = lgraph(Object.fromEntries(
+      Array.from({ length: 25 }, (_, i) => [
+        String(i), lframe(String(i), 'AA', { x: -210 + i * 10, y: 50, width: 20, height: 100 - i }),
+      ]),
+    ));
+    const visible = (labels: ReturnType<typeof layoutContainerLabels>) =>
+      labels.filter(({ bounds }) => bounds.aabb.x >= 0).map(({ nodeId }) => nodeId);
+    const whole = layoutContainerLabels(layoutInputs({ graph }));
+    const windowed = layoutContainerLabels(layoutInputs({
+      graph, window: { x: 0, y: 0, width: 100, height: 100 },
+    }));
+    expect(visible(windowed)).toEqual(visible(whole));
   });
 
   it('lets a label that was dropped suppress nothing itself', () => {

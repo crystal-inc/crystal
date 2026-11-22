@@ -60,7 +60,11 @@ export class PendingConstraintBaselines {
     graph: SceneGraphLike,
     facts: readonly SceneChangeFact[],
     owned: boolean,
-    previous: Map<string, GeometrySize>,
+    /** The remembered container sizes; a rebase writes through `set`. */
+    previous: {
+      get(id: string): GeometrySize | undefined;
+      set(id: string, size: GeometrySize): void;
+    },
   ): void {
     const touches = replacedComponentFields(facts);
     for (const [key, axis] of this.axes) {

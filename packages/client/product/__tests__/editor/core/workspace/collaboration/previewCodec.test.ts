@@ -12,9 +12,32 @@ import {
   decodeRemotePreview,
   encodeDocumentPreview,
   selectPagePreview,
+  isPreviewOverEntryLimit,
 } from '@/features/editor/core/workspace/collaboration/previewCodec';
+import { MAX_COLLABORATION_PREVIEW_ENTRIES } from '@repo/api-contracts';
 
 describe('authored collaboration preview codec', () => {
+  it('names only an over-the-limit preview as one it may leave unshared', () => {
+    const preview = (count: number) => ({
+      previewId: 'p',
+      overrides: new Map(
+        Array.from({ length: count }, (_, i) => [`n${i}`, { appearance: { opacity: 0.5 } }]),
+      ),
+      ghosts: [],
+      hiddenNodeIds: [],
+      reparents: [],
+      reorders: [],
+    });
+    let refused: unknown;
+    try {
+      encodeAuthoredPreview(preview(MAX_COLLABORATION_PREVIEW_ENTRIES + 1) as never, 1);
+    } catch (error) {
+      refused = error;
+    }
+    expect(isPreviewOverEntryLimit(refused)).toBe(true);
+    expect(isPreviewOverEntryLimit(new Error('UNSERIALIZABLE_AUTHORED_PREVIEW'))).toBe(false);
+  });
+
   it('retains sparse property patches and validates their effective shape', () => {
     const node = createNode('rect');
     node.id = 'node';

@@ -245,14 +245,14 @@ impl RenderState {
     /// pools. Read by the native bench once per frame after `render`.
     ///
     /// The attributed split is diagnostic — the GATE caps on `resource_bytes`.
-    /// The tile pool is EXACT (`len × TILE_BYTES`); the instance + image pools
+    /// The tile pool counts resident texture bytes; the instance + image pools
     /// are size-derived estimates; `text_atlas_residual` is the leftover.
     pub fn vram_report(&self) -> crate::metrics::VramReport {
         let (resource_count, resource_bytes, purgeable_bytes) =
             crate::metrics::read_vram(&self.ctx);
 
-        // TILE: exact — every cached slot is a 512² RGBA8 (TILE_BYTES) texture.
-        let tile_est = self.textures.len() * crate::tiles::pool::TILE_BYTES;
+        // TILE: exact — a resident texture costs TILE_BYTES; known-empty slots cost no GPU bytes.
+        let tile_est = self.textures.byte_usage();
 
         // INSTANCE (8d.3): the variant snapshots now live in the unified
         // SnapshotPool — their attributed share is the pool's `Variant`-keyed
@@ -289,7 +289,8 @@ impl RenderState {
         let retained_est: usize = self
             .retained_prev
             .entries()
-            .map(|(_, _, image)| (image.width() as usize) * (image.height() as usize) * 4)
+            .filter_map(|(_, _, image)| image.as_ref())
+            .map(|image| (image.width() as usize) * (image.height() as usize) * 4)
             .sum();
 
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known

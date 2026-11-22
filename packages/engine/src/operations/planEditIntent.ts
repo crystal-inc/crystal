@@ -401,6 +401,19 @@ function planBindingIntent(
       intent.binding.range !== undefined &&
       reference !== undefined &&
       effectiveNode.components.text !== undefined;
+    // A non-ranged write affects one slot. Comparing the complete source bag
+    // here serializes every other binding twice for each idempotent write.
+    if (!ranged) {
+      const previous = effectiveNode.components.valueSources?.sources[bindingKey];
+      if (
+        previous === nextSource ||
+        (previous !== undefined &&
+          nextSource !== undefined &&
+          canonicalJsonStringify(previous) === canonicalJsonStringify(nextSource))
+      ) {
+        return { ok: true, decision, plan: null };
+      }
+    }
     const bindingNode = ranged
       ? materializeTextFillScope(
           effectiveNode,
@@ -427,6 +440,7 @@ function planBindingIntent(
     else if (nextSource === undefined) delete sources[bindingKey];
     else sources[bindingKey] = nextSource;
     if (
+      ranged &&
       canonicalJsonStringify(sources) ===
         canonicalJsonStringify(
           effectiveNode.components.valueSources?.sources ?? {},
@@ -1113,6 +1127,8 @@ function unsupported(): PlanEditIntentResult {
 export function planEditIntents(
   context: EditIntentPlanningContext,
   intents: readonly EditIntent[],
+  // A source reader may already have resolved this target in the same synchronous graph view.
+  resolvedTarget?: ResolvedSceneTarget,
 ): PlanEditIntentsResult {
   const provisional: PlannedEditIntent[] = [];
   const effectiveByTarget = new Map<string, BaseNode>();
@@ -1135,13 +1151,16 @@ export function planEditIntents(
         ? intent.target.instanceId
         : intent.target.nodeId;
     const projection = projectionByInstance.get(instanceId);
-    const resolved = resolveSceneTarget({
-      pageId: context.pageId,
-      graph: context.graph,
-      components: context.components,
-      target: intent.target,
-      ...(projection === undefined ? {} : { projection }),
-    });
+    const resolved =
+      !projection && resolvedTarget?.target === intent.target
+        ? resolvedTarget
+        : resolveSceneTarget({
+            pageId: context.pageId,
+            graph: context.graph,
+            components: context.components,
+            target: intent.target,
+            ...(projection === undefined ? {} : { projection }),
+          });
     if (resolved === undefined) {
       return {
         ok: false,

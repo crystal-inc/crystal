@@ -6,6 +6,7 @@ import {
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
+import { watchWorkspaceSourcesPlugin } from '../../scripts/watch-workspace-sources.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -61,6 +62,7 @@ export default defineConfig({
     extensions: viteExtensions({ host: 'web' }),
   },
   plugins: [
+    watchWorkspaceSourcesPlugin(resolve(__dirname, '../..')),
     analyticsSymbolsPlugin(),
     documentPreviewAssets(),
     benchWorkspaceFilesPlugin(),
@@ -81,6 +83,8 @@ export default defineConfig({
   // Module workers (the page preview worker's); they may split chunks.
   worker: { format: 'es' },
   build: {
+    // CRYSTAL_BUILD_READABLE=1 keeps names for a CPU profile of a built app.
+    ...(process.env.CRYSTAL_BUILD_READABLE === '1' ? { minify: false } : {}),
     rollupOptions: {
       output: {
         assetFileNames: (assetInfo) =>

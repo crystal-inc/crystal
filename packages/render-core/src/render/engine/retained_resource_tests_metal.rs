@@ -98,11 +98,12 @@ fn oracle(state: &mut RenderState) -> Vec<u8> {
         &state.viewport,
         &super::providers::DecodedAssets(&state.assets),
         &EmptyInstanceProvider,
-        &super::providers::TextLayouts(&state.text_layout, &state.text_override_layout),
+        &state.text_layouts(),
         &crate::render::programs::NoPrograms,
         state.lod_flags,
         false,
         &plan,
+        None,
     );
     state.ctx.flush_submit_and_sync_cpu();
     let info = skia_safe::ImageInfo::new(

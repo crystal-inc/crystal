@@ -25,7 +25,7 @@ import {
   type RealtimeAuthor,
 } from '@repo/api-contracts';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
-import { devTrace, sha256, sha256Async } from '@repo/shared';
+import { bytesToBase64, devTrace, sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
@@ -470,17 +470,6 @@ function defaultSetTimer(callback: () => void, delay: number): () => void {
 /** Connected states in which local edits keep flowing. */
 function isLive(connectivity: WorkspaceConnectivityV1): boolean {
   return connectivity === 'online' || connectivity === 'degraded';
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(
-      ...bytes.subarray(offset, offset + chunkSize),
-    );
-  }
-  return btoa(binary);
 }
 
 function base64ToBytes(

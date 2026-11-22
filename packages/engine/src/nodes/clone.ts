@@ -6,7 +6,11 @@ import {
   cloneSideValue,
   generateId,
 } from '@repo/shared';
-import { cloneTextDocFragment } from './text/textDocFragment';
+import * as Y from 'yjs';
+import {
+  cloneTextDocFragment,
+  copyTextDocFragmentInto,
+} from './text/textDocFragment';
 import { cloneBehaviorParam } from './behavior';
 import {
   createCloneIdentityContext,
@@ -48,6 +52,26 @@ export function cloneNode(node: BaseNode, mode: CloneMode): BaseNode {
 }
 
 /**
+ * Capture an isolated read of a set of nodes at their existing identities.
+ * One private document holds the snapshot's rich-text fragments. Every body
+ * can be edited in the snapshot without reaching the source document.
+ */
+export function cloneNodeSnapshot(nodes: readonly BaseNode[]): BaseNode[] {
+  const identity = createCloneIdentityContext('variant');
+  let document: Y.Doc | undefined;
+  const copyText = (source: Y.XmlFragment): Y.XmlFragment => {
+    document ??= new Y.Doc();
+    return copyTextDocFragmentInto(
+      document.getXmlFragment(String(document.share.size)),
+      source,
+    );
+  };
+  return nodes.map((node) =>
+    cloneNodeWithIdentity(node, identity, node.id, copyText),
+  );
+}
+
+/**
  * Clone a related node batch through one shared identity context.
  *
  * `componentLayerScope` identifies the owning component family for each node;
@@ -85,6 +109,7 @@ function cloneNodeWithIdentity(
   node: BaseNode,
   identity: CloneIdentityContext,
   componentLayerScope: ComponentLayerIdentityScope,
+  copyText = cloneTextDocFragment,
 ): BaseNode {
   const c = node.components;
   const components: NodeComponents = {
@@ -130,7 +155,7 @@ function cloneNodeWithIdentity(
     // A text component's `doc` is a Y.XmlFragment — it can't be structuredClone'd
     // or shared by reference (a Y type has exactly one parent), so it deep-clones
     // through the shared PM-JSON round-trip.
-    components.text = { ...c.text, doc: cloneTextDocFragment(c.text.doc) };
+    components.text = { ...c.text, doc: copyText(c.text.doc) };
   }
   if (c.points) {
     components.points = {

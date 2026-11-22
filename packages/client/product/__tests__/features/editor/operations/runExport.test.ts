@@ -7,10 +7,10 @@ vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { LocalScene } from '@repo/engine/scene';
+import { componentLayerId, LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
-import { createNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import {
   createExportReportBuilder,
   exportError,
@@ -26,6 +26,7 @@ import {
   publishEditorExportChannel,
   type RasterExportChannel,
 } from '@/features/editor/core/engine/editorExportCapability';
+import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { runExport } from '@/features/editor/core/operations/runExport';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
 import { saveFile } from '@/platform/saveFile';
@@ -138,6 +139,82 @@ describe('runExport', () => {
     expect(filename).toBe('Hero.svg');
     expect(mime).toBe('image/svg+xml');
   });
+
+  it.each(['instance', 'parent', 'slice'] as const)(
+    'embeds the overridden image and fill when exporting the %s as SVG',
+    async (target) => {
+      const { doc, graph } = await setup();
+      const library = doc.getPage(doc.addPage('Components'))!.sceneGraph;
+      const variant = createNode('frame');
+      const set = wrapVariantInComponentSet(variant);
+      const photoLayer = componentLayerId('photo');
+      const fillLayer = componentLayerId('background');
+      const photo = createNode('image', {
+        image: { src: '', fit: 'fill' },
+        componentLayer: { id: photoLayer },
+      });
+      const logo = createNode('image', {
+        image: { src: 'library-logo', fit: 'fill' },
+        componentLayer: { id: componentLayerId('logo') },
+      });
+      const rect = createNode('rect', { componentLayer: { id: fillLayer } });
+      const instance = createInstanceNode({
+        componentSetId: set.id,
+        variantId: variant.id,
+        transform: { ...variant.components.transform, x: 15, y: 20 },
+      });
+      instance.components.instanceOverrides = {
+        properties: [
+          {
+            layerPath: [photoLayer],
+            property: { kind: 'component-field', component: 'image', path: ['src'] },
+            value: { kind: 'value', value: 'photo-override' },
+          },
+          {
+            layerPath: [fillLayer],
+            property: { kind: 'component-field', component: 'fills', path: ['fills'] },
+            value: { kind: 'value', value: [{
+              paint: { type: 'image', imageHash: 'fill-override', scaleMode: 'fill' },
+              visible: true, opacity: 1,
+            }] },
+          },
+        ],
+      };
+      const parent = createNode('frame');
+      const slice = createNode('slice');
+      const unrelated = createNode('image', { image: { src: 'unrelated', fit: 'fill' } });
+      await doc.atomic('Place photo instance', () => {
+        library.addNode(set);
+        library.addNode(variant, set.id);
+        library.addNode(photo, variant.id);
+        library.addNode(rect, variant.id);
+        library.addNode(logo, variant.id);
+        graph.addNode(parent);
+        graph.addNode(instance, parent.id);
+        graph.addNode(slice);
+        graph.addNode(unrelated);
+        doc.addImage('photo-override', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+        doc.addImage('library-logo', new Uint8Array([0x47, 0x49, 0x46]));
+        doc.addImage('fill-override', new Uint8Array([0xff, 0xd8, 0xff]));
+      });
+
+      const loads = vi.spyOn(doc, 'loadImage');
+      const result = await runExport({
+        nodeId: { parent, instance, slice }[target].id,
+        setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: false },
+      });
+      expect(result.ok).toBe(true);
+      expect(loads.mock.calls.flat().sort()).toEqual([
+        'fill-override', 'library-logo', 'photo-override', ...(target === 'slice' ? ['unrelated'] : []),
+      ]);
+      expect(result.data?.svg).toContain('href="data:image/png;base64,iVBORw=="');
+      expect(result.data?.svg).toContain('href="data:image/jpeg;base64,/9j/"');
+      expect(result.data?.svg).toContain('href="data:image/gif;base64,R0lG"');
+      if (target === 'instance') expect(result.data?.svg).toContain('viewBox="0 0 100 100"');
+      if (target === 'parent') expect(result.data?.svg).toContain('viewBox="0 0 115 120"');
+      expect(saveFile).toHaveBeenCalledWith(result.data?.svg, result.data?.filename, 'image/svg+xml');
+    },
+  );
 
   it('SVG → surfaces a typed traversal failure and never downloads an empty document', async () => {
     const { graph } = await setup();
@@ -652,7 +729,7 @@ describe('runExport effective geometry', () => {
   });
 });
 
-it('keeps an export with its starting account while the save dialog is pending', async () => {
+it.each([false, true])('records an export only within its consenting account lifetime (switch accounts: %s)', async (switchAccounts) => {
   await setup();
   const { AnalyticsOutbox } =
     await import('@/features/product-analytics/core/analyticsOutbox');
@@ -668,7 +745,15 @@ it('keeps an export with its starting account while the save dialog is pending',
     send: vi.fn(),
   });
   const uninstall = installProductAnalytics(analytics);
+  cleanups.push(uninstall);
+  const consent = {
+    accountGeneration: 1,
+    deviceGeneration: 1,
+    deviceId: crypto.randomUUID(),
+    purposes: { product: true, replay: false, diagnostics: false },
+  };
   await analytics.bindAccount('a', 'local');
+  await analytics.setConsent(consent);
   let finish: (() => void) | undefined;
   vi.mocked(saveFile).mockImplementationOnce(
     () =>
@@ -681,17 +766,22 @@ it('keeps an export with its starting account while the save dialog is pending',
     setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
   });
   await vi.waitFor(() => expect(finish).toBeDefined());
-  await analytics.bindAccount('b', 'hosted');
+  if (switchAccounts) {
+    await analytics.bindAccount('b', 'hosted');
+    await analytics.setConsent(consent);
+  }
   finish!();
-  await exporting;
-  expect((await analytics.snapshot()).events).toEqual([]);
-  await analytics.bindAccount('a');
-  expect((await analytics.snapshot()).events).toMatchObject([
-    {
+  expect((await exporting).ok).toBe(true);
+  const events = (await analytics.snapshot()).events;
+  if (switchAccounts) {
+    expect(events).toEqual([]);
+    await analytics.bindAccount('a');
+    expect((await analytics.snapshot()).events).toEqual([]);
+  } else {
+    expect(events).toMatchObject([{
       storage: 'local',
       data: { type: 'output', kind: 'export', status: 'succeeded' },
-    },
-  ]);
-  uninstall();
+    }]);
+  }
   await analytics.close();
 });

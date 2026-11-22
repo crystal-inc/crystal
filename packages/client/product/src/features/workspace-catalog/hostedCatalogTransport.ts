@@ -1,14 +1,8 @@
+import { bytesToBase64 } from '@repo/shared';
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import type { SendRequest } from '@/features/auth/authorizedFetch';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += 1)
-    binary += String.fromCharCode(bytes[index]);
-  return btoa(binary);
-}
 
 function fromBase64(value: unknown): Uint8Array {
   if (typeof value !== 'string')
@@ -71,7 +65,7 @@ export function createHostedCatalogTransport(input: {
       updateRequest('/rpc/catalog/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ update: toBase64(update) }),
+        body: JSON.stringify({ update: bytesToBase64(update) }),
       }),
   };
 }

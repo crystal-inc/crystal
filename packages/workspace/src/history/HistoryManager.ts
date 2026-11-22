@@ -200,7 +200,13 @@ export class HistoryManager {
     const now = this.now();
     const top = this.undoStack[this.undoStack.length - 1];
     let added = false;
-    if (top && this.lastChange > 0 && now - this.lastChange < this.captureTimeout) {
+    // A labelled action owns its writes even when a layout pass or an await
+    // outlasts the typing window. Explicit capture boundaries still separate
+    // other writers, including a tracked agent editing the same document.
+    const continuesAction = this.scope !== null &&
+      this.undoStack.length > this.scope.baselineUndoLength &&
+      batch.origin === this.scope.origin && top?.origin === batch.origin;
+    if (top && this.lastChange > 0 && (continuesAction || now - this.lastChange < this.captureTimeout)) {
       this.appendSteps(top, batch.steps);
       if (batch.retention) top.retained.push(batch.retention);
       top.localOnly = false;

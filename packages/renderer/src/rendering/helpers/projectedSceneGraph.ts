@@ -1,4 +1,5 @@
 import {
+  visitSceneHierarchy,
   nodeTextBody,
   placementOfNode,
   textBodyAccess,
@@ -30,7 +31,7 @@ export function projectedSceneGraph(
   reads: Partial<
     Pick<
       SceneGraphLike,
-      'getChildIds' | 'getChildEntries' | 'getRootIds' | 'getAllNodes'
+      'getChildIds' | 'getChildEntries' | 'getRootIds' | 'getAllNodes' | 'getNodeCount'
     >
   > = {},
 ): SceneGraphLike {
@@ -55,18 +56,19 @@ export function projectedSceneGraph(
   };
   const getDescendants = (id: string): BaseNode[] => {
     const descendants: BaseNode[] = [];
-    const visit = (parentId: string): void => {
-      for (const child of getChildren(parentId)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
+    visitSceneHierarchy(getChildren(id), (child) => {
+      descendants.push(child);
+      return getChildren(child.id);
+    });
     return descendants;
   };
 
   return Object.assign(Object.create(graph) as SceneGraphLike, {
+    // A projection may hide nodes. Its backing graph's count is only valid
+    // when the projection explicitly preserves membership.
+    getNodeCount: () => undefined,
     ...reads,
+    captureSettledChildOrder: () => undefined,
     // A projected node's body is the one the projection hands out, so text
     // bodies are projected exactly like every other node read.
     ...textBodyAccess((id) => nodeTextBody(project(id))),
