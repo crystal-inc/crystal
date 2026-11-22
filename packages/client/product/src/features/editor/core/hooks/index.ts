@@ -17,7 +17,6 @@ export {
 export {
   useSceneActions,
   useSceneWithStructure,
-  useSceneWithVersion,
 } from './useScene';
 export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';

@@ -37,11 +37,13 @@ export {
   type LatencyFrameInput,
 } from './InputLatencyProbe';
 export {
+  CANVAS_PROFILER_BUILD,
   getInputLatencyProbe,
   getInputLatencyProbeForHost,
   getInputLatencyHostPixelReadbackCapability,
   inputTimestamp,
   installInputLatencyProbe,
+  lastReservedInputSequence,
   markInputLatency,
   observeInputLatencyPointer,
   registerInputLatencyHostPixelReadbackCapability,

@@ -29,6 +29,7 @@ export {
 export { createDefaultGeometryStages } from '../systems/sceneGeometry/defaultStages';
 export { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '../systems/SceneGeometryProjection';
 export { resolveTextFirstLineBaseline } from './resolveTextFirstLineBaseline';
+export { measureTextIntrinsic } from '../systems/sceneGeometry/textIntrinsicSize';
 export type { GeometryStage } from '../systems/sceneGeometry/types';
 export type {
   GeometryInvalidationFact,

@@ -62,7 +62,7 @@ use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
 use super::ink::{text_vertical_offset, InkBounds};
-use super::layout::{layout_text, layout_width};
+use super::layout::{layout_paragraphs, layout_text, layout_width};
 use super::snapshot::serialize_layout_snapshot;
 use super::style::build_paragraph;
 use super::CachedText;
@@ -165,36 +165,16 @@ fn metrics_from_cached(
     text: &TextData,
     revision: u32,
 ) -> TextLayoutMetrics {
-    // The first line, or — for a paragraph Skia emits no line metrics for, which
-    // is any paragraph with no text — the line box the caret would type into.
-    // A click-created node's FIRST FRAME is exactly that case, so answering it
-    // with `None` would leave Scene Geometry nothing to size the new node from.
-    let first_line = cached
-        .paragraphs
-        .first()
-        .and_then(|paragraph| paragraph.get_line_metrics_at(0))
-        .map(|line| FirstLineMetrics {
-            block_size: cached
-                .fractional_paragraphs
-                .first()
-                .and_then(Option::as_ref)
-                .map_or(line.height as f32, |p| p.lines[0].height),
-            baseline_from_top: line.baseline as f32,
-        })
-        .or_else(|| {
-            let source = text.paragraphs.first()?;
-            empty_paragraph_first_line(fonts, source).map(|mut first| {
-                if let Some(precise) = cached
-                    .fractional_paragraphs
-                    .first()
-                    .and_then(Option::as_ref)
-                {
-                    first.block_size = precise.lines[0].height;
-                }
-                first
-            })
-        });
-
+    let first_line = first_line_metrics(
+        fonts,
+        text,
+        cached.paragraphs.first(),
+        cached
+            .fractional_paragraphs
+            .first()
+            .and_then(Option::as_ref)
+            .map(|p| p.lines[0].height),
+    );
     TextLayoutMetrics {
         revision,
         logical_width: cached.content_width,
@@ -204,6 +184,26 @@ fn metrics_from_cached(
         // tile index, the tile cull and the export framing cover.
         ink_bounds: cached.paint_ink,
     }
+}
+
+/// A blank first paragraph measures its typed line in the same style as paint.
+fn first_line_metrics(
+    fonts: &FontStore,
+    text: &TextData,
+    paragraph: Option<&skia_safe::textlayout::Paragraph>,
+    fractional_height: Option<f32>,
+) -> Option<FirstLineMetrics> {
+    let mut first = paragraph
+        .and_then(|p| p.get_line_metrics_at(0))
+        .map(|line| FirstLineMetrics {
+            block_size: line.height as f32,
+            baseline_from_top: line.baseline as f32,
+        })
+        .or_else(|| empty_paragraph_first_line(fonts, text.paragraphs.first()?))?;
+    if let Some(height) = fractional_height {
+        first.block_size = height;
+    }
+    Some(first)
 }
 
 /// THE CANONICAL MEASUREMENT. Lay `text` out exactly as paint would — the same
@@ -263,6 +263,41 @@ pub fn encode_text_layout_metrics(metrics: &TextLayoutMetrics) -> [u8; TEXT_LAYO
     out
 }
 
+/// This record carries logical extents and a baseline. Paint ink, decoration
+/// overlays, list marker glyphs and ProseMirror ranges belong to a painted or
+/// read-back paragraph and do not affect any of the seven wire fields.
+pub(super) fn logical_metrics(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    box_h: f32,
+    revision: u32,
+) -> TextLayoutMetrics {
+    let laid = layout_paragraphs(fonts, text, layout_width(text.auto_resize, box_w), box_h);
+    let mut width = 0.0_f32;
+    let mut height = 0.0_f32;
+    for paragraph in &laid {
+        width = width.max(paragraph.logical_width());
+        height += paragraph.gap_above;
+        height += paragraph.logical_height();
+    }
+    let first = laid.first();
+    TextLayoutMetrics {
+        revision,
+        logical_width: width,
+        logical_height: height,
+        first_line: first_line_metrics(
+            fonts,
+            text,
+            first.map(|p| &p.paragraph),
+            first
+                .and_then(|p| p.fractional.as_ref())
+                .map(|p| p.lines[0].height),
+        ),
+        ink_bounds: None,
+    }
+}
+
 /// Decode one TEXT delta section, measure it, and encode the result — the whole
 /// job of both the painting and measurement-only WASM exports, in one place so
 /// the two instances cannot drift.
@@ -280,7 +315,7 @@ pub fn measure_text_layout_payload(
     revision: u32,
 ) -> Result<[u8; TEXT_LAYOUT_METRICS_BYTES], TextLayoutMeasurementError> {
     let text = parse_text_layout_payload(document, box_w, box_h)?;
-    let metrics = measure_text_layout(fonts, &text, box_w, box_h, revision);
+    let metrics = logical_metrics(fonts, &text, box_w, box_h, revision);
     if !metrics.logical_width.is_finite() || !metrics.logical_height.is_finite() {
         return Err(TextLayoutMeasurementError::InvalidInput);
     }

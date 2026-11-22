@@ -112,7 +112,6 @@ Wrap Zustand stores. Components use these instead of importing stores directly.
 | `useSelection()` | selection store — selectedIds, hoveredId, select |
 | `useSceneActions()` | scene actions only — getNode, updateNode, addNode (no re-renders) |
 | `useSceneWithStructure()` | actions + re-renders on add/remove/reparent |
-| `useSceneWithVersion()` | actions + re-renders on every change (use sparingly) |
 | `useViewport()` | viewport store — x, y, scale |
 | `useTheme()` | theme store — theme, background |
 

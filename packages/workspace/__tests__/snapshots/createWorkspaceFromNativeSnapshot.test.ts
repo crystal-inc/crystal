@@ -1,4 +1,5 @@
-import { buildTextDocFragment } from "@repo/engine/nodes";
+import { buildTextDocFragment, createInstanceNode } from "@repo/engine/nodes";
+import { componentLayerId } from "@repo/engine/scene";
 import fc from "fast-check";
 import {
   createNativeSceneResourceBundle,
@@ -389,4 +390,53 @@ it("requires image resources referenced only by a rich-text Fill", () => {
   graph.addNode(node);
   const resources = createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] });
   expect(() => validateNativeSnapshotResourceClosure(graph, resources)).toThrow(`missing image "${'a'.repeat(64)}"`);
+});
+
+it("reads each text body once to check its images, Token marks and fonts", () => {
+  const node = createNode("text");
+  const fragment = buildTextDocFragment([{ runs: [{ text: "Hi", marks: [{ type: "fontFamily", attrs: { value: "Missing Sans" } }] }] }]);
+  let reads = 0;
+  const text = { ...node.components.text! };
+  Object.defineProperty(text, "doc", { get: () => (reads++, fragment) });
+  const counted = { ...node, components: { ...node.components, text } };
+  const graph = { getAllNodes: () => new Map([[counted.id, counted]]) };
+  const resources = createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] });
+  expect(() =>
+    validateNativeSnapshotResourceClosure(graph as unknown as Parameters<typeof validateNativeSnapshotResourceClosure>[0], resources),
+  ).toThrow('missing font "Missing Sans" 400 normal');
+  expect(reads).toBe(1);
+});
+
+
+it("requires a snapshot's active override and tolerates an absent body once its source layer is gone", () => {
+  const graph = createStandaloneSceneGraph();
+  const set = createNode("frame");
+  set.components.componentSet = { defaultVariantId: "v", variantAxes: [] };
+  graph.addNode({ ...set, id: "s" });
+  const variant = createNode("frame");
+  variant.components.componentVariant = { coordinates: {} };
+  graph.addNode({ ...variant, id: "v" }, "s");
+  const id = componentLayerId("photo");
+  const photo = createNode("image");
+  photo.components.componentLayer = { id };
+  photo.components.image = { src: "original", fit: "cover" };
+  graph.addNode({ ...photo, id: "photo" }, "v");
+  const instance = createInstanceNode({ componentSetId: "s", variantId: "v", transform: set.components.transform });
+  instance.components.instanceOverrides = { properties: [{
+    layerPath: [id],
+    property: { kind: "component-field", component: "image", path: ["src"] },
+    value: { kind: "value", value: "alternate" },
+  }] };
+  graph.addNode(instance);
+  const resources = createNativeSceneResourceBundle({
+    schemaVersion: 2, fonts: [], images: [{ id: "original", mimeType: "image/png", width: 1, height: 1, bytes: [1] }],
+    tokenSets: [], themes: [], themeGroups: [], activeThemes: [],
+  });
+  try {
+    expect(() => validateNativeSnapshotResourceClosure(graph, resources)).toThrow('missing image "alternate"');
+    graph.removeNode("photo");
+    expect(() => validateNativeSnapshotResourceClosure(graph, resources)).not.toThrow();
+  } finally {
+    graph.destroy();
+  }
 });

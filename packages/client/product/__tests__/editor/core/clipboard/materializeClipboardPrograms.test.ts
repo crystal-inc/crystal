@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { ProgramDefinition } from '@repo/paint';
-import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode, type BaseNode } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
+import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
+import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -311,6 +313,47 @@ describe('programs travel with copied layers', () => {
     const pasted = await paste(source, snapshot);
     expect(source.doc.programs.list()).toEqual(before);
     expect(fillIds(pasted)).toEqual(['p1', 'p1']);
+  });
+
+  it('reserves the transfer budget for the rendered variant when its sibling uses an entire program bundle', async () => {
+    const source = await workspace('variant-program-source');
+    const inactiveIds = Array.from(
+      { length: NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms },
+      (_, index) => `unused-${index}`,
+    );
+    const inactive = createNode('frame', {
+      fills: { fills: inactiveIds.map((id) => programNode(id).components.fills!.fills[0]!) },
+    });
+    const set = wrapVariantInComponentSet(inactive);
+    const active = createNode('frame', {
+      componentVariant: inactive.components.componentVariant,
+      fills: programNode('visible-program').components.fills,
+    });
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: active.id,
+      transform: active.components.transform,
+    });
+    const graph = source.page.sceneGraph;
+    await source.doc.atomic('Seed both variants', () => {
+      for (const id of [...inactiveIds, 'visible-program']) source.doc.programs.upsert(fillProgram(id));
+      graph.addNode(set);
+      graph.addNode(inactive, set.id);
+      graph.addNode(active, set.id);
+      graph.addNode(instance);
+    });
+    const nodes = deepCloneSubtree(graph, instance.id, 'independent');
+    const rootId = nodes[0]!.id;
+    const snapshot = source.clipboard.capture(
+      source.state,
+      [{ kind: 'subtree', destinationParentId: null, rootId, nodes }],
+      new Map([[rootId, instance.id]]),
+    );
+    await source.doc.destroy();
+    const target = await workspace('variant-program-target');
+    await paste(target, snapshot);
+    expect(target.doc.programs.get('visible-program')).toEqual(fillProgram('visible-program'));
+    expect(target.doc.programs.has(inactiveIds[0]!)).toBe(false);
   });
 
   it('a paste into the same file follows a definition edited since the copy', async () => {

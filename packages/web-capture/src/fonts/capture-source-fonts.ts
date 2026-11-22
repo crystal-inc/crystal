@@ -1,3 +1,4 @@
+import { base64ToBytes, bytesToBase64 } from '@repo/shared';
 import type {
   CaptureWarning,
   WebImportFontAsset,
@@ -263,7 +264,7 @@ export async function captureSourceFonts(
           let dataUrl = encoded.get(chosen);
           if (dataUrl === undefined) {
             const mime = chosen.format === 'otf' ? 'font/otf' : 'font/ttf';
-            dataUrl = `data:${mime};base64,${encodeBase64(chosen.bytes)}`;
+            dataUrl = `data:${mime};base64,${bytesToBase64(chosen.bytes)}`;
             encoded.set(chosen, dataUrl);
           }
           assetBytes += dataUrl.length;
@@ -500,19 +501,8 @@ function decodeBase64DataUrl(dataUrl: string): Uint8Array | null {
   const comma = dataUrl.indexOf(',');
   if (comma < 0 || !/;base64$/i.test(dataUrl.slice(0, comma))) return null;
   try {
-    const binary = atob(dataUrl.slice(comma + 1));
-    const bytes = new Uint8Array(binary.length);
-    for (let index = 0; index < binary.length; index++)
-      bytes[index] = binary.charCodeAt(index);
-    return bytes;
+    return base64ToBytes(dataUrl.slice(comma + 1));
   } catch {
     return null;
   }
-}
-
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  return btoa(binary);
 }

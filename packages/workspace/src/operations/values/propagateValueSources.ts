@@ -36,7 +36,8 @@ import {
   type TokenStore,
   type TokenValue,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
+import { compositeSourceKey } from './compositeSourceKey';
+import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import {
   consumerAddressKey,
   type ConsumerAddress,
@@ -70,35 +71,54 @@ export type ValueSourceResolutionSnapshot = ReadonlyMap<string, string>;
  * the index was populated.
  */
 export function propagateValueSources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  const { tokenStore, valueSourceIndex } = doc;
-  // A removed Token no longer exists in the dependency index, but its direct
-  // consumers still need one final preparation attempt so they receive the
-  // canonical missing-source error and retain their last materialized value.
-  const affectedPaths = new Set([
-    ...changedPaths,
-    ...tokenStore.getAffectedTokenPaths(changedPaths, options),
-  ]);
+  return propagateConsumerValueSources(doc, mutation, consumersForChangedPaths(doc, changedPaths, options), options);
+}
+
+export function consumersForChangedPaths(
+  doc: ValueSourceWorkspace,
+  changedPaths: Set<string>,
+  options: ValueSourcePropagationOptions = {},
+): ConsumerAddress[] {
+  // Removed Tokens are absent from the dependency index; settle their direct consumers too.
+  const paths = new Set([...changedPaths, ...doc.tokenStore.getAffectedTokenPaths(changedPaths, options)]);
+  return Array.from(paths).flatMap((path) => [...doc.valueSourceIndex.getConsumersForToken(path)]);
+}
+
+/**
+ * Re-resolve every indexed consumer. Use after a mode or environment switch,
+ * where any authored source may resolve differently even without a changed
+ * Token path. This walks the reverse index, never the document graph.
+ */
+export function propagateAllValueSources(
+  doc: ValueSourceWorkspace,
+  mutation: WorkspaceMutationContext,
+  options: ValueSourcePropagationOptions = {},
+): readonly PropertySourceResult[] {
+  return propagateConsumerValueSources(doc, mutation, doc.valueSourceIndex.getAllConsumers(), options);
+}
+
+/** Settle only the authored slots touched by an external document write. */
+export function propagateConsumerValueSources(
+  doc: ValueSourceWorkspace,
+  mutation: WorkspaceMutationContext,
+  consumers: readonly ConsumerAddress[],
+  options: ValueSourcePropagationOptions = {},
+): readonly PropertySourceResult[] {
+  const { tokenStore } = doc;
   const propertySourceResults: PropertySourceResult[] = [];
-
-  // Snapshot exact consumers before writes mutate the live reverse index.
-  const consumersToUpdate = new Map<string, Map<string, ConsumerAddress>>();
-  for (const path of affectedPaths) {
-    for (const address of valueSourceIndex.getConsumersForToken(path)) {
-      let consumers = consumersToUpdate.get(address.pageId);
-      if (!consumers) {
-        consumers = new Map();
-        consumersToUpdate.set(address.pageId, consumers);
-      }
-      consumers.set(consumerAddressKey(address), address);
-    }
+  const consumersByPage = new Map<string, Map<string, ConsumerAddress>>();
+  for (const address of consumers) {
+    const consumers = consumersByPage.get(address.pageId);
+    const key = consumerAddressKey(address);
+    if (consumers) consumers.set(key, address);
+    else consumersByPage.set(address.pageId, new Map([[key, address]]));
   }
-
-  for (const [pageId, consumers] of consumersToUpdate) {
+  for (const [pageId, consumers] of consumersByPage) {
     if (!doc.getPage(pageId)) continue;
     const graph = mutation.scene(pageId);
     const preparedComposites = new Set<string>();
@@ -125,64 +145,9 @@ export function propagateValueSources(
   return propertySourceResults;
 }
 
-/**
- * Re-resolve every indexed consumer. Use after a mode or environment switch,
- * where any authored source may resolve differently even without a changed
- * Token path. This walks the reverse index, never the document graph.
- */
-export function propagateAllValueSources(
-  doc: WorkspaceDoc,
-  mutation: WorkspaceMutationContext,
-  options: ValueSourcePropagationOptions = {},
-): readonly PropertySourceResult[] {
-  return propagateConsumerValueSources(doc, mutation, doc.valueSourceIndex.getAllConsumers(), options);
-}
-
-/** Settle only the authored slots touched by an external document write. */
-export function propagateConsumerValueSources(
-  doc: WorkspaceDoc,
-  mutation: WorkspaceMutationContext,
-  consumers: readonly ConsumerAddress[],
-  options: ValueSourcePropagationOptions = {},
-): readonly PropertySourceResult[] {
-  const { tokenStore } = doc;
-  const propertySourceResults: PropertySourceResult[] = [];
-  const consumersByPage = new Map<string, ConsumerAddress[]>();
-  for (const address of consumers) {
-    const consumers = consumersByPage.get(address.pageId);
-    if (consumers) consumers.push(address);
-    else consumersByPage.set(address.pageId, [address]);
-  }
-  for (const [pageId, consumers] of consumersByPage) {
-    if (!doc.getPage(pageId)) continue;
-    const graph = mutation.scene(pageId);
-    const preparedComposites = new Set<string>();
-    const resolvedConsumers: ConsumerAddress[] = [];
-    graph.batchUpdate(() => {
-      for (const address of consumers) {
-        const results = resolveAndWriteConsumer(
-          doc,
-          mutation,
-          tokenStore,
-          graph,
-          address,
-          preparedComposites,
-          options,
-        );
-        propertySourceResults.push(...results);
-        if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
-      }
-    });
-    if (resolvedConsumers.length > 0) {
-      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
-    }
-  }
-  return propertySourceResults;
-}
-
 /** Capture only the Token dependency state visible at each indexed consumer. */
 export function captureValueSourceResolutions(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   options: ValueSourcePropagationOptions = {},
 ): ValueSourceResolutionSnapshot {
   const captured = new Map<string, string>();
@@ -205,60 +170,27 @@ export function captureValueSourceResolutions(
 
 /** Re-resolve precisely the consumers whose effective Theme dependency state changed. */
 export function propagateChangedValueSources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   before: ValueSourceResolutionSnapshot,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  const changedByPage = new Map<string, ConsumerAddress[]>();
-  for (const address of doc.valueSourceIndex.getAllConsumers()) {
-    const source = doc.valueSourceIndex.getSource(address);
-    if (!source) continue;
-    const snapshot = getNodeAwareResolutionSnapshot(
-      doc,
-      address.pageId,
-      address.sceneTarget,
-      options,
-    );
-    if (
-      before.get(consumerAddressKey(address)) ===
-      consumerResolutionFingerprint(source, snapshot)
-    ) {
-      continue;
-    }
-    const page = changedByPage.get(address.pageId);
-    if (page) page.push(address);
-    else changedByPage.set(address.pageId, [address]);
-  }
+  return propagateConsumerValueSources(doc, mutation, consumersForChangedContext(doc, before, options), options);
+}
 
-  const results: PropertySourceResult[] = [];
-  for (const [pageId, consumers] of changedByPage) {
-    if (!doc.getPage(pageId)) continue;
-    const graph = mutation.scene(pageId);
-    const preparedComposites = new Set<string>();
-    const resolvedConsumers: ConsumerAddress[] = [];
-    graph.batchUpdate(() => {
-      for (const address of consumers) {
-        const consumerResults = resolveAndWriteConsumer(
-          doc,
-          mutation,
-          doc.tokenStore,
-          graph,
-          address,
-          preparedComposites,
-          options,
-        );
-        results.push(...consumerResults);
-        if (consumerResults.some(({ ok }) => ok)) {
-          resolvedConsumers.push(address);
-        }
-      }
-    });
-    if (resolvedConsumers.length > 0) {
-      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
-    }
-  }
-  return results;
+export function consumersForChangedContext(
+  doc: ValueSourceWorkspace,
+  before: ValueSourceResolutionSnapshot,
+  options: ValueSourcePropagationOptions = {},
+): ConsumerAddress[] {
+  return doc.valueSourceIndex.getAllConsumers().filter((address) => {
+    const source = doc.valueSourceIndex.getSource(address);
+    if (!source) return false;
+    const key = consumerAddressKey(address);
+    if (!before.has(key)) return true;
+    const snapshot = getNodeAwareResolutionSnapshot(doc, address.pageId, address.sceneTarget, options);
+    return before.get(key) !== consumerResolutionFingerprint(source, snapshot);
+  });
 }
 
 function consumerResolutionFingerprint(
@@ -318,7 +250,7 @@ function referencesInTokenValue(value: TokenValue): readonly string[] {
  * live outside history and must be derived again from the exact consumer
  * index through the same canonical Property preparation pipeline.
  */
-export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
+export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace): void {
   const store = doc.tokenStore;
   for (const address of doc.valueSourceIndex.getAllConsumers()) {
     const page = doc.getPage(address.pageId);
@@ -388,7 +320,7 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
  * `themeOverrides` component is unchanged.
  */
 function resolveAndWriteConsumer(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   store: TokenStore,
   graph: SceneGraphLike,
@@ -427,12 +359,7 @@ function resolveAndWriteConsumer(
   const compositeTarget =
     propertyTarget?.kind === 'composite' ? propertyTarget : null;
   if (entry.subField !== undefined && compositeTarget !== null) {
-    const compositeKey = JSON.stringify([
-      pageId,
-      address.sceneTarget,
-      entry.source,
-      compositeTarget,
-    ]);
+    const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
       const result = setPropertySource(doc, mutation, {
@@ -483,7 +410,7 @@ function resolveAndWriteConsumer(
 }
 
 function updateCompositeDiagnostics(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   seed: ConsumerAddress,
   source: ValueSource,
   result: PropertySourceResult,

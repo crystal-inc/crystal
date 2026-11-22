@@ -760,3 +760,86 @@ describe('retired optional chrome records', () => {
     expect(bytes).toEqual(serializeChrome(emptyState()));
   });
 });
+
+it('writes the shared frame growth clock and unrounded linked quad before the text blob', async () => {
+  const { readFileSync } = await import('node:fs');
+  const state = fullState();
+  const fixture = readFileSync(
+    '../render-core/tests/fixtures/animations/frame-growth.bin',
+  );
+  const quad = [
+    242.123456789, 126, 284, 128, 296.313579103, 198.420019, 249.500001,
+    195.234567891,
+  ] as const;
+  state.sceneReveals = [
+    {
+      id: 2,
+      clip: 1,
+      opacity: 1,
+      heightTransition: {
+        generation: 1,
+        fromHeight: 25.125,
+        toHeight: 80.875,
+        elapsedMs: 0,
+        durationMs: 300,
+      },
+    },
+  ];
+  state.animations = [
+    {
+      id: 'outline',
+      instanceId: 7,
+      generation: 1,
+      clipId: 1,
+      elapsedMs: 0,
+      placement: { kind: 'world', quad },
+      growthWireId: 2,
+      tints: [0x28fd88ff],
+      reducedMotion: false,
+    },
+  ];
+  const view = new DataView(new ArrayBuffer(measureChrome(state)));
+  expect(encodeChrome(view, 0, state)).toBe(view.byteLength);
+  // The fixture's header is empty except for this track and instance.
+  // Locate the first scene reveal in the mixed chrome from its complete wire suffix.
+  const tail = Array.from(fixture.subarray(CHROME_HEADER_SIZE));
+  const bytes = Array.from(new Uint8Array(view.buffer));
+  expect(Buffer.from(bytes).includes(Buffer.from(tail))).toBe(true);
+  expect(
+    view.getUint16(CHROME_HEADER_OFFSETS.flags, true) &
+      CHROME_HEADER_FLAGS.HAS_FRAME_GROWTH,
+  ).toBeTruthy();
+});
+
+it('clamps frame growth to the decoder limit instead of failing the frame', async () => {
+  const { MAX_FRAME_GROWTH_TRACKS } = await import(
+    '../../../src/render-core/animations/types'
+  );
+  const reveal = (id: number) => ({
+    id,
+    clip: 1,
+    opacity: 1,
+    heightTransition: {
+      generation: id,
+      fromHeight: 10,
+      toHeight: 20,
+      elapsedMs: 0,
+      durationMs: 300,
+    },
+  });
+  const rows = Array.from({ length: MAX_FRAME_GROWTH_TRACKS + 8 }, (_, i) =>
+    reveal(i + 1),
+  );
+  const over = { ...fullState(), sceneReveals: rows };
+  const limit = {
+    ...fullState(),
+    sceneReveals: [
+      ...rows.slice(0, MAX_FRAME_GROWTH_TRACKS),
+      // Untracked reveals still travel; only their height tracks are dropped.
+      ...rows.slice(MAX_FRAME_GROWTH_TRACKS).map(({ heightTransition: _, ...rest }) => rest),
+    ],
+  };
+  const view = new DataView(new ArrayBuffer(measureChrome(over)));
+  expect(encodeChrome(view, 0, over)).toBe(view.byteLength);
+  expect(serializeChrome(over)).toEqual(serializeChrome(limit));
+});

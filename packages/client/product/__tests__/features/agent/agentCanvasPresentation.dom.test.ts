@@ -17,10 +17,13 @@ import {
   containerLabelAccessoryPlacement,
   type ContainerLabelPresentation,
   type CanvasAnimationInstance,
+  type SceneReveal,
 } from '@repo/renderer';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { CanvasQuad } from '@/features/agent/ui/agentCanvasGeometry';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+
+import { createAgentScenePresentation } from '@/features/agent/ui/scene-presentation/AgentScenePresentation';
 
 const receipt = {
   generation: 1,
@@ -46,6 +49,7 @@ function fixture(
   reduced = false,
   documentVisibility: 'browser' | 'native-window' = 'browser',
   imageAssets?: AgentCanvasPresentationSource['imageAssets'],
+  supportsInstanceTransitions = false,
 ) {
   let motionChanged: (() => void) | undefined;
   const media = {
@@ -76,6 +80,7 @@ function fixture(
   const acquired: { disposed: boolean }[] = [];
   const invalidations = new Set<() => void>();
   const animationPort = {
+    supportsInstanceTransitions,
     subscribeInvalidation: (listener: () => void) => {
       invalidations.add(listener);
       return () => {
@@ -164,11 +169,7 @@ function fixture(
       };
     },
   };
-  let paint: readonly {
-    nodeId: string;
-    clip: number;
-    opacity: number;
-  }[] = [];
+  let paint: readonly SceneReveal[] = [];
   const sectionIds = new Set<string>();
   source.captureChanges = () => {
     const previous = new Set(geometry.keys());
@@ -298,6 +299,7 @@ function fixture(
       viewport = next;
     },
     dispose,
+    animationPort,
     canonical: (event: WorkspaceCanonicalActivity) => canonical?.(event),
   };
 }
@@ -520,6 +522,30 @@ describe('live canvas chrome', () => {
     f.changed();
     expect(workingIds()).toEqual([]);
     expect(f.loader.hidden).toBe(true);
+  });
+
+  it('publishes label changes only when a working indicator moves, appears, or disappears', () => {
+    const f = fixture(false, 'native-window');
+    const tints = vi.spyOn(f.source, 'getTints');
+    f.refreshLabels();
+    expect(tints).not.toHaveBeenCalled();
+
+    f.store.notePending('s1', 'turn', ['frame'], 'p1', { frameWork: true });
+    expect(f.loader.hidden).toBe(false);
+    tints.mockClear();
+    f.refreshLabels();
+    expect(tints).not.toHaveBeenCalled();
+
+    const indicator = f.source.getWorkingIndicator('frame')!;
+    f.source.getWorkingIndicator = () => ({ ...indicator, opacity: 0.5 });
+    f.refreshLabels();
+    expect(tints).toHaveBeenCalledTimes(1);
+    f.source.getWorkingIndicator = () => null;
+    f.refreshLabels();
+    expect(f.loader.hidden).toBe(true);
+    expect(tints).toHaveBeenCalledTimes(2);
+    f.refreshLabels();
+    expect(tints).toHaveBeenCalledTimes(2);
   });
 
   it('publishes a separately anchored loader for all ten concurrent assigned children', () => {
@@ -1211,6 +1237,16 @@ it('reveals section content immediately on interaction and clears presentation o
   expect(f.revealPaint()).toEqual([]);
 });
 
+it('leaves ordinary pointer and keyboard input idle once agent presentation has settled', () => {
+  const f = fixture();
+  vi.advanceTimersByTime(100);
+  const publish = vi.spyOn(f.source, 'setReveals');
+  document.dispatchEvent(new Event('pointerdown'));
+  document.dispatchEvent(new Event('keydown'));
+  expect(publish).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it.each([
   { name: 'starts a queued reveal when layout arrives late', delayMs: 160, active: true },
   { name: 'ignores layout after the pending reveal expires', delayMs: 1600, active: false },
@@ -1435,4 +1471,219 @@ it('starts the loader intro when work first becomes visible after an idle view m
   expect(
     f.instances().find((item) => item.clipId === 'loader')?.elapsedMs,
   ).toBe(0);
+});
+
+it('keeps edit transitions on the renderer clock across retarget, tint updates, host changes and reduced motion', () => {
+  const f = fixture(false, 'browser', undefined, true);
+  f.before();
+  f.geometry.set('frame', box(200));
+  f.applied();
+  f.emit(f.activity('committed'));
+  const initial = f.outline()!;
+  expect(initial.placementTransition).toMatchObject({startMs: 0, durationMs: 600});
+  expect(initial.placementTransition!.from[2]).toBe(110);
+  expect(worldPoints(initial)).toContain('210,20');
+  expect(initial.tintFade).toBeUndefined();
+  vi.advanceTimersByTime(300);
+  f.geometry.set('frame', box(300));
+  f.changed();
+  const changed = f.outline()!;
+  expect(changed.id).toBe(initial.id);
+  expect(changed.placementTransition!.from[2]).toBe(197.5);
+  expect(changed.placementTransition!.startMs).toBe(300);
+  vi.advanceTimersByTime(160);
+  f.setTints([0x44556680, 0x112233ff, 0xaabbccff]);
+  expect(f.outline()!.tints[0]).toBe(0x44556680);
+  f.animationPort.supportsInstanceTransitions = false;
+  f.replaceRenderer();
+  const fallback = f.outline()!;
+  expect(fallback.placementTransition).toBeUndefined();
+  expect(fallback.elapsedMs).toBe(460);
+  const geometry = worldPoints(fallback);
+  vi.advanceTimersByTime(32);
+  expect(worldPoints(f.outline())).not.toBe(geometry);
+  f.setReduced(true);
+  vi.advanceTimersByTime(16);
+  expect(worldPoints(f.outline())).toContain('310,20');
+  expect(f.outline()!.tintFade).toBeUndefined();
+  f.dispose();
+  expect(f.instances()).toEqual([]);
+});
+it('sends the original tint once at fade start and releases the effect at expiry', () => {
+  const f = fixture(false, 'browser', undefined, true);
+  f.before(); f.applied(); f.emit(f.activity('committed'));
+  vi.advanceTimersByTime(320);
+  expect(f.outline()!.tintFade).toBeUndefined();
+  f.setTints([0x12345681,0xffffffff,0xffffffff]);
+  vi.advanceTimersByTime(128);
+  const fading = f.outline()!;
+  expect(fading.tintFade).toEqual({startMs:400,durationMs:150,opacity:1,easing:'linear'});
+  expect(fading.tints[0]).toBe(0x12345681);
+  vi.advanceTimersByTime(32);
+  expect(f.outline()).toBe(fading);
+  f.replaceRenderer();
+  expect(f.outline()!.elapsedMs).toBe(480);
+  expect(f.outline()!.tintFade).toEqual(fading.tintFade);
+  f.animationPort.supportsInstanceTransitions = false;
+  f.invalidateBinding();
+  expect(f.outline()!.tintFade).toBeUndefined();
+  expect(f.outline()!.tints[0] & 255).toBe(Math.round(129 * 70 / 150));
+  vi.advanceTimersByTime(96);
+  expect(f.outline()).toBeNull();
+});
+
+it('holds inserted roots until their deadline, replays a replaced renderer and releases them at clear', () => {
+  const setReveals = vi.fn();
+  const getAncestorIds = vi.fn(() => ['frame']);
+  const scene = createAgentScenePresentation({
+    getPageId: () => 'p1',
+    getAncestorIds,
+    setReveals,
+    captureChanges: () => () => ({
+      frames: [],
+      inserted: [
+        {nodeId: 'one', ancestorIds: ['frame'], revealStep: 0},
+        {nodeId: 'two', ancestorIds: ['frame'], revealStep: 1},
+      ],
+    }),
+  });
+  const row = {...receipt, delivery: 'live' as const, nodeIds: ['one','two']};
+  scene.canonical({...row, phase: 'before'}, 0, () => null);
+  scene.canonical({...row, phase: 'applied'}, 0);
+  scene.paint(0);
+  expect(scene.paint(160)).toBe(2000);
+  expect(setReveals).toHaveBeenLastCalledWith([{nodeId: 'two', clip: 1, opacity: 0}]);
+  setReveals.mockClear();
+  expect(scene.paint(500)).toBe(2000);
+  expect(setReveals).not.toHaveBeenCalled();
+  expect(scene.readyAt('one', false, 500, 'edit')).toBe(500);
+  expect(getAncestorIds).not.toHaveBeenCalled();
+  expect(scene.paint(600, true)).toBe(2000);
+  expect(setReveals).toHaveBeenCalledExactlyOnceWith([{nodeId: 'two', clip: 1, opacity: 0}]);
+  expect(scene.paint(2001)).toBe(2001);
+  expect(setReveals.mock.lastCall![0][0].opacity).toBeGreaterThan(0);
+  scene.clear();
+  expect(setReveals).toHaveBeenLastCalledWith([]);
+  expect(scene.paint(2100)).toBe(Infinity);
+});
+
+it.each([
+  { operation: 'read', duration: 1050, outlineOpacity: 0.27 },
+  { operation: 'look', duration: 1400, outlineOpacity: 0 },
+  { operation: 'review', duration: 1400, outlineOpacity: 0.32 },
+] as const)('delegates the settled $operation scan fade with its authored outline opacity', ({
+  operation, duration, outlineOpacity,
+}) => {
+  const f = fixture(false, 'browser', undefined, true);
+  const activity = f.activity('started', operation);
+  f.emit(activity);
+  f.emit({ ...activity, phase: 'completed' });
+  const scan = () => f.instances().find((item) => item.clipId === operation)!;
+  expect(scan().tintFade).toBeUndefined();
+  vi.advanceTimersByTime(duration - 80);
+  const fade = { startMs: duration - 150, durationMs: 150, easing: 'linear' };
+  expect(scan().tintFade).toEqual({ ...fade, opacity: 1 });
+  expect(scan().placementTransition).toBeUndefined();
+  if (outlineOpacity)
+    expect(f.outline()!.tintFade).toEqual({ ...fade, opacity: outlineOpacity });
+  else {
+    expect(f.outline()!.tintFade).toBeUndefined();
+    expect(f.outline()!.tints[0] & 255).toBe(0);
+  }
+  const original = f.instances();
+  vi.advanceTimersByTime(16);
+  expect(f.instances()).toBe(original);
+  f.setTints([0xaabbcc81, 0x22334489, 0x335577aa]);
+  const elapsed = scan().elapsedMs;
+  expect(scan().tints[0]).toBe(0xaabbcc81);
+  f.animationPort.supportsInstanceTransitions = false;
+  f.replaceRenderer();
+  expect(scan().tintFade).toBeUndefined();
+  const remaining = (duration - elapsed) / 150;
+  expect(scan().tints[0] & 255).toBe(Math.round(129 * remaining));
+  expect(f.outline()!.tints[0] & 255).toBe(Math.round(129 * (remaining * outlineOpacity)));
+  vi.advanceTimersByTime(100);
+  expect(scan()).toBeUndefined();
+  expect(f.outline()).toBeNull();
+});
+
+it.each(['cancel', 'finish'] as const)('keeps the full world quad paired with its growing scene node through renderer replacement and %s', (ending) => {
+  const f = fixture(false, 'native-window', undefined, true);
+  let supportsGrowth = true;
+  f.source.supportsFrameGrowth = () => supportsGrowth;
+  f.source.captureChanges = () => () => ({
+    frames: [{ nodeId: 'frame', ancestorIds: [], fromHeight: 40, toHeight: 100 }],
+    inserted: [],
+  });
+  const tilted: CanvasQuad = [
+    { x: 40, y: 20 }, { x: 122, y: 60 }, { x: 62, y: 140 }, { x: -20, y: 100 },
+  ];
+  f.geometry.set('frame', tilted);
+  f.before();
+  f.canonical({ ...receipt, phase: 'applied', nodeIds: ['frame'], delivery: 'live',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' } });
+  f.applied();
+  f.emit(f.activity('committed'));
+  const full = tilted.flatMap(({ x, y }) => [x, y]);
+  expect(f.outline()?.growthNodeId).toBe('frame');
+  expect(f.outline()?.placement).toEqual({ kind: 'world', quad: full });
+  const publish = vi.spyOn(f.source, 'setReveals');
+  vi.advanceTimersByTime(120);
+  expect(publish).not.toHaveBeenCalled();
+  supportsGrowth = false;
+  f.replaceRenderer();
+  expect(f.outline()?.growthNodeId).toBeUndefined();
+  expect(f.revealPaint()[0]?.heightTransition).toBeUndefined();
+  const fraction = f.revealPaint()[0]!.clip;
+  const collapsed = [...full.slice(0, 4), ...full.slice(2, 4), ...full.slice(0, 2)];
+  expect(f.outline()?.placement).toEqual({
+    kind: 'world', quad: full.map((value, i) => collapsed[i]! + (value - collapsed[i]!) * fraction),
+  });
+  supportsGrowth = true;
+  f.replaceRenderer();
+  expect(f.revealPaint()[0]?.heightTransition?.elapsedMs).toBe(120);
+  expect(f.outline()?.growthNodeId).toBe('frame');
+  supportsGrowth = false;
+  f.replaceRenderer();
+  if (ending === 'cancel') document.dispatchEvent(new Event('pointerdown'));
+  else vi.advanceTimersByTime(205);
+  expect(f.revealPaint()).toEqual([]);
+  expect(f.outline()?.placement).toEqual({ kind: 'world', quad: full });
+});
+
+it('moves unassigned page work to the topmost board when a rotated growing edge crosses it', () => {
+  const f = fixture();
+  f.source.supportsFrameGrowth = () => true;
+  f.source.getRootIds = () => ['frame', 'flipped'];
+  f.source.getFrameIds = () => [];
+  // Its top edge is at y=90; as the board grows upward its lower edge crosses y=20.
+  f.geometry.set('flipped', [
+    { x: 0, y: 90 }, { x: -70, y: 90 }, { x: -70, y: -10 }, { x: 0, y: -10 },
+  ]);
+  f.source.captureChanges = () => () => ({
+    frames: [{ nodeId: 'flipped', ancestorIds: [], fromHeight: 10, toHeight: 100 }],
+    inserted: [],
+  });
+  f.before();
+  f.canonical({ ...receipt, phase: 'applied', nodeIds: ['flipped'], delivery: 'live',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' } });
+  const bridge = createMcpCanvasActivityBridge(f.store);
+  cleanups.push(() => bridge.dispose());
+  const call = bridge.begin({ connectionId: 'mcp', callId: 'boards', pageId: 'p1', nodeIds: [] });
+  bridge.setWork('mcp', { generation: 'work', revision: 1, pages: [{ pageId: 'p1', nodeIds: [] }] });
+  expect(f.working('frame')).not.toBeNull();
+  expect(f.working('flipped')).toBeNull();
+  // 90 − 100·f = 20 at f = 0.7: ease 2/3, p = 1 − ∛(1/3), ≈ 92 ms. One wake, no per-frame ticks.
+  const frames = vi.spyOn(window, 'requestAnimationFrame');
+  vi.advanceTimersByTime(85);
+  expect(frames).not.toHaveBeenCalled();
+  expect(f.working('frame')).not.toBeNull();
+  vi.advanceTimersByTime(25);
+  expect(frames).toHaveBeenCalledTimes(1);
+  expect(f.working('frame')).toBeNull();
+  expect(f.working('flipped')?.growthNodeId).toBe('flipped');
+  // The rest of the growth costs one frame: its own end at 300 ms.
+  vi.advanceTimersByTime(400);
+  expect(frames).toHaveBeenCalledTimes(2);
+  call.dispose();
 });

@@ -15,11 +15,10 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { useLayersContext } from '../context/LayersContext';
 import { useLayerDrag } from '../hooks/useLayerDrag';
 import { useRevealSelection } from '../hooks/useRevealSelection';
-import { useLayerMetadataRevision } from '../hooks/useLayerMetadataRevision';
+import { useLayerTreeProjector } from '../hooks/useLayerTreeProjector';
 import { LayersDragRow } from './DragRow';
 import { LayersRow } from './Row';
 import { SelectionReveal } from './SelectionReveal';
-import { buildLayerTreeProjection } from '../layerTreeProjection';
 import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
 
 /**
@@ -67,13 +66,13 @@ function LayersTreeContent({
   } = useLayersContext();
   const selectionReveal = useRevealSelection();
   const doc = useWorkspaceDoc();
-  const { getRootIds, structuralVersion } = useSceneWithStructure();
+  const { getRootIds } = useSceneWithStructure();
   const ports = useCanvasPorts();
   const activePageId = useCanvasPageStore((s) => s.activePageId);
 
   const rootIds = getRootIds();
   const pageId = activePageId ?? findScenePage(doc, graph)?.id ?? '';
-  const version = useLayerMetadataRevision(doc, graph, pageId);
+  const { projector, revision } = useLayerTreeProjector(doc, graph, pageId);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const getRowRoot = useCallback(() => scrollRef.current, []);
@@ -83,18 +82,10 @@ function LayersTreeContent({
   );
 
   const flatItems = useMemo(
-    () =>
-      graph
-        ? buildLayerTreeProjection({
-            pageId,
-            graph,
-            components: doc.componentIndex,
-            rootIds,
-            collapsedKeys,
-          })
-        : [],
+    () => projector.project(rootIds, collapsedKeys),
+    // `revision` names the projector's invalidations; rootIds is reference-stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [structuralVersion, version, collapsedKeys, doc, graph, pageId],
+    [projector, revision, rootIds, collapsedKeys],
   );
 
   // The tree owns its own scrolling so the virtualizer has a viewport it can

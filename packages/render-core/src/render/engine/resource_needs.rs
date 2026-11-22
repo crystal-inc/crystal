@@ -14,7 +14,7 @@ use crate::render::Clock;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::ImageFit;
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
+use crate::scene::shapes_pool::ShapeSource;
 use crate::tiles::grid::{
     tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
 };
@@ -31,6 +31,7 @@ const QUERY_SLACK: f32 = 0.25;
 struct SpatialQuery {
     scene: u64,
     grid: u64,
+    modifier_mode: u8,
     modifiers: u64,
     factor: f32,
     /// The world region queried and the candidates it held.
@@ -38,6 +39,30 @@ struct SpatialQuery {
     candidates: HashSet<u32>,
     /// World units the bleed padded the query by.
     bleed: f32,
+}
+
+impl SpatialQuery {
+    fn covers_region(&self, scene: u64, grid: u64, mode: u8, modifiers: u64, factor: f32, world: Bounds) -> bool {
+        self.scene == scene && self.grid == grid && self.modifier_mode == mode && self.modifiers == modifiers
+            && self.factor == factor && covers(self.world, world)
+    }
+}
+
+/// A conservative broad phase shared with program prepasses. The exact projected
+/// bounds are still checked by the consumer. A direct drag can move a subtree
+/// beyond its indexed cells, and a layout between passes can change membership.
+pub(super) fn indexed_candidates(
+    state: &RenderState,
+    range: TileRange,
+    factor: f32,
+) -> Option<&HashSet<u32>> {
+    if state.direct_modifier_paint {
+        return None;
+    }
+    let query = state.resource_needs.query.as_ref()?;
+    let (mode, modifiers) = if state.compositor_translation.is_some() { (1, 0) } else { (0, state.modifiers.revision()) };
+    query.covers_region(state.pool.scene_revision(), state.grid.membership_revision(),
+        mode, modifiers, factor, range_world(range, factor)).then_some(&query.candidates)
 }
 
 #[cfg(test)]
@@ -175,7 +200,7 @@ impl ResourceNeeds {
     }
 }
 
-fn range_world(range: TileRange, factor: f32) -> Bounds {
+pub(super) fn range_world(range: TileRange, factor: f32) -> Bounds {
     let tl = tile_baked_world_rect((range.min_col, range.min_row), factor);
     let br = tile_baked_world_rect((range.max_col, range.max_row), factor);
     Bounds {
@@ -184,23 +209,6 @@ fn range_world(range: TileRange, factor: f32) -> Bounds {
         w: br.x + br.w - tl.x,
         h: br.y + br.h - tl.y,
     }
-}
-
-fn ancestors_visible(pool: &impl ShapeSource, id: u32) -> bool {
-    let mut current = id;
-    for _ in 0..crate::render::paint::MAX_PAINT_DEPTH {
-        let Some(shape) = pool.get(current) else {
-            return true;
-        };
-        if !shape.visible {
-            return false;
-        }
-        if shape.parent == ROOT_PARENT {
-            return true;
-        }
-        current = shape.parent;
-    }
-    false
 }
 
 pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock, deadline: f64) {
@@ -237,22 +245,6 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     let mut needs = std::mem::take(&mut state.resource_needs);
     if needs.key.as_ref() != Some(&key) {
         needs.text_candidates = None;
-        {
-            let raster_modifiers = if compositor_only {
-                &committed_modifiers
-            } else {
-                &state.modifiers
-            };
-            needs.text.restart(
-                &state.pool,
-                raster_modifiers,
-                &mut state.text_override_layout,
-                needs
-                    .key
-                    .as_ref()
-                    .is_none_or(|old| old.scene != key.scene || old.modifiers != key.modifiers),
-            );
-        }
         #[cfg(debug_assertions)]
         let _rebuild_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ResourceRebuild,
@@ -261,16 +253,17 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             needs.users.retain(|id, _| state.pool.get(*id).is_some());
             needs.observed_images.clear();
         }
+        let moving = if direct_translation {
+            state.translated_subtrees.get(&state.pool, &state.modifiers)
+        } else {
+            Default::default()
+        };
         needs.candidates = if interest.is_empty() {
             HashSet::new()
         } else {
             let world = range_world(interest, vp.factor());
             let current = needs.query.as_ref().is_some_and(|query| {
-                query.scene == key.scene
-                    && query.grid == key.grid
-                    && query.modifiers == key.modifiers
-                    && query.factor == key.factor
-                    && covers(query.world, world)
+                query.covers_region(key.scene, key.grid, key.modifier_mode, key.modifiers, key.factor, world)
             });
             if !current {
                 let tile = tile_baked_world_rect((0, 0), vp.factor());
@@ -281,21 +274,23 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 );
                 #[cfg(test)]
                 SPATIAL_QUERIES.with(|count| count.set(count.get() + 1));
-                let found = super::compose::query_paint_region(
+                let found = super::compose::query_paint_region_including(
                     &state.grid,
                     &state.pool,
                     region,
                     vp.factor(),
                     &state.modifiers,
+                    moving.iter().copied(),
                 );
                 needs.query = Some(SpatialQuery {
                     scene: key.scene,
                     grid: key.grid,
+                    modifier_mode: key.modifier_mode,
                     modifiers: key.modifiers,
                     factor: key.factor,
                     world: region,
                     bleed: found.bucket() as f32 / vp.factor(),
-                    candidates: found.candidates,
+                    candidates: found.candidates().iter().copied().collect(),
                 });
             }
             candidates_within(
@@ -304,17 +299,8 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 world,
             )
         };
-        if state.direct_modifier_paint {
-            // The grid stores committed geometry, while the direct gesture pass
-            // can move a selected subtree into the viewport without rewriting
-            // that index. Admit those subtrees to the same resource plan used by
-            // paint so text, images and instances cannot lag behind geometry.
-            super::admit_active_translation_subtrees(
-                &state.pool,
-                &state.modifiers,
-                &mut needs.candidates,
-            );
-        }
+        // Grid filtering uses committed positions; moving sources remain eligible.
+        needs.candidates.extend(moving.iter().copied());
         #[cfg(debug_assertions)]
         let visibility_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ResourceVisibility,
@@ -325,9 +311,9 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     || matches!(shape.kind, Kind::Instance)
                     || shape.instance_variant.is_some()
                     || shape.visible_image_refs().next().is_some()
-            }) && ancestors_visible(&state.pool, *id)
+            }) && super::frame::shown_with_ancestors(&state.pool, *id)
         });
-        needs.roots = needs
+        let mut roots: Vec<_> = needs
             .candidates
             .iter()
             .copied()
@@ -344,7 +330,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             );
             for representative in representatives {
                 if !needs.candidates.contains(&representative) {
-                    needs.roots.push(representative);
+                    roots.push(representative);
                 }
             }
         }
@@ -353,8 +339,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         } else {
             &state.modifiers
         };
-        needs.visible_roots = needs
-            .roots
+        let visible_roots: HashSet<_> = roots
             .iter()
             .copied()
             .filter(|id| {
@@ -363,6 +348,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     raster_modifiers,
                     *id,
                     visible,
+                    &state.text_layouts(),
                     vp.scale,
                     vp.dpr,
                 )
@@ -375,14 +361,37 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             let _sort_scope = crate::diagnostics::functions::Scope::enter(
                 crate::diagnostics::functions::Function::ResourceSort,
             );
-            priority::prioritize_roots(&mut needs.roots, |id| needs.visible_roots.contains(&id));
+            priority::prioritize_roots(&mut roots, |id| visible_roots.contains(&id));
         }
-        needs.images.clear();
-        needs.variants.clear();
-        needs.pending = None;
-        needs.walk = Some(EffectiveOccurrenceResourceWalk::for_indexed_roots());
-        needs.complete = false;
-        needs.failed = false;
+        // Occurrence discovery only reads the raster inputs and these ordered
+        // roots. A camera crossing may change the base-text region above while
+        // leaving every pending occurrence and its image priority valid.
+        let same_raster_inputs = needs.key.as_ref().is_some_and(|old| {
+            old.scene == key.scene
+                && old.modifiers == key.modifiers
+                && old.modifier_mode == key.modifier_mode
+        });
+        if direct_translation
+            || !same_raster_inputs
+            || needs.key.as_ref().is_none_or(|old| old.grid != key.grid)
+            || roots != needs.roots
+            || visible_roots != needs.visible_roots
+        {
+            needs.text.restart(
+                &state.pool,
+                raster_modifiers,
+                &mut state.text_override_layout,
+                !same_raster_inputs,
+            );
+            needs.roots = roots;
+            needs.visible_roots = visible_roots;
+            needs.images.clear();
+            needs.variants.clear();
+            needs.pending = None;
+            needs.walk = Some(EffectiveOccurrenceResourceWalk::for_indexed_roots());
+            needs.complete = false;
+            needs.failed = false;
+        }
         needs.key = Some(key);
     }
     let raster_modifiers = if compositor_only {
@@ -419,7 +428,12 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                                 .or_default()
                                 .insert(image.asset_id)
                             {
-                                newly_observed_roots.insert(pending.root);
+                                // Authored image users receive changes directly from the
+                                // shape index, even before camera discovery reaches them.
+                                // A newly resolved instance can still hold a fallback bake.
+                                if state.pool.get(pending.root).is_some_and(|s| matches!(s.kind, Kind::Instance)) {
+                                    newly_observed_roots.insert(pending.root);
+                                }
                             }
                             needs
                                 .observed_images
@@ -570,13 +584,10 @@ pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
     state.invalidate_paint_commands();
     release_text_image_paints(state, asset);
 
-    let roots = state
-        .resource_needs
-        .users
-        .iter()
-        .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id))
-        .collect();
-    invalidate_resource_roots(state, roots);
+    let mut roots: HashSet<_> = state.pool.authored_image_users(asset).collect();
+    roots.extend(state.resource_needs.users.iter()
+        .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id)));
+    invalidate_resource_roots(state, roots.into_iter().collect());
 }
 
 /// Paint variants own image handles, so release them before replacing or
@@ -595,9 +606,10 @@ pub(super) fn release_text_image_paints(state: &mut RenderState, asset: u32) {
 /// roots so discovery does not rescan every asset user once per newly observed
 /// edge.
 pub(super) fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
-    if !roots.is_empty() {
-        state.invalidate_paint_commands();
+    if roots.is_empty() {
+        return;
     }
+    state.invalidate_paint_commands();
     let mut variants = HashSet::new();
     for &id in &roots {
         if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {
@@ -611,18 +623,72 @@ pub(super) fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>
     };
     let variants = super::delta::stale_variants(state, &applied);
     super::delta::invalidate_variants_and_repaint_instances(state, variants);
-    for root in roots {
-        super::tiles::update_subtree_tiles(state, root);
-    }
+    super::tiles::update_subtrees_tiles(state, &roots);
 }
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod tests {
     use super::*;
+    use crate::scene::shapes_pool::ROOT_PARENT;
     use crate::delta::generated_layout_v2::{SECTION_BIT_FILLS, SECTION_BIT_IMAGE};
     use crate::render::{InstantClock, Viewport};
     use crate::scene::paint_data::{Fill, ImageRef, Paint};
     use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Shape};
+
+    #[test]
+    fn authored_image_invalidation_follows_asset_changes_even_before_discovery() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
+        let mut state = RenderState::new(ctx, screen, Viewport {
+            surface_w: 256., surface_h: 128., ..Default::default()
+        });
+        state.pool.upsert(Shape {
+            id: 1, parent: ROOT_PARENT, kind: Kind::Image,
+            x: 20., y: 20., w: 16., h: 16.,
+            image: Some(ImageRef { asset_id: 42, ..Default::default() }),
+            ..Default::default()
+        });
+        super::super::tiles::reindex_grid(&mut state);
+        state.grid.take_dirty();
+        state.register_asset_rgba(42, vec![255, 0, 0, 255], 1, 1);
+        assert!(state.grid.take_dirty().contains(&(0, 0)), "arrival must reach an undiscovered authored consumer");
+        prepare_resource_needs(&mut state, &InstantClock::new(), f64::MAX);
+        assert_eq!(state.resource_needs.images.len(), 1);
+        assert!(state.grid.take_dirty().is_empty(), "learning an existing authored dependency must not repaint its pixels");
+    }
+
+    #[test]
+    fn camera_crossings_preserve_progress_for_the_same_visible_resources() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
+        let mut state = RenderState::new(ctx, screen, Viewport {
+            surface_w: 256., surface_h: 128., ..Default::default()
+        });
+        for id in 1..=64 {
+            state.pool.upsert(Shape {
+                id, parent: ROOT_PARENT, kind: Kind::Image,
+                x: 30., y: 30., w: 10., h: 10.,
+                image: Some(ImageRef { asset_id: id, ..Default::default() }),
+                ..Default::default()
+            });
+        }
+        super::super::tiles::reindex_grid(&mut state);
+        let clock = InstantClock::new();
+        let mut previous_range = None;
+        for step in 0..100 {
+            let x = if step % 2 == 0 { -12. } else { 12. };
+            state.set_viewport(x, 0., 1., 256., 128., 1.);
+            prepare_resource_needs(&mut state, &clock, 0.);
+            let needs = &state.resource_needs;
+            let visible = needs.key.as_ref().unwrap().visible;
+            assert_ne!(previous_range, Some(visible));
+            previous_range = Some(visible);
+            assert_eq!(needs.visible_roots.len(), 64);
+        }
+        assert!(state.resource_needs.complete, "camera motion restarted unfinished work");
+        assert_eq!(state.resource_needs.images.len(), 64);
+        state.set_viewport(10_000., 0., 1., 256., 128., 1.);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert!(state.resource_needs.images.is_empty());
+    }
 
     #[test]
     fn preparation_tracks_consumers_and_edits_without_admitting_plain_or_hidden_geometry() {

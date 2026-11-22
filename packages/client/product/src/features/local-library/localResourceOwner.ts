@@ -1,8 +1,11 @@
 import { createCacheScope, devTrace, sha256 } from '@repo/shared';
 import {
+  nodeSurfaceImageUses,
+  type ImageBodyUse,
   scanTextNodeFontUsages,
   type UsedFontUsage,
   type BaseNode,
+  type NodeComponents,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type {
@@ -82,6 +85,17 @@ const defaultFonts: FontPorts = {
 export class LocalResourceUnavailableError extends Error {
   readonly code = 'LOCAL_RESOURCE_UNAVAILABLE';
 }
+
+const imageComponents = new Set<keyof NodeComponents>([
+  'image',
+  'fills',
+  'strokes',
+]);
+interface DirtyResources {
+  text: boolean;
+  image: boolean;
+  previousImages?: ReadonlyMap<string, ImageBodyUse>;
+}
 /** Incremental resource admission for one exact native document. Pending nodes are canonical unfinished work. */
 export function createLocalResourceOwner(
   doc: WorkspaceDoc,
@@ -93,7 +107,7 @@ export function createLocalResourceOwner(
     {
       graph: SceneGraph;
       stop(): void;
-      dirty: Map<string, { text: boolean; image: boolean }>;
+      dirty: Map<string, DirtyResources>;
     }
   >();
   // Derived font-registration proofs. Validity: exact canonical metadata object and live face hashes; capacity 256; owner disposal clears it.
@@ -116,8 +130,8 @@ export function createLocalResourceOwner(
     for (const descriptor of doc.getPages()) {
       if (pages.has(descriptor.id)) continue;
       const graph = descriptor.sceneGraph,
-        reader = graph.createChangeReader();
-      const dirty = new Map<string, { text: boolean; image: boolean }>();
+        reader = graph.createChangeReader(imageComponents);
+      const dirty = new Map<string, DirtyResources>();
       // Ordinary reopen reuses main's lazy font/image bootstrap. Imports and
       // newly added populated pages must prove every resource before publication.
       if (!initialAttach || options.prepareExisting)
@@ -136,6 +150,11 @@ export function createLocalResourceOwner(
           dirty.set(id, {
             text: text || !!previous?.text,
             image: image || !!previous?.image,
+            previousImages: previous?.image
+              ? previous.previousImages
+              : image && change.previous
+                ? nodeSurfaceImageUses(change.previous)
+                : undefined,
           });
         }
       });
@@ -304,21 +323,20 @@ export function createLocalResourceOwner(
       else for (const font of resources) doc.addFont(font);
     }
   };
-  const checkImages = async (node: BaseNode) => {
-    const ids = [
-      node.components.image?.src,
-      ...[
-        ...(node.components.fills?.fills ?? []),
-        ...(node.components.strokes?.strokes ?? []),
-      ].flatMap((item) =>
-        item.paint.type === 'image' ? [item.paint.imageHash] : [],
-      ),
-    ];
-    for (const id of ids)
-      if (id && !id.startsWith('data:') && !(await doc.loadImage(id)))
+  const checkImages = async (node: BaseNode, previous?: ReadonlyMap<string, ImageBodyUse>) => {
+    const uses = nodeSurfaceImageUses(node);
+    if (!uses) return;
+    for (const [id, use] of uses) {
+      if (id.startsWith('data:') || previous?.get(id) === use) continue;
+      if (
+        !(await doc.loadImage(id)) &&
+        !doc.isImportedImagePlaceholder(id, use)
+      ) {
         throw new LocalResourceUnavailableError(
           'A required image is missing from this local file. Restore a recovery copy or import the original image again.',
         );
+      }
+    }
   };
   return {
     pending,
@@ -342,7 +360,7 @@ export function createLocalResourceOwner(
               page.dirty.delete(id);
               continue;
             }
-            if (kinds.image) await checkImages(node);
+            if (kinds.image) await checkImages(node, kinds.previousImages);
             if (kinds.text)
               for (const usage of scanTextNodeFontUsages(node))
                 await prepareFont(usage);

@@ -1,7 +1,7 @@
-use super::paint_bounds::{PaintBoundsWalk, ProjectedNode};
+use super::paint_bounds::{world_paint_bounds, PaintBoundsWalk, ProjectedNode};
 use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
 use super::RenderState;
-use crate::render::instances::resolved_painted_outset_per_side;
+use crate::render::instances::subtree_painted_outset_per_side;
 use crate::render::text::text_paint_extent;
 use crate::scene::shape::Kind;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
@@ -132,18 +132,15 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         .bake_factors
         .iter()
         .filter(|(&tile, &bf)| {
-            (bf - outgoing_factor).abs() <= 1e-3 && tile_on_screen(tile, bf, &vp)
+            (bf - outgoing_factor).abs() <= 1e-3
+                && tile_on_screen(tile, bf, &vp)
+                && state.textures.contains(tile)
         })
         .map(|(&tile, _)| tile)
         .collect();
-    let snapshots: Vec<(Tile, skia_safe::Image)> = outgoing
+    let snapshots: Vec<_> = outgoing
         .into_iter()
-        .filter_map(|tile| {
-            state
-                .textures
-                .get_mut(tile)
-                .map(|surface| (tile, surface.image_snapshot()))
-        })
+        .map(|tile| (tile, state.textures.get_mut(tile).map(|surface| surface.image_snapshot())))
         .collect();
     state
         .retained_prev
@@ -202,11 +199,11 @@ fn project_subtrees_tiles(
     let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
     let dpr = 1.0;
 
-    // Composited group translation is applied after canonical tiles are drawn.
-    // Resource arrivals must reindex the same unshifted geometry those tiles
-    // contain, rather than moving the canonical grid a second time.
+    // Screen-only translations never enter cached tile pixels. Keep scene
+    // edits and resource arrivals on their committed coordinates even when the
+    // direct painter currently shows a translated subset of the scene.
     let committed_modifiers = crate::scene::modifiers::Modifiers::default();
-    let raster_modifiers = if state.compositor_translation.is_some() {
+    let raster_modifiers = if state.tiles_use_committed_geometry() {
         &committed_modifiers
     } else {
         &state.modifiers
@@ -223,7 +220,7 @@ fn project_subtrees_tiles(
     };
     let mut projected_hosts = Vec::new();
     for node in PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds) {
-        let bounds = projected_paint_bounds(state, &node);
+        let bounds = projected_paint_bounds(state, &node, raster_modifiers);
         state
             .grid
             .update(node.id, world_to_tiles(&bounds, scale, dpr));
@@ -245,12 +242,12 @@ fn project_subtrees_tiles(
 /// The index and invalidation use this exact projection, including cached text
 /// ink and rotation of displaced shadows. Ancestor clips are not subtracted:
 /// the spatial index is a conservative superset of the final painted output.
-pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
+pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode, modifiers: &crate::scene::modifiers::Modifiers) -> Bounds {
     let shape = state
         .pool
         .get(node.id)
         .expect("a projected node belongs to its source");
-    let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
+    let local_body = if matches!(shape.kind, Kind::Text) {
         text_paint_extent(
             shape.text.as_ref(),
             node.local.w,
@@ -260,10 +257,8 @@ pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) 
     } else {
         [0.0, 0.0, node.local.w, node.local.h]
     };
-    let [l, t, r, b] = resolved_painted_outset_per_side(&state.pool, shape);
-    let aabb = node
-        .world
-        .map_rect_aabb_ltrb(body_l - l, body_t - t, body_r + r, body_b + b);
+    let reach = subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
+    let aabb = world_paint_bounds(&node.world, local_body, reach);
     let [x, y] = node.ancestor_filter_support;
     Bounds {
         x: aabb.x - x,

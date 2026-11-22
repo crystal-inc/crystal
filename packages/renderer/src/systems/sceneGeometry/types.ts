@@ -81,6 +81,18 @@ export interface GeometryProjectionOptions {
   /** Opt-in causal output evaluation; absent for authored previews. */
   readonly outputTracking?: GeometryOutputTracking;
   readonly invalidatedIds?: readonly string[];
+  /**
+   * A slot for the worklist planned from `invalidatedIds` over the prepared
+   * graph. The caller owns it and its validity: it holds one only while the
+   * graph and the ids it was planned from still stand, because the closure
+   * and its order are topology alone. Filled on the first projection; read on
+   * the next, which then plans nothing.
+   */
+  readonly plannedWorklist?: {
+    tasks?: readonly GeometryQuantityRef[];
+    /** The hierarchy orders of the nodes `tasks` reach, sorted once. */
+    orders?: Map<'top-down' | 'bottom-up', readonly string[]>;
+  };
   /** Quantity-level facts; permutations and duplicates are canonicalized. */
   readonly invalidations?: readonly GeometryInvalidationFact[];
   /** Deterministic scheduler work cap, independent from wall-clock time. */

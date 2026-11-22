@@ -53,6 +53,8 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     scene_revision: 12,
                     viewport_revision: 3,
                     presented_at_ms: 118.0,
+                    demand: Some(render_core::trace::FrameDemand::Fresh),
+                    contained_input_seq: 9,
                 }),
                 ticket: None,
                 program_pointer_live: false,
@@ -81,6 +83,8 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     scene_revision: 12,
                     viewport_revision: 3,
                     presented_at_ms: 118.0,
+                    demand: None,
+                    contained_input_seq: 7,
                 }),
                 ticket: None,
                 program_pointer_live: false,
@@ -117,6 +121,8 @@ fn presented_reply_preserves_zero_based_scene_and_viewport_revisions() {
                 scene_revision,
                 viewport_revision,
                 presented_at_ms: 6.0,
+                demand: Some(render_core::trace::FrameDemand::Continuation),
+                contained_input_seq: 3,
             }),
             ticket: None,
             program_pointer_live: false,
@@ -386,12 +392,14 @@ fn traced_render_host_links_process_frame_summary_and_present_to_the_ts_commit()
             scene_revision: context.scene_revision.unwrap(),
             viewport_revision: context.viewport_revision.unwrap(),
             presented_at_ms: present.monotonic_ms as f64,
+            demand: None,
+            contained_input_seq: context.input_seq.unwrap(),
         })
     );
 }
 
 #[test]
-fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
+fn offscreen_render_cannot_confirm_a_displayed_input() {
     let viewport = Viewport {
         scale: 1.0,
         dpr: 1.0,
@@ -417,22 +425,21 @@ fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
         .expect("applied frame ack");
     let ack = decode_frame_commit_reply(&ack).expect("ack reply wire");
     assert_eq!(ack.status, 0);
-    assert_eq!(ack.outcome, FrameCommitOutcome::Pending);
-    let reply = host
-        .frame_presentation(ack.ticket.expect("presentation ticket"))
-        .expect("post-present reply");
-    let decoded = decode_frame_commit_reply(&reply).expect("present reply wire");
+    // The autonomous renderer may have finished before the caller wakes up
+    // after the acknowledgement. Either path must report the offscreen target.
+    let decoded = if ack.outcome == FrameCommitOutcome::Pending {
+        let reply = host
+            .frame_presentation(ack.ticket.expect("presentation ticket"))
+            .expect("post-present reply");
+        decode_frame_commit_reply(&reply).expect("present reply wire")
+    } else {
+        assert!(ack.ticket.is_none());
+        ack
+    };
 
     assert_eq!(decoded.status, 0);
-    assert_eq!(decoded.outcome, FrameCommitOutcome::Presented);
-    let presented = decoded.presented.expect("exact visual identity");
-    assert_eq!(presented.input_seq, context.input_seq.unwrap());
-    assert_eq!(presented.scene_revision, context.scene_revision.unwrap());
-    assert_eq!(
-        presented.viewport_revision,
-        context.viewport_revision.unwrap()
-    );
-    assert_ne!(presented.frame_id, 0);
+    assert_eq!(decoded.outcome, FrameCommitOutcome::Unsupported);
+    assert!(decoded.presented.is_none());
 
     let no_op_context = context_with(102, context.viewport_revision.unwrap());
     let no_op = host
@@ -511,6 +518,9 @@ fn frame_commit_presented_acknowledges_before_any_present() {
     .expect("first presentation wire");
     assert_eq!(first.outcome, FrameCommitOutcome::Superseded);
 
+    // The legacy viewport setter shares the same mutation owner as a frame
+    // record. Re-delivering the current camera cannot replace the second input.
+    host.set_viewport(0., 0., 1., 32., 32., 1.).unwrap();
     host.wait_until_full(8, 1_000.0).expect("explicit render settles");
     let second = decode_frame_commit_reply(
         &host
@@ -518,11 +528,8 @@ fn frame_commit_presented_acknowledges_before_any_present() {
             .expect("second presentation"),
     )
     .expect("second presentation wire");
-    assert_eq!(second.outcome, FrameCommitOutcome::Presented);
-    assert_eq!(
-        second.presented.expect("exact identity").input_seq,
-        second_context.input_seq.unwrap()
-    );
+    assert_eq!(second.outcome, FrameCommitOutcome::Unsupported);
+    assert!(second.presented.is_none());
     host.shutdown();
 }
 

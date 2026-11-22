@@ -25,7 +25,9 @@ export {
 } from './standardTokenStoreCodec';
 export {
   applyPreparedTokenStoreImport,
+  captureTokenStoreForSerialization,
   prepareTokenStoreImport,
+  serializeCapturedTokenStore,
   serializeTokenStore,
   type PersistedTokenTheme,
   type PersistedTokenThemeGroup,

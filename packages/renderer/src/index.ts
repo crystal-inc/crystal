@@ -320,6 +320,7 @@ export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActive
 export {
   onFontRegistered,
   getAllRegistered,
+  getRegisteredAllSubsets,
   isBundledFont,
   isCodepointCovered,
 } from './shapes/text/harfbuzzjs/fontRegistry';
@@ -409,3 +410,4 @@ export type {
   CanvasAnimationLease,
   CanvasAnimationPort,
 } from './render-core/animations/types';
+export { MAX_FRAME_GROWTH_TRACKS } from './render-core/animations/types';

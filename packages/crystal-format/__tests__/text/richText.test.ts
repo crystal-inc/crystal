@@ -3,9 +3,11 @@ import { fc, it as propertyIt } from '@fast-check/vitest';
 import { hexToRgba, solidFill } from '@repo/paint';
 import {
   canonicalizeTextDoc,
+  canonicalizeNodeText,
   parseRichText,
   printRichText,
 } from '../../src/text/richText';
+import { precisionPolicy, type ProjectionPrecision } from '../../src/model/precision';
 
 const run = (
   text: string,
@@ -468,7 +470,10 @@ it('canonicalizes rich-text numeric values before merging runs without mutating 
     }],
   };
   const untouched = JSON.stringify(source);
-  const doc = canonicalizeTextDoc(source);
+  let rounded = 0;
+  const doc = canonicalizeNodeText(source, precisionPolicy(() => { rounded += 1; }));
+  expect(rounded).toBeGreaterThanOrEqual(5);
+  canonicalizeNodeText(doc, precisionPolicy(() => { throw new Error('canonical text lost precision'); }));
   const parsed = parseRichText(printRichText(doc), false);
   expect(parsed.errors).toEqual([]);
   expect(parsed.doc).toEqual(doc);
@@ -482,4 +487,37 @@ it('canonicalizes rich-text numeric values before merging runs without mutating 
   expect(paragraph.content).toHaveLength(1);
   expect(paragraph.content![0]!.text).toBe('onetwo');
   expect(paragraph.content![0]!.marks).toContainEqual(mark('fontSize', 20.1235));
+});
+
+describe('text precision policy', () => {
+  const lossOf = (doc: unknown, precision: ProjectionPrecision) => {
+    let lost = false;
+    canonicalizeNodeText(doc, precisionPolicy(() => { lost = true; }, precision));
+    return lost;
+  };
+  const paragraph = (attrs: Record<string, unknown>, ...content: unknown[]) => ({
+    type: 'doc',
+    content: [{ type: 'paragraph', attrs, content }],
+  });
+  const fill = { r: 0.123456, g: 0.2, b: 0.3, a: 1 };
+
+  it('ignores paint-only rounding for geometry and reports it for pixels', () => {
+    const doc = paragraph({}, run('ab', [mark('fills', [{ paint: { type: 'solid', color: fill }, opacity: 1, visible: true }])]));
+    expect(lossOf(doc, 'geometry')).toBe(false);
+    expect(lossOf(doc, 'exact')).toBe(true);
+    const list = {
+      type: 'doc',
+      content: [{ type: 'ordered_list', attrs: { order: 1.000001 }, content: [
+        { type: 'list_item', attrs: { listSpacing: 2.000001 }, content: [paragraph({}, run('x')).content[0]] },
+      ] }],
+    };
+    expect(lossOf(list, 'geometry')).toBe(false);
+    expect(lossOf(list, 'exact')).toBe(true);
+  });
+
+  it('reports layout rounding in both modes', () => {
+    expect(lossOf(paragraph({}, run('ab', [mark('fontSize', 13.00001)])), 'geometry')).toBe(true);
+    expect(lossOf(paragraph({}, run('ab', [mark('fontSize', 13.00001)])), 'exact')).toBe(true);
+    expect(lossOf(paragraph({ paragraphSpacing: 4.000001 }, run('ab')), 'geometry')).toBe(true);
+  });
 });

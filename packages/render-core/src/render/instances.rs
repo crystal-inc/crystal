@@ -164,11 +164,8 @@ pub fn draw_instance(
 /// shadow presets produce exactly such pads (the tail is `1.5 × radius`, so an
 /// odd radius lands on `.5`).
 ///
-/// KNOWN v1 LIMITS (shared with the tile indexer, see `painted_outset_per_side`):
-/// the reach is PER-NODE, so a descendant protruding outside the variant box can
-/// still bleed past these bounds; and it is measured in the variant's own frame,
-/// so under rotation the padding lands on the unrotated sides. Both over-cover
-/// rather than under-cover, which is the safe direction.
+/// Bounds of the root body alone. A reusable instance texture also contains
+/// the visible descendants included by `variant_bake_bounds`.
 pub fn snapshot_bake_bounds(variant: &Shape) -> Rect {
     let [l, t, r, b] = painted_outset_per_side(variant).map(f32::ceil);
     Rect::new(
@@ -177,6 +174,29 @@ pub fn snapshot_bake_bounds(variant: &Shape) -> Rect {
         variant.x + variant.w + r,
         variant.y + variant.h + b,
     )
+}
+
+/// Source-space rectangle used for both allocating and placing a variant image.
+/// Round the margin outwards so padding never shifts the original pixel grid.
+pub(crate) fn variant_bake_bounds(pool: &dyn ShapeSource, variant: &Shape, occurrence: Option<&Shape>, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> Rect {
+    let owner = occurrence.filter(|shape|
+        shape.instance_appearance_overrides != 0 ||
+        shape.instance_overrides.as_ref().is_some_and(|overrides| !overrides.records.is_empty()) ||
+        shape.component_props.as_ref().is_some_and(|values| !values.is_empty())
+    ).map(|shape| shape.id);
+    let local = layouts.instance_bounds((pool.scene_revision(), modifiers.revision()), variant.id, owner, &|| {
+        crate::render::subtree_paint_bounds::instance_content_bounds(pool, variant.id, owner, modifiers, layouts)
+    });
+    let mut bounds = snapshot_bake_bounds(variant);
+    if let Some(local) = local {
+        bounds.join(Rect::new(
+            variant.x + local.x.floor(),
+            variant.y + local.y.floor(),
+            variant.x + (local.x + local.w).ceil(),
+            variant.y + (local.y + local.h).ceil(),
+        ));
+    }
+    bounds
 }
 
 /// `painted_outset_per_side`, resolved THROUGH an instance to the variant it
@@ -191,27 +211,55 @@ pub fn snapshot_bake_bounds(variant: &Shape) -> Rect {
 /// The per-side MAX of the two: an instance carrying an appearance override has
 /// its own effects applied to the variant root, and the variant's descendants
 /// still reach on their own.
-pub fn resolved_painted_outset_per_side(shapes: &dyn ShapeSource, shape: &Shape) -> [f32; 4] {
+pub(crate) fn subtree_painted_outset_per_side(shapes: &dyn ShapeSource, shape: &Shape, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> [f32; 4] {
     let own = painted_outset_per_side(shape);
-    if !matches!(shape.kind, Kind::Instance) {
-        return own;
-    }
-    let Some(variant) = shape.instance_variant.and_then(|id| shapes.get(id)) else {
+    let Some(footprint) = instance_variant_footprint(shapes, shape, modifiers, layouts) else {
         return own;
     };
-    let from_variant = painted_outset_per_side(variant);
+    // Callers add this reach to the live occurrence box. Its natural-sized
+    // variant stays anchored at the origin when the resize handle moves.
+    let (w, h) = modifiers.effective_size(shape);
     [
-        own[0].max(from_variant[0]),
-        own[1].max(from_variant[1]),
-        own[2].max(from_variant[2]),
-        own[3].max(from_variant[3]),
+        own[0].max(-footprint.left),
+        own[1].max(-footprint.top),
+        own[2].max(footprint.right - w),
+        own[3].max(footprint.bottom - h),
     ]
 }
 
-/// The scalar counterpart of `resolved_painted_outset_per_side`, for the callers
+/// The resolved source subtree in the occurrence's local coordinates. An
+/// instance paints its variant at natural size, even during an instance resize.
+pub(crate) fn instance_variant_footprint(
+    shapes: &dyn ShapeSource,
+    shape: &Shape,
+    modifiers: &crate::scene::modifiers::Modifiers,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> Option<Rect> {
+    let variant = shape.instance_variant
+        .filter(|_| matches!(shape.kind, Kind::Instance))
+        .and_then(|id| shapes.get(id))?;
+    let bake = variant_bake_bounds(shapes, variant, Some(shape), modifiers, layouts);
+    Some(snapshot_blit_rect(variant, bake))
+}
+
+/// The root's own reach, including appearance inherited from its variant.
+pub fn resolved_painted_outset_per_side(pool: &dyn ShapeSource, shape: &Shape) -> [f32; 4] {
+    let own = painted_outset_per_side(shape);
+    let Some(variant) = shape.instance_variant.filter(|_| matches!(shape.kind, Kind::Instance))
+        .and_then(|id| pool.get(id)) else { return own; };
+    let source = painted_outset_per_side(variant);
+    std::array::from_fn(|side| own[side].max(source[side]))
+}
+
+/// Contents-only export frames the root appearance and clips overflowing children.
+pub fn resolved_painted_outset(pool: &dyn ShapeSource, shape: &Shape) -> f32 {
+    resolved_painted_outset_per_side(pool, shape).into_iter().fold(0., f32::max)
+}
+
+/// The scalar counterpart of `subtree_painted_outset_per_side`, for the callers
 /// that inflate a world AABB uniformly rather than per side.
-pub fn resolved_painted_outset(shapes: &dyn ShapeSource, shape: &Shape) -> f32 {
-    resolved_painted_outset_per_side(shapes, shape)
+pub(crate) fn subtree_painted_outset(shapes: &dyn ShapeSource, shape: &Shape, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> f32 {
+    subtree_painted_outset_per_side(shapes, shape, modifiers, layouts)
         .into_iter()
         .fold(0.0_f32, f32::max)
 }
@@ -252,7 +300,7 @@ pub fn snapshot_factor(w: f32, h: f32) -> Option<(f32, i32, i32)> {
 /// to that band is 1:1 sharp instead of the C.7 flat-1.0 upscale. The cap only ever
 /// LOWERS the requested step, never raises it.
 pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i32)> {
-    if w <= 0.0 || h <= 0.0 {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
         return None;
     }
     let cap = MAX_SNAPSHOT_PX as f32;
@@ -264,6 +312,19 @@ pub fn snapshot_factor_stepped(w: f32, h: f32, step: f32) -> Option<(f32, i32, i
     let surface_w = (w * factor).ceil().max(1.0) as i32;
     let surface_h = (h * factor).ceil().max(1.0) as i32;
     Some((factor, surface_w, surface_h))
+}
+
+/// Overflow may grow a shared texture only while the variant's root keeps
+/// the resolution it would get on its own, including the normal texture cap.
+pub(crate) fn variant_snapshot_size(
+    variant: &Shape,
+    bake: Rect,
+    step: f32,
+) -> Option<(f32, i32, i32)> {
+    let root = snapshot_bake_bounds(variant);
+    let (root_factor, _, _) = snapshot_factor_stepped(root.width(), root.height(), step)?;
+    let size = snapshot_factor_stepped(bake.width(), bake.height(), step)?;
+    (size.0 >= root_factor).then_some(size)
 }
 
 /// The set of variant ids referenced by every `Kind::Instance` node in `pool`
@@ -884,7 +945,7 @@ mod tests {
 
         assert_eq!(painted_outset_per_side(&instance), [0.0; 4], "its own bag is empty");
         assert_eq!(
-            resolved_painted_outset_per_side(&pool, &instance),
+            subtree_painted_outset_per_side(&pool, &instance, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
             painted_outset_per_side(&variant),
             "an inheriting instance reaches exactly as far as the variant it draws",
         );
@@ -904,7 +965,7 @@ mod tests {
         pool.upsert(instance.clone());
 
         assert_eq!(
-            resolved_painted_outset_per_side(&pool, &instance),
+            subtree_painted_outset_per_side(&pool, &instance, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
             painted_outset_per_side(&instance),
         );
     }
@@ -917,7 +978,7 @@ mod tests {
         pool.upsert(shape.clone());
 
         assert_eq!(
-            resolved_painted_outset_per_side(&pool, &shape),
+            subtree_painted_outset_per_side(&pool, &shape, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
             painted_outset_per_side(&shape),
         );
     }

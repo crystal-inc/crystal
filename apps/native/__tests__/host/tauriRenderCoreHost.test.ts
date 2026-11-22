@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
+import type { NativeQueueAdmission } from '@repo/product/platform';
 import { FRAME_METRICS_BYTES } from '@repo/renderer';
 import { subscribeTextLayoutSnapshots } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   createTauriRenderCoreHost,
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
+import * as frameCodec from '../../src/host/render-core/nativeFrameCodec';
 import { inertTextMeasurement } from './_inertTextMeasurement';
 import type { NativeFrameMetricsSnapshot } from '../../src/host/render-core/NativeReadCache';
 import {
@@ -22,6 +24,20 @@ function make(invoke: TauriInvoke, onHostDead?: (reason: string) => void) {
     textMeasurement: inertTextMeasurement(),
   });
 }
+
+it('advertises instance tracks only for a shell that installed the decoder marker', () => {
+  const invoke = vi.fn();
+  expect(make(invoke).supportsAnimationInstanceTransitions).toBe(false);
+  vi.stubGlobal('__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__', true);
+  try {
+    expect(make(invoke).supportsAnimationInstanceTransitions).toBe(true);
+    expect(make(invoke).supportsFrameGrowth).toBe(false);
+    vi.stubGlobal('__CRYSTAL_FRAME_GROWTH__', true);
+    expect(make(invoke).supportsFrameGrowth).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function makeWithReadiness(
   invoke: TauriInvoke,
@@ -1726,7 +1742,7 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
    * A `frame_commit` carrying an incremental delta remains a barrier: dropping
    * or reordering one loses authored edits.
    */
-  function withBlockedQueue() {
+  function withBlockedQueue(onNativeQueueAdmission?: (sample: NativeQueueAdmission) => void) {
     let release!: (value: unknown) => void;
     const blocked = new Promise((resolve) => {
       release = resolve;
@@ -1741,7 +1757,7 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
       }
       return Promise.resolve(cmd === 'frame_commit' ? 0 : undefined);
     });
-    const host = make(invoke);
+    const host = createTauriRenderCoreHost({ invoke, onNativeQueueAdmission, textMeasurement: inertTextMeasurement() });
     // Ship a frame that blocks the queue; everything after it waits behind.
     host.setViewport(0, 0, 1, 800, 600, 2);
     host.render(0, 16);
@@ -1891,6 +1907,64 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     expect(
       calls.filter(([c]) => c === 'resize_surface').map(([, a]) => a),
     ).toEqual([{ width: 300, height: 300 }]);
+  });
+
+  it('delivers the latest camera and shader pointer after a stall across mixed camera frames', async () => {
+    const admissions: NativeQueueAdmission[] = [];
+    const { host, calls, release } = withBlockedQueue(sample => admissions.push(sample));
+    // A zoom anchored under the pointer can leave its world position unchanged.
+    // Pan, zoom and chrome updates may therefore alternate frame layouts.
+    for (let point = 1; point <= 100; point++) {
+      host.setViewport(point, 0, 1, 800, 600, 2);
+      if (point % 2 === 1) requireCapability(host.setProgramPointer)(point, 0, 1);
+      host.render(0, 16);
+    }
+    expect(admissions.filter(s => s.hasCamera)).toHaveLength(101);
+    expect(admissions.filter(s => s.replacedCamera)).toHaveLength(99);
+    expect(Math.max(...admissions.map(s => s.depth))).toBe(2);
+    expect(calls.filter(([cmd]) => cmd === 'frame_commit')).toHaveLength(1);
+    const decodeReply = vi.spyOn(frameCodec, 'decodeFrameCommitReply');
+    release(0);
+    await flush();
+    const frames = calls.filter(([command]) => command === 'frame_commit');
+    const replyDecodes = decodeReply.mock.calls.length;
+    decodeReply.mockRestore();
+    expect(replyDecodes).toBe(frames.length);
+    expect(frames).toHaveLength(2);
+    const records = decodeFrame(frames[1]![1]);
+    expect(f32s(records[0]!)[0]).toBe(100);
+    expect(records[1]?.tag).toBe(FRAME_RECORD.SET_PROGRAM_POINTER);
+    expect(f32s(records[1]!)[0]).toBe(99);
+    host.teardown();
+  });
+
+  it('continues delivering camera changes while a 16 ms input stream outruns 17 ms acknowledgements', async () => {
+    vi.useFakeTimers();
+    try {
+      const applied: number[] = [];
+      const host = make((cmd, args) => {
+        if (cmd !== 'frame_commit') return Promise.resolve(undefined);
+        const x = f32s(decodeFrame(args)[0]!)[0]!;
+        return new Promise(resolve => setTimeout(() => {
+          applied.push(x);
+          resolve(0);
+        }, 17));
+      });
+      for (let x = 1; x <= 120; x++) {
+        host.setViewport(x, 0, 1, 800, 600, 2);
+        host.render(0, 16);
+        await vi.advanceTimersByTimeAsync(16);
+        if (x % 10 === 0) expect(applied.at(-1)).toBeGreaterThanOrEqual(x - 2);
+      }
+      await vi.advanceTimersByTimeAsync(34);
+      expect(applied.at(-1)).toBe(120);
+      expect(applied.length).toBeLessThan(120);
+      expect(applied.length).toBeGreaterThan(110);
+      expect(applied).toEqual([...new Set(applied)].sort((a, b) => a - b));
+      host.teardown();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('collapses queued viewport-only frames into the newest camera state', async () => {

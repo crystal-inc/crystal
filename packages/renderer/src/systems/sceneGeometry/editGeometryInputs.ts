@@ -1,8 +1,6 @@
-import {
-  componentIndexChangeInstances,
-  isComponentIndexChangeSource,
-} from '@repo/engine/scene';
+import { isComponentIndexChangeSource } from '@repo/engine/scene';
 import { geometryRootOf } from './dependencyGraph';
+import { componentSourceConsumers } from './componentSourceConsumers';
 import { geometryValueEqual, graphGeometryRead } from './readPlan';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type {
@@ -156,10 +154,9 @@ export function observeEditGeometryChanges(
           onChange();
           return;
         }
-        const dirtyIds = new Set(
-          componentIndexChangeInstances(components, change)
-            .filter((instance) => instance.pageId === pageId)
-            .map((instance) => instance.nodeId),
+        const dirtyIds = componentSourceConsumers(
+          { pageId, graph, components },
+          change,
         );
         if (dirtyIds.size > 0) changed(dirtyIds);
       })

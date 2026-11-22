@@ -1,8 +1,6 @@
 import {
-  collectAssets,
   fromWorkspace,
-  pack,
-  print,
+  packWorkspaceDocument,
 } from '@repo/crystal-format';
 import {
   WorkspaceDoc,
@@ -38,14 +36,10 @@ export async function buildBenchWorkspaceTemplate(
       );
     }
     const model = fromWorkspace(doc);
-    const assets = await collectAssets(doc, model);
+    const file = await packWorkspaceDocument(doc, model);
     return {
       snapshot: doc.captureSnapshot().update,
-      file: pack({
-        text: print(model),
-        images: assets.images,
-        fonts: assets.fonts,
-      }),
+      file,
     };
   } finally {
     doc.destroy();

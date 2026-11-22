@@ -174,7 +174,7 @@ impl RenderState {
         compute_node_export_geometry(
             &self.pool,
             &self.modifiers,
-            &TextLayouts(&self.text_layout, &self.text_override_layout),
+            &self.text_layouts(),
             id,
             scale,
             contents_only,
@@ -257,7 +257,23 @@ impl RenderState {
         request: RegionExportRequest,
         format: RegionExportFormat,
     ) -> ExportRequestId {
-        self.accept_export(ExportRequest::Region(request, format), Modifiers::new())
+        self.begin_region_export_with_text_budget(request, format, DEFAULT_EXPORT_TEXT_WORKING_BYTES)
+    }
+
+    /// [`RenderState::begin_region_export_with_format`] with its own text-layout
+    /// working budget (`export_text_working_bytes`; `0` = the default). A region
+    /// lays out every text of the document, so a page preview sizes it to the page.
+    pub fn begin_region_export_with_text_budget(
+        &mut self,
+        request: RegionExportRequest,
+        format: RegionExportFormat,
+        text_working_bytes: usize,
+    ) -> ExportRequestId {
+        self.accept_export_with(
+            ExportRequest::Region(request, format),
+            Modifiers::new(),
+            export_text_working_bytes(text_working_bytes),
+        )
     }
 
     /// Put `request` at the back of the export queue — and, when nothing is ahead
@@ -639,7 +655,7 @@ impl RenderState {
                 let Some((x, y, w, h)) = selection_export_bounds(
                     &shapes,
                     &job.modifiers,
-                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    &TextLayouts(&job.subtree_text, &job.override_text, None),
                     &job.roots,
                     *contents_only,
                 ) else {
@@ -663,7 +679,7 @@ impl RenderState {
                 let Some((device_left, device_top, dw, dh)) = compute_node_export_geometry(
                     &shapes,
                     &job.modifiers,
-                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    &TextLayouts(&job.subtree_text, &job.override_text, None),
                     *id,
                     *scale,
                     *contents_only,
@@ -852,7 +868,7 @@ impl RenderState {
                     Err(error) => {
                         job.failure = Some(match error {
                             SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
-                            SceneWalkError::Limit | SceneWalkError::DepthLimit => {
+                            SceneWalkError::Limit => {
                                 ExportJobFailure::ResourceLimit
                             }
                         });
@@ -1307,7 +1323,7 @@ impl RenderState {
 
             // Base and character-override text both come from export-local maps
             // created from this request's retained shapes and fonts.
-            let text = TextLayouts(&*subtree_text, &*override_text);
+            let text = TextLayouts(&*subtree_text, &*override_text, None);
             // Programs draw at the export's frozen frame (its time, no pointer,
             // a stateful fill's first frame), never the canvas's live state.
             let programs = crate::render::programs::ExportPrograms::new(
@@ -1391,7 +1407,7 @@ impl RenderState {
                 if let Err(error) = paint_result {
                     slice_failure = Some(match error {
                         crate::render::paint::PaintWalkError::Cycle => ExportJobFailure::SceneCycle,
-                        crate::render::paint::PaintWalkError::DepthLimit => {
+                        crate::render::paint::PaintWalkError::ResourceLimit => {
                             ExportJobFailure::ResourceLimit
                         }
                     });

@@ -398,6 +398,11 @@ export class InputLatencyProbe {
         confirmation: 'presented-frame',
         ...mark.identity,
         frameId: presented.frameId,
+        ...(presented.demand === undefined ? {} : { demand: presented.demand }),
+        ...(presented.containedInputSeq === undefined
+          ? {}
+          : { containedInputSeq: presented.containedInputSeq }),
+        inputMs: mark.inputMs,
         nativePresentedAtMs: presented.presentedAtMs,
         receiptUpperBoundMs: receiptAtMs - mark.inputMs,
         absoluteLatencyEligible: false,

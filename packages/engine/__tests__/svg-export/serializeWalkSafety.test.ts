@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Fill } from '@repo/paint';
 import { createInstanceNode, createNode } from '../../src/nodes/factory';
 import type {
@@ -43,21 +43,6 @@ function idsThatRejectBulkAdaptation(
       if (property === 'length') return length;
       if (property === method) {
         throw new Error(`${method} ran before scene-walk fanout preflight`);
-      }
-      return Reflect.get(target, property, receiver) as unknown;
-    },
-  });
-}
-
-function idsThatRejectIteration(
-  ids: readonly string[],
-  length: number,
-): readonly string[] {
-  return new Proxy(ids, {
-    get(target, property, receiver) {
-      if (property === 'length') return length;
-      if (property === Symbol.iterator) {
-        throw new Error('iteration ran before scene-walk fanout preflight');
       }
       return Reflect.get(target, property, receiver) as unknown;
     },
@@ -192,7 +177,7 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
       id: 'wide-roots-slice',
     };
     graph.addNode(slice);
-    const wideRoots = idsThatRejectBulkAdaptation([slice.id], 100_001, 'map');
+    const wideRoots = idsThatRejectBulkAdaptation([slice.id], 100_001, 'flatMap');
     const malformed = graphWithChildEdges(graph, wideRoots, new Map());
 
     expect(serializeNodeToSvg(malformed, slice.id)).toMatchObject({
@@ -214,7 +199,7 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
     const wideChildren = idsThatRejectBulkAdaptation(
       ['missing-child'],
       100_001,
-      'flatMap',
+      'map',
     );
     const malformed = graphWithChildEdges(
       graph,
@@ -229,38 +214,28 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
     });
   });
 
-  it('rejects over-budget bounds fanout before pushing child frames', () => {
+  it('uses the same bounded child list for markup and the uncropped viewBox', () => {
     const graph = createStandaloneSceneGraph();
-    const root = {
-      ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
-      }),
-      id: 'wide-bounds-root',
-    };
+    const root = createNode('frame');
+    const child = createNode('rect', {
+      transform: { x: 150, y: 0, width: 20, height: 30, rotation: 0 },
+    });
     graph.addNode(root);
-    const wideChildren = idsThatRejectIteration(['missing-child'], 100_001);
+    graph.addNode(child, root.id);
     let reads = 0;
-    const malformed = new Proxy(graph, {
-      get(target, property, receiver) {
-        if (property !== 'getChildIds') {
-          const value = Reflect.get(target, property, receiver) as unknown;
-          return typeof value === 'function' ? value.bind(target) : value;
-        }
-        return (parentId: string | null) => {
-          if (parentId !== root.id) return target.getChildIds(parentId);
-          reads += 1;
-          return reads === 1 ? [] : wideChildren;
-        };
-      },
+    const read = vi.spyOn(graph, 'getChildIds').mockImplementation((id) => {
+      if (id !== root.id) return [];
+      if (++reads > 1) throw new Error('export reread the live child list');
+      return [child.id];
     });
-
-    expect(
-      serializeNodeToSvg(malformed, root.id, { contentsOnly: false }),
-    ).toMatchObject({
-      ok: false,
-      svg: '',
-      error: { kind: 'resource-limit', limit: 'scene' },
-    });
+    try {
+      const result = serializeNodeToSvg(graph, root.id, { contentsOnly: false });
+      expect(result.ok).toBe(true);
+      expect(result.svg).toContain('viewBox="0 0 170 100"');
+      expect(reads).toBe(1);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('does not resolve a physically hidden instance before pruning its subtree', () => {

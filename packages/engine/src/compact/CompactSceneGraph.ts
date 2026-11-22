@@ -22,6 +22,7 @@
  * placement chain reaches this page. Moving a root to another page is one
  * placement write: the subtree leaves this graph and enters the other.
  */
+import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
 import * as Y from 'yjs';
 import { SYS_PLACEMENT as COMPACT_PLACEMENT, SYS_TOMBSTONE, type JsonValue, type Placement } from '@repo/document-ops';
 import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
@@ -49,6 +50,8 @@ import type {
 import type { NodeLifecycleHooks } from '../scene/NodeLifecycleHooks';
 import type { ObserverBatch, NodeOp } from '../scene/observerBatch';
 import { NodeIndex, type ChildIndexEntry } from '../scene/NodeIndex';
+import { compareChildEntries, insertChildEntry } from '../scene/childOrder';
+import { SceneShadow } from '../scene/SceneShadow';
 import { RecentChanges, type RecentNodeChange } from '../scene/RecentChanges';
 import { SubscriptionHub } from '../scene/SubscriptionHub';
 import { rebuildNodePlacement, rebuildPositionShadow, rebuildShadow } from '../scene/shadow';
@@ -80,7 +83,7 @@ import {
   TRANSFORM_Y,
   componentPrefixOf,
 } from '../scene/keys';
-import { compareIndices, indexAfter, indexBetween } from '../crdt/FractionalIndex';
+import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import { decodeCanonicalConstraints } from '../scene/constraintsSchema';
 import { decodeCanonicalRadialShape } from '../scene/radialShapeSchema';
 import { decodeStrokeWeight } from '../scene/strokeWeightSchema';
@@ -157,7 +160,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   readonly origin: unknown;
   private readonly store: CompactDocument;
 
-  private readonly shadow = new Map<string, BaseNode>();
+  private readonly shadow = new SceneShadow();
   private readonly removedShadows = new Map<string, BaseNode>();
   private shadowProjectionComplete = true;
   private readonly nodeIndex: NodeIndex;
@@ -322,6 +325,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     }
   }
 
+  getNodeCount(): number | undefined {
+    return this.readState() === null ? this.shadow.size : undefined;
+  }
+
   getAllNodes(): ReadonlyMap<string, BaseNode> {
     const txn = this.readState();
     if (txn === null || txn.touched.size === 0) return this.nodeIndex.getAllNodes();
@@ -340,6 +347,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   getRootIds(): readonly string[] {
     return this.getChildIds(null);
+  }
+
+  captureSettledChildOrder(): ReadonlyMap<string | null, readonly string[]> | undefined {
+    return this.readState() === null ? this.nodeIndex.captureChildOrder() : undefined;
   }
 
   getChildIds(parentId: string | null): readonly string[] {
@@ -386,15 +397,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
-    const walk = (nodeId: string) => {
-      for (const childId of this.getChildIds(nodeId)) {
-        const child = this.getNode(childId);
-        if (!child) continue;
-        out.push(child);
-        walk(childId);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.getChildIds(id), childId => {
+      const child = this.getNode(childId);
+      if (!child) return;
+      out.push(child);
+      return this.getChildIds(childId);
+    });
     return out;
   }
 
@@ -410,8 +418,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return this.structuralCounter;
   }
 
-  createChangeReader() {
-    const reader = this.recentChanges.createReader();
+  createChangeReader(previousFor?: ReadonlySet<keyof NodeComponents>) {
+    const reader = this.recentChanges.createReader(previousFor);
     return {
       read: () => this.withShadowPrecision(reader.read()),
       dispose: () => reader.dispose(),
@@ -539,15 +547,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const at = list.findIndex((entry) => entry.id === id);
     if (at !== -1) list.splice(at, 1);
     if (index === null) return;
-    const entry = { id, index };
-    let low = 0;
-    let high = list.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (compareEntries(list[mid]!, entry) < 0) low = mid + 1;
-      else high = mid;
-    }
-    list.splice(low, 0, entry);
+    insertChildEntry(list, { id, index });
   }
 
   private projectionOf(txn: TxnReads): Map<string, string | null> {
@@ -605,7 +605,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         if (parent !== parentId) continue;
         entries.push({ id, index: enginePlacement(this.store, id)?.index ?? '' });
       }
-      entries.sort(compareEntries);
+      entries.sort(compareChildEntries);
       txn.childLists.set(parentId, entries);
       return entries;
     }
@@ -623,7 +623,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     }
     if (!changed) return committed;
     for (const id of touched ?? []) entries.push({ id, index: enginePlacement(this.store, id)?.index ?? '' });
-    entries.sort(compareEntries);
+    entries.sort(compareChildEntries);
     txn.childLists.set(parentId, entries);
     return entries;
   }
@@ -738,13 +738,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const txn = this.readState();
     if (txn === null || txn.hierarchyTouched.size === 0) return this.nodeIndex.collectDescendants(id);
     const out: string[] = [];
-    const walk = (nodeId: string) => {
-      for (const child of this.getChildIds(nodeId)) {
-        out.push(child);
-        walk(child);
-      }
-    };
-    walk(id);
+    visitSceneHierarchy(this.getChildIds(id), childId => {
+      out.push(childId);
+      return this.getChildIds(childId);
+    });
     return out;
   }
 
@@ -1303,6 +1300,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         this.shadow,
         (id) => rawEngineParent(this.store, id),
         (id) => this.nodeIndex.childSetSize(id) > 0,
+        (id) => typeof this.readView.reset(id).get(SYS_TYPE) === 'string',
       )
     );
   }
@@ -1323,7 +1321,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             this.nodeIndex.indexRemove(id, prev.parentId ?? null);
           }
           this.shadow.delete(id);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           break;
         }
         case 'recreated': {
@@ -1336,12 +1334,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
           const node = rebuildShadow(this.readView.reset(id));
           if (!node) {
             this.shadowProjectionComplete = false;
-            this.recentChanges.recordChanged(id, true);
+            this.recentChanges.recordChanged(id, true, prev);
             break;
           }
           this.shadow.set(id, node);
           this.nodeIndex.indexAdd(id, node.parentId ?? null);
-          this.recentChanges.recordChanged(id, true);
+          this.recentChanges.recordChanged(id, true, prev);
           batch.parentsWithReorder.add(node.parentId ?? null);
           break;
         }
@@ -1375,7 +1373,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
           }
           if (prev) next.parentId = prev.parentId;
           this.shadow.set(id, next);
-          this.recentChanges.recordTouchedChange(id, prefixes, precision, fullUpdate);
+          this.recentChanges.recordTouchedChange(id, prefixes, precision, fullUpdate, prev);
           break;
         }
         default:
@@ -1407,7 +1405,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       batch.parentsAffected.add(previousParentId);
       batch.parentsAffected.add(parentId);
       batch.reparented.set(id, { previousParentId, parentId });
-      this.recentChanges.recordFullChange(id);
+      this.recentChanges.recordFullChange(id, node);
     }
   }
 
@@ -1416,9 +1414,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const xyOnly = this.shadowProjectionComplete && batch.fullUpdateNodes.size === 0 && summary.xyMetadata;
     if (!xyOnly) this.nonPositionCounter++;
     if (summary.hasStructural || batch.parentChanges.size) this.structuralCounter++;
-    this.nodeIndex.invalidateAllNodes();
-    for (const pid of batch.parentsAffected) this.nodeIndex.invalidateSortedChildren(pid);
-    for (const pid of batch.parentsWithReorder) this.nodeIndex.invalidateSortedChildren(pid);
+    this.nodeIndex.invalidateBatch(batch);
   }
 
   private fireHooks(batch: CompactObserverBatch, hasStructural: boolean): void {
@@ -1494,12 +1490,6 @@ function unchangedEntry(entry: EntityChange, key: string, now: unknown): boolean
   if (!fields || typeof before !== 'object' || before === null) return true;
   for (const field of fields) if ((before as Record<string, unknown>)[field] !== undefined) return false;
   return true;
-}
-
-function compareEntries(a: ChildIndexEntry, b: ChildIndexEntry): number {
-  const order = compareIndices(a.index, b.index);
-  if (order !== 0) return order;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 /** Components a transaction wrote on a node, or `null` for a full decode. */

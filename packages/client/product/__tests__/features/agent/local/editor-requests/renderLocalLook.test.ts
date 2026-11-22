@@ -4,6 +4,7 @@ import {
   type LocalAgentEditorWorkObserver,
 } from '@repo/api-contracts/local-ai/helper';
 import { parse } from '@repo/crystal-format';
+import { WorkspaceActionRunner } from '@repo/workspace';
 import { buildRasterScene } from '@repo/design-render/rasterScene';
 import {
   preflightSceneRasterizerRequest,
@@ -93,9 +94,9 @@ it.each(['default', 'override'])(
 it('prepares fonts and images only for the selected frame and its layout dependencies', async () => {
   const { rasterizer } = fakeRasterizer();
   const faces = vi.fn(noFonts.faces);
-  const preparedNodes: string[][] = [];
-  const ensureResident = vi.fn<typeof noFonts.ensureResident>(async (graph) => {
-    preparedNodes.push([...graph.getAllNodes().keys()].sort());
+  const preparedFamilies: string[][] = [];
+  const ensureResident = vi.fn<typeof noFonts.ensureResident>(async (usages) => {
+    preparedFamilies.push(usages.map(font => font.family));
   });
   const images = vi.fn(async (_key: string) => undefined);
   const result = await renderLocalLook(
@@ -115,7 +116,7 @@ it('prepares fonts and images only for the selected frame and its layout depende
   );
   expect(result.ok).toBe(true);
   expect(ensureResident).toHaveBeenCalledOnce();
-  expect(preparedNodes).toEqual([['hero', 'title']]);
+  expect(preparedFamilies).toEqual([['Hero Font']]);
   expect(faces.mock.calls.map(([family]) => family)).toEqual(['Hero Font']);
   expect(images).not.toHaveBeenCalled();
 });
@@ -732,6 +733,24 @@ it('reports the final candidate layout and fitted pixels instead of measuring a 
     bounds: result.bounds,
     pixels: { x: 0, y: 0, width: 100, height: 40 },
   });
+});
+
+it('reports overlapping roots from settled geometry without another document action', async () => {
+  const actions = vi.spyOn(WorkspaceActionRunner.prototype, 'run');
+  try {
+    const result = await renderLocalLook(request(
+      `<Frame id="outer" x={30} y={40} w={100} h={100} layout="column" padding={0} gap={0}>
+        <Rect id="before" w={20} h={30} ${RED} />
+        <Rect id="nested" x={0} y={0} w={20} h={20} ${RED} />
+      </Frame>`, ['outer', 'nested']),
+      { provider: fixedGlyphProvider, rasterizer: fakeRasterizer().rasterizer, images: async () => undefined, fonts: noFonts },
+    );
+    if (!result.ok) throw new Error(result.detail);
+    expect(result.roots.find(({ id }) => id === 'nested')?.bounds).toEqual({ x: 30, y: 70, width: 20, height: 20 });
+    expect(actions.mock.calls.map(([label]) => label)).not.toContain('Local look final geometry');
+  } finally {
+    actions.mockRestore();
+  }
 });
 
 it('keeps adjacent auto-layout sections separated in one look', async () => {

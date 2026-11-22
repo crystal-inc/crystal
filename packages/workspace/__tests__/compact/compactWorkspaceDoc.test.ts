@@ -128,11 +128,32 @@ describe('WorkspaceDoc on the compact store', () => {
     await doc.destroy();
   });
 
+  it('reopens and edits the leaf of a deeply nested compact workspace snapshot', async () => {
+    const depth = 1024;
+    const doc = await WorkspaceTesting.openCompact({ workspaceId: 'deep-compact' });
+    const page = doc.getPages()[0]!;
+    await doc.atomic('Nest frames', () => {
+      for (let i = 0; i < depth; i++) page.sceneGraph.addNode(node('frame', String(i)), i === 0 ? null : String(i - 1));
+    });
+    const clone = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+    try {
+      const graph = clone.getPage(page.id)!.sceneGraph;
+      const leaf = String(depth - 1);
+      expect(graph.getDescendants('0').at(-1)?.id).toBe(leaf);
+      await clone.atomic('Move innermost frame', () => graph.updateComponent(leaf, 'transform', { x: 21 }));
+      expect(graph.getNode(leaf)?.components.transform.x).toBe(21);
+      expect(graph.getNode(leaf)?.parentId).toBe(String(depth - 2));
+    } finally {
+      await clone.destroy();
+      await doc.destroy();
+    }
+  }, 30_000);
+
   it('revision moves with edits and stays put across an acknowledgement', async () => {
     const doc = await WorkspaceTesting.openCompact({ workspaceId: 'c7' });
     await flush();
     const seen: string[] = [];
-    const stop = doc.subscribeRevision((revision) => seen.push(revision));
+    const stop = doc.subscribeRevision(() => seen.push(doc.getRevision()));
     const before = doc.getRevision();
     doc.getPages()[0]!.sceneGraph.addNode(rect('a'));
     const edited = doc.getRevision();

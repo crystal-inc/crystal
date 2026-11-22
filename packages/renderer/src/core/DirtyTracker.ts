@@ -46,6 +46,7 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
 export class DirtyTracker {
   private pollDepth = 0;
   private _nodes = new Set<string>();
+  private readonly pendingFontText = new Set<string>();
   /**
    * Accumulates the engine's per-node touched component keys across polls,
    * unioned until the next `flush()`. Mirrors `_nodes` but only carries
@@ -339,10 +340,25 @@ export class DirtyTracker {
       : exclusive
         ? this._transformPositionOnly
         : new Map(this._transformPositionOnly);
+    // The resource channel already invalidated these paragraphs in render-core.
+    // Keep ordinary edits (including opaque adds, editing and overlay changes)
+    // authoritative when they arrive in the same frame.
+    let fontOnlyNodes: Set<string> | undefined;
+    for (const id of this.pendingFontText) {
+      if (nodes.has(id)) {
+        nodeTouches.get(id)?.add('text');
+      } else {
+        nodes.add(id);
+        if (!fullSync) nodeTouches.set(id, new Set(['text']));
+        (fontOnlyNodes ??= new Set()).add(id);
+      }
+    }
+    this.pendingFontText.clear();
     const overlayOnlyNodes = fullSync
       ? undefined
       : [...this._overlayNodes].filter((id) => !this._sourceNodes.has(id));
     const flags: DirtyFlags = {
+      ...(fontOnlyNodes ? { fontOnlyNodes } : {}),
       ...(overlayOnlyNodes?.length
         ? { overlayOnlyNodes: new Set(overlayOnlyNodes) }
         : {}),
@@ -403,6 +419,7 @@ export class DirtyTracker {
   hasPending(): boolean {
     return (
       this._nodes.size > 0 ||
+      this.pendingFontText.size > 0 ||
       this._viewport ||
       this._selection ||
       this._background ||
@@ -411,6 +428,11 @@ export class DirtyTracker {
       this._tokens ||
       this._presence
     );
+  }
+
+  markFontText(id: string): void {
+    this.pendingFontText.add(id);
+    this._sourceNodes.add(id);
   }
 
   markNodeComponents(

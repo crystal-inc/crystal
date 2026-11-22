@@ -3,7 +3,8 @@ import { asPureReference } from '@repo/engine/tokens';
 import { lowerRichTextReferences } from './richTextReferences';
 import { fillsFromAttrValue, fillsToAttrValue } from '../model/attrs';
 import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
-import { canonicalNumber, canonicalizeValue } from '../model/numbers';
+import { canonicalizeAttributeValue } from '../model/numbers';
+import { SILENT_PRECISION, type PrecisionPolicy } from '../model/precision';
 import { readTag } from './tokenizer';
 import { escapeText, printAttrValue, unescapeText } from './values';
 
@@ -99,14 +100,14 @@ function marksEqual(a: Mark[] | undefined, b: Mark[] | undefined): boolean {
   return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 }
 
-function canonicalMarks(marks: unknown): Mark[] | undefined {
+function canonicalMarks(marks: unknown, policy: PrecisionPolicy): Mark[] | undefined {
   if (!Array.isArray(marks) || marks.length === 0) return undefined;
   const out = (marks as { type: string; attrs?: Record<string, unknown> }[])
     .filter((m) => (MARK_ORDER as readonly string[]).includes(m.type))
     .map((m) => ({
       type: m.type,
       attrs: {
-        value: canonicalizeValue((m.attrs?.value ?? null) as CrystalAttrValue),
+        value: canonicalizeAttributeValue((m.attrs?.value ?? null) as CrystalAttrValue, policy.forTextFormat(m.type)),
         tokenRef: m.type === 'fills' ? null : (m.attrs?.tokenRef as string | null | undefined) ?? null,
       },
     }))
@@ -118,7 +119,7 @@ function canonicalMarks(marks: unknown): Mark[] | undefined {
   return out.length ? out : undefined;
 }
 
-function canonicalRuns(content: unknown): Run[] | undefined {
+function canonicalRuns(content: unknown, policy: PrecisionPolicy): Run[] | undefined {
   if (!Array.isArray(content)) return undefined;
   const runs: Run[] = [];
   for (const raw of content as {
@@ -128,7 +129,7 @@ function canonicalRuns(content: unknown): Run[] | undefined {
   }[]) {
     if (raw.type !== 'text' || typeof raw.text !== 'string' || raw.text === '')
       continue;
-    const marks = canonicalMarks(raw.marks);
+    const marks = canonicalMarks(raw.marks, policy);
     const last = runs[runs.length - 1];
     if (last && marksEqual(last.marks, marks)) last.text += raw.text;
     else
@@ -144,7 +145,7 @@ function canonicalRuns(content: unknown): Run[] | undefined {
 function canonicalParagraph(raw: {
   attrs?: Record<string, unknown>;
   content?: unknown;
-}): Paragraph {
+}, policy: PrecisionPolicy): Paragraph {
   const attrs = raw.attrs ?? {};
   const paragraph: Paragraph = {
     type: 'paragraph',
@@ -154,16 +155,16 @@ function canonicalParagraph(raw: {
           ? attrs.textAlign
           : PARAGRAPH_DEFAULTS.textAlign,
       paragraphSpacing:
-        typeof attrs.paragraphSpacing === 'number' ? canonicalNumber(attrs.paragraphSpacing) : 0,
+        typeof attrs.paragraphSpacing === 'number' ? canonicalizeAttributeValue(attrs.paragraphSpacing, policy.forTextFormat('paragraphSpacing')) : 0,
       paragraphIndent:
-        typeof attrs.paragraphIndent === 'number' ? canonicalNumber(attrs.paragraphIndent) : 0,
+        typeof attrs.paragraphIndent === 'number' ? canonicalizeAttributeValue(attrs.paragraphIndent, policy.forTextFormat('paragraphIndent')) : 0,
       ...(attrs.textWrapStrategy === 'balance' ||
       attrs.textWrapStrategy === 'pretty'
         ? { textWrapStrategy: attrs.textWrapStrategy }
         : {}),
     },
   };
-  const content = canonicalRuns(raw.content);
+  const content = canonicalRuns(raw.content, policy);
   if (content) paragraph.content = content;
   return paragraph;
 }
@@ -172,8 +173,8 @@ function canonicalBlock(raw: {
   type: string;
   attrs?: Record<string, unknown>;
   content?: unknown;
-}): Block | null {
-  if (raw.type === 'paragraph') return canonicalParagraph(raw);
+}, policy: PrecisionPolicy): Block | null {
+  if (raw.type === 'paragraph') return canonicalParagraph(raw, policy);
   if (raw.type === 'bullet_list' || raw.type === 'ordered_list') {
     const items: ListItem[] = [];
     for (const item of (Array.isArray(raw.content) ? raw.content : []) as {
@@ -185,7 +186,7 @@ function canonicalBlock(raw: {
       const blocks = (
         (Array.isArray(item.content) ? item.content : []) as { type: string }[]
       )
-        .map(canonicalBlock)
+        .map(block => canonicalBlock(block, policy))
         .filter((b): b is Block => b !== null);
       if (blocks.length === 0 || blocks[0]!.type !== 'paragraph')
         blocks.unshift({ type: 'paragraph', attrs: { ...PARAGRAPH_DEFAULTS } });
@@ -198,7 +199,7 @@ function canonicalBlock(raw: {
               : null,
           listSpacing:
             typeof item.attrs?.listSpacing === 'number'
-              ? canonicalNumber(item.attrs.listSpacing)
+              ? canonicalizeAttributeValue(item.attrs.listSpacing, policy.forTextFormat('listSpacing'))
               : 0,
         },
         content: blocks,
@@ -219,7 +220,7 @@ function canonicalBlock(raw: {
       : {
           type: 'ordered_list',
           attrs: {
-            order: typeof raw.attrs?.order === 'number' ? canonicalNumber(raw.attrs.order) : 1,
+            order: typeof raw.attrs?.order === 'number' ? canonicalizeAttributeValue(raw.attrs.order, policy.forTextFormat('order')) : 1,
           },
           content: items,
         };
@@ -229,11 +230,15 @@ function canonicalBlock(raw: {
 
 /** Canonical numeric precision, defaults and mark order; merges identical runs and drops empty `content`. */
 export function canonicalizeTextDoc(doc: unknown): CrystalTextDoc {
+  return canonicalizeNodeText(doc);
+}
+
+export function canonicalizeNodeText(doc: unknown, policy: PrecisionPolicy = SILENT_PRECISION): CrystalTextDoc {
   const raw = (doc ?? {}) as { content?: unknown };
   const blocks = (
     (Array.isArray(raw.content) ? raw.content : []) as { type: string }[]
   )
-    .map(canonicalBlock)
+    .map(block => canonicalBlock(block, policy))
     .filter((b): b is Block => b !== null);
   if (blocks.length === 0) return emptyTextDoc();
   return { type: 'doc', content: blocks } as CrystalTextDoc;

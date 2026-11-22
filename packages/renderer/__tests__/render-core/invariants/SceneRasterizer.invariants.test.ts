@@ -134,6 +134,12 @@ it.prop([resourceBytesArb, selectedRootOrderArb], { numRuns: 100 })(
     const input = {
       ...request,
       selection: { rootIds: [...rootIds] },
+      // A transported resource bundle belongs to the request. The codec can
+      // share an in-process bundle it has already validated and frozen.
+      materialization: {
+        ...request.materialization,
+        resources: structuredClone(request.materialization.resources),
+      },
     };
     const before = JSON.stringify(input);
 

@@ -1,5 +1,6 @@
 import type { SceneGraphLike, SceneGraphsByPage } from '@repo/engine/scene';
 import type { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
+import type { WorkspaceSceneView } from '../design-document/WorkspaceSceneView';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
@@ -18,7 +19,7 @@ interface WorkspaceMutationScope {
 
 /** @internal Action runners and atomic document reconciliation own the scope lifecycle. */
 export function createWorkspaceMutationContext(
-  doc: WorkspaceDoc,
+  doc: WorkspaceSceneView & Pick<WorkspaceDoc, 'tokenStore' | 'tokenThemeStore'>,
 ): WorkspaceMutationScope {
   const contextId = devTraceId('mutation-context');
   devTrace('mutation-context.created', () => ({

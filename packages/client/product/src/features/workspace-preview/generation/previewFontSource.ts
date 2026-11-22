@@ -1,20 +1,12 @@
 import {
   getAllRegistered,
+  getRegisteredAllSubsets,
   isBundledFont,
   isCodepointCovered,
   onFontRegistered,
 } from '@repo/renderer';
 import type { CandidateResourceDigestV1 } from '@repo/engine/serialization';
-import {
-  fontTupleKey,
-  scanDocFontUsages,
-  type UsedFontUsage,
-} from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
-
-export interface PreviewFontPage {
-  readonly sceneGraph: Pick<SceneGraphLike, 'getAllNodes'>;
-}
+import type { UsedFontUsage } from '@repo/engine/nodes';
 import type { PreviewFontResource } from './types';
 import {
   ensureFontsResident,
@@ -31,7 +23,7 @@ import {
 export interface PreviewFontSource {
   /** Best effort — a face that cannot be loaded falls back to a bundled one. */
   ensureResident(
-    page: PreviewFontPage,
+    usages: readonly UsedFontUsage[],
     options?: Readonly<{ signal: AbortSignal }>,
   ): Promise<void>;
   /** Every resident physical face for one logical tuple. */
@@ -57,14 +49,6 @@ interface PreviewFontFace {
  * loading strategy costs.
  */
 type EditorPreviewFontSource = PreviewFontSource & {
-  /**
-   * `ensureResident` for usages already scanned elsewhere — a page preview
-   * worker scans its own replica and asks only for what its text draws.
-   */
-  ensureUsagesResident(
-    usages: readonly UsedFontUsage[],
-    options?: Readonly<{ signal: AbortSignal }>,
-  ): Promise<void>;
   /** Exact resident body identified by its authoritative transport digest. */
   findByDigest(digest: CandidateResourceDigestV1): Readonly<{
     digest: CandidateResourceDigestV1;
@@ -88,15 +72,7 @@ type EditorPreviewFontSource = PreviewFontSource & {
 };
 
 export const editorPreviewFontSource: EditorPreviewFontSource = {
-  ensureResident(page, options) {
-    // One scan of the cloned page's text answers both waits; the clone does
-    // not change in between.
-    return editorPreviewFontSource.ensureUsagesResident(
-      scanDocFontUsages(page.sceneGraph),
-      options,
-    );
-  },
-  async ensureUsagesResident(usages, options) {
+  async ensureResident(usages, options) {
     const signal = options?.signal;
     const aborted = () => new Error('Preview font residency was aborted');
     const wait = <T>(work: Promise<T>): Promise<T> => {
@@ -118,8 +94,19 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
         );
       });
     };
+    signal?.throwIfAborted();
     const loader = getSharedFontLoader();
-    await wait(ensureFontsResident(usages, loader));
+    // A preview or agent measures the active editor face. Reopening its cached
+    // binary can replace that face and invalidate layout across the canvas.
+    const missing = usages.filter(
+      (font) =>
+        editorPreviewFontSource.findCanonicalDigest(
+          font.family,
+          font.weight,
+          font.italic,
+        ) === null,
+    );
+    if (missing.length) await wait(ensureFontsResident(missing, loader));
 
     // The canonical/eager face is not enough for scripts hosted in deferred
     // Fontsource subsets. Preview baking has no live editor observer of its
@@ -153,11 +140,7 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
     await wait(Promise.all(loads));
   },
   findAll(family, weight, italic) {
-    const key = fontTupleKey(family, weight, italic);
-    return getAllRegistered()
-      .filter(
-        (font) => fontTupleKey(font.family, font.weight, font.italic) === key,
-      )
+    return getRegisteredAllSubsets(family, weight, italic)
       .map((font) => ({
         bytes: new Uint8Array(font.buffer.slice(0)),
         ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
@@ -185,16 +168,10 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
     return font === undefined ? null : { digest, buffer: font.buffer };
   },
   findCanonicalDigest(family, weight, italic) {
-    const key = fontTupleKey(family, weight, italic);
-    const font = getAllRegistered().find(
-      (candidate) =>
-        candidate.subsetTag === undefined &&
-        fontTupleKey(candidate.family, candidate.weight, candidate.italic) ===
-          key,
+    const font = getRegisteredAllSubsets(family, weight, italic).find(
+      (face) => face.subsetTag === undefined,
     );
-    return font === undefined
-      ? null
-      : (`sha256:${font.hash}` as CandidateResourceDigestV1);
+    return font ? `sha256:${font.hash}` : null;
   },
   subscribeCanonicalRegistrations(listener) {
     return onFontRegistered((font) => {

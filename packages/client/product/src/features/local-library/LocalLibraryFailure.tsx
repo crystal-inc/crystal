@@ -1,11 +1,16 @@
-import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useState, useSyncExternalStore } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { AlertCircle } from '@repo/ui-kit/icons';
-import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
-import { getClientHost } from '@/platform';
+import {
+  getLocalWorkspaceCatalogBinding,
+  type WorkspaceDoc,
+  type WorkspaceRef,
+} from '@repo/workspace';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { createLocalDocumentRecovery } from './localDocumentRecovery';
+import { reportMissingRecoveryImages } from './reportMissingRecoveryImages';
+import { saveLocalRecovery } from './saveLocalRecovery';
+
 export function localFailureMessage(error: Error): string {
   let cause: unknown = error;
   const seen = new Set<unknown>();
@@ -118,14 +123,14 @@ export function LocalLibraryFailure({
       error={error}
       retry={() => doc.flushPersistence()}
       recover={async () => {
-        const bytes = await createLocalDocumentRecovery(doc, reference);
-        const result = await getClientHost().files.save(
-          bytes,
-          'Recovered file.crystal-recovery',
-          'application/x-crystal-recovery',
+        const file = await createLocalDocumentRecovery(doc, reference);
+        reportMissingRecoveryImages(
+          await saveLocalRecovery(
+            file,
+            'Recovered file.crystal-recovery',
+            'application/x-crystal-recovery',
+          ),
         );
-        if (result === 'failed')
-          throw Error('Recovery copy could not be written');
       }}
     />
   );

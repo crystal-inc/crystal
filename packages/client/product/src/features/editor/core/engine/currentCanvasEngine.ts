@@ -17,6 +17,7 @@ export interface CanvasEngineResetPort {
   readonly sceneReveal?: SceneRevealPort;
   readonly canvasAnimations?: CanvasAnimationPort;
   waitForImageAsset?(src: string): Promise<boolean> | null;
+  getLoadedImageBytes?(src: string): Uint8Array | undefined;
   readonly containerLabels?: ContainerLabelSource;
   readonly eyedropper?: CanvasEyedropperPort;
   readonly dropFiles?: ClipboardHandler['dropFiles'];

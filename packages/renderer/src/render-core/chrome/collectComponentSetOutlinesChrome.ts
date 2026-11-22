@@ -71,31 +71,52 @@ export function collectComponentSetOutlines(
  */
 export function updateComponentSetOutlines(
   previous: ComponentSetOutlines,
-  changedIds: ReadonlySet<string>,
+  changedIds: ReadonlySet<string> | ReadonlyMap<string, unknown>,
   inputs: OutlineInputs,
+  /**
+   * A gesture preview moves nodes without adding, removing or retyping one, so
+   * its ids need no structural check, and an id the graph does not hold (a
+   * preview of a node removed since) places nothing.
+   */
+  { previewOnly = false }: { previewOnly?: boolean } = {},
 ): ComponentSetOutlines | null {
   const { graph } = inputs;
   const stale = new Set<string>();
-  for (const id of changedIds) {
+  // Each ancestor is visited once however many changed nodes share it, so
+  // this costs the changed ids plus their distinct ancestry, never a set's
+  // whole subtree.
+  const walked = new Set<string>();
+  for (const id of changedIds.keys()) {
     const node = graph.getNode(id);
-    if (!node) return null;
-    if (hasComponent(node, 'componentSet') !== previous.has(id)) return null;
+    if (!node) {
+      if (previewOnly) continue;
+      return null;
+    }
+    if (
+      !previewOnly &&
+      hasComponent(node, 'componentSet') !== previous.has(id)
+    )
+      return null;
     // A set above the change: its variants (and so its fit) may have moved.
     for (
-      let parentId = node.parentId, depth = 0;
-      parentId !== null && depth < 1024;
-      parentId = graph.getNode(parentId)?.parentId ?? null, depth += 1
-    )
+      let parentId = node.parentId;
+      parentId !== null && !walked.has(parentId);
+      parentId = graph.getNode(parentId)?.parentId ?? null
+    ) {
+      walked.add(parentId);
       if (previous.has(parentId)) stale.add(parentId);
+    }
   }
   // A set at or below the change: its world placement may have moved.
   for (const setId of previous.keys()) {
     if (stale.has(setId)) continue;
+    const seen = new Set<string>();
     for (
-      let id: string | null = setId, depth = 0;
-      id !== null && depth < 1024;
-      id = graph.getNode(id)?.parentId ?? null, depth += 1
+      let id: string | null = setId;
+      id !== null && !seen.has(id);
+      id = graph.getNode(id)?.parentId ?? null
     ) {
+      seen.add(id);
       if (changedIds.has(id)) {
         stale.add(setId);
         break;

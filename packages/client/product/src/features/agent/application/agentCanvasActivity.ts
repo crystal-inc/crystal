@@ -80,7 +80,7 @@ export interface AgentCanvasActivityStore {
   dispose(): void;
 }
 
-const receiptKey = (r: CanvasCommitReceipt) =>
+export const canvasReceiptKey = (r: CanvasCommitReceipt) =>
   `${r.generation}:${r.serverSequence}:${r.stateHash}`;
 const LIMIT = 128;
 const CANVAS_LIFECYCLE_KINDS = new Set<AgentSessionEvent['payload']['kind']>([
@@ -383,14 +383,14 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
             animate: true,
           };
           retireWorking(owner, payload.activityId);
-          if (applied.has(receiptKey(payload.receipt)))
+          if (applied.has(canvasReceiptKey(payload.receipt)))
             activities.set(effect.key, {
               ...effect,
-              targets: applied.get(receiptKey(payload.receipt))?.targets,
+              targets: applied.get(canvasReceiptKey(payload.receipt))?.targets,
               nodeIds: [
                 ...new Set([
                   ...effect.nodeIds,
-                  ...(applied.get(receiptKey(payload.receipt))?.nodeIds ?? []),
+                  ...(applied.get(canvasReceiptKey(payload.receipt))?.nodeIds ?? []),
                 ]),
               ].slice(0, 4096),
             });
@@ -429,7 +429,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       if (disposed) return;
       if (superseded(receipt)) return;
       latestReceipt = receipt;
-      applied.set(receiptKey(receipt), receipt);
+      applied.set(canvasReceiptKey(receipt), receipt);
       for (const [key, effect] of pending) {
         if (effect.receipt && superseded(effect.receipt)) {
           pending.delete(key);
@@ -437,7 +437,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
         }
         if (
           effect.receipt &&
-          receiptKey(effect.receipt) === receiptKey(receipt)
+          canvasReceiptKey(effect.receipt) === canvasReceiptKey(receipt)
         ) {
           pending.delete(key);
           const run = runs.get(effect.owner);

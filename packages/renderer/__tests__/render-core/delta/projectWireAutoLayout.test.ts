@@ -76,6 +76,29 @@ describe('projectWireAutoLayout', () => {
       );
   });
 
+  it('bounds an oscillating row independently of unrelated settled containers', () => {
+    const { graph, ids } = alternatingLayoutScene();
+    const stable = Array.from({ length: 128 }, () =>
+      createNode('frame', {
+        children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+    );
+    try {
+      graph.batchUpdate(() => {
+        for (const node of stable) graph.addNode(node);
+      });
+      const projection = projectWireAutoLayout(
+        inputs(graph, [...ids, ...stable.map((node) => node.id)]),
+        graph,
+        undefined,
+      );
+      expect(projection.converged).toBe(false);
+      expect(projection.passes).toBeLessThanOrEqual(18);
+    } finally {
+      graph.destroy();
+    }
+  });
+
   it('settles the same wrapped row once its Fill items keep a wrap basis', () => {
     const { graph, ids } = alternatingLayoutScene(118);
     const projection = projectWireAutoLayout(inputs(graph, ids), graph, undefined);

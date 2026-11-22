@@ -3,6 +3,7 @@ import {
   encodeAnimationInstances,
 } from '../animations/encodeAnimationInstances';
 import type { CanvasAnimationSnapshotInstance } from '../animations/types';
+import { frameGrowthSize, writeFrameGrowth } from './encodeFrameGrowth';
 import { ANIMATION_VERSION } from '../generated/deltaLayoutV2';
 import type { AutoLayoutCanvasQuad } from './autoLayoutCanvasGeometry';
 import {
@@ -456,6 +457,7 @@ export interface FlatAutoLayoutMark {
 
 /** Render-only, node-local wipe; absent from scene deltas, export and snapshots. */
 export interface FlatSceneReveal {
+  heightTransition?: import('../SceneReveal').FrameHeightTransition;
   id: number;
   clip: number;
   opacity: number;
@@ -529,8 +531,9 @@ const encodeTextBytes: ChromeTextBytes = (text) => utf8Encoder.encode(text);
 export function measureChrome(
   state: FlatChromeState,
   textBytes: ChromeTextBytes = encodeTextBytes,
+  growthSize = frameGrowthSize(state),
 ): number {
-  let size = CHROME_HEADER_SIZE;
+  let size = CHROME_HEADER_SIZE + growthSize;
   size += measureAnimationInstances(state.animations ?? []);
   size += (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE;
   size += state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
@@ -569,6 +572,7 @@ export function encodeChrome(
   off: number,
   state: FlatChromeState,
   textBytes: ChromeTextBytes = encodeTextBytes,
+  growthSize = frameGrowthSize(state),
 ): number {
   const start = off;
 
@@ -646,7 +650,7 @@ export function encodeChrome(
     assertU16Count(state.sceneReveals?.length ?? 0, 'chrome scene reveal'),
     true,
   );
-  let flags = 0;
+  let flags = growthSize ? CHROME_HEADER_FLAGS.HAS_FRAME_GROWTH : 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
   if (state.hover?.usesComponentAccent)
@@ -745,6 +749,7 @@ export function encodeChrome(
   // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
+    growthSize +
     measureAnimationInstances(state.animations ?? []) +
     (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE +
     state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE +
@@ -998,6 +1003,7 @@ export function encodeChrome(
   }
 
   off = encodeAnimationInstances(view, off, state.animations ?? []);
+  if (growthSize) off = writeFrameGrowth(view, off, state);
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).
   void start;
@@ -1009,10 +1015,11 @@ export function serializeChrome(
   state: FlatChromeState,
   textBytes: ChromeTextBytes = encodeTextBytes,
 ): Uint8Array {
-  const size = measureChrome(state, textBytes);
+  const growthSize = frameGrowthSize(state);
+  const size = measureChrome(state, textBytes, growthSize);
   const buf = new ArrayBuffer(size);
   const view = new DataView(buf);
-  const end = encodeChrome(view, 0, state, textBytes);
+  const end = encodeChrome(view, 0, state, textBytes, growthSize);
   if (end !== size) {
     throw new Error(`chrome encode wrote ${end} bytes, expected ${size}`);
   }

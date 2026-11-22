@@ -305,7 +305,17 @@ fn camera_and_modifier_continuity_preserves_pixels_and_avoids_churn() {
         }
         state.render(0., &InstantClock::new());
         assert_eq!(state.pool.scene_revision(), scene);
-        assert_unrediscovered_survival(&state);
+        if round == 0 {
+            // The pan keeps the same ordered consumers and root visibility.
+            // Completed discovery stays current, including under pressure.
+            assert!(state.resource_needs.complete);
+            assert!(state.resource_needs.images.iter().any(|need| need.asset == 77));
+            assert!(state.assets.get(&77).unwrap().gpu_texture.is_some());
+            assert_eq!(state.last_eviction.images, 0);
+            assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
+        } else {
+            assert_unrediscovered_survival(&state);
+        }
     }
     drop(pinned);
     settle(&mut state);
@@ -552,7 +562,17 @@ fn newly_discovered_current_asset_is_protected() {
         .current_image_assets()
         .any(|id| id == 78));
     assert!(state.assets.get(&78).unwrap().gpu_texture.is_some());
-    assert!(state.assets.get(&78).unwrap().last_used < state.frame_counter);
+    // Visible assets are stamped before the upload deadline, even when the
+    // frame has no upload budget.
+    assert_eq!(state.assets.get(&78).unwrap().last_used, state.frame_counter);
+    assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
+
+    // Keep pressure pinned. Once both users leave the interest region, the
+    // same resident texture must become eligible for eviction.
+    state.set_viewport(-6000., 0., 1., 512., 512., 1.);
+    state.render(0., &InstantClock::new());
+    assert!(!state.resource_needs.current_image_assets().any(|id| id == 78));
+    assert!(state.assets.get(&78).unwrap().gpu_texture.is_none());
     drop(pressure);
 }
 

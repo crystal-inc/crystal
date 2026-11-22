@@ -1,22 +1,24 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 
 describe('development hot reload of shared workspace modules', () => {
   it.each(['native', 'web'])(
-    '%s invalidates edits outside its app root and publishes an update',
+    '%s publishes workspace edits and resolves newly created sibling modules',
     async (host) => {
-      const fixture = await realpath(
-        await mkdtemp(resolve(tmpdir(), 'crystal-hmr-')),
-      );
-      const file = resolve(fixture, 'shared.js');
-      const url = `/@fs${file}`;
       const root = resolve(__dirname, '../../..', host);
+      const fixture = await mkdtemp(resolve(root, '../../packages/hmr-fixture-'));
+      const source = resolve(fixture, 'src');
+      await mkdir(source);
+      const file = resolve(source, 'shared.js');
+      const url = `/@fs${file}`;
+      const consumer = resolve(source, 'consumer.ts');
+      const consumerUrl = `/@fs${consumer}`;
       const module = (value: string) =>
         `export const value = '${value}';\nif (import.meta.hot) import.meta.hot.accept();\n`;
       await writeFile(file, module('first-value'));
+      await writeFile(consumer, "export { value } from './sibling';");
       const server = await createServer({
         root,
         configFile: resolve(root, 'vite.config.ts'),
@@ -48,7 +50,7 @@ describe('development hot reload of shared workspace modules', () => {
           'first-value',
         );
         await vi.waitFor(() =>
-          expect(server.watcher.getWatched()[fixture]).toContain('shared.js'),
+          expect(server.watcher.getWatched()[source]).toContain('consumer.ts'),
         );
 
         await writeFile(file, module('second-value'));
@@ -68,6 +70,25 @@ describe('development hot reload of shared workspace modules', () => {
               expect.objectContaining({ path: url }),
             ]),
           }),
+        );
+
+        await expect(server.transformRequest(consumerUrl)).rejects.toThrow(
+          'Failed to resolve import "./sibling"',
+        );
+        const sibling = resolve(source, 'sibling.ts');
+        const added = vi.fn();
+        server.watcher.on('add', added);
+        await writeFile(sibling, module('new-sibling'));
+        await vi.waitFor(() =>
+          expect(added.mock.calls.some(([file]) => file === sibling)).toBe(true),
+        );
+        await vi.waitFor(
+          async () => {
+            expect((await server.transformRequest(consumerUrl))?.code).toContain(
+              'sibling.ts',
+            );
+          },
+          { timeout: 2000 },
         );
       } finally {
         await server.close();

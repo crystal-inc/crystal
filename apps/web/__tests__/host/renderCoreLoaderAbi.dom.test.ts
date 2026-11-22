@@ -78,6 +78,8 @@ function fakeModule(
     _set_phantom_check: vi.fn(),
     _register_asset: vi.fn(),
     _register_animation_clip: vi.fn(),
+    _supports_animation_instance_transitions: vi.fn(() => 1),
+    _supports_frame_growth: vi.fn(() => 1),
     _needs_animation_frame: vi.fn(() => 0),
     _register_asset_rgba: vi.fn(),
     _unregister_asset: vi.fn(),
@@ -612,10 +614,30 @@ describe('animation resource ABI', () => {
     await expect(load(fake, canvas)).rejects.toThrow('animation resource ABI');
     expect(getContext).not.toHaveBeenCalled();
   });
+  it('falls back to host sampling with an older instance decoder', async () => {
+    const fake = fakeModule();
+    Reflect.deleteProperty(
+      fake.module,
+      '_supports_animation_instance_transitions',
+    );
+    const loaded = await load(fake, canvasWith(context()).canvas);
+    expect(loaded.supportsAnimationInstanceTransitions).toBe(false);
+    loaded.teardown();
+  });
+  it('keeps frame growth host-sampled when only instance tracks are supported', async () => {
+    const fake = fakeModule();
+    Reflect.deleteProperty(fake.module, '_supports_frame_growth');
+    const loaded = await load(fake, canvasWith(context()).canvas);
+    expect(loaded.supportsAnimationInstanceTransitions).toBe(true);
+    expect(loaded.supportsFrameGrowth).toBe(false);
+    loaded.teardown();
+  });
   it('copies animation bytes, invokes the export and releases heap memory', async () => {
     const fake = fakeModule();
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
+    expect(loaded.supportsAnimationInstanceTransitions).toBe(true);
+    expect(loaded.supportsFrameGrowth).toBe(true);
     loaded.registerAnimationClip(7, new Uint8Array([1, 2, 3]));
     expect(fake.module._register_animation_clip).toHaveBeenCalledWith(
       7,

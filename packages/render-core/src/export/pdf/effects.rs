@@ -6,28 +6,28 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use skia_safe::{Matrix, Rect};
+use skia_safe::Matrix;
 
 use super::report::PdfExportError;
 
 #[cfg(test)]
 use crate::delta::generated_layout_v2::SECTION_BIT_FILLS;
 use crate::render::effects::{
-    body_painted_outset_per_side, degrades_in_pdf, requires_pdf_raster,
-    subtree_effect_outset_per_side,
+    degrades_in_pdf, requires_pdf_raster,
 };
 use crate::render::text::{
-    effective_layout_box, override_text_data, text_paint_extent, text_stroke, CachedText,
+    effective_layout_box, override_text_data, text_stroke, CachedText,
     OccurrenceTextLayoutKey, OccurrenceTextSource, TextLayoutProvider,
 };
-use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
+use crate::render::subtree_paint_bounds::SubtreePaintBounds;
+use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::resource_accounting::{
     prop_values_payload_bytes, PayloadMeasureCursor, PayloadMeasureStep,
 };
 use crate::scene::shape::{InstanceNodeOverride, Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
-    local_affine, Aabb, SceneWalk, SceneWalkBudget, SceneWalkEvent, SceneWalkOptions, ShapeSource,
+    Aabb, SceneWalkBudget, ShapeSource,
     ROOT_PARENT, SCENE_WALK_VISIT_LIMIT,
 };
 
@@ -1386,7 +1386,7 @@ pub fn effect_subtree_island_geometry(
 /// Production builds this once over the override-applied projection, then every
 /// island lookup is O(1); target count can no longer multiply subtree-walk work.
 pub struct EffectSubtreeBoundsPlan {
-    bounds: HashMap<u32, Option<Aabb>>,
+    bounds: SubtreePaintBounds,
     limitations: HashMap<u32, LimitationNode>,
     visits: usize,
 }
@@ -1404,114 +1404,18 @@ impl EffectSubtreeBoundsPlan {
         roots: &[u32],
         text_layout: &dyn TextLayoutProvider,
     ) -> Option<Self> {
-        let mut bounds: HashMap<u32, Option<Aabb>> = HashMap::new();
-        let mut limitations: HashMap<u32, LimitationNode> = HashMap::new();
-        let mut walk = SceneWalk::new(
-            pool,
-            roots,
-            SceneWalkOptions {
-                follow_instance_variants: true,
-                visible_only: true,
-            },
-        );
-        while let Some(event) = walk.next_event().ok()? {
-            let SceneWalkEvent::Exit(nid) = event else {
-                continue;
-            };
-            let Some(shape) = pool.get(nid) else {
-                continue;
-            };
-            let eff = modifiers.effective_local(shape);
-            let reach = body_painted_outset_per_side(shape);
-            let [left, top, right, bottom] = reach;
-            // A text node's body is the region it PAINTS, in four directions —
-            // the same `text_paint_extent` the tile index and the cull cover, so
-            // an island planned here cannot be narrower than the region the
-            // renderer would have painted into it.
-            let [body_l, body_t, body_r, body_b] =
-                if matches!(shape.kind, crate::scene::shape::Kind::Text) {
-                    text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
-                } else {
-                    [0.0, 0.0, eff.w, eff.h]
-                };
-            let mut union = valid_aabb(Aabb {
-                x: body_l - left,
-                y: body_t - top,
-                w: (body_r - body_l) + left + right,
-                h: (body_b - body_t) + top + bottom,
+        let mut limitations = HashMap::new();
+        let bounds = SubtreePaintBounds::build(pool, modifiers, roots, text_layout, |shape| {
+            let edges = pool.children_of(shape.id).iter().copied()
+                .chain(shape.instance_variant.filter(|_| matches!(shape.kind, Kind::Instance)))
+                .filter(|id| limitations.contains_key(id))
+                .collect();
+            limitations.insert(shape.id, LimitationNode {
+                backdrop: shape.effects.iter().any(|e| e.visible && degrades_in_pdf(e)),
+                edges,
             });
-            let descendant_clip = (matches!(shape.kind, crate::scene::shape::Kind::Frame)
-                && shape.clip_content)
-                .then_some(Aabb {
-                    x: 0.0,
-                    y: 0.0,
-                    w: eff.w,
-                    h: eff.h,
-                });
-            let backdrop = shape
-                .effects
-                .iter()
-                .any(|effect| effect.visible && degrades_in_pdf(effect));
-            let mut limitation_edges = Vec::new();
-
-            for &child in pool.children_of(nid) {
-                if limitations.contains_key(&child) {
-                    limitation_edges.push(child);
-                }
-                let Some(Some(child_bounds)) = bounds.get(&child).copied() else {
-                    continue;
-                };
-                let Some(child_shape) = pool.get(child) else {
-                    continue;
-                };
-                let child_local = local_affine(&modifiers.effective_local(child_shape));
-                let mapped = child_local.map_rect_aabb_ltrb(
-                    child_bounds.x,
-                    child_bounds.y,
-                    child_bounds.x + child_bounds.w,
-                    child_bounds.y + child_bounds.h,
-                );
-                let visible = descendant_clip
-                    .and_then(|clip| intersect_aabb(mapped, clip))
-                    .or_else(|| descendant_clip.is_none().then_some(mapped));
-                union = union_aabb(union, visible);
-            }
-
-            if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
-                if let Some(variant_id) = shape.instance_variant {
-                    if limitations.contains_key(&variant_id) {
-                        limitation_edges.push(variant_id);
-                    }
-                    if let (Some(Some(variant_bounds)), Some(variant)) =
-                        (bounds.get(&variant_id).copied(), pool.get(variant_id))
-                    {
-                        let local = modifiers.effective_local(variant);
-                        let variant_matrix =
-                            instance_source_pose_base_matrix(&local) * local_matrix(&local);
-                        union = union_aabb(union, map_matrix_aabb(&variant_matrix, variant_bounds));
-                    }
-                }
-            }
-
-            if let Some(mut subtree) = union {
-                let [left, top, right, bottom] = subtree_effect_outset_per_side(shape);
-                subtree.x -= left;
-                subtree.y -= top;
-                subtree.w += left + right;
-                subtree.h += top + bottom;
-                union = valid_aabb(subtree);
-            }
-            bounds.insert(nid, union);
-            limitations.insert(
-                nid,
-                LimitationNode {
-                    backdrop,
-                    edges: limitation_edges,
-                },
-            );
-        }
-
-        let visits = walk.visits();
+        })?;
+        let visits = bounds.visits;
         Some(Self {
             bounds,
             limitations,
@@ -1528,7 +1432,7 @@ impl EffectSubtreeBoundsPlan {
     ) -> Option<EffectIslandGeometry> {
         let root = pool.get(id)?;
         let root_local = local_matrix(&modifiers.effective_local(root));
-        let local_rect = self.bounds.get(&id).copied().flatten()?;
+        let local_rect = self.bounds.get(id)?;
         effect_island_geometry_for_rect(local_rect, &root_local, scale)
     }
 
@@ -1561,16 +1465,6 @@ impl EffectSubtreeBoundsPlan {
     }
 }
 
-fn map_matrix_aabb(matrix: &Matrix, bounds: Aabb) -> Option<Aabb> {
-    let (mapped, _) = matrix.map_rect(Rect::from_xywh(bounds.x, bounds.y, bounds.w, bounds.h));
-    valid_aabb(Aabb {
-        x: mapped.left,
-        y: mapped.top,
-        w: mapped.width(),
-        h: mapped.height(),
-    })
-}
-
 fn effect_island_geometry_for_rect(
     rect: Aabb,
     local: &Matrix,
@@ -1591,47 +1485,6 @@ fn effect_island_geometry_for_rect(
         dev_h,
         base,
         local_rect: (rect.x, rect.y, rect.w, rect.h),
-    })
-}
-
-fn valid_aabb(bounds: Aabb) -> Option<Aabb> {
-    (bounds.x.is_finite()
-        && bounds.y.is_finite()
-        && bounds.w.is_finite()
-        && bounds.h.is_finite()
-        && bounds.w > 0.0
-        && bounds.h > 0.0)
-        .then_some(bounds)
-}
-
-fn union_aabb(left: Option<Aabb>, right: Option<Aabb>) -> Option<Aabb> {
-    match (left, right) {
-        (None, bounds) | (bounds, None) => bounds,
-        (Some(a), Some(b)) => {
-            let x = a.x.min(b.x);
-            let y = a.y.min(b.y);
-            let right = (a.x + a.w).max(b.x + b.w);
-            let bottom = (a.y + a.h).max(b.y + b.h);
-            Some(Aabb {
-                x,
-                y,
-                w: right - x,
-                h: bottom - y,
-            })
-        }
-    }
-}
-
-fn intersect_aabb(left: Aabb, right: Aabb) -> Option<Aabb> {
-    let x = left.x.max(right.x);
-    let y = left.y.max(right.y);
-    let far_x = (left.x + left.w).min(right.x + right.w);
-    let far_y = (left.y + left.h).min(right.y + right.h);
-    valid_aabb(Aabb {
-        x,
-        y,
-        w: far_x - x,
-        h: far_y - y,
     })
 }
 

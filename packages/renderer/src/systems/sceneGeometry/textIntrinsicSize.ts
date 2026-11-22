@@ -20,6 +20,7 @@ import {
   type TextLayoutMetricsProvider,
   type TextLayoutMetricsRequest,
 } from '../../text-metrics/types';
+import { createCacheScope, type CacheScope } from '@repo/shared';
 
 /** The only writing mode currently implemented by the text pipeline. */
 const WRITING_MODE: WritingMode = 'horizontal-tb';
@@ -76,53 +77,56 @@ function layoutConstraintHeight(
   return textTruncation === 'ending' ? boxHeight : Number.POSITIVE_INFINITY;
 }
 
-/**
- * One node's last outcome: a measurement and the exact request it answered,
- * or a refusal because the document alone exceeds the per-request limit.
- */
-type CacheEntry = {
-  /**
-   * The component value the outcome was reached from. `SceneGraph` rebuilds a
-   * node's `text` slot whenever anything inside its document changes and
-   * shares the unchanged slot by reference otherwise, so meeting the SAME
-   * value again — at the same body revision — proves the document is the
-   * one already encoded.
-   */
-  readonly text: TextComponent;
-  /** `textBodyRevision` of the body the outcome was reached from. */
-  readonly bodyRevision: number;
-  readonly emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined;
-  /** The last revision a provider was asked about; `-1` before any. */
-  readonly revision: number;
-} & (
-  | {
-      readonly kind: 'measured';
-      readonly document: Uint8Array;
-      readonly constraintWidth: number;
-      readonly constraintHeight: number;
-      readonly metrics: TextLayoutMetrics;
-    }
-  | { readonly kind: 'refused'; readonly encodedBytes: number }
-);
-
-/** One synchronous pass may ask first for sizing and then for the same baseline. */
-interface PassCacheEntry {
-  readonly provider: TextLayoutMetricsProvider;
-  /** Keyed by node id: `(nodeId, bodyRevision)` names the exact body state. */
+/** The request inputs besides the box: what decides the encoded document. */
+interface DocumentKey {
+  /** `textBodyRevision` of the body: never reused across nodes, bodies or graphs. */
   readonly bodyRevision: number;
   readonly autoResize: TextComponent['autoResize'];
   readonly verticalAlign: TextComponent['verticalAlign'];
   readonly textTruncation: TextComponent['textTruncation'];
   readonly maxLines: TextComponent['maxLines'];
+  readonly emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined;
+}
+
+/**
+ * One node's last outcome: a measurement and the exact request it answered,
+ * or a refusal because the document alone exceeds the per-request limit. It
+ * holds plain values only, never the component or its live body.
+ */
+type CacheEntry = DocumentKey & {
+  /** The last revision a provider was asked about; `-1` before any. */
+  readonly revision: number;
+} & (
+    | {
+        readonly kind: 'measured';
+        readonly document: Uint8Array;
+        readonly constraintWidth: number;
+        readonly constraintHeight: number;
+        readonly metrics: TextLayoutMetrics;
+      }
+    | { readonly kind: 'refused'; readonly encodedBytes: number }
+  );
+
+/** One synchronous pass may ask first for sizing and then for the same baseline. */
+interface PassCacheEntry extends DocumentKey {
+  readonly provider: TextLayoutMetricsProvider;
   readonly constraintWidth: number;
   readonly constraintHeight: number;
-  readonly emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined;
   readonly metrics: TextLayoutMetrics;
 }
 
 /**
- * Per-provider measurement memory, keyed WEAKLY so a torn-down engine's cache
- * goes with it.
+ * Ceiling on remembered nodes per provider, evicting the least recently used.
+ * Sized above the text count of a large page so an interactive frame re-reads
+ * settled text from here; entries are small (one encoded document each).
+ */
+const MAX_CACHED_NODES = 16_384;
+
+/**
+ * Per-provider measurement memory. Owner: the provider (weakly keyed, so a
+ * torn-down engine's cache goes with it). Valid while the provider's fonts are
+ * unchanged — a font push clears it — and per entry while the document key
+ * and constraints match. Capacity: {@link MAX_CACHED_NODES}, LRU.
  *
  * Keying by provider rather than globally is what makes a cache hit sound: two
  * providers can legitimately answer the same payload differently (the fixture
@@ -130,7 +134,7 @@ interface PassCacheEntry {
  */
 const cachesByProvider = new WeakMap<
   TextLayoutMetricsProvider,
-  Map<string, CacheEntry>
+  { readonly scope: CacheScope; readonly entries: Map<string, CacheEntry> }
 >();
 
 /**
@@ -145,23 +149,50 @@ const passCachesByAdmission = new WeakMap<
   Map<string, PassCacheEntry>
 >();
 
-/**
- * Ceiling on remembered nodes per provider. A projection over a large document
- * visits every text node, and the entries hold an encoded document each; past
- * this the whole map is dropped rather than evicted one by one, since the only
- * cost of a miss is one re-measurement.
- */
-const MAX_CACHED_NODES = 4_096;
-
-function cacheFor(
-  provider: TextLayoutMetricsProvider,
-): Map<string, CacheEntry> {
+function cacheFor(provider: TextLayoutMetricsProvider): Map<string, CacheEntry> {
   let cache = cachesByProvider.get(provider);
   if (!cache) {
-    cache = new Map();
+    const scope = createCacheScope();
+    cache = { scope, entries: scope.boundedMap(MAX_CACHED_NODES) };
     cachesByProvider.set(provider, cache);
   }
-  return cache;
+  return cache.entries;
+}
+
+/** Remember `entry` as the most recently used. */
+function remember(
+  cache: Map<string, CacheEntry>,
+  nodeId: string,
+  entry: CacheEntry,
+): void {
+  cache.delete(nodeId);
+  cache.set(nodeId, entry);
+}
+
+function documentKey(
+  text: TextComponent,
+  bodyRevision: number,
+  emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined,
+): DocumentKey {
+  return {
+    bodyRevision,
+    autoResize: text.autoResize,
+    verticalAlign: text.verticalAlign,
+    textTruncation: text.textTruncation,
+    maxLines: text.maxLines,
+    emptyParagraphStyle,
+  };
+}
+
+function sameDocument(left: DocumentKey, right: DocumentKey): boolean {
+  return (
+    left.bodyRevision === right.bodyRevision &&
+    left.autoResize === right.autoResize &&
+    left.verticalAlign === right.verticalAlign &&
+    left.textTruncation === right.textTruncation &&
+    left.maxLines === right.maxLines &&
+    sameEmptyParagraphStyle(left.emptyParagraphStyle, right.emptyParagraphStyle)
+  );
 }
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
@@ -187,28 +218,6 @@ function sameEmptyParagraphStyle(
   );
 }
 
-function samePassInput(
-  entry: PassCacheEntry,
-  provider: TextLayoutMetricsProvider,
-  text: TextComponent,
-  bodyRevision: number,
-  constraintWidth: number,
-  constraintHeight: number,
-  emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined,
-): boolean {
-  return (
-    entry.provider === provider &&
-    entry.bodyRevision === bodyRevision &&
-    entry.autoResize === text.autoResize &&
-    entry.verticalAlign === text.verticalAlign &&
-    entry.textTruncation === text.textTruncation &&
-    entry.maxLines === text.maxLines &&
-    entry.constraintWidth === constraintWidth &&
-    entry.constraintHeight === constraintHeight &&
-    sameEmptyParagraphStyle(entry.emptyParagraphStyle, emptyParagraphStyle)
-  );
-}
-
 /**
  * Drop everything a provider has measured.
  *
@@ -223,7 +232,7 @@ function samePassInput(
 export function clearTextIntrinsicMetricsCache(
   provider: TextLayoutMetricsProvider,
 ): void {
-  cachesByProvider.delete(provider);
+  cachesByProvider.get(provider)?.scope.clear();
   resourceVersions.set(provider, {});
 }
 
@@ -370,33 +379,27 @@ export function measureTextIntrinsic(
   if (admission && !passCachesByAdmission.has(admission)) {
     passCachesByAdmission.set(admission, passCache!);
   }
-  const bodyRevision = textBodyRevision(text.doc);
+  const key = documentKey(
+    text,
+    textBodyRevision(text.doc),
+    emptyParagraphStyle,
+  );
   const samePass = passCache?.get(nodeId);
   if (
     samePass &&
-    samePassInput(
-      samePass,
-      provider,
-      text,
-      bodyRevision,
-      constraintWidth,
-      constraintHeight,
-      emptyParagraphStyle,
-    )
+    samePass.provider === provider &&
+    sameDocument(samePass, key) &&
+    samePass.constraintWidth === constraintWidth &&
+    samePass.constraintHeight === constraintHeight
   ) {
     return samePass.metrics;
   }
   const rememberForPass = (metrics: TextLayoutMetrics): TextLayoutMetrics => {
     passCache?.set(nodeId, {
+      ...key,
       provider,
-      bodyRevision,
-      autoResize: text.autoResize,
-      verticalAlign: text.verticalAlign,
-      textTruncation: text.textTruncation,
-      maxLines: text.maxLines,
       constraintWidth,
       constraintHeight,
-      emptyParagraphStyle,
       metrics,
     });
     return metrics;
@@ -405,16 +408,13 @@ export function measureTextIntrinsic(
   // A settled node re-read unchanged — the frame after its box was written,
   // or a sibling re-laid-out beside it — costs nothing to confirm: no
   // flatten, no encode, so nothing to charge. This is what lets a pass spend
-  // its budget on text that still NEEDS measuring. Mid-transaction the shadow
-  // can lag a document edit, and the answer then describes the shadow's own
-  // view; the edit touches `text` when the transaction lands, which rebuilds
-  // the slot and misses here next frame.
+  // its budget on text that still NEEDS measuring. The body revision moves
+  // with every body change from any writer, so an equal key is the same
+  // document whichever component value carries it.
   const unchangedDocument =
-    previous !== undefined &&
-    previous.text === text &&
-    previous.bodyRevision === bodyRevision &&
-    sameEmptyParagraphStyle(previous.emptyParagraphStyle, emptyParagraphStyle);
+    previous !== undefined && sameDocument(previous, key);
   if (unchangedDocument && previous.kind === 'refused') {
+    remember(cache, nodeId, previous);
     // Too large for any single request, and still the same document: report
     // it without re-flattening, and without exhausting the ledger for every
     // node read after it (a layout re-reads all of a container's children).
@@ -430,6 +430,7 @@ export function measureTextIntrinsic(
     previous.constraintWidth === constraintWidth &&
     previous.constraintHeight === constraintHeight
   ) {
+    remember(cache, nodeId, previous);
     return rememberForPass(previous.metrics);
   }
 
@@ -482,12 +483,9 @@ export function measureTextIntrinsic(
       error.kind === 'measurement-limit-exceeded' &&
       chargedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES
     ) {
-      if (cache.size >= MAX_CACHED_NODES) cache.clear();
-      cache.set(nodeId, {
+      remember(cache, nodeId, {
+        ...key,
         kind: 'refused',
-        text,
-        bodyRevision,
-        emptyParagraphStyle,
         revision: previous?.revision ?? -1,
         encodedBytes: chargedBytes,
       });
@@ -513,12 +511,9 @@ export function measureTextIntrinsic(
     );
   }
 
-  if (cache.size >= MAX_CACHED_NODES) cache.clear();
-  cache.set(nodeId, {
+  remember(cache, nodeId, {
+    ...key,
     kind: 'measured',
-    text,
-    bodyRevision,
-    emptyParagraphStyle,
     document: request.document,
     constraintWidth,
     constraintHeight,

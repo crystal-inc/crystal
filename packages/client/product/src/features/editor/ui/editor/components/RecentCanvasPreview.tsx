@@ -134,10 +134,10 @@ function previewRevisionSource(doc: WorkspaceDoc, quietMs: number) {
     subscribe(listener: () => void) {
       if (!quietMs) return doc.subscribeRevision(listener);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const unsubscribe = doc.subscribeRevision((next) => {
+      const unsubscribe = doc.subscribeRevision(() => {
         clearTimeout(timer);
         timer = setTimeout(() => {
-          revision = next;
+          revision = doc.getRevision();
           listener();
         }, quietMs);
       });

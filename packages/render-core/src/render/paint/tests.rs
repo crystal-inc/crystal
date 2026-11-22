@@ -493,6 +493,29 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
 }
 
 #[test]
+fn resizing_a_subpixel_leaf_paints_its_live_box() {
+    for parent in [ROOT_PARENT, 1] {
+        let mut pool = ShapesPool::new();
+        if parent != ROOT_PARENT {
+            pool.upsert(frame(parent, ROOT_PARENT, 0., 0., 200., 200., 0));
+        }
+        let leaf = rect(2, parent, 0., 0., 0.5, 0.5, 0xff0000ff);
+        pool.upsert(leaf.clone());
+        let mut modifiers = Modifiers::new();
+        let sample = |pool: &ShapesPool, modifiers: &Modifiers| {
+            read_px(&mut paint_to_surface(pool, modifiers, &test_viewport()), 40, 40)
+        };
+        assert_eq!(sample(&pool, &modifiers), [0; 4]);
+        modifiers.set_box(2, 0., 0., 80., 80., 0., 0., false);
+        assert_eq!(sample(&pool, &modifiers), [255, 0, 0, 255]);
+        modifiers.clean();
+        assert_eq!(sample(&pool, &modifiers), [0; 4]);
+        pool.upsert(Shape { w: 80., h: 80., ..leaf });
+        assert_eq!(sample(&pool, &modifiers), [255, 0, 0, 255]);
+    }
+}
+
+#[test]
 fn subpixel_node_with_large_shadow_is_not_skipped() {
     // A 0.6×0.6 leaf at world (10,10), but with a drop shadow radius 100
     // (reach ≈ 100 world units). Its PAINTED footprint = 0.6 + 2·100 ≈ 200.6
@@ -3331,6 +3354,116 @@ fn variant_child_drag_still_updates_instance_content() {
 }
 
 #[test]
+fn visible_instance_boxes_need_no_subtree_measurement_but_overflow_still_paints() {
+    use crate::render::text::{CachedText, TextLayoutProvider};
+    use crate::scene::shapes_pool::Aabb;
+    use std::cell::Cell;
+
+    struct CountBounds(Cell<usize>);
+    impl TextLayoutProvider for CountBounds {
+        fn layout(&self, _: u32) -> Option<&CachedText> {
+            None
+        }
+
+        fn instance_bounds(
+            &self,
+            _: (u64, u64),
+            _: u32,
+            _: Option<u32>,
+            measure: &dyn Fn() -> Option<Aabb>,
+        ) -> Option<Aabb> {
+            self.0.set(self.0.get() + 1);
+            measure()
+        }
+    }
+
+    for (instance_x, child_x) in [(0., 0.), (-20., 20.)] {
+        let mut pool = ShapesPool::new();
+        let mut library = frame(1, ROOT_PARENT, 0., 0., 1., 1., 0);
+        library.visible = false;
+        pool.upsert(library);
+        pool.upsert(frame(2, 1, 0., 0., 2., 2., 0));
+        pool.upsert(rect(3, 2, child_x, 0., 2., 2., 0xff0000ff));
+        pool.upsert(frame(4, ROOT_PARENT, 0., 0., 2., 2., 0));
+        pool.upsert(Shape {
+            id: 5,
+            parent: 4,
+            kind: Kind::Instance,
+            x: instance_x,
+            instance_variant: Some(2),
+            ..Shape::default()
+        });
+
+        let count = CountBounds(Cell::new(0));
+        let vp = test_viewport();
+        let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
+        paint_tile(
+            surface.canvas(),
+            (0, 0),
+            0,
+            &pool,
+            &Modifiers::new(),
+            &vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &count,
+            &crate::render::programs::NoPrograms,
+            crate::render::lod::lod_flags_for(vp.scale),
+            false,
+            None,
+        );
+        assert_eq!(read_px(&mut surface, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(count.0.get(), usize::from(instance_x < 0.));
+    }
+}
+
+#[test]
+fn nested_instance_culling_follows_the_outer_occurrences_painted_footprint() {
+    use crate::delta::generated_layout_v2::{
+        INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, INSTANCE_OVERRIDE_CORE_FLAG_X,
+    };
+    let mut pool = ShapesPool::new();
+    let mut library = frame(1, ROOT_PARENT, 0., 0., 1., 1., 0);
+    library.visible = false;
+    pool.upsert(library);
+    pool.upsert(frame(2, 1, 0., 0., 2., 2., 0));
+    pool.upsert(frame(3, 1, 0., 0., 0.2, 0.2, 0));
+    pool.upsert(Shape {
+        id: 4,
+        parent: 2,
+        kind: Kind::Instance,
+        instance_variant: Some(3),
+        ..Shape::default()
+    });
+    pool.upsert(rect(5, 3, 0., 0., 0.2, 0.2, 0xff0000ff));
+    pool.upsert(Shape {
+        id: 6,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: -520.,
+        instance_variant: Some(2),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 42,
+            records: vec![InstanceNodeOverride {
+                source_id: 5,
+                scope: vec![4],
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_X | INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+                x: 520.,
+                width: 2.,
+                ..Default::default()
+            }],
+        }),
+        ..Shape::default()
+    });
+    let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+    let pixel = read_px(&mut surface, 0, 0);
+    assert!(
+        pixel[3] > 0 && pixel[0] == 255,
+        "inherited overflow pixel {pixel:?}"
+    );
+}
+
+#[test]
 fn instance_visibility_override_is_bidirectional() {
     const VISIBLE_DEF: u32 = 7;
 
@@ -4364,6 +4497,42 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
 }
 
 #[test]
+fn reveal_only_bypasses_snapshots_that_contain_the_animated_source() {
+    use crate::render::{images::EmptyImageProvider, instances::InstanceProvider, text::EmptyTextLayoutProvider};
+    use crate::scene::chrome_state::ChromeSceneReveal;
+
+    struct Snapshots(std::cell::RefCell<Vec<u32>>);
+    impl InstanceProvider for Snapshots {
+        fn resolved_instance_snapshot(&self, variant: u32, _: u64) -> Option<(&skia_safe::Image, Rect)> {
+            self.0.borrow_mut().push(variant);
+            None
+        }
+    }
+    let instance = |id, parent, x, variant| Shape {
+        id, parent, x, kind: Kind::Instance, instance_variant: Some(variant),
+        w: 64., h: 64., ..Default::default()
+    };
+    let mut pool = ShapesPool::new();
+    pool.upsert(frame(10, 0, 2000., 0., 64., 64., 0));
+    pool.upsert(rect(11, 10, 0., 0., 64., 64., 0xff0000ff));
+    pool.upsert(frame(20, 0, 3000., 0., 64., 64., 0));
+    pool.upsert(instance(21, 20, 0., 10));
+    pool.upsert(rect(30, 0, 4000., 0., 64., 64., 0x0000ffff));
+    pool.upsert(instance(1, 0, 0., 20));
+    pool.upsert(instance(2, 0, 100., 30));
+    let plan = ViewportPaintPlan::new(&[1, 2].into_iter().collect(), &pool);
+    let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
+    let snapshots = Snapshots(Default::default());
+    paint_viewport(surface.canvas(), &pool, &Modifiers::new(), &test_viewport(),
+        &EmptyImageProvider, &snapshots, &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms, crate::render::lod::lod_flags_for(1.), false, &plan,
+        Some(&super::SceneRevealPlan::new(&pool, &[ChromeSceneReveal { id: 11, clip: 1., opacity: 0. }])));
+    assert_eq!(*snapshots.0.borrow(), [30]);
+    assert_eq!(read_px(&mut surface, 16, 16), [0; 4]);
+    assert_eq!(read_px(&mut surface, 116, 16), [0, 0, 255, 255]);
+}
+
+#[test]
 fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
     use crate::render::{
         images::EmptyImageProvider, instances::EmptyInstanceProvider, text::EmptyTextLayoutProvider,
@@ -4379,7 +4548,7 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
         let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
         surface.canvas().clear(skia_safe::Color::TRANSPARENT);
         if canonical {
-            paint_viewport::<true>(
+            paint_viewport(
                 surface.canvas(),
                 &pool,
                 &modifiers,
@@ -4391,9 +4560,10 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
                 crate::render::lod::lod_flags_for(1.),
                 false,
                 &plan,
+                None,
             );
         } else {
-            paint_viewport_revealed(
+            paint_viewport(
                 surface.canvas(),
                 &pool,
                 &modifiers,
@@ -4405,10 +4575,10 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
                 crate::render::lod::lod_flags_for(1.),
                 false,
                 &plan,
-                &[
+                Some(&super::SceneRevealPlan::new(&pool, &[
                     ChromeSceneReveal { id: 1, clip, opacity: 1. },
                     ChromeSceneReveal { id: 2, clip: 1., opacity },
-                ],
+                ])),
             );
         }
         surface.image_snapshot()
@@ -4461,15 +4631,15 @@ fn frame_growth_keeps_hero_visible_and_expands_the_new_section_background() {
     let vp = test_viewport();
     let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
+    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &plan,
-        &[
+        Some(&super::SceneRevealPlan::new(&pool, &[
             ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
             ChromeSceneReveal { id: 3, clip: 0.5, opacity: 1. },
             ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ]);
+        ])));
     let image = surface.image_snapshot();
     let pixel = |x, y| {
         let info = skia_safe::ImageInfo::new((1, 1), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
@@ -4505,15 +4675,15 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     let vp = test_viewport();
     let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
+    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &plan,
-        &[
+        Some(&super::SceneRevealPlan::new(&pool, &[
             ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
             ChromeSceneReveal { id: 3, clip: 0.5, opacity: 1. },
             ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ]);
+        ])));
     let image = surface.image_snapshot();
     let pixel = |x, y| {
         let info = skia_safe::ImageInfo::new((1, 1), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
@@ -4528,14 +4698,14 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     pool.upsert(rect(2, 3, 0., 0., 200., 200., 0xff0000ff));
     let wrapped_plan = ViewportPaintPlan::new(&[1, 2, 3, 4].into_iter().collect(), &pool);
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport_revealed(surface.canvas(), &pool, &modifiers, &vp,
+    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
         &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(1.), false, &wrapped_plan,
-        &[
+        Some(&super::SceneRevealPlan::new(&pool, &[
             ChromeSceneReveal { id: 3, clip: 0., opacity: 1. },
             ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ]);
+        ])));
     assert_eq!(read_px(&mut surface, 40, 40), [255, 0, 0, 255]);
     assert_eq!(pool.get(1).unwrap().h, 400.);
     assert_eq!(pool.get(3).unwrap().h, 200.);
@@ -4643,10 +4813,8 @@ fn program_fill_on_text_is_reported_once() {
     assert_eq!(reports, vec![(3, "a program fill on text draws nothing")]);
 }
 
-/// Program state lives on the GPU the live tiles draw with: a canvas without a
-/// GPU context (a raster scratch, the phantom probe, a picture recording)
-/// never allocates or advances it, so its buffers can never be a raster
-/// allocation a GPU tile later reuses.
+/// An auxiliary paint without a presentation device can sample existing
+/// state, but only the live GPU device can allocate its buffers.
 #[test]
 fn a_raster_canvas_never_allocates_or_steps_program_state() {
     use crate::render::programs::{
@@ -4708,4 +4876,80 @@ fn a_raster_canvas_never_allocates_or_steps_program_state() {
     assert_eq!(read_px(&mut surface, 50, 30)[3], 0, "no state, nothing drawn");
     assert_eq!(store.state_count(), 0);
     assert_eq!(store.state_step_count(), 0);
+}
+
+/// A raster presentation samples a CPU copy of each state: one readback per
+/// simulation step, however many tiles and presentations draw that step.
+#[test]
+fn a_raster_presentation_reads_each_state_step_back_once() {
+    use crate::render::programs::{
+        LivePrograms, PassDef, ProgramDef, ProgramFrame, ProgramStore, Role,
+    };
+    let mut store = ProgramStore::default();
+    store
+        .register(
+            3,
+            ProgramDef {
+                role: Role::Fill,
+                source: "half4 main(float2 p) { return state.eval(p * bufSize / size); }".into(),
+                inputs: Vec::new(),
+                pass: Some(PassDef {
+                    source: "half4 main(float2 p) { return half4(1, 0, 0, 1); }".into(),
+                    resolution_scale: 1.0,
+                }),
+                bleed: 0.0,
+            },
+        )
+        .unwrap();
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        kind: Kind::Rect,
+        x: 10.0,
+        y: 10.0,
+        w: 100.0,
+        h: 40.0,
+        fills: vec![Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Program {
+                wire_id: 3,
+                knobs: Vec::new(),
+            },
+        }],
+        ..Shape::default()
+    });
+    let vp = test_viewport();
+    let mut device = surfaces::raster_n32_premul((16, 16)).unwrap();
+    let mut present = |store: &mut ProgramStore, frame: u64| {
+        let programs = LivePrograms::new(store, ProgramFrame { frame, ..Default::default() })
+            .with_raster_presentation(device.canvas());
+        for _ in 0..2 {
+            let mut tile = surfaces::raster_n32_premul((512, 512)).unwrap();
+            paint_tile(
+                tile.canvas(),
+                (0, 0),
+                0,
+                &pool,
+                &Modifiers::new(),
+                &vp,
+                &crate::render::images::EmptyImageProvider,
+                &crate::render::instances::EmptyInstanceProvider,
+                &crate::render::text::EmptyTextLayoutProvider,
+                &programs,
+                crate::render::lod::lod_flags_for(vp.scale),
+                false,
+                None,
+            );
+            assert_eq!(read_px(&mut tile, 50, 30), [255, 0, 0, 255], "the state is drawn");
+        }
+    };
+    present(&mut store, 1);
+    present(&mut store, 1);
+    assert_eq!(store.state_step_count(), 1);
+    assert_eq!(store.state_readback_count(), 1);
+    present(&mut store, 2);
+    assert_eq!(store.state_step_count(), 2);
+    assert_eq!(store.state_readback_count(), 2);
 }

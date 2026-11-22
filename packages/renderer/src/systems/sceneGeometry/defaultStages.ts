@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import {
   getParentingConfig,
   hasComponent,
@@ -11,6 +12,8 @@ import {
   getNodeConstraints,
   hasAutoLayout,
   resolveFlexLayout,
+  settleNestedFlexLayout,
+  type FlexBoxChange,
   resolveConstraints,
   type ConstraintChildInput,
 } from '@repo/engine/layout';
@@ -25,13 +28,13 @@ import {
 } from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
-  createGeometryDepthReader,
   geometryValueEqual,
   orderedAffectedIds,
   patchedGeometryRead,
 } from './readPlan';
 import {
   applyAutoFitProjection,
+  canAutoFitChildren,
   projectAutoFitContainer,
 } from '../../rendering/helpers/autoFit';
 import type {
@@ -286,9 +289,9 @@ const textIntrinsicStage: GeometryStage = {
   },
 };
 
-export function projectAutoLayout(
+export function projectOrderedAutoLayout(
   read: GeometryReadView,
-  frameIds: readonly string[],
+  bottomUpIds: readonly string[],
   environment?: GeometryProjectionEnvironment,
   textLayoutMetrics: GeometryStageContext['textLayoutMetrics'] = null,
   activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
@@ -300,22 +303,11 @@ export function projectAutoLayout(
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
   const isEffectivelyVisible = createVisibilityReader(effective);
-  const depth = createGeometryDepthReader(read);
-  const frames = [...new Set(frameIds)].sort(
-    (left, right) =>
-      depth(right) - depth(left) ||
-      (
-        environment?.compareCodeUnits ??
-        ((leftId, rightId) => leftId.localeCompare(rightId))
-      )(left, right),
-  );
-
-  for (const frameId of frames) {
+  let nestedAllocationChanged = false;
+  const solve = (frameId: string, changed?: FlexBoxChange<string>): boolean => {
     const frame = effective.getNode(frameId);
-    if (!frame || !isEffectivelyVisible(frameId)) continue;
     const flexLayout = frame?.components.children?.flexLayout;
-    if (frame && flexLayout) {
-      const effectiveFrameVisible = isEffectivelyVisible(frameId);
+    if (frame && flexLayout && isEffectivelyVisible(frameId)) {
       const children = [];
       for (const childId of effective.getChildIds(frameId)) {
         const child = effective.getNode(childId);
@@ -323,7 +315,6 @@ export function projectAutoLayout(
         children.push(child);
       }
       const wantsBaseline =
-        effectiveFrameVisible &&
         flexLayout.direction === 'horizontal' &&
         flexLayout.alignment.vertical === 'baseline';
       const baselineOffsets = new Map<string, number | null | undefined>();
@@ -361,7 +352,7 @@ export function projectAutoLayout(
       }
       const parentId = effective.getParentId(frameId);
       const parentLayout = parentId
-        ? effective.getNode(parentId)?.components.children?.flexLayout ?? null
+        ? (effective.getNode(parentId)?.components.children?.flexLayout ?? null)
         : null;
       const authored = createRuntimeFlexState(
         frame,
@@ -370,7 +361,7 @@ export function projectAutoLayout(
           surface: 'native-scene',
           revision: 'crystal-flex-1',
         },
-        effectiveFrameVisible,
+        true,
         baselineOffsets,
         parentLayout,
       );
@@ -486,33 +477,51 @@ export function projectAutoLayout(
         if (
           !geometryValueEqual(frame.components.transform, resolution.container)
         ) {
-          setDesiredTransform(
-            plan,
+          const next = {
+            ...frame.components.transform,
+            ...resolution.container,
+          };
+          changed?.(
             frameId,
-            {
-              ...frame.components.transform,
-              ...resolution.container,
-            },
-            true,
+            parentId ?? null,
+            frame.components.transform,
+            next,
           );
+          setDesiredTransform(plan, frameId, next, true);
         }
         for (const [childId, position] of resolution.items) {
           const child = effective.getNode(childId);
           if (!child) continue;
           const current = child.components.transform;
           if (!geometryValueEqual(current, position)) {
-            setDesiredTransform(
-              plan,
-              childId,
-              { ...current, ...position },
-              true,
-            );
+            const next = { ...current, ...position };
+            if (
+              child.components.children?.flexLayout &&
+              (current.width !== next.width || current.height !== next.height)
+            )
+              nestedAllocationChanged = true;
+            changed?.(childId, frameId, current, next);
+            setDesiredTransform(plan, childId, next, true);
           }
         }
       }
     }
-  }
-  return plan;
+    return true;
+  };
+  for (const id of bottomUpIds) solve(id);
+  if (!nestedAllocationChanged) return plan;
+
+  // A parent allocated space after its child was solved bottom-up. Resolve
+  // those dependencies within this stage so other stages see the full descent.
+  // Keep the first sweep for the outer multi-stage cycle diagnostic if this
+  // Flex island oscillates.
+  const firstSweep = new Map(plan);
+  const containers = bottomUpIds.filter(
+    (id) => read.getNode(id)?.components.children?.flexLayout,
+  );
+  return settleNestedFlexLayout(containers, solve).converged
+    ? plan
+    : firstSweep;
 }
 
 const autoLayoutStage: GeometryStage = {
@@ -520,7 +529,7 @@ const autoLayoutStage: GeometryStage = {
   project(context) {
     const { read, environment, activeTextCreationProperties } =
       context;
-    return projectAutoLayout(
+    return projectOrderedAutoLayout(
       read,
       orderedAffectedIds(context, 'bottom-up'),
       environment,
@@ -541,8 +550,7 @@ const groupResizeStage: GeometryStage = {
     const plan = new Map<string, NodeComponentOverride>();
     for (const id of orderedAffectedIds(context, 'top-down')) {
       const group = read.getNode(id);
-      const baseGroup = baseRead.getNode(id);
-      if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
+      if (!group || !getParentingConfig(group).boxless) continue;
       const parent = group.parentId ? read.getNode(group.parentId) : undefined;
       const parentLayout = parent?.components.children?.flexLayout;
       const childLayout = group.components.layoutChild;
@@ -554,6 +562,8 @@ const groupResizeStage: GeometryStage = {
         continue;
       const fillWidth = childLayout.sizing.horizontal === 'fill';
       const fillHeight = childLayout.sizing.vertical === 'fill';
+      const baseGroup = baseRead.getNode(id);
+      if (!baseGroup) continue;
       const baseTransform = baseGroup.components.transform;
       const transform = group.components.transform;
       const scaleX =
@@ -565,38 +575,35 @@ const groupResizeStage: GeometryStage = {
           ? transform.height / baseTransform.height
           : 1;
       if (scaleX === 1 && scaleY === 1) continue;
-      const visit = (parentId: string): void => {
-        for (const childId of baseRead.getChildIds(parentId)) {
-          const baseChild = baseRead.getNode(childId);
-          if (!baseChild) continue;
-          const childTransform = baseChild.components.transform;
-          if (context.reportOutput)
-            for (const [axis, dimension, position] of [
-              ['inline', 'width', 'x'],
-              ['block', 'height', 'y'],
-            ] as const) {
-              reportFields(
-                context.reportOutput,
-                childId,
-                [dimension, position],
-                [
-                  { nodeId: id, quantity: `allocated-${axis}` },
-                  { nodeId: childId, quantity: `allocated-${axis}` },
-                  { nodeId: childId, quantity: `position-${axis}` },
-                ],
-              );
-            }
-          setDesiredTransform(plan, childId, {
-            ...childTransform,
-            x: childTransform.x * scaleX,
-            y: childTransform.y * scaleY,
-            width: childTransform.width * scaleX,
-            height: childTransform.height * scaleY,
-          });
-          visit(childId);
-        }
-      };
-      visit(id);
+      visitSceneHierarchy(baseRead.getChildIds(id), (childId) => {
+        const baseChild = baseRead.getNode(childId);
+        if (!baseChild) return;
+        const childTransform = baseChild.components.transform;
+        if (context.reportOutput)
+          for (const [axis, dimension, position] of [
+            ['inline', 'width', 'x'],
+            ['block', 'height', 'y'],
+          ] as const) {
+            reportFields(
+              context.reportOutput,
+              childId,
+              [dimension, position],
+              [
+                { nodeId: id, quantity: `allocated-${axis}` },
+                { nodeId: childId, quantity: `allocated-${axis}` },
+                { nodeId: childId, quantity: `position-${axis}` },
+              ],
+            );
+          }
+        setDesiredTransform(plan, childId, {
+          ...childTransform,
+          x: childTransform.x * scaleX,
+          y: childTransform.y * scaleY,
+          width: childTransform.width * scaleX,
+          height: childTransform.height * scaleY,
+        });
+        return baseRead.getChildIds(childId);
+      });
     }
     return plan;
   },
@@ -781,7 +788,7 @@ const autoFitStage: GeometryStage = {
     const effective = patchedGeometryRead(read, plan);
     for (const id of orderedAffectedIds(context, 'bottom-up')) {
       const node = effective.getNode(id);
-      if (!node) continue;
+      if (!node || !canAutoFitChildren(node)) continue;
       const childIds = effective.getChildIds(id);
       const children = childIds.flatMap((childId) => {
         const child = effective.getNode(childId);

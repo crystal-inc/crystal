@@ -26,6 +26,7 @@ export function installTextLayoutMetricsProvider(
   core: RenderCoreHost | null,
   fonts: {
     resolveFontId(family: string, weight: number, italic: boolean): number;
+    readFontIds?(): ReadonlyMap<string, number>;
   },
   publish = true,
 ): TextLayoutMetricsProvider | null {
@@ -39,6 +40,7 @@ export function installTextLayoutMetricsProvider(
     (family, weight, italic) =>
       fonts.resolveFontId(family, weight, italic),
   );
+  if (fonts.readFontIds) core.bindTextLayoutMetricsProvider?.(provider, fonts.readFontIds);
   if (publish) setActiveTextLayoutMetricsProvider(provider);
   return provider;
 }

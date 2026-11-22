@@ -277,6 +277,26 @@ describe('NativeSceneSnapshotV4', () => {
     expect([...decodeNativeSceneSnapshot(snapshot).getAllNodes()]).toEqual([]);
   });
 
+  it('reuses only snapshots certified by the codec across hash and render preflight', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('rect', 'root'));
+    const encoded = encodeNativeSceneSnapshot(graph, ['root']);
+    const foreign = Object.freeze({ ...encoded, rootIds: ['root'] });
+    const certified = parseNativeSceneSnapshot(foreign);
+    expect(certified).not.toBe(foreign);
+    for (const snapshot of [certified, encoded]) {
+      const owned = parseNativeSceneSnapshot(snapshot);
+      expect(owned).not.toBe(snapshot);
+      expect(Object.isFrozen(owned)).toBe(true);
+      expect(owned.nodes).toBe(snapshot.nodes);
+      expect(owned.rootIds).toBe(snapshot.rootIds);
+    }
+    const digest = hashNativeSceneSnapshot(certified);
+    foreign.rootIds[0] = 'missing';
+    expect(() => hashNativeSceneSnapshot(foreign)).toThrow();
+    expect(hashNativeSceneSnapshot(certified)).toBe(digest);
+  });
+
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],

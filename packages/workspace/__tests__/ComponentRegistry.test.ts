@@ -106,6 +106,63 @@ function addFamily(
 }
 
 describe('ComponentRegistry', () => {
+  it('keeps the remaining physical layer under a shared logical address after moves and removals', () => {
+    const { graph, ydoc } = freshGraph();
+    const registry = new ComponentRegistry();
+    graph.setHooks(registry.createHooksForPage('page', () => graph));
+    const first = addFamily(graph, 'set', 'variant');
+    graph.addNode(componentVariant('other'), 'set');
+    graph.addNode(componentLayer('second', 'layer'), 'variant');
+    graph.addNode(componentLayer('third', 'layer'), 'variant');
+    const address = {
+      pageId: 'page',
+      componentSetId: 'set',
+      variantId: 'variant',
+      layerPath: [componentLayerId('layer')],
+    };
+    const snapshot = registry.captureReader();
+    expect(registry.getVariantLayer(address)?.id).toBe('third');
+    expect(
+      [
+        ...(registry.alternateVariantLayers(address)?.(address.layerPath) ??
+          []),
+      ].map((node) => node.id),
+    ).toEqual([first, 'second']);
+    graph.moveNode('third', 'other');
+    expect(registry.getVariantLayer(address)?.id).toBe('second');
+    graph.removeNode('second');
+    expect(registry.getVariantLayer(address)?.id).toBe(first);
+    expect([
+      ...(registry.alternateVariantLayers(address)?.(address.layerPath) ?? []),
+    ]).toEqual([]);
+    expect(snapshot.getVariantLayer(address)?.id).toBe('third');
+    expect(
+      [...snapshot.alternateVariantLayers!(address)!(address.layerPath)].map(
+        (node) => node.id,
+      ),
+    ).toEqual([first, 'second']);
+    graph.destroy();
+    ydoc.destroy();
+  });
+
+  it('uses the settled hierarchy snapshot after an unrelated insertion', () => {
+    const { graph, ydoc } = freshGraph();
+    const registry = new ComponentRegistry();
+    graph.setHooks(registry.createHooksForPage('page', () => graph));
+    for (let i = 0; i < 100; i++) addFamily(graph, 'set-' + i, 'variant-' + i);
+    const before = registry.captureReader();
+    graph.addNode(plainRect('new-child'), 'variant-1');
+    const children = vi.spyOn(graph, 'getChildIds');
+    const after = registry.captureReader();
+    expect(children).not.toHaveBeenCalled();
+    const root = { pageId: 'page', nodeId: 'set-1' };
+    expect(before.resolveComponentSet(root)!.scene.getChildIds('variant-1')).not.toContain('new-child');
+    expect(after.resolveComponentSet(root)!.scene.getChildIds('variant-1')).toContain('new-child');
+    children.mockRestore();
+    graph.destroy();
+    ydoc.destroy();
+  });
+
   it('captures source qualification, variant layers and hierarchy across pages without following later edits', () => {
     const source = freshGraph();
     const consumer = freshGraph();
@@ -168,16 +225,16 @@ describe('ComponentRegistry', () => {
     addFamily(source.graph, 'A', 'variant-A');
     source.graph.addNode(instance('nested-B', 'B', 'variant-B'), 'variant-A');
     consumer.graph.addNode(instance('visible-A', 'A', 'variant-A'));
-    expect(
-      registry.affectedInstances({
-        pageId: 'source',
-        nodeIds: new Set(['variant-B']),
-        componentSetIds: new Set(['B']),
-      }),
-    ).toEqual([
-      { pageId: 'source', nodeId: 'nested-B' },
-      { pageId: 'consumer', nodeId: 'visible-A' },
-    ]);
+    const change = {
+      pageId: 'source',
+      nodeIds: new Set(['variant-B']),
+      componentSetIds: new Set(['B']),
+    };
+    const nested = { pageId: 'source', nodeId: 'nested-B' };
+    const visible = { pageId: 'consumer', nodeId: 'visible-A' };
+    expect(registry.affectedInstances(change)).toEqual([nested, visible]);
+    expect(registry.affectedInstances(change, { maxInstances: 1, maxAncestorVisits: 50 })).toEqual([nested]);
+    expect(registry.affectedInstances(change, { maxInstances: 50, maxAncestorVisits: 1 })).toEqual([nested]);
     source.graph.destroy();
     source.ydoc.destroy();
     consumer.graph.destroy();

@@ -155,7 +155,7 @@ fn red_and_blue_bulk() -> Vec<u8> {
 /// (id=2), record 2 is a bogus op — `apply_deltas` must reject this with
 /// `UnknownOp(99)` → status `-3`, AFTER record 1 already landed in the pool
 /// (the partial-apply contract) but crucially BEFORE any tile-grid work runs
-/// for it (the early `?` in `apply_deltas_inner` short-circuits before the
+/// for it (the early `?` in `apply_scene_edit` short-circuits before the
 /// grid-touching code even sees `applied.upserted`).
 fn malformed_incremental_upserts_blue_then_bogus_op() -> Vec<u8> {
     let mut buf = header(2, false);

@@ -56,6 +56,33 @@ fn emit_region_with_walk_limit(
 }
 
 #[test]
+fn pdf_encodes_a_deep_frame_hierarchy_with_a_visible_leaf() {
+    const DEPTH: u32 = 4_096;
+    let mut pool = ShapesPool::new();
+    for id in 1..=DEPTH {
+        let mut node = base_shape(id, Kind::Frame, 1.0 / 1024.0, 0.0, 32.0, 32.0);
+        node.parent = id - 1;
+        pool.upsert(node);
+    }
+    let mut leaf = base_shape(DEPTH + 1, Kind::Rect, 0.0, 0.0, 8.0, 8.0);
+    leaf.parent = DEPTH;
+    leaf.fills = vec![super::solid_fill(0xFF0000FF)];
+    pool.upsert(leaf.clone());
+    let budget = crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT;
+    let (deep, report) = emit_node_with_walk_limit(&pool, 1, budget).unwrap();
+
+    // The same painted leaf after composing every ancestor's translation.
+    let mut flat = ShapesPool::new();
+    leaf.parent = 0;
+    leaf.x = 4.0;
+    flat.upsert(leaf);
+    let (reference, flat_report) = emit_node_with_walk_limit(&flat, DEPTH + 1, budget).unwrap();
+    assert!(super::is_pdf(&deep));
+    assert_eq!(report, flat_report);
+    assert_eq!(deep, reference);
+}
+
+#[test]
 fn node_pdf_rejects_a_deep_tree_beyond_the_walk_budget() {
     let mut pool = ShapesPool::new();
     for id in 1..=4 {

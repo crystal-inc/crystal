@@ -10,6 +10,7 @@ import {
   assertCanonicalJsonValue,
   canonicalJsonStringify,
   cloneCanonicalJson,
+  deepFreeze,
   hashCanonicalJsonValue,
   isCanonicalByteArray,
 } from '@repo/shared';
@@ -210,15 +211,6 @@ const COLLECTION_PAYLOAD_KEYS = new Set(['id', 'name', 'themeIds']);
 const ACTIVE_PAYLOAD_KEYS = new Set(['themeGroupId', 'themeId']);
 const PROGRAM_PAYLOAD_KEYS = new Set(['id', 'name', 'role', 'source', 'inputs']);
 const PROGRAM_OPTIONAL_KEYS = ['pass', 'bleed'] as const;
-
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value as Record<string, unknown>))
-      deepFreeze(child);
-  }
-  return value;
-}
 
 function object(
   value: unknown,

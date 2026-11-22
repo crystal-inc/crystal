@@ -27,6 +27,12 @@ test('confirmTokenFromMessage refuses a message with two confirmation links rath
   assert.equal(confirmTokenFromMessage(`${link}A ${link}B`, '/auth/confirm'), null);
 });
 
+test('confirmTokenFromMessage reads the one link a mail repeats for pasting', () => {
+  const link = 'http://localhost:3020/auth/confirm?token=abc';
+  const text = `Confirm email ${link}\n\nPaste this link into your browser:\n\n${link}\n`;
+  assert.equal(confirmTokenFromMessage(text, '/auth/confirm'), 'abc');
+});
+
 test('confirmTokenFromMessage returns null for a confirmation link without a token', () => {
   const text = 'Confirm: http://localhost:4173/auth/confirm?other=1';
   assert.equal(confirmTokenFromMessage(text, '/auth/confirm'), null);

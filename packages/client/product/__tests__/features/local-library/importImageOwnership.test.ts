@@ -183,7 +183,7 @@ it('embeds external images into an emergency document without modifying its live
     const key = await addImage(opened.doc, bytes);
     const before = opened.doc.captureSnapshot().update;
     const recovered = await decodeLocalDocumentRecovery(
-      await createLocalDocumentRecovery(opened.doc, lib.ref),
+      (await createLocalDocumentRecovery(opened.doc, lib.ref)).bytes,
     );
     expect(opened.doc.captureSnapshot().update).toEqual(before);
     copy = await WorkspaceDoc.createEphemeralFromSnapshot({

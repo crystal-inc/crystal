@@ -6,9 +6,10 @@ import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace
 /**
  * Origin of every write the on-device agent makes into a document. It is not a tracked
  * origin of the document's undo, so agent writes never land on the user's undo stack;
- * the bridge also uses it to avoid echoing them back to the helper.
+ * the bridge also uses it to avoid echoing them back to the helper. Its declared kind
+ * classifies the change as the agent's; without a `runId` it is not a hosted run origin.
  */
-export const LOCAL_AGENT_ORIGIN = { kind: 'local-agent' } as const;
+export const LOCAL_AGENT_ORIGIN = { kind: 'agent' } as const;
 
 export type LocalAgentSyncStatus =
   | 'in-sync'

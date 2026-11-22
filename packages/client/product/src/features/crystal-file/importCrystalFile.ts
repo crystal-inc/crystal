@@ -93,7 +93,13 @@ export async function importCrystalFile(
     ...options,
     workspaceName: crystalWorkspaceName(file.name),
     populate: async (doc) => {
-      restoreAssets(doc, unpacked.bundle);
+      const missing = restoreAssets(doc, unpacked.bundle, parsed.doc);
+      for (const key of missing) {
+        warnings.push({
+          feature: 'Image',
+          reason: `The file is missing image "${key}". Its reference was kept so you can restore the image.`,
+        });
+      }
       const result = await applyPatch(
         doc,
         diff(fromWorkspace(doc), parsed.doc),

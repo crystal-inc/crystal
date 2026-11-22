@@ -22,7 +22,7 @@ caller that cannot import the renderer itself.
 src/
 ├── rasterScene.ts          — buildRasterScene: one page as an ephemeral WorkspaceDoc scene
 │                             (+ sceneImageKeys, sceneImageExtents, rootPaintsNothing,
-│                             sceneTextLayoutBytes, subtreeIds)
+│                             subtreeIds)
 ├── geometryEnvironment.ts  — createRendererGeometryEnvironment(faces): font-table shaping,
 │                             no fallback substitution, code-point graphemes, code-unit order
 ├── measureSceneGeometry.ts — measureSceneGeometry: projection + per-text measurement over a scene

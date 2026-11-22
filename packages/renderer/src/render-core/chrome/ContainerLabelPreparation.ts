@@ -1,6 +1,9 @@
 import { ChromeSourceSubscriptions } from './ChromeSourceSubscriptions';
+import { completeChromeCleanup } from './completeChromeCleanup';
 import { createCacheScope } from '@repo/shared';
 import {
+  getDisplayConfig,
+  getParentingConfigByType,
   hasComponent,
   type BaseNode,
   type TransformComponent,
@@ -8,6 +11,9 @@ import {
 import {
   componentNodeAddressKey,
   type ComponentNodeAddress,
+  type LocalSceneChange,
+  type LocalSceneView,
+  type SceneChangeReader,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -46,11 +52,33 @@ interface Topology {
   readonly page: string;
   readonly tokens: unknown;
   readonly tokenVersion: number | null;
+  readonly componentRevision: number;
   readonly graph: SceneGraphLike;
   readonly hasInstances: boolean;
-  readonly candidates: readonly Candidate[];
+  /** Examined instance ids: a change to one can move a component source. */
+  readonly instances: ReadonlySet<string>;
+  readonly candidates: Candidate[];
   readonly forest: ReadonlyMap<string, Dependency>;
   readonly componentSources: ReadonlyMap<string, ComponentNodeAddress>;
+}
+/**
+ * The committed ids that can carry a label or a component source, in page
+ * order, kept current through the owner's own change reader so a structural
+ * edit does not walk every node of the page.
+ */
+interface LabelSources {
+  readonly committed: SceneGraphLike;
+  readonly page: string;
+  version: number;
+  readonly reader: SceneChangeReader | null;
+  readonly ids: Set<string>;
+}
+/** Overlay ids changed since the last read; `all` when a change names none. */
+interface LocalFeed {
+  readonly source: LocalSceneView;
+  stop: () => void;
+  readonly ids: Set<string>;
+  all: boolean;
 }
 interface LabelSource {
   readonly graph: SceneGraphLike;
@@ -90,21 +118,44 @@ function equal(
         FIELDS.every((k, i) => Object.is(t[k], old[i]));
 }
 
+/** Whether a node's TYPE lets it carry a container label at all. */
+function labelCapableType(node: BaseNode): boolean {
+  return (
+    getParentingConfigByType(node.type).acceptsChildren &&
+    getDisplayConfig(node).showsContainerLabel
+  );
+}
+
+/** Whether a committed node is worth examining for a label or a source. */
+function labelSourceNode(node: BaseNode): boolean {
+  return labelCapableType(node) || hasComponent(node, 'instance');
+}
+
 /** Source topology and live transform pose have separate validity domains. */
 export class ContainerLabelPreparation {
   // One latest source + pose; O(Nlabels + unique label ancestry nodes/edges),
   // bounded by current source, cleared on replacement/dispose. No history map.
+  // `labelSources` holds one id per label-capable or instance node of the
+  // bound page, valid for that committed graph and page.
   private readonly scope = createCacheScope();
   private disposed = false;
   private readonly topology = this.scope.slot<Topology | null>(null);
   private readonly pose = this.scope.slot<Pose | null>(null);
-  private readonly sources = new ChromeSourceSubscriptions(this.scope, () =>
-    this.scope.clear(),
-  );
+  private readonly labelSources = this.scope.slot<LabelSources | null>(null);
+  /** Label dependencies a patched topology moved: their labels re-pose. */
+  private readonly poseStale = this.scope.set<string>();
+  // A component change invalidates every source; overlay changes arrive with
+  // their ids through `localFeed` and are applied incrementally.
+  private readonly sources = new ChromeSourceSubscriptions(this.scope, () => {});
+  private localFeed: LocalFeed | null = null;
   private readonly ctx: SharedEngineContext;
 
   constructor(ctx: SharedEngineContext) {
     this.ctx = ctx;
+    this.scope.own(() => {
+      this.labelSources.current?.reader?.dispose();
+      if (this.localFeed) this.localFeed.all = true;
+    });
   }
   read(): LabelSource {
     if (this.disposed || this.scope.disposed)
@@ -113,98 +164,306 @@ export class ContainerLabelPreparation {
       committed = ctx.state.getGraph(),
       components = ctx.state.getComponentIndex();
     this.sources.observe(ctx.localScene, components);
+    const feed = this.observeLocal(ctx.localScene);
     const version = committed.getVersion(),
       page = ctx.state.getActivePageId(),
       tokens = ctx.state.getTokenStore?.(),
-      tokenVersion = tokens?.getVersion() ?? null;
+      tokenVersion = tokens?.getVersion() ?? null,
+      componentRevision = this.sources.componentRevision;
+    const { sources, changed } = this.readLabelSources(committed, page, version);
     let topology = this.topology.current;
+    const overlayChanged = feed.all || feed.ids.size > 0;
+    const changedIds = new Set<string>(changed?.keys());
+    for (const id of feed.ids) changedIds.add(id);
+    const fullUpdates = new Set<string>(feed.ids);
+    if (changed) for (const [id, row] of changed) if (!row) fullUpdates.add(id);
+    feed.ids.clear();
+    const local = feed.all;
+    feed.all = false;
     if (
       !topology ||
       topology.committed !== committed ||
-      topology.version !== version ||
       topology.page !== page ||
       topology.tokens !== tokens ||
       topology.tokenVersion !== tokenVersion ||
-      (!this.sources.notifyingComponents && topology.hasInstances)
+      topology.componentRevision !== componentRevision ||
+      (!this.sources.notifyingComponents && topology.hasInstances) ||
+      local ||
+      changed === null
     ) {
-      const effective = effectiveSceneGraph(committed, ctx.localScene);
-      const graph = effectiveInstanceRootGraph({
-        pageId: page,
-        graph: effective,
-        components,
-      });
-      const candidates: Candidate[] = [],
-        forest = new Map<string, Dependency>();
-      const componentSources = new Map<string, ComponentNodeAddress>();
-      const ensureBranch = (id: string) => {
-        let current: string | null = id;
-        const added: Dependency[] = [];
-        while (current !== null && !forest.has(current)) {
-          const parent: string | null = graph.getParent(current)?.id ?? null;
-          const dependency: Dependency = { id: current, parent, children: [] };
-          forest.set(current, dependency);
-          added.push(dependency);
-          current = parent;
-        }
-        for (const dependency of added)
-          if (dependency.parent !== null)
-            forest.get(dependency.parent)!.children.push(dependency.id);
-      };
-      let hasInstances = false;
-      for (const [id, concrete] of effective.getAllNodes()) {
-        if (hasComponent(concrete, 'instance')) {
-          hasInstances = true;
-          const source = components.resolveComponentSet({
-            pageId: page,
-            nodeId: concrete.components.instance.componentSetId,
-          });
-          if (source?.address.pageId === page) {
-            componentSources.set(source.address.nodeId, source.address);
-            const variantId =
-              concrete.components.instance.variantId ??
-              source.node.components.componentSet?.defaultVariantId;
-            if (variantId) componentSources.set(variantId, source.address);
-          }
-        }
-        // Resolving an instance root keeps its type and parent: only a node
-        // its type admits is worth resolving (most instances sit in a frame).
-        if (!structurallyEligibleForLabel(concrete, effective)) continue;
-        const node = graph.getNode(id);
-        if (node === undefined || !eligibleForLabel(node, graph)) continue;
-        const ordinal = candidates.length;
-        candidates.push({ id, node, ordinal });
-        // Keep collapsed/nonfinite candidates: a future pose may give them an edge.
-        ensureBranch(id);
-        forest.get(id)!.labelOrdinal = ordinal;
-      }
-      // Same-page variant poses can resize dependent instance names without a
-      // committed graph/index notification. Observe their source roots once;
-      // the canonical reverse index supplies exact consumers during a change.
-      for (const id of componentSources.keys()) ensureBranch(id);
-      topology = {
-        committed,
-        version,
-        page,
-        tokens,
-        tokenVersion,
-        graph,
-        hasInstances,
-        candidates,
-        forest,
-        componentSources,
-      };
-      this.topology.current = topology;
-      this.pose.current = null;
+      topology = this.buildTopology(sources, version, tokens, tokenVersion);
+    } else if (topology.version !== version || overlayChanged) {
+      topology =
+        this.patchTopology(topology, version, changedIds, fullUpdates) ??
+        this.buildTopology(sources, version, tokens, tokenVersion);
     }
+    return this.readPose(topology, components, page);
+  }
+
+  /** Subscribe to the overlay's changes, with their ids. */
+  private observeLocal(source: LocalSceneView): LocalFeed {
+    const current = this.localFeed;
+    if (current?.source === source) return current;
+    current?.stop();
+    const ids = new Set<string>();
+    const feed: LocalFeed = { source, ids, all: true, stop: () => {} };
+    this.localFeed = feed;
+    const stop = source.subscribe((change: LocalSceneChange) => {
+      if (this.localFeed !== feed) return;
+      if (change.affectedIds.length === 0) feed.all = true;
+      else for (const id of change.affectedIds) ids.add(id);
+    });
+    feed.stop = stop;
+    return feed;
+  }
+
+  /**
+   * The page's label source ids, and the committed changes since the last
+   * read (`row` absent = a full update). `changed === null` when unknown: the
+   * sources were just rebuilt and every topology must be too.
+   */
+  private readLabelSources(
+    committed: SceneGraphLike,
+    page: string,
+    version: number,
+  ): {
+    readonly sources: LabelSources;
+    readonly changed: ReadonlyMap<string, true | undefined> | null;
+  } {
+    const current = this.labelSources.current;
+    if (current?.committed === committed && current.page === page) {
+      if (current.version === version)
+        return { sources: current, changed: new Map() };
+      const changes = current.reader?.read();
+      if (changes) {
+        current.version = version;
+        const changed = new Map<string, true | undefined>();
+        for (const [id, row] of changes) {
+          changed.set(id, row.touched === undefined ? undefined : true);
+          const node = committed.getNode(id);
+          if (node && labelSourceNode(node)) current.ids.add(id);
+          else current.ids.delete(id);
+        }
+        return { sources: current, changed };
+      }
+    }
+    current?.reader?.dispose();
+    const ids = new Set<string>();
+    for (const [id, node] of committed.getAllNodes())
+      if (labelSourceNode(node)) ids.add(id);
+    const sources: LabelSources = {
+      committed,
+      page,
+      version,
+      reader: committed.createChangeReader?.() ?? null,
+      ids,
+    };
+    this.labelSources.current = sources;
+    return { sources, changed: null };
+  }
+
+  private buildTopology(
+    sources: LabelSources,
+    version: number,
+    tokens: unknown,
+    tokenVersion: number | null,
+  ): Topology {
+    const ctx = this.ctx,
+      committed = sources.committed,
+      page = sources.page,
+      components = ctx.state.getComponentIndex();
+    const effective = effectiveSceneGraph(committed, ctx.localScene);
+    const graph = effectiveInstanceRootGraph({
+      pageId: page,
+      graph: effective,
+      components,
+    });
+    const candidates: Candidate[] = [],
+      forest = new Map<string, Dependency>();
+    const componentSources = new Map<string, ComponentNodeAddress>();
+    const instances = new Set<string>();
+    const ensureBranch = (id: string) => {
+      let current: string | null = id;
+      const added: Dependency[] = [];
+      while (current !== null && !forest.has(current)) {
+        const parent: string | null = graph.getParent(current)?.id ?? null;
+        const dependency: Dependency = { id: current, parent, children: [] };
+        forest.set(current, dependency);
+        added.push(dependency);
+        current = parent;
+      }
+      for (const dependency of added)
+        if (dependency.parent !== null)
+          forest.get(dependency.parent)!.children.push(dependency.id);
+    };
+    let hasInstances = false;
+    // The same nodes as the effective scene's, without projecting a large
+    // page through the overlay first or walking it: only a type that holds
+    // children and shows a label can be a candidate, and only an instance
+    // contributes a component source — the label sources. Overlay-patched
+    // nodes follow (a patch may add a component), then ghosts.
+    const overridden = new Set(ctx.localScene.overriddenIds());
+    const ghosts = ctx.localScene.ghostIds();
+    const examined = function* (): Iterable<string> {
+      yield* sources.ids;
+      for (const id of overridden)
+        if (!sources.ids.has(id) && committed.getNode(id)) yield id;
+      // A ghost may replace a committed node of another type under its id.
+      for (const id of ghosts)
+        if (!sources.ids.has(id) && !overridden.has(id)) yield id;
+    };
+    for (const id of examined()) {
+      const concrete = effective.getNode(id);
+      if (concrete === undefined) continue;
+      if (hasComponent(concrete, 'instance')) {
+        hasInstances = true;
+        instances.add(id);
+        const source = components.resolveComponentSet({
+          pageId: page,
+          nodeId: concrete.components.instance.componentSetId,
+        });
+        if (source?.address.pageId === page) {
+          componentSources.set(source.address.nodeId, source.address);
+          const variantId =
+            concrete.components.instance.variantId ??
+            source.node.components.componentSet?.defaultVariantId;
+          if (variantId) componentSources.set(variantId, source.address);
+        }
+      }
+      // Resolving an instance root keeps its type and parent: only a node
+      // its type admits is worth resolving (most instances sit in a frame).
+      if (!structurallyEligibleForLabel(concrete, effective)) continue;
+      const node = graph.getNode(id);
+      if (node === undefined || !eligibleForLabel(node, graph)) continue;
+      const ordinal = candidates.length;
+      candidates.push({ id, node, ordinal });
+      // Keep collapsed/nonfinite candidates: a future pose may give them an edge.
+      ensureBranch(id);
+      forest.get(id)!.labelOrdinal = ordinal;
+    }
+    // Same-page variant poses can resize dependent instance names without a
+    // committed graph/index notification. Observe their source roots once;
+    // the canonical reverse index supplies exact consumers during a change.
+    for (const id of componentSources.keys()) ensureBranch(id);
+    const topology: Topology = {
+      committed,
+      version,
+      page,
+      tokens,
+      tokenVersion,
+      componentRevision: this.sources.componentRevision,
+      graph,
+      hasInstances,
+      instances,
+      candidates,
+      forest,
+      componentSources,
+    };
+    this.topology.current = topology;
+    this.pose.current = null;
+    this.poseStale.clear();
+    return topology;
+  }
+
+  /**
+   * `topology` with `changedIds` applied in place, or `null` when a change
+   * alters the forest itself (a label appears or goes, a dependency moves, an
+   * instance changes) and the topology must be rebuilt. A change to a node
+   * outside the forest moves no label and keeps the topology as it is.
+   */
+  private patchTopology(
+    topology: Topology,
+    version: number,
+    changedIds: ReadonlySet<string>,
+    fullUpdates: ReadonlySet<string>,
+  ): Topology | null {
+    const ctx = this.ctx;
+    const effective = effectiveSceneGraph(topology.committed, ctx.localScene);
+    const graph = effectiveInstanceRootGraph({
+      pageId: topology.page,
+      graph: effective,
+      components: ctx.state.getComponentIndex(),
+    });
+    const isCandidate = (id: string, concrete: BaseNode): BaseNode | null => {
+      if (!structurallyEligibleForLabel(concrete, effective)) return null;
+      const node = graph.getNode(id);
+      return node !== undefined && eligibleForLabel(node, graph) ? node : null;
+    };
+    const replaced: Candidate[] = [];
+    const stale: string[] = [];
+    for (const id of changedIds) {
+      const dependency = topology.forest.get(id);
+      const concrete = effective.getNode(id);
+      if (topology.instances.has(id) || topology.componentSources.has(id))
+        return null;
+      if (!concrete) {
+        if (dependency) return null;
+        continue;
+      }
+      if (hasComponent(concrete, 'instance')) return null;
+      if (
+        dependency &&
+        dependency.parent !== (graph.getParent(id)?.id ?? null)
+      )
+        return null;
+      const node = isCandidate(id, concrete);
+      if ((node !== null) !== (dependency?.labelOrdinal !== undefined))
+        return null;
+      // A full update may have changed the type its children's eligibility
+      // reads (`hidesChildContainerLabels`).
+      if (fullUpdates.has(id))
+        for (const childId of effective.getChildIds(id)) {
+          const child = effective.getNode(childId);
+          const was =
+            topology.forest.get(childId)?.labelOrdinal !== undefined;
+          if ((child !== undefined && isCandidate(childId, child) !== null) !== was)
+            return null;
+        }
+      if (!dependency) continue;
+      stale.push(id);
+      if (node !== null)
+        replaced.push({ id, node, ordinal: dependency.labelOrdinal! });
+    }
+    if (stale.length === 0) {
+      // Nothing a label depends on changed: the topology stands as it is.
+      const kept = { ...topology, version };
+      this.topology.current = kept;
+      if (this.pose.current) this.pose.current = { ...this.pose.current, topology: kept };
+      return kept;
+    }
+    for (const candidate of replaced)
+      topology.candidates[candidate.ordinal] = candidate;
+    const patched: Topology = { ...topology, version, graph };
+    this.topology.current = patched;
+    for (const id of stale) this.poseStale.add(id);
+    return patched;
+  }
+
+  private readPose(
+    topology: Topology,
+    components: ReturnType<SharedEngineContext['state']['getComponentIndex']>,
+    page: string,
+  ): LabelSource {
+    const ctx = this.ctx;
     const presence = ctx.presence.getLocalPresence(),
       kind = presence?.kind ?? null;
     const prior = this.pose.current;
     // Presence snapshots/override maps are immutable by their provider contract.
     // Source validity was checked first, including all subscriptions/versions.
-    if (prior?.presence === presence) return prior.value;
+    if (
+      prior?.presence === presence &&
+      prior.topology === topology &&
+      this.poseStale.size === 0
+    )
+      return prior.value;
     let affected: Set<number> | null = null,
       changed: Set<string> | null = null,
       nextSignatures: Map<string, Signature> | null = null;
+    // A patched topology moved these dependencies: re-pose their labels.
+    if (this.poseStale.size > 0) {
+      changed = new Set(this.poseStale);
+      this.poseStale.clear();
+    }
     // Probe only label dependencies, never carried keys. Allocate updated
     // signatures/affected sets lazily, so a disjoint rect drag keeps its source.
     for (const id of topology.forest.keys()) {
@@ -249,14 +508,15 @@ export class ContainerLabelPreparation {
         const id = pending.pop()!;
         if (visited.has(id)) continue;
         visited.add(id);
-        const dependency = topology.forest.get(id)!;
+        const dependency = topology.forest.get(id);
+        if (!dependency) continue;
         if (dependency.labelOrdinal !== undefined)
           affected.add(dependency.labelOrdinal);
         for (const child of dependency.children) pending.push(child);
       }
     }
     if (prior && affected === null) {
-      this.pose.current = { ...prior, presence, kind };
+      this.pose.current = { ...prior, presence, kind, topology };
       return prior.value;
     }
     const signatures =
@@ -302,12 +562,24 @@ export class ContainerLabelPreparation {
     };
     return value;
   }
+  /**
+   * Forget the topology and poses for dirtiness no source signal carries.
+   * The label sources stay: they follow committed changes on their own.
+   */
   invalidate(): void {
-    this.scope.clear();
+    if (this.disposed) return;
+    this.topology.current = null;
+    this.pose.current = null;
+    this.poseStale.clear();
   }
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.sources.dispose();
+    const feed = this.localFeed;
+    this.localFeed = null;
+    completeChromeCleanup([
+      () => this.sources.dispose(),
+      () => feed?.stop(),
+    ]);
   }
 }

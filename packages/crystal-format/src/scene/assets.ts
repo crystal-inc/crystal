@@ -1,60 +1,66 @@
+import { imageBodyUse } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalBundle, CrystalFontAsset } from '../container/container';
+import { visitCrystalImageSources } from '../model/imageSources';
 import type { CrystalDocument } from '../model/types';
 
-/** Image keys referenced by `Image.src` and by image paints inside `fill` / `stroke` JSON. */
+function visitExternalImages(
+  doc: CrystalDocument,
+  visit: Parameters<typeof visitCrystalImageSources>[1],
+): void {
+  for (const node of doc.nodes.values())
+    visitCrystalImageSources(node, (source, kind) => {
+      if (source && !source.startsWith('data:')) visit(source, kind);
+    });
+}
+
+/** All external image references in the serialized document, including dormant overrides. */
 export function referencedImageKeys(doc: CrystalDocument): Set<string> {
   const keys = new Set<string>();
-  const scan = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) scan(item);
-      return;
-    }
-    if (value !== null && typeof value === 'object') {
-      const record = value as Record<string, unknown>;
-      if (record.type === 'image' && typeof record.imageHash === 'string')
-        keys.add(record.imageHash);
-      for (const nested of Object.values(record)) scan(nested);
-    }
-  };
-  for (const node of doc.nodes.values()) {
-    if (typeof node.attrs.src === 'string') keys.add(node.attrs.src);
-    scan(node.attrs);
-    scan(node.text);
-  }
+  visitExternalImages(doc, (key) => keys.add(key));
   return keys;
 }
 
-/**
- * Every asset a `.crystal` container needs to be self-contained: images
- * actually referenced by the document (an `Image` node's `src`, or an image
- * paint nested inside a `fill`/`stroke` JSON array) plus every font
- * registered on the workspace — fonts have no scene-graph reference to scan,
- * so all of them travel with the document.
- */
+/** Collect available image originals from this design and all registered fonts. */
 export async function collectAssets(
   workspace: WorkspaceDoc,
   doc: CrystalDocument,
+  readVisibleImage?: (key: string) => Uint8Array | undefined,
 ): Promise<{ images: Map<string, Uint8Array>; fonts: CrystalFontAsset[] }> {
-  // Async: an image may live outside the document and have to be fetched.
-  const images = new Map<string, Uint8Array>();
   const keys = [...referencedImageKeys(doc)];
-  const loaded = await Promise.all(keys.map((key) => workspace.loadImage(key)));
+  const loaded = await Promise.all(
+    keys.map((key) => {
+      if (readVisibleImage) {
+        const held = workspace.getImage(key) ?? readVisibleImage(key);
+        if (held) return held;
+      }
+      return workspace.loadImage(key);
+    }),
+  );
+  const images = new Map<string, Uint8Array>();
   keys.forEach((key, index) => {
     const bytes = loaded[index];
     if (bytes) images.set(key, bytes);
   });
-  const fonts: CrystalFontAsset[] = [...workspace.getFonts()];
-  return { images, fonts };
+  return { images, fonts: [...workspace.getFonts()] };
 }
 
 /** Writes a bundle's images and fonts into the workspace's resource registries. */
 export function restoreAssets(
   workspace: WorkspaceDoc,
   bundle: CrystalBundle,
-): void {
+  model?: CrystalDocument,
+): readonly string[] {
   for (const [key, bytes] of bundle.images) workspace.addImage(key, bytes);
-  for (const font of bundle.fonts) {
-    workspace.addFont(font);
-  }
+  for (const font of bundle.fonts) workspace.addFont(font);
+  if (!model) return [];
+  const missing = new Set<string>();
+  const links = new Set<string>();
+  visitExternalImages(model, (key, kind) => {
+    if (bundle.images.has(key)) return;
+    (imageBodyUse(key, kind) === 'linked' ? links : missing).add(key);
+  });
+  workspace.recordImportedImagePlaceholders(missing, 'required');
+  workspace.recordImportedImagePlaceholders(links, 'linked');
+  return [...missing];
 }

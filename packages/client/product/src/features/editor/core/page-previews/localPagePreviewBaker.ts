@@ -104,7 +104,6 @@ export function localPagePreviewBaker(
   const cleanups: (() => void)[] = [];
   /** Commits run one at a time, in the order their pictures arrived. */
   let commits: Promise<void> = Promise.resolve();
-  let detachUpdates = (): void => {};
   /** Pages asked for again after a refused commit; asked at most once in a row. */
   const refused = new Set<string>();
   /** Incomplete renders of each page's current fingerprint, this session. */
@@ -123,8 +122,6 @@ export function localPagePreviewBaker(
   let cancelFallbackSlice: (() => void) | null = null;
   let livePages = new Set<string>();
   let stopped = false;
-  /** Sends `init` once the worker has said it started (WebKit drops earlier posts). */
-  let init = (): void => {};
 
   const known = (pageIds: readonly string[]): Record<string, string> => {
     const record: Record<string, string> = {};
@@ -284,11 +281,21 @@ export function localPagePreviewBaker(
 
   const onReply = async (message: PagePreviewWorkerReply): Promise<void> => {
     switch (message.type) {
-      case 'started':
-        return init();
-      case 'ready':
-        if (!message.webgl2) startFallback();
+      case 'ready': {
+        const target = worker;
+        if (!target || stopped) return;
+        if (!message.webgl2) {
+          target.terminate();
+          worker = null;
+          return startOnThisThread();
+        }
+        const [wasm, bundledFonts] = await Promise.all([
+          resources.loadWasm(),
+          resources.bundledFonts(),
+        ]);
+        if (!stopped && worker === target) initialize(target, wasm, bundledFonts);
         return;
+      }
       case 'needFonts': {
         let faces: readonly PagePreviewFontFace[] = [];
         try {
@@ -335,20 +342,6 @@ export function localPagePreviewBaker(
         );
         return;
     }
-  };
-
-  const startFallback = (): void => {
-    worker?.terminate();
-    worker = null;
-    // The fallback reads the document itself: nothing is forwarded any more.
-    detachUpdates();
-    cancelFrame?.();
-    cancelFrame = null;
-    pendingUpdates = [];
-    const create = options.createFallbackRenderer;
-    if (!create) return;
-    fallback = create();
-    requestBake(doc.getPages().map((page) => page.id));
   };
 
   const scheduleFallbackSlice = (): void => {
@@ -452,23 +445,16 @@ export function localPagePreviewBaker(
    * only resources), so its pages are fingerprinted and rendered here.
    */
   const startOnThisThread = (): void => {
-    const create = options.createFallbackRenderer;
-    if (!create) return;
-    fallback = create();
+    fallback = options.createFallbackRenderer?.() ?? null;
     watchPages();
     void retain();
-    requestBake([...livePages]);
+    if (fallback) requestBake([...livePages]);
   };
 
   const start = async (): Promise<void> => {
     await readStored();
     if (stopped) return;
     if (doc.backend === 'compact') return startOnThisThread();
-    const [wasm, bundledFonts] = await Promise.all([
-      resources.loadWasm(),
-      resources.bundledFonts(),
-    ]);
-    if (stopped) return;
     worker = options.createWorker();
     worker.onmessage = ({ data }) => {
       void onReply(data).catch((error: unknown) =>
@@ -477,10 +463,6 @@ export function localPagePreviewBaker(
     };
     worker.onerror = (event) => {
       console.error('[page-previews] the worker failed', event.message);
-    };
-    init = () => {
-      init = () => {};
-      if (!stopped && worker) initialize(worker, wasm, bundledFonts);
     };
   };
 
@@ -497,15 +479,11 @@ export function localPagePreviewBaker(
       cancelFrame ??= scheduleFrame(flushUpdates);
     };
     doc.ydoc.on('update', onUpdate);
-    detachUpdates = () => {
-      detachUpdates = () => {};
-      doc.ydoc.off('update', onUpdate);
-    };
-    cleanups.push(() => detachUpdates());
-    // `loadWasm` answers a buffer of this call's own, so it can move.
+    cleanups.push(() => doc.ydoc.off('update', onUpdate));
+    // Both buffers are private to this message. The editor keeps its live Y.Doc.
     worker.postMessage(
       { type: 'init', wasm, bundledFonts, snapshot },
-      { transfer: [wasm] },
+      { transfer: [wasm, snapshot.update.buffer as ArrayBuffer] },
     );
     watchPages();
     void retain();

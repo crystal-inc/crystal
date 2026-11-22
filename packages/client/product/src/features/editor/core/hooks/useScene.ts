@@ -79,10 +79,3 @@ export function useSceneWithStructure() {
   const structuralVersion = useCanvasSceneStore((s) => s.structuralVersion);
   return { ...useRevisionReads(actions, structuralVersion), structuralVersion };
 }
-
-/** Scene actions + re-renders on every scene change (property edits, transforms, colors). Reads are bound to the scene revision. Use sparingly. */
-export function useSceneWithVersion() {
-  const actions = useSceneActions();
-  const version = useCanvasSceneStore((s) => s.version);
-  return { ...useRevisionReads(actions, version), version };
-}

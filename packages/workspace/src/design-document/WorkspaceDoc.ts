@@ -12,13 +12,16 @@
  * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
 
+import type { ImageBodyUse } from '@repo/engine/nodes';
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import * as Y from 'yjs';
-import { nodeImageKeys } from '@repo/engine/nodes';
+import { workspaceImageReferences } from '../resources/imageReferences';
 import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
+import { createCompactNodePageLookup } from '../indexes/workspaceNodePageLookup';
+import { NodePageIndex } from '../indexes/NodePageIndex';
 import { Persistence } from '../persistence/Persistence';
 import { prepareYjsWorkspaceUpgrade } from '../migrations/prepareYjsWorkspaceUpgrade';
 import { WORKSPACE_SCHEMA_UPGRADE_ORIGIN } from '../migrations/schemaUpgradeOrigin';
@@ -99,6 +102,7 @@ import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
 } from './WorkspacePage';
+import { createYjsRevision } from './yjsRevision';
 import { WorkspacePages, type WorkspacePageRegistry } from './WorkspacePages';
 import {
   WorkspacePageGroups,
@@ -112,6 +116,7 @@ import {
   createCacheScope,
   createRefCountedPool,
   decodeStoredImageRef,
+  encodeStoredImageRef,
   isStoredImageKey,
   sha256,
 } from '@repo/shared';
@@ -121,6 +126,7 @@ import {
 } from './workspaceImageStore';
 import {
   assertLocalMutationAllowed,
+  hasUnpublishedTransactions,
   indexAfter,
   indexBetween,
   installLocalMutationGuard,
@@ -156,6 +162,7 @@ import {
   TOKENS,
   META_BASE_FONT_SIZE,
   META_CREATED_AT,
+  importedImagePlaceholderField,
   META_STORE_VERSION,
   META_UPDATED_AT,
   META_WORKSPACE_ID,
@@ -367,6 +374,7 @@ export interface WorkspaceRuntimeAttachmentState {
 }
 
 let nextInstanceId = 0;
+const IMPORTED_IMAGE_ORIGIN = Symbol('imported-image-resources');
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 /** Seeding writes of a compact document: never tracked by history. */
 const COMPACT_BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
@@ -416,6 +424,10 @@ export class WorkspaceDoc {
   readonly valueSourceIndex: ValueSourceIndex;
   readonly propertySourceDiagnostics: PropertySourceDiagnostics;
   readonly componentRegistry: ComponentRegistry;
+  /** @internal Yjs node ownership behind `createNodePageLookup`. */
+  readonly nodePageIndex: NodePageIndex;
+  /** Graph → owning page, verified on every hit (WeakMap keyed by the graph). */
+  private readonly pageByGraph = new WeakMap<object, WorkspacePage>();
   /** Engine-facing read-only component lookup capability. */
   get componentIndex(): ComponentIndexReader {
     return this.componentRegistry;
@@ -556,6 +568,7 @@ export class WorkspaceDoc {
   private readonly compactOptions: CompactWorkspaceOptions;
   private compactCleanups: Array<() => void> = [];
   private readonly cacheScope = createCacheScope();
+  private readonly yjsRevision: ReturnType<typeof createYjsRevision>;
   private readonly stripEntriesCache = this.cacheScope.slot<
     readonly PageStripEntry[] | null
   >(null);
@@ -683,8 +696,11 @@ export class WorkspaceDoc {
       typeof origin === 'object' && origin !== null
         ? (origin as Partial<LocalOrigin>).kind
         : undefined;
+    // An agent's update arrives through `applyUpdate`, which marks it non-local.
     const kind: SceneChangeSourceKind = !local
-      ? 'remote'
+      ? declared === 'agent'
+        ? 'agent'
+        : 'remote'
       : origin === this ||
           origin === ySyncPluginKey ||
           this.authoredGeometryOrigins.has(origin as LocalOrigin)
@@ -732,7 +748,7 @@ export class WorkspaceDoc {
   private awaitingAuthority = false;
   private freshCompletion: Promise<void> | null = null;
   private readonly hydration = createDeferred();
-  private readonly revisionListeners = new Set<(revision: string) => void>();
+  private readonly revisionListeners = new Set<() => void>();
   private revisionObserverAttached = false;
   private readonly afterRevisionTransaction = (transaction: Y.Transaction) => {
     if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
@@ -764,9 +780,14 @@ export class WorkspaceDoc {
   };
   private detachCompactRevision: (() => void) | null = null;
   private notifyRevision(): void {
-    const revision = this.getRevision();
-    for (const listener of [...this.revisionListeners]) listener(revision);
+    for (const listener of [...this.revisionListeners]) listener();
   }
+  /** Owner: this document; valid while both chains read the same; one entry. */
+  private readonly compactRevisionCache = this.cacheScope.slot<{
+    compact: string;
+    resources: string;
+    revision: string;
+  } | null>(null);
   private preparedCandidateResources: PreparedCandidateResourceBundleV1 | null =
     null;
 
@@ -1197,6 +1218,7 @@ export class WorkspaceDoc {
       opts.backend ?? (opts.storage ? 'yjs' : defaultWorkspaceBackend());
     this.compactOptions = opts.compact ?? {};
     this.ydoc = new Y.Doc();
+    this.yjsRevision = createYjsRevision(this.ydoc, this.cacheScope);
     if (opts.clientId !== undefined) {
       // `clientID` is a mutable instance property Yjs assigns randomly in
       // its constructor body, not a `DocOpts` constructor field, so pinning
@@ -1224,6 +1246,7 @@ export class WorkspaceDoc {
       this.propertySourceDiagnostics,
     );
     this.componentRegistry = new ComponentRegistry();
+    this.nodePageIndex = new NodePageIndex(this.ydoc, () => this.getPages(), () => this._pageGroups.readGroups());
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
     this._pages = new WorkspacePages(this, () => this.yPages);
@@ -1364,6 +1387,11 @@ export class WorkspaceDoc {
     return compact?.inTransaction ? compact.transactionOrigin : this;
   }
 
+  /** A storage transaction or its observers can still be updating derived views. */
+  get hasUnpublishedChanges(): boolean {
+    return hasUnpublishedTransactions(this.ydoc) || (this.compactDoc?.hasUnpublishedChanges ?? false);
+  }
+
   /**
    * A content-derived identity for the current document state.
    *
@@ -1380,12 +1408,17 @@ export class WorkspaceDoc {
    * a document revision must not be pinned to the image registry's key format.
    */
   getRevision(): string {
-    const resources = sha256(Y.encodeSnapshot(Y.snapshot(this.ydoc)));
+    const resources = this.yjsRevision.read();
     // Compact: the effective state's chain (committed batches, then pending)
     // with the resource Y.Doc's identity — both flat in document size.
-    if (this.compactDoc)
-      return `compact-state:${sha256(`${this.compactDoc.revision}\u0000${resources}`)}`;
-    return `yjs-state:${resources}`;
+    if (!this.compactDoc) return `yjs-state:${resources}`;
+    const compact = this.compactDoc.revision;
+    const cached = this.compactRevisionCache.current;
+    if (cached?.compact === compact && cached.resources === resources)
+      return cached.revision;
+    const revision = `compact-state:${sha256(`${compact}\u0000${resources}`)}`;
+    this.compactRevisionCache.current = { compact, resources, revision };
+    return revision;
   }
 
   /**
@@ -1421,13 +1454,25 @@ export class WorkspaceDoc {
     }
     return {
       workspaceId: this.workspaceId,
-      update: Y.encodeStateAsUpdate(this.ydoc).slice(),
+      update: Y.encodeStateAsUpdate(this.ydoc),
       revision: this.getRevision(),
     };
   }
 
   /** Deliberate portable capture, including external/pending image bodies. Never on the edit path. */
   async captureEmbeddedSnapshot(): Promise<WorkspaceDocumentSnapshot> {
+    return (await this.embedSnapshotImages('portable')).snapshot;
+  }
+
+  /** Recovery preserves explicitly imported placeholders and legacy missing image-source overrides. */
+  captureRecoverySnapshot(onUnrecordedLink?: (source: string) => void) {
+    return this.embedSnapshotImages('recovery', onUnrecordedLink);
+  }
+
+  private async embedSnapshotImages(
+    purpose: 'portable' | 'recovery',
+    onUnrecordedLink?: (source: string) => void,
+  ) {
     const snapshot = this.captureSnapshot();
     const compact = isCompactWorkspaceCapture(snapshot.update)
       ? decodeCompactWorkspaceCapture(snapshot.update)
@@ -1436,11 +1481,17 @@ export class WorkspaceDoc {
     try {
       Y.applyUpdate(copy, compact?.resources ?? snapshot.update);
       const images = copy.getMap<Uint8Array>(IMAGES);
-      const keys = new Set(images.keys());
-      // Synchronous with the capture: subsequent edits cannot add resources to this copy.
-      for (const page of this.getPages())
-        for (const node of page.sceneGraph.getAllNodes().values())
-          for (const key of nodeImageKeys(node)) keys.add(key);
+      // Classify references against the captured graph before any external body read yields.
+      const references = workspaceImageReferences(this);
+      const placeholders = new Set<string>();
+      if (purpose === 'recovery') {
+        for (const [key, use] of references) {
+          const bodyUse = use === 'linked' ? 'linked' : 'required';
+          if (this.isImportedImagePlaceholder(key, bodyUse)) placeholders.add(key);
+        }
+      }
+      const missingOverrideImages: string[] = [];
+      const keys = new Set([...images.keys(), ...references.keys()]);
       for (const key of keys) {
         const held = images.get(key);
         const stored =
@@ -1453,16 +1504,31 @@ export class WorkspaceDoc {
         // Resolve the captured marker, never a mutable alias in the live Doc.
         const bytes =
           stored === null ? null : await this.imageStore?.load(stored);
-        if (!bytes)
+        if (!bytes) {
+          const use = references.get(key);
+          if (!held && use === 'dormant') continue;
+          if (!held && use === 'linked') {
+            if (!placeholders.has(key)) onUnrecordedLink?.(key);
+            continue;
+          }
+          if (
+            !held && purpose === 'recovery' &&
+            (use === 'override-source' || placeholders.has(key))
+          ) {
+            missingOverrideImages.push(key);
+            continue;
+          }
           throw new Error(`Image '${key}' is unavailable for portable capture`);
+        }
         images.set(key, bytes.slice());
       }
       const resources = Y.encodeStateAsUpdate(copy);
       return {
-        ...snapshot,
-        update: compact
-          ? encodeCompactWorkspaceCapture({ ...compact, resources })
-          : resources,
+        snapshot: {
+          ...snapshot,
+          update: compact ? encodeCompactWorkspaceCapture({ ...compact, resources }) : resources,
+        },
+        missingOverrideImages,
       };
     } finally {
       copy.destroy();
@@ -1475,12 +1541,12 @@ export class WorkspaceDoc {
    * Yjs flattens nested transactions before emitting `afterTransaction`, so
    * an outer transaction yields exactly one notification.
    *
-   * The listener receives the cheap revision, never a materialized snapshot:
-   * this fires on every keystroke and every layout frame, so it must not carry
-   * a cost proportional to the document.
+   * The listener is only told that the document moved: this fires on every
+   * keystroke and layout frame, so a listener that needs the identity reads
+   * {@link getRevision} when it acts, at most once per state.
    */
-  subscribeRevision(listener: (revision: string) => void): () => void {
-    const subscription = (revision: string) => listener(revision);
+  subscribeRevision(listener: () => void): () => void {
+    const subscription = () => listener();
     this.revisionListeners.add(subscription);
     if (!this.revisionObserverAttached) {
       this.ydoc.on('afterTransaction', this.afterRevisionTransaction);
@@ -1519,6 +1585,35 @@ export class WorkspaceDoc {
 
   getPage(id: string): WorkspacePage | undefined {
     return this._pages.getPage(id);
+  }
+
+  /** The page whose already-built graph is `graph`. */
+  getPageBySceneGraph(graph: object | null): WorkspacePage | undefined {
+    if (graph === null) return undefined;
+    const known = this.pageByGraph.get(graph);
+    if (known && this.getPage(known.id) === known && known.isSceneGraphLoaded && known.sceneGraph === graph)
+      return known;
+    const page = this.getPages().find(
+      (candidate) => candidate.isSceneGraphLoaded && candidate.sceneGraph === graph,
+    );
+    if (page) this.pageByGraph.set(graph, page);
+    return page;
+  }
+
+  /**
+   * One lookup of the pages holding a node id, in page order (several only for
+   * ids repeated across Yjs pages). Reads include earlier writes in an open batch.
+   */
+  createNodePageLookup(): (id: string) => readonly string[] {
+    if (this.compactDoc) return createCompactNodePageLookup(this.compactDoc);
+    return (id) => this.nodePageIndex.lookup(id);
+  }
+
+  /** Rejecting a page-local shortcut only needs possible membership, even on an unopened page. */
+  mayContainNode(id: string): boolean {
+    return this.compactDoc
+      ? this.compactDoc.mayContainNode(id)
+      : this.nodePageIndex.lookup(id).length > 0;
   }
 
   addPage(name: string, options: { readonly id?: string } = {}): string {
@@ -1765,9 +1860,10 @@ export class WorkspaceDoc {
     // Bytes held outside the document need no compensation: they are
     // content-addressed, so an image a rolled-back action introduced is an
     // orphan under its own digest, never a wrong answer for another key.
-    const stagedImages = resources.images
-      .filter(({ id, bytes }) => !this.putStoredImage(id, bytes))
-      .map(({ id, bytes }) => ({ id, bytes: bytes.slice() }));
+    const stagedImages = resources.images.flatMap(({ id, bytes }) => {
+      const entry = this.imageRegistryEntry(id, bytes);
+      return entry ? [{ id, bytes: entry }] : [];
+    });
 
     const priorFonts = new Map<string, WorkspaceFontResource | null>();
     const priorImages = new Map<string, Uint8Array | null>();
@@ -1951,6 +2047,35 @@ export class WorkspaceDoc {
     });
   }
 
+  /** Remember only omissions witnessed in the source archive. These resource facts outlive undo. */
+  recordImportedImagePlaceholders(keys: Iterable<string>, use: ImageBodyUse): void {
+    const compact = this.compactDoc;
+    const fields = [...keys]
+      .filter((key) =>
+        !this.hasImage(key) && !this.isImportedImagePlaceholder(key, use),
+      )
+      .map((key) => importedImagePlaceholderField(key, use));
+    if (!fields.length) return;
+    if (compact) {
+      compact.transact(IMPORTED_IMAGE_ORIGIN, () => {
+        for (const field of fields)
+          compact.set('meta', COMPACT_META_ENTITY, field, true);
+      });
+    } else {
+      transact(this.ydoc, IMPORTED_IMAGE_ORIGIN, () => {
+        for (const field of fields) this.yMeta.set(field, true);
+      });
+    }
+  }
+
+  isImportedImagePlaceholder(key: string, use: ImageBodyUse): boolean {
+    if (this.yImages.has(key)) return false;
+    const field = importedImagePlaceholderField(key, use);
+    return (this.compactDoc
+      ? this.compactDoc.get('meta', COMPACT_META_ENTITY, field)
+      : this.yMeta.get(field)) === true;
+  }
+
   /**
    * Register image bytes under their content hash. The caller computes `hash`
    * through `computeImageHash`, so the same bytes always map to the same key
@@ -1963,17 +2088,17 @@ export class WorkspaceDoc {
    * still reference. Pinned by `__tests__/import/finalizeSourceImport.test.ts`.
    */
   addImage(hash: string, bytes: Uint8Array): void {
-    if (this.putStoredImage(hash, bytes)) return;
-    transact(this.ydoc, this, () => {
-      this.yImages.set(hash, bytes.slice());
-    });
+    const entry = this.imageRegistryEntry(hash, bytes);
+    if (entry) transact(this.ydoc, this, () => this.yImages.set(hash, entry));
   }
 
-  /** Hands SHA-256-keyed bytes to the image store; `false` when they stay in the document. */
-  private putStoredImage(key: string, bytes: Uint8Array): boolean {
-    if (this.imageStore === null || !isStoredImageKey(key)) return false;
+  /** Restoring a known placeholder leaves a durable body reference so subsequent loss is detected. */
+  private imageRegistryEntry(key: string, bytes: Uint8Array): Uint8Array | null {
+    if (this.imageStore === null || !isStoredImageKey(key)) return bytes.slice();
     this.imageStore.put(key, bytes.slice());
-    return true;
+    return this.isImportedImagePlaceholder(key, 'required')
+      ? encodeStoredImageRef(key)
+      : null;
   }
 
   /**
@@ -2162,9 +2287,11 @@ export class WorkspaceDoc {
     // destroys each page, collecting failures through the same `attempt`.
     for (const cleanup of this.stripCacheCleanup) await attempt(cleanup);
     this.stripCacheCleanup = [];
+    this.yjsRevision.dispose();
     this.cacheScope.dispose();
     await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);
+    this.nodePageIndex.dispose();
     this.editingSession.dispose();
     if (this.undoDiagnosticsCleanup) {
       await attempt(this.undoDiagnosticsCleanup);

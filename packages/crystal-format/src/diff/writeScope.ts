@@ -19,13 +19,13 @@ export interface TokenWriteScope {
   hasProgram?(id: string): boolean;
 }
 
-const MAX_DEPTH = 10_000;
-
 /** True for the scope root itself or one of its descendants. */
 export function isWithinScope(id: string, rootId: string, parentOf: ParentLookup): boolean {
   let current: string | null | undefined = id;
-  for (let depth = 0; current !== null && current !== undefined && depth < MAX_DEPTH; depth += 1) {
+  const visited = new Set<string>();
+  while (current !== null && current !== undefined && !visited.has(current)) {
     if (current === rootId) return true;
+    visited.add(current);
     current = parentOf(current);
   }
   return false;

@@ -90,6 +90,13 @@ export function lowerInlineReferences(
   attrs: CrystalAttrs,
   fallbackAttrs: CrystalAttrs = {},
 ): { attrs: CrystalAttrs; errors: readonly InlineReferenceError[] } {
+  const references: [string, string][] = [];
+  for (const attr of Object.keys(attrs)) {
+    if (attr === 'name') continue;
+    const source = reference(attrs[attr]);
+    if (source !== null) references.push([attr, source]);
+  }
+  if (references.length === 0) return { attrs, errors: [] };
   const result: Record<string, CrystalAttrValue> = { ...attrs };
   const bindings: Record<string, CrystalAttrValue> = object(attrs.bind)
     ? { ...attrs.bind }
@@ -151,15 +158,8 @@ export function lowerInlineReferences(
     }
     add(kind, `${kind}:${String(item.referenceId)}:paint`, source);
   }
-  for (const [attr, value] of Object.entries(attrs)) {
-    const source = reference(value);
-    if (
-      source === null ||
-      attr === 'fill' ||
-      attr === 'stroke' ||
-      attr === 'name'
-    )
-      continue;
+  for (const [attr, source] of references) {
+    if (attr === 'fill' || attr === 'stroke') continue;
     const scalar = Object.hasOwn(SCALARS, attr) ? SCALARS[attr] : undefined;
     if (scalar) {
       result[attr] = fallbackAttrs[attr] ?? scalar.fallback;

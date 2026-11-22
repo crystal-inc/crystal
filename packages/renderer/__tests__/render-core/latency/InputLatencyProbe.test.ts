@@ -215,6 +215,7 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
         frameId: 44,
         sceneRevision: 12,
         viewportRevision: 3,
+        inputMs: 100,
         nativePresentedAtMs: 8,
         receiptUpperBoundMs: 18,
         absoluteLatencyEligible: false,

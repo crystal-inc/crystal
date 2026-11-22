@@ -5,6 +5,7 @@ import {
   type ProgramRegistry,
 } from '@repo/engine/programs';
 import { validateProgramDefinition, type ProgramDefinition } from '@repo/paint';
+import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { generateId } from '@repo/shared';
 
 /**
@@ -32,9 +33,13 @@ export function materializeClipboardPrograms(
   const upserts: ProgramDefinition[] = [];
   const plannedByHash = new Map<string, string>();
   const renamed = new Map<string, string>();
+  let admitted = 0;
   for (const id of referencedProgramIds(nodes)) {
     const def = capturedById.get(id);
-    if (!def || !validateProgramDefinition(def).ok) continue;
+    if (!def) continue;
+    if (admitted === NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms) break;
+    admitted++;
+    if (!validateProgramDefinition(def).ok) continue;
     const hash = programSourceHash(def);
     const existing = target.get(id);
     if (existing && programSourceHash(existing) === hash) continue;

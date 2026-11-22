@@ -43,6 +43,7 @@ export interface RenderCoreExportExports {
     height: number,
     dpr: number,
     background: number,
+    textWorkingBytes: number,
   ): number;
   _export_region_png?(
     viewportX: number,
@@ -51,6 +52,7 @@ export interface RenderCoreExportExports {
     width: number,
     height: number,
     dpr: number,
+    textWorkingBytes: number,
   ): number;
   _export_step(): number;
   _export_status(id: number): number;
@@ -155,14 +157,15 @@ export class WasmExportTransport implements ExportTransport {
 
   private submitRegion(request: Extract<ExportRequest, { kind: 'region' }>): number {
     const { viewportX, viewportY, scale, width, height, dpr } = request;
+    const textWorkingBytes = request.textWorkingBytes ?? 0;
     if (request.format === 'png') {
       if (typeof this.mod._export_region_png !== 'function')
         throw new Error('render-core transparent region export is unavailable');
-      return this.mod._export_region_png(viewportX, viewportY, scale, width, height, dpr);
+      return this.mod._export_region_png(viewportX, viewportY, scale, width, height, dpr, textWorkingBytes);
     }
     if (typeof this.mod._export_region !== 'function')
       throw new Error('render-core region export is unavailable');
-    return this.mod._export_region(viewportX, viewportY, scale, width, height, dpr, request.background);
+    return this.mod._export_region(viewportX, viewportY, scale, width, height, dpr, request.background, textWorkingBytes);
   }
 
   private submitSelection(request: Extract<ExportRequest, { kind: 'selection' }>): number {

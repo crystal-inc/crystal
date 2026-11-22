@@ -25,41 +25,28 @@ import {
   resolveInstanceAppearanceWrapper,
   materializeInstancePropertyOverrides,
   type SceneTarget,
-  type ComponentLayerPath,
+  type ResolvedSceneTarget,
+  type SceneGraphLike,
+  type ResolveInstanceTreeInput,
 } from '@repo/engine/scene';
 import {
   getNodeAwareResolutionSnapshot,
   type WorkspaceDoc,
 } from '@repo/workspace';
-import type { CanvasStateProvider, ClipboardHandler } from '@repo/renderer';
-import {
-  createInstanceTextLayoutProjection,
-  projectInstanceLayoutNode,
-  type TextLayoutMetricsProvider,
-} from '@repo/renderer/geometry-projection';
+import type { InternalClipboardItem } from '@repo/renderer';
 import { wrapVariantInComponentSet } from '../operations/component-nodes/wrapVariantInComponentSet';
 import { materializeClipboardTokens } from './materializeClipboardTokens';
-
-type ClipboardItems = Parameters<
-  NonNullable<
-    NonNullable<
-      ConstructorParameters<typeof ClipboardHandler>[0]
-    >['clipboardTransfer']
-  >['capture']
->[1];
 
 /** Copy-time owned foreign appearance; authored same-workspace items stay separate. */
 export function materializeClipboardComponents(
   doc: WorkspaceDoc,
   pageId: string,
-  state: CanvasStateProvider,
-  items: ClipboardItems,
+  graph: SceneGraphLike,
+  items: readonly InternalClipboardItem[],
   sourceNodeIds: ReadonlyMap<string, string>,
-  metricsProvider?: TextLayoutMetricsProvider | null,
-): ClipboardItems {
-  const graph = state.getGraph();
+  projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'],
+): readonly InternalClipboardItem[] {
   const materializedGeometry = new Set<string>();
-  const textProjection = createInstanceTextLayoutProjection(metricsProvider);
   const literal = (node: BaseNode, target: SceneTarget) =>
     materializeClipboardTokens(
       node,
@@ -73,14 +60,7 @@ export function materializeClipboardComponents(
       graph,
       components: doc.componentIndex,
       instanceId,
-      projectLayoutNode: (node, key, source) =>
-        projectInstanceLayoutNode(
-          textProjection,
-          instanceId,
-          node,
-          key,
-          source,
-        ),
+      projectLayoutNode,
     });
     if (result.status !== 'resolved')
       throw new Error('Copied component occurrence is unavailable');
@@ -116,13 +96,11 @@ export function materializeClipboardComponents(
       ).components.layoutChild;
     const nodes = [root];
     const contentFor = (
-      instance: BaseNode,
+      owner: ResolvedSceneTarget,
       variant: BaseNode,
-      target: SceneTarget,
       wrapper: BaseNode,
-      world: Affine2D,
-      layerPath: ComponentLayerPath,
     ): { nodeId: string; world: Affine2D } => {
+      const { node: instance, target, worldAffine: world, layerPath } = owner;
       const bodyInput = resolveEffectiveInstanceBody(instance, variant);
       const physicalSources = instance.components.valueSources?.sources;
       if (physicalSources) {
@@ -174,21 +152,16 @@ export function materializeClipboardComponents(
       );
       if (!transform)
         throw new Error('Copied component has invalid variant geometry');
-      const firstChild = tree.layers.find(
-        (layer) =>
-          layer.layerPath.length > layerPath.length &&
-          layerPath.every((id, index) => layer.layerPath[index] === id),
-      );
       const effectiveVariant = materializeInstancePropertyOverrides(
         variant,
         layerPath,
         rootInstance.components.instanceOverrides?.properties ?? [],
       );
-      const clip = effectiveVariant.components.children?.clipContent
-        ? firstChild?.clipChain
-            .filter((region) => region.node.id === variant.id)
-            .at(-1)
+      // The variant scope is the immediate clip of its direct children.
+      const immediateClip = effectiveVariant.components.children?.clipContent
+        ? tree.hierarchy.childrenOf(owner)[0]?.clipAncestor?.clip
         : undefined;
+      const clip = immediateClip?.node.id === variant.id ? immediateClip : undefined;
       const clipped = clip
         ? literal(cloneNode(clip.node, 'independent'), target)
         : undefined;
@@ -269,14 +242,7 @@ export function materializeClipboardComponents(
     const owners = new Map<number, { nodeId: string; world: Affine2D }>([
       [
         0,
-        contentFor(
-          rootInstance,
-          rootVariant,
-          tree.root.target,
-          root,
-          tree.root.worldAffine,
-          [],
-        ),
+        contentFor(tree.root, rootVariant, root),
       ],
     ]);
     const definitions: ComponentPropertyDef[] = [];
@@ -352,14 +318,7 @@ export function materializeClipboardComponents(
       }
       nodes.push(node);
       if (layer.node.components.instance)
-        nestedContents = contentFor(
-          layer.node,
-          layer.activeVariant!,
-          layer.target,
-          node,
-          layer.worldAffine,
-          layer.layerPath,
-        );
+        nestedContents = contentFor(layer, layer.activeVariant!, node);
       owners.set(
         layer.occurrenceKey,
         nestedContents ?? { nodeId: node.id, world: layer.worldAffine },

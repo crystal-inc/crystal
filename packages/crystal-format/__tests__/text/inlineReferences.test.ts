@@ -23,6 +23,11 @@ const stroke = {
 };
 
 describe('inline property references', () => {
+  it('reuses concrete attributes when no shorthand needs lowering', () => {
+    const attrs = { name: '{plain name}', x: 10, fill: [fill], bind: { 'transform:x': { source: '{space.x}' } } };
+    expect(lowerInlineReferences(attrs).attrs).toBe(attrs);
+  });
+
   it('lowers scalar references to existing source targets and preserves last values', () => {
     const result = lowerInlineReferences(
       {

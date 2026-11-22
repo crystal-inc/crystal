@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::delta::generated_layout_v2::{
+    INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT, INSTANCE_OVERRIDE_CORE_FLAG_X, INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_EFFECTS, SECTION_BIT_POINTS,
     INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
     INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
     SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_STROKES,
@@ -45,6 +46,9 @@ pub(crate) struct EffectiveOccurrenceResources {
     image: ResourceFieldLocator,
     fills: ResourceFieldLocator,
     strokes: ResourceFieldLocator,
+    effects: ResourceFieldLocator,
+    points: ResourceFieldLocator,
+    pub(crate) clips: bool,
     text: ResourceFieldLocator,
     local: crate::scene::modifiers::EffectiveLocal,
 }
@@ -56,6 +60,9 @@ impl EffectiveOccurrenceResources {
             image: source,
             fills: source,
             strokes: source,
+            effects: source,
+            points: source,
+            clips: shape.clip_content,
             text: source,
             local: crate::scene::modifiers::EffectiveLocal::from_shape(shape),
         }
@@ -121,6 +128,18 @@ impl EffectiveOccurrenceResources {
             ResourceFieldLocator::Shape(id) => Some(pool.get(id)?.strokes.as_slice()),
             locator => Some(Self::record(pool, locator)?.strokes.as_slice()),
         }
+    }
+
+    pub(crate) fn paint_reach<'a>(&self, pool: &'a dyn ShapeSource, shape: &'a Shape) -> Option<crate::render::effects::PaintReach<'a>> {
+        let effects = match self.effects {
+            ResourceFieldLocator::Shape(id) => &pool.get(id)?.effects,
+            locator => &Self::record(pool, locator)?.effects,
+        };
+        let points = match self.points {
+            ResourceFieldLocator::Shape(id) => pool.get(id)?.points.as_ref(),
+            locator => Self::record(pool, locator)?.points.as_ref(),
+        };
+        Some(crate::render::effects::PaintReach { kind: &shape.kind, strokes: self.strokes(pool)?, effects, points })
     }
 
     pub(crate) fn text<'a>(
@@ -581,6 +600,24 @@ impl OccurrenceResolver {
             cursor.component_prop_refs = source.component_prop_refs;
             cursor.core_visible = source.visible;
             cursor.core_variant = source.instance_variant;
+            if let Some(scope) = cursor.scope.as_ref() {
+                // A lens can be inherited through thousands of unmodified
+                // descendants. Skip the phase machine when none of its inputs
+                // can change this occurrence. The scene visit is still charged.
+                let body = scope.inherited_body.is_some_and(|(parent, owner, root)| {
+                    cursor.id == root && self.records.contains_key(&(parent, owner))
+                });
+                let appearance = scope.appearance.is_some_and(|(root, _, _)| cursor.id == root);
+                let references = source.component_prop_refs.is_some_and(|refs| refs.iter().any(Option::is_some))
+                    && !indexed_values(pool, scope.values).is_empty();
+                if !body && !appearance && !references
+                    && !self.records.contains_key(&(scope.scope, cursor.id))
+                {
+                    self.spend(1)?;
+                    let values = scope.values;
+                    return complete_occurrence(pool, cursor, source, values, source.visible);
+                }
+            }
         }
         let Some(scope) = cursor.scope.as_ref() else {
             self.spend(1)?;
@@ -761,6 +798,15 @@ fn apply_resource_layer(
             if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT != 0 {
                 cursor.core_variant = record.instance_variant;
             }
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_X != 0 {
+                resources.local.x = record.x;
+            }
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_Y != 0 {
+                resources.local.y = record.y;
+            }
+            if record.section_mask & SECTION_BIT_POINTS != 0 {
+                resources.points = locator;
+            }
             if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_WIDTH != 0 {
                 resources.local.w = record.width;
             }
@@ -769,6 +815,12 @@ fn apply_resource_layer(
             }
             if record.section_mask & SECTION_BIT_IMAGE != 0 {
                 resources.image = locator;
+            }
+            if record.section_mask & SECTION_BIT_EFFECTS != 0 {
+                resources.effects = locator;
+            }
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT != 0 {
+                resources.clips = record.clip_content;
             }
             if record.section_mask & SECTION_BIT_FILLS != 0 {
                 resources.fills = locator;
@@ -800,6 +852,12 @@ fn apply_resource_layer(
                 owner: binding.owner,
                 index: binding.index,
             };
+            if record.section_mask & SECTION_BIT_EFFECTS != 0 {
+                resources.effects = locator;
+            }
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT != 0 {
+                resources.clips = record.clip_content;
+            }
             if record.section_mask & SECTION_BIT_FILLS != 0 {
                 resources.fills = locator;
             }
@@ -810,6 +868,9 @@ fn apply_resource_layer(
         AdmittedOverrideLayer::Appearance { owner, mask } => {
             pool.get(*owner).ok_or(SceneWalkError::Limit)?;
             let locator = ResourceFieldLocator::Shape(*owner);
+            if mask & SECTION_BIT_EFFECTS != 0 {
+                resources.effects = locator;
+            }
             if mask & SECTION_BIT_FILLS != 0 {
                 resources.fills = locator;
             }

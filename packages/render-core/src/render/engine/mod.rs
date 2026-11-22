@@ -72,7 +72,7 @@ mod resource_budget;
 mod resource_needs;
 mod resource_occurrence;
 mod resource_text;
-mod resource_walk;
+pub(super) mod resource_walk;
 mod retained_text;
 mod retained_tiles;
 mod program_effects;
@@ -87,6 +87,9 @@ mod text_delta_layout_tests_metal;
 mod tile_delta_projection_tests_metal;
 mod tile_space;
 mod tiles;
+mod translation_membership;
+mod moving_paint_regions;
+mod region_scratch;
 /// The per-tile bleed budget, re-exported for the effect policy matrix that
 /// checks every effect kind's answer to it alongside its other decisions.
 /// Test-only: production callers reach it through `compose` itself.
@@ -95,11 +98,15 @@ pub(crate) use compose::tile_bleed_bucket;
 mod evict;
 pub(crate) mod export;
 mod frame;
+mod live_drawers;
 mod metrics;
 pub mod resources;
 mod staleness;
+#[cfg(test)]
+mod region_scratch_tests;
 mod scene_presentation;
 mod scene_reveal;
+mod settle;
 
 #[cfg(test)]
 mod instance_text_metal_tests;
@@ -175,7 +182,8 @@ pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 3;
 const SETTLE_FRAMES: u32 = 2;
 
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
-/// `render()` frames clear fast-mode. Mirrors `SETTLE_FRAMES` (the zoom-settle
+/// `render()` frames clear fast-mode under a tick settle clock (a quiet-time
+/// clock uses its quiet time instead). Mirrors `SETTLE_FRAMES` (the zoom-settle
 /// window) — at ~60 Hz this is ~67 ms after the last pan/zoom/drag tick, long
 /// enough that a continuous gesture never drops out of fast-mode between ticks.
 /// An explicit CLEAN ends the presence channel immediately; viewport and silent
@@ -261,21 +269,13 @@ pub struct RenderState {
     /// pan. Counting stable RENDER frames instead lets the view settle after a zoom
     /// with no further viewport events (the loop is held awake by `retile_owed`).
     last_render_scale: f32,
-    /// Consecutive `render()` frames whose live scale was stable vs `last_render_scale`
-    /// — the event-independent settle counter. Reaches `SETTLE_FRAMES` → the zoom is
-    /// settled and `render` does the deferred re-tile AND resumes the snapshot/effect
-    /// bake pre-passes (both gated `render_settle_frames < SETTLE_FRAMES` mid-sweep).
-    render_settle_frames: u32,
-    /// The host's minimum quiet time (ms, on the injected clock) between the last
-    /// scale change and a settle. `0.0` — the default — keeps the settle purely
-    /// frame-counted, which is right for a host that renders once per display
-    /// frame in step with its input (the browser's rAF loop). A host whose render
-    /// loop runs on its own thread renders autonomously between input commits, so
-    /// two stable RENDER frames there say nothing about whether the user paused;
-    /// it sets this (`set_zoom_settle_quiet_ms`) so a pause is measured in time.
-    zoom_settle_quiet_ms: f64,
-    /// Injected-clock time of the last frame whose live scale moved.
-    last_scale_change_ms: f64,
+    /// Live-scale motion sampled once per `render()` vs `last_render_scale` — the
+    /// event-independent zoom settle (`SETTLE_FRAMES` ticks or the quiet time).
+    zoom_motion: settle::MotionSettle,
+    /// How every motion channel measures rest: render ticks (the default, a host
+    /// rendering in step with its input) or a quiet time (`set_settle_quiet_ms`,
+    /// a host whose loop renders on its own thread and wakes at `settle_due_ms`).
+    settle_clock: settle::SettleClock,
     /// Whether the zoom counts as SETTLED this frame — computed ONCE at the top of
     /// `render` from the frame count and the quiet time, and read by everything
     /// that gates on it (the settle re-tile, the snapshot / effect pre-passes).
@@ -346,6 +346,7 @@ pub struct RenderState {
     /// replacement, fallback, gesture end, or owner drop releases it. Capacity is
     /// fixed at one, so an invalid key replaces rather than grows retained memory.
     direct_paint_plan: Option<compose::DirectPaintPlan>,
+    translated_subtrees: translation_membership::TranslatedSubtrees,
     /// Whether the current modifier set has already been rasterized into live
     /// tiles. Prevents switching mid-gesture from live pixels to a compositor
     /// projection whose source tiles are no longer the committed scene.
@@ -366,6 +367,7 @@ pub struct RenderState {
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,
+    variant_bounds: std::cell::RefCell<providers::VariantBounds>,
     /// Bounded reuse outside the active paint working set; see retained_text.
     retained_text_layout: retained_text::RetainedTextLayouts,
     /// Effective occurrence paragraphs prepared by the current ResourceNeeds
@@ -375,6 +377,7 @@ pub struct RenderState {
     /// Immutable definitions live with this resource owner/context, across node bulk resets.
     animation_player: crate::render::animations::player::AnimationPlayer,
     animation_instances_pending: bool,
+    growth_inputs_pending: bool,
     animation_frame_ms: f64,
     pub(crate) animation_clips:
         std::collections::HashMap<u32, crate::render::animations::AnimationClip>,
@@ -476,10 +479,10 @@ pub struct RenderState {
     fast_viewport_motion_frames: u32,
     /// Presence inactivity keeps the inferred settle window for callers that
     /// stop writing without CLEAN. CLEAN ends this channel immediately.
-    fast_presence_idle_frames: u32,
+    presence_motion: settle::MotionSettle,
     /// Viewport inactivity has its own settle window, so ending a node gesture
     /// cannot end an independent sustained pan/zoom gesture.
-    fast_viewport_idle_frames: u32,
+    viewport_motion: settle::MotionSettle,
     /// EXPLICIT fast-mode override from the TS shell (`set_fast_mode`). `Some(true)`
     /// forces fast-mode on, `Some(false)` forces it off, `None` (the default) lets
     /// the internal motion detector decide. The shell uses this to drive fast-mode
@@ -558,10 +561,9 @@ pub struct RenderState {
     /// mirror, so a definition registered or replaced after its usages
     /// repaints exactly those nodes.
     program_users: crate::render::programs::ProgramUsers,
-    /// The LOGICAL frame programs see: it advances when a `render()` begins
-    /// after the previous one finished `Full`, and holds across `Partial`
-    /// continuations, so every tile of a node in one logical frame samples one
-    /// state generation (a stateful fill steps once per logical frame).
+    /// Every tile of a program frame samples the same time and state generation.
+    /// Unfinished raster work carries that generation into the next render.
+    /// Camera settling can request another render after the program frame is done.
     program_frame_id: u64,
     /// Whether the logical frame `program_frame_id` is still being painted.
     program_frame_open: bool,
@@ -603,6 +605,7 @@ pub struct RenderState {
     /// Program-effect nodes that are live this logical frame (their effect, or
     /// a live program under them, changes on its own): baked every frame.
     program_live_hosts: std::collections::HashSet<u32>,
+    live_drawer_plans: live_drawers::LiveDrawerPlans,
     /// Per program-effect node, the node-local extent it paints, measured at
     /// the content stamp it was measured for.
     program_effect_extents: std::collections::HashMap<u32, (u64, skia_safe::Rect)>,
@@ -623,22 +626,6 @@ pub struct RenderState {
     /// the release raster) left an effect occurrence for a later render: the
     /// frame is `Partial`.
     program_effect_compose_deferred: bool,
-}
-
-/// Add every active translated subtree to an indexed candidate set. Gesture
-/// geometry can leave its committed grid cells, so both direct paint and its
-/// resource admission must share this exact expansion rule.
-fn admit_active_translation_subtrees(
-    pool: &ShapesPool,
-    modifiers: &Modifiers,
-    candidates: &mut std::collections::HashSet<u32>,
-) {
-    let mut stack: Vec<_> = modifiers.active_translation_roots().collect();
-    while let Some(id) = stack.pop() {
-        if candidates.insert(id) {
-            stack.extend_from_slice(pool.children_of(id));
-        }
-    }
 }
 
 impl RenderState {
@@ -709,9 +696,8 @@ impl RenderState {
             retained_prev: Default::default(),
             zoom_step: zoom_step(viewport.scale),
             last_render_scale: viewport.scale,
-            render_settle_frames: 0,
-            zoom_settle_quiet_ms: 0.0,
-            last_scale_change_ms: 0.0,
+            zoom_motion: settle::MotionSettle::moved_at(0.0),
+            settle_clock: settle::SettleClock::Ticks,
             zoom_settled: false,
             baked_step: zoom_step(viewport.scale),
             // The grid is indexed at the initial viewport scale on the first
@@ -729,16 +715,19 @@ impl RenderState {
             scene_presentation: Default::default(),
             scene_reveal_region: Default::default(),
             direct_paint_plan: None,
+            translated_subtrees: Default::default(),
             modifier_tiles_live: false,
             modifier_group_changed: false,
             compositor_uses_group: false,
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
             text_layout: TextLayoutCache::new(),
+            variant_bounds: Default::default(),
             retained_text_layout: Default::default(),
             text_override_layout: OverrideTextLayoutCache::new(),
             animation_player: Default::default(),
             animation_instances_pending: false,
+            growth_inputs_pending: false,
             animation_frame_ms: 0.,
             animation_clips: std::collections::HashMap::new(),
             chrome: ChromeState::default(),
@@ -765,8 +754,8 @@ impl RenderState {
             fast_presence_ended_this_frame: false,
             fast_viewport_motion_this_frame: false,
             fast_viewport_motion_frames: 0,
-            fast_presence_idle_frames: FAST_MODE_IDLE_FRAMES,
-            fast_viewport_idle_frames: FAST_MODE_IDLE_FRAMES,
+            presence_motion: settle::MotionSettle::at_rest(),
+            viewport_motion: settle::MotionSettle::at_rest(),
             fast_mode_override: None,
             was_interacting: false,
             last_interacting_for_test: false,
@@ -797,6 +786,7 @@ impl RenderState {
             program_effect_stamps: std::collections::HashMap::new(),
             program_effect_epoch: 0,
             program_live_hosts: std::collections::HashSet::new(),
+            live_drawer_plans: Default::default(),
             program_effect_extents: std::collections::HashMap::new(),
             projection_epoch: 0,
             program_effect_occurrences: Default::default(),
@@ -893,6 +883,9 @@ pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) 
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod modifier_invalidation_tests;
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod direct_paint_tests_metal;
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod metatile_tests;
