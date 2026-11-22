@@ -46,24 +46,58 @@ function imageSources(
   textJson: TextDocJson | undefined,
   overrides: boolean,
 ): string[] {
-  const keys: string[] = [];
-  const src = node.components.image?.src;
-  if (src) keys.push(src);
-  for (const item of [
-    ...(node.components.fills?.fills ?? []),
-    ...(node.components.strokes?.strokes ?? []),
-  ]) {
-    if (item.paint.type === 'image') keys.push(item.paint.imageHash);
-  }
-  const text = node.components.text;
-  collectImagePaintSources(
-    textJson ?? (text && textFragmentToPmJson(text.doc)),
-    keys,
-  );
-  if (!overrides) return [...new Set(keys)];
-  for (const override of node.components.instanceOverrides?.properties ?? [])
-    keys.push(...imageOverrideSources(override));
+  const keys = nodeSurfaceImageSources(node);
+  collectTextImageSources(node, textJson, keys);
+  if (overrides)
+    for (const override of node.components.instanceOverrides?.properties ?? [])
+      keys.push(...imageOverrideSources(override));
   return [...new Set(keys)];
+}
+
+function collectSurfacePaintSources(node: BaseNode, into: string[]): void {
+  for (const items of [
+    node.components.fills?.fills,
+    node.components.strokes?.strokes,
+  ]) {
+    if (!items) continue;
+    for (const { paint } of items)
+      if (paint.type === 'image') into.push(paint.imageHash);
+  }
+}
+
+function collectTextImageSources(
+  node: BaseNode,
+  textJson: TextDocJson | undefined,
+  into: string[],
+): void {
+  const text = node.components.text;
+  const body = textJson ?? (text && textFragmentToPmJson(text.doc));
+  if (body) collectImagePaintSources(body, into);
+}
+
+/** Sources on the layer itself: its image, fills and strokes. */
+export function nodeSurfaceImageSources(node: BaseNode): string[] {
+  const src = node.components.image?.src;
+  const keys = src ? [src] : [];
+  collectSurfacePaintSources(node, keys);
+  return keys;
+}
+
+/** Fills, strokes and rich-text runs name paint assets independently of image.src. */
+export function nodeImagePaintSources(
+  node: BaseNode,
+  textJson?: TextDocJson,
+): string[] {
+  const keys: string[] = [];
+  collectSurfacePaintSources(node, keys);
+  collectTextImageSources(node, textJson, keys);
+  return keys;
+}
+
+/** A web URL or explicit path identifies a link. A bare filename can also
+ * name a historical document asset. */
+export function isLinkedImageSource(src: string): boolean {
+  return /^https?:\/\//i.test(src) || /^[^:/?#]*[/?#]/.test(src);
 }
 
 /** An authored override in either the scene or its serialized form. */
@@ -101,12 +135,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Image paints in serialized fills, strokes, rich text and override values. */
 export function collectImagePaintSources(value: unknown, keys: string[]): void {
+  visitImagePaintSources(value, (source) => keys.push(source));
+}
+
+/** Visit each image paint in serialized scene data, including rich-text runs. */
+export function visitImagePaintSources(
+  value: unknown,
+  visit: (source: string, paint: Record<string, unknown>) => void,
+): void {
   if (Array.isArray(value)) {
-    for (const item of value) collectImagePaintSources(item, keys);
+    for (const item of value) visitImagePaintSources(item, visit);
   } else if (isRecord(value)) {
     if (value.type === 'image' && typeof value.imageHash === 'string')
-      keys.push(value.imageHash);
+      visit(value.imageHash, value);
     for (const child of Object.values(value))
-      collectImagePaintSources(child, keys);
+      visitImagePaintSources(child, visit);
   }
 }

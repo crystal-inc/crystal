@@ -673,6 +673,10 @@ export class RenderCoreGraphBinding {
     this.assetRegistry.register(src, bytes);
   }
 
+  getLoadedImageBytes(src: string): Uint8Array | undefined {
+    return this.assetRegistry.get(src)?.slice();
+  }
+
   releaseResourceWaiters(): void {
     this.assetPushChannel.releaseWaiters();
   }

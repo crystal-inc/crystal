@@ -1,6 +1,7 @@
 import {
   imageOverrideSources,
-  nodeImageKeysOfText,
+  isLinkedImageSource,
+  nodeImagePaintSources,
   overriddenImageSource,
   type BaseNode,
 } from '@repo/engine/nodes';
@@ -90,10 +91,11 @@ export function workspaceImageReferences(
   const scenes = doc.getPages().map(({ id, sceneGraph }) => ({ id, sceneGraph }));
   for (const { id, sceneGraph } of scenes) {
     for (const node of sceneGraph.getAllNodes().values()) {
-      for (const key of nodeImageKeysOfText(node, undefined, {
-        overrides: false,
-      }))
-        uses.set(key, 'required');
+      const src = node.components.image?.src;
+      if (src && !src.startsWith('data:') && !isLinkedImageSource(src))
+        uses.set(src, 'required');
+      for (const key of nodeImagePaintSources(node))
+        if (!key.startsWith('data:')) uses.set(key, 'required');
       if (node.components.instanceOverrides?.properties.length) {
         for (const [key, use] of instanceOverrideImageUses(
           node,
@@ -101,7 +103,9 @@ export function workspaceImageReferences(
           id,
           doc.componentIndex,
         )) {
-          if (!key.startsWith('data:')) record(uses, key, use);
+          if (key.startsWith('data:')) continue;
+          if (use === 'override-source' && isLinkedImageSource(key)) continue;
+          record(uses, key, use);
         }
       }
     }

@@ -51,10 +51,9 @@ describe('crystal export → import → export', () => {
         if (hasLayer) {
           await expect(recovered.captureEmbeddedSnapshot()).rejects.toThrow('alternate');
           expect(result.warnings).toEqual([expect.objectContaining({ reason: expect.stringContaining('alternate') })]);
-          await expect(collectAssets(recovered, fromWorkspace(recovered))).rejects.toThrow('alternate');
-        } else {
-          expect((await collectAssets(recovered, fromWorkspace(recovered))).images.size).toBe(0);
         }
+        const assets = await collectAssets(recovered, fromWorkspace(recovered));
+        expect(assets.images).toEqual(new Map(hasLayer ? [['original', new Uint8Array([1])]] : []));
         recovered.addImage('alternate', new Uint8Array([2]));
         expect((await recovered.captureRecoverySnapshot()).missingOverrideImages).toEqual([]);
         expect((await collectAssets(recovered, fromWorkspace(recovered))).images.get('alternate')).toEqual(new Uint8Array([2]));

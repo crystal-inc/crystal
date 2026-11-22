@@ -3,7 +3,7 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { redPixelPng, createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   buildTextDocFragment,
   createNode,
@@ -2152,6 +2152,30 @@ describe('RenderCoreCanvasEngine', () => {
       );
       return g;
     }
+
+    it('retains the original bytes of a painted URL for export until the engine is destroyed', async () => {
+      const src = 'blob:https://editor.test/picture';
+      const bytes = redPixelPng();
+      const fetch = vi.fn().mockResolvedValue(new Response(bytes));
+      vi.stubGlobal('fetch', fetch);
+      const { core, assets } = pushRecordingCore();
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      try {
+        engine.systems.register(new SpatialIndexSystem());
+        engine.init(document.createElement('div'), makeStateProvider(imageGraph(src)).provider, makePresence());
+        flushFrames(1);
+        await vi.waitFor(() => expect(assets.some((asset) => asset.len === bytes.length)).toBe(true));
+        const original = engine.getLoadedImageBytes(src);
+        expect(original).toEqual(bytes);
+        original!.fill(0);
+        expect(engine.getLoadedImageBytes(src)).toEqual(bytes);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        engine.destroy();
+        vi.unstubAllGlobals();
+      }
+      expect(engine.getLoadedImageBytes(src)).toBeUndefined();
+    });
 
     it('pushes an already-registered asset to the core, keyed by the serializer assetId', () => {
       const src = 'img-already-loaded';

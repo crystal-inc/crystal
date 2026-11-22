@@ -140,8 +140,9 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
    * A failed observer may revoke this without advancing the graph version. */
   hasCompleteShadowProjection?(): boolean;
 
-  /** Independent pending delivery for a long-lived consumer; dispose on rebind/close. */
-  createChangeReader?(): SceneChangeReader;
+  /** Independent pending delivery. previousFor retains the prior node on the first relevant
+   * edit, while its projection is complete. Dispose the reader on rebind/close. */
+  createChangeReader?(previousFor?: ReadonlySet<keyof NodeComponents>): SceneChangeReader;
 
   // --- Writes ---
   addNode(

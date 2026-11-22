@@ -98,6 +98,7 @@ interface LiveEngine {
   readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
   readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
   waitForImageAsset?: RenderCoreCanvasEngine['waitForImageAsset'];
+  getLoadedImageBytes?: RenderCoreCanvasEngine['getLoadedImageBytes'];
   readonly containerLabels?: RenderCoreCanvasEngine['containerLabels'];
   readonly interactions?: RenderCoreCanvasEngine['interactions'];
   getTextLayoutSource(): ReturnType<
@@ -522,6 +523,7 @@ export function useCanvasEngine(
         sceneReveal: live.sceneReveal,
         canvasAnimations: live.canvasAnimations,
         waitForImageAsset: (src) => live.waitForImageAsset?.(src) ?? null,
+        getLoadedImageBytes: (src) => live.getLoadedImageBytes?.(src),
         dropFiles: clipboard?.dropFiles.bind(clipboard),
         eyedropper:
           live.interactions && glCanvas
