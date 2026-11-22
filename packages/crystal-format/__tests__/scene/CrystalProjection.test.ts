@@ -34,6 +34,51 @@ describe('CrystalProjection', () => {
     expect(CrystalProjection.revisionOf(second)).toBeUndefined();
   });
 
+  it.each(['yjs', 'compact'] as const)('withholds revision proof while %s observers are pending', async (backend) => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'proj-publishing', backend });
+    projection = CrystalProjection.attach(doc);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const observed: (string | undefined)[] = [];
+    projection.subscribe((snapshot) => observed.push(CrystalProjection.revisionOf(snapshot)));
+    graph.batchUpdate(() => {
+      addRect('f1', null);
+      expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
+    });
+    expect(observed).toContain(undefined);
+    expect(CrystalProjection.revisionOf(projection.current())).toBe(doc.getRevision());
+  });
+
+  it.each([
+    { attachBefore: false, removeNewer: false },
+    { attachBefore: false, removeNewer: true },
+    { attachBefore: true, removeNewer: false },
+    { attachBefore: true, removeNewer: true },
+  ])('only proves canonical snapshots after a legacy collision (attachBefore=$attachBefore, removeNewer=$removeNewer)', async ({ attachBefore, removeNewer }) => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'legacy-duplicates', backend: 'yjs' });
+    const first = doc.getPages()[0]!;
+    const second = doc.getPage(doc.addPage('Second'))!;
+    addRect('frame', null);
+    addRect('dup', 'frame');
+    const duplicate = createNode('rect');
+    duplicate.id = 'dup';
+    if (attachBefore) projection = CrystalProjection.attach(doc);
+    second.sceneGraph.addNode(duplicate);
+    if (!attachBefore) projection = CrystalProjection.attach(doc);
+    expect(projection.current().nodes.get('dup')?.pageId).toBe(second.id);
+    expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
+    doc.reorderPages([second.id, first.id]);
+    expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
+    (removeNewer ? second : first).sceneGraph.removeNode('dup');
+    const snapshot = projection.current();
+    // Preserve the helper's legacy projection (including its absent record).
+    expect(snapshot.nodes.get('dup')?.pageId).toBe(removeNewer ? undefined : second.id);
+    // An observed add-then-remove refreshes the source parent during cleanup.
+    // Attaching between those operations leaves that parent's historical child list.
+    const converged = attachBefore && !removeNewer;
+    expect(documentEquals(snapshot, fromWorkspace(doc))).toBe(converged);
+    expect(CrystalProjection.revisionOf(snapshot)).toBe(converged ? doc.getRevision() : undefined);
+  });
+
   it('tracks node adds, updates, moves, reorders and removes', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'proj-1' });
     projection = CrystalProjection.attach(doc);
@@ -140,6 +185,7 @@ describe('CrystalProjection', () => {
 
       const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
       expect(result.rejected).toEqual([]);
+      expect(CrystalProjection.revisionOf(projection.current())).toBe(doc.getRevision());
 
       expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
       expect(childrenOf(projection.current(), `page:${home.id}`)).toEqual([]);
@@ -172,6 +218,7 @@ describe('CrystalProjection', () => {
 
       const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
       expect(result.rejected).toEqual([]);
+      expect(CrystalProjection.revisionOf(projection.current())).toBe(doc.getRevision());
 
       expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
       // `g` kept its second child on the source page.

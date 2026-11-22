@@ -77,14 +77,16 @@ function modelFamily(
             /(\s*\(.*)?$/,
             ` ${parsed.version.join('.')}$1`,
           ),
-      // Prefer a canonical explicit ID over a dated snapshot, context variant or alias.
-      preference: runtime
-        ? identity.includes('[')
-          ? 1
-          : /-\d{8}$/.test(identity)
+      // Prefer a canonical explicit ID over a dated snapshot or alias, and any
+      // of them over a context variant, whether the release came from the ID
+      // or from the label.
+      preference: identity.includes('[')
+        ? 0
+        : runtime
+          ? /-\d{8}$/.test(identity)
             ? 2
             : 3
-        : 0,
+          : 1,
       snapshot: Number(/-(\d{8})(?:\[[^\]]*\])?$/.exec(identity)?.[1] ?? 0),
     };
   }

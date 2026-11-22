@@ -668,7 +668,14 @@ export class SelectionHandler extends BaseInputHandler {
       candidates.push({ kind: 'transform', distancePx: transform });
     if (corner !== null)
       candidates.push({ kind: 'corner', distancePx: corner });
-    if (labels?.hitTestLabel(x, y))
+    // A label that yields to the content under the pointer is no surface here
+    // either, as for the press and the hover.
+    const labelId = labels?.hitTestLabel(x, y) ?? null;
+    if (
+      labels &&
+      labelId &&
+      !this.labelYieldsTo(scene.graph, labelId, rawHitId, worldPoint, selectedIds)
+    )
       candidates.push({
         kind: 'label',
         distancePx: labels.hitTestLabelDistance?.(x, y) ?? 0,

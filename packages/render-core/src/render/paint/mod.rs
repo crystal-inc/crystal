@@ -142,7 +142,7 @@ pub use entry::{
     try_paint_export_subtree,
 };
 pub(crate) use entry::{
-    paint_region, paint_region_root_slice, paint_viewport, paint_viewport_region,
+    paint_region, paint_region_root_slice, paint_viewport,
     RegionPaintPlan, ViewportPaintPlan,
 };
 
@@ -1145,3 +1145,5 @@ pub(crate) use reveal::SceneRevealPlan;
 
 #[cfg(test)]
 pub(crate) use entry::paint_viewport_oracle;
+#[cfg(test)]
+pub(crate) use retained::{retained_counts_for_test, RetainedCounts};

@@ -1,6 +1,6 @@
 import {
   imageOverrideSources,
-  isLinkedImageSource,
+  imageBodyUse,
   nodeImagePaintSources,
   overriddenImageSource,
   type BaseNode,
@@ -13,17 +13,13 @@ import {
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 
-type ImageUse = 'dormant' | 'override-source' | 'required';
+type ImageUse = 'linked' | 'dormant' | 'override-source' | 'required';
+
+const importance = { dormant: 0, linked: 1, 'override-source': 2, required: 3 };
 
 function record(uses: Map<string, ImageUse>, key: string, use: ImageUse): void {
   const current = uses.get(key);
-  if (
-    !current ||
-    use === 'required' ||
-    (use === 'override-source' && current === 'dormant')
-  ) {
-    uses.set(key, use);
-  }
+  if (!current || importance[use] > importance[current]) uses.set(key, use);
 }
 
 /** Authored override bodies travel with their instance. A missing body matters
@@ -92,8 +88,8 @@ export function workspaceImageReferences(
   for (const { id, sceneGraph } of scenes) {
     for (const node of sceneGraph.getAllNodes().values()) {
       const src = node.components.image?.src;
-      if (src && !src.startsWith('data:') && !isLinkedImageSource(src))
-        uses.set(src, 'required');
+      if (src && !src.startsWith('data:'))
+        record(uses, src, imageBodyUse(src, 'src'));
       for (const key of nodeImagePaintSources(node))
         if (!key.startsWith('data:')) uses.set(key, 'required');
       if (node.components.instanceOverrides?.properties.length) {
@@ -104,8 +100,7 @@ export function workspaceImageReferences(
           doc.componentIndex,
         )) {
           if (key.startsWith('data:')) continue;
-          if (use === 'override-source' && isLinkedImageSource(key)) continue;
-          record(uses, key, use);
+          record(uses, key, use === 'override-source' && imageBodyUse(key, 'src') === 'linked' ? 'linked' : use);
         }
       }
     }

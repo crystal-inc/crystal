@@ -4,7 +4,6 @@ import {
   fromWorkspace,
   MAX_CONTAINER_BYTES,
   parse,
-  referencedImageKeys,
   restoreAssets,
   unpack,
 } from '@repo/crystal-format';
@@ -90,11 +89,8 @@ export async function importCrystalFile(
   await options.beforeRegister?.();
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
-  const missingImageKeys = referencedImageKeys(parsed.doc);
-  for (const key of unpacked.bundle.images.keys()) missingImageKeys.delete(key);
   const { workspaceId, dispose, committed } = await registerImportedWorkspace({
     ...options,
-    missingImageKeys,
     workspaceName: crystalWorkspaceName(file.name),
     populate: async (doc) => {
       const missing = restoreAssets(doc, unpacked.bundle, parsed.doc);

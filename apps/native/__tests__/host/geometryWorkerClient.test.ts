@@ -228,3 +228,56 @@ it('releases an unleased worker after its idle period', async () => {
   vi.advanceTimersByTime(1);
   expect(ports[0]!.terminate).toHaveBeenCalledOnce();
 });
+
+it('gives up on a worker that never reports ready and starts a fresh one next time', async () => {
+  vi.useFakeTimers();
+  const { measure, ports } = client();
+  const silent = measure(request, provider, load, new AbortController().signal);
+  const settled = expect(silent).rejects.toThrow('did not start');
+  await vi.advanceTimersByTimeAsync(5_000);
+  await settled;
+  expect(ports[0]!.terminate).toHaveBeenCalledOnce();
+
+  const next = measure(request, provider, load, new AbortController().signal);
+  ports[1]!.reply({ type: 'ready' });
+  await vi.advanceTimersByTimeAsync(0);
+  ports[1]!.reply({ type: 'result', id: 2, result, cursor: null });
+  expect(await next).toEqual(result);
+});
+
+it('reports a fatal worker error as the worker failing, so the caller can measure itself', async () => {
+  const { measure, ports } = client();
+  const pending = measure(request, provider, load, new AbortController().signal);
+  ports[0]!.reply({ type: 'ready' });
+  await Promise.resolve();
+  ports[0]!.reply({
+    type: 'error',
+    id: 1,
+    code: 'failed',
+    detail: 'Missing selected font bytes.',
+    fatal: true,
+    cursor: null,
+  });
+  const error = await pending.catch((reason: unknown) => reason);
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).constructor.name).toBe('Error');
+  expect((error as Error).message).toContain('Missing selected font bytes');
+});
+
+it('retires a worker that never releases a cancelled job, so later jobs run', async () => {
+  vi.useFakeTimers();
+  const { measure, ports } = client();
+  const controller = new AbortController();
+  const stuck = measure(request, provider, load, controller.signal);
+  ports[0]!.reply({ type: 'ready' });
+  await vi.advanceTimersByTimeAsync(0);
+  controller.abort(new Error('caller gave up'));
+  await expect(stuck).rejects.toThrow('caller gave up');
+  const next = measure(request, provider, load, new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(ports[0]!.terminate).toHaveBeenCalledOnce();
+  ports[1]!.reply({ type: 'ready' });
+  await vi.advanceTimersByTimeAsync(0);
+  ports[1]!.reply({ type: 'result', id: 2, result, cursor: null });
+  expect(await next).toEqual(result);
+});

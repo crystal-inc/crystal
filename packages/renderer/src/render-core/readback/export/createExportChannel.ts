@@ -198,6 +198,9 @@ function regionRequest(opts: ExportRegionOptions): ExportRequest {
     dpr: opts.dpr,
     background: opts.background,
     ...(opts.format && { format: opts.format }),
+    ...(opts.textWorkingBytes !== undefined && {
+      textWorkingBytes: opts.textWorkingBytes,
+    }),
   };
 }
 

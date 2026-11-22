@@ -12,6 +12,7 @@
  * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
 
+import type { ImageBodyUse } from '@repo/engine/nodes';
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import * as Y from 'yjs';
 import { workspaceImageReferences } from '../resources/imageReferences';
@@ -115,6 +116,7 @@ import {
   createCacheScope,
   createRefCountedPool,
   decodeStoredImageRef,
+  encodeStoredImageRef,
   isStoredImageKey,
   sha256,
 } from '@repo/shared';
@@ -124,6 +126,7 @@ import {
 } from './workspaceImageStore';
 import {
   assertLocalMutationAllowed,
+  hasUnpublishedTransactions,
   indexAfter,
   indexBetween,
   installLocalMutationGuard,
@@ -159,6 +162,7 @@ import {
   TOKENS,
   META_BASE_FONT_SIZE,
   META_CREATED_AT,
+  importedImagePlaceholderField,
   META_STORE_VERSION,
   META_UPDATED_AT,
   META_WORKSPACE_ID,
@@ -370,6 +374,7 @@ export interface WorkspaceRuntimeAttachmentState {
 }
 
 let nextInstanceId = 0;
+const IMPORTED_IMAGE_ORIGIN = Symbol('imported-image-resources');
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 /** Seeding writes of a compact document: never tracked by history. */
 const COMPACT_BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
@@ -1382,6 +1387,11 @@ export class WorkspaceDoc {
     return compact?.inTransaction ? compact.transactionOrigin : this;
   }
 
+  /** A storage transaction or its observers can still be updating derived views. */
+  get hasUnpublishedChanges(): boolean {
+    return hasUnpublishedTransactions(this.ydoc) || (this.compactDoc?.hasUnpublishedChanges ?? false);
+  }
+
   /**
    * A content-derived identity for the current document state.
    *
@@ -1454,13 +1464,15 @@ export class WorkspaceDoc {
     return (await this.embedSnapshotImages('portable')).snapshot;
   }
 
-  /** Emergency recovery retains a legacy file's image-source overrides even if its
-   * exporter omitted their bytes. The caller reports those omissions with the copy. */
-  captureRecoverySnapshot() {
-    return this.embedSnapshotImages('recovery');
+  /** Recovery preserves explicitly imported placeholders and legacy missing image-source overrides. */
+  captureRecoverySnapshot(onUnrecordedLink?: (source: string) => void) {
+    return this.embedSnapshotImages('recovery', onUnrecordedLink);
   }
 
-  private async embedSnapshotImages(purpose: 'portable' | 'recovery') {
+  private async embedSnapshotImages(
+    purpose: 'portable' | 'recovery',
+    onUnrecordedLink?: (source: string) => void,
+  ) {
     const snapshot = this.captureSnapshot();
     const compact = isCompactWorkspaceCapture(snapshot.update)
       ? decodeCompactWorkspaceCapture(snapshot.update)
@@ -1471,6 +1483,13 @@ export class WorkspaceDoc {
       const images = copy.getMap<Uint8Array>(IMAGES);
       // Classify references against the captured graph before any external body read yields.
       const references = workspaceImageReferences(this);
+      const placeholders = new Set<string>();
+      if (purpose === 'recovery') {
+        for (const [key, use] of references) {
+          const bodyUse = use === 'linked' ? 'linked' : 'required';
+          if (this.isImportedImagePlaceholder(key, bodyUse)) placeholders.add(key);
+        }
+      }
       const missingOverrideImages: string[] = [];
       const keys = new Set([...images.keys(), ...references.keys()]);
       for (const key of keys) {
@@ -1488,7 +1507,14 @@ export class WorkspaceDoc {
         if (!bytes) {
           const use = references.get(key);
           if (!held && use === 'dormant') continue;
-          if (!held && use === 'override-source' && purpose === 'recovery') {
+          if (!held && use === 'linked') {
+            if (!placeholders.has(key)) onUnrecordedLink?.(key);
+            continue;
+          }
+          if (
+            !held && purpose === 'recovery' &&
+            (use === 'override-source' || placeholders.has(key))
+          ) {
             missingOverrideImages.push(key);
             continue;
           }
@@ -1581,6 +1607,13 @@ export class WorkspaceDoc {
   createNodePageLookup(): (id: string) => readonly string[] {
     if (this.compactDoc) return createCompactNodePageLookup(this.compactDoc);
     return (id) => this.nodePageIndex.lookup(id);
+  }
+
+  /** Rejecting a page-local shortcut only needs possible membership, even on an unopened page. */
+  mayContainNode(id: string): boolean {
+    return this.compactDoc
+      ? this.compactDoc.mayContainNode(id)
+      : this.nodePageIndex.lookup(id).length > 0;
   }
 
   addPage(name: string, options: { readonly id?: string } = {}): string {
@@ -1827,9 +1860,10 @@ export class WorkspaceDoc {
     // Bytes held outside the document need no compensation: they are
     // content-addressed, so an image a rolled-back action introduced is an
     // orphan under its own digest, never a wrong answer for another key.
-    const stagedImages = resources.images
-      .filter(({ id, bytes }) => !this.putStoredImage(id, bytes))
-      .map(({ id, bytes }) => ({ id, bytes: bytes.slice() }));
+    const stagedImages = resources.images.flatMap(({ id, bytes }) => {
+      const entry = this.imageRegistryEntry(id, bytes);
+      return entry ? [{ id, bytes: entry }] : [];
+    });
 
     const priorFonts = new Map<string, WorkspaceFontResource | null>();
     const priorImages = new Map<string, Uint8Array | null>();
@@ -2013,6 +2047,35 @@ export class WorkspaceDoc {
     });
   }
 
+  /** Remember only omissions witnessed in the source archive. These resource facts outlive undo. */
+  recordImportedImagePlaceholders(keys: Iterable<string>, use: ImageBodyUse): void {
+    const compact = this.compactDoc;
+    const fields = [...keys]
+      .filter((key) =>
+        !this.hasImage(key) && !this.isImportedImagePlaceholder(key, use),
+      )
+      .map((key) => importedImagePlaceholderField(key, use));
+    if (!fields.length) return;
+    if (compact) {
+      compact.transact(IMPORTED_IMAGE_ORIGIN, () => {
+        for (const field of fields)
+          compact.set('meta', COMPACT_META_ENTITY, field, true);
+      });
+    } else {
+      transact(this.ydoc, IMPORTED_IMAGE_ORIGIN, () => {
+        for (const field of fields) this.yMeta.set(field, true);
+      });
+    }
+  }
+
+  isImportedImagePlaceholder(key: string, use: ImageBodyUse): boolean {
+    if (this.yImages.has(key)) return false;
+    const field = importedImagePlaceholderField(key, use);
+    return (this.compactDoc
+      ? this.compactDoc.get('meta', COMPACT_META_ENTITY, field)
+      : this.yMeta.get(field)) === true;
+  }
+
   /**
    * Register image bytes under their content hash. The caller computes `hash`
    * through `computeImageHash`, so the same bytes always map to the same key
@@ -2025,17 +2088,17 @@ export class WorkspaceDoc {
    * still reference. Pinned by `__tests__/import/finalizeSourceImport.test.ts`.
    */
   addImage(hash: string, bytes: Uint8Array): void {
-    if (this.putStoredImage(hash, bytes)) return;
-    transact(this.ydoc, this, () => {
-      this.yImages.set(hash, bytes.slice());
-    });
+    const entry = this.imageRegistryEntry(hash, bytes);
+    if (entry) transact(this.ydoc, this, () => this.yImages.set(hash, entry));
   }
 
-  /** Hands SHA-256-keyed bytes to the image store; `false` when they stay in the document. */
-  private putStoredImage(key: string, bytes: Uint8Array): boolean {
-    if (this.imageStore === null || !isStoredImageKey(key)) return false;
+  /** Restoring a known placeholder leaves a durable body reference so subsequent loss is detected. */
+  private imageRegistryEntry(key: string, bytes: Uint8Array): Uint8Array | null {
+    if (this.imageStore === null || !isStoredImageKey(key)) return bytes.slice();
     this.imageStore.put(key, bytes.slice());
-    return true;
+    return this.isImportedImagePlaceholder(key, 'required')
+      ? encodeStoredImageRef(key)
+      : null;
   }
 
   /**

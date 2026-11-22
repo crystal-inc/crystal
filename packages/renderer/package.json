@@ -35,6 +35,7 @@
     "./render-core/readback/flattenTextDoc": "./src/render-core/readback/flattenTextDoc.ts",
     "./render-core/readback/TextLayoutMetricsChannel": "./src/render-core/readback/TextLayoutMetricsChannel.ts",
     "./render-core/readback/ExportChannel": "./src/render-core/readback/ExportChannel.ts",
+    "./render-core/readback/export/textWorkingBytes": "./src/render-core/readback/export/textWorkingBytes.ts",
     "./render-core/readback/activeTextLayoutSource": "./src/render-core/readback/activeTextLayoutSource.ts",
     "./render-core/readback/FrameMetricsSnapshot": "./src/render-core/readback/FrameMetricsSnapshot.ts",
     "./render-core/instrumentation/renderInstrumentation": "./src/render-core/instrumentation/renderInstrumentation.ts",

@@ -4,7 +4,8 @@ use super::tiles::{
 };
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
-use crate::scene::shapes_pool::{dependent_variant_roots, ShapeSource};
+use crate::scene::shape::NodeChange;
+use crate::scene::shapes_pool::{dependent_variant_roots, ShapeSource, ShapesPool};
 #[cfg(test)]
 use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::tiles::grid::TileGrid;
@@ -152,10 +153,10 @@ impl RenderState {
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`
         // (the native bench's `Clock` is the same `Instant` source). The inner
-        // `apply_deltas_inner` carries the real work + its early returns, so the
+        // `apply_scene_edit` carries the real work + its early returns, so the
         // timing brackets every exit path uniformly.
         let start = std::time::Instant::now();
-        let result = self.apply_deltas_inner(buf);
+        let result = self.apply_scene_edit(|pool| apply_delta_v2(pool, buf));
         let micros = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
         crate::metrics::record_pending_delta_apply_us(micros);
 
@@ -206,14 +207,17 @@ impl RenderState {
         }
     }
 
-    fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<bool, DeltaError> {
-        // A direct paint plan owns structural data from one exact scene
-        // revision. Release it at the mutation boundary, including rejected
-        // deltas, so a large old scene is not retained until a later render.
-        // Carry only the independently owned translation pixels across a successful
-        // local edit. Every early exit (bulk or rejection) drops them.
-        let previous_layer = self.translation_layer.take();
-        self.invalidate_paint_commands();
+    /// Apply one scene edit to the pool and bring every derived owner up to
+    /// date. `edit` is the wire decoder; tests may supply an equivalent one.
+    fn apply_scene_edit(
+        &mut self,
+        edit: impl FnOnce(&mut ShapesPool) -> Result<AppliedDelta, DeltaError>,
+    ) -> Result<bool, DeltaError> {
+        // Only a direct drag can retain its plan across material edits.
+        if !self.direct_modifier_paint {
+            self.discard_direct_paint();
+        }
+        self.invalidate_recorded_scene();
         // Resolve old ownership before a removal/reparent. A screen-only drag
         // has no live tile pixels to materialize. The direct painter includes
         // the moving subtrees even if the edit adds a root outside the group.
@@ -237,17 +241,19 @@ impl RenderState {
         // a failed delta.
         self.variant_refs_dirty = true;
         let previous_scene = self.pool.scene_revision();
+        let previous_effect_epoch = self.program_effect_epoch;
         let previous_instance_count = self.pool.instance_count();
         let applied = {
             #[cfg(debug_assertions)]
             let _scope = crate::diagnostics::functions::Scope::enter(
                 crate::diagnostics::functions::Function::DeltaModel,
             );
-            match apply_delta_v2(&mut self.pool, buf) {
+            match edit(&mut self.pool) {
                 Ok(applied) => applied,
                 Err(error) => {
                     // A body-level failure can leave earlier records written
                     // with no list of which; re-read the program usages whole.
+                    self.discard_direct_paint();
                     self.program_users.rebuild(&self.pool);
                     // Which nodes were written is unknown, so no state can be
                     // trusted to belong to the node now under its id.
@@ -258,6 +264,8 @@ impl RenderState {
         };
 
         if applied.bulk {
+            // A new id space: no retained traversal or body describes it.
+            self.discard_direct_paint();
             self.scene_presentation.clear();
             // A bulk starts a new node namespace. No prior height or linked
             // world placement may be adopted by a reused numeric node ID.
@@ -416,6 +424,7 @@ impl RenderState {
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty
         // above never reaches them). TS parity with InstanceRenderer's per-variant
         // regeneration, extended to the instance tiles the snapshot-only path missed.
+        let local_material = dirty_variants.is_empty();
         invalidate_changed_variants(self, &applied, dirty_variants);
         // REORDER changes paint order only (membership + geometry untouched), so
         // the MOVED children's tiles must re-rasterize to show the new z-order.
@@ -430,15 +439,61 @@ impl RenderState {
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
         // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
-        if self.direct_modifier_paint {
-            self.translation_layer = previous_layer.and_then(|layer| {
-                layer.after_delta(previous_scene, &self.pool, &applied)
-            });
+        // Whole-subtree outputs (variants, program effects) drop everything.
+        // Otherwise keep the traversal when provably unaffected, else the next
+        // frame rebuilds it from its key while reusing the recorded bodies.
+        if let Some(plan) = &mut self.direct_paint_plan {
+            if !(self.direct_modifier_paint
+                && local_material
+                && previous_effect_epoch == self.program_effect_epoch)
+            {
+                self.direct_paint_plan = None;
+            } else if edit_keeps_paint_traversal(&self.pool, &applied) {
+                plan.keep_across_edit(previous_scene, &self.pool, &self.grid, applied.changes.keys().copied());
+            }
         }
         Ok(!applied.upserted.is_empty()
             || !applied.removed.is_empty()
             || !applied.reordered_moved.is_empty())
     }
+}
+
+#[cfg(test)]
+impl RenderState {
+    /// Upsert existing, non-reparented shapes as one delta would, for edits
+    /// the test wire builders cannot express (strokes, text, effects).
+    pub(super) fn apply_shapes_for_test(&mut self, shapes: Vec<crate::scene::shape::Shape>) {
+        let applied = self.apply_scene_edit(|pool| {
+            let mut applied = AppliedDelta::default();
+            for shape in shapes {
+                let old = pool.get(shape.id).expect("an existing shape");
+                assert_eq!(old.parent, shape.parent, "reparenting needs the decoder");
+                if *old != shape {
+                    applied.upserted.push(shape.id);
+                    let id = shape.id;
+                    let change = pool.replace_shape(shape);
+                    applied.note(id, change);
+                }
+            }
+            Ok(applied)
+        });
+        assert!(applied.is_ok());
+        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.note_program_visibility_change();
+    }
+}
+
+/// Whether a plan's relevant set and bleed bucket survive this edit, given no
+/// tile membership changed: body, scope and placement edits only, and none
+/// that can move the bleed bucket (a node with effects, a move under effects).
+fn edit_keeps_paint_traversal(pool: &ShapesPool, applied: &AppliedDelta) -> bool {
+    let kept = NodeChange::BODY | NodeChange::SCOPE | NodeChange::PLACEMENT;
+    let effects = pool.effect_node_count() > 0;
+    applied.changes.iter().all(|(&id, &change)| {
+        kept.contains(change)
+            && !(effects && change.contains(NodeChange::PLACEMENT))
+            && pool.get(id).is_some_and(|shape| shape.effects.is_empty())
+    })
 }
 
 #[cfg(test)]

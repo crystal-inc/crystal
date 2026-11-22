@@ -7,11 +7,13 @@ import * as editPlanning from '@repo/engine/operations';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { createNode, createStandaloneTextFragment } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import { prepareRasterSceneScope } from '@repo/design-render/rasterScene';
+import { agentSceneSourceMatcher, revisionSceneSource } from '@/features/agent/local/editor-requests/matchLiveAgentScene';
 import { applyPatch, CrystalProjection, diff, fromWorkspace, parse, print, restrictToRenderScope } from '@repo/crystal-format';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { measureLocalGeometry, measureRevisionGeometry } from '@/features/agent/local/editor-requests/measureLocalGeometry';
-import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
+import { LOCAL_LOOK_MAX_NODES, renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
 import {
   fakeRasterizer,
   fixedGlyphProvider,
@@ -1064,6 +1066,95 @@ it('measures the helper subtree when a legacy ID collision hides a live child', 
     expect(await measureRevisionGeometry(request, { ...deps, liveCanvas: view.session })).toBeUndefined();
   } finally {
     view.close();
+    await f.close();
+  }
+});
+
+
+it('stops reading an oversized live frame at each request limit and counts repeated roots only once', async () => {
+  const f = await fixture();
+  try {
+    const { session } = f.view;
+    const smallScope = prepareRasterSceneScope(fromWorkspace(f.doc), f.request);
+    const rect = createNode('rect');
+    const addChildren = (start: number, end: number) => f.graph.batchUpdate(() => {
+      for (let i = start; i < end; i++) f.graph.addNode({ ...rect, id: 'rect-' + i }, 'root');
+    });
+    addChildren(0, LOCAL_LOOK_MAX_NODES - 1);
+    const graphRead = vi.spyOn(f.graph, 'getNode');
+    try {
+      const revision = f.doc.getRevision();
+      expect(await measureRevisionGeometry({
+        op: 'geometry', documentId: f.doc.id, crystal: f.request.crystal, revision, rootIds: ['root'],
+      }, { liveCanvas: session, provider: fixedGlyphProvider, fonts: noFonts })).toBeUndefined();
+      expect(graphRead.mock.calls.some(([id]) => id.startsWith('rect-'))).toBe(false);
+      expect(agentSceneSourceMatcher(session, smallScope).matches()).toBe(false);
+      expect(graphRead.mock.calls.some(([id]) => id.startsWith('rect-'))).toBe(false);
+      expect(revisionSceneSource(session, revision, ['root', 'root'], 'exact', LOCAL_LOOK_MAX_NODES)
+        .matchingNodes()?.size).toBe(LOCAL_LOOK_MAX_NODES);
+      addChildren(LOCAL_LOOK_MAX_NODES - 1, LOCAL_LOOK_MAX_NODES);
+      f.request.crystal = print(fromWorkspace(f.doc));
+      f.request.revision = f.doc.getRevision();
+      graphRead.mockClear();
+      expect(await f.render()).toMatchObject({ ok: false, reason: 'too-large' });
+      expect(graphRead.mock.calls.some(([id]) => id.startsWith('rect-'))).toBe(false);
+    } finally { graphRead.mockRestore(); }
+  } finally { await f.close(); }
+});
+
+it.each(['yjs', 'compact'] as const)('declines both cached scene proofs during an open %s transaction', async (backend) => {
+  const f = await fixture(await WorkspaceTesting.open({ workspaceId: 'agent-open-transaction', backend }));
+  try {
+    const canvas = f.view.session;
+    const scope = prepareRasterSceneScope(fromWorkspace(f.doc), f.request);
+    const matchers = [
+      agentSceneSourceMatcher(canvas, scope),
+      revisionSceneSource(canvas, f.doc.getRevision(), f.request.rootIds, 'exact', LOCAL_LOOK_MAX_NODES),
+    ];
+    for (const matcher of matchers) expect(matcher.matches()).toBe(true);
+    f.graph.batchUpdate(() => {
+      f.graph.addNode({ ...createNode('rect'), id: 'new-child' }, 'root');
+      for (const matcher of matchers) expect(matcher.matches()).toBe(false);
+    });
+    for (const matcher of matchers) expect(matcher.matches()).toBe(false);
+  } finally {
+    await f.close();
+  }
+});
+
+it.each(['duplicate removal', 'unpublished insertion'])('answers geometry and Look from the helper snapshot after %s', async (scenario) => {
+  const f = await fixture(await WorkspaceTesting.open({ workspaceId: 'agent-helper-projection', backend: 'yjs' }));
+  let projection: CrystalProjection | undefined;
+  try {
+    const child = { ...createNode('rect'), id: 'child' };
+    const readRequest = () => {
+      const snapshot = projection!.current();
+      f.request.crystal = print(restrictToRenderScope(snapshot, f.request));
+      f.request.revision = CrystalProjection.revisionOf(snapshot);
+    };
+    if (scenario === 'duplicate removal') {
+      const other = f.doc.getPage(f.doc.addPage('Second'))!;
+      f.graph.addNode(child, 'root');
+      other.sceneGraph.addNode({ ...createNode('rect'), id: child.id });
+      projection = CrystalProjection.attach(f.doc);
+      other.sceneGraph.removeNode(child.id);
+      readRequest();
+    } else {
+      projection = CrystalProjection.attach(f.doc);
+      f.graph.batchUpdate(() => {
+        f.graph.addNode(child, 'root');
+        readRequest();
+      });
+    }
+    const request = { ...f.request, op: 'geometry' as const };
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts, liveCanvas: f.view.session };
+    const measured = await measureRevisionGeometry(request, deps) ?? await measureLocalGeometry(request, deps);
+    expect(measured.boxes.map(([id]) => id)).toEqual(['root']);
+    expect(await f.render()).toMatchObject({ ok: true });
+    expect(f.exportSelection).not.toHaveBeenCalled();
+    expect(f.rasterize).toHaveBeenCalledOnce();
+  } finally {
+    projection?.destroy();
     await f.close();
   }
 });

@@ -15,7 +15,7 @@ use crate::scene::{
     shape::{Kind, Shape},
 };
 use skia_safe::{Canvas, Matrix, Paint, Path, Picture, PictureRecorder, M44};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 // Cache validity belongs to the same RenderState source/modifier owner as its
 // PaintTree. Membership revision is monotonic within that owner; replacing the
@@ -24,10 +24,9 @@ use std::collections::HashSet;
 /// Images/shaders/fonts referenced by Skia handles remain resource-owner/GPU
 /// allocations, not an additive process-memory estimate.
 use crate::budget::MAX_RECORDED_PAINT_BYTES as MAX_RETAINED_BYTES;
+/// Pass inputs every recorded body depends on.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Key {
-    scene: u64,
-    selection: u64,
+struct PassKey {
     factor: u32,
     scale: u32,
     path_area: u32,
@@ -35,11 +34,9 @@ struct Key {
     fast: bool,
     guides: bool,
 }
-impl Key {
+impl PassKey {
     fn new(pass: &PaintPass) -> Self {
         Self {
-            scene: pass.pool.scene_revision(),
-            selection: pass.modifiers.translation_group_membership_revision(),
             factor: pass.factor.to_bits(),
             scale: pass.screen_scale.to_bits(),
             path_area: pass.path_simplify_area.to_bits(),
@@ -49,6 +46,46 @@ impl Key {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Key {
+    scene: u64,
+    selection: u64,
+    pass: PassKey,
+}
+impl Key {
+    fn new(pass: &PaintPass) -> Self {
+        Self {
+            scene: pass.pool.scene_revision(),
+            selection: pass.modifiers.translation_group_membership_revision(),
+            pass: PassKey::new(pass),
+        }
+    }
+}
+/// Digest of a body's own inputs: the node's paint stamp and what its scope
+/// hands the body (inherited opacity included). With the program's `PassKey`
+/// an equal digest draws an equal body. A body input outside both needs an
+/// invalidation owner of its own (`invalidate_bodies`, as text layout has).
+fn body_digest(pass: &PaintPass, id: u32, scope: &NodeScope) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let r = scope.body_rect;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    pass.pool.paint_stamp(id).hash(&mut hasher);
+    scope.body_opacity.to_bits().hash(&mut hasher);
+    [r.left, r.top, r.right, r.bottom].map(f32::to_bits).hash(&mut hasher);
+    scope.fused_blur.map(f32::to_bits).hash(&mut hasher);
+    scope.shadows_visible.hash(&mut hasher);
+    hasher.finish()
+}
+/// Bodies leaving one program for the next compile of the same owner. Picture
+/// bodies keep their slot in `metrics`, copied only when one is reused.
+struct Retired {
+    bodies: HashMap<u32, (u64, Body)>,
+    metrics: Vec<crate::metrics::FrameMetrics>,
+}
+// Owner: the enclosing ViewportPaintPlan, then (adopted) its successor.
+// Validity: the compile key; a body is reused only under an equal pass key and
+// digest, never when stale. Capacity: `byte_limit` per program; during one
+// compile at most the previous program's bodies (same pass only) coexist.
 pub(super) struct RetainedProgramCache {
     key: Option<Key>,
     program: Option<Program>,
@@ -57,6 +94,9 @@ pub(super) struct RetainedProgramCache {
     /// node whose paragraphs were laid out since it was recorded. Their bodies
     /// are recorded again before the next paint; nothing else is.
     stale_bodies: HashSet<u32>,
+    /// Nodes a content edit changed. Refreshed in place; a body is recorded
+    /// again only when its key changed.
+    changed_nodes: HashSet<u32>,
     #[cfg(test)]
     builds: usize,
     #[cfg(test)]
@@ -69,12 +109,38 @@ impl Default for RetainedProgramCache {
             program: None,
             byte_limit: MAX_RETAINED_BYTES,
             stale_bodies: HashSet::new(),
+            changed_nodes: HashSet::new(),
             #[cfg(test)]
             builds: 0,
             #[cfg(test)]
             body_recompiles: 0,
         }
     }
+}
+/// Retained work on this thread so far: bodies recorded, bodies reused by a
+/// compile, and program compiles.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RetainedCounts {
+    pub recorded: usize,
+    pub reused: usize,
+    pub compiles: usize,
+}
+#[cfg(test)]
+thread_local! {
+    static COUNTS: std::cell::Cell<RetainedCounts> = std::cell::Cell::default();
+}
+#[cfg(test)]
+pub(crate) fn retained_counts_for_test() -> RetainedCounts {
+    COUNTS.with(std::cell::Cell::get)
+}
+#[cfg(test)]
+fn count(update: impl FnOnce(&mut RetainedCounts)) {
+    COUNTS.with(|cell| {
+        let mut counts = cell.get();
+        update(&mut counts);
+        cell.set(counts);
+    });
 }
 impl RetainedProgramCache {
     #[cfg(test)]
@@ -97,28 +163,31 @@ impl RetainedProgramCache {
             return false;
         }
         let key = Key::new(pass);
-        if self.key != Some(key) {
-            self.program = Program::compile(pass, tree, self.byte_limit);
-            self.key = Some(key);
-            self.stale_bodies.clear();
-            #[cfg(test)]
-            {
-                self.builds += 1;
-            }
-        } else if !self.stale_bodies.is_empty() {
-            let stale = std::mem::take(&mut self.stale_bodies);
+        let stale = std::mem::take(&mut self.stale_bodies);
+        let changed = std::mem::take(&mut self.changed_nodes);
+        let mut compile = self.key != Some(key);
+        if !compile && (!stale.is_empty() || !changed.is_empty()) {
             if let Some(program) = self.program.as_mut() {
                 #[cfg(test)]
                 {
                     self.body_recompiles += 1;
                 }
-                if program
-                    .recompile_bodies(pass, &stale, self.byte_limit)
-                    .is_none()
-                {
+                match program.refresh(pass, &stale, &changed, self.byte_limit) {
+                    Some(true) => {}
+                    // An opacity handed down changed: the traversal compiles.
+                    Some(false) => compile = true,
                     // Over the cap or unrecordable: the ordinary walk paints it.
-                    self.program = None;
+                    None => self.program = None,
                 }
+            }
+        }
+        if compile {
+            self.program = Program::compile(pass, tree, self.byte_limit, self.program.take(), &stale);
+            self.key = Some(key);
+            #[cfg(test)]
+            {
+                self.builds += 1;
+                count(|c| c.compiles += 1);
             }
         }
         let Some(program) = self.program.as_mut() else {
@@ -128,6 +197,28 @@ impl RetainedProgramCache {
         program.paint(canvas, pass, delta);
         true
     }
+
+    /// Take over a replaced plan's program so the next compile reuses its
+    /// bodies; its traversal is not trusted and is always compiled again.
+    pub(super) fn adopt(&mut self, older: Self) {
+        self.key = None;
+        self.program = older.program;
+        self.stale_bodies = older.stale_bodies;
+        self.changed_nodes.clear();
+    }
+
+    /// The scene moved from `previous` to `current` by a content edit of
+    /// `ids` that keeps the traversal. A current program refreshes just them.
+    pub(super) fn keep_across_edit(&mut self, previous: u64, current: u64, ids: impl IntoIterator<Item = u32>) {
+        if self.program.is_none() {
+            return;
+        }
+        if let Some(key) = self.key.as_mut().filter(|key| key.scene == previous) {
+            key.scene = current;
+            self.changed_nodes.extend(ids);
+        }
+    }
+
     /// Record these nodes' bodies again before the next paint. Only a node's
     /// own body is affected: its geometry, scope and place in the order are
     /// unchanged, so the rest of the program stands.
@@ -142,7 +233,7 @@ impl RetainedProgramCache {
     }
     #[cfg(test)]
     pub(super) fn bytes(&self) -> usize {
-        self.program.as_ref().map_or(0, |p| p.bytes)
+        self.program.as_ref().map_or(0, Program::owned_bytes)
     }
     #[cfg(test)]
     pub(super) fn builds(&self) -> usize {
@@ -171,10 +262,28 @@ struct Node {
     subpixel: bool,
     scope: Option<NodeScope>,
     body: Body,
+    /// `body_digest` of `body`; unused for a fallback node.
+    body_digest: u64,
     fallback: bool,
     has_children: bool,
     inherited_opacity: f32,
     depth: usize,
+}
+impl Node {
+    /// Retained allocations outside the program's vectors. All fill commands
+    /// for a body share one SkPath, regardless of how many paints it uses.
+    fn recorded_bytes(&self) -> usize {
+        let body = match &self.body {
+            Body::Fills(fills) => {
+                let paths = fills.first().map_or(0, |fill| fill.path.approximate_bytes_used());
+                (fills.capacity() * std::mem::size_of::<FillCommand>()).saturating_add(paths)
+            }
+            Body::Picture(picture, _) => picture.approximate_bytes_used(),
+            Body::Live | Body::Empty => 0,
+        };
+        let clip = self.scope.as_ref().and_then(|scope| scope.clip_path.as_ref());
+        body.saturating_add(clip.map_or(0, Path::approximate_bytes_used))
+    }
 }
 #[derive(Clone)]
 struct Runtime {
@@ -206,19 +315,47 @@ struct Program {
     // Picture counters share one program-owned allocation, absent for plain fills.
     // Indices stay valid until this program is dropped; capacity is part of its cap.
     picture_metrics: Vec<crate::metrics::FrameMetrics>,
-    bytes: usize,
+    /// Slots a refreshed body stopped using, handed out before new ones.
+    free_metrics: Vec<usize>,
+    /// What every body here was drawn under.
+    pass: PassKey,
+    recorded_bytes: usize,
     #[cfg(test)]
     metrics_growths: usize,
 }
 impl Program {
-    fn compile(pass: &PaintPass, tree: &PaintTree, cap: usize) -> Option<Self> {
+    fn owned_bytes(&self) -> usize {
+        self.recorded_bytes
+            .saturating_add(self.nodes.capacity() * std::mem::size_of::<Node>())
+            .saturating_add(self.runtime.capacity() * std::mem::size_of::<Runtime>())
+            .saturating_add(self.exits.capacity() * std::mem::size_of::<usize>())
+            .saturating_add(self.picture_metrics.capacity() * std::mem::size_of::<crate::metrics::FrameMetrics>())
+            .saturating_add(self.free_metrics.capacity() * std::mem::size_of::<usize>())
+    }
+
+    /// Bodies of `previous` whose digest still matches are moved, not recorded;
+    /// `stale` ones never are. The rest of `previous` is freed on return, and
+    /// all of it at once when it was drawn under another pass.
+    fn compile(
+        pass: &PaintPass,
+        tree: &PaintTree,
+        cap: usize,
+        previous: Option<Program>,
+        stale: &HashSet<u32>,
+    ) -> Option<Self> {
+        let key = PassKey::new(pass);
+        let mut retired = previous
+            .filter(|previous| previous.pass == key)
+            .map(|previous| previous.retire(stale));
         let selected: HashSet<u32> = pass.modifiers.active_translation_roots().collect();
         let mut program = Self {
             nodes: Vec::new(),
             runtime: Vec::new(),
             exits: Vec::new(),
             picture_metrics: Vec::new(),
-            bytes: 0,
+            free_metrics: Vec::new(),
+            pass: key,
+            recorded_bytes: 0,
             #[cfg(test)]
             metrics_growths: 0,
         };
@@ -241,32 +378,18 @@ impl Program {
             let children = tree.children_of(id);
             let index = program.nodes.len();
             let child_opacity = program.compile_node(pass, shape, parent, opacity, frames.len() - 1,
-                &selected, !children.is_empty(), cap)?;
+                &selected, !children.is_empty(), cap, &mut retired)?;
             if !program.nodes[index].fallback && !children.is_empty() {
                 frames.push((Some(index), children.iter(), child_opacity));
             } else {
                 active.leave(id);
             }
         }
-        program.bytes = program
-            .bytes
-            .checked_add(
-                program
-                    .nodes
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<Node>())?,
-            )?
-            .checked_add(
-                program
-                    .picture_metrics
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<crate::metrics::FrameMetrics>())?,
-            )?;
         let runtime_bytes = program
             .nodes
             .len()
-            .checked_mul(std::mem::size_of::<Runtime>())?;
-        if program.bytes.checked_add(runtime_bytes)? > cap {
+            .checked_mul(std::mem::size_of::<Runtime>() + std::mem::size_of::<usize>())?;
+        if program.owned_bytes().checked_add(runtime_bytes)? > cap {
             return None;
         }
         program
@@ -277,21 +400,7 @@ impl Program {
             .runtime
             .resize(program.nodes.len(), Runtime::default());
         program.exits.try_reserve_exact(program.nodes.len()).ok()?;
-        program.bytes = program
-            .bytes
-            .checked_add(
-                program
-                    .runtime
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<Runtime>())?,
-            )?
-            .checked_add(
-                program
-                    .exits
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<usize>())?,
-            )?;
-        if program.bytes > cap {
+        if program.owned_bytes() > cap {
             return None;
         }
         Some(program)
@@ -307,6 +416,7 @@ impl Program {
         selected: &HashSet<u32>,
         has_children: bool,
         cap: usize,
+        retired: &mut Option<Retired>,
     ) -> Option<f32> {
         let id = s.id;
         let eff = EffectiveLocal::from_shape(s);
@@ -327,15 +437,15 @@ impl Program {
             Some(walk::prepare_node_scope(pass, s, s, eff, opacity, false))
         };
         let child_opacity = scope.as_ref().map_or(opacity, |s| s.body_opacity);
-        let body = if let Some(scope) = scope.as_ref() {
-            self.compile_body(pass, s, eff, scope, cap)?
-        } else {
-            Body::Empty
+        let digest = scope.as_ref().map_or(0, |scope| body_digest(pass, id, scope));
+        let body = match scope.as_ref() {
+            None => Body::Empty,
+            Some(scope) => match self.adopt_body(retired, id, digest)? {
+                Some(body) => body,
+                None => self.compile_body(pass, s, eff, scope, None)?,
+            },
         };
-        if let Some(path) = scope.as_ref().and_then(|s| s.clip_path.as_ref()) {
-            self.bytes = self.bytes.checked_add(path.approximate_bytes_used())?;
-        }
-        self.nodes.push(Node {
+        let node = Node {
             id,
             kind: s.kind.clone(),
             parent,
@@ -346,64 +456,154 @@ impl Program {
             subpixel: is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout),
             scope,
             body,
+            body_digest: digest,
             fallback,
             has_children,
             inherited_opacity: opacity,
             depth,
-        });
-        let owned = self
-            .bytes
-            .checked_add(
-                self.nodes
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<Node>())?,
-            )?
-            .checked_add(
-                self.picture_metrics
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<crate::metrics::FrameMetrics>())?,
-            )?;
-        if owned > cap {
+        };
+        self.recorded_bytes = self.recorded_bytes.checked_add(node.recorded_bytes())?;
+        self.nodes.push(node);
+        if self.owned_bytes() > cap {
             return None;
         }
         Some(child_opacity)
     }
-    /// Replace the recorded bodies and any bounds derived from their resources.
-    /// The node transforms and ordered tree are unchanged.
-    fn recompile_bodies(&mut self, pass: &PaintPass, ids: &HashSet<u32>, cap: usize) -> Option<()> {
-        for index in 0..self.nodes.len() {
+    /// Refresh `stale` (body always recorded again) and `changed` nodes (body
+    /// recorded only under a new digest) in place. `Some(false)`, before any
+    /// write, when an opacity handed down may have changed: compile instead.
+    fn refresh(
+        &mut self,
+        pass: &PaintPass,
+        stale: &HashSet<u32>,
+        changed: &HashSet<u32>,
+        cap: usize,
+    ) -> Option<bool> {
+        // A fallback node keeps compile-time state (its cull, scope, box)
+        // that nothing here re-derives: compile, reusing every body.
+        if self.nodes.iter().any(|node| node.fallback && changed.contains(&node.id)) {
+            return Some(false);
+        }
+        let targets: Vec<usize> = (0..self.nodes.len())
+            .filter(|&i| {
+                let node = &self.nodes[i];
+                !node.fallback && (stale.contains(&node.id) || changed.contains(&node.id))
+            })
+            .collect();
+        // A changed node drawn outside this program (off-plan, or inside a
+        // fallback) still counts toward a translucent ancestor's alpha layer.
+        let refreshed: HashSet<u32> = targets.iter().map(|&i| self.nodes[i].id).collect();
+        if changed
+            .iter()
+            .any(|&id| !refreshed.contains(&id) && has_translucent_ancestor(pass, id))
+        {
+            return Some(false);
+        }
+        let mut scopes = Vec::with_capacity(targets.len());
+        for &index in &targets {
+            if !self.ancestors_hand_down_the_same_opacity(pass, index)? {
+                return Some(false);
+            }
             let node = &self.nodes[index];
-            if node.fallback || !ids.contains(&node.id) {
-                continue;
+            let s = pass.pool.get(node.id)?;
+            let eff = EffectiveLocal::from_shape(s);
+            let scope = walk::prepare_node_scope(pass, s, s, eff, node.inherited_opacity, false);
+            if node.end > index && scope.body_opacity != node.scope.as_ref()?.body_opacity {
+                return Some(false);
             }
-            let Some(mut scope) = self.nodes[index].scope.take() else {
-                continue;
+            scopes.push((index, s, eff, scope));
+        }
+        for (index, s, eff, scope) in scopes {
+            let node = &self.nodes[index];
+            let digest = body_digest(pass, node.id, &scope);
+            let record = stale.contains(&node.id) || node.body_digest != digest;
+            let metrics_slot = match &node.body {
+                Body::Picture(_, slot) => Some(*slot),
+                _ => None,
             };
-            let s = pass.pool.get(self.nodes[index].id)?;
-            let eff = self.nodes[index].eff;
-            if matches!(s.kind, Kind::Text) {
-                // A new paragraph can paint outside the authored box without
-                // changing the tile index or the retained tree.
-                scope = walk::prepare_node_scope(
-                    pass,
-                    s,
-                    s,
-                    eff,
-                    self.nodes[index].inherited_opacity,
-                    false,
-                );
+            self.recorded_bytes = self.recorded_bytes.checked_sub(node.recorded_bytes())?;
+            if record {
+                let body = self.compile_body(pass, s, eff, &scope, metrics_slot)?;
+                if let (Some(slot), false) = (metrics_slot, matches!(body, Body::Picture(..))) {
+                    self.free_metrics.try_reserve(1).ok()?;
+                    self.free_metrics.push(slot);
+                }
+                self.nodes[index].body = body;
+                self.nodes[index].body_digest = digest;
             }
-            if let Body::Picture(picture, _) = &self.nodes[index].body {
-                self.bytes = self.bytes.saturating_sub(picture.approximate_bytes_used());
-            }
-            let body = self.compile_body(pass, s, eff, &scope, cap);
-            self.nodes[index].scope = Some(scope);
-            self.nodes[index].body = body?;
-            if self.bytes > cap {
+            let node = &mut self.nodes[index];
+            node.subpixel = is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout);
+            node.eff = eff;
+            node.base = local_matrix(&eff);
+            node.scope = Some(scope);
+            self.recorded_bytes = self.recorded_bytes.checked_add(self.nodes[index].recorded_bytes())?;
+            if self.owned_bytes() > cap {
                 return None;
             }
         }
-        Some(())
+        Some(true)
+    }
+    /// Whether every ancestor still hands its subtree the opacity it was
+    /// compiled with: a body edit can change whether one needs an alpha layer.
+    fn ancestors_hand_down_the_same_opacity(&self, pass: &PaintPass, index: usize) -> Option<bool> {
+        let mut parent = self.nodes[index].parent;
+        while let Some(p) = parent {
+            let node = &self.nodes[p];
+            let s = pass.pool.get(node.id)?;
+            if s.opacity < 1. {
+                let eff = EffectiveLocal::from_shape(s);
+                let scope = walk::prepare_node_scope(pass, s, s, eff, node.inherited_opacity, false);
+                if scope.body_opacity != node.scope.as_ref()?.body_opacity {
+                    return Some(false);
+                }
+            }
+            parent = node.parent;
+        }
+        Some(true)
+    }
+    /// This program's bodies, keyed by node, for the next compile to reuse.
+    fn retire(self, stale: &HashSet<u32>) -> Retired {
+        let bodies = self
+            .nodes
+            .into_iter()
+            .filter(|node| !node.fallback && !stale.contains(&node.id))
+            .map(|node| (node.id, (node.body_digest, node.body)))
+            .collect();
+        Retired { bodies, metrics: self.picture_metrics }
+    }
+    /// Move `id`'s retired body here when its digest matches.
+    fn adopt_body(&mut self, retired: &mut Option<Retired>, id: u32, digest: u64) -> Option<Option<Body>> {
+        let Some(retired) = retired.as_mut() else {
+            return Some(None);
+        };
+        let Some((_, body)) = retired.bodies.remove(&id).filter(|(old, _)| *old == digest) else {
+            return Some(None);
+        };
+        #[cfg(test)]
+        if matches!(body, Body::Fills(_) | Body::Picture(..)) {
+            count(|c| c.reused += 1);
+        }
+        let Body::Picture(picture, slot) = body else {
+            return Some(Some(body));
+        };
+        let counts = retired.metrics[slot];
+        Some(Some(Body::Picture(picture, self.push_counts(counts)?)))
+    }
+    fn push_counts(&mut self, counts: crate::metrics::FrameMetrics) -> Option<usize> {
+        if let Some(slot) = self.free_metrics.pop() {
+            self.picture_metrics[slot] = counts;
+            return Some(slot);
+        }
+        let index = self.picture_metrics.len();
+        #[cfg(test)]
+        let previous_capacity = self.picture_metrics.capacity();
+        self.picture_metrics.try_reserve(1).ok()?;
+        self.picture_metrics.push(counts);
+        #[cfg(test)]
+        if self.picture_metrics.capacity() != previous_capacity {
+            self.metrics_growths += 1;
+        }
+        Some(index)
     }
     fn compile_body(
         &mut self,
@@ -411,7 +611,7 @@ impl Program {
         s: &Shape,
         eff: EffectiveLocal,
         scope: &NodeScope,
-        cap: usize,
+        metrics_slot: Option<usize>,
     ) -> Option<Body> {
         // Effect construction can depend on the actual Canvas/device sigma or
         // backdrop. Retain its source and execute the shared intrinsic owner
@@ -467,10 +667,8 @@ impl Program {
                         ),
                 })
                 .collect();
-            self.bytes = self
-                .bytes
-                .checked_add(path.approximate_bytes_used())?
-                .checked_add(fills.capacity() * std::mem::size_of::<FillCommand>())?;
+            #[cfg(test)]
+            count(|c| c.recorded += 1);
             return Some(Body::Fills(fills));
         }
         let mut recorder = PictureRecorder::new();
@@ -481,24 +679,13 @@ impl Program {
             walk::paint_body(canvas, pass, s, eff, scope.body_opacity, scope.shadows_visible, scope.fused_blur, Matrix::new_identity())
         });
         let picture = recorder.finish_recording_as_picture(None)?;
-        self.bytes = self.bytes.checked_add(picture.approximate_bytes_used())?;
-        let counts_index = self.picture_metrics.len();
         #[cfg(test)]
-        let previous_capacity = self.picture_metrics.capacity();
-        self.picture_metrics.try_reserve(1).ok()?;
-        let metrics_bytes = self
-            .picture_metrics
-            .capacity()
-            .checked_mul(std::mem::size_of::<crate::metrics::FrameMetrics>())?;
-        if self.bytes.checked_add(metrics_bytes)? > cap {
-            return None;
+        count(|c| c.recorded += 1);
+        if let Some(slot) = metrics_slot {
+            self.picture_metrics[slot] = counts;
+            return Some(Body::Picture(picture, slot));
         }
-        self.picture_metrics.push(counts);
-        #[cfg(test)]
-        if self.picture_metrics.capacity() != previous_capacity {
-            self.metrics_growths += 1;
-        }
-        Some(Body::Picture(picture, counts_index))
+        Some(Body::Picture(picture, self.push_counts(counts)?))
     }
     fn paint(&mut self, canvas: &Canvas, pass: &PaintPass, delta: (f32, f32)) {
         let viewport_ctm = canvas.local_to_device();
@@ -664,6 +851,21 @@ impl Program {
         }
     }
 }
+/// Whether a pool ancestor of `id` may paint its subtree through an alpha
+/// layer, a decision that counts every drawable below it.
+fn has_translucent_ancestor(pass: &PaintPass, id: u32) -> bool {
+    let mut current = pass.pool.get(id).map(|s| s.parent);
+    for _ in 0..=u16::MAX {
+        let Some(shape) = current.filter(|&p| p != 0).and_then(|p| pass.pool.get(p)) else {
+            return false;
+        };
+        if shape.opacity < 1. {
+            return true;
+        }
+        current = Some(shape.parent);
+    }
+    true
+}
 fn replay_counts(counts: &crate::metrics::FrameMetrics) {
     crate::metrics::with_paint(|p| {
         macro_rules! add {($($field:ident),*)=>{$(p.$field=p.$field.saturating_add(counts.paint.$field);)*};}
@@ -781,17 +983,123 @@ mod tests {
         let ids = (1..=DEPTH).collect();
         let tree = PaintTree::new(&ids, &pool);
         let modifiers = crate::scene::modifiers::Modifiers::new();
-        let program = Program::compile(&pass(&pool, &modifiers), &tree, MAX_RETAINED_BYTES).unwrap();
+        let program = Program::compile(&pass(&pool, &modifiers), &tree, MAX_RETAINED_BYTES, None, &HashSet::new()).unwrap();
         assert_eq!(program.nodes.len(), DEPTH as usize);
         assert_eq!(program.nodes.last().unwrap().id, DEPTH);
         assert!(program.nodes.iter().all(|node| node.end + 1 == program.nodes.len()));
     }
 
     #[test]
+    fn replacing_fill_bodies_releases_the_old_paths_and_commands() {
+        let (pool, mods, tree) = fixture(2, false);
+        let pass = pass(&pool, &mods);
+        let mut program = Program::compile(&pass, &tree, usize::MAX, None, &HashSet::new()).unwrap();
+        let cap = program.owned_bytes();
+        let stale = HashSet::from([2]);
+        for _ in 0..4 {
+            assert_eq!(program.refresh(&pass, &stale, &HashSet::new(), cap), Some(true));
+            assert_eq!(program.owned_bytes(), cap);
+        }
+    }
+
+    #[test]
+    fn a_compile_moves_matching_bodies_and_charges_them_to_the_same_cap() {
+        let (mut pool, mods, tree) = fixture(3, true);
+        let none = HashSet::new();
+        let first = Program::compile(&pass(&pool, &mods), &tree, usize::MAX, None, &none).unwrap();
+        let bytes = first.owned_bytes();
+        let RetainedCounts { recorded, reused, .. } = retained_counts_for_test();
+        let counts = || { let c = retained_counts_for_test(); (c.recorded, c.reused) };
+        let second = Program::compile(&pass(&pool, &mods), &tree, bytes, Some(first), &none).unwrap();
+        assert_eq!(second.owned_bytes(), bytes, "a reused body costs what it cost");
+        assert_eq!(counts(), (recorded, reused + 3));
+
+        let stale = HashSet::from([2]);
+        let third = Program::compile(&pass(&pool, &mods), &tree, bytes, Some(second), &stale).unwrap();
+        assert_eq!(counts(), (recorded + 1, reused + 5), "stale is never reused");
+        let mut edited = pool.get(3).unwrap().clone();
+        edited.w += 1.;
+        pool.upsert(edited);
+        let fourth = Program::compile(&pass(&pool, &mods), &tree, usize::MAX, Some(third), &none).unwrap();
+        assert_eq!(counts(), (recorded + 2, reused + 7), "a new paint stamp");
+        let mut zoomed = pass(&pool, &mods);
+        zoomed.factor = 2.;
+        let fifth = Program::compile(&zoomed, &tree, usize::MAX, Some(fourth), &none).unwrap();
+        assert_eq!(counts(), (recorded + 5, reused + 7), "another pass");
+        let cap = fifth.owned_bytes() - 1;
+        assert!(Program::compile(&zoomed, &tree, cap, Some(fifth), &none).is_none());
+    }
+
+    /// Fills/Picture churn across nodes: every Picture body's counter slot is
+    /// its own and holds what a fresh compile records for it.
+    #[test]
+    fn refresh_keeps_picture_metrics_attributed_to_their_bodies() {
+        use crate::scene::paint_data::{ImageRef, Stroke, StrokeCap, StrokePosition};
+        let (mut pool, mods, tree) = fixture(6, false);
+        let stroke = || Stroke {
+            visible: true,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            position: StrokePosition::Inside,
+            cap: StrokeCap::Butt,
+            opacity: 1.,
+            width: 1.,
+            dash: Vec::new(),
+            dash_phase: 0.,
+            paint: UserPaint::Solid { rgba: 0x112233ff },
+            border_contour: None,
+        };
+        let image = || UserPaint::Image { image: ImageRef { asset_id: 77, ..Default::default() } };
+        let none = HashSet::new();
+        let mut program = Program::compile(&pass(&pool, &mods), &tree, usize::MAX, None, &none).unwrap();
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        for round in 0..400 {
+            let mut changed = HashSet::new();
+            for _ in 0..(1 + round % 3) {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                let id = 1 + (seed % 6) as u32;
+                let mut s = pool.get(id).unwrap().clone();
+                let (strokes, paint) = match (seed >> 8) % 4 {
+                    0 => (vec![], UserPaint::Solid { rgba: 0x336699ff }),
+                    1 => (vec![stroke()], UserPaint::Solid { rgba: 0x336699ff }),
+                    2 => (vec![], image()),
+                    _ => (vec![stroke(), stroke()], image()),
+                };
+                s.strokes = strokes;
+                s.fills[0].paint = paint;
+                pool.upsert(s);
+                changed.insert(id);
+            }
+            let p = pass(&pool, &mods);
+            assert_eq!(program.refresh(&p, &none, &changed, usize::MAX), Some(true));
+            if round % 7 == 0 {
+                program = Program::compile(&p, &tree, usize::MAX, Some(program), &none).unwrap();
+            }
+            let fresh = Program::compile(&p, &tree, usize::MAX, None, &none).unwrap();
+            let mut used = HashSet::new();
+            for (a, b) in program.nodes.iter().zip(&fresh.nodes) {
+                assert_eq!(a.id, b.id);
+                match (&a.body, &b.body) {
+                    (Body::Picture(_, sa), Body::Picture(_, sb)) => {
+                        assert!(used.insert(*sa), "slot {sa} shared (round {round})");
+                        assert!(!program.free_metrics.contains(sa), "live slot {sa} is free (round {round})");
+                        let (ma, mb) = (program.picture_metrics[*sa], fresh.picture_metrics[*sb]);
+                        assert_eq!((ma.paint, ma.save_layers), (mb.paint, mb.save_layers), "node {} round {round}", a.id);
+                    }
+                    (Body::Fills(_), Body::Fills(_)) | (Body::Empty, Body::Empty) | (Body::Live, Body::Live) => {}
+                    _ => panic!("body kinds differ for node {} round {round}", a.id),
+                }
+            }
+            assert!(program.picture_metrics.len() <= 6, "slots grew to {} (round {round})", program.picture_metrics.len());
+        }
+    }
+
+    #[test]
     fn picture_metrics_capacity_is_fully_charged_to_the_owned_byte_cap() {
         let (pool, mods, tree) = fixture(1, true);
         let pass = pass(&pool, &mods);
-        let program = Program::compile(&pass, &tree, usize::MAX).unwrap();
+        let program = Program::compile(&pass, &tree, usize::MAX, None, &HashSet::new()).unwrap();
         let picture_bytes: usize = program
             .nodes
             .iter()
@@ -807,24 +1115,24 @@ mod tests {
             + program.picture_metrics.capacity()
                 * std::mem::size_of::<crate::metrics::FrameMetrics>();
         assert_eq!(
-            program.bytes, expected,
+            program.owned_bytes(), expected,
             "include unused metrics capacity, not just its length"
         );
-        assert!(Program::compile(&pass, &tree, expected).is_some());
-        assert!(Program::compile(&pass, &tree, expected - 1).is_none());
+        assert!(Program::compile(&pass, &tree, expected, None, &HashSet::new()).is_some());
+        assert!(Program::compile(&pass, &tree, expected - 1, None, &HashSet::new()).is_none());
     }
 
     #[test]
     fn picture_metrics_allocate_in_batches_and_scalar_paint_reuses_them() {
         const NODES: u32 = 10_000;
         let (pool, mut mods, tree) = fixture(NODES, true);
-        let mut program = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES).unwrap();
+        let mut program = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES, None, &HashSet::new()).unwrap();
         assert_eq!(program.picture_metrics.len(), NODES as usize);
         assert!(
             program.metrics_growths <= 32,
             "metrics vector must not allocate separately for every picture"
         );
-        eprintln!("retained-picture-storage nodes={NODES} node_size={} metrics_size={} metrics_capacity={} metrics_growths={} owned_bytes={}", std::mem::size_of::<Node>(), std::mem::size_of::<crate::metrics::FrameMetrics>(), program.picture_metrics.capacity(), program.metrics_growths, program.bytes);
+        eprintln!("retained-picture-storage nodes={NODES} node_size={} metrics_size={} metrics_capacity={} metrics_growths={} owned_bytes={}", std::mem::size_of::<Node>(), std::mem::size_of::<crate::metrics::FrameMetrics>(), program.picture_metrics.capacity(), program.metrics_growths, program.owned_bytes());
         let growths = program.metrics_growths;
         let mut surface = skia_safe::surfaces::raster_n32_premul((192, 192)).unwrap();
         for delta in [(0.375, 0.625), (2.125, -1.375)] {
@@ -833,7 +1141,7 @@ mod tests {
         }
         assert_eq!(program.metrics_growths, growths);
         let (pool, mods, tree) = fixture(NODES, false);
-        let plain = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES).unwrap();
+        let plain = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES, None, &HashSet::new()).unwrap();
         assert_eq!(
             plain.picture_metrics.capacity(),
             0,
@@ -843,7 +1151,7 @@ mod tests {
         eprintln!(
             "retained-plain-storage nodes={NODES} node_size={} owned_bytes={}",
             std::mem::size_of::<Node>(),
-            plain.bytes
+            plain.owned_bytes()
         );
     }
 
@@ -857,5 +1165,8 @@ mod tests {
             body < metrics,
             "plain retained nodes must not carry the complete picture metrics inline"
         );
+        // Every byte here is a node fewer under the cap: body reuse adds one
+        // digest per node; its pass key is stored once per program.
+        assert!(node <= 336, "retained node grew to {node} bytes");
     }
 }

@@ -1,18 +1,18 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
 import type { CrystalWorkspace } from './CrystalWorkspace';
-import { parentKey } from '../model/document';
+import { documentEquals, parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode, CrystalPage, ParentKey } from '../model/types';
 import { canonicalProgramDefinition } from '../model/programs';
 import { PersistentMap } from '../model/persistentMap';
-import { fromSceneGraph, programsFromRegistry } from './fromWorkspace';
+import { fromSceneGraph, fromWorkspace, programsFromRegistry } from './fromWorkspace';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
 
 type Listener = (doc: CrystalDocument, changedIds: ReadonlySet<string>) => void;
 
-/** The live projection that built each snapshot; read by `CrystalProjection.revisionOf`. */
-const snapshotOwners = new WeakMap<CrystalDocument, CrystalProjection>();
+/** A retained immutable snapshot must not keep its projection and workspace alive. */
+const snapshotOwners = new WeakMap<CrystalDocument, WeakRef<CrystalProjection>>();
 
 /** Which page's graph a sibling-list key (`page:X` / `node:P`) actually resolves against. */
 interface ResolvedParent {
@@ -33,6 +33,7 @@ interface ResolvedParent {
  * see stage 3.
  */
 export class CrystalProjection {
+  private readonly ownerRef = new WeakRef(this);
   private readonly nodes = new PersistentMap<string, CrystalNode>();
   /** Sibling lists are replaced, never mutated in place: snapshots share them. */
   private readonly childOrder = new PersistentMap<ParentKey, readonly string[]>();
@@ -55,6 +56,10 @@ export class CrystalProjection {
    * actually confirms the drop, never touched for an ordinary same-page move.
    */
   private readonly pendingSourceCleanup = new Map<string, ParentKey>();
+  // The global format map can lose a record or sibling list when two page graphs
+  // hold the same id. Keep the existing projection semantics for those legacy files.
+  private needsOwnershipCheck = false;
+  private lastOwnershipCheck = -1;
   private _revision = 0;
   private destroyed = false;
   private readonly workspace: CrystalWorkspace;
@@ -88,8 +93,28 @@ export class CrystalProjection {
    * `undefined` for any other document, including an edited copy, a superseded snapshot or a view without revision proof.
    */
   static revisionOf(doc: CrystalDocument): string | undefined {
-    const owner = snapshotOwners.get(doc);
-    return owner && !owner.destroyed && owner.snapshot === doc ? owner.workspace.getRevision() : undefined;
+    const owner = snapshotOwners.get(doc)?.deref();
+    if (!owner || owner.destroyed || owner.snapshot !== doc || owner.workspace.hasUnpublishedChanges !== false) return;
+    if (!owner.canProveNodeOwnership(doc)) return;
+    return owner.workspace.getRevision();
+  }
+
+  /** Ordinary writes never scan the workspace. Only a requested proof after ids crossed
+   * pages checks whether the surviving projection matches a fresh traversal. A genuine
+   * cross-page move regains its cheap proof; a divergent legacy snapshot keeps its text. */
+  private canProveNodeOwnership(doc: CrystalDocument): boolean {
+    if (!this.needsOwnershipCheck) return true;
+    if (this.lastOwnershipCheck === this._revision) return false;
+    this.lastOwnershipCheck = this._revision;
+    // A shadowed or missing record leaves fewer global ids than physical nodes.
+    let count = 0;
+    for (const { sceneGraph } of this.workspace.getPages())
+      count += sceneGraph.getNodeCount?.() ?? sceneGraph.getAllNodes().size;
+    if (count !== doc.nodes.size) return false;
+    const fresh = fromWorkspace(this.workspace);
+    if (fresh.nodes.size !== count || !documentEquals(doc, fresh)) return false;
+    this.needsOwnershipCheck = false;
+    return true;
   }
 
   current(): CrystalDocument {
@@ -104,7 +129,7 @@ export class CrystalProjection {
         nodes: this.nodes.snapshot(),
         childOrder: this.childOrder.snapshot(),
       };
-      snapshotOwners.set(this.snapshot, this);
+      snapshotOwners.set(this.snapshot, this.ownerRef);
     }
     return this.snapshot;
   }
@@ -171,6 +196,7 @@ export class CrystalProjection {
         childOrder: new Map(),
       });
       for (const [id, node] of loaded.nodes) {
+        if (this.nodes.has(id)) this.needsOwnershipCheck = true;
         this.nodes.set(id, node);
         changed.add(id);
       }
@@ -244,6 +270,7 @@ export class CrystalProjection {
       const node = graph.getNode(id);
       if (node) {
         if (previous && previous.pageId !== pageId) {
+          this.needsOwnershipCheck = true;
           // Landed here from another page's graph — remember the sibling-list key it's
           // leaving behind so it gets a second, accurate refresh once that source graph
           // confirms the drop (its `getChildIds` is still pre-removal right now).

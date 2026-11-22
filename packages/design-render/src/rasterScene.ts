@@ -12,6 +12,7 @@ import { isInComponentDefinitionByLookup, type SceneGraph } from '@repo/engine/s
 import { nodeImageSources, type BaseNode } from '@repo/engine/nodes'
 import { getEffectPadding, getNodeStrokeOutset, getNodeWorldCorners } from '@repo/engine/geometry'
 import { measureDevWork } from '@repo/shared'
+import { textBodyStats } from '@repo/renderer/render-core/readback/export/textWorkingBytes'
 import { createSceneOverrideImageLookup, WorkspaceDoc } from '@repo/workspace'
 
 /**
@@ -281,41 +282,6 @@ export function rootPaintsNothing(graph: SceneGraph, rootId: string): boolean {
     if (node.components.text && textBodyStats(graph, id).characters > 0) return false
   }
   return true
-}
-
-/**
- * Text-layout working memory render-core's raster export admits for this scene's text, by
- * render-core's own admission rule (`render/text/layout.rs`: a 64 KiB allowance per constructed
- * paragraph plus 256 bytes per input byte, every pass admitted up front — two passes covers a
- * truncation re-fit or a text stroke). The export's default (32 MiB) holds ~500 paragraphs; a
- * caller drawing a whole page sizes the budget with this instead.
- */
-export function sceneTextLayoutBytes(graph: SceneGraph): number {
-  const PARAGRAPH_BYTES = 64 * 1024
-  const INPUT_BYTES_PER_BYTE = 256
-  const PASSES = 2
-  let bytes = 0
-  for (const node of graph.getAllNodes().values() as Iterable<BaseNode>) {
-    if (!node.components.text) continue
-    const stats = textBodyStats(graph, node.id)
-    bytes += PASSES * (Math.max(stats.blocks, 1) * PARAGRAPH_BYTES + stats.characters * 4 * INPUT_BYTES_PER_BYTE)
-  }
-  return bytes
-}
-
-/** Block count and character count of a text node's body. */
-function textBodyStats(graph: SceneGraph, id: string): { blocks: number; characters: number } {
-  let blocks = 0
-  let characters = 0
-  const visit = (node: unknown): void => {
-    if (!node || typeof node !== 'object') return
-    const { type, text, content } = node as { type?: unknown; text?: unknown; content?: unknown }
-    if (type === 'paragraph' || type === 'list_item') blocks += 1
-    if (typeof text === 'string') characters += text.length
-    if (Array.isArray(content)) for (const child of content) visit(child)
-  }
-  visit(graph.readTextBody(id))
-  return { blocks, characters }
 }
 
 /** A root and every node below it, in pre-order. */

@@ -151,6 +151,17 @@ fn retained_reveals_match_the_ordered_walk_as_the_animated_scope_changes() {
     let zoomed = Viewport { scale: 0.61, dpr: 2., ..moved };
     assert!(pixels(&plan, &zoomed, &reveal, true) == pixels(&plan, &zoomed, &reveal, false));
     assert_eq!(plan.retained_builds_for_test(), 2);
+
+    // A replacing plan (other membership) draws with its predecessor's bodies.
+    let mut next = ViewportPaintPlan::new(&[1, 2, 3].into_iter().collect(), &pool);
+    next.adopt_retained(plan);
+    let before = crate::render::paint::retained_counts_for_test();
+    for _ in 0..2 {
+        assert!(pixels(&next, &zoomed, &reveal, true) == pixels(&next, &zoomed, &reveal, false));
+    }
+    let after = crate::render::paint::retained_counts_for_test();
+    assert_eq!(after.recorded, before.recorded, "nothing recorded again");
+    assert!(after.reused > before.reused);
 }
 
 #[test]
@@ -467,6 +478,7 @@ fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
         &pending,
     );
     let builds = plan.retained_builds_for_test();
+    let pending_bytes = plan.retained_bytes_for_test();
 
     let ready = Text(Some(layout_text(&fonts, &doc, 150., 7., 1, None)));
     let oracle = pixels_with(&pool, &mods, &vp, &plan, true, &EmptyImageProvider, &ready);
@@ -488,4 +500,76 @@ fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
         "the program is not compiled again"
     );
     assert_eq!(plan.retained_body_recompiles_for_test(), 1);
+
+    // A held drag can see a paragraph repeatedly leave and re-enter the working set.
+    // Give the plan exactly enough memory for the larger of its two real states.
+    let ready_bytes = plan.retained_bytes_for_test();
+    plan.retained_limit_for_test(ready_bytes);
+    pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &ready);
+    assert_eq!(plan.retained_bytes_for_test(), ready_bytes);
+    for turn in 0..16 {
+        let layout = if turn % 2 == 0 { &pending } else { &ready };
+        mods.update_translation_group(turn as f32 + 0.25, -1.25);
+        plan.invalidate_bodies([3]);
+        equal_pixels(
+            pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, layout),
+            pixels_with(&pool, &mods, &vp, &plan, true, &EmptyImageProvider, layout),
+            "refresh during held drag",
+        );
+        let bytes = plan.retained_bytes_for_test();
+        assert!(bytes > 0 && bytes <= ready_bytes, "refresh {turn} lost the plan: {bytes} bytes");
+        if turn % 2 == 1 {
+            assert_eq!(bytes, ready_bytes);
+        }
+    }
+    assert!(ready_bytes > pending_bytes, "the laid-out paragraph has a larger recording");
+    plan.retained_limit_for_test(pending_bytes);
+    pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &pending);
+    assert_eq!(plan.retained_bytes_for_test(), pending_bytes);
+    plan.invalidate_bodies([3]);
+    equal_pixels(
+        pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &ready),
+        pixels_with(&pool, &mods, &vp, &plan, true, &EmptyImageProvider, &ready),
+        "over-budget text refresh uses the ordinary painter",
+    );
+    assert_eq!(plan.retained_bytes_for_test(), 0);
+}
+
+#[test]
+fn an_adopting_plan_records_again_what_its_predecessor_was_told_is_stale() {
+    use crate::render::text::{layout_text, CachedText, TextLayoutProvider};
+    use crate::text::fonts::FontStore;
+    struct Text(Option<CachedText>);
+    impl TextLayoutProvider for Text {
+        fn layout(&self, id: u32) -> Option<&CachedText> {
+            self.0.as_ref().filter(|_| id == 3)
+        }
+    }
+    let fonts = FontStore::with_bundled();
+    let doc = single_text("Laid out later", 0, "inter-400-normal", 18., 0x112266ff);
+    let mut pool = ShapesPool::new();
+    pool.upsert(rect(1, 0, 0., 0., 180., 180., 0xeeeeeeff));
+    pool.upsert(rect(2, 0, 20., 20., 40., 40., 0xcc3311ff));
+    // A box holding the whole paragraph: the layout leaves the body's bounds,
+    // and so its digest, unchanged; only the stale mark records it again.
+    let mut node = rect(3, 0, 12., 10., 160., 60., 0x00000000);
+    node.kind = Kind::Text;
+    node.fills.clear();
+    node.text = Some(doc.clone());
+    pool.upsert(node);
+    let plan = ViewportPaintPlan::new(&[1, 2, 3].into_iter().collect(), &pool);
+    let vp = Viewport { surface_w: 192., surface_h: 192., ..Default::default() };
+    let mut mods = Modifiers::new();
+    mods.set_translation_group(&[2], 3., 2.);
+    pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &Text(None));
+    // The layout arrives in the frame that also rebuilds the plan.
+    plan.invalidate_bodies([3]);
+    let mut next = ViewportPaintPlan::new(&[2, 3].into_iter().collect(), &pool);
+    next.adopt_retained(plan);
+    let ready = Text(Some(layout_text(&fonts, &doc, 160., 60., 1, None)));
+    equal_pixels(
+        pixels_with(&pool, &mods, &vp, &next, false, &EmptyImageProvider, &ready),
+        pixels_with(&pool, &mods, &vp, &next, true, &EmptyImageProvider, &ready),
+        "the adopted stale text body is recorded again",
+    );
 }

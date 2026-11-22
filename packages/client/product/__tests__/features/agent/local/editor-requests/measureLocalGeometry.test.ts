@@ -1,7 +1,15 @@
 import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
 import { expect, it, vi } from 'vitest';
+import { fromWorkspace, print, restrictToRenderScope } from '@repo/crystal-format';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
+import { WorkspaceDoc } from '@repo/workspace';
 import { LocalAgentEditorRequestError } from '@/platform';
-import { measureLocalGeometry } from '@/features/agent/local/editor-requests/measureLocalGeometry';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import {
+  LOCAL_GEOMETRY_LIMITS,
+  measureLocalGeometry,
+  measureRevisionGeometry,
+} from '@/features/agent/local/editor-requests/measureLocalGeometry';
 import { crystalPage, fixedGlyphProvider, noFonts } from './_fixtures';
 
 const ROW = crystalPage(`
@@ -9,6 +17,59 @@ const ROW = crystalPage(`
       <Rect id="a" x={0} y={0} w={30} h={30} />
       <Rect id="b" x={0} y={0} w={30} h={30} />
     </Frame>`);
+
+it('counts foreign component dependencies even when their Compact page has never opened', async () => {
+  const seed = await WorkspaceDoc.createEphemeral({ workspaceId: 'cold-library' });
+  const page = seed.getPages()[0]!;
+  const library = seed.getPage(seed.addPage('Library'))!;
+  const local = createNode('frame');
+  const board = createNode('frame');
+  const variant = createNode('frame', { componentVariant: { coordinates: {} } });
+  const set = createNode('frame', {
+    componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+  });
+  const instance = createInstanceNode({
+    componentSetId: set.id, variantId: variant.id, transform: variant.components.transform,
+  });
+  let compact: WorkspaceDoc | undefined;
+  let view: ReturnType<typeof createPageCanvasSession> | undefined;
+  try {
+    library.sceneGraph.batchUpdate(() => {
+      library.sceneGraph.addNode(set);
+      library.sceneGraph.addNode(variant, set.id);
+      for (let i = 0; i < LOCAL_GEOMETRY_LIMITS.maxNodes; i++)
+        library.sceneGraph.addNode(createNode('rect'), variant.id);
+    });
+    page.sceneGraph.addNode(local);
+    page.sceneGraph.addNode(board);
+    page.sceneGraph.addNode(instance, board.id);
+    const model = fromWorkspace(seed);
+    compact = await WorkspaceDoc.createCompactFromWorkspace(seed, { eagerPages: false, firstPageId: page.id });
+    view = createPageCanvasSession(compact, compact.getPage(page.id)!, {
+      viewId: 'canvas', paneId: 'main', resource: { kind: 'canvas', key: compact.id },
+    }, () => true);
+    const revision = compact.getRevision();
+    const request = (id: string) => ({
+      op: 'geometry' as const, documentId: seed.id, revision, rootIds: [id],
+      crystal: print(restrictToRenderScope(model, { rootIds: [id] })),
+    });
+    const deps = { provider: fixedGlyphProvider, fonts: noFonts };
+    const live = { ...deps, liveCanvas: view.session };
+    expect(await measureRevisionGeometry(request(local.id), live)).toEqual(await measureLocalGeometry(request(local.id), deps));
+    expect(compact.compactDocument!.isPageLoaded(library.id)).toBe(false);
+    const oversized = request(board.id);
+    await expect(measureLocalGeometry(oversized, deps)).rejects.toMatchObject({ code: 'too-large' });
+    expect(await measureRevisionGeometry(oversized, live)).toBeUndefined();
+    expect(compact.compactDocument!.isPageLoaded(library.id)).toBe(false);
+    // The same dependency is ineligible after the library has opened.
+    expect(compact.getPage(library.id)!.sceneGraph.getNode(set.id)).toBeDefined();
+    expect(await measureRevisionGeometry(oversized, live)).toBeUndefined();
+  } finally {
+    view?.close();
+    await compact?.destroy();
+    await seed.destroy();
+  }
+});
 
 it('reports an auto-layout child at its projected box, not the stated one', async () => {
   const observer = vi.fn<LocalAgentEditorWorkObserver>();

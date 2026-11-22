@@ -360,6 +360,72 @@ it('appends files when the input is unfocused and clears references with the dra
   );
   expect(screen.getByRole('textbox').textContent).toBe('');
 });
+it('inserts files at the caret the user left, even after the input lost focus', async () => {
+  const editorRef = createRef<AiPromptEditorHandle>();
+  const onChange = vi.fn();
+  render(
+    <AiChatInput
+      id='composer'
+      value='abcd'
+      onValueChange={onChange}
+      attachments={[image]}
+      onAttachFiles={() => [image]}
+      editorRef={editorRef}
+    />,
+  );
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  input.focus();
+  const text = input.querySelector('p')!.firstChild!;
+  document.getSelection()!.setBaseAndExtent(text, 2, text, 2);
+  await act(async () => document.dispatchEvent(new Event('selectionchange')));
+  input.blur();
+  act(() => editorRef.current?.insertAttachments([image]));
+  expect(onChange).toHaveBeenLastCalledWith(`ab${reference}cd`);
+});
+it('inserts files after selected text instead of replacing it', async () => {
+  const editorRef = createRef<AiPromptEditorHandle>();
+  const onChange = vi.fn();
+  render(
+    <AiChatInput
+      id='composer'
+      value='abcd'
+      onValueChange={onChange}
+      attachments={[image]}
+      onAttachFiles={() => [image]}
+      editorRef={editorRef}
+    />,
+  );
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  input.focus();
+  const text = input.querySelector('p')!.firstChild!;
+  document.getSelection()!.setBaseAndExtent(text, 1, text, 3);
+  await act(async () => document.dispatchEvent(new Event('selectionchange')));
+  input.blur();
+  act(() => editorRef.current?.insertAttachments([image]));
+  expect(onChange).toHaveBeenLastCalledWith(`abc${reference}d`);
+});
+it('appends files to a draft that replaced the one holding the caret', async () => {
+  const editorRef = createRef<AiPromptEditorHandle>();
+  const onChange = vi.fn();
+  const props = {
+    id: 'composer',
+    onValueChange: onChange,
+    attachments: [image],
+    onAttachFiles: () => [image],
+    editorRef,
+  };
+  const view = render(<AiChatInput {...props} value='abcd' />);
+  const input = screen.getByRole('textbox', { name: 'Ask AI' });
+  input.focus();
+  const text = input.querySelector('p')!.firstChild!;
+  document.getSelection()!.setBaseAndExtent(text, 2, text, 2);
+  await act(async () => document.dispatchEvent(new Event('selectionchange')));
+  input.blur();
+  // Another session's draft replaces this one.
+  view.rerender(<AiChatInput {...props} value='abcd and more' />);
+  act(() => editorRef.current?.insertAttachments([image]));
+  expect(onChange).toHaveBeenLastCalledWith(`abcd and more${reference}`);
+});
 it('does not send an Enter used to confirm IME composition', () => {
   const onSubmit = vi.fn();
   render(<Harness initial='tekst' onSubmit={onSubmit} />);

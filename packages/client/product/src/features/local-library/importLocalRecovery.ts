@@ -11,7 +11,13 @@ import { digestBytes } from '@/features/local-library-migration/migrationManifes
 import type { LocalLibraryHandle } from '@/platform';
 import { decodeLocalDocumentRecovery } from './localDocumentRecovery';
 import { acquireLocalImportedDocument } from './openLocalWorkspaceDocument';
-import { decodePendingLocalRecovery } from './pendingLocalRecovery';
+import { decodePendingLocalRecovery, type PendingRecoveryPart } from './pendingLocalRecovery';
+
+function assignRecoveryClientId(doc: Y.Doc, digest: string) {
+  let clientId = Number.parseInt(digest.slice(0, 8), 16);
+  while (doc.store.clients.has(clientId)) clientId = (clientId + 1) >>> 0;
+  doc.clientID = clientId;
+}
 
 /** Explicit recovery import. Complete files become separate copies; pending library
  * archives can only be reapplied to their exact original native account/library. */
@@ -63,9 +69,7 @@ export async function importLocalRecovery({
     let update: Uint8Array;
     try {
       Y.applyUpdate(copy, source.update);
-      let clientId = Number.parseInt(digest.slice(0, 8), 16);
-      while (copy.store.clients.has(clientId)) clientId = (clientId + 1) >>> 0;
-      copy.clientID = clientId;
+      assignRecoveryClientId(copy, digest);
       copy.getMap('meta').set('workspaceId', workspaceId);
       update = Y.encodeStateAsUpdate(copy);
     } finally {
@@ -160,6 +164,7 @@ export async function inspectLocalRecovery({
     if (!binding) throw Error('Native catalog is required');
     const current = await binding.captureRecovery();
     const missing = new Set<string>();
+    const validated: PendingRecoveryPart[] = [];
     for (const part of parts) {
       if (part.kind === 'catalog') {
         for (const id of await binding.validateRecovery(
@@ -171,18 +176,21 @@ export async function inspectLocalRecovery({
           JSON.stringify(part.bootstrap) !== JSON.stringify(current.bootstrap)
         )
           throw Error('Recovery belongs to a different library bootstrap');
+        validated.push(part);
       } else {
         await target.assertCanOpenDocument(part.workspaceId!);
-        for (const key of await validate(part.workspaceId!, part.update)) missing.add(key);
+        const document = await validate(part.workspaceId!, part.update);
+        for (const key of document.missingOverrideImages) missing.add(key);
+        validated.push({ ...part, update: document.update });
       }
     }
-    return { kind: 'pending' as const, parts, missingOverrideImages: [...missing] };
+    return { kind: 'pending' as const, parts: validated, missingOverrideImages: [...missing] };
   }
   const source = await decodeLocalDocumentRecovery(bytes);
   if (source.reference.origin.accountId !== target.accountId)
     throw Error('Recovery requires the same account');
-  const missingOverrideImages = await validate(source.reference.workspaceId, source.update);
-  return { kind: 'document' as const, source, missingOverrideImages };
+  const { update, missingOverrideImages } = await validate(source.reference.workspaceId, source.update);
+  return { kind: 'document' as const, source: { ...source, update }, missingOverrideImages };
 }
 
 async function validate(workspaceId: string, update: Uint8Array) {
@@ -198,11 +206,12 @@ async function validate(workspaceId: string, update: Uint8Array) {
   } finally {
     check.destroy();
   }
+  const revision = await digestBytes(update);
   const doc = await WorkspaceDoc.createEphemeralFromSnapshot(
     {
       workspaceId,
       update,
-      revision: await digestBytes(update),
+      revision,
     },
     { imageStore: null },
   );
@@ -211,7 +220,17 @@ async function validate(workspaceId: string, update: Uint8Array) {
     for (const font of doc.getFontMetadata())
       if (!doc.getFont(font.id))
         throw Error('Recovery contains an unavailable font body');
-    return (await doc.captureRecoverySnapshot()).missingOverrideImages;
+    const missingLinks: string[] = [];
+    const { missingOverrideImages } = await doc.captureRecoverySnapshot(
+      (key) => missingLinks.push(key),
+    );
+    if (missingLinks.length) {
+      // Earlier recovery writers omitted external links. A retry must publish the same update.
+      assignRecoveryClientId(doc.ydoc, revision);
+      doc.recordImportedImagePlaceholders(missingLinks, 'linked');
+      update = doc.captureSnapshot().update;
+    }
+    return { missingOverrideImages, update };
   } finally {
     await doc.destroy();
   }

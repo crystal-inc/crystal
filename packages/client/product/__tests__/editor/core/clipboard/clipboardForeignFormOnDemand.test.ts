@@ -14,7 +14,7 @@ import {
   deepCloneForest,
   componentLayerId,
 } from '@repo/engine/scene';
-import { parseTokenId } from '@repo/engine/tokens';
+import { parseTokenId, TokenThemeStore } from '@repo/engine/tokens';
 import {
   configureWorkspaceBackend,
   defaultWorkspaceBackend,
@@ -114,6 +114,75 @@ it('skips the token library for unbound copies and freezes visible bindings at c
   const result = await target.clipboard.preparePaste(target.state, snapshot);
   const item = result.items[0];
   expect(item?.kind === 'subtree' && item.nodes[0]?.components.transform.width).toBe(71);
+});
+
+it('pastes into another file past unrelated Tokens an import would refuse', async () => {
+  const source = await documentState('token-damage-source');
+  const target = await documentState('token-damage-target');
+  const { tokenStore } = source.doc;
+  const size = parseTokenId('size');
+  const first = parseTokenId('unrelated-a');
+  const second = parseTokenId('unrelated-b');
+  const bound = createNode('rect', {
+    valueSources: { sources: { 'transform:width': { source: '{size}' } } },
+  });
+  const graph = source.page.sceneGraph;
+  await source.doc.atomic('Fixture', () => {
+    tokenStore.addSet({ id: 's', name: 'Sizes', tokens: {
+      [size]: { id: size, name: 'Size', path: 'size', type: 'sizing', value: { type: 'sizing', source: '20px' } },
+    } }, { status: 'enabled' });
+    graph.addNode(bound);
+  });
+  // Two peers naming one path at once: the engine keeps both.
+  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(source.doc.captureSnapshot());
+  documents.push(peer);
+  const record = { setId: 's', path: 'unrelated', type: 'sizing', value: { type: 'sizing', source: '1px' } };
+  tokenStore.setToken('s', first, record as never);
+  peer.tokenStore.setToken('s', second, record as never);
+  Y.applyUpdate(source.doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(source.doc.ydoc)));
+  expect([...tokenStore.getSet('s')!.tokens.values()].filter((t) => t.path === 'unrelated')).toHaveLength(2);
+  const nodes = deepCloneSubtree(graph, bound.id, 'independent');
+  const rootId = nodes[0]!.id;
+  const snapshot = source.clipboard.capture(source.state, [
+    { kind: 'subtree', rootId, nodes, destinationParentId: null },
+  ], new Map([[rootId, bound.id]]));
+  const result = await target.clipboard.preparePaste(target.state, snapshot);
+  const item = result.items[0];
+  expect(item?.kind === 'subtree' && item.nodes[0]?.components.transform.width).toBe(20);
+});
+
+it('pastes into another file past a Token Theme naming a Set a peer removed', async () => {
+  const source = await documentState('theme-damage-source');
+  const target = await documentState('theme-damage-target');
+  const { tokenStore } = source.doc;
+  const size = parseTokenId('size');
+  const bound = createNode('rect', {
+    valueSources: { sources: { 'transform:width': { source: '{size}' } } },
+  });
+  const themes = new TokenThemeStore(tokenStore);
+  await source.doc.atomic('Fixture', () => {
+    tokenStore.addSet({ id: 's', name: 'Sizes', tokens: {
+      [size]: { id: size, name: 'Size', path: 'size', type: 'sizing', value: { type: 'sizing', source: '20px' } },
+    } }, { status: 'enabled' });
+    tokenStore.addSet({ id: 's2', name: 'Other', tokens: {} }, { status: 'enabled' });
+    expect(themes.createGroup({ id: 'g', name: 'Mode' }).ok).toBe(true);
+    expect(themes.createTokenTheme({ id: 't1', name: 'Light', groupId: 'g', sets: [{ setId: 's', status: 'enabled' }] }).ok).toBe(true);
+    source.page.sceneGraph.addNode(bound);
+  });
+  // One peer adds a Set to the Theme while another removes that Set.
+  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(source.doc.captureSnapshot());
+  documents.push(peer);
+  expect(themes.editTokenTheme('t1', { sets: [{ setId: 's', status: 'enabled' }, { setId: 's2', status: 'enabled' }] }).ok).toBe(true);
+  peer.tokenStore.removeSet('s2');
+  Y.applyUpdate(source.doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(source.doc.ydoc)));
+  const nodes = deepCloneSubtree(source.page.sceneGraph, bound.id, 'independent');
+  const rootId = nodes[0]!.id;
+  const snapshot = source.clipboard.capture(source.state, [
+    { kind: 'subtree', rootId, nodes, destinationParentId: null },
+  ], new Map([[rootId, bound.id]]));
+  const result = await target.clipboard.preparePaste(target.state, snapshot);
+  const item = result.items[0];
+  expect(item?.kind === 'subtree' && item.nodes[0]?.components.transform.width).toBe(20);
 });
 
 it('derives the form another file receives only when another file pastes it', async () => {

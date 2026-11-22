@@ -7,6 +7,30 @@ const body = (text: string) => ({
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
 });
 
+it.skipIf(!global.gc)('releases completed edits while measured text layers stay open', async () => {
+  const doc = new Y.Doc();
+  const edits: WeakRef<Y.Transaction>[] = [];
+  try {
+    for (let i = 0; i < 32; i++) {
+      const fragment = doc.getXmlFragment(String(i));
+      textBodyRevision(fragment);
+      doc.transact((tx) => {
+        edits.push(new WeakRef(tx));
+        setPlainTextOnYFragment(fragment, 'edited');
+      });
+    }
+    for (let attempt = 0; attempt < 12; attempt++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      global.gc!();
+      if (edits.every((edit) => !edit.deref())) break;
+    }
+    expect(edits.filter((edit) => edit.deref())).toHaveLength(0);
+    expect(doc.share.size).toBe(32);
+  } finally {
+    doc.destroy();
+  }
+});
+
 it('keeps a body revision stable inside a transaction until that body changes', () => {
   const doc = new Y.Doc();
   const edited = doc.getXmlFragment('edited');

@@ -128,29 +128,30 @@ export function resolveInstanceClickTarget(
   selection: Iterable<SceneTarget>,
 ): ClickTarget<SceneTarget> {
   const hierarchy = tree.hierarchy;
+  const logicalHit = hierarchy.logicalLayer(hit);
   const selected = new Set<ResolvedSceneTarget>();
   const entered = new Set<ResolvedSceneTarget>();
   for (const target of selection) {
     const layer = hierarchy.find(target);
     if (!layer) continue;
-    if (layer === hit) return { target: hit.target, childEntry: null };
+    if (layer === logicalHit) return { target: hit.target, childEntry: null };
     selected.add(layer);
-    let parent = hierarchy.parentOf(layer);
+    let parent = hierarchy.logicalParentOf(layer);
     while (parent && !entered.has(parent)) {
       entered.add(parent);
-      parent = hierarchy.parentOf(parent);
+      parent = hierarchy.logicalParentOf(parent);
     }
   }
-  let current = hit;
+  let current = logicalHit;
   let childEntry: SceneTarget | null = null;
-  let parent = hierarchy.parentOf(current);
+  let parent = hierarchy.logicalParentOf(current);
   while (parent) {
     if (selected.has(parent))
       return { target: parent.target, childEntry: current.target };
     if (entered.has(parent)) return { target: current.target, childEntry };
     childEntry = current.target;
     current = parent;
-    parent = hierarchy.parentOf(current);
+    parent = hierarchy.logicalParentOf(current);
   }
   return { target: current.target, childEntry };
 }

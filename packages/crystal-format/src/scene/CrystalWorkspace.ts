@@ -12,6 +12,8 @@ export interface CrystalWorkspacePage {
 export interface CrystalWorkspace extends
   WorkspaceSceneView<CrystalWorkspacePage>,
   Pick<WorkspaceDoc, 'tokenStore' | 'programs' | 'createNodePageLookup' | 'subscribePages'> {
+  /** A view can certify an observed snapshot only after all storage observers have published. */
+  readonly hasUnpublishedChanges?: boolean;
   /** Identity shared with other replicas at this exact state, when the view can prove it. */
   getRevision(): string | undefined;
 }
