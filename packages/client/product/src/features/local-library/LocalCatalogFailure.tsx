@@ -1,13 +1,17 @@
-import { captureLocalRecoveryUpdate } from './recoveryImages';
-import { getOwnedLocalDocuments } from '@/features/workspace-runtime/workspaceDocumentService';
-import type { PendingRecoveryPart } from './pendingLocalRecovery';
 import { useSyncExternalStore } from 'react';
 import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
+import { getOwnedLocalDocuments } from '@/features/workspace-runtime/workspaceDocumentService';
 import { getClientHost } from '@/platform';
 import { LocalLibraryFailureView } from './LocalLibraryFailure';
 import { LocalLibraryLocation } from './LocalLibraryLocation';
-import { createPendingLocalRecovery } from './pendingLocalRecovery';
+import {
+  capturePendingRecoveryDocuments,
+  createPendingLocalRecovery,
+} from './pendingLocalRecovery';
+import { reportMissingRecoveryImages } from './reportMissingRecoveryImages';
+import { saveLocalRecovery } from './saveLocalRecovery';
+
 export function LocalCatalogFailure() {
   const context = useOptionalWorkspaceCatalog();
   const binding = context
@@ -31,33 +35,28 @@ export function LocalCatalogFailure() {
       }}
       recover={async () => {
         const snapshot = await binding.captureRecovery();
-        const parts: PendingRecoveryPart[] = [
+        const host = getClientHost().localLibrary;
+        const { parts, missingOverrideImages } =
+          await capturePendingRecoveryDocuments(
+            host ? await getOwnedLocalDocuments(host, origin) : [],
+            origin.accountId,
+          );
+        const bytes = await createPendingLocalRecovery([
           {
             kind: 'catalog',
             accountId: origin.accountId,
             libraryId: origin.libraryId,
             ...snapshot,
           },
-        ];
-        const host = getClientHost().localLibrary;
-        if (host)
-          for (const { doc, ref } of await getOwnedLocalDocuments(host, origin))
-            parts.push({
-              kind: 'document',
-              accountId: origin.accountId,
-              libraryId: origin.libraryId,
-              workspaceId: ref.workspaceId,
-              update: await captureLocalRecoveryUpdate(doc),
-            });
-        const bytes = await createPendingLocalRecovery(parts);
-        if (
-          (await getClientHost().files.save(
-            bytes,
+          ...parts,
+        ]);
+        reportMissingRecoveryImages(
+          await saveLocalRecovery(
+            { bytes, missingOverrideImages },
             'Pending library changes.crystal-pending-recovery',
             'application/x-crystal-pending-recovery',
-          )) === 'failed'
-        )
-          throw Error('Recovery copy could not be written');
+          ),
+        );
       }}
     />
   );

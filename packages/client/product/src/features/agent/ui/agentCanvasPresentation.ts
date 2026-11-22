@@ -1,5 +1,10 @@
 import { boundsFromPoints } from '@repo/engine/geometry';
-import { canvasReceiptKey } from '../application/agentCanvasActivity';
+import {
+  canvasReceiptKey,
+  type AgentCanvasActivityStore,
+  type CanvasActivity,
+  type CanvasCommitReceipt,
+} from '../application/agentCanvasActivity';
 import { createAgentScenePresentation, type AgentScenePresentationSource } from './scene-presentation/AgentScenePresentation';
 import {
   CONTAINER_WORKING_INDICATOR_SIZE_PX,
@@ -20,11 +25,6 @@ import {
   type AgentImageRevealSource,
 } from './image-reveal/agentImageReveal';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
-import type {
-  AgentCanvasActivityStore,
-  CanvasActivity,
-  CanvasCommitReceipt,
-} from '../application/agentCanvasActivity';
 import {
   collapseCanvasQuad,
   interpolateCanvasQuad,

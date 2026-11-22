@@ -1,5 +1,4 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
-import type { WorkspaceDoc } from '@repo/workspace';
 
 /** Emergency copies keep authored references to images omitted by older .crystal exporters. */
 export function reportMissingRecoveryImages(keys: readonly string[]): void {
@@ -16,11 +15,4 @@ export function reportMissingRecoveryImages(keys: readonly string[]): void {
       durationMs: 10_000,
     },
   );
-}
-
-export async function captureLocalRecoveryUpdate(doc: WorkspaceDoc) {
-  const { snapshot, missingOverrideImages } =
-    await doc.captureRecoverySnapshot();
-  reportMissingRecoveryImages(missingOverrideImages);
-  return snapshot.update;
 }

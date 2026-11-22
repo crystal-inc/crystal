@@ -1,4 +1,3 @@
-import { captureLocalRecoveryUpdate } from './features/local-library/recoveryImages';
 import type { QueryClient } from '@tanstack/react-query';
 import { AGENT_ANALYTICS_HEADER, agentTurnIdFromModelInputId } from '@repo/api-contracts';
 import { captureAgentAnalyticsOrigin } from './features/product-analytics/core/productAnalytics';
@@ -8,9 +7,11 @@ import type { DocumentSyncRuntime } from './features/editor/core/workspace/docum
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
 import { getClientHost, LocalAgentEditorRequestError } from './platform';
 import {
+  capturePendingRecoveryDocuments,
   createPendingLocalRecovery,
   type PendingRecoveryPart,
 } from './features/local-library/pendingLocalRecovery';
+import { saveLocalRecovery } from './features/local-library/saveLocalRecovery';
 import {
   ForeignLocalLibraryError,
   LocalLibraryOpenError,
@@ -565,27 +566,17 @@ export function createProductServices(options: {
       mutationOptions,
     },
     async exportRecovery() {
-      const parts: PendingRecoveryPart[] = [];
-      for (const { doc, ref } of (await documents.localRecoveryDocuments?.()) ??
-        [])
-        if (ref.origin.kind === 'local' && ref.origin.accountId === accountId)
-          parts.push({
-            kind: 'document',
-            accountId,
-            libraryId: ref.origin.libraryId,
-            workspaceId: ref.workspaceId,
-            update: await captureLocalRecoveryUpdate(doc),
-          });
+      const { parts, missingOverrideImages } = await capturePendingRecoveryDocuments(
+        (await documents.localRecoveryDocuments?.()) ?? [],
+        accountId,
+      );
       for (const capture of catalogRecovery) parts.push(await capture());
       const bytes = await createPendingLocalRecovery(parts);
-      if (
-        (await getClientHost().files.save(
-          bytes,
-          'Pending local changes.crystal-pending-recovery',
-          'application/x-crystal-pending-recovery',
-        )) === 'failed'
-      )
-        throw Error('Recovery copy could not be written');
+      return saveLocalRecovery(
+        { bytes, missingOverrideImages },
+        'Pending local changes.crystal-pending-recovery',
+        'application/x-crystal-pending-recovery',
+      );
     },
     async dispose() {
       lifetime.abort(new ProductCapabilityUnavailableError());
