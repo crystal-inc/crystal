@@ -89,7 +89,7 @@ export class CrystalProjection {
    */
   static revisionOf(doc: CrystalDocument): string | undefined {
     const owner = snapshotOwners.get(doc);
-    return owner && !owner.destroyed && owner.snapshot === doc ? owner.workspace.getRevision?.() : undefined;
+    return owner && !owner.destroyed && owner.snapshot === doc ? owner.workspace.getRevision() : undefined;
   }
 
   current(): CrystalDocument {

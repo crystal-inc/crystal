@@ -3,7 +3,6 @@ import { createTestNode } from '@repo/engine/testing';
 import type { ProgramDefinition } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { CrystalProjection } from '../../src/scene/CrystalProjection';
 import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace, fromWorkspaceRenderScope } from '../../src/scene/fromWorkspace';
 import type { CrystalNode } from '../../src/model/types';
@@ -54,27 +53,6 @@ describe('node page lookup consumers', () => {
     expect(graph.getNode('new')?.components.transform.x).toBe(37);
   });
 
-  it('edits and projects live pages when a workspace view lacks indexed lookup and revision proof', async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: 'legacy-view', backend: 'compact' });
-    const page = doc.addPage('Second page');
-    Object.defineProperties(doc, {
-      createNodePageLookup: { value: undefined },
-      getRevision: { value: undefined },
-    });
-    const result = await applyPatch(doc, [
-      { op: 'add', node: rect('artboard', page, null, 'frame'), index: 0 },
-      { op: 'set', id: 'artboard', attrs: { x: 37 }, unset: [] },
-    ], { label: 'Edit' });
-    expect(result.rejected).toEqual([]);
-    expect(fromWorkspaceRenderScope(doc, { rootIds: ['artboard'] }).nodes.get('artboard')?.attrs.x).toBe(37);
-    const projection = CrystalProjection.attach(doc);
-    try {
-      expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
-    } finally {
-      projection.destroy();
-    }
-  });
-
   it('locates nodes this patch placed earlier, across pages, inside its transaction', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'locate-overlay', backend: 'yjs' });
     const a = doc.getPages()[0]!.id;
@@ -91,6 +69,26 @@ describe('node page lookup consumers', () => {
     const child = fromWorkspace(doc).nodes.get('child');
     expect([child?.pageId, child?.attrs.x, child?.attrs.y]).toEqual([b, 5, 7]);
     expect(doc.createNodePageLookup()('child')).toEqual([b]);
+  });
+
+  it('edits a settled descendant after transferring its ancestor in the same compact patch', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'compact-subtree-patch', backend: 'compact' });
+    const source = doc.getPages()[0]!;
+    const target = doc.getPage(doc.addPage('Target'))!;
+    await applyPatch(doc, [
+      { op: 'add', node: rect('frame', source.id, null, 'frame'), index: 0 },
+      { op: 'add', node: rect('child', source.id, 'frame'), index: 0 },
+    ], { label: 'Seed' });
+    const result = await applyPatch(doc, [
+      { op: 'move', id: 'frame', pageId: target.id, parentId: null, index: 0 },
+      { op: 'set', id: 'child', attrs: { name: 'Moved child' }, unset: [] },
+    ], { label: 'Move and rename' });
+    expect(result.rejected).toEqual([]);
+    expect(source.sceneGraph.getNode('child')).toBeUndefined();
+    expect(target.sceneGraph.getNode('child')).toMatchObject({ name: 'Moved child', parentId: 'frame' });
+    doc.undo.undo();
+    expect(source.sceneGraph.getNode('child')).toMatchObject({ name: 'child', parentId: 'frame' });
+    expect(target.sceneGraph.getNode('child')).toBeUndefined();
   });
 
   it('canonicalizes the program registry once per committed change', async () => {
