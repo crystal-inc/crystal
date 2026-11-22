@@ -12,7 +12,6 @@ import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
-  createWorkspaceNodePageLookup,
   captureValueSourceResolutions,
   reconcileValueSources,
   type ValueSourceResolutionSnapshot,
@@ -151,7 +150,7 @@ class Writer {
   constructor(workspace: WritableCrystalWorkspace, authority: ApplyAuthority) {
     this.workspace = workspace;
     this.authority = authority;
-    this.nodePages = createWorkspaceNodePageLookup(workspace, 'first');
+    this.nodePages = workspace.createNodePageLookup();
   }
 
   reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
@@ -261,7 +260,7 @@ class Writer {
     if (!graph) return rejectAdd('missing-page', `page "${node.pageId}" does not exist`);
     // An id already live in SOME graph is a genuine collision — the node it names exists,
     // so it is NOT "not created" and stays a valid parent for anything that references it.
-    if (graph.getNode(node.id) || this.locate(node.id)) return this.reject(op, 'id-collision', `node "${node.id}" already exists`, node.id);
+    if (this.nodePages(node.id).length > 0) return this.reject(op, 'id-collision', `node "${node.id}" already exists`, node.id);
     const parent = node.parentId === null ? null : graph.getNode(node.parentId);
     if (node.parentId !== null && (!parent || this.notCreated.has(node.parentId))) return rejectAdd('missing-parent', `parent "${node.parentId}" is missing`);
     const built = baseNodeFromCrystalNode(node);
