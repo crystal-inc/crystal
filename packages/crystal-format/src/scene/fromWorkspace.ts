@@ -1,7 +1,6 @@
 import type { ProgramRegistry } from '@repo/engine/programs';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
-import { createWorkspaceNodePageLookup } from '@repo/workspace';
 import type { CrystalWorkspace } from './CrystalWorkspace';
 import type { ProjectionPrecision } from '../model/precision';
 import { emptyDocument, parentKey, projectRenderScope, restrictToRenderScope, type RenderScope } from '../model/document';
@@ -114,7 +113,7 @@ export function fromUnambiguousWorkspaceRenderScope(
   precision: ProjectionPrecision = 'exact',
 ): CrystalDocument | undefined {
   const metadata = workspaceMetadata(workspace);
-  const nodePages = createWorkspaceNodePageLookup(workspace, 'all');
+  const nodePages = workspace.createNodePageLookup();
   const projected = new Map<string, CrystalNode>();
   let projectionRounded = false;
   const trackRounding = onPrecisionLoss && (() => { projectionRounded = true; });

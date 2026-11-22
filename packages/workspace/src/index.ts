@@ -21,7 +21,7 @@ export {
 } from '@repo/engine/scene';
 
 export type { WorkspaceScenePage, WorkspaceSceneView, ValueSourceWorkspace } from './design-document/WorkspaceSceneView';
-export { createCompactNodePageLookup, createWorkspaceNodePageLookup } from './indexes/workspaceNodePageLookup';
+export { createCompactNodePageLookup } from './indexes/workspaceNodePageLookup';
 
 export type {
   DraftWorkspaceLocation,
