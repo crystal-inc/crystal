@@ -24,7 +24,8 @@ import type { PropertyPanelSelection } from '@/features/editor/ui/properties/pro
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { useBehaviorCommand } from './useBehaviorCommand';
 import { useSceneGraph } from './useSelectedScene';
-import { useSceneWithVersion } from './useScene';
+import { useSceneDependencyRevision } from './sceneDependencies';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 const NO_ENTRIES: readonly BehaviorEntry[] = [];
 
@@ -77,25 +78,41 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
 } {
   const command = useBehaviorCommand(selection.key);
   const liveEdit = useLiveEditSession();
+  const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
-  const { version } = useSceneWithVersion();
   const single =
     selection.targets.length === 1 ? selection.targets[0] : undefined;
   const editable = isBehaviorEditable(selection);
   const nodeId = single?.target.kind === 'node' ? single.target.nodeId : undefined;
   const entries = single?.node.components.behavior?.entries ?? NO_ENTRIES;
 
+  // The page's root list (navigate targets) and each navigate frame's existence.
+  const frameIds = entries.flatMap((entry) =>
+    entry.navigate ? [entry.navigate.frameId] : [],
+  );
+  const revision = useSceneDependencyRevision(
+    doc,
+    graph,
+    frameIds.join('\n'),
+    (dependencies, current) => {
+      dependencies.childLists.add(null);
+      for (const id of current.getRootIds()) dependencies.nodes.add(id);
+      for (const id of frameIds) dependencies.nodes.add(id);
+    },
+    true,
+  );
+
   const targetFrames = useMemo(() => {
-    void version;
     if (!graph) return [];
     return graph.getRootIds().flatMap((id) => {
       const node = graph.getNode(id);
       return node?.type === 'frame' ? [{ id, name: node.name }] : [];
     });
-  }, [graph, version]);
+    // `revision` stands in for the root list's mutable contents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graph, revision]);
 
   const warnings = useMemo(() => {
-    void version;
     const map = new Map<string, BehaviorWarning>();
     if (!graph || !single) return map;
     for (const entry of entries) {
@@ -103,7 +120,9 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
       if (warning) map.set(entry.id, warning);
     }
     return map;
-  }, [graph, single, entries, version]);
+    // `revision` stands in for the navigate targets' existence.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graph, single, entries, revision]);
 
   const fromComponent =
     single !== undefined &&

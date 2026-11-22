@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { fc, it as propertyIt } from '@fast-check/vitest';
 import { childrenOf, documentEquals, pagesRendering, parse, restrictToRenderScope, withNode } from '../../src';
+import { projectRenderScope } from '../../src/model/document';
 
 const document = (body: string) => {
   const result = parse(`<Crystal>${body}</Crystal>`, { mode: 'strict' });
@@ -103,6 +104,44 @@ it.each([false, true])('retains explicit instance swap overrides across pages: %
   expect([...scoped.nodes.keys()].sort()).toEqual(['base', 'base-variant', 'hero', 'nested', 'outer', 'set-a', 'set-b', 'va', 'vb']);
 });
 
+it('looks up component swaps without treating labels, layer paths or override fields as node ids', () => {
+  const field = (component: string, path: string[], value: unknown) => ({
+    layerPath: ['nested-layer'], property: { kind: 'component-field', component, path },
+    value: { kind: 'value', value },
+  });
+  const overrides = [
+    field('componentProperties', ['values'], { icon: 'alternate', caption: 'other' }),
+    field('componentProperties', ['values', 'badge'], 'badge-set'),
+    field('appearance', ['name'], 'unrelated-label'),
+  ];
+  const doc = document(`<Page id="page"><Instance id="instance" of="v" ofSet="set"
+      props={{"title":"other"}} overrides={${JSON.stringify(overrides)}}/></Page>
+    <Page id="components">
+      <ComponentSet id="set" axes={[]} defaultVariant="v" propDefs={[{"id":"title","type":"text","name":"Title","defaultValue":""},{"id":"caption","type":"instanceSwap","name":"Outer badge","defaultValue":"base"}]}>
+        <Variant id="v" variant={{}}><Instance id="nested" layer="nested-layer" of="inner-v" ofSet="inner"/></Variant>
+      </ComponentSet>
+      <ComponentSet id="inner" axes={[]} defaultVariant="inner-v" propDefs={[{"id":"caption","type":"text","name":"Caption","defaultValue":""},{"id":"icon","type":"instanceSwap","name":"Icon","defaultValue":"base"},{"id":"badge","type":"instanceSwap","name":"Badge","defaultValue":"base"}]}>
+        <Variant id="inner-v" variant={{}}><Instance id="icon-use" ofSet="base" of="base-v" propRefs={{"mainComponent":"icon"}}/></Variant>
+      </ComponentSet>
+      <ComponentSet id="base" axes={[]} defaultVariant="base-v"><Variant id="base-v" variant={{}}/></ComponentSet>
+    </Page>
+    <Page id="swaps"><ComponentSet id="alternate" axes={[]} defaultVariant="av"><Variant id="av" variant={{}}/></ComponentSet>
+      <ComponentSet id="badge-set" axes={[]} defaultVariant="bv"><Variant id="bv" variant={{}}/></ComponentSet></Page>
+    <Page id="unrelated"><ComponentSet id="other" axes={[]} defaultVariant="ov"><Variant id="ov" variant={{}}/></ComponentSet></Page>`);
+  const reads = new Set<string>();
+  const scoped = projectRenderScope(doc.pages, id => {
+    reads.add(id);
+    return doc.nodes.get(id);
+  }, key => doc.childOrder.get(key), { rootIds: ['instance'] });
+  expect(scoped.nodes.has('alternate')).toBe(true);
+  expect(scoped.nodes.has('badge-set')).toBe(true);
+  expect(scoped.pages.map(page => page.id)).toEqual(['page', 'components', 'swaps']);
+  expect(pagesRendering(doc, ['page'])).toEqual(['page', 'components', 'swaps']);
+  for (const id of ['other', 'unrelated-label', 'nested-layer', 'component-field', 'values', 'caption', 'title']) {
+    expect(reads.has(id), id).toBe(false);
+  }
+});
+
 it('retains token aliases and active and local themes when narrowing node scope', () => {
   const doc = document(`<Tokens id="base" name="Base">space.base: spacing = "8"\nspace.card: spacing = "{space.base} * 2"</Tokens>
     <Tokens id="dark" name="Dark" status="disabled">space.base: spacing = "24"</Tokens>
@@ -115,6 +154,32 @@ it('retains token aliases and active and local themes when narrowing node scope'
   expect(scoped.nodes.get('card')?.attrs.bind).toEqual({ 'layout:gap': { source: '{space.card}' } });
   expect([...scoped.nodes.keys()].sort()).toEqual(['card', 'hero']);
 });
+
+it.each(['property', 'root override'])(
+  'reads a nested %s against the swapped-in component',
+  (kind) => {
+    const input =
+      kind === 'property'
+        ? 'props={{"detail":"chosen"}}'
+        : 'overrides={[{"layerPath":[],"property":{"kind":"component-field","component":"componentProperties","path":["values","detail"]},"value":{"kind":"value","value":"chosen"}}]}';
+    const doc =
+      document(`<Page id="canvas"><Instance id="outer" of="av" ofSet="a"/></Page>
+    <Page id="library">
+      <ComponentSet id="a" axes={[]} defaultVariant="av" propDefs={[{"id":"slot","name":"Slot","type":"instanceSwap","defaultValue":"c"}]}>
+        <Variant id="av" variant={{}}><Instance id="nested" layer="nested" of="bv" ofSet="b" propRefs={{"mainComponent":"slot"}} ${input}/></Variant>
+      </ComponentSet>
+      <ComponentSet id="b" axes={[]} defaultVariant="bv" propDefs={[{"id":"detail","name":"Detail","type":"text","defaultValue":""}]}><Variant id="bv" variant={{}}/></ComponentSet>
+      <ComponentSet id="c" axes={[]} defaultVariant="cv" propDefs={[{"id":"detail","name":"Detail","type":"instanceSwap","defaultValue":"fallback"}]}>
+        <Variant id="cv" variant={{}}><Instance id="detail-instance" layer="art" of="fallback-v" ofSet="fallback" propRefs={{"mainComponent":"detail"}}/></Variant>
+      </ComponentSet>
+      <ComponentSet id="fallback" axes={[]} defaultVariant="fallback-v"><Variant id="fallback-v" variant={{}}/></ComponentSet>
+    </Page>
+    <Page id="artwork"><ComponentSet id="chosen" axes={[]} defaultVariant="chosen-v"><Variant id="chosen-v" variant={{}}/></ComponentSet></Page>`);
+    const scoped = restrictToRenderScope(doc, { rootIds: ['outer'] });
+    expect(scoped.nodes.has('chosen-v')).toBe(true);
+    expect(pagesRendering(doc, ['canvas'])).toContain('artwork');
+  },
+);
 
 propertyIt.prop([fc.array(fc.record({ width: fc.integer({ min: 1, max: 2000 }), height: fc.integer({ min: 1, max: 2000 }) }), { maxLength: 30 })])(
   'unrelated page-root additions cannot change a selected frame scope', (extras) => {

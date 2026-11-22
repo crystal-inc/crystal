@@ -248,6 +248,17 @@ it('accepts editor requests and responses on the helper transport', () => {
   ).toBe(true);
 });
 
+it('accepts geometry and look requests with or without the replica revision', () => {
+  const geometry = { op: 'geometry', documentId: 'd', crystal: '<Page/>', rootIds: ['a'] };
+  const revision = 'yjs-state:'.padEnd(74, 'a');
+  for (const request of [geometry, renderRequest]) {
+    expect(LocalAgentEditorRequestSchema.safeParse(request).success).toBe(true);
+    expect(LocalAgentEditorRequestSchema.safeParse({ ...request, revision }).success).toBe(true);
+    expect(LocalAgentEditorRequestSchema.safeParse({ ...request, revision: '' }).success).toBe(false);
+    expect(LocalAgentEditorRequestSchema.safeParse({ ...request, revision: 'x'.repeat(129) }).success).toBe(false);
+  }
+});
+
 it('rejects out-of-range editor requests and ambiguous responses', () => {
   const frame = (payload: unknown) => LocalAiHelperEnvelopeSchema.safeParse({ ...editorHeader, payload });
   const request = (r: object) => frame({ kind: 'editor-request', requestToken: editorToken, request: r });

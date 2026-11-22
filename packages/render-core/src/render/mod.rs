@@ -36,6 +36,7 @@ mod frame;
 pub mod geometry;
 pub mod images;
 pub mod instances;
+pub(crate) mod subtree_paint_bounds;
 pub mod lod;
 pub mod paint;
 pub mod paints;

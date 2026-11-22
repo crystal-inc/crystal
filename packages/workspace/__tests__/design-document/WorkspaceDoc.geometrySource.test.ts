@@ -159,13 +159,30 @@ describe('WorkspaceDoc geometry source identities', () => {
       }
     });
     Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer, vector), doc);
+    // Agent writes arrive as updates, non-local, from a hosted run or the device agent.
+    const agentWidth = (origin: unknown, value: number) => {
+      const before = Y.encodeStateVector(peer);
+      Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc, before));
+      const sent = Y.encodeStateVector(doc.ydoc);
+      peer.transact(() => {
+        for (const [, page] of peer.getMap('pages') as Y.Map<Y.Map<unknown>>) {
+          const nodes = page.get('nodes') as Y.Map<Y.Map<unknown>> | undefined;
+          nodes?.get(node.id)?.set('transform:width', value);
+        }
+      });
+      Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer, sent), origin);
+    };
+    agentWidth({ kind: 'agent', runId: 'r' }, 5);
+    agentWidth({ kind: 'agent' }, 6);
     expect(kinds).toEqual([
       'local-derived',
       'bootstrap',
       'agent',
       'remote',
+      'agent',
+      'agent',
     ]);
-    expect(permits).toEqual([null, null, null, null]);
+    expect(permits).toEqual([null, null, null, null, null, null]);
     await doc.destroy();
   });
 });

@@ -20,6 +20,8 @@ export function assertChromeCleanup(
   options: {
     cacheSlots: readonly string[];
     disposedError: string;
+    /** How many LocalScene subscriptions the owner holds; each stops once. */
+    localSubscriptions?: number;
     readDisposed?: () => unknown;
   },
 ) {
@@ -65,7 +67,7 @@ export function assertChromeCleanup(
     }
     expect(caught).toBe(true);
     expect(thrown).toBe(first);
-    expect(localStop).toHaveBeenCalledTimes(1);
+    expect(localStop).toHaveBeenCalledTimes(options.localSubscriptions ?? 1);
     expect(componentStop).toHaveBeenCalledTimes(1);
     expect(Reflect.get(f.owner, 'scope').disposed).toBe(true);
     releasedCaches();
@@ -83,7 +85,7 @@ export function assertChromeCleanup(
       options.disposedError,
     );
     expect(() => f.owner.dispose()).not.toThrow();
-    expect(localStop).toHaveBeenCalledTimes(1);
+    expect(localStop).toHaveBeenCalledTimes(options.localSubscriptions ?? 1);
     expect(componentStop).toHaveBeenCalledTimes(1);
   } finally {
     subscription.mockRestore();

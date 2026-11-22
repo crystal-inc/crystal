@@ -245,10 +245,16 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
  * grid. `count` is grid CELLS, not total nodes — ~5% of cells become a
  * 10-child frame, so the graph's actual node count runs ~1.5x `count`.
  */
-export function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
+export function buildMixed(
+  graph: SceneGraph,
+  count: number,
+  seed = 1,
+  /** First grid cell to build, so a huge scene can be written in portions. */
+  from = 0,
+): void {
   const rnd = lcg(seed);
   graph.batchUpdate(() => {
-    for (let i = 0; i < count; i++) {
+    for (let i = from; i < from + count; i++) {
       const t = place(i);
       const roll = i % 20; // 14 solid, 3 gradient, 2 text, 1 frame
       if (roll < 14) {

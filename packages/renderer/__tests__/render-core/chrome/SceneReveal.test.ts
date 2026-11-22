@@ -48,13 +48,14 @@ it('encodes screen presentation before the UTF-8 blob without changing scene rec
 });
 
 it('requests a frame only when the rendered reveal values change', () => {
+  const requestComposition = vi.fn();
   const markDirty = vi.fn();
   const binding = new RenderCoreGraphBinding({
     getCore: () => null,
     isDestroyed: () => false,
     isReloadRequired: () => false,
     markDirty,
-    requestComposition: () => {},
+    requestComposition,
     requestRender: () => {},
     markNodesDirty: () => {},
     requestSceneStreamFrame: () => {},
@@ -65,10 +66,11 @@ it('requests a frame only when the rendered reveal values change', () => {
   const hidden = { nodeId: 'frame', clip: 1, opacity: 0 };
   binding.sceneReveal.set([hidden]);
   binding.sceneReveal.set([{ ...hidden }]);
-  expect(markDirty).toHaveBeenCalledTimes(1);
+  expect(requestComposition).toHaveBeenCalledTimes(1);
 
   binding.sceneReveal.set([{ ...hidden, opacity: 0.5 }]);
   binding.sceneReveal.set([]);
   binding.sceneReveal.set([]);
-  expect(markDirty).toHaveBeenCalledTimes(3);
+  expect(requestComposition).toHaveBeenCalledTimes(3);
+  expect(markDirty).not.toHaveBeenCalled();
 });

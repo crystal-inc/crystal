@@ -176,8 +176,12 @@ impl SnapshotPool {
     /// Actual retained variant ownership, including roots with no current instance
     /// references. Multiple property groups may yield the same variant identity.
     pub(crate) fn retained_variant_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.retained_instance_groups().map(|(variant, _)| variant)
+    }
+
+    pub(crate) fn retained_instance_groups(&self) -> impl Iterator<Item = (u32, u64)> + '_ {
         self.entries.keys().filter_map(|key| match key {
-            SnapshotKey::ResolvedInstance { variant_id, .. } => Some(*variant_id),
+            SnapshotKey::ResolvedInstance { variant_id, props_hash } => Some((*variant_id, *props_hash)),
             SnapshotKey::ProgramEffect { .. } => None,
         })
     }
@@ -309,23 +313,6 @@ impl SnapshotPool {
     /// The step `key`'s cached snapshot was baked at, if one is cached.
     pub fn step_of(&self, key: SnapshotKey) -> Option<f32> {
         self.entries.get(&key).map(|e| e.step)
-    }
-
-    /// Drop every `ProgramEffect` entry whose node FAILS `keep` (the node left
-    /// the scene or no longer carries a program effect). Keeps the byte
-    /// accounting in lockstep.
-    pub fn retain_program_effects(&mut self, keep: impl Fn(u32) -> bool) {
-        let drop: Vec<SnapshotKey> = self
-            .entries
-            .keys()
-            .filter(|k| matches!(k, SnapshotKey::ProgramEffect { node_id } if !keep(*node_id)))
-            .copied()
-            .collect();
-        for key in drop {
-            if let Some(old) = self.entries.remove(&key) {
-                self.bytes -= old.bytes;
-            }
-        }
     }
 
     /// Σ bytes of the `ProgramEffect` entries — the attributed program-effect
@@ -617,7 +604,7 @@ mod tests {
             pool.evict_lru(1, |k| matches!(k, SnapshotKey::ResolvedInstance { .. }), 2);
         assert_eq!((freed, dropped), (8 * 8 * 4, 1));
         pool.get_or_bake(effect, 1.0, 3, 3, || Some(solid_snapshot(8, 8, Color::BLUE)));
-        pool.retain_program_effects(|_| false);
+        pool.invalidate(effect);
         assert_eq!(pool.program_effect_byte_usage(), 0);
         assert_eq!(pool.byte_usage(), 4 * 4 * 4);
     }

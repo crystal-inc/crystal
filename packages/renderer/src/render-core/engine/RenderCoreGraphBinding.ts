@@ -55,7 +55,7 @@ export interface RenderCoreGraphBindingHost {
   markNodesDirty(nodeIds: readonly string[], source?: WakeSource): void;
   /** Run another frame for a page still streaming in, invalidating nothing. */
   requestSceneStreamFrame(): void;
-  resetPushMemory(): void;
+  resetPushMemory(scope: 'all' | 'chrome'): void;
   signalReloadRequired(code: number, reason: string): void;
   resolveAssetBytes(
     key: string,
@@ -89,26 +89,48 @@ export class RenderCoreGraphBinding {
   /** The render-core the current `textLayoutMetrics` provider measures through. */
   private textLayoutMetricsCore: RenderCoreHost | null = null;
   private chromeProducer: ChromeProducer | null = null;
-  private reveals: readonly SceneReveal[] = [];
-  readonly sceneReveal: SceneRevealPort = {
-    set: (reveals) => {
-      const count = Math.min(reveals.length, 160);
-      if (
-        count === this.reveals.length &&
-        this.reveals.every((previous, index) => {
-          const next = reveals[index]!;
-          return (
-            previous.nodeId === next.nodeId &&
-            previous.clip === next.clip &&
-            previous.opacity === next.opacity
-          );
-        })
-      )
-        return;
-      this.reveals = reveals.slice(0, count);
-      this.host.markDirty();
-    },
-  };
+  private reveals: readonly (SceneReveal & {
+    growthStartedAt?: number;
+    growthElapsedAtSend?: number;
+  })[] = [];
+  readonly sceneReveal: SceneRevealPort;
+
+  private setSceneReveals(reveals: readonly SceneReveal[]): void {
+    const count = Math.min(reveals.length, 160);
+    if (
+      count === this.reveals.length &&
+      this.reveals.every((previous, index) => {
+        const next = reveals[index]!;
+        return (
+          previous.nodeId === next.nodeId &&
+          previous.clip === next.clip &&
+          previous.opacity === next.opacity &&
+          previous.heightTransition?.generation === next.heightTransition?.generation &&
+          previous.heightTransition?.previousGeneration === next.heightTransition?.previousGeneration &&
+          previous.heightTransition?.fromHeight === next.heightTransition?.fromHeight &&
+          previous.heightTransition?.toHeight === next.heightTransition?.toHeight &&
+          previous.heightTransition?.durationMs === next.heightTransition?.durationMs
+        );
+      })
+    )
+      return;
+    const now = performance.now();
+    this.reveals = reveals.slice(0, count).map((reveal) => {
+      const track = reveal.heightTransition;
+      if (!track) return { ...reveal };
+      if (!this.sceneReveal.supportsFrameGrowth)
+        throw new Error('Renderer does not support frame growth');
+      const previous = this.reveals.find((item) => item.nodeId === reveal.nodeId);
+      const sameTrack = previous?.heightTransition?.generation === track.generation;
+      return {
+        ...reveal,
+        heightTransition: { ...track },
+        growthStartedAt: sameTrack ? previous.growthStartedAt : now - track.elapsedMs,
+        growthElapsedAtSend: sameTrack ? previous.growthElapsedAtSend : undefined,
+      };
+    });
+    this.requestComposition();
+  }
   private resolvingChrome = false;
   private requestComposition(): void {
     if (!this.resolvingChrome) this.host.requestComposition();
@@ -224,6 +246,10 @@ export class RenderCoreGraphBinding {
     beforeBulkApply: () => {
       this.invalidatePositionBaseline();
       this.bridge?.invalidateBaseline();
+      // A new wire-ID namespace drops renderer-owned growth tracks. Resend
+      // their current age even for an in-frame retry of a rejected delta.
+      for (const reveal of this.reveals) reveal.growthElapsedAtSend = undefined;
+      this.host.resetPushMemory('chrome');
     },
     captureApplyResult: (isBulk: boolean, wireVersion: number) => {
       const generation = this.positionGeneration;
@@ -277,6 +303,12 @@ export class RenderCoreGraphBinding {
 
   constructor(host: RenderCoreGraphBindingHost) {
     this.host = host;
+    this.sceneReveal = {
+      get supportsFrameGrowth() {
+        return host.getCore()?.supportsFrameGrowth === true;
+      },
+      set: (reveals) => this.setSceneReveals(reveals),
+    };
     this.assetRegistry = new AssetRegistry((key) =>
       host.resolveAssetBytes(key),
     );
@@ -338,9 +370,11 @@ export class RenderCoreGraphBinding {
             components: this.context.state.getComponentIndex(),
           }
         : undefined,
-      () => {
+      (consumerIds) => {
         this.resourceGeneration = {};
-        this.host.markDirty();
+        if (consumerIds?.length)
+          this.host.markNodesDirty(consumerIds, 'component-source');
+        else this.host.markDirty();
       },
       this.assetRegistry,
       () => this.textLayoutMetrics,
@@ -358,13 +392,17 @@ export class RenderCoreGraphBinding {
             },
           }
         : undefined,
+      (nodeIds) => {
+        if (!this.host.isDestroyed())
+          this.host.markNodesDirty(nodeIds, 'component-source');
+      },
     );
     serializer.setSceneStreamFocus(() => this.nodesNearView());
     this.serializer = serializer;
     this.graph = graph;
     this.canvasAnimations.rebind();
     this.needsBulk = true;
-    this.host.resetPushMemory();
+    this.host.resetPushMemory('all');
 
     this.disposeFontPush?.();
     this.disposeFontPush = this.fontPushChannel.install();
@@ -390,6 +428,7 @@ export class RenderCoreGraphBinding {
         {
           resolveFontId: (family, weight, italic) =>
             this.fontIds.fontIdFor(family, weight, italic),
+          readFontIds: () => this.fontIds.readFontIds(),
         },
         this.host.publishLegacyTextSources?.() ?? true,
       );
@@ -519,32 +558,43 @@ export class RenderCoreGraphBinding {
   }
 
   serializeChrome(dirty?: DirtyFlags): Uint8Array | null {
-    const started =
-      this.reveals.length > 0 && getDevTraceStore()
-        ? performance.now()
-        : undefined;
-    const reveals = this.reveals.flatMap((reveal) => {
-      const id = this.serializer?.internedId(reveal.nodeId);
-      return id === undefined
-        ? []
-        : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
-    });
+    const started = getDevTraceStore() ? performance.now() : undefined;
+    let encoded = 0;
     const chrome =
-      this.chromeProducer?.serialize(dirty, reveals, () => {
-        // Resolve label collision/placement before accessories enter this same frame.
+      this.chromeProducer?.serialize(dirty, () => {
         this.resolvingChrome = true;
         try {
           for (const listener of this.labelListeners) listener();
-          return this.canvasAnimations.snapshot();
+          const sceneReveals = this.reveals.flatMap((reveal) => {
+            const id = this.serializer?.internedId(reveal.nodeId);
+            if (id === undefined) return [];
+            const base = { id, clip: reveal.clip, opacity: reveal.opacity };
+            if (!reveal.heightTransition || reveal.growthStartedAt === undefined) return [base];
+            // Freeze admission elapsed for this binding; unrelated camera updates
+            // must not change the chrome wire while the native clock advances.
+            reveal.growthElapsedAtSend ??= Math.max(0, performance.now() - reveal.growthStartedAt);
+            return [{
+              ...base,
+              heightTransition: { ...reveal.heightTransition, elapsedMs: reveal.growthElapsedAtSend },
+            }];
+          });
+          encoded = sceneReveals.length;
+          const instances = this.canvasAnimations.snapshot();
+          const animations = instances.some((item) => item.growthNodeId)
+            ? instances.map((item) => item.growthNodeId
+                ? { ...item, growthWireId: this.serializer?.internedId(item.growthNodeId) }
+                : item)
+            : instances;
+          return { sceneReveals, animations };
         } finally {
           this.resolvingChrome = false;
         }
       }) ?? null;
-    if (started !== undefined) {
+    if (started !== undefined && this.reveals.length > 0) {
       const durationMs = performance.now() - started;
       devTrace('design-agent.renderer-reveal', () => ({
         requested: this.reveals.length,
-        encoded: reveals.length,
+        encoded,
         chromeBytes: chrome?.byteLength ?? 0,
         durationMs,
       }));
@@ -621,6 +671,10 @@ export class RenderCoreGraphBinding {
 
   registerAsset(src: string, bytes: Uint8Array): void {
     this.assetRegistry.register(src, bytes);
+  }
+
+  getLoadedImageBytes(src: string): Uint8Array | undefined {
+    return this.assetRegistry.get(src)?.slice();
   }
 
   releaseResourceWaiters(): void {

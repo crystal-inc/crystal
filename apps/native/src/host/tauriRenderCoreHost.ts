@@ -159,6 +159,7 @@ import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/
 import { notifyTextLayoutSnapshotGeneration } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   getInputLatencyProbeForHost,
+  CANVAS_PROFILER_BUILD,
   registerInputLatencyHostPixelReadbackCapability,
   setInputLatencyHostPresentedFrameSupport,
   type InputLatencyProbe,
@@ -169,6 +170,7 @@ import {
   decodeTraceScopeId,
   decodeTraceSiteId,
   makeTraceRef,
+  TRACE_PRODUCERS,
   type CanvasTraceRecorder,
   type CausalContextStore,
   type CompactFrameContextV2,
@@ -182,6 +184,7 @@ import {
   type NativeInvokeDiagnostics,
   type NativeInvoke,
 } from './render-core/NativeInvokeQueue';
+import { createNativeGeometryFontSource } from './render-core/nativeGeometryFonts';
 import type { NativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { nativeInvokeDiagnostics } from './render-core/nativeInvokeDiagnostics';
 import { createNativePresentationReader } from './render-core/nativePresentation';
@@ -196,7 +199,6 @@ import {
   f32Body,
   FRAME_ERROR_STATUSES,
   FRAME_RECORD,
-  frameReplyStatus,
   idF32Body,
   mergeStateFrameCommits,
   programPointerBody,
@@ -210,6 +212,8 @@ export type TauriInvoke = NativeInvoke;
 
 export interface TauriHostOptions {
   outputId?: string;
+  /** Only the agent's canonical canvas replicates its font state. */
+  recordAgentFonts?: boolean;
   invoke: TauriInvoke;
   /** Fired exactly once after the first acknowledged non-negative delta apply. */
   onReady?: () => void;
@@ -221,6 +225,8 @@ export interface TauriHostOptions {
   causalContexts?: CausalContextStore;
   /** Development-only live IPC timing sink for the in-app profiler. */
   onNativeInvokeTiming?: NativeInvokeDiagnostics['onTiming'];
+  nativeTimingToken?: () => symbol | null;
+  onNativeQueueAdmission?: NativeInvokeDiagnostics['onAdmission'];
   /** Exact input lifecycle resolved by native post-present acknowledgements. */
   inputLatencyProbe?: InputLatencyProbe;
   /** Required synchronous text-measurement companion to the Metal renderer. */
@@ -314,18 +320,24 @@ export function createTauriRenderCoreHost(
     traceRecorder,
     causalContexts,
     onNativeInvokeTiming,
+    nativeTimingToken,
+    onNativeQueueAdmission,
     inputLatencyProbe,
     textMeasurement,
   } = opts;
+  const geometryFonts = opts.recordAgentFonts
+    ? createNativeGeometryFontSource(textMeasurement)
+    : undefined;
   const activeTrace =
     import.meta.env.DEV &&
     traceRecorder !== undefined &&
     causalContexts !== undefined
       ? { recorder: traceRecorder, contexts: causalContexts }
       : null;
+  const supportsPresentation = activeTrace !== null || import.meta.env.VITE_E2E === 'true';
   let host: NativeRenderCoreHost | null = null;
   let unregisterPixelReadbackCapability: (() => void) | null = null;
-  inputLatencyProbe?.setPresentedFrameSupported(activeTrace !== null);
+  inputLatencyProbe?.setPresentedFrameSupported(supportsPresentation);
   const activeLatencyProbe = (): InputLatencyProbe | null =>
     inputLatencyProbe ??
     (host === null ? null : getInputLatencyProbeForHost(host));
@@ -411,6 +423,8 @@ export function createTauriRenderCoreHost(
     }
   };
 
+  const isStateFrame = (key: string) =>
+    key === 'frame_commit:state' || key === 'frame_commit:viewport';
   const invokeQueue = new NativeInvokeQueue(
     (command, args) =>
       command === 'set_canvas_active'
@@ -454,11 +468,11 @@ export function createTauriRenderCoreHost(
           });
         }
       : undefined,
-    import.meta.env.DEV && activeTrace !== null
-      ? nativeInvokeDiagnostics(activeTrace.recorder, onNativeInvokeTiming)
+    CANVAS_PROFILER_BUILD && (activeTrace !== null || onNativeInvokeTiming || onNativeQueueAdmission)
+      ? nativeInvokeDiagnostics(activeTrace?.recorder ?? null, onNativeInvokeTiming, nativeTimingToken, onNativeQueueAdmission)
       : undefined,
     (key, queuedArgs, incomingArgs) =>
-      key === 'frame_commit:state' || key === 'frame_commit:viewport'
+      isStateFrame(key)
         ? mergeStateFrameCommits(
             queuedArgs as Uint8Array,
             incomingArgs as Uint8Array,
@@ -473,6 +487,9 @@ export function createTauriRenderCoreHost(
       key === 'frame_commit:viewport'
         ? 'canvas-geometry'
         : null,
+    // Adjacent state frames compose even when one also carries chrome, pointer
+    // or modifiers. The merged log inherits the stricter ordering of mixed state.
+    (older, newer) => isStateFrame(older) && isStateFrame(newer) ? 'frame_commit:state' : null,
   );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);
 
@@ -642,9 +659,17 @@ export function createTauriRenderCoreHost(
   // decoder ACK is the scene-admission boundary, independent of presentation.
   let frameApplied: Promise<number> = Promise.resolve(0);
   let sceneApplyStatus = 0;
+  // The queue shares one promise across offers folded into the same native
+  // commit. Its reply belongs to the newest offer, including its trace identity.
+  let latestReceipt: {
+    request: Promise<unknown>;
+    frameSeq: number;
+    visualIdentity: InputVisualIdentity | null;
+    probe: InputLatencyProbe | null;
+  } | null = null;
   function flushFrame(): Promise<number> {
     const probe = activeLatencyProbe();
-    probe?.setPresentedFrameSupported(activeTrace !== null);
+    probe?.setPresentedFrameSupported(supportsPresentation);
     const visualIdentity =
       probe?.claimLatestPendingIdentity({ inFlight: true }) ?? null;
     if (dead || frameRecords.length === 0) {
@@ -662,6 +687,8 @@ export function createTauriRenderCoreHost(
       : frameRecords.every((record) => record.tag !== FRAME_RECORD.APPLY_DELTAS)
         ? 'frame_commit:state'
         : null;
+    const hasCamera = CANVAS_PROFILER_BUILD && onNativeQueueAdmission !== undefined &&
+      frameRecords.some(record => record.tag === FRAME_RECORD.SET_VIEWPORT);
     const committed =
       activeTrace !== null
         ? visualIdentity === null
@@ -671,10 +698,14 @@ export function createTauriRenderCoreHost(
               visualIdentity,
             )
         : null;
-    const encoded = encodeFrame(
-      frameRecords,
-      committed === null ? undefined : toWireContext(committed),
-    );
+    const frameSeq = ++nextFrameSeq;
+    // The optimized E2E shell has no trace recorder. Only a measured input
+    // needs a V2 frame, and its receipt uses the normal asynchronous ticket.
+    const wireContext = committed !== null ? toWireContext(committed)
+      : supportsPresentation && visualIdentity !== null
+        ? { commitRef: { producerId: TRACE_PRODUCERS.ts, producerSeq: frameSeq }, ...visualIdentity }
+        : undefined;
+    const encoded = encodeFrame(frameRecords, wireContext);
     if (committed !== null) {
       activeTrace?.recorder.record({
         kind: 'canvas-event',
@@ -703,20 +734,32 @@ export function createTauriRenderCoreHost(
       });
     }
     const resolvers = pendingFrameDeltas;
-    const frameSeq = ++nextFrameSeq;
     if (frameRecords.some((record) => VISIBILITY_RECORD_TAGS.has(record.tag))) {
       lastVisibilityFrameSeq = frameSeq;
     }
     frameRecords = [];
     bufferedTextChanges = false;
     pendingFrameDeltas = [];
-    frameApplied = orderedInvoke(
+    const request = orderedInvoke(
       'frame_commit',
       encoded.bytes,
       frameKey,
       encoded.commitRef ?? undefined,
-    ).then(
+      hasCamera,
+    );
+    if (latestReceipt?.request === request) {
+      if (latestReceipt.visualIdentity) latestReceipt.probe?.onSuperseded(latestReceipt.visualIdentity);
+      latestReceipt.frameSeq = frameSeq;
+      latestReceipt.visualIdentity = visualIdentity;
+      latestReceipt.probe = probe;
+      return frameApplied;
+    }
+    const receipt = { request, frameSeq, visualIdentity, probe };
+    latestReceipt = receipt;
+    frameApplied = request.then(
       (r) => {
+        const { frameSeq, visualIdentity, probe } = receipt;
+        if (latestReceipt === receipt) latestReceipt = null;
         const receiptAtMs = performance.now();
         if (!isHostAlive()) {
           for (const resolve of resolvers) resolve(0);
@@ -726,26 +769,24 @@ export function createTauriRenderCoreHost(
         // rejections. Resolving them as a delta status would make the engine
         // retry BULK forever against a decoder that cannot read the envelope.
         const reply = decodeFrameCommitReply(r);
-        const status = reply?.status ?? frameReplyStatus(r);
-        if (status === null) {
+        if (reply === null) {
           latchDead(`frame_commit: invalid frame reply ${String(r)}`);
           for (const resolve of resolvers) resolve(0);
           return -100;
         }
+        const { status } = reply;
         if (FRAME_ERROR_STATUSES.has(status)) {
           latchDead(`frame_commit: frame protocol status ${status}`);
           for (const resolve of resolvers) resolve(0);
           return -100;
         }
-        if (reply !== null) {
-          // The newest frame's answer stands, whichever reply lands last.
-          if (frameSeq > programPointerLiveReplySeq) {
-            programPointerLiveReply = reply.programPointerLive;
-            programPointerLiveReplySeq = frameSeq;
-          }
-          lastRepliedFrameSeq = Math.max(lastRepliedFrameSeq, frameSeq);
+        // The newest frame's answer stands, whichever reply lands last.
+        if (frameSeq > programPointerLiveReplySeq) {
+          programPointerLiveReply = reply.programPointerLive;
+          programPointerLiveReplySeq = frameSeq;
         }
-        if (visualIdentity !== null && reply !== null) {
+        lastRepliedFrameSeq = Math.max(lastRepliedFrameSeq, frameSeq);
+        if (visualIdentity !== null) {
           if (reply.outcome === 'pending' && reply.ticket !== undefined) {
             // The frame is applied; its presentation arrives on its own call so
             // the next frame's commit never waits for this one to be shown.
@@ -766,6 +807,7 @@ export function createTauriRenderCoreHost(
         return status;
       },
       (err) => {
+        if (latestReceipt === receipt) latestReceipt = null;
         if (err === hostClosed) {
           for (const resolve of resolvers) resolve(0);
           return -100;
@@ -921,7 +963,8 @@ export function createTauriRenderCoreHost(
     /** Feed the measuring and painting render-core instances from one font push. */
     registerFont(familyId, faceId, bytes, fontOpts): void {
       readCache.invalidateText();
-      textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
+      if (geometryFonts) geometryFonts.install(familyId, faceId, bytes, fontOpts);
+      else textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
       const flags =
         encodeTextFallbackFontFlag(fontOpts) | (fontOpts.isEmoji ? 0b10 : 0);
       fireVoid(
@@ -944,6 +987,9 @@ export function createTauriRenderCoreHost(
       noteOutOfBandVisibilityChange();
       fireVoid('unregister_program', { id: wireId });
     },
+    supportsFrameGrowth: Reflect.get(globalThis, '__CRYSTAL_FRAME_GROWTH__') === true,
+    supportsAnimationInstanceTransitions:
+      Reflect.get(globalThis, '__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__') === true,
     registerAnimationClip(clipId, bytes): void {
       fireVoid('register_animation_clip', withHeader([clipId], bytes));
     },
@@ -978,6 +1024,7 @@ export function createTauriRenderCoreHost(
       return readCache.layoutSnapshot(nodeId);
     },
     /** Current-payload sizing, answered synchronously without the read cache. */
+    bindTextLayoutMetricsProvider: geometryFonts?.bind,
     textLayoutMetrics: textMeasurement.textLayoutMetrics,
     textLayoutSnapshot: textMeasurement.textLayoutSnapshot,
     /**
@@ -1065,11 +1112,12 @@ export function createTauriRenderCoreHost(
       abandonFrame(0);
       resourceBudget.dispose();
       readCache.dispose();
+      geometryFonts?.dispose();
       textMeasurement.teardown();
     },
   };
   unregisterPixelReadbackCapability =
     registerInputLatencyHostPixelReadbackCapability(host, 'async');
-  setInputLatencyHostPresentedFrameSupport(host, activeTrace !== null);
+  setInputLatencyHostPresentedFrameSupport(host, supportsPresentation);
   return host;
 }

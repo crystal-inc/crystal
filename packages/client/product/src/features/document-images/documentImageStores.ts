@@ -4,12 +4,10 @@ import type {
   WorkspaceImageStoreProvider,
 } from '@repo/workspace';
 import type { DocumentImageCache } from './documentImageCache';
-
-/** Reads one image of one document from the server; `null` when it has none. */
-export type DocumentImageFetch = (
-  input: string | URL,
-  init?: RequestInit,
-) => Promise<Response>;
+import {
+  fetchDocumentImage,
+  type DocumentImageFetch,
+} from './fetchDocumentImage';
 
 /** Bytes kept in memory for synchronous reads, across every document. */
 export const DOCUMENT_IMAGE_MEMORY_BYTES = 64 * 1024 * 1024;
@@ -71,23 +69,6 @@ export function createDocumentImageStores(input: {
   const inFlight = new Map<string, Promise<Uint8Array | null>>();
   const base = new URL(input.baseUrl);
 
-  async function fetchRemote(workspaceId: string, key: string) {
-    const url = new URL(
-      `/rpc/documents/${encodeURIComponent(workspaceId)}/images/${key}`,
-      base,
-    );
-    const response = await input.fetch(url, {
-      method: 'GET',
-      headers: input.originHeaders?.(workspaceId) ?? {},
-    });
-    if (response.status === 404) return null;
-    if (!response.ok)
-      throw Object.assign(new Error('Could not load an image of this document.'), {
-        status: response.status,
-      });
-    return new Uint8Array(await response.arrayBuffer());
-  }
-
   const stores = new Map<string, WorkspaceImageStore>();
   const storeFor = (workspaceId: string): WorkspaceImageStore => {
     const known = stores.get(workspaceId);
@@ -111,7 +92,12 @@ export function createDocumentImageStores(input: {
         const generation = scope.capture();
         const work = (async () => {
           const cached = await input.cache.read(workspaceId, key);
-          const bytes = cached ?? (await fetchRemote(workspaceId, key));
+          const bytes =
+            cached ??
+            (await fetchDocumentImage(base, input.fetch, workspaceId, key, {
+              method: 'GET',
+              headers: input.originHeaders?.(workspaceId),
+            }));
           if (bytes && scope.isCurrent(generation)) {
             remember(id(key), bytes);
             if (!cached) void input.cache.write(workspaceId, key, bytes);

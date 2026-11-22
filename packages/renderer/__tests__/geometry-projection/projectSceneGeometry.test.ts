@@ -918,6 +918,41 @@ describe("projectSceneGeometry", () => {
     expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
   });
 
+  it("owns a single isolated rich-text document for all paragraphs of a projection", () => {
+    const graph = createStandaloneSceneGraph();
+    const ids = Array.from({ length: 32 }, (_, i) => {
+      const node = createNode("text");
+      graph.addNode(node);
+      writeText(graph, node.id, "paragraph " + i);
+      return node.id;
+    });
+    const sourceReads = vi.spyOn(graph, "getNode");
+    const docs = new Set();
+    const stage: GeometryStage = {
+      name: "read-owned-paragraphs",
+      project({ read }) {
+        expect(sourceReads).toHaveBeenCalledTimes(ids.length);
+        writeText(graph, ids[0]!, "changed in live graph");
+        for (const id of ids) {
+          const body = read.getNode(id)!.components.text!.doc;
+          docs.add(body.doc);
+          expect(body.toString()).toContain("paragraph ");
+          body.delete(0, 1);
+        }
+        return new Map();
+      },
+    };
+    const result = projectSceneGeometry(graph, {
+      allowedNodeIds: ids,
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      maxPasses: 2,
+    });
+    expect(result.diagnostics).toEqual([]);
+    expect(docs.size).toBe(1);
+    expect(graph.getNode(ids[0]!)!.components.text!.doc.toString()).toContain("changed in live graph");
+    expect(graph.getNode(ids[1]!)!.components.text!.doc.toString()).toContain("paragraph 1");
+  });
+
   it("snapshots cloned parent and child topology before caller stages mutate the source graph", () => {
     const graph = createStandaloneSceneGraph();
     const firstParent = createNode("frame");

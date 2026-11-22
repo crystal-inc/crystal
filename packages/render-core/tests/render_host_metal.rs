@@ -278,12 +278,19 @@ fn host_export_parity_smoke() {
     // ── telemetry read-backs ─────────────────────────────────────────────────
     let _layers = host.saved_layer_count().unwrap(); // any value; just exercises it
     let metrics = host.read_frame_metrics().unwrap();
+    // The offscreen target never emits a drawable confirmation. Pin every
+    // block in this reply, including its empty display-history header.
+    let history_at = render_core::render::engine::FRAME_METRICS_BYTES
+        + render_core::native_api::NATIVE_GPU_METRICS_BYTES;
+    assert_eq!(&metrics[history_at..history_at + 12], b"NDH1\0\0\0\0\0\0\0\0");
+    let bands_at = history_at + 12;
+    assert_eq!(&metrics[bands_at..bands_at + 4], b"NRH1");
+    let display_at = bands_at + 4 + 32 * 4;
+    assert_eq!(&metrics[display_at..display_at + 4], b"NDM1");
     assert_eq!(
         metrics.len(),
-        render_core::render::engine::FRAME_METRICS_BYTES
-            + render_core::native_api::NATIVE_GPU_METRICS_BYTES
+        display_at + render_core::native_api::NATIVE_DISPLAY_METRICS_BYTES
             + render_core::native_api::NATIVE_PRESENT_METRICS_BYTES,
-        "frame-metrics buffer is the shared wire layout plus both native blocks"
     );
     let gpu_magic_at = render_core::render::engine::FRAME_METRICS_BYTES;
     assert_eq!(
@@ -461,7 +468,7 @@ fn presentation_receipt_waits_for_the_full_frame_targets_actual_completion() {
         before.presented_scene_generation, None,
         "decoder ACK and submitted GPU work are not presentation"
     );
-    callback();
+    callback(1.0);
     let after = host.read_presentation_state().unwrap();
     assert_eq!(after.host_instance, before.host_instance);
     assert_eq!(

@@ -203,6 +203,15 @@ async function runStep(booted: BootedEditor, step: Step, options: RunScriptOptio
       return runCamera(booted, step);
     case 'tool':
       return runTool(booted, step);
+    case 'resize-node': {
+      const graph = booted.doc.getPages()[0]!.sceneGraph;
+      const transform = graph.getNode(step.nodeId)?.components.transform;
+      if (!transform || transform.width === step.width)
+        throw new Error(`resize-node: expected a width change on ${step.nodeId}`);
+      graph.updateComponent(step.nodeId, 'transform', { ...transform, width: step.width });
+      booted.flushFrames(1);
+      return { phase: step.phase, executed: true };
+    }
     case 'idle':
       return runIdle(booted, step);
     case 'settle':

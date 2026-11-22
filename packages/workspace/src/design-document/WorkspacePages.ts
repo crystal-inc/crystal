@@ -34,6 +34,7 @@ import {
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
+import type { NodePageIndex } from '../indexes/NodePageIndex';
 import type { PluginDataStore } from '../plugin-data/PluginDataStore';
 
 /**
@@ -46,6 +47,8 @@ export interface WorkspacePagesHost {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
+  /** Node id → Yjs pages; compact pages answer through their own document. */
+  readonly nodePageIndex: NodePageIndex;
   readonly pluginData: PluginDataStore;
   registerAtomicRollback(callback: () => void): void;
   /** The document's change-source classifier, installed on every page graph. */
@@ -79,8 +82,8 @@ export interface WorkspacePageRegistry {
 
 /**
  * Attach the cross-page indexes to one page: merged lifecycle hooks
- * (value sources, component registry, plugin-data cleanup) and a rebuild
- * against the page's existing content.
+ * (value sources, component registry, plugin-data cleanup, plus the storage's
+ * own `storageHooks`) and a rebuild against the page's existing content.
  */
 export function bindPageIndexes(
   host: Pick<
@@ -92,6 +95,7 @@ export function bindPageIndexes(
   >,
   page: WorkspacePage,
   rebuildComponentRegistry: boolean,
+  storageHooks: NodeLifecycleHooks = {},
 ): void {
   page.sceneGraph.setChangeSourceClassifier(host.classifyChangeSource);
   const valueSourceHooks = host.valueSourceIndex.createHooksForPage(
@@ -106,7 +110,10 @@ export function bindPageIndexes(
     onNodeRemoved: (nodeId) => host.pluginData.removeTarget(nodeId),
   };
   page.setHooks(
-    mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
+    mergeHooks(
+      mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
+      storageHooks,
+    ),
   );
   // Rebuild indexes against any pre-existing content (cold-loaded pages).
   host.valueSourceIndex.rebuildPage(page.id, page.sceneGraph);
@@ -354,7 +361,13 @@ export class WorkspacePages implements WorkspacePageRegistry {
     const metaObserver = () => this.notifyPageListListeners();
     yPage.observe(metaObserver);
     this.pageMetaObservers.set(id, metaObserver);
-    bindPageIndexes(this.host, page, rebuildComponentRegistry);
+    bindPageIndexes(
+      this.host,
+      page,
+      rebuildComponentRegistry,
+      this.host.nodePageIndex.createHooksForPage(id),
+    );
+    this.host.nodePageIndex.addPage(page);
   }
 
   private notifyPageListListeners(): void {
@@ -369,6 +382,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
       if (!liveIds.has(id)) {
         this.host.valueSourceIndex.removePage(id);
         this.host.componentRegistry.removePage(id);
+        this.host.nodePageIndex.removePage(id);
         const observer = this.pageMetaObservers.get(id);
         if (observer) {
           // The yPage is already detached; unobserve is a no-op but safe.

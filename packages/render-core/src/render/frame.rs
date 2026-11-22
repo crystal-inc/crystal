@@ -247,31 +247,7 @@ pub fn run_reindex(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A fake clock that advances by `step` ms on each `now_ms()` call. With one
-    /// call per batch boundary (plus the initial `start` read), this makes
-    /// elapsed time a deterministic function of how many batches were painted.
-    struct FakeClock {
-        t: std::cell::Cell<f64>,
-        step: f64,
-    }
-
-    impl FakeClock {
-        fn new(step: f64) -> Self {
-            FakeClock {
-                t: std::cell::Cell::new(0.0),
-                step,
-            }
-        }
-    }
-
-    impl Clock for FakeClock {
-        fn now_ms(&self) -> f64 {
-            let v = self.t.get();
-            self.t.set(v + self.step);
-            v
-        }
-    }
+    use crate::render::test_fixtures::FakeClock;
 
     #[test]
     fn heavy_tiles_stop_at_the_deadline_not_the_batch_boundary() {

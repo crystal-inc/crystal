@@ -202,7 +202,7 @@ impl<'a> Reader<'a> {
             kind,
             tint_slot,
             bounds,
-            samples,
+            samples: samples.into(),
             variants,
             points,
             closed: closed != 0,
@@ -284,7 +284,7 @@ mod tests {
         let clip = decode_animation_clip(bytes).unwrap();
         assert_eq!(clip.primitives[0].kind, 3);
         assert_eq!(clip.primitives[0].radius, 0.5);
-        assert_eq!(clip.reduced_primitives[0].samples[0].opacity, 0.4);
+        assert_eq!(clip.reduced_primitives[0].samples.frames[0].opacity, 0.4);
         for value in [-1., f32::NAN, 2.] {
             let mut invalid = bytes.to_vec();
             let offset = ANIMATION_HEADER_SIZE + ANIMATION_PRIMITIVE_OFFSET_RADIUS;

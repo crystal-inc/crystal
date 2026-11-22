@@ -132,6 +132,8 @@ export interface RenderCoreModule {
   _clean_modifiers: () => void;
   // Image asset channel — bytes cross here, not in the scene delta
   // (the serializer emits only the assetId). Register/unregister by interned id.
+  _supports_animation_instance_transitions?: () => number;
+  _supports_frame_growth?: () => number;
   _register_animation_clip: (id: number, ptr: number, len: number) => void;
   _register_asset: (id: number, ptr: number, len: number) => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
@@ -252,6 +254,7 @@ export interface RenderCoreModule {
     height: number,
     dpr: number,
     background: number,
+    textWorkingBytes: number,
   ) => number;
   _export_step: () => number;
   _export_status: (id: number) => number;
@@ -1102,6 +1105,9 @@ export async function loadRenderCore(
     setProgramsPaused: (paused: boolean) =>
       module._set_programs_paused?.(paused ? 1 : 0),
     setPhantomCheck: (on: boolean) => module._set_phantom_check(on ? 1 : 0),
+    supportsFrameGrowth: module._supports_frame_growth?.() === 1,
+    supportsAnimationInstanceTransitions:
+      module._supports_animation_instance_transitions?.() === 1,
     registerAnimationClip: (clipId, bytes) => {
       const ptr = module._malloc(bytes.length);
       try {

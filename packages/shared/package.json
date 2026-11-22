@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./quantile": "./src/utils/quantile.mjs",
     "./compatibility": "./src/compatibility/index.ts",
     "./react": "./src/react/index.ts",
     "./node/image-artifacts": "./src/node/imageArtifacts.ts",

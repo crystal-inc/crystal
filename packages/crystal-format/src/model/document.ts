@@ -1,5 +1,8 @@
+import { visitSceneHierarchy } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
-import { canonicalString } from './canonical';
+import { jsonEqual } from '@repo/engine/compact';
+import { canonicalString, sameDocumentJson } from './canonical';
+import { componentReferenceCollector } from './componentReferences';
 import type { CrystalDocument, CrystalNode, ParentKey } from './types';
 
 export function parentKey(pageId: string, parentId: string | null): ParentKey {
@@ -12,6 +15,19 @@ export function nodeParentKey(node: CrystalNode): ParentKey {
 
 export function childrenOf(doc: CrystalDocument, key: ParentKey): readonly string[] {
   return doc.childOrder.get(key) ?? [];
+}
+
+export function nodesInDocumentOrder(doc: CrystalDocument): CrystalNode[] {
+  const out: CrystalNode[] = [];
+  for (const page of doc.pages) {
+    visitSceneHierarchy(childrenOf(doc, parentKey(page.id, null)), id => {
+      const node = doc.nodes.get(id);
+      if (!node) return;
+      out.push(node);
+      return childrenOf(doc, parentKey(node.pageId, id));
+    });
+  }
+  return out;
 }
 
 const NO_PROGRAMS: ReadonlyMap<string, ProgramDefinition> = new Map();
@@ -73,13 +89,13 @@ export function withoutNode(doc: CrystalDocument, id: string): CrystalDocument {
  * already give as `[]` for an absent key, and a mutator that leaves one behind (or one that
  * deletes the key instead) must fingerprint identically either way.
  */
-export function documentFingerprint(doc: CrystalDocument): string {
+function comparableDocument(doc: CrystalDocument) {
   const nodes = [...doc.nodes.keys()].sort().map((id) => doc.nodes.get(id)!);
   const childOrder = [...doc.childOrder.entries()]
     .filter(([, ids]) => ids.length > 0)
     .sort(([keyA], [keyB]) => (keyA < keyB ? -1 : keyA > keyB ? 1 : 0))
     .map(([key, ids]) => [key, ids]);
-  return canonicalString({
+  return {
     version: doc.version,
     baseFontSize: doc.baseFontSize,
     tokenSets: doc.tokenSets,
@@ -88,38 +104,58 @@ export function documentFingerprint(doc: CrystalDocument): string {
     pages: doc.pages,
     nodes,
     childOrder,
-  });
+  };
 }
 
+export function documentFingerprint(doc: CrystalDocument): string {
+  return canonicalString(comparableDocument(doc));
+}
+
+/** Canonical text of an immutable document section, kept with the section. */
+const sectionCanonical = new WeakMap<object, string>();
+function sameSection(a: object, b: object): boolean {
+  if (a === b) return true;
+  if (jsonEqual(a, b)) return true;
+  const canonical = (section: object) => {
+    let text = sectionCanonical.get(section);
+    if (text === undefined) sectionCanonical.set(section, (text = canonicalString(section)));
+    return text;
+  };
+  return canonical(a) === canonical(b);
+}
+
+function nonEmptyChildOrders(doc: CrystalDocument): number {
+  let count = 0;
+  for (const ids of doc.childOrder.values()) if (ids.length > 0) count += 1;
+  return count;
+}
+
+/**
+ * The same verdict as comparing `documentFingerprint`s, section by section and node by
+ * node: a canonical comparison runs only for a section or node that differs structurally.
+ */
 export function documentEquals(a: CrystalDocument, b: CrystalDocument): boolean {
-  return documentFingerprint(a) === documentFingerprint(b);
-}
-
-function collectStrings(value: unknown, into: Set<string>): void {
-  if (typeof value === 'string') into.add(value);
-  else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
-  else if (value !== null && typeof value === 'object')
-    for (const [key, item] of Object.entries(value)) {
-      into.add(key);
-      collectStrings(item, into);
-    }
-}
-
-/** Component-property defaults can select a source even without an instance override. */
-function collectComponentReferences(attrs: CrystalNode['attrs'], into: Set<string>): void {
-  if (attrs.ofSet !== undefined || attrs.of !== undefined) {
-    collectStrings(attrs.ofSet, into);
-    collectStrings(attrs.of, into);
-    collectStrings(attrs.overrides, into);
-    collectStrings(attrs.props, into);
+  if (a === b) return true;
+  if (a.version !== b.version || a.baseFontSize !== b.baseFontSize) return false;
+  if (a.nodes.size !== b.nodes.size || !sameSection(a.pages, b.pages)) return false;
+  for (const [id, node] of a.nodes) {
+    const other = b.nodes.get(id);
+    if (!other || !sameDocumentJson(node, other)) return false;
   }
-  if (!Array.isArray(attrs.propDefs)) return;
-  for (const definition of attrs.propDefs) {
-    // Text/boolean defaults and preferred picker choices are not rendered dependencies.
-    if (definition !== null && typeof definition === 'object' && !Array.isArray(definition)
-      && definition.type === 'instanceSwap' && typeof definition.defaultValue === 'string')
-      into.add(definition.defaultValue);
+  if (nonEmptyChildOrders(a) !== nonEmptyChildOrders(b)) return false;
+  for (const [key, ids] of a.childOrder) {
+    if (ids.length === 0) continue;
+    const other = b.childOrder.get(key);
+    if (!other || other.length !== ids.length || ids.some((id, index) => other[index] !== id)) return false;
   }
+  const programsA = documentPrograms(a);
+  const programsB = documentPrograms(b);
+  if (programsA.size !== programsB.size) return false;
+  for (const [id, program] of programsA) {
+    const other = programsB.get(id);
+    if (!other || !sameDocumentJson(program, other)) return false;
+  }
+  return sameSection(a.tokenSets, b.tokenSets) && sameSection(a.themeGroups, b.themeGroups);
 }
 
 /**
@@ -136,17 +172,15 @@ export function pagesRendering(doc: CrystalDocument, pageIds: readonly string[])
     if (list) list.push(node);
     else byPage.set(node.pageId, [node]);
   }
-  while (queue.length) {
-    const pageId = queue.pop()!;
-    const referenced = new Set<string>();
-    for (const node of byPage.get(pageId) ?? []) collectComponentReferences(node.attrs, referenced);
-    for (const id of referenced) {
-      const target = doc.nodes.get(id)?.pageId;
-      if (target !== undefined && !included.has(target)) {
-        included.add(target);
-        queue.push(target);
-      }
+  const collect = componentReferenceCollector(id => doc.nodes.get(id), id => {
+    const target = doc.nodes.get(id)?.pageId;
+    if (target !== undefined && !included.has(target)) {
+      included.add(target);
+      queue.push(target);
     }
+  });
+  while (queue.length) {
+    for (const node of byPage.get(queue.pop()!) ?? []) collect(node);
   }
   return doc.pages.map((page) => page.id).filter((id) => included.has(id));
 }
@@ -172,20 +206,36 @@ export function restrictToPages(doc: CrystalDocument, pageIds: Iterable<string>)
  */
 export function restrictToRenderScope(
   doc: CrystalDocument,
-  input: { readonly rootIds: readonly string[]; readonly pageId?: string },
+  input: RenderScope,
 ): CrystalDocument {
+  return { ...doc, ...projectRenderScope(doc.pages, id => doc.nodes.get(id), key => doc.childOrder.get(key), input) };
+}
+
+export interface RenderScope {
+  readonly rootIds: readonly string[];
+  readonly pageId?: string;
+}
+
+/** Walk the same dependencies whether nodes are already in format or projected on demand. */
+export function projectRenderScope(
+  pagesInOrder: CrystalDocument['pages'],
+  readNode: (id: string) => CrystalNode | undefined,
+  childIds: (key: ParentKey) => readonly string[] | undefined,
+  input: RenderScope,
+): Pick<CrystalDocument, 'pages' | 'nodes' | 'childOrder'> {
   const pageId = input.pageId
-    ?? input.rootIds.map((id) => doc.nodes.get(id)?.pageId).find((id) => id !== undefined)
-    ?? doc.pages[0]?.id;
+    ?? input.rootIds.map((id) => readNode(id)?.pageId).find((id) => id !== undefined)
+    ?? pagesInOrder[0]?.id;
   const included = new Set<string>();
   const queue: CrystalNode[] = [];
   const include = (id: string): void => {
-    let root = doc.nodes.get(id);
+    if (included.has(id)) return;
+    let root = readNode(id);
     const ancestors = new Set<string>();
     while (root && root.parentId !== null) {
       if (ancestors.has(root.id)) return;
       ancestors.add(root.id);
-      const parent = doc.nodes.get(root.parentId);
+      const parent = readNode(root.parentId);
       if (!parent) return;
       root = parent;
     }
@@ -194,28 +244,25 @@ export function restrictToRenderScope(
     while (pending.length) {
       const current = pending.pop()!;
       if (included.has(current)) continue;
-      const node = doc.nodes.get(current);
+      const node = readNode(current);
       if (!node) continue;
       included.add(current);
       queue.push(node);
-      for (const child of childrenOf(doc, `node:${current}`)) pending.push(child);
+      for (const child of childIds(`node:${current}`) ?? []) pending.push(child);
     }
   };
-  const roots = input.rootIds.length ? input.rootIds : childrenOf(doc, `page:${pageId}`);
-  for (const id of roots) if (doc.nodes.get(id)?.pageId === pageId) include(id);
-  for (let index = 0; index < queue.length; index++) {
-    const referenced = new Set<string>();
-    collectComponentReferences(queue[index]!.attrs, referenced);
-    for (const id of referenced) include(id);
-  }
+  const roots = input.rootIds.length ? input.rootIds : childIds(`page:${pageId}`) ?? [];
+  for (const id of roots) if (readNode(id)?.pageId === pageId) include(id);
+  const collect = componentReferenceCollector(readNode, include);
+  for (let index = 0; index < queue.length; index++) collect(queue[index]!);
   const nodes = new Map(queue.map((node) => [node.id, node]));
   const pages = new Set([pageId, ...queue.map((node) => node.pageId)]);
   const childOrder = new Map<ParentKey, readonly string[]>();
   const copyOrder = (key: ParentKey) => {
-    const ids = doc.childOrder.get(key);
+    const ids = childIds(key);
     if (ids) childOrder.set(key, ids.filter((id) => included.has(id)));
   };
-  for (const page of doc.pages) if (pages.has(page.id)) copyOrder(`page:${page.id}`);
+  for (const page of pagesInOrder) if (pages.has(page.id)) copyOrder(`page:${page.id}`);
   for (const node of queue) copyOrder(`node:${node.id}`);
-  return { ...doc, pages: doc.pages.filter((page) => pages.has(page.id)), nodes, childOrder };
+  return { pages: pagesInOrder.filter((page) => pages.has(page.id)), nodes, childOrder };
 }

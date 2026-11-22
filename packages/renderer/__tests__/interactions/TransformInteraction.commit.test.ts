@@ -200,7 +200,13 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     // Grab the E handle at world (100,50), widen the frame 100→200.
     t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
     t.onPointerMove(ptr('pointermove', 200, 50), { x: 200, y: 50 }, RECT);
+    const observed: number[][] = [];
+    const stop = graph.subscribeNodes(['f', 'a'], () => {
+      observed.push([graph.getNode('f')!.components.transform.width, graph.getNode('a')!.components.transform.x]);
+    });
     await t.onPointerUp(ptr('pointerup', 200, 50));
+    stop();
+    expect(observed).toEqual([[200, 160]]);
 
     // Exactly one undo entry.
     expect(commits).toEqual(['Resize']);

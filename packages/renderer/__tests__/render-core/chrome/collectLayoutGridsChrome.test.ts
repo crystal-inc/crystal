@@ -199,6 +199,8 @@ describe('collectLayoutGridsChrome — source summary', () => {
       ).toEqual({
         bands: [],
         hasGeometrySensitiveSources: name === 'collapsed grid',
+        // Any non-empty grid list is a source, whatever it emits.
+        sourceCount: (definitions?.length ?? 0) > 0 ? 1 : 0,
       });
     },
   );
@@ -243,7 +245,9 @@ describe('collectLayoutGridsChrome — source summary', () => {
     expect(summary).toEqual({
       bands: array,
       hasGeometrySensitiveSources: true,
+      sourceCount: expect.any(Number),
     });
+    expect(summary.sourceCount).toBeGreaterThan(0);
     expect(summary.bands.map((band) => band.x)).toEqual([5, 65, 300]);
     expect(summaryFixture.reads).toEqual(arrayFixture.reads);
     expect(summaryFixture.reads).toEqual([

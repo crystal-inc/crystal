@@ -3,10 +3,10 @@ import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 
 /** Resolve the workspace page that owns an already-mounted scene graph. */
 export function findScenePage(
-  doc: WorkspaceDoc,
-  graph: SceneGraphLike,
+  doc: WorkspaceDoc | null | undefined,
+  graph: SceneGraphLike | null,
 ): WorkspacePage | undefined {
-  return doc.getPages().find((page) => page.sceneGraph === graph);
+  return doc?.getPageBySceneGraph(graph);
 }
 
 /** Prefer the explicit active page, then fall back to the mounted scene. */

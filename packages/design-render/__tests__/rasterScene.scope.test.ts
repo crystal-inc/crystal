@@ -21,3 +21,21 @@ it('materializes only the selected frame instead of unrelated page roots and the
     await built.scene.dispose()
   }
 })
+
+it('lists an active override image for agent rendering and skips the removed layer', async () => {
+  const overrides = ['photo', 'removed'].map((layer) => ({
+    layerPath: [layer],
+    property: { kind: 'component-field', component: 'image', path: ['src'] },
+    value: { kind: 'value', value: layer + '-override' },
+  }))
+  const parsed = parse(`<Crystal><Page id="page"><ComponentSet id="s" axes={[]} defaultVariant="v"><Variant id="v" variant={{}}>
+    <Image id="original" layer="photo" src="image"/></Variant></ComponentSet><Instance id="inst" of="v" ofSet="s" overrides={${JSON.stringify(overrides)}}/></Page></Crystal>`, { mode: 'strict' })
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics))
+  const built = await buildRasterScene(parsed.doc, { pageId: 'page', rootIds: ['inst'], maxNodes: 10 })
+  if (!built.ok) throw new Error(built.detail)
+  try {
+    expect(sceneImageKeys(built.scene.graph)).toEqual(['image', 'photo-override'])
+  } finally {
+    await built.scene.dispose()
+  }
+})

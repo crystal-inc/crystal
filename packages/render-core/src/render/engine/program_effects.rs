@@ -83,16 +83,14 @@ pub(super) fn program_effect_ancestors(state: &RenderState, roots: &[u32]) -> Ve
     let mut seen = HashSet::new();
     for &root in roots {
         let mut current = state.pool.get(root).map(|s| s.parent);
-        let mut hops = 0;
         while let Some(id) = current {
-            if id == crate::scene::shapes_pool::ROOT_PARENT || hops > 10_000 || !seen.insert(id) {
+            if id == crate::scene::shapes_pool::ROOT_PARENT || !seen.insert(id) {
                 break;
             }
             if state.program_users.is_effect_host(id) {
                 out.push(id);
             }
             current = state.pool.get(id).map(|s| s.parent);
-            hops += 1;
         }
     }
     out
@@ -109,23 +107,25 @@ pub(super) fn note_projected(state: &mut RenderState, id: u32) {
     }
 }
 
+/// A delta removed this host or replaced its program effect. Retire both
+/// owners of the image immediately, even if this view never renders again.
+pub(super) fn forget_host(state: &mut RenderState, id: u32) {
+    state.program_effect_stamps.remove(&id);
+    state.program_effect_extents.remove(&id);
+    state.program_effect_frame_bakes.remove(&id);
+    state.snapshot_pool.invalidate(SnapshotKey::ProgramEffect { node_id: id });
+}
+
 /// Program-effect nodes at or above `id` (bounded walk).
 pub(super) fn effect_hosts_at_or_above(state: &RenderState, id: u32) -> Vec<u32> {
     let mut out = Vec::new();
     if !state.program_users.has_effect_hosts() {
         return out;
     }
-    let mut current = Some(id);
-    let mut hops = 0;
-    while let Some(node) = current {
-        if node == crate::scene::shapes_pool::ROOT_PARENT || hops > 10_000 {
-            break;
+    for shape in crate::scene::shapes_pool::parent_chain(&state.pool, id) {
+        if state.program_users.is_effect_host(shape.id) {
+            out.push(shape.id);
         }
-        if state.program_users.is_effect_host(node) {
-            out.push(node);
-        }
-        current = state.pool.get(node).map(|s| s.parent);
-        hops += 1;
     }
     out
 }
@@ -176,20 +176,18 @@ pub(super) fn bake_program_effects(
 ) -> Vec<crate::tiles::grid::Bounds> {
     let mut out = std::mem::take(&mut state.program_effect_frame_bakes);
     out.clear();
-    // Bakes of nodes that no longer carry a program effect are released.
-    let users = &state.program_users;
-    state
-        .snapshot_pool
-        .retain_program_effects(|id| users.is_effect_host(id));
     if !state.program_users.has_effect_hosts() {
         state.program_effect_frame_bakes = out;
         return Vec::new();
     }
-    let mut hosts: Vec<u32> = state.program_users.effect_hosts().collect();
-    hosts.sort_unstable();
-
     let bake_vp = state.bake_viewport();
     let (_, interest) = visible_interest_rects(&bake_vp);
+    let all = state.program_users.effect_hosts();
+    let mut hosts: Vec<u32> = match super::resource_needs::indexed_candidates(state, interest, bake_vp.factor()) {
+        Some(nearby) => all.intersection(nearby).copied().collect(),
+        None => all.iter().copied().collect(),
+    };
+    hosts.sort_unstable();
     let committed = crate::scene::modifiers::Modifiers::default();
     let modifiers = if state.compositor_translation.is_some() {
         &committed
@@ -213,7 +211,7 @@ pub(super) fn bake_program_effects(
     let mut measured: Vec<(u32, u64, skia_safe::Rect, bool)> = Vec::new();
     {
         let mut memo = ContextMemo::new(&state.pool, modifiers);
-        let text = TextLayouts(&state.text_layout, &state.text_override_layout);
+        let text = TextLayouts(&state.text_layout, &state.text_override_layout, Some(&state.variant_bounds));
         for id in hosts {
             if !super::frame::shown_with_ancestors(&state.pool, id) {
                 continue;
@@ -238,7 +236,7 @@ pub(super) fn bake_program_effects(
                 world: context.world,
                 ancestor_filter_support: context.parent_bounds_support,
             };
-            let bounds = projected_paint_bounds(state, &node);
+            let bounds = projected_paint_bounds(state, &node, modifiers);
             let range = crate::tiles::grid::world_to_tiles(&bounds, bake_vp.scale, bake_vp.dpr);
             if range.intersection(&interest).is_empty() {
                 continue;
@@ -308,10 +306,6 @@ pub(super) fn bake_program_effects(
             }
         }
     }
-    let users = &state.program_users;
-    state
-        .program_effect_extents
-        .retain(|id, _| users.is_effect_host(*id));
 
     let frame = state.frame_counter;
     let program_frame = state.program_frame();
@@ -323,6 +317,7 @@ pub(super) fn bake_program_effects(
         modifiers: state_modifiers,
         text_layout,
         text_override_layout,
+        variant_bounds,
         programs,
         compositor_translation,
         program_effect_occurrences,
@@ -336,7 +331,7 @@ pub(super) fn bake_program_effects(
     };
     let images = DecodedAssets(assets);
     let instances = RenderedInstances(instance_images, instance_hashes);
-    let text = TextLayouts(text_layout, text_override_layout);
+    let text = TextLayouts(text_layout, text_override_layout, Some(variant_bounds));
     let mut failed: Vec<(u32, (i32, i32))> = Vec::new();
     let mut reduced: Vec<u32> = Vec::new();
     let mut incomplete: Vec<crate::tiles::grid::Bounds> = Vec::new();

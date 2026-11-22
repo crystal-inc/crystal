@@ -32,6 +32,7 @@ export type {
   NativeRenderCoreHost,
   NavigationHost,
   NativeInvokeTimingSample,
+  NativeQueueAdmission,
   PerformanceDiagnosticsHost,
   PickedFile,
   PickFilesRequest,
@@ -65,3 +66,5 @@ export type {
   LocalLibraryRecoveryCopy,
 } from './localLibrary';
 export * from './localLibraryIdentity';
+
+export { createSameOriginModuleWorker } from './createSameOriginModuleWorker';

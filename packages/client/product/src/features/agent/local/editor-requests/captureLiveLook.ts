@@ -1,16 +1,11 @@
+import { areIndependentFrameRoots, hasLivePreview, type LiveSceneSource } from './matchLiveAgentScene';
 import type { LocalAgentEditorWorkObserver } from '@repo/api-contracts/local-ai/helper';
 import { localAgentEditorWork } from './localAgentEditorWork';
 import {
   capturePreparedScene,
   frameSceneSelection,
 } from '@repo/renderer/render-core/capture';
-import {
-  documentEquals,
-  fromWorkspace,
-  restrictToRenderScope,
-  type CrystalDocument,
-} from '@repo/crystal-format';
-import { devTrace } from '@repo/shared';
+import { devTrace, measureDevWork } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import {
   effectiveSceneGraph,
@@ -28,12 +23,12 @@ export type LocalLookCapture = Pick<
   'pngBytes' | 'width' | 'height' | 'framing' | 'diagnostics'
 >;
 
-/** Reuse a current canvas only while it certifies the exact request-owned scene.
+/** Reuse a current canvas only while `expected` certifies the request's selected roots.
  * A miss returns to isolated rendering; it never changes the live document or camera.
  */
 export async function captureLiveLook(
   request: SceneRasterizerRequestV1,
-  source: CrystalDocument,
+  expected: LiveSceneSource,
   canvas: CanvasSession,
   pngComposer?: DetachedPngComposer,
   observer?: LocalAgentEditorWorkObserver,
@@ -45,7 +40,9 @@ export async function captureLiveLook(
     devTrace('design-agent.look-live-miss', { reason });
     return null;
   };
-  const prepared = preflightSceneRasterizerRequest(request);
+  const prepared = measureDevWork('agent.look.preflight', () =>
+    preflightSceneRasterizerRequest(request),
+  );
   if (!prepared.ok || !prepared.value.framing || !canvas.binding.isCurrent())
     return miss('request-or-view-unavailable');
   const { selection, framing, viewport, timeoutMs } = prepared.value;
@@ -56,25 +53,10 @@ export async function captureLiveLook(
   const exportSelection = channel?.exportSelection?.bind(channel);
   const local = canvas.getLocalScene();
   const graph = local ? effectiveSceneGraph(canonical, local) : canonical;
-  const hasPreview = () =>
-    canvas.getLocalScene()?.isEmpty(undefined, { normalOnly: true }) ===
-      false ||
-    canvas.presence.getLocalPresence() !== null ||
-    canvas.presence.getRemotePresences().size > 0 ||
-    canvas.presence
-      .getRemoteCollaborators?.(page.id)
-      .some((peer) => peer.gesture || peer.scenePreview) === true;
-  const scope = { rootIds: selection.rootIds };
-  const requestedSource = restrictToRenderScope(source, scope);
-  // Certify the requested layout/dependency closure, not unrelated page roots.
-  const matchesSource = () =>
-    documentEquals(
-      requestedSource,
-      restrictToRenderScope(fromWorkspace(canvas.document), scope),
-    );
+  const hasPreview = () => hasLivePreview(canvas, page.id);
   if (!engine || !exportSelection) return miss('renderer-unavailable');
   if (hasPreview()) return miss('active-preview');
-  if (!matchesSource()) return miss('different-source');
+  if (!expected.matches()) return miss('different-source');
   // Settling publishes derived layout. Pin framing only after that publication.
   try {
     if (!(await engine.settleApplied())) return miss('scene-unsettled');
@@ -91,33 +73,22 @@ export async function captureLiveLook(
     canvas.getLocalScene() !== local ||
     canvas.getExportChannel() !== channel ||
     hasPreview() ||
-    !matchesSource()
+    !expected.matches()
   )
     return miss('scene-changed-during-settle');
   const roots = selection.rootIds;
-  if (
-    roots.some((id) => {
-      const node = graph.getNode(id);
-      // Nested and component roots retain the isolated layout-context path.
-      return (
-        !node ||
-        node.parentId !== null ||
-        node.type !== 'frame' ||
-        node.components.componentSet ||
-        node.components.instance ||
-        source.nodes.get(id)?.pageId !== page.id
-      );
-    })
-  )
+  if (!areIndependentFrameRoots(graph, expected, page.id, roots))
     return miss('non-independent-roots');
   if (prepared.value.nodeIds.some((id) => !graph.getNode(id)))
     return miss('missing-layout-context');
-  const fitted = frameSceneSelection(
-    graph,
-    roots,
-    prepared.value.nodeIds,
-    viewport,
-    framing,
+  const fitted = measureDevWork('agent.look.frame-selection', () =>
+    frameSceneSelection(
+      graph,
+      roots,
+      prepared.value.nodeIds,
+      viewport,
+      framing,
+    ),
   );
   if (!fitted.ok) return miss('invalid-framing');
   const { bounds, scale } = fitted.framing;
@@ -130,10 +101,17 @@ export async function captureLiveLook(
   };
   const unsubscribeLocal = local?.subscribe(invalidate);
   const unsubscribePresence = canvas.presence.subscribe(previewChanged);
-  const sourceChanged = () => {
-    if (!matchesSource()) invalidate();
-  };
-  canvas.document.ydoc.on('update', sourceChanged);
+  // A document write must not synchronously serialize the selection for every
+  // pending export. Pin the inputs that can change rendered pixels, including
+  // changes reverted before export returns. Compare authored content at delivery.
+  const tokenVersion = canvas.document.tokenStore.getStoreVersion();
+  const releasePrograms = canvas.document.programs.subscribe(invalidate);
+  const dependencies = expected.pages
+    .filter((dependency) => dependency.id !== page.id)
+    .map(({ id }) => {
+      const dependency = canvas.document.getPage(id)?.sceneGraph;
+      return { id, graph: dependency, version: dependency?.getVersion() };
+    });
   const version = canonical.getVersion();
   const current = () =>
     !invalidated &&
@@ -145,6 +123,12 @@ export async function captureLiveLook(
     canvas.getEngine() === engine &&
     canvas.getExportChannel() === channel &&
     canonical.getVersion() === version &&
+    canvas.document.tokenStore.getStoreVersion() === tokenVersion &&
+    dependencies.every(
+      ({ id, graph, version }) =>
+        canvas.document.getPage(id)?.sceneGraph === graph &&
+        graph?.getVersion() === version,
+    ) &&
     !hasPreview();
   try {
     const composer = pngComposer ?? createDetachedPngComposer();
@@ -176,7 +160,7 @@ export async function captureLiveLook(
       });
       return miss('capture-changed');
     }
-    if (!matchesSource()) return miss('source-changed');
+    if (!expected.matches()) return miss('source-changed');
     work.end('completed', {
       byteCount: result.bytes.length,
       pixelCount: result.width * result.height,
@@ -196,7 +180,7 @@ export async function captureLiveLook(
     return miss('capture-failed');
   } finally {
     work.fail();
-    canvas.document.ydoc.off('update', sourceChanged);
+    releasePrograms();
     unsubscribeLocal?.();
     unsubscribePresence();
   }

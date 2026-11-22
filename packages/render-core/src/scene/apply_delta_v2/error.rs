@@ -31,7 +31,7 @@
 /// PARTIAL-APPLY CONTRACT: a body-level failure (any variant except `Magic` /
 /// `Version`, which fail before touching the pool) can leave the buffer's
 /// records BEFORE the failing one already applied to the `ShapesPool` — see
-/// `apply_delta_v2`'s doc comment. `RenderState::apply_deltas_inner` does NOT
+/// `apply_delta_v2`'s doc comment. `RenderState::apply_scene_edit` does NOT
 /// re-index the tile grid in that case (the early-return keeps the grid at its
 /// pre-call state), so the pool and the grid can disagree. **The only legal next
 /// delta after a negative status is a BULK buffer** (`serializeBulk` on the TS

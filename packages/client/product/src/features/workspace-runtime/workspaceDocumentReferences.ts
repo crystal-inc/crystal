@@ -39,22 +39,31 @@ export function bindWorkspaceDocumentRef(
 ): void {
   references.set(doc, ref);
   originKinds.set(ref.workspaceId, ref.origin.kind);
-  if (reader) {
-    const source = new WeakRef(doc);
-    imageReaders.set(doc, async (key) => {
-      const current = source.deref();
-      if (current && !current.ydoc.isDestroyed) {
-        try {
-          return await current.loadImage(key);
-        } catch (error) {
-          if (
-            !current.ydoc.isDestroyed &&
-            !(error instanceof DOMException && error.name === 'AbortError')
-          )
-            throw error;
-        }
+  if (reader)
+    imageReaders.set(doc, createWorkspaceDocumentImageReader(doc, reader));
+}
+
+/** The source may close before a deferred asset read. Keep its origin reader
+ * and a weak reference to the live document. */
+export function createWorkspaceDocumentImageReader(
+  doc: WorkspaceDoc,
+  fallback?: WorkspaceDocumentImageReader,
+): WorkspaceDocumentImageReader {
+  const source = new WeakRef(doc);
+  return async (key) => {
+    const current = source.deref();
+    if (current && !current.ydoc.isDestroyed) {
+      try {
+        return await current.loadImage(key);
+      } catch (error) {
+        if (
+          !fallback ||
+          (!current.ydoc.isDestroyed &&
+            !(error instanceof DOMException && error.name === 'AbortError'))
+        )
+          throw error;
       }
-      return reader(key);
-    });
-  }
+    }
+    return fallback ? fallback(key) : null;
+  };
 }

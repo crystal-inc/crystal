@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import { hitTest, nodeHitDistance } from '../../src/scene/traversal';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator, uniformValue } from '@repo/shared';
@@ -47,6 +47,21 @@ describe('hitTest', () => {
 
     g.updateComponent(frame.id, 'children', { clipContent: false });
     expect(hitTest(g, { x: 2, y: 2 })).toBe(child.id);
+  });
+
+  it('picks the innermost layer inside a deeply nested frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const depth = 6000;
+    graph.batchUpdate(() => {
+      for (let i = 0; i < depth; i++) {
+        const node = createTestNode('frame', { children: { clipContent: false } });
+        node.id = String(i);
+        graph.addNode(node, i === 0 ? null : String(i - 1));
+      }
+    });
+    const leaf = String(depth - 1);
+    expect(hitTest(graph, { x: 1, y: 1 }, 0, undefined, new Set([leaf]))).toBe(leaf);
+    graph.destroy();
   });
 
   it('returns the deepest node at a point', () => {

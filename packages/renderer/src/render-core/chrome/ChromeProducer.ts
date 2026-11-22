@@ -58,6 +58,7 @@ import {
 import { collectPathEditChrome } from './collectPathEditChrome';
 import { collectPenCreationChrome } from './collectPenCreationChrome';
 import {
+  restyledContainerLabels,
   containerLabelChrome,
   laidOutContainerLabels,
   createCanvasLabelMeasurer,
@@ -71,6 +72,7 @@ import {
 import type {
   LabelMeasure,
   LaidOutContainerLabel,
+  PreparedContainerLabel,
 } from '../../rendering/helpers/containerLabelLayout';
 import {
   boxLabelBounds,
@@ -151,6 +153,12 @@ function nodeChangeTouches(
   return false;
 }
 
+// The label owner tracks its own committed and LocalScene changes, so only
+// dirtiness with no equivalent source signal invalidates it explicitly.
+function needsLabelPreparationInvalidation(dirty: DirtyFlags): boolean {
+  return dirty.tokens || dirty.nodes.has(ALL_SENTINEL);
+}
+
 /**
  * Components whose change can move, reshape, recolor, or add/remove a layout-grid
  * overlay band. The band geometry reads a frame's world box (`transform`) and its
@@ -227,6 +235,33 @@ function createSelectionWorldSummaryReader(
   };
 }
 
+/** Ids as either a set or the keys of a map — what an id lookup needs. */
+type IdLookup = ReadonlySet<string> | ReadonlyMap<string, unknown>;
+const NO_PREVIEW_IDS: IdLookup = new Set<string>();
+
+/** Only direct selection of a non-working label can change collision order. */
+function labelPriorityChanged(
+  candidates: readonly PreparedContainerLabel[],
+  previous: ReadonlySet<string>,
+  next: ReadonlySet<string>,
+  working: ReadonlySet<string>,
+): boolean {
+  return (
+    previous !== next &&
+    (previous.size !== 0 || next.size !== 0) &&
+    candidates.some(
+      ({ id }) => previous.has(id) !== next.has(id) && !working.has(id),
+    )
+  );
+}
+
+interface LabelWindowOrigin {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export class ChromeProducer {
   private readonly pendingRemoteTextLayouts = new Set<string>();
   private readonly disposeTextLayoutListener: () => void;
@@ -266,9 +301,36 @@ export class ChromeProducer {
    * reference otherwise, so a drain / pure-pan frame pays O(1) for it instead of a
    * full `getAllNodes()` walk + per-label `measureText`.
    */
+  /** The ids the last outline pass saw previewed, so their sets settle back. */
+  private readonly outlinePreviewIds = this.cacheScope.slot<IdLookup>(NO_PREVIEW_IDS);
+  /** The camera pan the cached label layout's window is centred on. */
+  private readonly labelsLaidAt = this.cacheScope.slot<LabelWindowOrigin | null>(null);
+  // Selection used to prioritize candidates in the one cached layout.
+  private readonly labelSelection = this.cacheScope.slot<ReadonlySet<string>>(
+    new Set(),
+  );
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
   // Owner: this producer; one latest layout, invalidated with cachedLabels on
   // label-relevant inputs and cleared with its cache scope on disposal.
+  /**
+   * The label hit quads of the last hit test. Owner: this producer. A pointer
+   * move asks where the labels are, and laying every container label out again
+   * to answer it cost each hover the size of the document. Valid while the
+   * prepared labels, scale, presence and collision priorities are unchanged.
+   * A pan within the layout window translates the quads. Working-frame and
+   * font changes clear the entry, as does disposing the producer.
+   */
+  private readonly labelHits = this.cacheScope.slot<{
+    source: ReturnType<ContainerLabelPreparation['read']>;
+    selectedIds: ReadonlySet<string>;
+    scale: number;
+    x: number;
+    y: number;
+    /** The pan its layout window is centred on; `x` / `y` follow later pans. */
+    laidAt: LabelWindowOrigin | null;
+    presence: ReturnType<SharedEngineContext['presence']['getLocalPresence']>;
+    quads: readonly LabelHitInfo[];
+  } | null>(null);
   private readonly laidOutLabels = this.cacheScope.slot<
     readonly LaidOutContainerLabel[]
   >([]);
@@ -374,6 +436,7 @@ export class ChromeProducer {
       const onFontLoad = () => {
         measureCache.clear();
         this.cachedLabels = null;
+        this.labelHits.current = null;
       };
       document.fonts.addEventListener('loadingdone', onFontLoad);
       void document.fonts.ready.then(onFontLoad);
@@ -571,12 +634,22 @@ export class ChromeProducer {
     if (!rebuildGrids && cachedGrids !== null && dirty !== undefined) {
       rebuildGrids =
         (cachedGrids.hasGeometrySensitiveSources && dirty.presence) ||
-        nodeChangeTouches(
+        (nodeChangeTouches(
           dirty,
           cachedGrids.hasGeometrySensitiveSources
             ? GRID_RELEVANT_KEYS
             : GRID_SOURCE_RELEVANT_KEYS,
-        );
+        ) &&
+          // A page with no grid gains one only from a node that carries it:
+          // walking the whole page to find none again made every structural
+          // edit of a large page (a paste) pay for the page.
+          (cachedGrids.sourceCount > 0 ||
+            dirty.nodes.has(ALL_SENTINEL) ||
+            [...dirty.nodes].some(
+              (id) =>
+                (resolvedGraph.getNode(id)?.components.layoutGrids?.grids
+                  .length ?? 0) > 0,
+            )));
     }
     if (rebuildGrids) {
       this.cachedGrids = collectLayoutGridsChrome(
@@ -609,19 +682,40 @@ export class ChromeProducer {
         transformFrame: createEffectiveTransformFrame(null),
         worldTransformCache: chromeTransformCache,
       };
-      // A node edit moves only the sets at, above or below it. Presence and
-      // structural changes keep walking the page, as before.
+      // A node edit moves only the sets at, above or below it, and so does a
+      // gesture preview: the sets its carried nodes touch now, plus the ones
+      // the previous frame's preview touched (they return to rest when the
+      // gesture ends). Walking the page for every frame of a gesture cost each
+      // of those frames the size of the document. Structural changes keep
+      // walking the page, as before.
       const previous = this.componentSetOutlineMap;
-      const incremental =
-        previous !== null &&
+      const classified =
         dirty !== undefined &&
-        !dirty.presence &&
         !dirty.nodes.has(ALL_SENTINEL) &&
         [...dirty.nodes].every(
           (id) => (dirty.nodeTouches.get(id)?.size ?? 0) > 0,
-        )
-          ? updateComponentSetOutlines(previous, dirty.nodes, inputs)
-          : null;
+        );
+      // The override map itself answers "is this node previewed"; copying its
+      // keys would cost the size of the gesture on every frame.
+      const previewIds: IdLookup =
+        presence.getLocalPresence()?.overrides ?? NO_PREVIEW_IDS;
+      let incremental: ComponentSetOutlines | null = null;
+      if (previous !== null && dirty !== undefined && classified) {
+        incremental = updateComponentSetOutlines(
+          previous,
+          dirty.nodes,
+          inputs,
+        );
+        if (incremental !== null && dirty.presence) {
+          for (const ids of new Set([previewIds, this.outlinePreviewIds.current])) {
+            if (incremental === null || ids.size === 0) continue;
+            incremental = updateComponentSetOutlines(incremental, ids, inputs, {
+              previewOnly: true,
+            });
+          }
+        }
+      }
+      this.outlinePreviewIds.current = previewIds;
       const next = incremental ?? collectComponentSetOutlines(inputs);
       if (next !== previous || this.cachedComponentSetOutlines === null)
         this.cachedComponentSetOutlines = outlineRects(next);
@@ -659,37 +753,55 @@ export class ChromeProducer {
     // Recompute the label layout only on a label-relevant change; reuse the cache
     // otherwise. A pure pan keeps the cache (labels are pan-invariant world boxes);
     // a scale change re-runs it (ellipsis + the fits-an-ellipsis gate + collision).
-    if (dirty !== undefined && (dirty.tokens || dirty.nodes.size > 0)) {
+    if (dirty && needsLabelPreparationInvalidation(dirty)) {
       this.labelPreparation.invalidate();
     }
     const labelSource = this.labelPreparation.read();
+    const labelSelectedIds = selectedNodeIds(sceneSelection);
     const scaleChanged = viewport.scale !== this.lastScale;
     let rebuildLabels =
       this.cachedLabels === null ||
       scaleChanged ||
-      labelSource !== this.cachedLabelSource;
+      labelSource !== this.cachedLabelSource ||
+      labelPriorityChanged(
+        labelSource.labels,
+        this.labelSelection.current,
+        labelSelectedIds,
+        this.workingFrameIds,
+      ) ||
+      // The layout covers a window around the view it was made at.
+      !this.labelWindowCovers(this.labelsLaidAt.current);
     if (!rebuildLabels) {
       rebuildLabels =
         dirty === undefined ||
-        dirty.selection ||
         dirty.background ||
         nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
-    if (rebuildLabels) {
-      this.laidOutLabels.current = laidOutContainerLabels(
+    this.labelSelection.current = labelSelectedIds;
+    if (!rebuildLabels && dirty?.selection) {
+      // Priorities are unchanged, so only paint can differ.
+      const restyled = restyledContainerLabels(
+        this.laidOutLabels.current,
         this.labelInputs(labelSource.graph),
-        labelSource.labels,
       );
-      this.workingIndicators.clear();
-      const labels: FlatChromeLabel[] = [];
-      for (const label of this.laidOutLabels.current) {
-        if (label.text) labels.push(containerLabelChrome(label));
-        if (label.workingIndicator)
-          this.workingIndicators.set(label.nodeId, label.workingIndicator);
+      if (
+        restyled.some(
+          (label, index) => label !== this.laidOutLabels.current[index],
+        )
+      ) {
+        this.storeLaidOutLabels(restyled);
       }
-      this.cachedLabels = labels;
+    }
+    if (rebuildLabels) {
+      this.storeLaidOutLabels(
+        laidOutContainerLabels(
+          this.labelInputs(labelSource.graph),
+          labelSource.labels,
+        ),
+      );
       this.cachedLabelSource = labelSource;
       this.lastScale = viewport.scale;
+      this.labelsLaidAt.current = this.labelWindowOrigin();
     }
 
     const spacingPointer =
@@ -799,6 +911,18 @@ export class ChromeProducer {
     });
   }
 
+  private storeLaidOutLabels(laid: readonly LaidOutContainerLabel[]): void {
+    this.laidOutLabels.current = laid;
+    this.workingIndicators.clear();
+    const labels: FlatChromeLabel[] = [];
+    for (const label of laid) {
+      if (label.text) labels.push(containerLabelChrome(label));
+      if (label.workingIndicator)
+        this.workingIndicators.set(label.nodeId, label.workingIndicator);
+    }
+    this.cachedLabels = labels;
+  }
+
   /**
    * The inputs the container-label layout needs, read from the LIVE context.
    * Shared by the per-frame draw (`build`) and the click-to-select hit test
@@ -812,6 +936,7 @@ export class ChromeProducer {
     const selectedIds = selectedNodeIds(selection);
     const hoveredId = hoveredNodeId(selection);
     const { theme } = ctx.state.getTheme();
+    const labelWindow = this.labelWindow();
     const graph =
       preparedGraph ??
       effectiveInstanceRootGraph({
@@ -829,7 +954,61 @@ export class ChromeProducer {
       theme,
       workingFrameIds: this.workingFrameIds,
       measure: this.measure,
+      ...(labelWindow ? { labelWindow } : {}),
     };
+  }
+
+  /**
+   * The canvas in CSS px, from its backing size (reading its layout box here
+   * could force a reflow on every frame). `null` before it has a size.
+   */
+  private canvasCssSize(): { width: number; height: number } | null {
+    // A context without a canvas (a detached projection) lays out the page.
+    const canvas = this.context.canvas as HTMLCanvasElement | undefined;
+    if (!canvas) return null;
+    const ratio =
+      (typeof window === 'undefined' ? 1 : window.devicePixelRatio) || 1;
+    const width = canvas.width / ratio;
+    const height = canvas.height / ratio;
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+
+  /** Labels are laid out for the view and one more view on every side. */
+  private labelWindow():
+    | { x: number; y: number; width: number; height: number }
+    | undefined {
+    const size = this.canvasCssSize();
+    return size
+      ? {
+          x: -size.width,
+          y: -size.height,
+          width: 3 * size.width,
+          height: 3 * size.height,
+        }
+      : undefined;
+  }
+
+  private labelWindowOrigin(): LabelWindowOrigin | null {
+    const size = this.canvasCssSize();
+    if (!size) return null;
+    const { x, y } = this.context.state.getViewport();
+    return { x, y, ...size };
+  }
+
+  /** Does the new view fit inside the actual coverage of the previous layout? */
+  private labelWindowCovers(laidAt: LabelWindowOrigin | null): boolean {
+    if (!laidAt) return true; // A detached projection laid out the whole page.
+    const size = this.canvasCssSize();
+    if (!size) return false;
+    const viewport = this.context.state.getViewport();
+    const dx = laidAt.x - viewport.x;
+    const dy = laidAt.y - viewport.y;
+    return (
+      dx >= -laidAt.width &&
+      dx + size.width <= 2 * laidAt.width &&
+      dy >= -laidAt.height &&
+      dy + size.height <= 2 * laidAt.height
+    );
   }
 
   /**
@@ -843,19 +1022,63 @@ export class ChromeProducer {
    * the whole container width and never an upright box around a turned name.
    * Returns the node id under the point, or null.
    */
-  private labelHitQuads(): LabelHitInfo[] {
+  private labelHitQuads(): readonly LabelHitInfo[] {
     const source = this.labelPreparation.read();
+    const viewport = this.context.state.getViewport();
+    const presence = this.context.presence.getLocalPresence();
+    const selectedIds = selectedNodeIds(this.context.state.getSelection());
+    const cached = this.labelHits.current;
+    if (
+      cached !== null &&
+      cached.source === source &&
+      cached.scale === viewport.scale &&
+      cached.presence === presence &&
+      !labelPriorityChanged(
+        source.labels,
+        cached.selectedIds,
+        selectedIds,
+        this.workingFrameIds,
+      ) &&
+      this.labelWindowCovers(cached.laidAt)
+    ) {
+      cached.selectedIds = selectedIds;
+      // With the same layout inputs, a pan
+      // moves every quad by the same screen offset.
+      const dx = viewport.x - cached.x;
+      const dy = viewport.y - cached.y;
+      if (dx !== 0 || dy !== 0) {
+        cached.quads = cached.quads.map(({ nodeId, quad }) => ({
+          nodeId,
+          quad: quad.map((corner) => ({
+            x: corner.x + dx,
+            y: corner.y + dy,
+          })) as unknown as LabelHitInfo['quad'],
+        }));
+        cached.x = viewport.x;
+        cached.y = viewport.y;
+      }
+      return cached.quads;
+    }
     const laid = laidOutContainerLabels(
       this.labelInputs(source?.graph),
       source?.labels,
     );
-    // `layoutContainerLabels` returns largest-node-area first (paint order); the
-    // topmost (last-drawn) label wins a hit, so present the quads front-to-back.
+    // The last drawn label wins a hit; present the surviving names front-to-back.
     const quads: LabelHitInfo[] = [];
     for (let i = laid.length - 1; i >= 0; i--) {
       const l = laid[i]!;
       if (l.text) quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
+    this.labelHits.current = {
+      source,
+      selectedIds,
+      scale: viewport.scale,
+      x: viewport.x,
+      y: viewport.y,
+      laidAt: this.labelWindowOrigin(),
+      presence,
+      quads,
+    };
     return quads;
   }
 
@@ -890,6 +1113,7 @@ export class ChromeProducer {
     )
       return false;
     this.workingFrameIds = next;
+    this.labelHits.current = null;
     this.cachedLabels = null;
     return true;
   }
@@ -943,15 +1167,17 @@ export class ChromeProducer {
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */
   serialize(
     dirty?: DirtyFlags,
-    sceneReveals: readonly FlatSceneReveal[] = [],
+    reveals: readonly FlatSceneReveal[] | (() => {
+      sceneReveals: readonly FlatSceneReveal[];
+      animations: readonly CanvasAnimationSnapshotInstance[];
+    }) = [],
     afterLabels?: () => readonly CanvasAnimationSnapshotInstance[],
   ): Uint8Array {
     const chrome = this.build(dirty);
-    const animations = afterLabels?.() ?? [];
-    return serializeChrome(
-      { ...chrome, sceneReveals, animations },
-      this.encodeText,
-    );
+    const presentation = typeof reveals === 'function'
+      ? reveals()
+      : { sceneReveals: reveals, animations: afterLabels?.() ?? [] };
+    return serializeChrome({ ...chrome, ...presentation }, this.encodeText);
   }
 
   /**

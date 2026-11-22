@@ -117,6 +117,7 @@ struct Node {
     skew: f32,
     /// An instance's override record giving source node `.0` the effect `.1`.
     effect_override: Option<(u32, EffectSpec)>,
+    clip_content: bool,
     /// A raw component-props section (refs, then an instance's values).
     component_props: Option<Vec<u8>>,
 }
@@ -139,6 +140,7 @@ fn rect(id: u32, rect: (f32, f32, f32, f32), fill: u32) -> Node {
         variant: 0,
         skew: 0.0,
         effect_override: None,
+        clip_content: false,
         component_props: None,
     }
 }
@@ -154,6 +156,7 @@ fn frame(id: u32, rect: (f32, f32, f32, f32)) -> Node {
         variant: 0,
         skew: 0.0,
         effect_override: None,
+        clip_content: false,
         component_props: None,
     }
 }
@@ -305,6 +308,9 @@ fn record(n: &Node) -> Vec<u8> {
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&n.parent.to_le_bytes());
     core[OFFSET_KIND] = n.kind;
     core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    if n.clip_content {
+        core[OFFSET_FLAGS] |= render_core::delta::generated_layout_v2::CORE_FLAG_CLIP_CONTENT;
+    }
     core[OFFSET_BLENDMODE] = BLEND_NORMAL;
     core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
     core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&y.to_le_bytes());
@@ -505,6 +511,22 @@ fn live_effect_inside_a_component_instance_animates() {
         "the effect inside the instance animates"
     );
     assert_eq!(second[2], 255, "the content shows through");
+}
+
+#[test]
+fn replacing_a_program_effect_releases_only_its_content_before_the_next_frame() {
+    let bounds = (80.0, 80.0, 50.0, 50.0);
+    let (mut state, clock) = scene(&[
+        rect(1, bounds, RED).with_effect(FLOOD),
+        rect(2, (180.0, 80.0, 50.0, 50.0), RED).with_effect(FLOOD),
+    ]);
+    assert!(state.program_effect_bake_density(1).is_some());
+    assert_eq!(state.apply_deltas(&delta(false, &[rect(1, bounds, BLUE).with_shadow(3.0, 4.0)])), 0);
+    assert_eq!(state.program_effect_bake_density(1), None);
+    assert!(state.program_effect_bake_density(2).is_some());
+    settle(&mut state, &clock);
+    assert_rgb_near(pixel(&mut state, 100, 100), [0, 0, 255], 2, "edited node");
+    assert_rgb_near(pixel(&mut state, 200, 100), [0, 255, 0], 2, "unchanged effect");
 }
 
 #[test]
@@ -1367,4 +1389,109 @@ fn a_pdf_island_with_an_unusable_program_effect_is_reported_failed() {
             "node {node}: never claimed rasterized: {report:?}"
         );
     }
+}
+
+#[test]
+fn live_effect_population_follows_camera_edits_and_definition_replacement() {
+    let bounds = (100., 100., 96., 96.);
+    let (mut state, clock) = scene(&[rect(1, bounds, RED).with_effect(CLOCK)]);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 1);
+    assert_eq!(state.register_program(&definition(CLOCK, 1, IDENTITY_SRC, 0.)), REGISTER_PROGRAM_OK);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 0);
+    assert_eq!(state.register_program(&definition(CLOCK, 1, CLOCK_SRC, 0.)), REGISTER_PROGRAM_OK);
+    let offscreen = rect(2, (5000., 100., 96., 96.), BLUE).with_effect(CLOCK);
+    assert_eq!(state.apply_deltas(&delta(true, &[offscreen])), 0);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 0);
+    state.set_viewport(-4950., 0., 1., SIZE as f32, SIZE as f32, 1.);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 1);
+    state.unregister_program(CLOCK);
+    frame_at(&mut state, &clock);
+    assert_eq!(frame_metrics().program_live_visible, 0);
+}
+
+fn set_reveals(state: &mut RenderState, reveals: &[(u32, f32, f32)]) {
+    use render_core::delta::generated_layout_v2::{
+        CHROME_HEADER_OFFSET_SCENEREVEALCOUNT, CHROME_HEADER_SIZE, CHROME_SCENE_REVEAL_OFFSET_CLIP,
+        CHROME_SCENE_REVEAL_OFFSET_ID, CHROME_SCENE_REVEAL_OFFSET_OPACITY,
+        CHROME_SCENE_REVEAL_RECORD_SIZE,
+    };
+    let mut chrome = vec![0; CHROME_HEADER_SIZE + reveals.len() * CHROME_SCENE_REVEAL_RECORD_SIZE];
+    chrome[CHROME_HEADER_OFFSET_SCENEREVEALCOUNT..][..2].copy_from_slice(&(reveals.len() as u16).to_le_bytes());
+    for (record, &(id, clip, opacity)) in chrome[CHROME_HEADER_SIZE..]
+        .chunks_exact_mut(CHROME_SCENE_REVEAL_RECORD_SIZE).zip(reveals) {
+        record[CHROME_SCENE_REVEAL_OFFSET_ID..][..4].copy_from_slice(&id.to_le_bytes());
+        record[CHROME_SCENE_REVEAL_OFFSET_CLIP..][..4].copy_from_slice(&clip.to_le_bytes());
+        record[CHROME_SCENE_REVEAL_OFFSET_OPACITY..][..4].copy_from_slice(&opacity.to_le_bytes());
+    }
+    state.set_chrome(&chrome);
+}
+
+/// A screen-only reveal must traverse the same effect content and output as
+/// the ordinary painter, even after the canonical content has been baked.
+#[test]
+fn revealed_program_content_and_output_match_an_identity_effect() {
+    let root = Node { kind: KIND_FRAME, clip_content: true, ..rect(1, (100., 100., 100., 80.), BLUE) };
+    let child = rect(2, (10., 20., 30., 30.), RED).child_of(1);
+    let (mut plain, clock) = scene(&[root.clone(), child.clone()]);
+    let (mut filtered, _) = scene(&[root.with_effect(IDENTITY), child]);
+    for (id, clip, opacity) in [(1, 1., 0.5), (2, 1., 0.5), (1, 0.5, 1.)] {
+        for state in [&mut plain, &mut filtered] {
+            set_reveals(state, &[(id, clip, opacity)]);
+            frame_at(state, &clock);
+        }
+        for (x, y) in [(108, 108), (125, 135), (125, 145), (150, 170)] {
+            assert_eq!(pixel(&mut filtered, x, y), pixel(&mut plain, x, y),
+                "identity program changed reveal id={id} clip={clip} opacity={opacity} at {x},{y}");
+        }
+    }
+    for state in [&mut plain, &mut filtered] {
+        state.set_chrome(&[]);
+        frame_at(state, &clock);
+    }
+    for (x, y) in [(108, 108), (125, 135), (125, 145), (150, 170)] {
+        assert_eq!(pixel(&mut filtered, x, y), pixel(&mut plain, x, y));
+    }
+}
+
+#[test]
+fn more_revealed_effect_contents_than_one_render_can_bake_converge() {
+    let count = render_core::render::programs::MAX_ON_DEMAND_EFFECT_BAKES + 2;
+    let mut nodes = Vec::new();
+    let mut reveals = Vec::new();
+    for i in 0..count {
+        let root = 2 * i + 1;
+        nodes.push(rect(root, (40. * i as f32, 10., 34., 34.), BLUE).with_effect(IDENTITY));
+        nodes.push(rect(root + 1, (2., 2., 30., 30.), RED).child_of(root));
+        reveals.push((root + 1, 1., 0.));
+    }
+    let (mut state, clock) = scene(&nodes);
+    set_reveals(&mut state, &reveals);
+    settle(&mut state, &clock);
+    for i in 0..count {
+        assert_eq!(pixel(&mut state, 40 * i as i32 + 10, 20), [0, 0, 255, 255]);
+    }
+    state.set_chrome(&[]);
+    settle(&mut state, &clock);
+    for i in 0..count {
+        assert_eq!(pixel(&mut state, 40 * i as i32 + 10, 20), [255, 0, 0, 255]);
+    }
+}
+
+#[test]
+fn reveal_of_an_offscreen_child_reaches_pixels_sampled_by_a_visible_shader() {
+    let (mut state, clock) = scene(&[
+        rect(1, (10., 10., 2300., 80.), BLUE).with_effect(SHIFT),
+        rect(2, (2100., 20., 60., 40.), RED).child_of(1),
+    ]);
+    let source = "half4 main(float2 p) { return content.eval(p + float2(1800, 0)); }";
+    assert_eq!(state.register_program(&definition(SHIFT, 1, source, 0.)), REGISTER_PROGRAM_OK);
+    settle(&mut state, &clock);
+    assert_eq!(pixel(&mut state, 320, 40), [255, 0, 0, 255]);
+    set_reveals(&mut state, &[(2, 1., 0.)]);
+    settle(&mut state, &clock);
+    assert_eq!(pixel(&mut state, 320, 40), [0, 0, 255, 255]);
 }

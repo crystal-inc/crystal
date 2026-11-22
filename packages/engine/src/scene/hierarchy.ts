@@ -1,3 +1,4 @@
+import { visitSceneHierarchy } from './visitSceneHierarchy';
 import {
   instanceLayerParentTarget,
   nodeSceneTargets,
@@ -302,13 +303,12 @@ export function resolveStyleTargetIds(
   const out: NodeId[] = [];
   const seen = new Set<NodeId>();
 
-  const visit = (id: NodeId): void => {
+  visitSceneHierarchy(ids, id => {
     const node = graph.getNode(id);
     if (!node) return;
     if (getParentingConfig(node).boxless) {
       if (policy.groupRoute === 'compatible-descendants') {
-        for (const childId of graph.getChildIds(id)) visit(childId as NodeId);
-        return;
+        return graph.getChildIds(id);
       }
       if (policy.groupRoute === 'unavailable') return;
     }
@@ -316,8 +316,6 @@ export function resolveStyleTargetIds(
     if (seen.has(id)) return;
     seen.add(id);
     out.push(id);
-  };
-
-  for (const id of ids) visit(id);
+  });
   return out;
 }

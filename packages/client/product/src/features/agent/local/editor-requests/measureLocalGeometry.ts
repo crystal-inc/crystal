@@ -1,37 +1,39 @@
 import type {
-  CrystalLocalBoxWire,
   LocalAgentEditorRequest,
+  LocalAgentEditorWorkObserver,
   LocalAgentGeometryResult,
 } from '@repo/api-contracts/local-ai/helper';
 import { parse } from '@repo/crystal-format';
-import { buildRasterScene, subtreeIds } from '@repo/design-render/rasterScene';
-import { createRendererGeometryEnvironment } from '@repo/design-render/geometryEnvironment';
-import { measureSceneGeometry } from '@repo/design-render/measureSceneGeometry';
-import type { CrystalLocalBox } from '@repo/design-render/types';
+import {
+  prepareRasterSceneScope,
+  subtreeIds,
+} from '@repo/design-render/rasterScene';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import {
+  agentSceneSourceMatcher,
+  matchLiveAgentScene,
+  revisionSceneSource,
+  type LiveSceneSource,
+} from './matchLiveAgentScene';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import { LocalAgentEditorRequestError } from '@/platform';
+import { localAgentEditorWork } from './localAgentEditorWork';
+import { collectUsedSceneFonts, type FontResourceSource } from './sceneFonts';
 import {
-  collectSceneFonts,
-  measurableFaces,
-  substitutedTextIds,
-  type FontResourceSource,
-} from './localEditorFonts';
-
-/** The server's own geometry bounds (`renderer-crystal-geometry`), so both answer alike. */
-export const LOCAL_GEOMETRY_LIMITS = {
-  maxNodes: 2000,
-  maxPasses: 8,
-  maxTextBytesPerPass: 1024 * 1024,
-} as const;
-
-/** The helper's caps on one answer's diagnostics. */
-const MAX_DIAGNOSTICS = 1000;
-const MAX_DIAGNOSTIC_CHARS = 2000;
+  LOCAL_GEOMETRY_LIMITS,
+  loadGeometryFonts,
+  measureGeometryResult,
+  measureIsolatedGeometryScope,
+  type IsolatedGeometryDeps,
+} from './measureIsolatedGeometry';
+export { LOCAL_GEOMETRY_LIMITS, boundedDiagnostics, wireBox } from './measureIsolatedGeometry';
 
 export interface LocalGeometryDeps {
   /** The canvas's canonical text metrics; `null` until the canvas is ready. */
   readonly provider: TextLayoutMetricsProvider | null;
   readonly fonts: FontResourceSource;
+  readonly liveCanvas?: CanvasSession;
+  readonly observer?: LocalAgentEditorWorkObserver;
   readonly signal?: AbortSignal;
 }
 
@@ -39,75 +41,112 @@ export function canvasNotReady(): LocalAgentEditorRequestError {
   return new LocalAgentEditorRequestError('unavailable', 'canvas not ready');
 }
 
-export function boundedDiagnostics(diagnostics: Iterable<string>): string[] {
-  return [...new Set(diagnostics)]
-    .sort()
-    .slice(0, MAX_DIAGNOSTICS)
-    .map((entry) => entry.slice(0, MAX_DIAGNOSTIC_CHARS));
-}
+type GeometryRequest = Extract<LocalAgentEditorRequest, { op: 'geometry' }>;
+type GeometryWork = ReturnType<typeof localAgentEditorWork>;
 
-export function wireBox(box: CrystalLocalBox): CrystalLocalBoxWire {
+function geometryDepsOf(deps: LocalGeometryDeps, provider: TextLayoutMetricsProvider): IsolatedGeometryDeps {
   return {
-    x: box.x,
-    y: box.y,
-    width: box.width,
-    height: box.height,
-    rotation: box.rotation ?? 0,
-    skew: box.skew ?? 0,
-    flipHorizontal: box.flipHorizontal ?? false,
+    signal: deps.signal,
+    loadFonts: async (usages, signal) => ({
+      fonts: await collectUsedSceneFonts(usages, deps.fonts, signal),
+      provider,
+    }),
   };
 }
 
 /**
+ * The answer of an open canvas whose document is at the request's `revision`: it holds the
+ * requested design exactly, so nothing is parsed or compared. `undefined` sends the request to
+ * the isolated paths (another revision, another page, a scope the canvas cannot certify).
+ */
+export async function measureRevisionGeometry(
+  request: GeometryRequest,
+  deps: LocalGeometryDeps,
+): Promise<LocalAgentGeometryResult | undefined> {
+  const canvas = deps.liveCanvas;
+  if (
+    !deps.provider ||
+    request.revision === undefined ||
+    canvas?.document.id !== request.documentId
+  )
+    return undefined;
+  const work = localAgentEditorWork(deps.observer, deps.signal);
+  try {
+    deps.signal?.throwIfAborted();
+    work.start('build', 'sync');
+    return await measureLiveGeometry(
+      canvas,
+      request,
+      revisionSceneSource(canvas, request.revision, request.rootIds, 'geometry', LOCAL_GEOMETRY_LIMITS.maxNodes),
+      geometryDepsOf(deps, deps.provider),
+      work,
+    );
+  } finally {
+    work.fail();
+  }
+}
+
+/** Measure the canonical page when `source` certifies it; ends the open `build` stage. */
+async function measureLiveGeometry(
+  canvas: CanvasSession,
+  request: Readonly<{ pageId?: string; rootIds: readonly string[] }>,
+  source: LiveSceneSource,
+  geometryDeps: IsolatedGeometryDeps,
+  work: GeometryWork,
+): Promise<LocalAgentGeometryResult | undefined> {
+  const candidate = matchLiveAgentScene(canvas, request, LOCAL_GEOMETRY_LIMITS.maxNodes, source);
+  work.end();
+  if (!candidate) return undefined;
+  const { graph, roots, nodes } = candidate;
+  const nodeIds = roots.flatMap((root) => subtreeIds(graph, root));
+  // Font loading can yield to document edits. Re-certify the captured inputs before
+  // the synchronous projection and fall back to the original request on any mismatch.
+  const version = graph.getVersion();
+  const context = await loadGeometryFonts({ getAllNodes: () => nodes }, geometryDeps, work);
+  if (
+    canvas.binding.isCurrent() &&
+    canvas.binding.getGraph() === graph &&
+    graph.getVersion() === version &&
+    source.matches()
+  )
+    return measureGeometryResult(graph, nodeIds, [], context, work);
+  return undefined;
+}
+
+/**
  * The geometry the editor would show for the design in the request: its `.crystal` text is
- * parsed (leniently) and materialized on its own, never read from the open document, then the
- * canvas's scene-geometry projection and text metrics run over it.
+ * parsed leniently. Measure the matching canonical graph or materialize the request in isolation.
+ * Local drag and presentation overlays never participate in canonical geometry.
  */
 export async function measureLocalGeometry(
-  request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,
+  request: GeometryRequest,
   deps: LocalGeometryDeps,
 ): Promise<LocalAgentGeometryResult> {
-  const provider = deps.provider;
-  if (!provider) throw canvasNotReady();
-  const parsed = parse(request.crystal, { mode: 'lenient' });
-  const built = await buildRasterScene(parsed.doc, {
-    rootIds: request.rootIds,
-    maxNodes: LOCAL_GEOMETRY_LIMITS.maxNodes,
-  });
-  if (!built.ok) {
-    if (built.reason === 'too-large')
-      throw new LocalAgentEditorRequestError('too-large', built.detail);
-    return {
-      op: 'geometry',
-      boxes: [],
-      textExtents: [],
-      substitutedFontIds: [],
-      diagnostics: ['empty-scope'],
-    };
-  }
-  const { scene } = built;
+  if (!deps.provider) throw canvasNotReady();
+  const geometryDeps = geometryDepsOf(deps, deps.provider);
+  const work = localAgentEditorWork(deps.observer, deps.signal);
   try {
-    const nodeIds = scene.roots.flatMap((root) => subtreeIds(scene.graph, root));
-    const fonts = await collectSceneFonts(scene.graph, deps.fonts, deps.signal);
-    const measured = measureSceneGeometry({
-      graph: scene.graph,
-      nodeIds,
-      environment: createRendererGeometryEnvironment(measurableFaces(fonts.faces)),
-      textLayoutMetrics: provider,
-      maxPasses: LOCAL_GEOMETRY_LIMITS.maxPasses,
-      maxTextBytesPerPass: LOCAL_GEOMETRY_LIMITS.maxTextBytesPerPass,
-    });
-    return {
-      op: 'geometry',
-      boxes: [...measured.boxes].map(([id, box]) => [id, wireBox(box)]),
-      textExtents: [...measured.textExtents].map(([id, extent]) => [
-        id,
-        { width: extent.width, height: extent.height },
-      ]),
-      substitutedFontIds: substitutedTextIds(scene.graph, nodeIds, fonts.missing),
-      diagnostics: boundedDiagnostics([...scene.diagnostics, ...measured.diagnostics]),
-    };
+    deps.signal?.throwIfAborted();
+    work.start('parse', 'sync');
+    const parsed = parse(request.crystal, { mode: 'lenient' });
+    work.end();
+    const canvas = deps.liveCanvas;
+    const canPrepareLive = canvas?.document.id === request.documentId && parsed.diagnostics.length === 0;
+    work.start('build', canPrepareLive ? 'sync' : 'async');
+    const scope = prepareRasterSceneScope(parsed.doc, request);
+    if (canPrepareLive) {
+      const live = await measureLiveGeometry(
+        canvas,
+        scope,
+        agentSceneSourceMatcher(canvas, scope, 'geometry'),
+        geometryDeps,
+        work,
+      );
+      if (live) return live;
+      work.start('build', 'async');
+    }
+    return await measureIsolatedGeometryScope(scope, geometryDeps, work);
   } finally {
-    await scene.dispose();
+    work.fail();
   }
 }

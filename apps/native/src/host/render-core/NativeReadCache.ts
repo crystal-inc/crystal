@@ -122,8 +122,8 @@ export class NativeReadCache {
             ...parseFrameMetrics(buffer),
             // The native block is APPENDED after the shared layout, so the shared
             // decoder above reads the same buffer and simply ignores it.
-            // Two appended blocks, in the order the render thread writes them:
-            // GPU first, present LAST (its decoder recovers a shared-layout skew
+            // Native blocks, in the order the render thread writes them:
+            // GPU first, optional display confirmations, present LAST (its decoder recovers a shared-layout skew
             // by looking at the tail).
             nativeGpu: parseNativeGpuMetrics(buffer, FRAME_METRICS_BYTES),
             nativePresent: parseNativePresentMetrics(

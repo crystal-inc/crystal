@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getAllRegistered } from '@repo/renderer';
-import { encodeImageDataUrl, decodeDataUrl } from '@repo/shared';
+import { bytesToBase64, encodeImageDataUrl, decodeDataUrl } from '@repo/shared';
 import {
   HtmlExportLimitError,
   type HtmlExportResources,
@@ -39,9 +39,6 @@ export function createHtmlExportResources(
   let documentFonts: ReturnType<WorkspaceDoc['getFonts']> | undefined;
   const fontDataUrl = (bytes: Uint8Array): string => {
     charge(bytes.byteLength);
-    const chunks: string[] = [];
-    for (let i = 0; i < bytes.length; i += 8192)
-      chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
     const signature = String.fromCharCode(...bytes.subarray(0, 4));
     const type =
       signature === 'OTTO'
@@ -51,7 +48,7 @@ export function createHtmlExportResources(
           : signature === 'wOF2'
             ? 'woff2'
             : 'ttf';
-    return `data:font/${type};base64,${btoa(chunks.join(''))}`;
+    return `data:font/${type};base64,${bytesToBase64(bytes)}`;
   };
   return {
     image(source) {

@@ -12,10 +12,14 @@ import type {
   InputLatencyReservation as ProbeInputLatencyReservation,
 } from './InputLatencyProbe';
 
+/** Builds that can attach a canvas frame-metrics sink. */
+export const CANVAS_PROFILER_BUILD =
+  import.meta.env.DEV || import.meta.env.VITE_E2E === 'true';
+
 // Recording wrappers share one immutable backend owner. Weak keys live only as
 // long as their wrapper; flattening here keeps frame-time lookups constant-time.
 // The alias table and its lookups are compiled out of production entirely.
-const hostOwners = import.meta.env.DEV ? new WeakMap<object, object>() : null;
+const hostOwners = CANVAS_PROFILER_BUILD ? new WeakMap<object, object>() : null;
 const hostOwner = (host: object): object => hostOwners?.get(host) ?? host;
 
 /** Preserve probe ownership/capabilities when a host is transparently wrapped. */
@@ -56,6 +60,11 @@ export interface InputLatencyEventReservation {
   readonly inputSeq: number;
   bind(visual: InputVisualState): void;
   cancel(): void;
+}
+
+/** Denominator for a recording, including inputs whose receipts are still outstanding. */
+export function lastReservedInputSequence(probe: InputLatencyProbe): number {
+  return identityState.get(probe)?.inputSeq ?? 0;
 }
 
 function reserveInputSequence(probe: InputLatencyProbe): number {
@@ -106,7 +115,7 @@ export function installInputLatencyProbe(
   probe: InputLatencyProbe,
   host?: object,
 ): () => void {
-  if (import.meta.env.DEV && host !== undefined) host = hostOwner(host);
+  if (host !== undefined) host = hostOwner(host);
   activeByCanvas.set(canvas, probe);
   if (host) {
     activeByHost.set(host, probe);
@@ -124,7 +133,7 @@ export function setInputLatencyHostPresentedFrameSupport(
   host: object,
   supportsPresentedFrames: boolean,
 ): void {
-  if (import.meta.env.DEV) host = hostOwner(host);
+  host = hostOwner(host);
   presentedFrameSupportByHost.set(host, supportsPresentedFrames);
   activeByHost.get(host)?.setPresentedFrameSupported(supportsPresentedFrames);
 }
@@ -140,7 +149,7 @@ export function registerInputLatencyHostPixelReadbackCapability(
   host: object,
   capability: InputLatencyHostPixelReadbackCapability,
 ): () => void {
-  if (import.meta.env.DEV) host = hostOwner(host);
+  host = hostOwner(host);
   const registration = { capability };
   pixelReadbackCapabilityByHost.set(host, registration);
   return () => {
@@ -155,9 +164,7 @@ export function getInputLatencyHostPixelReadbackCapability(
   host: object,
 ): InputLatencyHostPixelReadbackCapability {
   return (
-    pixelReadbackCapabilityByHost.get(
-      import.meta.env.DEV ? hostOwner(host) : host,
-    )?.capability ?? 'sync'
+    pixelReadbackCapabilityByHost.get(hostOwner(host))?.capability ?? 'sync'
   );
 }
 
@@ -172,7 +179,7 @@ export function getInputLatencyProbe(
 export function getInputLatencyProbeForHost(
   host: object,
 ): InputLatencyProbe | null {
-  return activeByHost.get(import.meta.env.DEV ? hostOwner(host) : host) ?? null;
+  return activeByHost.get(hostOwner(host)) ?? null;
 }
 
 /** Reserve sequence and input time synchronously, before handler dispatch. */

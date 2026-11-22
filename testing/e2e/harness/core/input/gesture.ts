@@ -53,6 +53,11 @@ export interface WheelOptions extends ModifierOptions {
   readonly deltaX?: number;
   readonly deltaY?: number;
   readonly at?: RelativePoint;
+  /**
+   * How long this one wheel event occupies, in ms. Defaults to a deliberate
+   * 100 ms step; a trackpad stream is 8 (120 Hz) or 16 (60 Hz).
+   */
+  readonly durationMs?: number;
 }
 
 const HELD_KEYS: ReadonlySet<string> = new Set<HeldKey>([

@@ -7,6 +7,8 @@
 //! reject malformed graphs without recursion or partial output.
 
 use std::collections::HashSet;
+use skia_safe::Matrix;
+use crate::export::framing::ExportFraming;
 
 use krilla::blend::BlendMode as KBlendMode;
 use krilla::geom::{Size, Transform as KTransform};
@@ -28,8 +30,9 @@ use super::EmitCtx;
 
 pub(super) use crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT as MAX_SCENE_WALK_VISITS;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct OpenScopes {
+    transform: bool,
     clip: bool,
     opacity: bool,
     isolated: bool,
@@ -40,16 +43,32 @@ struct WalkFrame {
     id: u32,
     next_child: usize,
     scopes: Option<OpenScopes>,
+    deferred_transform: Matrix,
 }
 
 impl WalkFrame {
-    fn new(id: u32) -> Self {
+    fn new(id: u32, deferred_transform: Matrix) -> Self {
         Self {
             id,
             next_child: 0,
             scopes: None,
+            deferred_transform,
         }
     }
+}
+
+/// These containers only position their children. They emit no PDF objects or
+/// compositing operations; the effective transform belongs to the next draw.
+pub(super) fn transform_only_container(shape: &Shape, framing: ExportFraming) -> bool {
+    matches!(shape.kind, Kind::Frame | Kind::Group | Kind::Section)
+        && (shape.blend_mode == BlendMode::PassThrough
+            || (!framing.preserves_scene_compositing() && shape.blend_mode == BlendMode::Normal))
+        && shape.opacity == 1.0
+        && !shape.clip_content
+        && shape.image.is_none()
+        && shape.fills.is_empty()
+        && shape.strokes.is_empty()
+        && shape.effects.is_empty()
 }
 
 /// Emit ordered roots with an explicit iterator-frame DFS. Only one child is
@@ -65,7 +84,7 @@ pub(super) fn emit_nodes(
     let mut active = HashSet::new();
 
     for &root in roots {
-        let mut stack = vec![WalkFrame::new(root)];
+        let mut stack = vec![WalkFrame::new(root, Matrix::default())];
         while !stack.is_empty() {
             if ctx.hard_error.is_some() {
                 unwind_frames(surface, &mut stack);
@@ -86,7 +105,7 @@ pub(super) fn emit_nodes(
                     return Err(PdfExportError::SceneCycle);
                 }
                 let shape = match ctx.pool.get(id) {
-                    Some(s) if s.visible => s.clone(),
+                    Some(s) if s.visible => s,
                     _ => {
                         stack.pop();
                         continue;
@@ -100,8 +119,15 @@ pub(super) fn emit_nodes(
                 }
                 active.insert(id);
 
-                let eff = ctx.modifiers.effective_local(&shape);
-                let local = local_matrix(&eff);
+                let eff = ctx.modifiers.effective_local(shape);
+                let local = stack[frame_index].deferred_transform * local_matrix(&eff);
+                if transform_only_container(shape, ctx.framing) {
+                    stack[frame_index].deferred_transform = local;
+                    stack[frame_index].scopes = Some(OpenScopes::default());
+                    continue;
+                }
+                let shape = shape.clone();
+                stack[frame_index].deferred_transform = Matrix::default();
                 surface.push_transform(&matrix_to_krilla(&local));
 
                 let blend_pushed = push_blend_scope(surface, ctx, shape.blend_mode, id);
@@ -174,6 +200,7 @@ pub(super) fn emit_nodes(
                 }
 
                 stack[frame_index].scopes = Some(OpenScopes {
+                    transform: true,
                     clip: clip_pushed,
                     opacity: opacity_pushed,
                     isolated: isolated_pushed,
@@ -187,7 +214,7 @@ pub(super) fn emit_nodes(
             if stack[frame_index].next_child < children.len() {
                 let child = children[stack[frame_index].next_child];
                 stack[frame_index].next_child += 1;
-                stack.push(WalkFrame::new(child));
+                stack.push(WalkFrame::new(child, stack[frame_index].deferred_transform));
                 continue;
             }
 
@@ -212,7 +239,7 @@ fn close_scopes(surface: &mut Surface<'_>, scopes: OpenScopes) {
         surface.pop();
     }
     pop_composition(surface, scopes.opacity, scopes.isolated, scopes.blend);
-    surface.pop();
+    if scopes.transform { surface.pop(); }
 }
 
 fn pop_composition(

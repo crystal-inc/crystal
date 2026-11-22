@@ -1,4 +1,4 @@
-import type { NodeComponents } from '../nodes/types';
+import type { BaseNode, NodeComponents } from '../nodes/types';
 import {
   SceneChangeAccumulator,
   type SceneChangeReader,
@@ -15,8 +15,10 @@ export class RecentChanges {
   // current content; their owner seeds once and disposes on rebind/close.
   private readonly readers = new Set<SceneChangeAccumulator>();
 
-  createReader(): SceneChangeReader {
-    const accumulator = new SceneChangeAccumulator();
+  createReader(
+    previousFor?: ReadonlySet<keyof NodeComponents>,
+  ): SceneChangeReader {
+    const accumulator = new SceneChangeAccumulator(previousFor);
     this.readers.add(accumulator);
     return {
       read: () => accumulator.read(),
@@ -34,15 +36,16 @@ export class RecentChanges {
     this.clearBatch();
   }
 
-  recordChanged(id: string, fullUpdate = false): void {
+  recordChanged(id: string, fullUpdate = false, previous?: BaseNode): void {
     this.changedNodeIds.add(id);
     this.journal.recordChanged(id, fullUpdate);
-    for (const reader of this.readers) reader.recordChanged(id, fullUpdate);
+    for (const reader of this.readers)
+      reader.recordChanged(id, fullUpdate, previous);
   }
 
   /** Hierarchy projection can invalidate a row without a direct node event. */
-  recordFullChange(id: string): void {
-    this.recordChanged(id, true);
+  recordFullChange(id: string, previous: BaseNode): void {
+    this.recordChanged(id, true, previous);
   }
 
   recordTouchedChange(
@@ -50,11 +53,18 @@ export class RecentChanges {
     prefixes: ReadonlySet<keyof NodeComponents> | undefined,
     positionOnly: boolean | undefined,
     fullUpdate: boolean,
+    previous?: BaseNode,
   ): void {
     this.changedNodeIds.add(id);
     this.journal.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
     for (const reader of this.readers)
-      reader.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
+      reader.recordTouchedChange(
+        id,
+        prefixes,
+        positionOnly,
+        fullUpdate,
+        previous,
+      );
   }
 
   /** The per-observer-batch set is independent of every polling journal. */

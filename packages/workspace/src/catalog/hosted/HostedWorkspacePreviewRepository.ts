@@ -10,6 +10,7 @@ import type {
   WorkspacePreviewLease as WireLease,
   WorkspacePreviewManifest as WireManifest,
 } from '@repo/api-contracts';
+import { bytesToBase64 } from '@repo/shared';
 import { workspacePreviewAssetSchema } from '@repo/api-contracts';
 import {
   decodeWorkspacePreviewAssetBytes,
@@ -133,10 +134,8 @@ export class HostedWorkspacePreviewRepository implements WorkspacePreviewReposit
     input: Parameters<WorkspacePreviewRepository['commitGeneration']>[0],
   ) {
     this.active();
-    let binary = '';
-    for (const byte of input.asset.bytes) binary += String.fromCharCode(byte);
     const asset = workspacePreviewAssetSchema.parse({
-      bytesBase64: btoa(binary),
+      bytesBase64: bytesToBase64(input.asset.bytes),
       mimeType: input.asset.mimeType,
     });
     const raw = await this.options.client.commitGeneration({ ...input, asset });

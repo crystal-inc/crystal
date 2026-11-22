@@ -35,6 +35,39 @@ fn settle(s: &mut RenderState) {
 }
 
 #[test]
+fn budgeted_text_batches_group_visible_tiles_including_their_instance_text() {
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ROOT_PARENT;
+    let mut state = fresh();
+    state.set_viewport(0., 0., 1., 256., 128., 1.);
+    let (source, _) = super::text_nodes::testing::five_text_nodes();
+    for id in 1..=24 {
+        let mut node = source.get(1).unwrap().clone();
+        node.id = id;
+        node.x = if id % 2 == 0 { 20. } else { 850. };
+        state.pool.upsert(node);
+    }
+    state.pool.upsert(Shape {
+        id: 30, parent: ROOT_PARENT, kind: Kind::Frame,
+        x: 8192., w: 100., h: 50., ..Default::default()
+    });
+    let mut caption = source.get(1).unwrap().clone();
+    caption.id = 31;
+    caption.parent = 30;
+    state.pool.upsert(caption);
+    state.pool.upsert(Shape {
+        id: 32, parent: ROOT_PARENT, kind: Kind::Instance,
+        w: 100., h: 50., instance_variant: Some(30), ..Default::default()
+    });
+    tiles::reindex_grid(&mut state);
+    state.render(16., &InstantClock::new());
+    let ordered = &state.resource_needs.text_candidates.as_ref().unwrap().ordered;
+    let first_ring: std::collections::HashSet<_> = ordered[..13].iter().copied().collect();
+    assert_eq!(first_ring, (2..=24).step_by(2).chain([31]).collect());
+    assert_eq!(ordered.len(), 25);
+}
+
+#[test]
 fn aligned_auto_width_text_keeps_live_hover_drag_and_zoom_after_page_reset() {
     use crate::scene::paint_data::{AutoResize, TextAlign};
     let mut state = fresh();

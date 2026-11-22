@@ -1,32 +1,58 @@
 //! Ordered induced hierarchy of the nodes a tile needs. Ancestors retain their
 //! normal transform/clip/layer scopes; unrelated siblings are never scanned.
 use crate::scene::shapes_pool::ShapesPool;
+use crate::scratch::{scratch_pool, Recycled, Reusable};
 use std::collections::{HashMap, HashSet};
 
+scratch_pool!(VIEWPORT_TREES: PaintTree);
+scratch_pool!(CHILD_ORDER: Vec<(u32, usize, u32)>);
+
+/// Built once per painted tile; its buffers are recycled (`crate::scratch`).
+#[derive(Default)]
 pub(crate) struct PaintTree {
     children: HashMap<u32, std::ops::Range<usize>>,
     ids: Vec<u32>,
 }
 
+impl Reusable for PaintTree {
+    fn reset(&mut self) {
+        self.children.clear();
+        self.ids.clear();
+    }
+    fn retained(&self) -> usize {
+        self.children.capacity().max(self.ids.capacity())
+    }
+}
+
 impl PaintTree {
+    pub(crate) fn for_viewport(relevant: &HashSet<u32>, pool: &ShapesPool) -> Recycled<Self> {
+        let mut tree = VIEWPORT_TREES.acquire();
+        tree.rebuild(relevant, pool);
+        tree
+    }
+
+    #[cfg(test)]
     pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
-        let mut ordered: Vec<_> = relevant
-            .iter()
-            .filter_map(|&id| {
-                let (parent, position) = pool.child_order(id)?;
-                Some((parent, position, id))
-            })
-            .collect();
+        let mut tree = Self::default();
+        tree.rebuild(relevant, pool);
+        tree
+    }
+
+    pub(crate) fn rebuild(&mut self, relevant: &HashSet<u32>, pool: &ShapesPool) {
+        self.reset();
+        let mut ordered = CHILD_ORDER.acquire();
+        ordered.extend(relevant.iter().filter_map(|&id| {
+            let (parent, position) = pool.child_order(id)?;
+            Some((parent, position, id))
+        }));
         // Match the pool's authored sibling order, never hash/ID iteration order.
         ordered.sort_unstable();
-        let mut children = HashMap::new();
-        let mut ids = Vec::with_capacity(ordered.len());
+        self.ids.reserve(ordered.len());
         for siblings in ordered.chunk_by(|a, b| a.0 == b.0) {
-            let start = ids.len();
-            ids.extend(siblings.iter().map(|entry| entry.2));
-            children.insert(siblings[0].0, start..ids.len());
+            let start = self.ids.len();
+            self.ids.extend(siblings.iter().map(|entry| entry.2));
+            self.children.insert(siblings[0].0, start..self.ids.len());
         }
-        Self { children, ids }
     }
 
     pub(crate) fn children_of(&self, parent: u32) -> &[u32] {

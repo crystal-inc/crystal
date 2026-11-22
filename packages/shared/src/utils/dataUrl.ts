@@ -1,3 +1,5 @@
+import { bytesToBase64 } from './bytesToBase64';
+
 /**
  * Decode a `data:` URL body to raw bytes — base64 (`;base64,`) or a
  * percent-encoded text body.
@@ -18,11 +20,7 @@ export type DataUrlDecodeResult =
   | { readonly ok: false; readonly reason: string };
 
 export function encodeImageDataUrl(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
-  }
-  return `data:${detectImageMime(bytes)};base64,${btoa(chunks.join(''))}`;
+  return `data:${detectImageMime(bytes)};base64,${bytesToBase64(bytes)}`;
 }
 
 function detectImageMime(bytes: Uint8Array): string {

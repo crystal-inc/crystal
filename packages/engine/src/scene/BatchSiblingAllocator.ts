@@ -12,6 +12,19 @@ import { createCacheScope } from '@repo/shared';
 import { readHierarchyIndex } from './hierarchyPlacement';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
+import {
+  compareChildEntries,
+  insertChildEntry,
+  sortChildEntries,
+  type ChildOrderEntry,
+} from './childOrder';
+
+/** A parent's sibling group in the open transaction. `shared` while it is
+ *  still the committed index's own array, copied on its first write. */
+interface SiblingGroup {
+  entries: ChildOrderEntry[];
+  shared: boolean;
+}
 
 export class BatchSiblingAllocator {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
@@ -21,6 +34,10 @@ export class BatchSiblingAllocator {
   /** Effective parent of every live node, in store order, including earlier
    *  writes in the open transaction. */
   private readonly readLiveParents: () => ReadonlyMap<string, string | null>;
+  /** True while the open transaction has written no hierarchy yet and the
+   *  committed index is exact — then a parent's committed children ARE its
+   *  live children. */
+  private readonly committedIsLive: () => boolean;
 
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
@@ -32,14 +49,25 @@ export class BatchSiblingAllocator {
 
   private readonly cacheScope = createCacheScope();
 
-  /** One live scan seeds ALL parent groups on first use in a transaction.
-   *  Seeding each parent separately makes a nested import quadratic even when
-   *  every parent has only a handful of children. Mutators maintain the groups
-   *  incrementally; only an explicit reorder needs its own group refreshed. */
+  /** Sibling groups of the open transaction, seeded one of two ways.
+   *
+   *  LAZILY, when the cache is first used before the transaction wrote any
+   *  hierarchy: each parent's group IS the committed index's sorted entries
+   *  until its first write copies the array (no per-child allocation), so a
+   *  single reparent in a large scene costs the children of the parents it
+   *  writes rather than a scan of every node. Every later write reaches the
+   *  cache through `record` / `drop`, which seed the group they touch.
+   *
+   *  By ONE live scan of all parents otherwise (the transaction already moved
+   *  something, or the committed index is not exact). Seeding each parent
+   *  separately from the live store would make a nested import quadratic.
+   *  Mutators maintain the groups incrementally; only an explicit reorder
+   *  needs its own group refreshed. */
   private readonly batchSiblingsTx = this.cacheScope.slot<unknown>(null);
+  private readonly lazySeeding = this.cacheScope.slot(false);
   private readonly batchSiblingsCache = this.cacheScope.map<
     string | null,
-    { id: string; sysIndex: string }[]
+    SiblingGroup
   >();
   private readonly reorderedParents = this.cacheScope.set<string>();
 
@@ -48,11 +76,42 @@ export class BatchSiblingAllocator {
     nodeIndex: NodeIndex,
     openTransaction: () => object | null,
     readLiveParents: () => ReadonlyMap<string, string | null>,
+    committedIsLive: () => boolean = () => false,
   ) {
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
     this.openTransaction = openTransaction;
     this.readLiveParents = readLiveParents;
+    this.committedIsLive = committedIsLive;
+  }
+
+  /** The group of `parentId`, seeded from the committed index on first touch
+   *  while seeding lazily; `undefined` when it has no group yet otherwise. */
+  private groupOf(parentId: string | null): SiblingGroup | undefined {
+    let group = this.batchSiblingsCache.get(parentId);
+    if (!group && this.lazySeeding.current) {
+      group = {
+        // Never written while shared: `writableGroupOf` copies it first.
+        entries: this.nodeIndex.sortedChildEntriesOf(
+          parentId,
+        ) as ChildOrderEntry[],
+        shared: true,
+      };
+      this.batchSiblingsCache.set(parentId, group);
+    }
+    return group;
+  }
+
+  private writableGroupOf(parentId: string | null): ChildOrderEntry[] {
+    let group = this.groupOf(parentId);
+    if (!group) {
+      group = { entries: [], shared: false };
+      this.batchSiblingsCache.set(parentId, group);
+    } else if (group.shared) {
+      group.entries = group.entries.slice();
+      group.shared = false;
+    }
+    return group.entries;
   }
 
   /**
@@ -111,58 +170,57 @@ export class BatchSiblingAllocator {
       index === undefined ||
       index >= siblings.length
     ) {
-      const last = siblings[siblings.length - 1]?.sysIndex;
-      return indexAfter(last ?? null);
+      const last = siblings[siblings.length - 1]?.index;
+      return indexAfter(last || null);
     }
-    const prev = siblings[index - 1]?.sysIndex;
-    const next = siblings[index]?.sysIndex;
-    return indexBetween(prev ?? null, next ?? null);
+    const prev = siblings[index - 1]?.index;
+    const next = siblings[index]?.index;
+    return indexBetween(prev || null, next || null);
   }
 
   /** Sorted siblings reflecting prior writes in this same transaction. */
   private batchSiblingsOf(
     parentId: string | null,
-  ): { id: string; sysIndex: string }[] {
+  ): readonly ChildOrderEntry[] {
     const transaction = this.openTransaction();
+    if (
+      this.batchSiblingsTx.current !== transaction &&
+      this.committedIsLive()
+    ) {
+      this.cacheScope.clear();
+      this.batchSiblingsTx.current = transaction;
+      this.lazySeeding.current = true;
+    }
     if (this.batchSiblingsTx.current !== transaction) {
       this.cacheScope.clear();
       this.batchSiblingsTx.current = transaction;
       for (const [id, parent] of this.readLiveParents()) {
-        let siblings = this.batchSiblingsCache.get(parent);
-        if (!siblings) {
-          siblings = [];
-          this.batchSiblingsCache.set(parent, siblings);
+        let group = this.batchSiblingsCache.get(parent);
+        if (!group) {
+          group = { entries: [], shared: false };
+          this.batchSiblingsCache.set(parent, group);
         }
-        siblings.push({
+        group.entries.push({
           id,
-          sysIndex: readHierarchyIndex(this.yNodes.get(id)) as string,
+          index: readHierarchyIndex(this.yNodes.get(id)) ?? '',
         });
       }
-      for (const siblings of this.batchSiblingsCache.values()) {
-        siblings.sort((a, b) =>
-          a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,
-        );
-      }
-    }
-    let list = this.batchSiblingsCache.get(parentId);
-    if (!list) {
-      list = [];
-      this.batchSiblingsCache.set(parentId, list);
+      for (const group of this.batchSiblingsCache.values())
+        sortChildEntries(group.entries);
     }
     if (parentId !== null && this.reorderedParents.delete(parentId)) {
       // Membership is maintained by record/drop even after invalidation. Only
       // this group's ordering changed, so refresh its entries without scanning
       // every other parent in the scene.
-      for (const entry of list) {
-        entry.sysIndex = readHierarchyIndex(
-          this.yNodes.get(entry.id),
-        ) as string;
+      const list = this.writableGroupOf(parentId);
+      for (let i = 0; i < list.length; i++) {
+        const { id } = list[i]!;
+        list[i] = { id, index: readHierarchyIndex(this.yNodes.get(id)) ?? '' };
       }
-      list.sort((a, b) =>
-        a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,
-      );
+      sortChildEntries(list);
+      return list;
     }
-    return list;
+    return this.groupOf(parentId)?.entries ?? this.writableGroupOf(parentId);
   }
 
   /** True when the batch sibling cache belongs to the CURRENT transaction —
@@ -182,37 +240,27 @@ export class BatchSiblingAllocator {
    *  the initial scan. Invalidated reorders are re-read on next allocation. */
   record(parentId: string | null, id: string, sysIndex: string): void {
     if (!this.isLive()) return;
-    let list = this.batchSiblingsCache.get(parentId);
-    if (!list) {
-      list = [];
-      this.batchSiblingsCache.set(parentId, list);
-    }
+    const list = this.writableGroupOf(parentId);
+    const entry = { id, index: sysIndex };
     if (
       (parentId !== null && this.reorderedParents.has(parentId)) ||
       list.length === 0 ||
-      list[list.length - 1]!.sysIndex < sysIndex
+      compareChildEntries(list[list.length - 1]!, entry) < 0
     ) {
-      list.push({ id, sysIndex });
+      list.push(entry);
       return;
     }
-    let lo = 0;
-    let hi = list.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (list[mid]!.sysIndex < sysIndex) lo = mid + 1;
-      else hi = mid;
-    }
-    list.splice(lo, 0, { id, sysIndex });
+    insertChildEntry(list, entry);
   }
 
   /** Drop `id` from `parentId`'s batch sibling cache entry (a removal or the
    *  source side of a move). No-op when the cache isn't live/seeded. */
   drop(parentId: string | null, id: string): void {
     if (!this.isLive()) return;
-    const list = this.batchSiblingsCache.get(parentId);
-    if (!list) return;
-    const at = list.findIndex((e) => e.id === id);
-    if (at >= 0) list.splice(at, 1);
+    const group = this.groupOf(parentId);
+    if (!group) return;
+    const at = group.entries.findIndex((e) => e.id === id);
+    if (at >= 0) this.writableGroupOf(parentId).splice(at, 1);
   }
 
   /** A reorder rewrites the parent's sys:index chain. Keep membership, but

@@ -21,6 +21,7 @@ import {
   createTauriRenderCoreHost,
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
+import frameReplies from '../../fixtures/frame-commit-reply-rust-pack.json';
 import { inertTextMeasurement } from './_inertTextMeasurement';
 
 const flush = (): Promise<void> =>
@@ -133,7 +134,10 @@ function expectMandatoryTraceEnvelope(records: readonly TraceRecordV2[]): void {
   if (terminal?.kind === 'session-stop') expect(terminal.losses).toEqual([]);
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe('createTauriRenderCoreHost causal frame tracing', () => {
   it('does not attribute an earlier session acknowledgement to a restarted recording', async () => {
@@ -278,17 +282,18 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     host.teardown();
   });
 
-  it('binds a settled input identity through frame_commit and resolves the exact native present', async () => {
+  it.each(['trace', 'e2e'] as const)('binds a settled input to the exact native present in %s', async (mode) => {
+    vi.stubEnv('VITE_E2E', mode === 'e2e' ? 'true' : 'false');
     vi.spyOn(performance, 'now').mockReturnValue(118);
-    const reply = presentedReply(7, 12, 3);
+    const packed = frameReplies.cases.find((entry) => entry.name === 'presented-safe-max')!;
+    const reply = Uint8Array.from(packed.hex.match(/../g)!, (byte) => Number.parseInt(byte, 16));
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
     const { recorder, contexts } = traceHarness();
     const probe = new InputLatencyProbe();
     const host = createTauriRenderCoreHost({
       textMeasurement: inertTextMeasurement(),
       invoke,
-      traceRecorder: recorder,
-      causalContexts: contexts,
+      ...(mode === 'trace' ? { traceRecorder: recorder, causalContexts: contexts } : {}),
       inputLatencyProbe: probe,
     });
     probe.setEnabled(true);
@@ -335,10 +340,13 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
         kind: 'confirmed',
         confirmation: 'presented-frame',
         inputSeq: 7,
-        frameId: 44,
+        frameId: Number.MAX_SAFE_INTEGER,
+        containedInputSeq: 9,
+        demand: 'fresh',
         sceneRevision: 12,
         viewportRevision: 3,
-        nativePresentedAtMs: 6,
+        inputMs: 100,
+        nativePresentedAtMs: 118,
         receiptUpperBoundMs: 18,
         absoluteLatencyEligible: false,
       },

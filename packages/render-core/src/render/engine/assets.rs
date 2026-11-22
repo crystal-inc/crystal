@@ -233,6 +233,7 @@ pub(super) fn decode_referenced_assets(
         &state.animation_clips,
         &state.viewport,
         state.lod_flags.show_labels,
+        state.animation_frame_ms,
     );
     let factor = state.bake_viewport().factor();
     let mut footprints = AssetFootprints::new();
@@ -770,29 +771,7 @@ mod upgrade_budget_tests {
     //! per-frame deadline is spent, leaving the rest for the next call.
 
     use super::upgrade_budget_exhausted;
-    use crate::render::Clock;
-
-    /// Advances by a fixed `step` on every `now_ms()` call — deterministic,
-    /// mirrors the `FakeClock` used by `run_frame`'s own tests.
-    struct FakeClock {
-        t: std::cell::Cell<f64>,
-        step: f64,
-    }
-    impl FakeClock {
-        fn new(step: f64) -> Self {
-            Self {
-                t: std::cell::Cell::new(0.0),
-                step,
-            }
-        }
-    }
-    impl Clock for FakeClock {
-        fn now_ms(&self) -> f64 {
-            let v = self.t.get();
-            self.t.set(v + self.step);
-            v
-        }
-    }
+    use crate::render::{test_fixtures::FakeClock, Clock};
 
     #[test]
     fn first_item_always_proceeds_even_with_zero_budget() {

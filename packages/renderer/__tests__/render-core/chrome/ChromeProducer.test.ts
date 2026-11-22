@@ -96,6 +96,7 @@ import {
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
+  CONTAINER_LABEL_HOVER_ALPHA,
   GRAB_HIT_PADDING,
 } from '../../../src/config';
 import { CONTAINER_NAME_PLACEMENT } from '../../../src/rendering/helpers/containerLabelLayout';
@@ -2633,6 +2634,106 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     return { producer, id, aabb: labelBounds(graph, id).aabb };
   }
 
+  it('accepts reveal records and an animation callback on its public serialize method', () => {
+    const producer = new ChromeProducer(makeContext());
+    const reveals = [{ id: 12, clip: 0.25, opacity: 0.5 }];
+    const animations = vi.fn(() => []);
+    expect(producer.serialize(emptyDirty(), reveals, animations)).toEqual(
+      producer.serialize(emptyDirty(), () => ({ sceneReveals: reveals, animations: [] })),
+    );
+    expect(animations).toHaveBeenCalledOnce();
+    producer.dispose();
+  });
+
+  it('paints and hits a label exposed by enlarging the canvas without a pan', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Far', { x: 600, y: 80, width: 100, height: 50 });
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 100;
+    const producer = new ChromeProducer({ ...makeContext({}, { graph }), canvas }, hitMeasure);
+    const bounds = labelBounds(graph, id).aabb;
+    const point = [bounds.x + 4, bounds.y + 4] as const;
+    expect(producer.build(emptyDirty()).labels).toEqual([]);
+    expect(producer.hitTestLabel(...point)).toBeNull();
+    canvas.width = 800;
+    expect(producer.build({ ...emptyDirty(), viewport: true }).labels.map(({ text }) => text)).toEqual(['Far']);
+    expect(producer.hitTestLabel(...point)).toBe(id);
+    producer.dispose();
+  });
+
+  it('changes the painted and hittable collision winner with selection and work priority', () => {
+    const graph = createStandaloneSceneGraph();
+    const large = addFrame(graph, 'Large', {
+      x: 0,
+      y: 100,
+      width: 200,
+      height: 200,
+    });
+    const small = addFrame(graph, 'Small', {
+      x: 0,
+      y: 100,
+      width: 100,
+      height: 40,
+    });
+    const opts: ContextOptions = { graph, selection: nodeSelection(new Set()) };
+    const producer = new ChromeProducer(makeContext({}, opts), hitMeasure);
+    const { aabb } = labelBounds(graph, large);
+    const hit = () =>
+      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2);
+    const names = (dirty: DirtyFlags) =>
+      producer
+        .build(dirty)
+        .labels.filter((label) => label.fitBasedVisibility)
+        .map((label) => label.text);
+    try {
+      expect(names(emptyDirty())).toEqual(['Large']);
+      expect(hit()).toBe(large);
+      opts.selection = nodeSelection(new Set([small]));
+      expect(hit()).toBe(small);
+      expect(
+        names({ ...emptyDirty(), selection: true, isEmpty: false }),
+      ).toEqual(['Small']);
+      producer.setWorkingFrames([large]);
+      expect(hit()).toBe(large);
+      expect(names(emptyDirty())).toEqual(['Large']);
+      producer.setWorkingFrames([]);
+      expect(hit()).toBe(small);
+      expect(names(emptyDirty())).toEqual(['Small']);
+    } finally {
+      producer.dispose();
+    }
+  });
+
+  it('restyles a marker-only frame on hover without emitting a blank name', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'Frame', {
+      x: 0,
+      y: 50,
+      width: 9,
+      height: 20,
+    });
+    const opts: ContextOptions = { graph, selection: nodeSelection(new Set()) };
+    const producer = new ChromeProducer(makeContext({}, opts), hitMeasure);
+    try {
+      producer.setWorkingFrames([frame]);
+      expect(producer.build(emptyDirty()).labels).toEqual([]);
+      expect(producer.readWorkingIndicator(frame)?.opacity).toBe(1);
+      opts.selection = {
+        ...opts.selection!,
+        hoveredTarget: { kind: 'node', nodeId: frame },
+      };
+      expect(
+        producer.build({ ...emptyDirty(), selection: true, isEmpty: false })
+          .labels,
+      ).toEqual([]);
+      expect(producer.readWorkingIndicator(frame)?.opacity).toBe(
+        CONTAINER_LABEL_HOVER_ALPHA,
+      );
+    } finally {
+      producer.dispose();
+    }
+  });
+
   it('selects the frame when the click lands on its name text', () => {
     const { producer, id, aabb } = producerWithFrame();
     expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(
@@ -3054,6 +3155,53 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     producer.dispose();
   });
 
+  it.each(['committed', 'overlay'] as const)(
+    'reuses the latest %s label position between release hit testing and paint',
+    (source) => {
+      const graph = createStandaloneSceneGraph();
+      const id = addFrame(graph, 'Moving', {
+        x: 0,
+        y: 0,
+        width: 280,
+        height: 100,
+      });
+      const context = makeContext({}, { graph });
+      const producer = new ChromeProducer(context);
+      const original = producer.build(emptyDirty()).labels;
+      const overlay = context.localScene.forOwner('drag');
+      const dirty: DirtyFlags = {
+        ...emptyDirty(),
+        isEmpty: false,
+        nodes: new Set([id]),
+        ...(source === 'overlay'
+          ? { overlayOnlyNodes: new Set([id]) }
+          : {
+              transformPositionOnly: new Map([[id, true]]),
+              nodeTouches: new Map([
+                [id, new Set<keyof NodeComponents>(['transform'])],
+              ]),
+            }),
+      };
+      if (source === 'overlay') {
+        overlay.overrideNode(id, { transform: { x: 180 } });
+      } else {
+        graph.updateComponent(id, 'transform', { x: 180 });
+      }
+
+      const preparation = vi.spyOn(ContainerLabelPreparation.prototype, 'read');
+      producer.hitTestLabel(0, 0);
+      const hitSource = preparation.mock.results.at(-1)?.value;
+      const moved = producer.build(dirty).labels;
+      expect(preparation.mock.results.at(-1)?.value).toBe(hitSource);
+      preparation.mockRestore();
+      expect(moved).not.toEqual(original);
+      const fresh = new ChromeProducer(context);
+      expect(moved).toEqual(fresh.build().labels);
+      fresh.dispose();
+      producer.dispose();
+    },
+  );
+
   it('rebuilds on a scale change, a transform touch, and a selection change', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
@@ -3302,6 +3450,38 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
     spy.mockRestore();
   });
 
+  it('does not walk a grid-free page when nodes without grids arrive, and does when one with a grid does', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'plain', { x: 0, y: 0, width: 200, height: 100 });
+    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    producer.build(emptyDirty());
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // A paste: new nodes, reported as whole updates (no touched keys).
+    const pasted = ['a', 'b', 'c'].map((name, index) =>
+      addFrame(graph, name, { x: index * 300, y: 0, width: 200, height: 100 }),
+    );
+    producer.build({ ...emptyDirty(), isEmpty: false, nodes: new Set(pasted) });
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // One arriving node carries a grid: the walk runs and finds it.
+    const gridded = addGridFrame(
+      graph,
+      { x: 0, y: 300, width: 200, height: 100 },
+      { count: 1, size: 40, gutter: 0 },
+    );
+    expect(
+      producer.build({
+        ...emptyDirty(),
+        isEmpty: false,
+        nodes: new Set([gridded]),
+      }).layoutGrids,
+    ).toHaveLength(1);
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+
   it('DOES re-invoke the grid collector on a presence frame when the scene has grids (bands follow a drag)', () => {
     const graph = createStandaloneSceneGraph();
     addGridFrame(
@@ -3367,6 +3547,21 @@ describe('ContainerLabelPreparation source lifetime', () => {
     expect(preparation.read()).not.toBe(renamed);
     preparation.dispose();
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('prepares a frame ghost replacing a committed shape in its original position', () => {
+    const graph = createStandaloneSceneGraph();
+    const shape = createTestNode('rect');
+    graph.addNode(shape);
+    const context = makeContext({}, { graph });
+    const owner = context.localScene.forOwner('label-preview');
+    const preparation = new ContainerLabelPreparation(context);
+    expect(preparation.read().labels).toHaveLength(0);
+    owner.addGhost({ ...createTestNode('frame'), id: shape.id, name: 'Preview' }, null);
+    expect(preparation.read().labels.map(({ node }) => node.name)).toEqual(['Preview']);
+    owner.clear();
+    expect(preparation.read().labels).toHaveLength(0);
+    preparation.dispose();
   });
 
   it('rebinds component subscriptions and page identity before reusing preparation', () => {
@@ -3864,11 +4059,14 @@ describe('ChromeProducer — layout-grid source presence', () => {
       graph.removeNode(node.id);
       expect(producer.build(gridSourceDirty(node.id)).layoutGrids).toEqual([]);
 
-      // Each conservative fallback rebuilds even with no visible source.
+      // On a page with no grid, a record for a node that carries none cannot
+      // produce one: it is not a reason to walk the page.
       producer.build(gridSourceDirty('unknown', []));
+      expect(spy).toHaveBeenCalledTimes(3);
+      // A whole-scene resync and an unknown dirty set still rebuild.
       producer.build(gridSourceDirty(ALL_SENTINEL, ['fills']));
       producer.build();
-      expect(spy).toHaveBeenCalledTimes(6);
+      expect(spy).toHaveBeenCalledTimes(5);
     } finally {
       producer.dispose();
       spy.mockRestore();
@@ -3966,6 +4164,7 @@ describe('ChromeProducer terminal cleanup', () => {
         'selected-component',
         'label-local',
         'label-component',
+        'label-feed',
       ].map((label, index) =>
         vi.fn(() => {
           order.push(label);
@@ -3990,7 +4189,7 @@ describe('ChromeProducer terminal cleanup', () => {
       let localSubscriptions = 0;
       const subscription = vi
         .spyOn(context.localScene, 'subscribe')
-        .mockImplementation(() => stops[localSubscriptions++ === 0 ? 0 : 2]!);
+        .mockImplementation(() => stops[[0, 2, 4][localSubscriptions++]!]!);
       const producer = new ChromeProducer(context);
       const fontStop = vi.fn(() => {
         order.push('font');
@@ -4035,6 +4234,7 @@ describe('ChromeProducer terminal cleanup', () => {
           'selected-component',
           'label-local',
           'label-component',
+          'label-feed',
           'font',
         ]);
         for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);

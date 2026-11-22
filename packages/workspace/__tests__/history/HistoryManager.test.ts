@@ -181,6 +181,23 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(store.get(node, 'x')).toBe(2);
   });
 
+  it('undoes one atomic resize even when layout outlasts the typing capture window', () => {
+    const { manager, store, now } = setup();
+    store.write(user, () => store.create(node, { width: 100, height: 80 }));
+    manager.stopCapturing();
+    const resize = { kind: 'local', label: 'Resize' };
+    const scope = manager.beginScope('Resize', resize);
+    store.write(resize, () => store.set(node, 'width', 240));
+    now.value += 1_000;
+    store.write(resize, () => store.set(node, 'height', 120));
+    manager.commitScope(scope);
+    expect(manager.undoDepth).toBe(2);
+    manager.undo(store);
+    expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([100, 80]);
+    manager.redo(store);
+    expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([240, 120]);
+  });
+
   it('coalesces writes inside the capture window unless capturing stopped', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node));

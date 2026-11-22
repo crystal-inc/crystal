@@ -42,6 +42,22 @@ function createStore(previews: TokenPreviewStore) {
 }
 
 describe('TokenPreviewStore', () => {
+  it('reuses independent canonical reads across drafts and replaces them on canonical edits', () => {
+    const previews = new TokenPreviewStore();
+    const { store, doc } = createStore(previews);
+    const id = tokenId('size');
+    store.setToken('set', id, numberToken(id, 'size', '4'));
+    const read = () => store.getResolutionSnapshot({ previewSelection: { kind: 'canonical' } });
+    const original = read();
+    previews.forOwner(Symbol('gesture')).set(numberToken(id, 'size', '9'));
+    expect(read()).toBe(original);
+    store.setToken('set', id, numberToken(id, 'size', '8'));
+    expect(read()).not.toBe(original);
+    expect(read().flatContext.get('size')?.value).toEqual({ type: 'number', source: '8' });
+    store.destroy();
+    doc.destroy();
+  });
+
   it('resolves canonical or only one owner without admitting another owner dependency', () => {
     const previews = new TokenPreviewStore();
     const { store } = createStore(previews);

@@ -172,6 +172,27 @@ describe.each(backends)('%s program registry', (_name, open) => {
     destroy();
   });
 
+  it('version moves with every change, a local write before it publishes', () => {
+    const { registry, writeRaw, destroy } = open();
+    const seen: number[] = [];
+    registry.subscribe(() => seen.push(registry.version));
+    const start = registry.version;
+    registry.upsert(fill);
+    const afterUpsert = registry.version;
+    expect(afterUpsert).toBeGreaterThan(start);
+    writeRaw('p3', { name: 'Peer' });
+    expect(registry.version).toBeGreaterThan(afterUpsert);
+    const beforeRemove = registry.version;
+    registry.remove('p1');
+    expect(registry.version).toBeGreaterThan(beforeRemove);
+    const settled = registry.version;
+    registry.remove('missing');
+    expect(registry.version).toBe(settled);
+    // Every listener already sees the version of the change it hears about.
+    expect(seen).toEqual([afterUpsert, beforeRemove, settled]);
+    destroy();
+  });
+
   it('finds a definition by its source hash', () => {
     const { registry, destroy } = open();
     registry.upsert(fill);
@@ -212,6 +233,57 @@ describe('concurrent upserts on the yjs registry', () => {
     expect([a, b]).toContainEqual(onA);
     regA.destroy();
     regB.destroy();
+  });
+});
+
+describe('compact registry version', () => {
+  it('invalidates readers inside a transaction for each write and ignores unrelated entities', () => {
+    const compact = new CompactDocument();
+    const registry = new CompactProgramRegistry(compact, 'origin');
+    try {
+      compact.transact('outer', () => {
+        let previous = registry.version;
+        for (const name of ['First', 'Second']) {
+          registry.upsert({ ...fill, name });
+          expect(registry.version).toBeGreaterThan(previous);
+          expect(registry.get(fill.id)?.name).toBe(name);
+          previous = registry.version;
+        }
+        registry.remove(fill.id);
+        expect(registry.version).toBeGreaterThan(previous);
+      });
+      const settled = registry.version;
+      compact.transact('other', () => compact.create('page', 'page-1', { name: 'Page' }));
+      expect(registry.version).toBe(settled);
+    } finally {
+      registry.destroy();
+      compact.destroy();
+    }
+  });
+});
+
+describe('yjs registry version', () => {
+  it('moves inside an open transaction and before any observer runs', () => {
+    const ydoc = new Y.Doc();
+    const root = ydoc.getMap<Y.Map<unknown>>('programs');
+    // An observer registered BEFORE the registry still reads the new version.
+    const observed: number[] = [];
+    let registry: YjsProgramRegistry | null = null;
+    root.observeDeep(() => observed.push(registry!.version));
+    registry = new YjsProgramRegistry(ydoc, root, 'origin');
+    ydoc.transact(() => {
+      const before = registry!.version;
+      registry!.upsert(fill);
+      expect(registry!.version).toBeGreaterThan(before);
+    });
+    const peerBefore = registry.version;
+    ydoc.transact(() => root.set('p9', new Y.Map()), 'peer');
+    expect(observed.at(-1)).toBeGreaterThan(peerBefore);
+    const other = registry.version;
+    ydoc.transact(() => ydoc.getMap('elsewhere').set('k', 1));
+    expect(registry.version).toBe(other);
+    registry.destroy();
+    ydoc.destroy();
   });
 });
 

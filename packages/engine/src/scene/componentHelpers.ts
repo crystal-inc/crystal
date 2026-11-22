@@ -54,21 +54,39 @@ export function isInsideComponentByLookup(
   getNode: NodeLookup,
   getParentId: ParentIdLookup = (id) => getNode(id)?.parentId,
 ): boolean {
-  const visited = new Set<string>();
-  let parentId = getParentId(nodeId);
-  while (parentId !== null && parentId !== undefined) {
-    if (visited.has(parentId)) return false;
-    visited.add(parentId);
-    const parent = getNode(parentId);
-    if (!parent) return false;
-    if (
-      hasComponent(parent, 'componentSet') ||
-      hasComponent(parent, 'componentVariant')
-    )
-      return true;
-    parentId = getParentId(parentId);
+  const parentId = getParentId(nodeId);
+  return parentId != null && isInComponentDefinitionByLookup(parentId, getNode, getParentId);
+}
+
+/** Includes the node itself. A caller scanning one unchanged graph may share ancestry results. */
+export function isInComponentDefinitionByLookup(
+  nodeId: string,
+  getNode: NodeLookup,
+  getParentId: ParentIdLookup,
+  memo?: Map<string, boolean>,
+): boolean {
+  const cached = memo?.get(nodeId);
+  if (cached !== undefined) return cached;
+  const path = new Set<string>();
+  let current: string | null | undefined = nodeId;
+  let inside = false;
+  while (current != null && !path.has(current)) {
+    const known = memo?.get(current);
+    if (known !== undefined) {
+      inside = known;
+      break;
+    }
+    path.add(current);
+    const node = getNode(current);
+    if (!node) break;
+    if (hasComponent(node, 'componentSet') || hasComponent(node, 'componentVariant')) {
+      inside = true;
+      break;
+    }
+    current = getParentId(current);
   }
-  return false;
+  if (memo) for (const id of path) memo.set(id, inside);
+  return inside;
 }
 
 export function isValidInstanceParent(

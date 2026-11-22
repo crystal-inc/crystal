@@ -146,8 +146,8 @@ export function AiChatInput({
           readNodeLabel,
         ),
       markSubmitted: () => localEditorRef.current?.markSubmitted(),
-      insertAttachments: (files, position) =>
-        localEditorRef.current?.insertAttachments(files, position),
+      insertAttachments: (files) =>
+        localEditorRef.current?.insertAttachments(files),
       removeAttachment: (id) =>
         localEditorRef.current?.removeAttachment(id) ?? false,
     }),

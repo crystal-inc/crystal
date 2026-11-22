@@ -17,6 +17,7 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
+use crate::scratch::{scratch_pool, Recycled, Reusable};
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
 use super::cull::is_subpixel_leaf;
@@ -24,7 +25,7 @@ use super::walk::{paint_subtree, ActivePath, PaintWalkError};
 use super::PaintPass;
 
 pub(crate) struct ViewportPaintPlan {
-    tree: super::tree::PaintTree,
+    tree: Recycled<super::tree::PaintTree>,
     /// World-space padding matching the admitted blur sampling region.
     pub(crate) sampling_outset: f32,
     retained: std::cell::RefCell<super::retained::RetainedProgramCache>,
@@ -34,11 +35,33 @@ pub(crate) struct ViewportPaintPlan {
 impl ViewportPaintPlan {
     pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
         Self {
-            tree: super::tree::PaintTree::new(relevant, pool),
+            tree: super::tree::PaintTree::for_viewport(relevant, pool),
             sampling_outset: 0.,
             retained: Default::default(),
             painted_reveal: std::cell::Cell::new(false),
         }
+    }
+
+    /// The plan groups children in authored order. Look up the sibling slot
+    /// without retaining a second copy of the entire viewport membership set.
+    pub(crate) fn contains(&self, id: u32, pool: &ShapesPool) -> bool {
+        let Some((parent, order)) = pool.child_order(id) else {
+            return false;
+        };
+        self.tree.children_of(parent).binary_search_by_key(&order, |&child| {
+            pool.child_order(child).expect("current paint tree").1
+        }).is_ok()
+    }
+
+    /// See `RetainedProgramCache::keep_across_edit`.
+    pub(crate) fn keep_across_edit(&mut self, previous: u64, current: u64, ids: impl IntoIterator<Item = u32>) {
+        self.retained.get_mut().keep_across_edit(previous, current, ids);
+    }
+
+    /// Replace `older` for the same viewport owner. Its traversal is rebuilt
+    /// here; its recorded bodies are reused where their inputs are unchanged.
+    pub(crate) fn adopt_retained(&mut self, older: Self) {
+        self.retained.get_mut().adopt(older.retained.into_inner());
     }
 
     /// What these nodes draw changed — new paragraphs for a text node — while
@@ -53,10 +76,29 @@ impl ViewportPaintPlan {
 /// the induced tree is CPU work proportional to the relevant set, so resumable
 /// painting keeps this plan across slices instead of rebuilding it per frame.
 pub(crate) struct RegionPaintPlan {
+    buffers: Recycled<RegionPlanBuffers>,
+}
+
+#[derive(Default)]
+struct RegionPlanBuffers {
     tree: super::tree::PaintTree,
     ancestors: Vec<RegionAncestor>,
     units: Vec<RegionPaintUnit>,
 }
+
+impl Reusable for RegionPlanBuffers {
+    fn reset(&mut self) {
+        self.tree.reset();
+        self.ancestors.clear();
+        self.units.clear();
+    }
+    fn retained(&self) -> usize {
+        self.tree.retained().max(self.ancestors.capacity()).max(self.units.capacity())
+    }
+}
+
+scratch_pool!(REGION_PLANS: RegionPlanBuffers);
+scratch_pool!(REGION_PENDING: Vec<(u32, Option<usize>)>);
 
 struct RegionPaintUnit {
     ancestor: Option<usize>,
@@ -70,15 +112,11 @@ struct RegionAncestor {
 
 impl RegionPaintPlan {
     pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
-        let tree = super::tree::PaintTree::new(relevant, pool);
-        let mut ancestors = Vec::new();
-        let mut units = Vec::new();
-        let mut pending: Vec<_> = tree
-            .children_of(ROOT_PARENT)
-            .iter()
-            .rev()
-            .map(|&id| (id, None))
-            .collect();
+        let mut buffers = REGION_PLANS.acquire();
+        let RegionPlanBuffers { tree, ancestors, units } = &mut *buffers;
+        tree.rebuild(relevant, pool);
+        let mut pending = REGION_PENDING.acquire();
+        pending.extend(tree.children_of(ROOT_PARENT).iter().rev().map(|&id| (id, None)));
         while let Some((id, ancestor)) = pending.pop() {
             let children = tree.children_of(id);
             if !region_container_is_sliceable(pool, id, children) {
@@ -101,21 +139,17 @@ impl RegionPaintPlan {
                     .map(|&child| (child, Some(next_ancestor))),
             );
         }
-        Self {
-            tree,
-            ancestors,
-            units,
-        }
+        Self { buffers }
     }
 
     pub(crate) fn unit_count(&self) -> usize {
-        self.units.len()
+        self.buffers.units.len()
     }
 
     fn write_ancestors(&self, mut ancestor: Option<usize>, output: &mut Vec<u32>) {
         output.clear();
         while let Some(index) = ancestor {
-            let entry = &self.ancestors[index];
+            let entry = &self.buffers.ancestors[index];
             output.push(entry.id);
             ancestor = entry.parent;
         }
@@ -382,7 +416,7 @@ fn paint_region_root_slice_inner(
     canvas.scale((factor, factor));
 
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
@@ -421,7 +455,7 @@ fn paint_region_root_slice_inner(
         paint_slice_guides: true,
         images,
         instances,
-        relevant: plan.map(|plan| &plan.tree),
+        relevant: plan.map(|plan| &plan.buffers.tree),
         text_layout,
         programs,
         // PATH GEOMETRY LOD (8c.3): derive the world-space doubled-area threshold
@@ -444,7 +478,7 @@ fn paint_region_root_slice_inner(
     let identity = Matrix::new_identity();
     let unit_count = plan.map_or_else(
         || pool.children_of(ROOT_PARENT).len(),
-        |plan| plan.units.len(),
+        |plan| plan.buffers.units.len(),
     );
     let start = unit_range.start.min(unit_count);
     let end = unit_range.end.min(unit_count).max(start);
@@ -467,14 +501,14 @@ fn paint_region_root_slice_inner(
     // completed subtree removes the ids it inserted. Reusing its allocation
     // avoids one HashSet allocation per root (thousands for flat documents).
     let mut active = ActivePath::default();
-    let mut ancestor_ids = Vec::new();
+    let mut ancestor_ids = crate::scratch::ID_VECS.acquire();
     for index in start..end {
         // The cursor represents consumed authored-order work, including units
         // that culling can prove need no pixels. Advance before any early skip
         // so an all-subpixel slice still makes forward progress.
         next = index + 1;
         let root = if let Some(plan) = plan {
-            let unit = &plan.units[index];
+            let unit = &plan.buffers.units[index];
             plan.write_ancestors(unit.ancestor, &mut ancestor_ids);
             unit.target
         } else {
@@ -485,7 +519,7 @@ fn paint_region_root_slice_inner(
         // `paint_subtree`: a root-level leaf below one device pixel is dropped
         // before it's visited.
         if let Some(root_shape) = pool.get(root) {
-            if is_subpixel_leaf(root_shape, pool, factor) {
+            if is_subpixel_leaf(root_shape, pool, factor, modifiers, text_layout) {
                 continue;
             }
         }
@@ -520,7 +554,7 @@ fn paint_region_unit(
 /// generations. The ordinary paint walk still owns all clip, blend, opacity,
 /// instance, image, and text semantics.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_viewport<const CANONICAL: bool>(
+pub(crate) fn paint_viewport(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -532,57 +566,13 @@ pub(crate) fn paint_viewport<const CANONICAL: bool>(
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
+    reveal: Option<&super::SceneRevealPlan>,
 ) {
-    paint_viewport_impl::<CANONICAL>(
-        canvas,
-        pool,
-        modifiers,
-        viewport,
-        images,
-        instances,
-        text_layout,
-        programs,
-        lod,
-        fast_mode,
-        plan,
-        &[],
-        true,
-    );
-}
-
-/// Screen-only presentation. Canonical tiles and captures never enter this path.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_viewport_revealed(
-    canvas: &Canvas,
-    pool: &ShapesPool,
-    modifiers: &Modifiers,
-    viewport: &Viewport,
-    images: &dyn ImageProvider,
-    instances: &dyn InstanceProvider,
-    text_layout: &dyn TextLayoutProvider,
-    programs: &dyn ProgramProvider,
-    lod: LodFlags,
-    fast_mode: bool,
-    plan: &ViewportPaintPlan,
-    scene_reveals: &[crate::scene::chrome_state::ChromeSceneReveal],
-) {
-    // A fresh viewport plan can be a single step of a pan or zoom. Compile
-    // retained commands only after the same geometry and viewport recur.
-    let reuse_plan = plan.painted_reveal.get();
-    paint_viewport_impl::<false>(
-        canvas,
-        pool,
-        modifiers,
-        viewport,
-        images,
-        instances,
-        text_layout,
-        programs,
-        lod,
-        fast_mode,
-        plan,
-        scene_reveals,
-        reuse_plan,
+    // Compile a reveal’s retained commands after its viewport plan recurs.
+    let retained = reveal.is_none() || plan.painted_reveal.replace(true);
+    paint_viewport_impl(
+        canvas, pool, modifiers, viewport, images, instances, text_layout, programs,
+        lod, fast_mode, plan, reveal, retained,
     );
 }
 
@@ -600,8 +590,9 @@ pub(crate) fn paint_viewport_oracle(
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
+    reveal: Option<&super::SceneRevealPlan>,
 ) {
-    paint_viewport_impl::<false>(
+    paint_viewport_impl(
         canvas,
         pool,
         modifiers,
@@ -613,13 +604,13 @@ pub(crate) fn paint_viewport_oracle(
         lod,
         fast_mode,
         plan,
-        &[],
+        reveal,
         false,
     );
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn paint_viewport_impl<const CANONICAL: bool>(
+fn paint_viewport_impl(
     canvas: &Canvas,
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -631,15 +622,12 @@ pub(super) fn paint_viewport_impl<const CANONICAL: bool>(
     lod: LodFlags,
     fast_mode: bool,
     plan: &ViewportPaintPlan,
-    scene_reveals: &[crate::scene::chrome_state::ChromeSceneReveal],
+    scene_reveals: Option<&super::SceneRevealPlan>,
     retained: bool,
 ) {
     let factor = viewport.factor();
     if factor <= 0.0 {
         return;
-    }
-    if !scene_reveals.is_empty() {
-        plan.painted_reveal.set(true);
     }
     let world = Rect::from_xywh(
         -viewport.tx,
@@ -647,11 +635,7 @@ pub(super) fn paint_viewport_impl<const CANONICAL: bool>(
         viewport.surface_w / factor,
         viewport.surface_h / factor,
     )
-    .with_outset(if CANONICAL {
-        (plan.sampling_outset, plan.sampling_outset)
-    } else {
-        (0., 0.)
-    });
+    .with_outset((plan.sampling_outset, plan.sampling_outset));
     let draw_start = crate::metrics::now();
     let pass = PaintPass {
         scene_reveals,
@@ -659,7 +643,7 @@ pub(super) fn paint_viewport_impl<const CANONICAL: bool>(
         modifiers,
         tile_world: world,
         factor,
-        blur_sigma_cap: if CANONICAL && plan.sampling_outset > 0. {
+        blur_sigma_cap: if plan.sampling_outset > 0. {
             plan.sampling_outset / 3.
         } else {
             f32::INFINITY
@@ -692,7 +676,7 @@ pub(super) fn paint_viewport_impl<const CANONICAL: bool>(
     let mut active = ActivePath::default();
     for &root in roots {
         if let Some(root_shape) = pool.get(root) {
-            if is_subpixel_leaf(root_shape, pool, factor) {
+            if is_subpixel_leaf(root_shape, pool, factor, modifiers, text_layout) {
                 continue;
             }
         }
@@ -740,7 +724,7 @@ pub fn snapshot_variant(
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         // A snapshot has no tile cell — the variant's whole content is wanted,
@@ -822,7 +806,7 @@ pub fn bake_program_effect_content(
     };
     let eff = modifiers.effective_local(shape);
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
@@ -846,7 +830,7 @@ pub fn bake_program_effect_content(
         canvas,
         &pass,
         id,
-        &eff,
+        &crate::render::transform::local_matrix(&eff),
         world,
         extent,
         density,
@@ -1107,7 +1091,7 @@ fn try_paint_root_slice_scope(
     scope: super::walk::RootPaintScope,
 ) -> Result<Option<skia_safe::Paint>, PaintWalkError> {
     let pass = PaintPass {
-        scene_reveals: &[],
+        scene_reveals: None,
         pool,
         modifiers,
         // The whole subtree is wanted — no tile cell to cull against.
@@ -1186,7 +1170,7 @@ fn paint_filtered_units(
     use super::filtered::{Preparation, UnitScope};
     use crate::render::effects::executor::Admission;
     let identity = Matrix::new_identity();
-    let mut ancestors = Vec::new();
+    let mut ancestors = crate::scratch::ID_VECS.acquire();
     let mut active = ActivePath::default();
     let mut next = range.start;
     let cost_start = super::save_layer_count();
@@ -1209,7 +1193,7 @@ fn paint_filtered_units(
                 break;
             }
             let id = if let Some(plan) = plan {
-                let unit = &plan.units[cursor];
+                let unit = &plan.buffers.units[cursor];
                 plan.write_ancestors(unit.ancestor, &mut ancestors);
                 unit.target
             } else {
@@ -1219,7 +1203,7 @@ fn paint_filtered_units(
             if pass
                 .pool
                 .get(id)
-                .is_some_and(|s| is_subpixel_leaf(s, pass.pool, pass.factor))
+                .is_some_and(|s| is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout))
             {
                 if !sources.is_empty() {
                     break;

@@ -6,7 +6,7 @@ import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
 import type { HostedDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
 import type { LocalAgentEditorWorkObservation, LocalAgentEditorResult } from '@repo/api-contracts/local-ai/helper';
-import { sha256 } from '@repo/shared';
+import { bytesToBase64, measureDevWork, sha256 } from '@repo/shared';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   attachLocalAgentDocument,
@@ -14,6 +14,7 @@ import {
 } from './localAgentDocumentBridge';
 import {
   createLocalAgentEditorRequestHandler,
+  retainLocalAgentEditorWork,
   type LocalAgentEditorRequestHandler,
 } from './editor-requests/handleLocalAgentEditorRequest';
 
@@ -45,13 +46,6 @@ type Registered = {
   status: LocalAgentDocumentStatus;
 };
 
-function encodeImage(bytes: Uint8Array): string {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 8192)
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  return btoa(binary);
-}
-
 type HostedDocumentHandler = (request: HostedDocumentRequest, signal: AbortSignal) => Promise<HostedAgentDocumentResult>;
 
 export function hostedAgentLibraryId(endpoint: string): string {
@@ -76,6 +70,8 @@ export function createLocalAgentDocuments(
     editorRequestHandler?: (
       findDocument: (documentId: string) => WorkspaceDoc | undefined,
     ) => LocalAgentEditorRequestHandler;
+    /** Holds host work the handler relies on (a warm geometry worker) for as long as it is installed. */
+    retainEditorWork?: () => () => void;
   } = {},
 ) {
   const registered = new Map<string, Registered>();
@@ -84,7 +80,7 @@ export function createLocalAgentDocuments(
   const retiredHosts = new WeakSet<LocalAgentHost>();
   const editorRequests = new Map<
     LocalAgentHost,
-    { documents: number; release: () => void }
+    { documents: number; release: () => void; releaseWork?: () => void }
   >();
   // Canonical view ownership, including views constructed before resource registration.
   const editors = new WeakMap<WorkspaceDoc, number>();
@@ -99,6 +95,7 @@ export function createLocalAgentDocuments(
     else
       editorRequests.set(host, {
         documents: 1,
+        releaseWork: options.retainEditorWork?.(),
         release: host.handleEditorRequests(async (request, signal, observe) => {
           const entry = registered.get(request.documentId);
           if (!entry || entry.host !== host || !hasEditor(entry) || entry.libraryId !== request.libraryId)
@@ -125,7 +122,8 @@ export function createLocalAgentDocuments(
               return { op: request.op, head, revision, document: null };
             const projectionStarted = performance.now();
             note({ stage: 'snapshot', state: 'started', execution: 'sync', elapsedMs: 0 });
-            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } = fromWorkspace(entry.doc);
+            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } =
+              measureDevWork('agent.hosted.snapshot-project', () => fromWorkspace(entry.doc));
             const snapshot: Extract<LocalAgentEditorResult, { op: 'hosted-snapshot' }> = {
               op: request.op,
               head,
@@ -169,7 +167,7 @@ export function createLocalAgentDocuments(
               const bytes = await entry.doc.loadImage(request.hash);
               lifetime.throwIfAborted();
               assertCanView();
-              const result: Extract<LocalAgentEditorResult, { op: 'hosted-image' }> = { op: request.op, bytesBase64: bytes ? encodeImage(bytes) : null };
+              const result: Extract<LocalAgentEditorResult, { op: 'hosted-image' }> = { op: request.op, bytesBase64: bytes ? bytesToBase64(bytes) : null };
               note({ stage: 'images', state: 'completed', execution: 'async', elapsedMs: performance.now() - started, byteCount: bytes?.byteLength ?? 0, itemCount: 1 });
               return result;
             } catch (error) {
@@ -191,6 +189,7 @@ export function createLocalAgentDocuments(
       if (!held || --held.documents > 0) return;
       editorRequests.delete(host);
       held.release();
+      held.releaseWork?.();
     };
   };
   const listeners = new Map<string, Set<() => void>>();
@@ -419,4 +418,5 @@ export type LocalAgentDocuments = ReturnType<typeof createLocalAgentDocuments>;
 export const localAgentDocuments: LocalAgentDocuments =
   createLocalAgentDocuments({
     editorRequestHandler: createLocalAgentEditorRequestHandler,
+    retainEditorWork: retainLocalAgentEditorWork,
   });

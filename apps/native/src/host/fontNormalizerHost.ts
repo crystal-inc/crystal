@@ -1,3 +1,4 @@
+import { createSameOriginModuleWorker } from '@repo/product/platform';
 // The app's capture font normalizer: the client, its worker and the wasm, wired together.
 //
 // The worker must never cross origins. In `native:dev` the document is `tauri://localhost`
@@ -21,15 +22,9 @@ const DEV_WORKER_MODULE = './fontNormalizer.worker.ts';
 
 function createFontNormalizerWorker(): Worker {
   if (!import.meta.env.DEV) return new InlineFontNormalizerWorker();
-  const module = new URL(DEV_WORKER_MODULE, import.meta.url).href;
-  // The Blob releases itself once its module has run, as Vite's own inline workers do.
-  const source = URL.createObjectURL(
-    new Blob(
-      [`import ${JSON.stringify(module)}; URL.revokeObjectURL(import.meta.url);`],
-      { type: 'text/javascript' },
-    ),
+  return createSameOriginModuleWorker(
+    new URL(DEV_WORKER_MODULE, import.meta.url),
   );
-  return new Worker(source, { type: 'module' });
 }
 
 async function loadHarfbuzzSubsetWasm(): Promise<ArrayBuffer> {

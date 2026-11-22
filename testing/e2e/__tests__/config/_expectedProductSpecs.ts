@@ -44,6 +44,11 @@ export const NATIVE_GATES = [
   'specs/editor/creation/native-pointer.gate.e2e.ts',
 ] as const;
 
+/** Explicit-only measurement rigs: never part of a suite. */
+export const PERF_GATES = [
+  'specs/editor/perf/canvas-perf.gate.e2e.ts',
+] as const;
+
 export const OPTION_DRAG_DUPLICATION_SPEC =
   'specs/editor/transforms/option-drag-duplication.e2e.ts';
 
@@ -121,6 +126,7 @@ export const ALL_PRODUCT_SPECS = [
   ...TEAMS_SPECS,
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
+  ...PERF_GATES,
   ...RENDERER_SPECS,
   ...AUTH_SPECS,
 ].toSorted();

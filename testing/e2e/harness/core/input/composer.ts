@@ -95,6 +95,11 @@ class ComposedInput implements InputComposer {
   }
 
   wheel(options: WheelOptions): this {
+    if (
+      options.durationMs !== undefined &&
+      (!Number.isSafeInteger(options.durationMs) || options.durationMs <= 0)
+    )
+      throw new Error("Wheel duration must be a positive safe integer");
     return this.#append({
       type: "wheel",
       options: Object.freeze({
@@ -106,6 +111,9 @@ class ComposedInput implements InputComposer {
         ...(options.whileHolding === undefined
           ? {}
           : { whileHolding: [...options.whileHolding] }),
+        ...(options.durationMs === undefined
+          ? {}
+          : { durationMs: options.durationMs }),
       }),
     });
   }
@@ -192,7 +200,7 @@ class ComposedInput implements InputComposer {
                   intent.options.deltaY ?? 0,
                 ),
               ],
-              WHEEL_SCROLL_DURATION_MS,
+              intent.options.durationMs ?? WHEEL_SCROLL_DURATION_MS,
             ),
           );
           for (const modifier of modifiers.toReversed()) {

@@ -55,6 +55,8 @@ type FieldType =
   | "u16"
   | "u32"
   | "i32"
+  | "f64"
+  | "f64x8"
   | "f32"
   | "u8x3"
   | "u8x4"
@@ -73,6 +75,8 @@ const TYPE_SIZE: Record<FieldType, number> = {
   u32: 4,
   i32: 4,
   f32: 4,
+  f64: 8,
+  f64x8: 64,
   u8x3: 3,
   u8x4: 4,
   f32x4: 16,
@@ -185,6 +189,8 @@ interface SchemaV2 {
   animationMagic: number;
   animationLimits: Record<string, number>;
   animationLayout: Record<string, Field[]>;
+  animationInstanceFlags: Record<string, number>;
+  animationEasing: Record<string, number>;
   magic: string;
   version: number;
   header: Field[];
@@ -1343,6 +1349,10 @@ function emitAnimationLayout(language: "ts" | "rs"): string {
     constant("ANIMATION_MAGIC", schemaV2.animationMagic, "u32")];
   for (const [name, value] of Object.entries(schemaV2.animationLimits))
     lines.push(constant(`ANIMATION_MAX_${name}`, value));
+  for (const [name, value] of Object.entries(schemaV2.animationInstanceFlags))
+    lines.push(constant(`ANIMATION_INSTANCE_FLAG_${upperSnake(name)}`, value, "u32"));
+  for (const [name, value] of Object.entries(schemaV2.animationEasing))
+    lines.push(constant(`ANIMATION_EASING_${upperSnake(name)}`, value, "u32"));
   for (const [name, fields] of Object.entries(schemaV2.animationLayout)) {
     const record = layout(fields);
     const prefix = `ANIMATION_${upperSnake(name)}`;

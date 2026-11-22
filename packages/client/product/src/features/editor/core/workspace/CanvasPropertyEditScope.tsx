@@ -1,3 +1,4 @@
+import { findScenePage } from '../engine/scenePage';
 import { createContext, use, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -34,9 +35,7 @@ export function CanvasPropertyEditScope({ children }: { children: ReactNode }) {
   const canvas = useOptionalCanvasSession();
   const graph = useSceneGraph();
   if (!canvas || !graph) return children;
-  const page = canvas.document
-    .getPages()
-    .find((page) => page.sceneGraph === graph);
+  const page = findScenePage(canvas.document, graph);
   return (
     <OwnedEditScope
       key={`${canvas.descriptor.viewId}:${page?.id}`}

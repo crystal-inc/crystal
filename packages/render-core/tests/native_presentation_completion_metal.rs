@@ -134,7 +134,7 @@ fn text_preparation_must_finish_before_a_generation_can_be_presented() {
                 "fixture must actually cross a preparation boundary"
             );
             assert_eq!(laid_out, export_fixture::TEXT_COUNT);
-            completion();
+            completion(1.0);
             assert_eq!(
                 host.read_presentation_state()
                     .unwrap()
@@ -220,7 +220,7 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
                     "Full must contain each image, not its placeholder"
                 );
             }
-            completion();
+            completion(1.0);
             assert_eq!(
                 host.read_presentation_state()
                     .unwrap()
@@ -245,14 +245,16 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
     assert_eq!(host.apply_deltas(scene).unwrap(), 0);
     host.set_background(0xffffff, 0, 0).unwrap();
     let initial = step(&host, &frames);
-    initial.completion.expect("resting tiny scene is complete")();
+    initial.completion.expect("resting tiny scene is complete")(1.0);
     let previous = host.read_presentation_state().unwrap();
     assert_eq!(
         previous.presented_scene_generation,
         Some(previous.scene_generation)
     );
 
-    host.set_modifier(node, 5.0, 5.0).unwrap();
+    // Resizing changes the raster. Translating the only root can reuse its
+    // full-quality texture immediately and requires no fidelity restore.
+    host.set_modifier_box(node, 5.0, 5.0, 50.0, 45.0, 8.0, 0.0, false).unwrap();
     let changed = host.read_presentation_state().unwrap();
     assert!(changed.scene_generation > previous.scene_generation);
     let mut partials = 0;
@@ -269,7 +271,7 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
                 partials > 0,
                 "a presence change must engage automatic fast mode"
             );
-            completion();
+            completion(1.0);
             assert_eq!(
                 host.read_presentation_state()
                     .unwrap()
@@ -281,7 +283,7 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
                 .unwrap();
             step(&host, &frames)
                 .completion
-                .expect("unchanged idle frame stays Full")();
+                .expect("unchanged idle frame stays Full")(2.0);
             assert_eq!(
                 host.sample_pixels(0, 0, SIZE, SIZE).unwrap(),
                 first_full,

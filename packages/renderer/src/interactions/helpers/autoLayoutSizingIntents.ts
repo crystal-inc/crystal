@@ -13,7 +13,6 @@ import {
 } from '@repo/engine/operations';
 import {
   resolveInstanceTree,
-  sceneTargetKey,
   type ResolveSceneTargetInput,
   type ResolvedSceneTarget,
   type SceneTarget,
@@ -36,17 +35,14 @@ export type AutoLayoutSizingRead = Omit<ResolveSceneTargetInput, 'target'>;
 function resolvedChildren(
   read: AutoLayoutSizingRead,
   parent: ResolvedSceneTarget,
-): ResolvedSceneTarget[] {
+): readonly ResolvedSceneTarget[] {
   const instanceId = parent.rootInstance?.id;
   if (instanceId) {
     const tree = resolveInstanceTree({ ...read, instanceId });
-    return (
-      tree?.layers.filter(
-        (layer) =>
-          layer.parentTarget &&
-          sceneTargetKey(layer.parentTarget) === sceneTargetKey(parent.target),
-      ) ?? []
-    );
+    if (!tree) return [];
+    const hierarchy = tree.hierarchy;
+    const layer = hierarchy.find(parent.target);
+    return layer ? hierarchy.logicalChildrenOf(layer) : [];
   }
   return read.graph.getChildIds(parent.node.id).flatMap((id) => {
     const child = countedResolveSceneTarget({

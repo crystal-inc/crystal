@@ -174,15 +174,16 @@ async function settle(ms = 0): Promise<void> {
 }
 
 /** The idle start, then the worker saying its module has run. */
-async function start(worker: FakeWorker): Promise<void> {
+async function start(worker: FakeWorker, webgl2 = true): Promise<void> {
   await settle(2_000);
-  worker.reply({ type: 'started' });
+  worker.reply({ type: 'ready', webgl2 });
   await settle();
 }
 
 describe('localPagePreviewBaker', () => {
-  it('sends init then bake for every page on start', async () => {
+  it('transfers the snapshot and wasm before scheduling every page on start', async () => {
     const worker = new FakeWorker();
+    const post = vi.spyOn(worker, 'postMessage');
     const { repository } = memoryRepository([
       record(pageA, 'fp-a'),
       record(pageB, 'fp-b', true),
@@ -198,7 +199,7 @@ describe('localPagePreviewBaker', () => {
     await settle(2_000);
     // Nothing is posted before the worker has started.
     expect(worker.posted).toEqual([]);
-    worker.reply({ type: 'started' });
+    worker.reply({ type: 'ready', webgl2: true });
     await settle();
     expect(worker.posted.map((message) => message.type)).toEqual([
       'init',
@@ -206,6 +207,7 @@ describe('localPagePreviewBaker', () => {
     ]);
     const [init] = worker.of('init');
     expect(init!.snapshot.workspaceId).toBe('w1');
+    expect(post).toHaveBeenCalledWith(init, { transfer: [init!.wasm, init!.snapshot.update.buffer] });
     const [bake] = worker.of('bake');
     expect(bake!.pageIds).toEqual([pageA, pageB]);
     // An incomplete record is rendered again: it is sent with no fingerprint.
@@ -225,7 +227,6 @@ describe('localPagePreviewBaker', () => {
       resources: resources(),
     });
     await start(worker);
-    worker.reply({ type: 'ready', webgl2: true });
     worker.posted.length = 0;
 
     addRect(doc, pageB, 0);
@@ -255,7 +256,6 @@ describe('localPagePreviewBaker', () => {
       resources: resources(),
     });
     await start(worker);
-    worker.reply({ type: 'ready', webgl2: true });
     worker.posted.length = 0;
     await doc.atomic('Edit set', () =>
       doc.getPage(pageB)!.sceneGraph.updateComponent('label', 'transform', {
@@ -282,8 +282,7 @@ describe('localPagePreviewBaker', () => {
       resources: resources(),
       createFallbackRenderer: () => ({ render, destroy: async () => {} }),
     });
-    await start(worker);
-    worker.reply({ type: 'ready', webgl2: false });
+    await start(worker, false);
     await settle(10_000);
     render.mockClear();
     await doc.atomic('Edit set', () =>
@@ -321,8 +320,7 @@ describe('localPagePreviewBaker', () => {
         destroy: async () => {},
       }),
     });
-    await start(worker);
-    worker.reply({ type: 'ready', webgl2: false });
+    await start(worker, false);
     worker.posted.length = 0;
     frames.mockClear();
     for (let x = 0; x < 5; x += 1) addRect(doc, pageA, x * 10);
@@ -475,16 +473,19 @@ describe('localPagePreviewBaker', () => {
       incomplete: false,
     }));
     const destroy = vi.fn(async () => {});
+    const assets = resources();
+    const wasm = vi.spyOn(assets, 'loadWasm');
     const baker = localPagePreviewBaker({
       doc,
       ref: REF,
       repository,
       createWorker: () => worker,
-      resources: resources(),
+      resources: assets,
       createFallbackRenderer: () => ({ render, destroy }),
     });
-    await start(worker);
-    worker.reply({ type: 'ready', webgl2: false });
+    await start(worker, false);
+    expect(wasm).not.toHaveBeenCalled();
+    expect(worker.of('init')).toHaveLength(0);
     expect(worker.terminated).toBe(true);
     await settle(10_000);
     expect(render).toHaveBeenCalledTimes(2);
@@ -505,7 +506,7 @@ describe('localPagePreviewBaker', () => {
     expect(destroy).toHaveBeenCalled();
   });
 
-  it('retains only existing pages after a page is deleted', async () => {
+  it.each([true, false])('retains only existing pages after deletion (worker WebGL2 %s)', async (webgl2) => {
     const worker = new FakeWorker();
     const { repository, retained } = memoryRepository([
       record(pageA, 'fp-a'),
@@ -518,7 +519,7 @@ describe('localPagePreviewBaker', () => {
       createWorker: () => worker,
       resources: resources(),
     });
-    await start(worker);
+    await start(worker, webgl2);
     retained.length = 0;
     doc.removePage(pageB);
     await settle();
@@ -675,8 +676,7 @@ describe('localPagePreviewBaker', () => {
       resources: resources(),
       createFallbackRenderer: () => ({ render, destroy: async () => {} }),
     });
-    await start(worker);
-    worker.reply({ type: 'ready', webgl2: false });
+    await start(worker, false);
     await settle(10_000);
     // Page B has nothing on it: only page A is rendered.
     expect(
@@ -739,7 +739,6 @@ describe('localPagePreviewBaker', () => {
       resources: resources(),
     });
     await start(worker);
-    worker.reply({ type: 'ready', webgl2: true });
     worker.posted.length = 0;
     doc.setPageCanvasBackground(pageB, { color: '#112233', pattern: 'plain' });
     await settle(2_600);
@@ -757,7 +756,6 @@ describe('localPagePreviewBaker', () => {
       resources: resources(),
     });
     await start(worker);
-    worker.reply({ type: 'ready', webgl2: true });
     const bakeIncomplete = async (fingerprint: string) => {
       worker.reply({
         type: 'baked',
@@ -792,7 +790,6 @@ describe('localPagePreviewBaker', () => {
       resources: resources(),
     });
     await start(worker);
-    worker.reply({ type: 'ready', webgl2: true });
     const refusedBakes = async () => {
       worker.posted.length = 0;
       worker.reply({

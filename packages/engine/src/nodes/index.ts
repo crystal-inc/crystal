@@ -60,7 +60,7 @@ export {
 export { setIdGenerator, generateId } from '@repo/shared';
 export { roundExtent, roundTransform } from './roundTransform';
 export { normalizeTransformForWrite } from './normalizeTransformForWrite';
-export { cloneNode, clonePaint } from './clone';
+export { cloneNode, cloneNodeSnapshot, clonePaint } from './clone';
 export type { CloneMode } from './cloneMode';
 export {
   parseLineHeight,
@@ -128,6 +128,7 @@ export {
   scanDocFonts,
   scanDocFontUsages,
   scanTextNodeFonts,
+  scanTextDocFonts,
   scanTextNodeFontUsages,
   scanNodesFontUsages,
   type UsedFont,
@@ -162,7 +163,22 @@ export {
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
 } from './text/fontDefaults';
-export { nodeImageKeys, nodeImageSources } from './imageKeys';
+export {
+  nodeImageKeys,
+  nodeImageKeysOfText,
+  nodeImagePaintSources,
+  nodeSurfaceImageSources,
+  nodeSurfaceImageUses,
+  imageBodyUse,
+  type ImageBodyUse,
+  isLinkedImageSource,
+  collectImagePaintSources,
+  visitImagePaintSources,
+  imageOverrideSources,
+  overriddenImageSource,
+  nodeImageSources,
+  type NodeImageScope,
+} from './imageKeys';
 
 export {
   identifyTextFills,
@@ -173,3 +189,7 @@ export {
   mapTextRangeFills,
 } from './text/textFills';
 export type { TextFillRun } from './text/textFills';
+export {
+  TEXT_LAYOUT_FORMAT_KEYS,
+  isTextLayoutFormat,
+} from './text/textLayoutInputs';

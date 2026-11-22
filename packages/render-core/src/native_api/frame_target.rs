@@ -1,12 +1,12 @@
 //! Where a rendered frame lands. The render loop calls `begin_frame` before
-//! `RenderState::render` and `end_frame` after — the ONLY per-frame platform
-//! seam. Two implementors:
-//!   * `OffscreenTarget` (here) — renders into the persistent screen surface
-//!     `RenderState` already holds; `end_frame` flushes the context. Used by the
+//! `RenderState::render`, then `acquire_presentation` and `end_frame` after —
+//! the ONLY per-frame platform seam. Both implementors render into the
+//! persistent screen surface `RenderState` holds:
+//!   * `OffscreenTarget` (here) — `end_frame` flushes the context. Used by the
 //!     tests and any bench-style headless driver.
-//!   * `LayerTarget` (Task 8, `platform::metal`) — swaps a fresh `CAMetalLayer`
-//!     drawable in via `RenderState::swap_screen` each `begin_frame` and presents
-//!     it in `end_frame`.
+//!   * `LayerTarget` (`platform::metal`) — after render, submits the frame and
+//!     takes a `CAMetalLayer` drawable; `end_frame` copies the screen into it and
+//!     presents.
 //!
 //! The trait is deliberately NOT `Send`: the target is constructed ON the render
 //! thread inside the builder closure (a CAMetalLayer-holding target is !Send).
@@ -31,19 +31,32 @@ pub enum FramePresentOutcome {
 
 /// Per-frame surface lifecycle. See the module doc for the two implementors.
 pub trait FrameTarget {
+    /// This target accepts an observer tied to an actual displayed drawable.
+    /// The native scheduler can wait for it before requesting another animation pose.
+    fn observes_display(&self) -> bool {
+        false
+    }
+
     /// Install host-owned capabilities once, using the same device/queue as this
     /// target's Skia context. Per-frame painting stays platform-independent.
     fn initialize_renderer(&mut self, _state: &mut RenderState) {}
 
-    /// Prepare the frame. Return `false` to skip it (e.g. no drawable available
-    /// this instant); the loop then answers read-backs off the current content
-    /// rather than spin. `OffscreenTarget` always returns `true`.
+    /// Prepare the frame. Return `false` to skip it; the loop then answers
+    /// read-backs off the current content rather than spin. Must not wait for
+    /// the display: that belongs in `acquire_presentation`, after the CPU work.
     fn begin_frame(&mut self, ctx: &mut DirectContext, state: &mut RenderState) -> bool;
+
+    /// After `RenderState::render`: submit the frame's GPU work and take where it
+    /// will be shown. `false` = nowhere to show it now; the rendered screen stays
+    /// as it is and the loop's retry presents it.
+    fn acquire_presentation(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+        true
+    }
 
     /// Finish the frame — flush the GPU work and (on-screen) present the drawable.
     fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome;
 
-    /// Finish a Full frame and call `presented` ONLY after it is actually shown
+    /// Finish a frame and call `presented` ONLY after it is actually shown
     /// on screen. Offscreen/default targets deliberately cannot issue this proof:
     /// they present nothing, so the callback is dropped uncalled.
     fn end_frame_observed(
@@ -62,10 +75,9 @@ pub trait FrameTarget {
     // a target that cannot measure the GPU stays exactly as short as it was and
     // the loop asks the same three questions of every target.
     //
-    // The bracket itself is NOT on the trait: it opens inside `begin_frame` (after
-    // the drawable, so a blocking acquisition is not charged to the GPU) and
-    // closes inside `end_frame` (after the present), which is the same pair of
-    // moments the target already owns.
+    // The bracket itself is NOT on the trait: it opens inside `begin_frame` and
+    // closes inside `end_frame` (after the present), the same pair of moments
+    // the target already owns.
 
     /// Whether this target can measure GPU time at all.
     ///

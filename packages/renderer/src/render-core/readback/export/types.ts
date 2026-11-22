@@ -81,6 +81,12 @@ export interface ExportRegionOptions {
   background: number;
   /** JPEG uses the supplied RGB background. PNG captures the scene with alpha. */
   format?: RasterExportFormat;
+  /**
+   * Text-layout working memory render-core may admit; absent = its default
+   * (~500 paragraphs). A region lays out every text of the scene, so a whole
+   * page sizes it to the page. The native host keeps its default.
+   */
+  textWorkingBytes?: number;
   limits?: ExportResourceLimits;
   signal?: AbortSignal;
 }

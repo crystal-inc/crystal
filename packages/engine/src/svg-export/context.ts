@@ -1,3 +1,5 @@
+import type { BaseNode } from '../nodes/types';
+import type { TextDocJson } from '../nodes/text/textDocFragment';
 import type { ExportDegradationCode } from '../export';
 import type { TextGeometryOccurrence, TextGeometryProvider } from './types';
 
@@ -33,6 +35,7 @@ export interface SerializeContext {
   paintBounds?: { readonly width: number; readonly height: number };
   provider?: TextGeometryProvider;
   textOccurrence?: TextGeometryOccurrence;
+  textDocuments?: ReadonlyMap<BaseNode, TextDocJson>;
   nextId(prefix: string): string;
   addDegradation(
     code: ExportDegradationCode,

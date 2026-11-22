@@ -1,19 +1,17 @@
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  createLocalWorkspaceCatalog,
-  type WorkspaceRef,
-} from '@repo/workspace';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
-import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
-import { useNavigation } from '@/navigation/RouterProvider';
-import { getClientHost, type LocalLibraryHandle } from '@/platform';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { createLocalWorkspaceCatalog, type WorkspaceRef } from '@repo/workspace';
+import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { getClientHost, type LocalLibraryHandle } from '@/platform';
 import {
   importLocalRecovery,
   inspectLocalRecovery,
 } from './importLocalRecovery';
+import { reportMissingRecoveryImages } from './reportMissingRecoveryImages';
 /** Recovery is an explicit import; everyday writes stay automatic. */
 export function LocalRecoveryImport() {
   const scope = useOptionalWorkspaceCatalog(),
@@ -55,17 +53,19 @@ export function LocalRecoveryImport() {
     if (!selection || busy) return;
     setBusy(true);
     const bytes = selection.bytes;
+    let missingOverrideImages: readonly string[];
     try {
       const lease = await getClientHost().localLibrary!.open(
         origin.accountId,
         origin.libraryId,
       );
       try {
-        await inspectLocalRecovery({
+        const inspection = await inspectLocalRecovery({
           bytes,
           target: lease,
           catalog: scope.catalog,
         });
+        missingOverrideImages = inspection.missingOverrideImages;
       } finally {
         await lease.close();
       }
@@ -114,6 +114,7 @@ export function LocalRecoveryImport() {
             }
           : { screen: 'dashboard', libraryId: origin.libraryId },
       );
+      reportMissingRecoveryImages(missingOverrideImages);
     };
     transitions.retain(operation);
     try {

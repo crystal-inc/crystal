@@ -4,9 +4,10 @@ mod recorder;
 mod sink;
 
 pub use record::{
-    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, NumericSample,
+    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, FrameDemand, NumericSample,
     PresentedVisualIdentity, TraceRecord, TraceRef, FRAME_COMMIT_REPLY_BYTES,
     FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE, FRAME_COMMIT_REPLY_MAGIC,
+    FRAME_COMMIT_REPLY_VERSION,
 };
 pub use recorder::{
     InstantTraceClock, NativeLossJournalAllocationSeam, NativeTraceRecorder,

@@ -2,7 +2,11 @@ use super::{AssetStore, OverrideTextLayoutCache, TextLayoutCache};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::{CachedText, TextLayoutProvider};
+use crate::scene::modifiers::Modifiers;
+use crate::scene::shapes_pool::{dependent_variant_roots, Aabb, ShapeSource, ShapesPool};
 use skia_safe::{Image, Rect};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 /// A read-only view over the decoded images of an `AssetStore`, handed to the
 /// paint walk for one frame. Built by the `render()` pre-pass AFTER every
@@ -92,9 +96,132 @@ impl InstanceProvider for RenderedInstances<'_> {
 pub(super) struct TextLayouts<'a>(
     pub(super) &'a TextLayoutCache,
     pub(super) &'a OverrideTextLayoutCache,
+    pub(super) Option<&'a RefCell<VariantBounds>>,
 );
 
+/// The live frame owns one bounds cache. Scene edits change its revision,
+/// paragraph publication invalidates the affected source variants.
+/// Per variant root: bounds by occurrence key, stamped with the pose they were measured at.
+type VariantBoundsByKey = HashMap<u32, HashMap<Option<u32>, (u64, Option<Aabb>)>>;
+
+#[derive(Default)]
+pub(super) struct VariantBounds {
+    scene_revision: u64,
+    local: VariantBoundsByKey,
+    overlay_membership: Option<(u64, u64)>,
+    overlay_revision: u64,
+    overlay_variants: HashSet<u32>,
+    overlay_owners: HashSet<u32>,
+}
+
+impl VariantBounds {
+    pub(super) fn contains(&self, variant: u32) -> bool {
+        self.local.contains_key(&variant)
+    }
+    pub(super) fn invalidate(&mut self, variant: u32) {
+        self.local.remove(&variant);
+    }
+
+    /// A fully decoded edit with unchanged instance ownership has a known
+    /// reverse-use closure. Other edits use the scene-revision fallback.
+    pub(super) fn advance_scene(
+        &mut self,
+        previous: u64,
+        pool: &ShapesPool,
+        changed_variants: &HashSet<u32>,
+    ) {
+        if self.scene_revision != previous {
+            return;
+        }
+        for &variant in changed_variants {
+            self.invalidate(variant);
+            for owner in pool.instances_of(variant) {
+                if let Some(base) = pool.get(owner).and_then(|s| s.instance_variant) {
+                    if base != variant {
+                        self.invalidate(base);
+                    }
+                }
+            }
+        }
+        self.scene_revision = pool.scene_revision();
+    }
+
+    /// Descendant geometry and nested swaps can change a local footprint.
+    /// Exterior instance translation cannot. The reverse-use closure depends
+    /// on membership, not on how far the pointer moved.
+    pub(super) fn prepare_overlays(&mut self, pool: &ShapesPool, modifiers: &Modifiers) {
+        self.overlay_revision = modifiers.revision();
+        let membership = (pool.scene_revision(), modifiers.membership_revision());
+        if self.overlay_membership == Some(membership) {
+            return;
+        }
+        self.overlay_membership = Some(membership);
+        self.overlay_variants.clear();
+        self.overlay_owners.clear();
+        if modifiers.is_empty() || pool.instance_count() == 0 {
+            return;
+        }
+        self.overlay_variants =
+            dependent_variant_roots(pool, modifiers.active_ids(), [], |_| false);
+        for &variant in &self.overlay_variants {
+            for owner in pool.instances_of(variant) {
+                if pool
+                    .get(owner)
+                    .is_some_and(|s| s.instance_variant != Some(variant))
+                {
+                    self.overlay_owners.insert(owner);
+                }
+            }
+        }
+    }
+}
+
+impl super::RenderState {
+    pub(super) fn text_layouts(&self) -> TextLayouts<'_> {
+        TextLayouts(
+            &self.text_layout,
+            &self.text_override_layout,
+            Some(&self.variant_bounds),
+        )
+    }
+}
+
 impl TextLayoutProvider for TextLayouts<'_> {
+    fn instance_bounds(
+        &self,
+        revision: (u64, u64),
+        variant: u32,
+        owner: Option<u32>,
+        measure: &dyn Fn() -> Option<Aabb>,
+    ) -> Option<Aabb> {
+        let Some(cache) = self.2 else {
+            return measure();
+        };
+        let mut cache = cache.borrow_mut();
+        let (scene, pose) = revision;
+        if cache.scene_revision != scene {
+            cache.local.clear();
+            cache.scene_revision = scene;
+        }
+        // Before frame preparation a new overlay or scene has no established
+        // dependency closure. Its own pose stamp keeps that read correct.
+        let shared_pose = cache.overlay_membership.is_some_and(|(s, _)| s == scene)
+            && pose == cache.overlay_revision
+            && !cache.overlay_variants.contains(&variant)
+            && !owner.is_some_and(|id| cache.overlay_owners.contains(&id));
+        let stamp = if shared_pose { 0 } else { pose };
+        let entry = cache
+            .local
+            .entry(variant)
+            .or_default()
+            .entry(owner)
+            .or_insert_with(|| (stamp, measure()));
+        if entry.0 != stamp {
+            *entry = (stamp, measure());
+        }
+        entry.1
+    }
+
     fn layout(&self, node_id: u32) -> Option<&CachedText> {
         self.0.get(&node_id)
     }
@@ -118,6 +245,93 @@ mod tests {
     use crate::render::engine::resources::pinned_assets::AssetRegistration;
     use skia_safe::surfaces;
     use std::sync::Arc;
+
+    #[test]
+    fn instance_bounds_reuse_unrelated_poses_and_measure_changed_descendants() {
+        use crate::scene::shape::{Kind, Shape};
+        use std::cell::Cell;
+
+        let mut pool = ShapesPool::new();
+        let shape = |id, parent| Shape {
+            id,
+            parent,
+            w: 10.,
+            h: 10.,
+            ..Default::default()
+        };
+        for variant in [10, 20] {
+            pool.upsert(Shape {
+                kind: Kind::Frame,
+                ..shape(variant, 0)
+            });
+            pool.upsert(Shape {
+                x: 10.,
+                ..shape(variant + 1, variant)
+            });
+            for id in 1..=3 {
+                pool.upsert(Shape {
+                    kind: Kind::Instance,
+                    instance_variant: Some(variant),
+                    ..shape(variant * 10 + id, 0)
+                });
+            }
+        }
+        pool.upsert(shape(1, 0));
+        let cache = RefCell::new(VariantBounds::default());
+        let paragraphs = Default::default();
+        let overrides = Default::default();
+        let layouts = TextLayouts(&paragraphs, &overrides, Some(&cache));
+        let measures = Cell::new(0);
+        let width = |pool: &ShapesPool, modifiers: &Modifiers, variant| {
+            layouts
+                .instance_bounds(
+                    (pool.scene_revision(), modifiers.revision()),
+                    variant,
+                    None,
+                    &|| {
+                        measures.set(measures.get() + 1);
+                        crate::render::subtree_paint_bounds::instance_content_bounds(
+                            pool, variant, None, modifiers, &layouts,
+                        )
+                    },
+                )
+                .unwrap()
+                .w
+        };
+        let mut modifiers = Modifiers::default();
+        assert_eq!(width(&pool, &modifiers, 10), 20.);
+        assert_eq!(width(&pool, &modifiers, 20), 20.);
+        modifiers.set_translation_group(&[1], 5., 0.);
+        for x in [5., 15., 25.] {
+            modifiers.update_translation_group(x, 0.);
+            cache.borrow_mut().prepare_overlays(&pool, &modifiers);
+            assert_eq!(width(&pool, &modifiers, 10), 20.);
+            assert_eq!(width(&pool, &modifiers, 20), 20.);
+            assert_eq!(measures.get(), 2);
+        }
+        modifiers.set_translation_group(&[11], 30., 0.);
+        cache.borrow_mut().prepare_overlays(&pool, &modifiers);
+        assert_eq!(width(&pool, &modifiers, 10), 50.);
+        assert_eq!(width(&pool, &modifiers, 20), 20.);
+        assert_eq!(measures.get(), 3);
+        modifiers.clean();
+        cache.borrow_mut().prepare_overlays(&pool, &modifiers);
+        assert_eq!(width(&pool, &modifiers, 10), 20.);
+        assert_eq!(width(&pool, &modifiers, 20), 20.);
+        assert_eq!(measures.get(), 4);
+        let before = pool.scene_revision();
+        pool.upsert(Shape {
+            x: 40.,
+            ..shape(21, 20)
+        });
+        cache
+            .borrow_mut()
+            .advance_scene(before, &pool, &HashSet::from([20]));
+        cache.borrow_mut().prepare_overlays(&pool, &modifiers);
+        assert_eq!(width(&pool, &modifiers, 20), 50.);
+        assert_eq!(width(&pool, &modifiers, 10), 20.);
+        assert_eq!(measures.get(), 5);
+    }
 
     #[test]
     fn export_assets_use_native_cpu_source_when_viewport_texture_is_missing_or_downsampled() {

@@ -1754,6 +1754,45 @@ mod canonical_metrics {
 
     const AUTO: (f32, LineHeightUnit) = (0.0, LineHeightUnit::Auto);
 
+    #[test]
+    fn logical_wire_matches_painted_layout_without_building_paint_ink() {
+        use super::super::metrics::{encode_text_layout_metrics, logical_metrics};
+        use crate::scene::paint_data::TextTruncation;
+        let fonts = FontStore::with_bundled();
+        for label in [
+            REFERENCE,
+            " ",
+            "",
+            "First line wraps here.\nSecond line.",
+            "A🚀ß",
+        ] {
+            for mode in [AutoResize::Fixed, AutoResize::AutoBoth] {
+                for truncate in [TextTruncation::None, TextTruncation::Ending] {
+                    for spacing in [0.0, 12.0] {
+                        let mut text = payload(label, (15.5, LineHeightUnit::Px), spacing);
+                        text.auto_resize = mode;
+                        text.truncation = truncate;
+                        text.max_lines = Some(2);
+                        for p in &mut text.paragraphs {
+                            p.list_style = ListStyle::Decimal;
+                            p.spans[0].decoration = TextDecoration::Underline;
+                        }
+                        let full = measure_text_layout(&fonts, &text, 82., 33., 42);
+                        let logical = logical_metrics(&fonts, &text, 82., 33., 42);
+                        assert_eq!(
+                            encode_text_layout_metrics(&logical),
+                            encode_text_layout_metrics(&full)
+                        );
+                        assert_eq!(logical.ink_bounds, None);
+                        if label == REFERENCE {
+                            assert!(full.ink_bounds.is_some());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn measure(text: &str) -> TextLayoutMetrics {
         measure_text_layout(
             &FontStore::with_bundled(),

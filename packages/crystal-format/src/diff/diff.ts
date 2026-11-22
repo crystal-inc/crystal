@@ -1,22 +1,8 @@
-import { sameCanonical as same } from '../model/canonical';
-import { childrenOf, documentPrograms, parentKey } from '../model/document';
+import { sameDocumentJson as same } from '../model/canonical';
+import { childrenOf, documentPrograms, nodesInDocumentOrder, parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode } from '../model/types';
 import { applyPatchToModel } from './applyToModel';
 import type { CrystalPatch, CrystalPatchOp } from './patch';
-
-function preorder(doc: CrystalDocument): CrystalNode[] {
-  const out: CrystalNode[] = [];
-  const visit = (key: string): void => {
-    for (const id of childrenOf(doc, key)) {
-      const node = doc.nodes.get(id);
-      if (!node) continue;
-      out.push(node);
-      visit(parentKey(node.pageId, node.id));
-    }
-  };
-  for (const page of doc.pages) visit(parentKey(page.id, null));
-  return out;
-}
 
 export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   const ops: CrystalPatchOp[] = [];
@@ -122,7 +108,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // Step 5: placement, in pre-order of `b`. A child's parent already exists (freshly added or
   // already moved) and already sits on its final page by the time the child is placed, and a
   // node escaping a subtree that step 6 is about to remove is relocated here, first.
-  const bOrder = preorder(b);
+  const bOrder = nodesInDocumentOrder(b);
   for (const node of bOrder) {
     const before = a.nodes.get(node.id);
     if (!before || reAdded(node.id)) {
@@ -153,7 +139,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     }
     return false;
   };
-  for (const node of preorder(a)) {
+  for (const node of nodesInDocumentOrder(a)) {
     if (underIdSet(node.id, reAddedTopIds, aParentOf)) continue;
     if (b.nodes.has(node.id)) continue;
     if (underGoneTop(node.id)) continue;
