@@ -2,7 +2,14 @@ import { visitSceneHierarchy } from '@repo/engine/scene';
 import { fontTupleKey, hasComponent, scanTextNodeFonts, type BaseNode } from '@repo/engine/nodes';
 import { serializeTokenStore } from '@repo/engine/tokens';
 import { canonicalJsonStringify, sha256 } from '@repo/shared';
-import { PAGE_PREVIEW_PRESET, pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
+import {
+  PAGE_PREVIEW_PRESET,
+  pagePreviewBackground,
+  type PageCanvasBackground,
+  type WorkspaceDoc,
+  type WorkspaceScenePage,
+  type WorkspaceSceneView,
+} from '@repo/workspace';
 import { canonicalString } from '../model/canonical';
 import type { CrystalAttrValue, CrystalNode } from '../model/types';
 import { canonicalProgramDefinition, nodeProgramIds } from '../model/programs';
@@ -24,7 +31,9 @@ export const PAGE_PREVIEW_VERSION = 1;
  * still differs from one that uses no program, but editing the definition changes
  * nothing, so its preview would not follow.
  */
-export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts'> &
+export type PageFingerprintWorkspace =
+  WorkspaceSceneView<WorkspaceScenePage & { readonly canvasBackground: PageCanvasBackground | null }> &
+  Pick<WorkspaceDoc, 'tokenStore' | 'getFonts'> &
   Partial<Pick<WorkspaceDoc, 'programs'>>;
 
 /** A used program's digest when the caller passed no `programs` registry. */

@@ -1,6 +1,6 @@
 import type { PropertySourceResult } from '@repo/engine/tokens';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
-import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import { createWorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import {
   consumersForChangedPaths,
@@ -18,7 +18,7 @@ export type ValueSourceInvalidation =
 
 /** Settle an external document write inside its existing atomic transaction. */
 export function reconcileValueSources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   invalidation: ValueSourceInvalidation,
 ): readonly PropertySourceResult[] {
   const mutation = createWorkspaceMutationContext(doc);

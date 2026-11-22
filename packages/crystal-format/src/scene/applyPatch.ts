@@ -1,3 +1,4 @@
+import type { WritableCrystalWorkspace } from './CrystalWorkspace';
 import {
   canAcceptChildInGraph,
   createStandaloneTextFragment,
@@ -6,7 +7,7 @@ import {
   type OptionalComponentKey,
 } from '@repo/engine/nodes';
 import { EditIntentRejectedError } from '@repo/engine/operations';
-import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
+import type { CollectionItem, CollectionKey, SceneGraphLike } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
@@ -15,7 +16,6 @@ import {
   captureValueSourceResolutions,
   reconcileValueSources,
   type ValueSourceResolutionSnapshot,
-  type WorkspaceDoc,
 } from '@repo/workspace';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
 import { writeScopeAllows, type TokenSetWriteGrant, type TokenWriteScope } from '../diff/writeScope';
@@ -144,11 +144,11 @@ class Writer {
   tokenContextChanged = false;
   tokenEnvironmentChanged = false;
 
-  private readonly workspace: WorkspaceDoc;
+  private readonly workspace: WritableCrystalWorkspace;
   private readonly authority: ApplyAuthority;
   private readonly nodePages: (id: string) => readonly string[];
 
-  constructor(workspace: WorkspaceDoc, authority: ApplyAuthority) {
+  constructor(workspace: WritableCrystalWorkspace, authority: ApplyAuthority) {
     this.workspace = workspace;
     this.authority = authority;
     this.nodePages = createWorkspaceNodePageLookup(workspace, 'first');
@@ -158,12 +158,12 @@ class Writer {
     this.rejected.push(id === undefined ? { op, reason, message } : { op, id, reason, message });
   }
 
-  graphOf(pageId: string): SceneGraph | undefined {
+  graphOf(pageId: string): SceneGraphLike | undefined {
     return this.workspace.getPage(pageId)?.sceneGraph;
   }
 
   /** The first page (in page order) whose graph holds `id`, as this transaction sees it. */
-  locate(id: string): { pageId: string; graph: SceneGraph; node: BaseNode } | undefined {
+  locate(id: string): { pageId: string; graph: SceneGraphLike; node: BaseNode } | undefined {
     for (const pageId of this.nodePages(id)) {
       const graph = this.graphOf(pageId);
       const found = graph?.getNode(id);
@@ -634,7 +634,7 @@ class Writer {
   }
 }
 
-export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
+export async function applyPatch(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
   const sourceNodes: { pageId: string; nodeId: string }[] = [];
   const refreshSourceIndex = () => {
