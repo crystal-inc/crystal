@@ -1,8 +1,10 @@
 import { CompactDocument } from '@repo/engine/compact';
+import type { WorkspaceSceneView } from '../design-document/WorkspaceSceneView';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
 
 type PageLookup = (nodeId: string) => readonly string[];
-type PageView = Pick<WorkspaceDoc, 'getPages'> & Partial<Pick<WorkspaceDoc, 'getPage' | 'createNodePageLookup'>>;
+type PageView = Pick<WorkspaceSceneView, 'getPages'> &
+  Partial<Pick<WorkspaceSceneView, 'getPage'> & Pick<WorkspaceDoc, 'createNodePageLookup'>>;
 
 export function createCompactNodePageLookup(document: CompactDocument): PageLookup {
   const pageOf = document.createNodePageLookup();

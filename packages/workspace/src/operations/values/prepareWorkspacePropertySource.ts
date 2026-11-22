@@ -7,7 +7,7 @@ import {
   preparePropertySource,
   resolvePropertySourceNode,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import {
   getNodeAwareResolutionSnapshot,
   toPropertySourceTokenSnapshot,
@@ -16,7 +16,7 @@ import type { SetPropertySourceInput } from './setPropertySource';
 
 /** Prepare the authored binding in its effective occurrence and Token Theme context. */
 export function prepareWorkspacePropertySource(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   graph: SceneGraphLike,
   input: SetPropertySourceInput,
   baseFontSize: number,
@@ -30,7 +30,7 @@ export function prepareWorkspacePropertySource(
 }
 
 export function prepareResolvedWorkspacePropertySource(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   graph: SceneGraphLike,
   input: SetPropertySourceInput,
   baseFontSize: number,

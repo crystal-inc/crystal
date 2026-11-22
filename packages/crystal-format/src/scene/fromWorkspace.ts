@@ -1,7 +1,8 @@
 import type { ProgramRegistry } from '@repo/engine/programs';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
-import { createWorkspaceNodePageLookup, type WorkspaceDoc } from '@repo/workspace';
+import { createWorkspaceNodePageLookup } from '@repo/workspace';
+import type { CrystalWorkspace } from './CrystalWorkspace';
 import type { ProjectionPrecision } from '../model/precision';
 import { emptyDocument, parentKey, projectRenderScope, restrictToRenderScope, type RenderScope } from '../model/document';
 import { canonicalProgramDefinition, programsById } from '../model/programs';
@@ -17,7 +18,7 @@ import { tokenSetsFromStore } from './tokensConversion';
  * result once. `into` itself is never mutated.
  */
 export function fromSceneGraph(
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   pageId: string,
   into: CrystalDocument,
   onPrecisionLoss?: (id: string) => void,
@@ -69,7 +70,7 @@ export function programsFromRegistry(registry: ProgramRegistry): ReadonlyMap<str
   return programs;
 }
 
-type TokenStore = WorkspaceDoc['tokenStore'];
+type TokenStore = CrystalWorkspace['tokenStore'];
 /** One store's projected Tokens, rebuilt when its canonical state or base font size moves.
  * Read outside a token write batch only: its version moves when the batch publishes. */
 const projectedTokens = new WeakMap<
@@ -87,7 +88,7 @@ function storeTokens(store: TokenStore): ReturnType<typeof tokenSetsFromStore> {
   return tokens;
 }
 
-function workspaceMetadata(workspace: WorkspaceDoc): CrystalDocument {
+function workspaceMetadata(workspace: CrystalWorkspace): CrystalDocument {
   return {
     ...emptyDocument(),
     ...storeTokens(workspace.tokenStore),
@@ -96,7 +97,7 @@ function workspaceMetadata(workspace: WorkspaceDoc): CrystalDocument {
   };
 }
 
-export function fromWorkspace(workspace: WorkspaceDoc, onPrecisionLoss?: (id: string) => void, precision: ProjectionPrecision = 'exact'): CrystalDocument {
+export function fromWorkspace(workspace: CrystalWorkspace, onPrecisionLoss?: (id: string) => void, precision: ProjectionPrecision = 'exact'): CrystalDocument {
   let doc = workspaceMetadata(workspace);
   for (const page of workspace.getPages()) {
     doc = fromSceneGraph(page.sceneGraph, page.id, doc, onPrecisionLoss, precision);
@@ -107,7 +108,7 @@ export function fromWorkspace(workspace: WorkspaceDoc, onPrecisionLoss?: (id: st
 /** Project the selected live nodes if each ID has one owner. A legacy Yjs collision
  * needs the request's printed subtree to determine which copy the helper meant. */
 export function fromUnambiguousWorkspaceRenderScope(
-  workspace: WorkspaceDoc,
+  workspace: CrystalWorkspace,
   scope: RenderScope,
   onPrecisionLoss?: () => void,
   precision: ProjectionPrecision = 'exact',
@@ -144,7 +145,7 @@ export function fromUnambiguousWorkspaceRenderScope(
 
 /** Project only the requested layout islands, preserving document-wide Tokens and Programs. */
 export function fromWorkspaceRenderScope(
-  workspace: WorkspaceDoc,
+  workspace: CrystalWorkspace,
   scope: RenderScope,
   onPrecisionLoss?: () => void,
   precision: ProjectionPrecision = 'exact',

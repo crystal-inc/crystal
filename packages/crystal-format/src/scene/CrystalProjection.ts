@@ -1,6 +1,6 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
-import type { WorkspaceDoc } from '@repo/workspace';
+import type { CrystalWorkspace } from './CrystalWorkspace';
 import { parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode, CrystalPage, ParentKey } from '../model/types';
 import { canonicalProgramDefinition } from '../model/programs';
@@ -17,7 +17,7 @@ const snapshotOwners = new WeakMap<CrystalDocument, CrystalProjection>();
 /** Which page's graph a sibling-list key (`page:X` / `node:P`) actually resolves against. */
 interface ResolvedParent {
   readonly pageId: string;
-  readonly graph: SceneGraph;
+  readonly graph: SceneGraphLike;
 }
 
 /**
@@ -57,9 +57,9 @@ export class CrystalProjection {
   private readonly pendingSourceCleanup = new Map<string, ParentKey>();
   private _revision = 0;
   private destroyed = false;
-  private readonly workspace: WorkspaceDoc;
+  private readonly workspace: CrystalWorkspace;
 
-  private constructor(workspace: WorkspaceDoc) {
+  private constructor(workspace: CrystalWorkspace) {
     this.workspace = workspace;
     this.tokens = tokenSetsFromStore(workspace.tokenStore);
     this.programs = programsFromRegistry(workspace.programs);
@@ -74,7 +74,7 @@ export class CrystalProjection {
     );
   }
 
-  static attach(workspace: WorkspaceDoc): CrystalProjection {
+  static attach(workspace: CrystalWorkspace): CrystalProjection {
     return new CrystalProjection(workspace);
   }
 
