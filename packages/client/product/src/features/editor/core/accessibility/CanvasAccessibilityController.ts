@@ -14,7 +14,6 @@ import { effectiveSceneGraph, type CanvasStateProvider } from '@repo/renderer';
 import { resolvedInstanceGeometryGraph } from '@repo/renderer/rendering/helpers/effectiveSceneGraph';
 import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
 import { selectedNodeIds } from '@repo/renderer/selection';
-import { createCacheScope } from '@repo/shared';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
 import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';
@@ -93,10 +92,8 @@ export class CanvasAccessibilityController {
   private viewport: ReturnType<
     AccessibilityStateProvider['getViewport']
   > | null = null;
-  // Controller-owned dependency set, bounded by nodes read while projecting the
-  // current controls. Replaced at every projection and released with the mirror.
-  private readonly controlCache = createCacheScope();
-  private readonly controlGeometryIds = this.controlCache.set<string>();
+  // Nodes read by the current controls, including ancestors that position them.
+  private readonly controlGeometryIds = new Set<string>();
   private selectedIds: ReadonlySet<string> = new Set();
   private selectionTargets: ReturnType<
     AccessibilityStateProvider['getSelection']
@@ -148,7 +145,7 @@ export class CanvasAccessibilityController {
     this.cancelPendingFrame();
     this.buildScheduler.cancel();
     this.buildDisordered = null;
-    this.controlCache.dispose();
+    this.controlGeometryIds.clear();
     this.mirror?.destroy();
     this.mirror = null;
   }
@@ -475,7 +472,7 @@ export class CanvasAccessibilityController {
 
   private reprojectContextualControls(): void {
     if (!this.started || this.destroyed || !this.mirror) return;
-    this.controlCache.clear();
+    this.controlGeometryIds.clear();
     this.mirror.setContextualControls(
       projectContextualControls(
         this.provider,

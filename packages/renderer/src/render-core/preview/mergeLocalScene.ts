@@ -1,5 +1,4 @@
-import { visitSceneHierarchy } from '@repo/engine/scene';
-import type { LocalScene } from '@repo/engine/scene';
+import { visitSceneHierarchy, type LocalScene } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 

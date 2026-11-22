@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LoadingScreen } from '@/shared/app-shell/layouts/LoadingScreen';
 import { flushSync } from 'react-dom';
 import { OverlayProvider } from '@repo/ui-kit/overlays';
+import { reportMissingRecoveryImages } from '@/features/local-library/reportMissingRecoveryImages';
 import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
 import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
 import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
@@ -892,7 +893,10 @@ function ProductServiceAcquisition({
                   await stoppingDeviceServices;
                   await services.dispose?.();
                 },
-                () => services.exportRecovery?.() ?? Promise.resolve(),
+                async () => {
+                  const missing = await services.exportRecovery?.();
+                  if (missing) reportMissingRecoveryImages(missing);
+                },
               );
             else
               void stoppingDeviceServices

@@ -1,12 +1,12 @@
-import { visitSceneHierarchy } from '@repo/engine/scene';
+import {
+  visitSceneHierarchy,
+  type LocalSceneView,
+  type LocalSceneComponentPatch,
+  type OverlayOwner,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import { resizeNodeGeometry } from '@repo/engine/geometry';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
-import type {
-  LocalSceneView,
-  LocalSceneComponentPatch,
-  OverlayOwner,
-  SceneGraphLike,
-} from '@repo/engine/scene';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   type GeometryReadView,
