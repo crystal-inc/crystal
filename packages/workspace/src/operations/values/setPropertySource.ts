@@ -12,7 +12,7 @@ import {
 } from '@repo/engine/tokens';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
-import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { prepareWorkspacePropertySource } from './prepareWorkspacePropertySource';
@@ -57,7 +57,7 @@ export type PropertySourcesResult =
  * report success, matching apply semantics for multi-target Token types.
  */
 export function setPropertySources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   input: SetPropertySourcesInput,
   options: ValueSourcePropagationOptions = {},
@@ -129,7 +129,7 @@ export function setPropertySources(
  * see `tokenSetPolicyRefusal`.
  */
 export function setPropertySource(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   input: SetPropertySourceInput,
   options: ValueSourcePropagationOptions = {},
@@ -269,7 +269,7 @@ function consumerAddress(
  * whole difference between diagnosing a binding and inventing it.
  */
 function carriesSource(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   address: ConsumerAddress,
   source: ValueSource,
 ): boolean {

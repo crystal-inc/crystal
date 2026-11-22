@@ -10,7 +10,7 @@ import {
   type PropertySourceTokenSnapshot,
   type TokenValue,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 
 export interface NodeAwareResolutionOptions {
   readonly excludePreviewOwner?: TokenPreviewOwner;
@@ -19,7 +19,7 @@ export interface NodeAwareResolutionOptions {
 
 /** One node-aware Token Theme snapshot shared by initial apply and propagation. */
 export function getNodeAwareResolutionSnapshot(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   pageId: string,
   sceneTarget: SceneTarget,
   options: NodeAwareResolutionOptions = {},
@@ -35,7 +35,7 @@ export function getNodeAwareResolutionSnapshot(
 }
 
 /** Reuse each effective theme's Token context during one synchronous read of a workspace. */
-export function createNodeAwareResolutionReader(doc: WorkspaceDoc, previewSelection: TokenPreviewSelection) {
+export function createNodeAwareResolutionReader(doc: ValueSourceWorkspace, previewSelection: TokenPreviewSelection) {
   const snapshots = new Map<string, TokenResolutionSnapshot>();
   return (pageId: string, graph: SceneGraphLike, sceneTarget: SceneTarget) => {
     const overrides = collectSceneTargetTokenThemeOverrides(
@@ -68,7 +68,7 @@ export function createNodeAwareResolutionReader(doc: WorkspaceDoc, previewSelect
  * at the instance root and silently skips the component half of that chain.
  */
 export function collectSceneTargetTokenThemeOverrides(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   pageId: string,
   graph: SceneGraphLike,
   sceneTarget: SceneTarget,

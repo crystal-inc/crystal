@@ -37,7 +37,7 @@ import {
   type TokenValue,
 } from '@repo/engine/tokens';
 import { compositeSourceKey } from './compositeSourceKey';
-import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../../design-document/WorkspaceSceneView';
 import {
   consumerAddressKey,
   type ConsumerAddress,
@@ -71,7 +71,7 @@ export type ValueSourceResolutionSnapshot = ReadonlyMap<string, string>;
  * the index was populated.
  */
 export function propagateValueSources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
@@ -80,7 +80,7 @@ export function propagateValueSources(
 }
 
 export function consumersForChangedPaths(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
 ): ConsumerAddress[] {
@@ -95,7 +95,7 @@ export function consumersForChangedPaths(
  * Token path. This walks the reverse index, never the document graph.
  */
 export function propagateAllValueSources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
@@ -104,7 +104,7 @@ export function propagateAllValueSources(
 
 /** Settle only the authored slots touched by an external document write. */
 export function propagateConsumerValueSources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   consumers: readonly ConsumerAddress[],
   options: ValueSourcePropagationOptions = {},
@@ -147,7 +147,7 @@ export function propagateConsumerValueSources(
 
 /** Capture only the Token dependency state visible at each indexed consumer. */
 export function captureValueSourceResolutions(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   options: ValueSourcePropagationOptions = {},
 ): ValueSourceResolutionSnapshot {
   const captured = new Map<string, string>();
@@ -170,7 +170,7 @@ export function captureValueSourceResolutions(
 
 /** Re-resolve precisely the consumers whose effective Theme dependency state changed. */
 export function propagateChangedValueSources(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   before: ValueSourceResolutionSnapshot,
   options: ValueSourcePropagationOptions = {},
@@ -179,7 +179,7 @@ export function propagateChangedValueSources(
 }
 
 export function consumersForChangedContext(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   before: ValueSourceResolutionSnapshot,
   options: ValueSourcePropagationOptions = {},
 ): ConsumerAddress[] {
@@ -250,7 +250,7 @@ function referencesInTokenValue(value: TokenValue): readonly string[] {
  * live outside history and must be derived again from the exact consumer
  * index through the same canonical Property preparation pipeline.
  */
-export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
+export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace): void {
   const store = doc.tokenStore;
   for (const address of doc.valueSourceIndex.getAllConsumers()) {
     const page = doc.getPage(address.pageId);
@@ -320,7 +320,7 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
  * `themeOverrides` component is unchanged.
  */
 function resolveAndWriteConsumer(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   store: TokenStore,
   graph: SceneGraphLike,
@@ -410,7 +410,7 @@ function resolveAndWriteConsumer(
 }
 
 function updateCompositeDiagnostics(
-  doc: WorkspaceDoc,
+  doc: ValueSourceWorkspace,
   seed: ConsumerAddress,
   source: ValueSource,
   result: PropertySourceResult,
