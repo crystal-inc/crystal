@@ -1,4 +1,8 @@
-import { generateId as defaultGenerateId } from '@repo/shared';
+import {
+  devTrace,
+  devTraceId,
+  generateId as defaultGenerateId,
+} from '@repo/shared';
 import { LocalMutationDeniedError } from '@repo/engine/scene';
 import type {
   Workspace,
@@ -73,6 +77,13 @@ export async function materializeImportedWorkspace(
   options: RegisterImportedWorkspaceOptions,
 ): Promise<MaterializedWorkspace & { committed?: CommittedWorkspace }> {
   let committed: CommittedWorkspace | undefined;
+  const attempt = devTraceId('create');
+  const trace = (step: string) =>
+    devTrace(`workspace.create.${step}`, () => ({
+      attempt,
+      hosted: options.hosted !== undefined,
+    }));
+  trace('begin');
   try {
     options.assertCurrent?.();
     let registeredWorkspace: Workspace | undefined;
@@ -106,6 +117,7 @@ export async function materializeImportedWorkspace(
         },
         { signal: runtime.scope.signal },
       );
+      trace('server-created');
       const child: ResourceOrigin = Object.freeze({
         endpoint: runtime.scope.endpoint,
         accountId: runtime.scope.userId,
@@ -128,6 +140,7 @@ export async function materializeImportedWorkspace(
         { workspaceId: created.id },
         { signal: runtime.scope.signal },
       );
+      trace('metadata-read');
       runtime.scope.assertActive();
       options.assertCurrent?.();
       if (metadata.id !== created.id)
@@ -151,6 +164,7 @@ export async function materializeImportedWorkspace(
           { workspaceId: child.resource.id },
           { signal: runtime.scope.signal },
         );
+        trace('access-checked');
         runtime.scope.assertActive();
         options.assertCurrent?.();
         if (!access.capabilities.canEdit)
@@ -181,6 +195,7 @@ export async function materializeImportedWorkspace(
     if (committed) committed = { ...committed, phase: 'materialization' };
     const result = await materializeWorkspace({
       ...options,
+      trace,
       registeredWorkspace,
       cacheKey,
       prepare,
@@ -189,12 +204,14 @@ export async function materializeImportedWorkspace(
     try {
       options.hosted?.runtime.scope.assertActive();
       options.assertCurrent?.();
+      trace('done');
       return { ...result, committed };
     } catch (error) {
       result.handoff.dispose();
       throw error;
     }
   } catch (error) {
+    trace('failed');
     if (committed) throw new CommittedWorkspaceError(committed, error);
     throw error;
   }
