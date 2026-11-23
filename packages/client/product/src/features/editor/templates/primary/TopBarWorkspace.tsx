@@ -1,30 +1,39 @@
 import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import {
-  workspaceReferenceForCatalog,
+  useCatalogNavigation,
+  useCreateWorkspaceMutation,
+  useCurrentTeam,
   useOptionalWorkspaceCatalog,
+  useProjects,
+  useWorkspaceCollection,
 } from '@/features/workspace-catalog';
-import { Fragment, useState } from 'react';
-import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
-import { persistWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
+import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
+import { useTeams } from '@/features/teams/queries/useTeams';
+import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
+import { useProjectSummary } from '@/features/workspace-dashboard/projects/queries/useProjectSummary';
+import { useState } from 'react';
 import {
   Check,
   ChevronDown,
   Download,
+  Folder,
   Pencil,
-  PanelRightOpen,
+  Plus,
 } from '@repo/ui-kit/icons';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { Tooltip } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
-import type { ProjectId, TeamId, WorkspaceDoc } from '@repo/workspace';
-import { useCatalogNavigation } from '@/features/workspace-catalog';
-import {
-  useProjects,
-  useWorkspaceCollection,
-} from '@/features/workspace-catalog';
+import type {
+  ProjectId,
+  TeamId,
+  UserId,
+  WorkspaceDoc,
+  WorkspaceLocation,
+  WorkspaceQuery,
+} from '@repo/workspace';
 import {
   useWorkspaceName,
   useWorkspaceNameAvailability,
@@ -134,10 +143,13 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const docId = doc.id;
   const { name, rename, project, pending } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
-  const editor = useEditorSpace();
   const [renaming, setRenaming] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
+  const pickWorkspace = (workspaceId: string) => {
+    setOpen(false);
+    if (workspaceId !== docId) navigate({ screen: 'editor', workspaceId });
+  };
   if (pending) return <WorkspaceNamePlaceholder />;
   return (
     <div className='flex min-w-0 items-center'>
@@ -214,38 +226,15 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
             tone='inverted'
             className='w-[240px] p-1.5'
           >
-            <div className='flex max-h-[360px] flex-col overflow-y-auto'>
-              {project ? (
-                <TeamWorkspaceGroups
-                  teamId={project.teamId}
-                  currentId={docId}
-                  onOpenBeside={(workspaceId, name) => {
-                    setOpen(false);
-                    const ref =
-                      context && documents
-                        ? workspaceReferenceForCatalog(
-                            context,
-                            workspaceId,
-                            documents,
-                          )
-                        : undefined;
-                    editor?.openCanvasBeside(
-                      {
-                        workspaceId,
-                        reference: ref && persistWorkspaceRef(ref),
-                      },
-                      name,
-                    );
-                  }}
-                  onPick={(workspaceId) => {
-                    setOpen(false);
-                    if (workspaceId !== docId) {
-                      navigate({ screen: 'editor', workspaceId });
-                    }
-                  }}
-                />
-              ) : null}
-            </div>
+            {context ? (
+              <FileSwitcher
+                currentId={docId}
+                project={project}
+                userId={context.identity.userId}
+                onPick={pickWorkspace}
+                onDone={() => setOpen(false)}
+              />
+            ) : null}
             <div
               aria-hidden='true'
               className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
@@ -304,108 +293,179 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   );
 }
 
-/**
- * Every project of the team, each heading its own workspaces — the select's
- * groups. One flat menu would answer "which sibling?"; the groups answer
- * "which project, which workspace?" without a second control, which is what
- * lets the trigger's crumb collapse to one click.
- */
-function TeamWorkspaceGroups({
-  teamId,
-  currentId,
-  onPick,
-  onOpenBeside,
-}: {
-  teamId: TeamId;
-  currentId: string;
-  onPick: (workspaceId: string) => void;
-  onOpenBeside: (workspaceId: string, name: string) => void;
-}) {
-  const projects = useProjects(teamId);
-  const visible =
-    projects.data?.filter(
-      (project) => project.teamId === teamId && project.trashedAt === null,
-    ) ?? [];
+type FileProject = { id: ProjectId; name: string; teamId: TeamId } | null;
 
+/**
+ * Where else this file's owner can go: the other files beside it, a new one
+ * there, and the team's other projects. Each part shows only when it offers
+ * something, so a lone file in a lone project shows just New file.
+ */
+function FileSwitcher({
+  currentId,
+  project,
+  userId,
+  onPick,
+  onDone,
+}: {
+  currentId: string;
+  project: FileProject;
+  userId: UserId;
+  onPick: (workspaceId: string) => void;
+  onDone: () => void;
+}) {
+  const query: WorkspaceQuery = project
+    ? { kind: 'project', teamId: project.teamId, projectId: project.id }
+    : { kind: 'drafts', userId };
+  const files =
+    useWorkspaceCollection(query).data?.filter(
+      (workspace) => workspace.trashedAt === null,
+    ) ?? [];
   return (
-    <>
-      {visible.map((project) => (
-        <Fragment key={project.id}>
+    <div className='flex max-h-[360px] flex-col overflow-y-auto'>
+      {files.length > 1 ? (
+        <>
           <div className={MENU_GROUP_LABEL_CLASS_NAME} {...REPLAY_PRIVATE}>
-            {project.name}
+            {project?.name ?? 'Drafts'}
           </div>
-          <ProjectWorkspaceOptions
-            teamId={teamId}
-            projectId={project.id}
-            currentId={currentId}
-            onPick={onPick}
-            onOpenBeside={onOpenBeside}
-          />
-        </Fragment>
-      ))}
-    </>
+          {files.map((workspace) => {
+            const current = workspace.id === currentId;
+            return (
+              <button
+                key={workspace.id}
+                type='button'
+                role='menuitemradio'
+                aria-checked={current}
+                className={MENU_ROW_CLASS_NAME}
+                onClick={() => onPick(workspace.id)}
+              >
+                <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
+                  {workspace.name}
+                </span>
+                {current && (
+                  <Check aria-hidden='true' size={12} strokeWidth={2} />
+                )}
+              </button>
+            );
+          })}
+        </>
+      ) : null}
+      {project ? (
+        <NewProjectFileRow project={project} onDone={onDone} />
+      ) : (
+        <NewFileRow location={{ kind: 'draft', userId }} onDone={onDone} />
+      )}
+      <ProjectSwitch project={project} onDone={onDone} />
+    </div>
   );
 }
 
-function ProjectWorkspaceOptions({
-  teamId,
-  projectId,
-  currentId,
-  onPick,
-  onOpenBeside,
+function NewProjectFileRow({
+  project,
+  onDone,
 }: {
-  teamId: TeamId;
-  projectId: ProjectId;
-  currentId: string;
-  onPick: (workspaceId: string) => void;
-  onOpenBeside: (workspaceId: string, name: string) => void;
+  project: NonNullable<FileProject>;
+  onDone: () => void;
 }) {
-  const workspaces = useWorkspaceCollection({
-    kind: 'project',
-    teamId,
-    projectId,
-  });
-  const visible =
-    workspaces.data?.filter((workspace) => workspace.trashedAt === null) ?? [];
+  const summary = useProjectSummary(project.id);
+  if (!summary?.canCreate) return null;
+  return (
+    <NewFileRow
+      location={summary.location}
+      origin={summary.origin}
+      onDone={onDone}
+    />
+  );
+}
 
+/** Creates an untitled file where the current one lives and opens it. */
+function NewFileRow({
+  location,
+  origin,
+  onDone,
+}: {
+  location: WorkspaceLocation;
+  origin?: ResourceOrigin;
+  onDone: () => void;
+}) {
+  const { captureNavigation } = useCatalogNavigation();
+  const create = useCreateWorkspaceMutation(location, origin);
+  return (
+    <button
+      type='button'
+      role='menuitem'
+      className={MENU_ROW_CLASS_NAME}
+      disabled={create.isPending}
+      onClick={() => {
+        const navigate = captureNavigation();
+        create.mutate(undefined, {
+          onSuccess: (file) => {
+            onDone();
+            navigate({
+              screen: 'editor',
+              workspaceId: file.id,
+              ...(origin?.linkId ? { linkId: origin.linkId } : {}),
+            });
+          },
+          onError: () =>
+            notify('Could not create the file. Try again.', {
+              severity: 'error',
+            }),
+        });
+      }}
+    >
+      <Plus aria-hidden='true' size={14} strokeWidth={1.75} />
+      New file
+    </button>
+  );
+}
+
+/** The team's other projects; picking one opens its page. */
+function ProjectSwitch({
+  project,
+  onDone,
+}: {
+  project: FileProject;
+  onDone: () => void;
+}) {
+  const { navigate } = useCatalogNavigation();
+  const selection = useTeamSelection();
+  const currentTeam = useCurrentTeam({ enabled: !project });
+  const teams = useTeams();
+  const teamId =
+    project?.teamId ?? currentTeam.data?.id ?? teams.data?.[0]?.id ?? null;
+  const team = teams.data?.find((entry) => entry.id === teamId);
+  const others =
+    useProjects(teamId).data?.filter(
+      (entry) =>
+        entry.teamId === teamId &&
+        entry.trashedAt === null &&
+        entry.id !== project?.id,
+    ) ?? [];
+  if (!teamId || others.length === 0) return null;
+  const local = team?.authority !== 'hosted';
   return (
     <>
-      {visible.map((workspace) => {
-        const current = workspace.id === currentId;
-        return (
-          <div key={workspace.id} className='flex items-center'>
-            <button
-              type='button'
-              role='menuitemradio'
-              aria-checked={current}
-              className={MENU_ROW_CLASS_NAME}
-              onClick={() => onPick(workspace.id)}
-            >
-              <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
-                {workspace.name}
-              </span>
-              {current && (
-                <Check aria-hidden='true' size={12} strokeWidth={2} />
-              )}
-            </button>
-            <Tooltip text='Open beside main'>
-              <button
-                type='button'
-                role='menuitem'
-                aria-label={`Open ${workspace.name} beside main`}
-                className='shrink-0 rounded-lg px-2 py-1 text-app-inverted-foreground hover:bg-app-inverted-foreground/10'
-                onClick={() => onOpenBeside(workspace.id, workspace.name)}
-              >
-                <PanelRightOpen
-                  aria-hidden='true'
-                  size={14}
-                  strokeWidth={1.75}
-                />
-              </button>
-            </Tooltip>
-          </div>
-        );
-      })}
+      <div className={MENU_GROUP_LABEL_CLASS_NAME}>
+        {project ? 'Other projects' : 'Projects'}
+      </div>
+      {others.map((entry) => (
+        <button
+          key={entry.id}
+          type='button'
+          role='menuitem'
+          className={MENU_ROW_CLASS_NAME}
+          onClick={() => {
+            onDone();
+            if (local) selection.selectProject(teamId, entry.id);
+            else navigate({ screen: 'project', projectId: entry.id });
+          }}
+        >
+          <Folder aria-hidden='true' size={14} strokeWidth={1.75} />
+          <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
+            {entry.name}
+          </span>
+        </button>
+      ))}
     </>
   );
 }

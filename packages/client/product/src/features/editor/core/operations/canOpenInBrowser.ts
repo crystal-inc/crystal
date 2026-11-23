@@ -1,5 +1,6 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { getClientHost } from '@/platform/clientHostRegistry';
+import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
 
 export interface CanOpenInBrowserInput {
   /** The concrete nodes the selection resolves to. */
@@ -17,6 +18,8 @@ export function canOpenInBrowser({
   targetCount,
 }: CanOpenInBrowserInput): boolean {
   return (
+    // The preview opens in a Space.
+    SPACES_ENABLED &&
     !!getClientHost().browser &&
     nodes.length > 0 &&
     nodes.length === targetCount &&

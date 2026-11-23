@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { SourceImportIR } from '@repo/engine/import';
@@ -634,7 +635,7 @@ it('offers copy but disables insert when only the hidden Main canvas is open', a
   await waitFor(() => expect(copy).toHaveBeenCalledWith(IR));
 });
 
-it.each(['page', 'selection'] as const)(
+it.skipIf(!SPACES_ENABLED).each(['page', 'selection'] as const)(
   'asks for a canvas before capturing the %s when both canvases are visible',
   async (target) => {
     capture.mockResolvedValue({
@@ -674,38 +675,41 @@ it.each(['page', 'selection'] as const)(
   },
 );
 
-it('drops a pending capture when its chosen canvas is replaced in the pane', async () => {
-  let answer!: (out: Awaited<ReturnType<typeof captureFromBrowser>>) => void;
-  capture.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-  );
-  const { doc, openCanvas, user } = await renderBrowser(
-    { url: 'https://ex.com' },
-    { managed: true },
-  );
-  const first = doc.addPage('Design');
-  const second = doc.addPage('Review');
-  act(() => {
-    openCanvas('design', 'space-2', first);
-  });
-  await user.click(screen.getByRole('button', { name: 'Insert page' }));
-  await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
-  act(() => {
-    openCanvas('review', 'space-2', second);
-  });
+it.skipIf(!SPACES_ENABLED)(
+  'drops a pending capture when its chosen canvas is replaced in the pane',
+  async () => {
+    let answer!: (out: Awaited<ReturnType<typeof captureFromBrowser>>) => void;
+    capture.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { doc, openCanvas, user } = await renderBrowser(
+      { url: 'https://ex.com' },
+      { managed: true },
+    );
+    const first = doc.addPage('Design');
+    const second = doc.addPage('Review');
+    act(() => {
+      openCanvas('design', 'space-2', first);
+    });
+    await user.click(screen.getByRole('button', { name: 'Insert page' }));
+    await waitFor(() => expect(capture).toHaveBeenCalledTimes(1));
+    act(() => {
+      openCanvas('review', 'space-2', second);
+    });
 
-  answer({ ok: true, ir: IR, name: 'Example', warnings: [] });
-  await waitFor(() =>
-    expect(toast).toHaveBeenCalledWith(
-      'The canvas is no longer available. Try inserting again.',
-      { severity: 'error' },
-    ),
-  );
-  expect(insert).not.toHaveBeenCalled();
-});
+    answer({ ok: true, ir: IR, name: 'Example', warnings: [] });
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'The canvas is no longer available. Try inserting again.',
+        { severity: 'error' },
+      ),
+    );
+    expect(insert).not.toHaveBeenCalled();
+  },
+);
 
 it('captures the page ahead of the click on a host that can, and inserts that capture', async () => {
   const host = {
