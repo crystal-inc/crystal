@@ -238,23 +238,17 @@ it('hierarchy: opening a project from another local collection selects its ownin
   await screen.findByRole('heading', { name: /^Editor / });
 });
 
-it("hierarchy: Recents follows the switcher's team and preselects that team's project without creating anything", async () => {
+it('hierarchy: New file on Recents creates a draft without asking for a project', async () => {
   const app = fixture('/');
   await screen.findByRole('heading', { name: 'Recents' });
-  expect(
-    screen.getByRole('button', { name: 'Switch team: Beta' }),
-  ).toBeTruthy();
   await app.user.click(screen.getByRole('button', { name: 'New file' }));
-  const dialog = within(
-    await screen.findByRole('dialog', { name: 'New file' }),
-  );
   await waitFor(() =>
-    expect(
-      (dialog.getByRole('combobox', { name: 'Project' }) as HTMLButtonElement)
-        .value,
-    ).toBe('beta-project'),
+    expect(app.fake.catalog.createWorkspace).toHaveBeenCalledOnce(),
   );
-  expect(app.fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog', { name: 'New file' })).toBeNull();
+  expect(
+    vi.mocked(app.fake.catalog.createWorkspace).mock.calls[0]![0].location,
+  ).toMatchObject({ kind: 'draft' });
 });
 
 it('hierarchy: refreshing the project list while file creation is pending keeps the original creation observer and canonical navigation', async () => {
