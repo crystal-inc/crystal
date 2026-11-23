@@ -11,6 +11,7 @@ import { assertWorkspaceCanEdit } from '@/features/editor/core/workspace/workspa
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { BrowserView } from './BrowserView';
 
 /** Workspace attachment owns the same executor for in-app agents and MCP. */
@@ -52,43 +53,57 @@ export function useBrowserTool(document: WorkspaceDoc) {
           },
         ),
     });
-    return {
-      execute,
-      async inspect(rawUrl: string, operationId: string, signal?: AbortSignal) {
-        const assertCurrent = () => {
-          signal?.throwIfAborted();
-          assertAccess();
-          if (editor.getWorkspaceKey() !== workspaceKey)
-            throw new Error(
-              'workspace-unavailable: open this workspace before using browser',
-            );
-        };
-        assertCurrent();
-        if (!browserHost.captureScreenshot)
+    const host = browserHost;
+    const space = editor;
+    const inspect = async (
+      rawUrl: string,
+      operationId: string,
+      signal?: AbortSignal,
+    ) => {
+      const assertCurrent = () => {
+        signal?.throwIfAborted();
+        assertAccess();
+        if (space.getWorkspaceKey() !== workspaceKey)
           throw new Error(
-            'capture-unavailable: this browser cannot inspect a hidden page',
+            'workspace-unavailable: open this workspace before using browser',
           );
-        const url = normalizeBrowserUrl(rawUrl);
-        const screenshot = await browserHost.captureScreenshot({
+      };
+      assertCurrent();
+      if (!host.captureScreenshot)
+        throw new Error(
+          'capture-unavailable: this browser cannot inspect a hidden page',
+        );
+      const url = normalizeBrowserUrl(rawUrl);
+      const screenshot = await host.captureScreenshot({
+        url,
+        viewport: { width: 1440, height: 900, pixelRatio: 1 },
+        ...(signal ? { signal } : {}),
+      });
+      assertCurrent();
+      if (!screenshot.ok)
+        throw new Error(`${screenshot.error}: ${screenshot.message}`);
+      return {
+        result: {
+          viewId: operationId,
           url,
-          viewport: { width: 1440, height: 900, pixelRatio: 1 },
-          ...(signal ? { signal } : {}),
-        });
-        assertCurrent();
-        if (!screenshot.ok)
-          throw new Error(`${screenshot.error}: ${screenshot.message}`);
-        return {
-          result: {
-            viewId: operationId,
-            url,
-            title: new URL(url).host,
-            loading: false,
-            visible: false,
-            focused: false,
-          },
-          image: screenshot.image,
-        };
+          title: new URL(url).host,
+          loading: false,
+          visible: false,
+          focused: false,
+        },
+        image: screenshot.image,
+      };
+    };
+    return {
+      // With Spaces off there is no tab to open: a new page is loaded in a
+      // hidden capture session and only its screenshot comes back.
+      execute: (...args: Parameters<typeof execute>) => {
+        const [input, operationId, signal] = args;
+        return !SPACES_ENABLED && input.action === 'open' && !input.viewId
+          ? inspect(input.url, operationId, signal)
+          : execute(...args);
       },
+      inspect,
     };
   });
   useMountEffect(() => {

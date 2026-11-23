@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { act, cleanup, render } from '@testing-library/react';
 import {
   createRef,
@@ -91,31 +92,34 @@ function CaptureSpace({ onSpace }: { onSpace: (space: EditorSpace) => void }) {
 }
 
 describe('usePublishCanvasViewportRect', () => {
-  it("publishes Main's NESTED pane while split, so the camera fits inside it", () => {
-    const captured: { space: EditorSpace | null } = { space: null };
-    render(
-      <EditorSpaceProvider>
-        <CaptureSpace onSpace={(space) => (captured.space = space)} />
-        <Fixture />
-      </EditorSpaceProvider>,
-    );
-    act(() => captured.space?.open(createToolsContent()));
-    expect(captured.space?.sidePaneShown).toBe(true);
+  it.skipIf(!SPACES_ENABLED)(
+    "publishes Main's NESTED pane while split, so the camera fits inside it",
+    () => {
+      const captured: { space: EditorSpace | null } = { space: null };
+      render(
+        <EditorSpaceProvider>
+          <CaptureSpace onSpace={(space) => (captured.space = space)} />
+          <Fixture />
+        </EditorSpaceProvider>,
+      );
+      act(() => captured.space?.open(createToolsContent()));
+      expect(captured.space?.sidePaneShown).toBe(true);
 
-    // 640 × 480 work area, 6px margins: the panes share 640 - 18 = 622px and
-    // Main takes its default two thirds of that, inset 6px on every side.
-    const visible = useCanvasViewportSizeStore.getState().visible;
-    expect(visible.x).toBe(18);
-    expect(visible.y).toBe(24);
-    expect(visible.width).toBeCloseTo((622 * 2) / 3, 9);
-    expect(visible.height).toBe(468);
+      // 640 × 480 work area, 6px margins: the panes share 640 - 18 = 622px and
+      // Main takes its default two thirds of that, inset 6px on every side.
+      const visible = useCanvasViewportSizeStore.getState().visible;
+      expect(visible.x).toBe(18);
+      expect(visible.y).toBe(24);
+      expect(visible.width).toBeCloseTo((622 * 2) / 3, 9);
+      expect(visible.height).toBe(468);
 
-    // Alone again, Main is still nested — in the whole room.
-    act(() => captured.space?.hide());
-    expect(useCanvasViewportSizeStore.getState().visible).toEqual(
-      nested(12, 18, 640, 480),
-    );
-  });
+      // Alone again, Main is still nested — in the whole room.
+      act(() => captured.space?.hide());
+      expect(useCanvasViewportSizeStore.getState().visible).toEqual(
+        nested(12, 18, 640, 480),
+      );
+    },
+  );
 
   it('returns a stable surface ref and publishes its rect immediately', () => {
     const fixtureRef = createRef<FixtureHandle>();

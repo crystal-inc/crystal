@@ -21,6 +21,10 @@
   min-width: 0;
 }
 
+.editor-tab-lane[hidden] {
+  display: none;
+}
+
 .editor-tab-lane--pages {
   flex: 0 1 auto;
   inline-size: var(--tab-pages-width, 50%);
