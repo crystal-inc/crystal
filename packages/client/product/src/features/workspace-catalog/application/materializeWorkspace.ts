@@ -28,6 +28,8 @@ export interface MaterializeWorkspaceOptions {
   assertCurrent?: () => void;
   generateId?: () => string;
   now?: () => number;
+  /** Marks each setup step for the development trace. */
+  trace?: (step: string) => void;
 }
 
 export interface MaterializedWorkspace {
@@ -54,9 +56,11 @@ export async function materializeWorkspace({
   assertCurrent,
   generateId = defaultGenerateId,
   now = Date.now,
+  trace,
 }: MaterializeWorkspaceOptions): Promise<MaterializedWorkspace> {
   assertCurrent?.();
   const identity = await catalog.getLocalIdentity();
+  trace?.('identity-read');
   assertCurrent?.();
   const workspaceId =
     registeredWorkspace?.id ??
@@ -91,6 +95,7 @@ export async function materializeWorkspace({
           }
         : undefined,
       prepare: async (doc) => {
+        trace?.('document-opened');
         assertCurrent?.();
         let retire: (() => void) | undefined;
         const cleanup = () => {
@@ -116,6 +121,7 @@ export async function materializeWorkspace({
             actorId: identity.userId,
             at,
           }));
+        trace?.('registered');
       },
     },
     assertCurrent
@@ -123,9 +129,13 @@ export async function materializeWorkspace({
           // The neutral owner has retained prepare's cleanup before this check.
           assertCurrent();
           await populate(doc);
+          trace?.('populated');
           assertCurrent();
         }
-      : populate,
+      : async (doc) => {
+          await populate(doc);
+          trace?.('populated');
+        },
   );
   if (!workspace) {
     handoff.dispose();
