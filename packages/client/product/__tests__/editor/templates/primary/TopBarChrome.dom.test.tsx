@@ -33,6 +33,7 @@ const navigation = vi.hoisted(() => ({
 vi.mock('@/navigation/RouterProvider', () => ({
   RouterProvider: ({ children }: { children: React.ReactNode }) => children,
   useNavigation: () => navigation,
+  useOptionalNavigation: () => navigation,
 }));
 
 const nameAvailability = vi.hoisted(() => ({
@@ -68,11 +69,46 @@ const teamProjects = vi.hoisted(() => ({
   isError: false,
 }));
 
+const catalog = vi.hoisted(() => ({
+  createFile: vi.fn(),
+  createdLocation: undefined as unknown,
+  teams: [{ id: 'team-1', authority: 'hosted' }],
+  selectProject: vi.fn(),
+}));
+
 vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useOptionalWorkspaceCatalog: () => ({ identity: { userId: 'user-1' } }),
   useProjects: () => teamProjects,
   useWorkspaceCollection: () => workspaceCollection,
+  useCurrentTeam: () => ({ data: catalog.teams[0] }),
+  useCreateWorkspaceMutation: (location: unknown) => {
+    catalog.createdLocation = location;
+    return { isPending: false, mutate: catalog.createFile };
+  },
+  useCatalogNavigation: () => ({
+    navigate: navigation.navigate,
+    captureNavigation: () => navigation.navigate,
+  }),
 }));
+
+vi.mock('@/features/teams/queries/useTeams', () => ({
+  useTeams: () => ({ data: catalog.teams }),
+}));
+
+vi.mock('@/features/teams/queries/useTeamSelection', () => ({
+  useTeamSelection: () => ({ selectProject: catalog.selectProject }),
+}));
+
+vi.mock(
+  '@/features/workspace-dashboard/projects/queries/useProjectSummary',
+  () => ({
+    useProjectSummary: (projectId: string) => ({
+      canCreate: true,
+      location: { kind: 'project', teamId: 'team-1', projectId },
+    }),
+  }),
+);
 
 // A spy over the REAL export, so the crumbs' call is observable while the
 // document still goes all the way to the host's save dialog.
@@ -100,6 +136,24 @@ vi.mock('@/features/editor/core/hooks', async (importOriginal) => ({
 afterEach(() => {
   nameAvailability.value = 'ready';
   workspaceName.pending = false;
+  workspaceName.project = {
+    id: 'project-1',
+    name: "Default's project",
+    teamId: 'team-1',
+  };
+  workspaceCollection.data = [
+    { id: 'w-current', name: 'Landing redesign', trashedAt: null },
+    { id: 'w-other', name: 'Mobile app', trashedAt: null },
+  ];
+  teamProjects.data = [
+    {
+      id: 'project-1',
+      name: "Default's project",
+      teamId: 'team-1',
+      trashedAt: null,
+    },
+  ];
+  catalog.teams = [{ id: 'team-1', authority: 'hosted' }];
   cleanup();
   clearAllToasts();
   primaryNav.view = 'file';
@@ -253,6 +307,88 @@ describe('primary editor top-bar chrome', () => {
     await user.type(input, 'Q3 site{Enter}');
 
     expect(workspaceName.rename).toHaveBeenCalledWith('Q3 site');
+  });
+
+  it("offers New file where the file lives and the team's other projects", async () => {
+    teamProjects.data = [
+      ...teamProjects.data,
+      { id: 'project-2', name: 'Brand', teamId: 'team-1', trashedAt: null },
+    ];
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: "Default's project / Landing redesign",
+      }),
+    );
+    const menu = screen.getByRole('menu', { name: 'Switch file' });
+
+    // The current project is not offered as a place to switch to.
+    expect(within(menu).getByText('Other projects')).toBeTruthy();
+    expect(
+      within(menu).queryByRole('menuitem', { name: "Default's project" }),
+    ).toBeNull();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Brand' }));
+    expect(navigation.navigate).toHaveBeenCalledWith({
+      screen: 'project',
+      projectId: 'project-2',
+    });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: "Default's project / Landing redesign",
+      }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'New file' }));
+    expect(catalog.createdLocation).toEqual({
+      kind: 'project',
+      teamId: 'team-1',
+      projectId: 'project-1',
+    });
+    expect(catalog.createFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows only New file for a lone draft in a team with one project', async () => {
+    workspaceName.project = null as unknown as typeof workspaceName.project;
+    workspaceCollection.data = [
+      { id: 'w-current', name: 'Landing redesign', trashedAt: null },
+    ];
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Landing redesign' }));
+    const menu = screen.getByRole('menu', { name: 'Switch file' });
+
+    // No list of one file, and Projects lists the team's one project.
+    expect(within(menu).queryByRole('menuitemradio')).toBeNull();
+    expect(within(menu).queryByText('Drafts')).toBeNull();
+    await user.click(within(menu).getByRole('menuitem', { name: 'New file' }));
+    expect(catalog.createdLocation).toEqual({
+      kind: 'draft',
+      userId: 'user-1',
+    });
+  });
+
+  it('lists the other drafts beside a draft and opens a local project through the team selection', async () => {
+    workspaceName.project = null as unknown as typeof workspaceName.project;
+    catalog.teams = [{ id: 'team-1', authority: 'local' }];
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Landing redesign' }));
+    const menu = screen.getByRole('menu', { name: 'Switch file' });
+
+    expect(within(menu).getByText('Drafts')).toBeTruthy();
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((row) => row.textContent),
+    ).toEqual(['Landing redesign', 'Mobile app']);
+    await user.click(
+      within(menu).getByRole('menuitem', { name: "Default's project" }),
+    );
+    expect(catalog.selectProject).toHaveBeenCalledWith('team-1', 'project-1');
   });
 
   it('exports the open document from the crumbs menu and stays quiet when the save is cancelled', async () => {

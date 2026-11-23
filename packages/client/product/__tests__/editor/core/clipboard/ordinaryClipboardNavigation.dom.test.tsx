@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { useState, type ReactNode } from 'react';
@@ -247,9 +248,7 @@ function ReadyDocumentEditor({
             <PageTabWorkSurfaceBridge canvasColor='#242424'>
               <TopBarPages />
             </PageTabWorkSurfaceBridge>
-            <EditorCanvases
-              main={<Editor.Canvas />}
-            />
+            <EditorCanvases main={<Editor.Canvas />} />
           </Editor.Provider>
         </WorkspaceSurfaceProvider>
       </WorkspaceDocProvider>
@@ -701,7 +700,10 @@ it('retains bitmap bodies, font tuples and rich text independently of source edi
     });
   });
   expect(
-    Buffer.compare(source.getFont('exact-source-face')!.bytes, replacementFontBytes),
+    Buffer.compare(
+      source.getFont('exact-source-face')!.bytes,
+      replacementFontBytes,
+    ),
   ).toBe(0);
   // Defensive reads are mutable caller values, and cannot alter the retained payload.
   source.getImage(hash)!.fill(0);
@@ -881,7 +883,9 @@ it('materializes inherited source Themes, color modifiers and typography subfiel
   const target = await openDoc('theme-target');
   const boundFamily = 'Clipboard themed face';
   const boundBytes = new Uint8Array(
-    await readFile(resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf')),
+    await readFile(
+      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+    ),
   );
   const frame = createNode('frame', {
     transform: { x: 10, y: 20, width: 200, height: 200, rotation: 0 },
@@ -1066,7 +1070,9 @@ it('materializes inherited source Themes, color modifiers and typography subfiel
   await user.paste(clipboard);
   const graph = target.getPages()[0]!.sceneGraph;
   await waitFor(() => expect(graph.getAllNodes().size).toBe(4));
-  expect(target.getFont('themed-font')?.bytes.byteLength).toBe(boundBytes.byteLength);
+  expect(target.getFont('themed-font')?.bytes.byteLength).toBe(
+    boundBytes.byteLength,
+  );
   const copiedRect = [...graph.getAllNodes().values()].find(
     (node) => node.type === 'rect',
   )!;
@@ -2084,7 +2090,12 @@ async function seedSimpleInstance(doc: WorkspaceDoc) {
   return { page, definitions, set, variant, child, instance };
 }
 
-it.each(['ordinary', 'split'] as const)(
+it.each(
+  (SPACES_ENABLED ? ['ordinary', 'split'] : ['ordinary']) as readonly (
+    | 'ordinary'
+    | 'split'
+  )[],
+)(
   'preserves the same workspace instance and token links through %s Page transfer',
   async (mode) => {
     const doc = await openDoc(`same-instance-${mode}`);
@@ -2177,161 +2188,173 @@ it.each(['ordinary', 'split'] as const)(
   },
 );
 
-it('copies a side workspace instance into the clicked main canvas after its real source canvas and document close', async () => {
-  const target = await openDoc('split-component-target');
-  const source = await openDoc('split-component-source');
-  const { definitions, variant } = await seedSimpleInstance(source);
-  const user = userEvent.setup();
-  renderWorkspacePair(target, source);
-  await screen.findByText('Ready split-component-target');
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const sideCanvas = screen.getByRole('region', { name: 'Pane 2' }).querySelector('canvas')!;
-  const clipboard = await copyCanvas(user, sideCanvas);
-  await source.atomic('Source edit after capture', () =>
-    definitions.sceneGraph.updateComponent(variant.id, 'transform', {
-      width: 999,
-    }),
-  );
-  await closeSideView(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  await source.destroy();
-  expect(() => source.tokenStore).toThrow();
-  await user.click(document.querySelector('canvas')!);
-  await user.paste(clipboard);
-  const graph = target.getPages()[0]!.sceneGraph;
-  await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-  const local = graph.getNode(graph.getRootIds()[0]!)!;
-  expect(local.components.componentSet).toBeDefined();
-  expect(local.components.instance).toBeUndefined();
-  expect(local.components.transform).toMatchObject({
-    x: 20,
-    y: 30,
-    width: 120,
-    height: 80,
-  });
-  const variantNode = graph.getNode(
-    local.components.componentSet!.defaultVariantId,
-  )!;
-  expect(variantNode.components.transform.width).toBe(120);
-  await user.keyboard('{Control>}z{/Control}');
-  await waitFor(() => expect(graph.getAllNodes().size).toBe(0));
-  await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-  await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-});
-
-it('keeps the admitted component snapshot and clicked target while real font hashing awaits and another canvas overwrites copy', async () => {
-  const source = await openDoc('async-component-source');
-  const target = await openDoc('async-component-target');
-  const { page, definitions, variant, instance } =
-    await seedSimpleInstance(source);
-  const family = 'Clipboard admission face';
-  const bytes = new Uint8Array(
-    await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-    ),
-  );
-  await registerFont(family, new Uint8Array(bytes).buffer, { bundled: true });
-  await source.atomic('Font fixture', () => {
-    source.addFont({
-      id: 'admitted-face',
-      family,
-      weight: 400,
-      italic: false,
-      bytes,
-    });
-    definitions.sceneGraph.addNode(
-      createNode(
-        'text',
-        { componentLayer: { id: componentLayerId('font-label') } },
-        {
-          creationProperties: {
-            ...DEFAULT_TEXT_CREATION_PROPERTIES,
-            fontFamily: family,
-          },
-          content: { textContent: 'Admitted copy' },
-        },
-      ),
-      variant.id,
+it.skipIf(!SPACES_ENABLED)(
+  'copies a side workspace instance into the clicked main canvas after its real source canvas and document close',
+  async () => {
+    const target = await openDoc('split-component-target');
+    const source = await openDoc('split-component-source');
+    const { definitions, variant } = await seedSimpleInstance(source);
+    const user = userEvent.setup();
+    renderWorkspacePair(target, source);
+    await screen.findByText('Ready split-component-target');
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-  });
-  const user = userEvent.setup();
-  renderWorkspacePair(source, target);
-  await screen.findByText('Ready async-component-source');
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const sideCanvas = screen.getByRole('region', { name: 'Pane 2' }).querySelector('canvas')!;
-  const mainCanvas = screen.getByRole('region', { name: 'Pane 1' }).querySelector('canvas')!;
-  const admittedClipboard = await copyCanvas(user, mainCanvas);
-  let announce = () => {};
-  let release = () => {};
-  const admitted = new Promise<void>((resolve) => {
-    announce = resolve;
-  });
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let armed = true;
-  const digest = crypto.subtle.digest.bind(crypto.subtle);
-  vi.spyOn(crypto.subtle, 'digest').mockImplementation(
-    async (algorithm, data) => {
-      // Web Crypto is the host I/O boundary. The real registry, transfer adapter,
-      // font safety checks, copy admission and document action remain intact.
-      const input = ArrayBuffer.isView(data)
-        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-        : new Uint8Array(data);
-      if (
-        armed &&
-        input.byteLength === bytes.byteLength &&
-        input.every((value, index) => value === bytes[index])
-      ) {
-        armed = false;
-        announce();
-        await held;
-      }
-      return digest(algorithm, data);
-    },
-  );
-  await user.click(sideCanvas);
-  await user.paste(admittedClipboard);
-  await admitted;
-  try {
-    await source.atomic('Later source definition edit', () =>
+    const sideCanvas = screen
+      .getByRole('region', { name: 'Pane 2' })
+      .querySelector('canvas')!;
+    const clipboard = await copyCanvas(user, sideCanvas);
+    await source.atomic('Source edit after capture', () =>
       definitions.sceneGraph.updateComponent(variant.id, 'transform', {
-        width: 333,
+        width: 999,
       }),
     );
-    await copyCanvas(user, mainCanvas);
-  } finally {
-    release();
-  }
-  const targetGraph = target.getPages()[0]!.sceneGraph;
-  await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(7));
-  const local = targetGraph.getNode(targetGraph.getRootIds()[0]!)!;
-  expect(local.components.componentSet).toBeDefined();
-  expect(local.components.transform.width).toBe(120);
-  expect(target.getFont('admitted-face')?.bytes).toEqual(bytes);
-  expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
-  expect(
-    definitions.sceneGraph.getNode(variant.id)?.components.transform.width,
-  ).toBe(333);
-  await user.click(sideCanvas);
-  await user.keyboard('{Control>}z{/Control}');
-  await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(0));
-  expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
-  expect(
-    definitions.sceneGraph.getNode(variant.id)?.components.transform.width,
-  ).toBe(333);
-  await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-  await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(7));
-  expect(targetGraph.getNode(local.id)?.components.transform.width).toBe(120);
-});
+    await closeSideView(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
+    );
+    await source.destroy();
+    expect(() => source.tokenStore).toThrow();
+    await user.click(document.querySelector('canvas')!);
+    await user.paste(clipboard);
+    const graph = target.getPages()[0]!.sceneGraph;
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
+    const local = graph.getNode(graph.getRootIds()[0]!)!;
+    expect(local.components.componentSet).toBeDefined();
+    expect(local.components.instance).toBeUndefined();
+    expect(local.components.transform).toMatchObject({
+      x: 20,
+      y: 30,
+      width: 120,
+      height: 80,
+    });
+    const variantNode = graph.getNode(
+      local.components.componentSet!.defaultVariantId,
+    )!;
+    expect(variantNode.components.transform.width).toBe(120);
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(0));
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
+  },
+);
+
+it.skipIf(!SPACES_ENABLED)(
+  'keeps the admitted component snapshot and clicked target while real font hashing awaits and another canvas overwrites copy',
+  async () => {
+    const source = await openDoc('async-component-source');
+    const target = await openDoc('async-component-target');
+    const { page, definitions, variant, instance } =
+      await seedSimpleInstance(source);
+    const family = 'Clipboard admission face';
+    const bytes = new Uint8Array(
+      await readFile(
+        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+      ),
+    );
+    await registerFont(family, new Uint8Array(bytes).buffer, { bundled: true });
+    await source.atomic('Font fixture', () => {
+      source.addFont({
+        id: 'admitted-face',
+        family,
+        weight: 400,
+        italic: false,
+        bytes,
+      });
+      definitions.sceneGraph.addNode(
+        createNode(
+          'text',
+          { componentLayer: { id: componentLayerId('font-label') } },
+          {
+            creationProperties: {
+              ...DEFAULT_TEXT_CREATION_PROPERTIES,
+              fontFamily: family,
+            },
+            content: { textContent: 'Admitted copy' },
+          },
+        ),
+        variant.id,
+      );
+    });
+    const user = userEvent.setup();
+    renderWorkspacePair(source, target);
+    await screen.findByText('Ready async-component-source');
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
+    );
+    const sideCanvas = screen
+      .getByRole('region', { name: 'Pane 2' })
+      .querySelector('canvas')!;
+    const mainCanvas = screen
+      .getByRole('region', { name: 'Pane 1' })
+      .querySelector('canvas')!;
+    const admittedClipboard = await copyCanvas(user, mainCanvas);
+    let announce = () => {};
+    let release = () => {};
+    const admitted = new Promise<void>((resolve) => {
+      announce = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let armed = true;
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation(
+      async (algorithm, data) => {
+        // Web Crypto is the host I/O boundary. The real registry, transfer adapter,
+        // font safety checks, copy admission and document action remain intact.
+        const input = ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          : new Uint8Array(data);
+        if (
+          armed &&
+          input.byteLength === bytes.byteLength &&
+          input.every((value, index) => value === bytes[index])
+        ) {
+          armed = false;
+          announce();
+          await held;
+        }
+        return digest(algorithm, data);
+      },
+    );
+    await user.click(sideCanvas);
+    await user.paste(admittedClipboard);
+    await admitted;
+    try {
+      await source.atomic('Later source definition edit', () =>
+        definitions.sceneGraph.updateComponent(variant.id, 'transform', {
+          width: 333,
+        }),
+      );
+      await copyCanvas(user, mainCanvas);
+    } finally {
+      release();
+    }
+    const targetGraph = target.getPages()[0]!.sceneGraph;
+    await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(7));
+    const local = targetGraph.getNode(targetGraph.getRootIds()[0]!)!;
+    expect(local.components.componentSet).toBeDefined();
+    expect(local.components.transform.width).toBe(120);
+    expect(target.getFont('admitted-face')?.bytes).toEqual(bytes);
+    expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
+    expect(
+      definitions.sceneGraph.getNode(variant.id)?.components.transform.width,
+    ).toBe(333);
+    await user.click(sideCanvas);
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(0));
+    expect(page.sceneGraph.getRootIds()).toEqual([instance.id]);
+    expect(
+      definitions.sceneGraph.getNode(variant.id)?.components.transform.width,
+    ).toBe(333);
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    await waitFor(() => expect(targetGraph.getAllNodes().size).toBe(7));
+    expect(targetGraph.getNode(local.id)?.components.transform.width).toBe(120);
+  },
+);
 
 it('pastes a selected foreign instance at the shared placement without adopting a colliding foreign parent ID', async () => {
   const source = await openDoc('parented-instance-source');
@@ -2592,195 +2615,208 @@ it('preserves current rotated and skewed occurrence corners through canonical lo
   }
 });
 
-it('measures pasted side instance Hug text with the pasting canvas and its own font ids for the captured face', async () => {
-  const target = await openDoc('metrics-main-target');
-  const source = await openDoc('metrics-side-source');
-  const { page, definitions, variant, child, instance } =
-    await seedSimpleInstance(source);
-  const sideFamily = 'CRY-269 side namespace face';
-  const sideBytes = new Uint8Array(
-    await readFile(
-      resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
-    ),
-  );
-  const layerId = componentLayerId('source-hug-text');
-  const label = createNode(
-    'text',
-    {
-      transform: { x: 5, y: 5, width: 20, height: 10, rotation: 0 },
-      componentLayer: { id: layerId },
-    },
-    {
-      content: { textContent: 'Base' },
-      creationProperties: {
-        ...DEFAULT_TEXT_CREATION_PROPERTIES,
-        fontFamily: sideFamily,
-        fontWeight: 400,
+it.skipIf(!SPACES_ENABLED)(
+  'measures pasted side instance Hug text with the pasting canvas and its own font ids for the captured face',
+  async () => {
+    const target = await openDoc('metrics-main-target');
+    const source = await openDoc('metrics-side-source');
+    const { page, definitions, variant, child, instance } =
+      await seedSimpleInstance(source);
+    const sideFamily = 'CRY-269 side namespace face';
+    const sideBytes = new Uint8Array(
+      await readFile(
+        resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
+      ),
+    );
+    const layerId = componentLayerId('source-hug-text');
+    const label = createNode(
+      'text',
+      {
+        transform: { x: 5, y: 5, width: 20, height: 10, rotation: 0 },
+        componentLayer: { id: layerId },
       },
-    },
-  );
-  label.components.text!.autoResize = 'auto-both';
-  const mainLabel = createNode(
-    'text',
-    {},
-    {
-      content: { textContent: 'Main face' },
-      creationProperties: {
-        ...DEFAULT_TEXT_CREATION_PROPERTIES,
-        fontFamily: 'CRY-269 Main fallback namespace',
-        fontWeight: 400,
+      {
+        content: { textContent: 'Base' },
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: sideFamily,
+          fontWeight: 400,
+        },
       },
-    },
-  );
-  mainLabel.components.text!.autoResize = 'auto-both';
-  await target.atomic('Main text fixture', () =>
-    target.getPages()[0]!.sceneGraph.addNode(mainLabel),
-  );
-  await source.atomic('Hug text fixture', () => {
-    source.addFont({
-      id: 'side-metrics-face',
-      family: sideFamily,
+    );
+    label.components.text!.autoResize = 'auto-both';
+    const mainLabel = createNode(
+      'text',
+      {},
+      {
+        content: { textContent: 'Main face' },
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: 'CRY-269 Main fallback namespace',
+          fontWeight: 400,
+        },
+      },
+    );
+    mainLabel.components.text!.autoResize = 'auto-both';
+    await target.atomic('Main text fixture', () =>
+      target.getPages()[0]!.sceneGraph.addNode(mainLabel),
+    );
+    await source.atomic('Hug text fixture', () => {
+      source.addFont({
+        id: 'side-metrics-face',
+        family: sideFamily,
+        weight: 400,
+        italic: false,
+        bytes: sideBytes,
+      });
+      definitions.sceneGraph.removeNode(child.id);
+      definitions.sceneGraph.addNode(label, variant.id);
+      definitions.sceneGraph.updateComponent(variant.id, 'children', {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 0 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 5, right: 5, bottom: 5, left: 5 },
+          strokesIncludedInLayout: true,
+        },
+      });
+      page.sceneGraph.updateComponent(instance.id, 'instanceOverrides', {
+        properties: [
+          {
+            layerPath: [layerId],
+            property: { kind: 'text-field', field: 'content' },
+            value: { kind: 'value', value: 'Side captured' },
+          },
+        ],
+      });
+    });
+    const requests: { hostIndex: number; content: string; fontId: number }[] =
+      [];
+    // Each host interns the captured face under its own id; the same face
+    // measures the same in every render-core, whichever id names it.
+    const capturedFace: (number | undefined)[] = [];
+    metricsTransport = (hostIndex) => (document, _width, _height, revision) => {
+      const content = new TextDecoder().decode(document);
+      const view = new DataView(
+        document.buffer,
+        document.byteOffset,
+        document.byteLength,
+      );
+      requests.push({ hostIndex, content, fontId: view.getUint32(28, true) });
+      const bytes = new Uint8Array(28);
+      const result = new DataView(bytes.buffer);
+      result.setUint32(0, 1, true);
+      result.setUint32(4, revision, true);
+      result.setFloat32(
+        8,
+        content.includes('Side captured')
+          ? view.getUint32(28, true) === capturedFace[hostIndex]
+            ? 210
+            : 70
+          : 20,
+        true,
+      );
+      result.setFloat32(12, 20, true);
+      result.setUint32(16, 1, true);
+      result.setFloat32(20, 20, true);
+      result.setFloat32(24, 15, true);
+      return bytes;
+    };
+    const user = userEvent.setup();
+    renderWorkspacePair(target, source);
+    await screen.findByText('Ready metrics-main-target');
+    // Main's authored fallback family occupies its own serializer slot before
+    // the exact source face is registered. Side binds afterward, giving the
+    // same captured face a different numeric id without replacing providers.
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (request) =>
+            request.hostIndex === 0 && request.content.includes('Main face'),
+        ),
+      ).toBe(true),
+    );
+    await registerFont(sideFamily, sideBytes.buffer, {
       weight: 400,
       italic: false,
-      bytes: sideBytes,
     });
-    definitions.sceneGraph.removeNode(child.id);
-    definitions.sceneGraph.addNode(label, variant.id);
-    definitions.sceneGraph.updateComponent(variant.id, 'children', {
-      clipContent: false,
-      flexLayout: {
-        mode: 'flex',
-        direction: 'horizontal',
-        sizing: { horizontal: 'hug', vertical: 'hug' },
-        alignment: { horizontal: 'start', vertical: 'start' },
-        distribution: { mode: 'packed', gap: 0 },
-        wrap: false,
-        counterAxis: { mode: 'auto' },
-        stacking: 'last-on-top',
-        padding: { top: 5, right: 5, bottom: 5, left: 5 },
-        strokesIncludedInLayout: true,
-      },
-    });
-    page.sceneGraph.updateComponent(instance.id, 'instanceOverrides', {
-      properties: [
-        {
-          layerPath: [layerId],
-          property: { kind: 'text-field', field: 'content' },
-          value: { kind: 'value', value: 'Side captured' },
-        },
-      ],
-    });
-  });
-  const requests: { hostIndex: number; content: string; fontId: number }[] = [];
-  // Each host interns the captured face under its own id; the same face
-  // measures the same in every render-core, whichever id names it.
-  const capturedFace: (number | undefined)[] = [];
-  metricsTransport = (hostIndex) => (document, _width, _height, revision) => {
-    const content = new TextDecoder().decode(document);
-    const view = new DataView(
-      document.buffer,
-      document.byteOffset,
-      document.byteLength,
+    const mainSourceFaceId = hostFonts
+      .filter((font) => font.hostIndex === 0)
+      .at(-1)!.familyId;
+    await openWorkspaceMenu(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-    requests.push({ hostIndex, content, fontId: view.getUint32(28, true) });
-    const bytes = new Uint8Array(28);
-    const result = new DataView(bytes.buffer);
-    result.setUint32(0, 1, true);
-    result.setUint32(4, revision, true);
-    result.setFloat32(
-      8,
-      content.includes('Side captured')
-        ? view.getUint32(28, true) === capturedFace[hostIndex]
-          ? 210
-          : 70
-        : 20,
-      true,
+    const sideCanvas = screen
+      .getByRole('region', { name: 'Pane 2' })
+      .querySelector('canvas')!;
+    const sideSourceFaceId = hostFonts
+      .filter((font) => font.hostIndex === 1)
+      .at(-1)!.familyId;
+    expect(sideSourceFaceId).not.toBe(mainSourceFaceId);
+    capturedFace[0] = mainSourceFaceId;
+    capturedFace[1] = sideSourceFaceId;
+    const before = requests.length;
+    const clipboard = await copyCanvas(user, sideCanvas);
+    // The copy measures nothing: only another file's paste sizes the text.
+    expect(
+      requests
+        .slice(before)
+        .some((request) => request.content.includes('Side captured')),
+    ).toBe(false);
+    await closeSideView(user);
+    await waitFor(() =>
+      expect(document.querySelectorAll('canvas')).toHaveLength(1),
     );
-    result.setFloat32(12, 20, true);
-    result.setUint32(16, 1, true);
-    result.setFloat32(20, 20, true);
-    result.setFloat32(24, 15, true);
-    return bytes;
-  };
-  const user = userEvent.setup();
-  renderWorkspacePair(target, source);
-  await screen.findByText('Ready metrics-main-target');
-  // Main's authored fallback family occupies its own serializer slot before
-  // the exact source face is registered. Side binds afterward, giving the
-  // same captured face a different numeric id without replacing providers.
-  await waitFor(() =>
+    await source.destroy();
+    await user.click(document.querySelector('canvas')!);
+    await user.paste(clipboard);
+    const graph = target.getPages()[0]!.sceneGraph;
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
+    const local = [...graph.getAllNodes().values()].find(
+      (node) => node.components.componentSet,
+    )!;
+    expect(target.getFont('side-metrics-face')?.bytes).toEqual(sideBytes);
+    expect(local.components.transform).toMatchObject({
+      width: 220,
+      height: 30,
+    });
     expect(
       requests.some(
         (request) =>
-          request.hostIndex === 0 && request.content.includes('Main face'),
+          request.hostIndex === 0 &&
+          request.content.includes('Side captured') &&
+          request.fontId === mainSourceFaceId,
       ),
-    ).toBe(true),
-  );
-  await registerFont(sideFamily, sideBytes.buffer, {
-    weight: 400,
-    italic: false,
-  });
-  const mainSourceFaceId = hostFonts
-    .filter((font) => font.hostIndex === 0)
-    .at(-1)!.familyId;
-  await openWorkspaceMenu(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(2),
-  );
-  const sideCanvas = screen.getByRole('region', { name: 'Pane 2' }).querySelector('canvas')!;
-  const sideSourceFaceId = hostFonts
-    .filter((font) => font.hostIndex === 1)
-    .at(-1)!.familyId;
-  expect(sideSourceFaceId).not.toBe(mainSourceFaceId);
-  capturedFace[0] = mainSourceFaceId;
-  capturedFace[1] = sideSourceFaceId;
-  const before = requests.length;
-  const clipboard = await copyCanvas(user, sideCanvas);
-  // The copy measures nothing: only another file's paste sizes the text.
-  expect(
-    requests
-      .slice(before)
-      .some((request) => request.content.includes('Side captured')),
-  ).toBe(false);
-  await closeSideView(user);
-  await waitFor(() =>
-    expect(document.querySelectorAll('canvas')).toHaveLength(1),
-  );
-  await source.destroy();
-  await user.click(document.querySelector('canvas')!);
-  await user.paste(clipboard);
-  const graph = target.getPages()[0]!.sceneGraph;
-  await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-  const local = [...graph.getAllNodes().values()].find(
-    (node) => node.components.componentSet,
-  )!;
-  expect(target.getFont('side-metrics-face')?.bytes).toEqual(sideBytes);
-  expect(local.components.transform).toMatchObject({ width: 220, height: 30 });
-  expect(
-    requests.some(
-      (request) =>
-        request.hostIndex === 0 &&
-        request.content.includes('Side captured') &&
-        request.fontId === mainSourceFaceId,
-    ),
-  ).toBe(true);
-  const copiedText = [...graph.getAllNodes().values()].find(
-    (node) => node.id !== mainLabel.id && node.components.text,
-  )!;
-  expect(textFragmentToPmJson(copiedText.components.text!.doc)).toMatchObject({
-    type: 'doc',
-  });
-  expect(copiedText.components.text!.doc.toString()).toContain('Side captured');
-  expect(
-    [...graph.getAllNodes().values()].every(
-      (node) => !node.components.instance,
-    ),
-  ).toBe(true);
-  await user.keyboard('{Control>}z{/Control}');
-  await waitFor(() => expect(graph.getRootIds()).toEqual([mainLabel.id]));
-  await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-  await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
-});
+    ).toBe(true);
+    const copiedText = [...graph.getAllNodes().values()].find(
+      (node) => node.id !== mainLabel.id && node.components.text,
+    )!;
+    expect(textFragmentToPmJson(copiedText.components.text!.doc)).toMatchObject(
+      {
+        type: 'doc',
+      },
+    );
+    expect(copiedText.components.text!.doc.toString()).toContain(
+      'Side captured',
+    );
+    expect(
+      [...graph.getAllNodes().values()].every(
+        (node) => !node.components.instance,
+      ),
+    ).toBe(true);
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(graph.getRootIds()).toEqual([mainLabel.id]));
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(6));
+  },
+);
 
 it('preserves projected Hug clip bounds separately from the retained variant child affine after source close', async () => {
   const source = await openDoc('hug-clip-source');

@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { EditorFailureScreen } from './EditorFailureScreen';
 
 interface EditorErrorBoundaryProps {
@@ -15,6 +15,15 @@ export class EditorErrorBoundary extends Component<
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    console.error('Editor failed to render', error, info.componentStack);
+    // The dev server forwards only uncaught errors to its terminal.
+    if (import.meta.env.DEV)
+      setTimeout(() => {
+        throw error;
+      });
   }
 
   render() {

@@ -1,3 +1,4 @@
+import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
@@ -167,99 +168,117 @@ describe('local projects in the tab palette', () => {
     expect(openCodeProject).not.toHaveBeenCalled();
   });
 
-  it('ranks this canvas’s projects before alphabetically earlier projects on other canvases', async () => {
-    await renderWithDoc(<ProjectPalette />, { workspaceId: 'current' });
-    expect(projectNames()).toEqual(['Beta app', 'Zeta app', 'Alpha app']);
-  });
+  it.skipIf(!SPACES_ENABLED)(
+    'ranks this canvas’s projects before alphabetically earlier projects on other canvases',
+    async () => {
+      await renderWithDoc(<ProjectPalette />, { workspaceId: 'current' });
+      expect(projectNames()).toEqual(['Beta app', 'Zeta app', 'Alpha app']);
+    },
+  );
 
-  it('filters project names without regard to case', async () => {
-    const { user } = await renderWithDoc(<ProjectPalette />, {
-      workspaceId: 'current',
-    });
-    await user.type(
-      screen.getByRole('textbox', { name: 'Search local projects' }),
-      'ALPHA',
-    );
-    expect(projectNames()).toEqual(['Alpha app']);
-    expect(screen.queryByRole('button', { name: 'Beta app' })).toBeNull();
-  });
+  it.skipIf(!SPACES_ENABLED)(
+    'filters project names without regard to case',
+    async () => {
+      const { user } = await renderWithDoc(<ProjectPalette />, {
+        workspaceId: 'current',
+      });
+      await user.type(
+        screen.getByRole('textbox', { name: 'Search local projects' }),
+        'ALPHA',
+      );
+      expect(projectNames()).toEqual(['Alpha app']);
+      expect(screen.queryByRole('button', { name: 'Beta app' })).toBeNull();
+    },
+  );
 
-  it('opens a project with its original workspace reference', async () => {
-    const { user } = await renderWithDoc(<ProjectPalette />, {
-      workspaceId: 'current',
-    });
-    await user.click(screen.getByRole('button', { name: 'Alpha app' }));
-    expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
-      id: 'remote-alpha',
-      name: 'Alpha app',
-      workspaceId: 'remote',
-    });
-    expect(onClose).toHaveBeenCalledOnce();
-  });
+  it.skipIf(!SPACES_ENABLED)(
+    'opens a project with its original workspace reference',
+    async () => {
+      const { user } = await renderWithDoc(<ProjectPalette />, {
+        workspaceId: 'current',
+      });
+      await user.click(screen.getByRole('button', { name: 'Alpha app' }));
+      expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
+        id: 'remote-alpha',
+        name: 'Alpha app',
+        workspaceId: 'remote',
+      });
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
 
-  it('keeps the palette open when the project could not be opened', async () => {
-    openCodeProject.mockReturnValue(false);
-    const { user } = await renderWithDoc(<ProjectPalette />, {
-      workspaceId: 'current',
-    });
-    await user.click(screen.getByRole('button', { name: 'Beta app' }));
-    expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
-      id: 'current-beta',
-      name: 'Beta app',
-      workspaceId: 'current',
-    });
-    expect(onClose).not.toHaveBeenCalled();
-  });
+  it.skipIf(!SPACES_ENABLED)(
+    'keeps the palette open when the project could not be opened',
+    async () => {
+      openCodeProject.mockReturnValue(false);
+      const { user } = await renderWithDoc(<ProjectPalette />, {
+        workspaceId: 'current',
+      });
+      await user.click(screen.getByRole('button', { name: 'Beta app' }));
+      expect(openCodeProject).toHaveBeenCalledExactlyOnceWith({
+        id: 'current-beta',
+        name: 'Beta app',
+        workspaceId: 'current',
+      });
+      expect(onClose).not.toHaveBeenCalled();
+    },
+  );
 
-  it('expands the remaining projects without opening one or closing the palette', async () => {
-    data.projects.push(
-      { id: 'remote-delta', name: 'Delta app', workspaceId: 'remote' },
-      { id: 'remote-epsilon', name: 'Epsilon app', workspaceId: 'remote' },
-    );
-    const { user } = await renderWithDoc(<ProjectPalette />, {
-      workspaceId: 'current',
-    });
-    expect(projectNames()).toEqual([
-      'Beta app',
-      'Zeta app',
-      'More code projects…',
-    ]);
-    expect(screen.getByText('Show 3 more')).toBeTruthy();
-    await user.click(
-      screen.getByRole('button', { name: 'More code projects…' }),
-    );
-    expect(projectNames()).toEqual([
-      'Beta app',
-      'Zeta app',
-      'Alpha app',
-      'Delta app',
-      'Epsilon app',
-    ]);
-    expect(openCodeProject).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-  });
+  it.skipIf(!SPACES_ENABLED)(
+    'expands the remaining projects without opening one or closing the palette',
+    async () => {
+      data.projects.push(
+        { id: 'remote-delta', name: 'Delta app', workspaceId: 'remote' },
+        { id: 'remote-epsilon', name: 'Epsilon app', workspaceId: 'remote' },
+      );
+      const { user } = await renderWithDoc(<ProjectPalette />, {
+        workspaceId: 'current',
+      });
+      expect(projectNames()).toEqual([
+        'Beta app',
+        'Zeta app',
+        'More code projects…',
+      ]);
+      expect(screen.getByText('Show 3 more')).toBeTruthy();
+      await user.click(
+        screen.getByRole('button', { name: 'More code projects…' }),
+      );
+      expect(projectNames()).toEqual([
+        'Beta app',
+        'Zeta app',
+        'Alpha app',
+        'Delta app',
+        'Epsilon app',
+      ]);
+      expect(openCodeProject).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    },
+  );
 
-  it('shows every matching project during a search, including those beyond the initial preview', async () => {
-    data.projects.push(
-      { id: 'remote-delta', name: 'Delta app', workspaceId: 'remote' },
-      { id: 'remote-epsilon', name: 'Epsilon app', workspaceId: 'remote' },
-    );
-    const { user } = await renderWithDoc(<ProjectPalette />, {
-      workspaceId: 'current',
-    });
-    await user.type(
-      screen.getByRole('textbox', { name: 'Search local projects' }),
-      'app',
-    );
-    expect(projectNames()).toEqual([
-      'Beta app',
-      'Zeta app',
-      'Alpha app',
-      'Delta app',
-      'Epsilon app',
-    ]);
-    expect(
-      screen.queryByRole('button', { name: 'More code projects…' }),
-    ).toBeNull();
-  });
+  it.skipIf(!SPACES_ENABLED)(
+    'shows every matching project during a search, including those beyond the initial preview',
+    async () => {
+      data.projects.push(
+        { id: 'remote-delta', name: 'Delta app', workspaceId: 'remote' },
+        { id: 'remote-epsilon', name: 'Epsilon app', workspaceId: 'remote' },
+      );
+      const { user } = await renderWithDoc(<ProjectPalette />, {
+        workspaceId: 'current',
+      });
+      await user.type(
+        screen.getByRole('textbox', { name: 'Search local projects' }),
+        'app',
+      );
+      expect(projectNames()).toEqual([
+        'Beta app',
+        'Zeta app',
+        'Alpha app',
+        'Delta app',
+        'Epsilon app',
+      ]);
+      expect(
+        screen.queryByRole('button', { name: 'More code projects…' }),
+      ).toBeNull();
+    },
+  );
 });
