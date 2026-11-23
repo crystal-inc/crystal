@@ -154,14 +154,16 @@ describe('WorkspaceTopBar', () => {
     expect(action.classList.contains('rounded-[12px]')).toBe(false);
   });
 
-  it('opens an explicit project choice for the current location on Recents', async () => {
+  it('creates a draft straight from Home, without asking where', async () => {
     const user = userEvent.setup();
     renderTopBar({ screen: 'dashboard' });
     await user.click(screen.getByRole('button', { name: 'New file' }));
-    expect(
-      await screen.findByRole('dialog', { name: 'New file' }),
-    ).toBeTruthy();
-    expect(createMutation.mutate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'New file' })).toBeNull();
+    expect(useCreateWorkspaceMutation).toHaveBeenCalledWith({
+      kind: 'draft',
+      userId: 'user-1',
+    });
+    expect(createMutation.mutate).toHaveBeenCalledOnce();
   });
 
   it('names the project and creates its files from the bar, as every page does', async () => {

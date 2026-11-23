@@ -1,7 +1,4 @@
-import {
-  useCurrentTeam,
-  useWorkspaceCatalog,
-} from '@/features/workspace-catalog';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useState } from 'react';
 import type { DashboardRoute } from '@/navigation/routes';
 import type { ProjectId } from '@repo/workspace';
@@ -15,10 +12,10 @@ import { useProjectSummary } from '../projects/queries/useProjectSummary';
 import { TeamFileDialog } from './TeamFileDialog';
 
 /**
- * Creation always names its location: personal Drafts, the open project, or an explicit project
- * choice in a team. It is offered on EVERY page, in the same place: a page that is no location of
- * its own (Recents, Favorites, Shared with me, the trash) creates where Home does, so moving
- * between pages never adds or removes a control and nothing around it shifts.
+ * Creation lands where the reader is: the open project, or personal Drafts — from Drafts itself,
+ * Home, and every page that is no location of its own (Recents, Favorites, Shared with me, the
+ * trash). Only a team's page asks for a project. It is offered on EVERY page, in the same place,
+ * so moving between pages never adds or removes a control and nothing around it shifts.
  */
 export function NewWorkspaceButton({
   route,
@@ -27,25 +24,12 @@ export function NewWorkspaceButton({
   route: DashboardRoute;
   appearance?: NewFileAppearance;
 }) {
-  const current = useCurrentTeam();
   const { identity, hosted } = useWorkspaceCatalog();
   const home =
     route.screen !== 'drafts' &&
     route.screen !== 'project' &&
     route.screen !== 'team' &&
     route.screen !== 'team-settings';
-  if (home && current.isPending)
-    return <NewFileButton disabled appearance={appearance} />;
-  if (home && current.isError)
-    return <NewFileButton disabled appearance={appearance} />;
-  if (home && current.data)
-    return (
-      <TeamFileButton
-        key={JSON.stringify([hosted?.scope.key, current.data.id])}
-        teamId={current.data.id}
-        appearance={appearance}
-      />
-    );
   if (home || route.screen === 'drafts')
     return (
       <div

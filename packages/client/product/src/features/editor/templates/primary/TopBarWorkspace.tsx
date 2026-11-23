@@ -6,16 +6,18 @@ import {
   useCurrentTeam,
   useOptionalWorkspaceCatalog,
   useProjects,
+  useRecentWorkspaces,
   useWorkspaceCollection,
 } from '@/features/workspace-catalog';
 import type { ResourceOrigin } from '@/features/workspace-catalog/resourceLinkContext';
 import { useTeams } from '@/features/teams/queries/useTeams';
-import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
 import { useProjectSummary } from '@/features/workspace-dashboard/projects/queries/useProjectSummary';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Folder,
   Pencil,
@@ -25,6 +27,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { Tooltip } from '@repo/ui-kit/overlays';
+import { OverflowFadeText } from '@repo/ui-kit/layout/OverflowFadeText';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type {
   ProjectId,
@@ -60,10 +63,13 @@ import { WorkspaceNamePlaceholder } from './shell/WorkspaceNamePlaceholder';
  * alone reads a pixel high next to both.
  */
 const NAME_TRIGGER_CLASS_NAME =
-  'flex h-[30px] max-w-[320px] translate-y-px items-center gap-1 rounded-[9px] px-1.5 text-label font-medium text-foreground transition-colors hover:bg-app-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
+  'flex h-[30px] max-w-[160px] translate-y-px items-center gap-1 rounded-[9px] px-1.5 text-label font-medium text-foreground transition-colors hover:bg-app-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
+
+/** The rename field's width when the crumb could not be measured: its own maximum. */
+const RENAME_FALLBACK_WIDTH = 160;
 
 const NAME_INPUT_CLASS_NAME =
-  'h-[30px] w-[240px] translate-y-px rounded-[9px] bg-app-control-hover px-1.5 text-label font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
+  'h-[30px] translate-y-px rounded-[9px] bg-app-control-hover px-1.5 text-label font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30';
 
 /** The zoom menu's row metrics, on the same inverted card. */
 const MENU_ROW_CLASS_NAME =
@@ -144,7 +150,15 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const { name, rename, project, pending } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  // The field keeps the crumb's width from before the edit, so renaming moves
+  // nothing around it while the name is typed.
+  const [renameWidth, setRenameWidth] = useState<number | null>(null);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const startRename = () => {
+    setRenameWidth(trigger?.getBoundingClientRect().width || null);
+    setOpen(false);
+    setRenaming(true);
+  };
 
   const pickWorkspace = (workspaceId: string) => {
     setOpen(false);
@@ -160,6 +174,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
           initiallyEditing
           onEditingComplete={() => setRenaming(false)}
           inputClassName={NAME_INPUT_CLASS_NAME}
+          inputStyle={{ width: renameWidth ?? RENAME_FALLBACK_WIDTH }}
         />
       ) : (
         // ONE select: the whole crumb — project, slash, name — is a single
@@ -178,16 +193,20 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
             // the separator the aria-hidden slash only draws.
             aria-label={project ? `${project.name} / ${name}` : name}
             className={NAME_TRIGGER_CLASS_NAME}
-            onClick={() => setOpen((wasOpen) => !wasOpen)}
+            // The second click of a double click renames instead of toggling.
+            onClick={(event) => {
+              if (event.detail < 2) setOpen((wasOpen) => !wasOpen);
+            }}
+            onDoubleClick={startRename}
           >
             {project ? (
               <>
-                <span
-                  className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'
+                <OverflowFadeText
+                  className='min-w-0 max-w-[50%] font-[420] text-foreground-subtle'
                   {...REPLAY_PRIVATE}
                 >
                   {projectCrumbLabel(project.name)}
-                </span>
+                </OverflowFadeText>
                 <span
                   aria-hidden='true'
                   className='shrink-0 font-[420] text-foreground-subtle'
@@ -196,9 +215,9 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                 </span>
               </>
             ) : null}
-            <span className='truncate' {...REPLAY_PRIVATE}>
+            <OverflowFadeText className='min-w-0' {...REPLAY_PRIVATE}>
               {name}
-            </span>
+            </OverflowFadeText>
             <ChevronDown
               aria-hidden='true'
               size={10}
@@ -254,10 +273,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
               type='button'
               role='menuitem'
               className={MENU_ROW_CLASS_NAME}
-              onClick={() => {
-                setOpen(false);
-                setRenaming(true);
-              }}
+              onClick={startRename}
             >
               <Pencil aria-hidden='true' size={14} strokeWidth={1.75} />
               Rename file
@@ -295,10 +311,19 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
 
 type FileProject = { id: ProjectId; name: string; teamId: TeamId } | null;
 
+/** Recent files shown before the project list; the rest are a project away. */
+const RECENT_FILE_LIMIT = 4;
+
+/** Where the switcher browses: everything at a glance, or one location's files. */
+type SwitcherView =
+  | { kind: 'overview' }
+  | { kind: 'drafts' }
+  | { kind: 'project'; project: NonNullable<FileProject> };
+
 /**
- * Where else this file's owner can go: the other files beside it, a new one
- * there, and the team's other projects. Each part shows only when it offers
- * something, so a lone file in a lone project shows just New file.
+ * Where else this file's owner can go, kept short: the last few files opened
+ * and New file after them, then Drafts and the team's projects, each opening
+ * its own file list with New file at its end.
  */
 function FileSwitcher({
   currentId,
@@ -313,49 +338,219 @@ function FileSwitcher({
   onPick: (workspaceId: string) => void;
   onDone: () => void;
 }) {
-  const query: WorkspaceQuery = project
-    ? { kind: 'project', teamId: project.teamId, projectId: project.id }
-    : { kind: 'drafts', userId };
-  const files =
-    useWorkspaceCollection(query).data?.filter(
-      (workspace) => workspace.trashedAt === null,
+  const [view, setView] = useState<SwitcherView>({ kind: 'overview' });
+  const teamId = useSwitcherTeamId(project);
+  // New file lands where the browsed list lives, else beside the open file.
+  const target =
+    view.kind === 'project'
+      ? view.project
+      : view.kind === 'drafts'
+        ? null
+        : project;
+  const newFile = target ? (
+    <NewProjectFileRow project={target} onDone={onDone} />
+  ) : (
+    <NewFileRow location={{ kind: 'draft', userId }} onDone={onDone} />
+  );
+  return (
+    <div className='flex max-h-[180px] flex-col overflow-y-auto'>
+      {view.kind === 'overview' ? (
+        <SwitcherOverview
+          currentId={currentId}
+          teamId={teamId}
+          newFile={newFile}
+          onPick={onPick}
+          onBrowse={setView}
+        />
+      ) : (
+        <SwitcherLocation
+          view={view}
+          currentId={currentId}
+          userId={userId}
+          newFile={newFile}
+          onPick={onPick}
+          onBack={() => setView({ kind: 'overview' })}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The open file's team, else the selected one, else the first. */
+function useSwitcherTeamId(project: FileProject): TeamId | null {
+  const currentTeam = useCurrentTeam({ enabled: !project });
+  const teams = useTeams();
+  return (
+    project?.teamId ?? currentTeam.data?.id ?? teams.data?.[0]?.id ?? null
+  );
+}
+
+/**
+ * The last files opened, drafts included: a team's recent list holds only its
+ * projects' files and Drafts are their own, so the two are merged by visit.
+ */
+function useRecentFiles(teamId: TeamId | null) {
+  const team = useRecentWorkspaces(teamId).data ?? [];
+  const drafts = useRecentWorkspaces(null).data ?? [];
+  const seen = new Set<string>();
+  return [...team, ...drafts]
+    .filter((workspace) => {
+      if (workspace.trashedAt !== null || seen.has(workspace.id)) return false;
+      seen.add(workspace.id);
+      return true;
+    })
+    .sort((left, right) => (right.lastOpenedAt ?? 0) - (left.lastOpenedAt ?? 0))
+    .slice(0, RECENT_FILE_LIMIT);
+}
+
+function SwitcherOverview({
+  currentId,
+  teamId,
+  newFile,
+  onPick,
+  onBrowse,
+}: {
+  currentId: string;
+  teamId: TeamId | null;
+  /** Closes the recent files: the next file starts where they end. */
+  newFile: ReactNode;
+  onPick: (workspaceId: string) => void;
+  onBrowse: (view: SwitcherView) => void;
+}) {
+  const recent = useRecentFiles(teamId);
+  const projects =
+    useProjects(teamId).data?.filter(
+      (entry) => entry.teamId === teamId && entry.trashedAt === null,
     ) ?? [];
   return (
-    <div className='flex max-h-[360px] flex-col overflow-y-auto'>
-      {files.length > 1 ? (
-        <>
-          <div className={MENU_GROUP_LABEL_CLASS_NAME} {...REPLAY_PRIVATE}>
-            {project?.name ?? 'Drafts'}
-          </div>
-          {files.map((workspace) => {
-            const current = workspace.id === currentId;
-            return (
-              <button
-                key={workspace.id}
-                type='button'
-                role='menuitemradio'
-                aria-checked={current}
-                className={MENU_ROW_CLASS_NAME}
-                onClick={() => onPick(workspace.id)}
-              >
-                <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
-                  {workspace.name}
-                </span>
-                {current && (
-                  <Check aria-hidden='true' size={12} strokeWidth={2} />
-                )}
-              </button>
-            );
-          })}
-        </>
+    <>
+      <div className={MENU_GROUP_LABEL_CLASS_NAME}>Recent</div>
+      {recent.map((workspace) => (
+        <FileRow
+          key={workspace.id}
+          name={workspace.name}
+          current={workspace.id === currentId}
+          onPick={() => onPick(workspace.id)}
+        />
+      ))}
+      {newFile}
+      <div className={MENU_GROUP_LABEL_CLASS_NAME}>Projects</div>
+      <LocationRow name='Drafts' onOpen={() => onBrowse({ kind: 'drafts' })} />
+      {projects.map((entry) => (
+        <LocationRow
+          key={entry.id}
+          name={entry.name}
+          onOpen={() =>
+            onBrowse({
+              kind: 'project',
+              project: { id: entry.id, name: entry.name, teamId: entry.teamId },
+            })
+          }
+        />
+      ))}
+    </>
+  );
+}
+
+function SwitcherLocation({
+  view,
+  currentId,
+  userId,
+  newFile,
+  onPick,
+  onBack,
+}: {
+  view: Exclude<SwitcherView, { kind: 'overview' }>;
+  currentId: string;
+  userId: UserId;
+  newFile: ReactNode;
+  onPick: (workspaceId: string) => void;
+  onBack: () => void;
+}) {
+  const query: WorkspaceQuery =
+    view.kind === 'project'
+      ? { kind: 'project', teamId: view.project.teamId, projectId: view.project.id }
+      : { kind: 'drafts', userId };
+  const collection = useWorkspaceCollection(query);
+  const files =
+    collection.data?.filter((workspace) => workspace.trashedAt === null) ?? [];
+  return (
+    <>
+      <button
+        type='button'
+        role='menuitem'
+        className={cn(MENU_ROW_CLASS_NAME, 'text-app-inverted-foreground/60')}
+        onClick={onBack}
+      >
+        <ChevronLeft aria-hidden='true' size={14} strokeWidth={1.75} />
+        <OverflowFadeText className='min-w-0 flex-1' {...REPLAY_PRIVATE}>
+          {view.kind === 'project' ? view.project.name : 'Drafts'}
+        </OverflowFadeText>
+      </button>
+      {files.map((workspace) => (
+        <FileRow
+          key={workspace.id}
+          name={workspace.name}
+          current={workspace.id === currentId}
+          onPick={() => onPick(workspace.id)}
+        />
+      ))}
+      {collection.data && files.length === 0 ? (
+        <div className='px-2.5 py-1.5 text-section-label text-app-inverted-foreground/50'>
+          No files yet
+        </div>
       ) : null}
-      {project ? (
-        <NewProjectFileRow project={project} onDone={onDone} />
-      ) : (
-        <NewFileRow location={{ kind: 'draft', userId }} onDone={onDone} />
-      )}
-      <ProjectSwitch project={project} onDone={onDone} />
-    </div>
+      {newFile}
+    </>
+  );
+}
+
+function FileRow({
+  name,
+  current,
+  onPick,
+}: {
+  name: string;
+  current: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type='button'
+      role='menuitemradio'
+      aria-checked={current}
+      className={MENU_ROW_CLASS_NAME}
+      onClick={onPick}
+    >
+      <OverflowFadeText className='min-w-0 flex-1' {...REPLAY_PRIVATE}>
+        {name}
+      </OverflowFadeText>
+      {current && <Check aria-hidden='true' size={12} strokeWidth={2} />}
+    </button>
+  );
+}
+
+/** A place holding files; opening it lists them in place of the overview. */
+function LocationRow({ name, onOpen }: { name: string; onOpen: () => void }) {
+  return (
+    <button
+      type='button'
+      role='menuitem'
+      aria-haspopup='menu'
+      className={MENU_ROW_CLASS_NAME}
+      onClick={onOpen}
+    >
+      <Folder aria-hidden='true' size={14} strokeWidth={1.75} />
+      <OverflowFadeText className='min-w-0 flex-1' {...REPLAY_PRIVATE}>
+        {name}
+      </OverflowFadeText>
+      <ChevronRight
+        aria-hidden='true'
+        size={12}
+        strokeWidth={1.75}
+        className='text-app-inverted-foreground/50'
+      />
+    </button>
   );
 }
 
@@ -419,53 +614,3 @@ function NewFileRow({
   );
 }
 
-/** The team's other projects; picking one opens its page. */
-function ProjectSwitch({
-  project,
-  onDone,
-}: {
-  project: FileProject;
-  onDone: () => void;
-}) {
-  const { navigate } = useCatalogNavigation();
-  const selection = useTeamSelection();
-  const currentTeam = useCurrentTeam({ enabled: !project });
-  const teams = useTeams();
-  const teamId =
-    project?.teamId ?? currentTeam.data?.id ?? teams.data?.[0]?.id ?? null;
-  const team = teams.data?.find((entry) => entry.id === teamId);
-  const others =
-    useProjects(teamId).data?.filter(
-      (entry) =>
-        entry.teamId === teamId &&
-        entry.trashedAt === null &&
-        entry.id !== project?.id,
-    ) ?? [];
-  if (!teamId || others.length === 0) return null;
-  const local = team?.authority !== 'hosted';
-  return (
-    <>
-      <div className={MENU_GROUP_LABEL_CLASS_NAME}>
-        {project ? 'Other projects' : 'Projects'}
-      </div>
-      {others.map((entry) => (
-        <button
-          key={entry.id}
-          type='button'
-          role='menuitem'
-          className={MENU_ROW_CLASS_NAME}
-          onClick={() => {
-            onDone();
-            if (local) selection.selectProject(teamId, entry.id);
-            else navigate({ screen: 'project', projectId: entry.id });
-          }}
-        >
-          <Folder aria-hidden='true' size={14} strokeWidth={1.75} />
-          <span className='min-w-0 flex-1 truncate' {...REPLAY_PRIVATE}>
-            {entry.name}
-          </span>
-        </button>
-      ))}
-    </>
-  );
-}
