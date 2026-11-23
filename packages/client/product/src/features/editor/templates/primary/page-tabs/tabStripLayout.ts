@@ -138,6 +138,7 @@ function actionWidth(button: HTMLElement, label: HTMLElement): ActionWidth {
 function readLane(strip: HTMLElement, kind: 'pages' | 'spaces') {
   const lane = strip.querySelector<HTMLElement>(`.editor-tab-lane--${kind}`)!;
   return {
+    lane,
     viewport: lane.querySelector<HTMLElement>('.editor-tab-viewport')!,
     row: lane.querySelector<HTMLElement>('.editor-tab-row')!,
     button: lane.querySelector<HTMLElement>('.editor-tab-add')!,
@@ -168,19 +169,26 @@ export function connectEditorTabStrip(strip: HTMLElement): () => void {
     const budget = Math.max(
       0,
       widthOf(strip) -
-        widthOf(divider) -
-        pixels(dividerStyle, 'margin-left') -
-        pixels(dividerStyle, 'margin-right'),
+        (divider.hidden
+          ? 0
+          : widthOf(divider) +
+            pixels(dividerStyle, 'margin-left') +
+            pixels(dividerStyle, 'margin-right')),
     );
+    // A hidden lane or action takes no room.
+    const spacesShown = !spaces.lane.hidden;
+    const spaceActionShown = spacesShown && !spaces.button.closest('[hidden]');
     const next = tabStripLayout({
       available: budget,
       windowWidth: document.documentElement.clientWidth,
       pageTabs: widthOf(pages.row),
-      spaceTabs: widthOf(spaces.row),
+      spaceTabs: spacesShown ? widthOf(spaces.row) : 0,
       onePage: firstTabWidth(pages.row),
-      oneSpace: firstTabWidth(spaces.row),
+      oneSpace: spacesShown ? firstTabWidth(spaces.row) : 0,
       pageAction: actionWidth(pages.button, pages.label),
-      spaceAction: actionWidth(spaces.button, spaces.label),
+      spaceAction: spaceActionShown
+        ? actionWidth(spaces.button, spaces.label)
+        : { icon: 0, full: 0 },
     });
     pages.button.toggleAttribute('data-icon-only', !next.pageLabel);
     spaces.button.toggleAttribute('data-icon-only', !next.spaceLabel);
