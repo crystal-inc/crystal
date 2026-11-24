@@ -9,6 +9,7 @@ import {
 } from './workspaceCanonicalActivity';
 import {
   CollaborationServerFrameSchema,
+  type CollaborationGestureAssociation,
   type CollaborationState,
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
@@ -80,6 +81,15 @@ const MAX_DOCUMENT_FRAME_BYTES = MAX_DOCUMENT_BYTES_CEILING;
 const MAX_STATE_VECTOR_BYTES = 2_000_000;
 const MAX_WEBSOCKET_UPDATE_CHARACTERS = 2_000_000;
 const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;
+/**
+ * The largest update a held atomic action is merged into. Production servers
+ * refuse a staged update over their document limit (128 MiB by default, read
+ * from upload capabilities), so half of it keeps a merged action sendable; an
+ * action that wrote more leaves as consecutive records of at most this size.
+ * Without a staged transport the bound is what fits one inline frame.
+ */
+const MAX_HELD_UPDATE_BYTES = 64 * 1024 * 1024;
+const MAX_INLINE_UPDATE_BYTES = (MAX_WEBSOCKET_UPDATE_CHARACTERS / 4) * 3;
 const REMOTE_WORKSPACE_ORIGIN = Object.freeze({
   kind: 'workspace-realtime-remote',
 });
@@ -396,6 +406,19 @@ type PendingUpdate = Readonly<{
   /** Set on a catch-up computed from the live document. */
   catchUp?: CatchUpBasis;
 }>;
+
+type HeldUpdate = Readonly<{
+  update: Uint8Array;
+  generation: number | null;
+  association: CollaborationGestureAssociation | null;
+}>;
+
+function sameAssociation(
+  a: CollaborationGestureAssociation,
+  b: CollaborationGestureAssociation,
+): boolean {
+  return a.viewId === b.viewId && a.gestureId === b.gestureId;
+}
 
 type ReconcileTarget = Readonly<{
   serverSeq: number;
@@ -761,6 +784,9 @@ export function createWorkspaceRealtimeClient(
   let inFlightUpdateId: string | null = null;
   let cancelReconnect: (() => void) | null = null;
   let attached = false;
+  let detachOutboundRelease: (() => void) | null = null;
+  /** Local updates written while an atomic action holds the document. */
+  let heldUpdates: HeldUpdate[] = [];
   let disposed = false;
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
@@ -988,16 +1014,20 @@ export function createWorkspaceRealtimeClient(
     capturedGeneration = options.head.store.getSnapshot().generation,
     // A transaction this document committed is judged by its own changed
     // types; bytes from anywhere else are inspected against a clone.
-    transaction?: Y.Transaction,
+    // `'inspected'`: merged held updates whose transactions each passed.
+    transaction?: Y.Transaction | 'inspected',
     catchUp?: CatchUpBasis,
   ): string => {
-    const protection: RawWorkspaceUpdateProtectionResultV1 = transaction
-      ? inspectLocalWorkspaceTransaction(transaction)
-      : inspectRawWorkspaceUpdateProtection(
-          options.document,
-          update,
-          MAX_DOCUMENT_FRAME_BYTES,
-        );
+    const protection: RawWorkspaceUpdateProtectionResultV1 =
+      transaction === 'inspected'
+        ? { ok: true }
+        : transaction
+          ? inspectLocalWorkspaceTransaction(transaction)
+          : inspectRawWorkspaceUpdateProtection(
+              options.document,
+              update,
+              MAX_DOCUMENT_FRAME_BYTES,
+            );
     if (!protection.ok) {
       throw new DocumentUpdateRejectedError('local', protection.code);
     }
@@ -2223,28 +2253,109 @@ export function createWorkspaceRealtimeClient(
       catchUpOwed = true;
       return;
     }
+    const gestureOrigin =
+      collaborationProtocol &&
+      (origin === options.document ||
+        (origin !== null &&
+          typeof origin === 'object' &&
+          'kind' in origin &&
+          (origin.kind === 'local' ||
+            origin.kind === 'action' ||
+            origin.kind === 'drag')));
     try {
+      if (options.document.outboundHeld) {
+        // An atomic action is open: its transactions (and any local write
+        // made meanwhile, to keep order) leave together on release.
+        const protection = inspectLocalWorkspaceTransaction(transaction);
+        if (!protection.ok)
+          throw new DocumentUpdateRejectedError('local', protection.code);
+        heldUpdates.push({
+          update: update.slice(),
+          generation: options.head.store.getSnapshot().generation,
+          association: gestureOrigin
+            ? collaboration.resolveQueuedAssociation(origin)
+            : null,
+        });
+        return;
+      }
       const updateId = enqueueLocalUpdate(
         update,
         'back',
         undefined,
         transaction,
       );
-      if (
-        collaborationProtocol &&
-        (origin === options.document ||
-          (origin !== null &&
-            typeof origin === 'object' &&
-            'kind' in origin &&
-            (origin.kind === 'local' ||
-              origin.kind === 'action' ||
-              origin.kind === 'drag')))
-      )
-        collaboration.captureQueuedUpdate(updateId, origin);
+      if (gestureOrigin) collaboration.captureQueuedUpdate(updateId, origin);
       pump();
     } catch (error) {
       // The write is in the live document but in no queued update; whatever
       // carries it next must come from the live document.
+      catchUpOwed = true;
+      failProtocol(error);
+    }
+  };
+
+  /**
+   * Publish what a released atomic hold collected: one record per run of
+   * updates sharing a generation and a gesture, merged and at most
+   * {@link MAX_HELD_UPDATE_BYTES} (a lone update leaves byte for byte).
+   */
+  const flushHeldUpdates = (): void => {
+    const held = heldUpdates;
+    heldUpdates = [];
+    if (disposed || held.length === 0) return;
+    const maxBytes = options.enqueueLargeUpdate
+      ? MAX_HELD_UPDATE_BYTES
+      : MAX_INLINE_UPDATE_BYTES;
+    const runs: HeldUpdate[][] = [];
+    let run: HeldUpdate[] = [];
+    let runBytes = 0;
+    let runAssociation: CollaborationGestureAssociation | null = null;
+    for (const entry of held) {
+      const first = run[0];
+      const joins =
+        first !== undefined &&
+        first.generation === entry.generation &&
+        runBytes + entry.update.byteLength <= maxBytes &&
+        (entry.association === null ||
+          runAssociation === null ||
+          sameAssociation(entry.association, runAssociation));
+      if (!joins && first !== undefined) {
+        runs.push(run);
+        run = [];
+        runBytes = 0;
+        runAssociation = null;
+      }
+      run.push(entry);
+      runBytes += entry.update.byteLength;
+      runAssociation ??= entry.association;
+    }
+    runs.push(run);
+    const enqueueRun = (entries: readonly HeldUpdate[], update: Uint8Array) => {
+      const updateId = enqueueLocalUpdate(
+        update,
+        'back',
+        entries[0]!.generation,
+        'inspected',
+      );
+      let association: CollaborationGestureAssociation | null = null;
+      for (const entry of entries)
+        association = entry.association ?? association;
+      if (association)
+        collaboration.associateQueuedUpdate(updateId, association);
+    };
+    try {
+      for (const entries of runs) {
+        if (entries.length === 1) {
+          enqueueRun(entries, entries[0]!.update);
+          continue;
+        }
+        const merged = Y.mergeUpdates(entries.map((entry) => entry.update));
+        // Merging rarely grows bytes; if it did past the bound, send as written.
+        if (merged.byteLength <= maxBytes) enqueueRun(entries, merged);
+        else for (const entry of entries) enqueueRun([entry], entry.update);
+      }
+      pump();
+    } catch (error) {
       catchUpOwed = true;
       failProtocol(error);
     }
@@ -2259,12 +2370,19 @@ export function createWorkspaceRealtimeClient(
         ? captureAttachedState(options.document.ydoc)
         : null;
     options.document.ydoc.on('update', onLocalUpdate);
+    detachOutboundRelease =
+      options.document.onOutboundRelease(flushHeldUpdates);
     attached = true;
   };
 
   const detachDocument = (): void => {
     if (!attached) return;
     options.document.ydoc.off('update', onLocalUpdate);
+    detachOutboundRelease?.();
+    detachOutboundRelease = null;
+    // The live document and its local persistence hold these writes; the
+    // next attach's catch-up publishes what the server lacks.
+    heldUpdates = [];
     attached = false;
   };
 

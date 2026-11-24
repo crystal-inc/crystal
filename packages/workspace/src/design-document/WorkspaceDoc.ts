@@ -141,6 +141,7 @@ import {
   textBodyStoreFor,
 } from '@repo/engine/scene';
 import { attachAtomic, awaitAttachedActions } from '../atomic/attachAtomic';
+import { OutboundHold } from '../atomic/OutboundHold';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import { assertCurrentWorkspaceSchemaVersion } from './workspaceSchema';
 import {
@@ -561,6 +562,7 @@ export class WorkspaceDoc {
   readonly backend: WorkspaceBackend;
   /** Compact backend: the document, its token mirror and transport link. */
   private compactDoc: CompactDocument | null = null;
+  private readonly yjsOutboundHold = new OutboundHold();
   private tokenMirror: CompactTokenMirror | null = null;
   private compactLink: CompactTransportLink | null = null;
   private compactPersistence: CompactPersistence | null = null;
@@ -858,12 +860,24 @@ export class WorkspaceDoc {
   }
 
   /**
-   * @internal Hold this document's outbound batches for one atomic action:
-   * everything it writes reaches the transport as one batch on release.
-   * A no-op for the Yjs store, whose updates the realtime client sends itself.
+   * @internal Hold this document's outbound changes for one atomic action:
+   * everything it writes reaches the transport as one batch on release. The
+   * compact store coalesces its own batches; on Yjs the hold is a signal the
+   * realtime client reads ({@link outboundHeld}, {@link onOutboundRelease})
+   * to publish the action's updates as one merged update.
    */
   holdOutboundForAtomic(): () => void {
-    return this.compactDoc?.holdOutbound() ?? (() => undefined);
+    return this.compactDoc?.holdOutbound() ?? this.yjsOutboundHold.hold();
+  }
+
+  /** @internal True while an atomic action holds this Yjs document's outbound updates. */
+  get outboundHeld(): boolean {
+    return this.yjsOutboundHold.held;
+  }
+
+  /** @internal Runs `listener` each time the last Yjs outbound hold is released. */
+  onOutboundRelease(listener: () => void): () => void {
+    return this.yjsOutboundHold.onRelease(listener);
   }
 
   /**
