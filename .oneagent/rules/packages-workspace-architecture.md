@@ -364,7 +364,7 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
-## Captured web behaviors
+## Captured web pages
 
 Captured layout is verified against native geometry before being applied.
 `capturedVerticalFlow` represents unequal block/column margins and per-child
@@ -385,39 +385,21 @@ The captured SVG view is preserved; responsive aspect-fit coupling after a chang
 of aspect ratio remains a diagnosed native constraint limitation.
 
 `web-import/convertWebLayers.ts` converts captured layers to `SourceImportIR`
-for both dashboard and Insert imports. After assigning every node its final id,
-`applyCapturedBehaviors` resolves source identities into normal behavior entries:
-same-document anchors, conservative fixed/sticky header scroll behavior, and
-captured own-layer CSS hover/active/focus-visible endpoints. These travel with
-the document into the HTML preview runtime. Measured text fragments do
-not duplicate their source element's interaction, and text coalescing preserves
-interaction-bearing elements and referenced targets.
+for both dashboard and Insert imports. An import creates no behavior entries:
+links, hover states, sticky headers, local scroll areas and their controls
+arrive as plain layers, and the HTML preview shows the page as captured.
 
-Native scroll owners retain their measured content space, nonzero/RTL offset,
-loop endpoints and observed controls. Pinned stories lower to one placed instance
-and editable component variants beside the website; only the website is a
-placement root. The HTML runtime switches the active variant, preserves the
-document's normal continuation and releases listeners on patch/disposal. Control lookup is
-scoped to the active occurrence, so inactive alternatives do not log missing
-controls and nested native arrows do not operate the containing story.
-
-Viewport pinning uses browser-native sticky positioning for fixed/sticky
-headers and pinned stories. The shared `capturedScrollPin` controller owns a
-transient sticky travel extent, preserving the layout writer's authored box;
-scroll handlers select variants and controls without translating the pinned
-body. Bounded ancestor geometry subscriptions keep both the pin and active
-scene current across live edits and reparenting. Disposal restores owned styles
-and releases those subscriptions. Generated scripts are document content, so
-converter updates apply to new imports rather than rewriting persisted scripts.
-
-Generated scripts resolve declared `nodeRefs` through frozen `crystal.refs`.
-Copy/Insert remaps those structural references with the complete forest,
-including sibling component definitions; opaque JS is never string-rewritten.
-Anchor targets follow source DOM order even when paint ordering differs.
-Activation scrolls the preview window to the document target. Imported scripts
-come from validated metadata; source handlers are never copied. Cross-page
-navigation, opaque controls, incomplete states and unsafe positioning retain
-located `Interaction` diagnostics.
+A scroll-pinned story lowers to one placed instance showing its first screen,
+with every screen it had as an editable variant in a component set beside the
+website (only the website is a placement root). The set stands level with its
+story; sets of stories close together stack without overlapping. The scroll
+distance the story stayed pinned for is taken out of the page before auto
+layout is inferred: at every level from the story up to the page, what starts
+below that band moves up, and the parent and plain frames spanning the band get
+shorter (a `min-height` that held the band open is lowered with them). It is
+all or nothing: content inside the band, a box that cannot be shortened (an
+image, an instance) or a turned level keeps the page as captured, with an
+`Interaction` warning.
 
 ## Comments
 
