@@ -267,6 +267,8 @@ impl RenderState {
             // A new id space: no retained traversal or body describes it.
             self.discard_direct_paint();
             self.scene_presentation.clear();
+            self.reveal_hold.release();
+            self.staged_text.clear();
             // A bulk starts a new node namespace. No prior height or linked
             // world placement may be adopted by a reused numeric node ID.
             let old = std::mem::take(&mut self.chrome.frame_growth);
@@ -404,6 +406,10 @@ impl RenderState {
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
+        // Hold the screen before the tiles it reveals start re-baking in place.
+        if reveals_hidden_content(&self.pool, &applied) {
+            self.hold_screen_for_reveal();
+        }
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
         // A node that moved out of, or was removed from, under a program
         // effect changed that effect's input: re-project the effect's node.
@@ -458,6 +464,42 @@ impl RenderState {
     }
 }
 
+/// Whether this edit made a hidden node visible: its own `visible` flag turned
+/// on and nothing above it hides it. A node inserted visible is no reveal.
+fn reveals_hidden_content(pool: &ShapesPool, applied: &AppliedDelta) -> bool {
+    applied.changes.iter().any(|(&id, &change)| {
+        change.contains(NodeChange::VISIBILITY)
+            && pool.get(id).is_some_and(|shape| shape.visible)
+            && super::frame::shown_with_ancestors(pool, id)
+    })
+}
+
+impl RenderState {
+    /// Keep every tile on screen at the pixels it shows now until the reveal
+    /// is ready (`reveal_hold`): a cached tile at its texture, a transparent
+    /// or not yet baked one empty. Snapshots are copy-on-write: only a tile
+    /// that re-bakes before release pays for a second texture.
+    fn hold_screen_for_reveal(&mut self) {
+        let vp = self.bake_viewport();
+        let factor = vp.factor();
+        let (visible, _) = super::tile_space::visible_interest_rects(&vp);
+        let held: Vec<_> = visible
+            .tiles()
+            .map(|tile| {
+                let current = self
+                    .bake_factors
+                    .get(&tile)
+                    .is_some_and(|&baked| (baked - factor).abs() <= 1e-3);
+                let image = current
+                    .then(|| self.textures.get_mut(tile).map(|surface| surface.image_snapshot()))
+                    .flatten();
+                (tile, image)
+            })
+            .collect();
+        self.reveal_hold.hold(factor, held);
+    }
+}
+
 #[cfg(test)]
 impl RenderState {
     /// Upsert existing, non-reparented shapes as one delta would, for edits
@@ -474,6 +516,36 @@ impl RenderState {
                     let change = pool.replace_shape(shape);
                     applied.note(id, change);
                 }
+            }
+            Ok(applied)
+        });
+        assert!(applied.is_ok());
+        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.note_program_visibility_change();
+    }
+}
+
+#[cfg(test)]
+impl RenderState {
+    /// Insert, update and remove shapes as one decoded delta would: one scene
+    /// edit, reparenting included. Removal cascades to descendants.
+    pub(super) fn apply_edit_for_test(&mut self, upserts: Vec<crate::scene::shape::Shape>, removes: &[u32]) {
+        let applied = self.apply_scene_edit(|pool| {
+            let mut applied = AppliedDelta::default();
+            for shape in upserts {
+                if pool.get(shape.id) != Some(&shape) {
+                    applied.upserted.push(shape.id);
+                    let id = shape.id;
+                    let change = pool.replace_shape(shape);
+                    applied.note(id, change);
+                }
+            }
+            for &id in removes {
+                let removed = pool.remove(id);
+                for &gone in &removed {
+                    applied.note(gone, NodeChange::HIERARCHY);
+                }
+                applied.removed.extend(removed);
             }
             Ok(applied)
         });

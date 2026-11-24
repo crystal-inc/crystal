@@ -85,6 +85,8 @@ mod text_read_tests_metal;
 mod text_delta_layout_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod tile_delta_projection_tests_metal;
+#[cfg(all(test, feature = "metal"))]
+mod reveal_tests_metal;
 mod tile_space;
 mod tiles;
 mod translation_membership;
@@ -104,6 +106,7 @@ pub mod resources;
 mod staleness;
 #[cfg(test)]
 mod region_scratch_tests;
+mod reveal_hold;
 mod scene_presentation;
 mod scene_reveal;
 mod settle;
@@ -339,6 +342,9 @@ pub struct RenderState {
     /// old and new positions from independently completed tiles.
     direct_modifier_paint: bool,
     scene_presentation: scene_presentation::ScenePresentation,
+    /// Tiles on screen held at their pre-reveal pixels until a revealed
+    /// subtree's tiles are all baked (`reveal_hold`).
+    reveal_hold: reveal_hold::RevealHold,
     scene_reveal_region: scene_reveal::SceneRevealRegion,
     /// One-entry cache owned by this renderer: an ordered, viewport-pruned direct
     /// paint plan retained for one translation gesture. Valid only for its exact
@@ -434,6 +440,10 @@ pub struct RenderState {
     /// node finally lays out, its tile range is re-dirtied. Pruned with the
     /// visible working set alongside `text_layout`.
     deferred_text_ids: std::collections::HashSet<u32>,
+    /// Hidden text nodes a scene delta added or changed, to lay out ahead of
+    /// their reveal (`prelayout_staged_text`). Ids are checked when taken:
+    /// one removed, revealed or already laid out is dropped.
+    staged_text: std::collections::VecDeque<u32>,
     /// Authored content/geometry epoch, advanced by deltas and modifiers.
     /// Resource-driven grid changes and bake scale are separate hash inputs.
     content_epoch: u64,
@@ -713,6 +723,7 @@ impl RenderState {
             compositor_translation: None,
             direct_modifier_paint: false,
             scene_presentation: Default::default(),
+            reveal_hold: Default::default(),
             scene_reveal_region: Default::default(),
             direct_paint_plan: None,
             translated_subtrees: Default::default(),
@@ -740,6 +751,7 @@ impl RenderState {
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
             deferred_text_ids: std::collections::HashSet::new(),
+            staged_text: std::collections::VecDeque::new(),
             content_epoch: 0,
             content_hash_cache: staleness::ContentHashCache::default(),
             content_hash_recomputes_last: 0,

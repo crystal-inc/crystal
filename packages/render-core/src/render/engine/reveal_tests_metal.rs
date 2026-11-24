@@ -1,0 +1,227 @@
+//! A subtree streamed in hidden costs no tile work, and its reveal changes the
+//! screen in one presented frame however many frames its tiles take to bake.
+use super::*;
+use crate::render::{Clock, FrameType, InstantClock};
+use crate::scene::paint_data::{BlendMode, Fill, Paint};
+use crate::scene::shape::{Kind, Shape};
+
+const SIZE: (i32, i32) = (2048, 1024);
+const FRAME: u32 = 10;
+const RED: u32 = 0xFF0000FF;
+
+/// Every `now_ms` call advances 40 ms, so a frame's budget is spent at once
+/// and each frame bakes only its minimum.
+struct StarvedClock(std::cell::Cell<f64>);
+impl Clock for StarvedClock {
+    fn now_ms(&self) -> f64 {
+        let now = self.0.get();
+        self.0.set(now + 40.);
+        now
+    }
+}
+
+fn rect(id: u32, parent: u32, x: f32, y: f32, rgba: u32) -> Shape {
+    Shape {
+        id,
+        parent,
+        x,
+        y,
+        w: 100.,
+        h: 100.,
+        fills: vec![Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.,
+            paint: Paint::Solid { rgba },
+        }],
+        ..Shape::default()
+    }
+}
+
+fn frame(visible: bool) -> Shape {
+    Shape {
+        id: FRAME,
+        kind: Kind::Frame,
+        w: SIZE.0 as f32,
+        h: SIZE.1 as f32,
+        clip_content: false,
+        visible,
+        ..Shape::default()
+    }
+}
+
+/// One red square in the middle of each of the eight tiles on screen.
+fn tile_centers() -> Vec<(f32, f32)> {
+    (0..2)
+        .flat_map(|row| (0..4).map(move |col| (col as f32 * 512. + 256., row as f32 * 512. + 256.)))
+        .collect()
+}
+
+fn subtree(visible: bool) -> Vec<Shape> {
+    let mut shapes = vec![frame(visible)];
+    for (i, (x, y)) in tile_centers().into_iter().enumerate() {
+        shapes.push(rect(11 + i as u32, FRAME, x - 50., y - 50., RED));
+    }
+    shapes
+}
+
+fn fixture() -> RenderState {
+    let (ctx, surface) =
+        crate::platform::metal::offscreen_pair(SIZE.0, SIZE.1).expect("real Metal required");
+    let mut state = RenderState::new(
+        ctx,
+        surface,
+        Viewport {
+            surface_w: SIZE.0 as f32,
+            surface_h: SIZE.1 as f32,
+            ..Default::default()
+        },
+    );
+    crate::testing::configure_test_background(&mut state);
+    state.pool.upsert(rect(1, 0, 20., 20., 0x00FF00FF));
+    tiles::reindex_grid(&mut state);
+    settle(&mut state);
+    state
+}
+
+fn settle(state: &mut RenderState) {
+    for _ in 0..64 {
+        if state.render(1000., &InstantClock::new()) == FrameType::Full {
+            return;
+        }
+    }
+    panic!("the scene must settle");
+}
+
+/// How many of the eight squares the presented frame shows.
+fn squares_shown(state: &mut RenderState) -> usize {
+    let pixels = state.read_screen_rgba_for_test();
+    tile_centers()
+        .into_iter()
+        .filter(|&(x, y)| {
+            let at = (y as usize * SIZE.0 as usize + x as usize) * 4;
+            pixels[at..at + 4] == [0xFF, 0, 0, 0xFF]
+        })
+        .count()
+}
+
+fn assert_no_tile_work(state: &mut RenderState) {
+    assert!(state.grid.take_dirty().is_empty(), "no canonical tile is dirtied");
+    assert!(state.rebake_tiles.is_empty(), "no cached tile is marked for re-bake");
+    assert!(!state.reveal_hold.is_active());
+    assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Full);
+}
+
+#[test]
+fn adding_a_hidden_subtree_schedules_no_tiles() {
+    let mut state = fixture();
+    state.apply_edit_for_test(subtree(false), &[]);
+    for id in std::iter::once(FRAME).chain(11..19) {
+        assert!(state.grid.tiles_of(id).is_none(), "hidden node {id} is not indexed");
+    }
+    assert_no_tile_work(&mut state);
+    assert_eq!(squares_shown(&mut state), 0);
+}
+
+#[test]
+fn edits_inside_a_hidden_subtree_stay_free() {
+    let mut state = fixture();
+    state.apply_edit_for_test(subtree(false), &[]);
+    settle(&mut state);
+    state.grid.take_dirty();
+    // Move, recolor, reparent within, and add another child.
+    state.apply_edit_for_test(
+        vec![
+            rect(11, FRAME, 300., 300., 0x0000FFFF),
+            rect(12, 11, 10., 10., RED),
+            rect(30, FRAME, 900., 100., RED),
+        ],
+        &[],
+    );
+    assert_no_tile_work(&mut state);
+}
+
+#[test]
+fn removing_a_hidden_subtree_leaves_no_tile_work() {
+    let mut state = fixture();
+    state.apply_edit_for_test(subtree(false), &[]);
+    settle(&mut state);
+    state.grid.take_dirty();
+    state.apply_edit_for_test(Vec::new(), &[FRAME]);
+    assert!(state.pool.get(11).is_none());
+    assert_no_tile_work(&mut state);
+}
+
+#[test]
+fn hiding_visible_content_repaints_the_tiles_it_left() {
+    let mut state = fixture();
+    state.apply_edit_for_test(subtree(true), &[]);
+    settle(&mut state);
+    assert_eq!(squares_shown(&mut state), 8);
+    let tiles = state.grid.tiles_of(11).expect("visible content is indexed");
+    state.apply_edit_for_test(vec![frame(false)], &[]);
+    assert!(state.grid.tiles_of(11).is_none());
+    let dirty = state.grid.take_dirty();
+    assert!(tiles.tiles().all(|tile| dirty.contains(&tile)));
+    assert!(!state.reveal_hold.is_active(), "hiding is no reveal");
+    settle(&mut state);
+    assert_eq!(squares_shown(&mut state), 0);
+}
+
+#[test]
+fn a_reveal_presents_every_affected_tile_in_one_frame() {
+    let mut state = fixture();
+    state.apply_edit_for_test(subtree(false), &[]);
+    settle(&mut state);
+    assert_eq!(squares_shown(&mut state), 0);
+
+    state.apply_edit_for_test(vec![frame(true)], &[]);
+    assert!(state.reveal_hold.is_active());
+    let clock = StarvedClock(std::cell::Cell::new(0.));
+    for held_frames in 0..super::reveal_hold::MAX_HELD_FRAMES {
+        let frame_type = state.render(16., &clock);
+        let shown = squares_shown(&mut state);
+        assert!(shown == 0 || shown == 8, "a reveal never shows part of itself ({shown} of 8)");
+        if shown == 8 {
+            assert!(!state.reveal_hold.is_active());
+            assert!(held_frames > 0, "the starved frames must have baked over several frames");
+            settle(&mut state);
+            assert_eq!(squares_shown(&mut state), 8);
+            return;
+        }
+        assert_eq!(frame_type, FrameType::Partial, "a held reveal keeps the loop awake");
+    }
+    panic!("the reveal must present before its frame allowance runs out");
+}
+
+#[test]
+fn a_reveal_whose_tiles_bake_at_once_is_not_delayed() {
+    let mut state = fixture();
+    state.apply_edit_for_test(subtree(false), &[]);
+    settle(&mut state);
+    state.apply_edit_for_test(vec![frame(true)], &[]);
+    assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Full);
+    assert_eq!(squares_shown(&mut state), 8);
+    assert!(!state.reveal_hold.is_active());
+}
+
+#[test]
+fn hidden_text_is_laid_out_ahead_of_its_reveal() {
+    let mut state = fixture();
+    let mut text = super::text_nodes::testing::text_shape(40);
+    text.parent = FRAME;
+    text.x = 600.;
+    text.y = 600.;
+    state.apply_edit_for_test(vec![frame(false), text], &[]);
+    assert!(state.valid_cached_text(40).is_none());
+    assert_eq!(state.staged_text.len(), 1);
+    settle(&mut state);
+    assert!(state.staged_text.is_empty());
+    assert!(state.valid_cached_text(40).is_some(), "the layout waits in the retained cache");
+    assert!(state.grid.tiles_of(40).is_none(), "and the text is still not indexed");
+
+    state.apply_edit_for_test(vec![frame(true)], &[]);
+    assert!(state.grid.tiles_of(40).is_some());
+    settle(&mut state);
+    assert!(state.deferred_text_ids.is_empty());
+}

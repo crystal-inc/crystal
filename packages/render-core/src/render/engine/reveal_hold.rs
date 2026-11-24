@@ -1,0 +1,129 @@
+//! The atomic reveal gate. A subtree streamed in hidden becomes visible with one
+//! small delta, but its tiles re-bake in place a budget at a time, so without a
+//! gate it would appear in tile waves. When a delta reveals a node, the tiles on
+//! screen keep presenting the pixels they held before it, until every visible
+//! tile and the resources it waits on are ready; then all of them change in the
+//! same presented frame.
+//!
+//! The held pixels are copy-on-write snapshots of the tile textures, taken at
+//! the reveal: a tile that is never rewritten costs nothing, one that re-bakes
+//! keeps one extra texture until release. The gate holds at most the tiles on
+//! screen at one bake factor, and lets go after `MAX_HELD_FRAMES` frames, a
+//! bake-factor change or a new scene, whatever is ready by then.
+
+use std::collections::HashMap;
+
+use skia_safe::Image;
+
+use crate::tiles::grid::Tile;
+
+/// Rendered frames a reveal may wait for its tiles before it is shown anyway.
+pub(super) const MAX_HELD_FRAMES: u32 = 30;
+
+#[derive(Default)]
+pub(super) struct RevealHold {
+    /// The bake factor every held tile was cached at.
+    factor: f32,
+    /// `None`: the tile showed nothing (transparent or not yet baked) and keeps
+    /// showing nothing.
+    tiles: HashMap<Tile, Option<Image>>,
+    frames: u32,
+}
+
+impl RevealHold {
+    pub(super) fn is_active(&self) -> bool {
+        !self.tiles.is_empty()
+    }
+
+    /// Hold `tiles`, cached at `factor`, at the pixels they show now. A tile
+    /// already held keeps its older snapshot: that is what is on screen. Holding
+    /// again restarts the frame allowance.
+    pub(super) fn hold(&mut self, factor: f32, tiles: impl IntoIterator<Item = (Tile, Option<Image>)>) {
+        if self.is_active() && (self.factor - factor).abs() > 1e-3 {
+            self.release();
+        }
+        self.factor = factor;
+        for (tile, image) in tiles {
+            self.tiles.entry(tile).or_insert(image);
+        }
+        self.frames = 0;
+    }
+
+    /// The held pixels of `tile`, when it is held at `factor`; `Some(None)`
+    /// when it is held empty.
+    pub(super) fn image(&self, tile: Tile, factor: f32) -> Option<&Option<Image>> {
+        if (self.factor - factor).abs() > 1e-3 {
+            return None;
+        }
+        self.tiles.get(&tile)
+    }
+
+    /// Held tiles with their factor, for the ones no live texture draws.
+    pub(super) fn tiles(&self) -> impl Iterator<Item = (Tile, f32, &Image)> {
+        self.tiles
+            .iter()
+            .filter_map(|(&tile, image)| Some((tile, self.factor, image.as_ref()?)))
+    }
+
+    /// Count one rendered frame of the hold and decide whether it ends: the
+    /// new pixels are `ready`, the frame allowance is spent, or the camera now
+    /// bakes at another factor (the held tiles no longer cover the view).
+    pub(super) fn settle(&mut self, ready: bool, bake_factor: f32) {
+        if !self.is_active() {
+            return;
+        }
+        self.frames = self.frames.saturating_add(1);
+        if ready || self.frames >= MAX_HELD_FRAMES || (self.factor - bake_factor).abs() > 1e-3 {
+            self.release();
+        }
+    }
+
+    pub(super) fn release(&mut self) {
+        self.tiles.clear();
+        self.frames = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hold_ends_when_ready_or_after_its_frame_allowance() {
+        let mut hold = RevealHold::default();
+        hold.hold(1.0, [((0, 0), None)]);
+        hold.settle(true, 1.0);
+        assert!(!hold.is_active());
+
+        hold.hold(1.0, [((0, 0), None)]);
+        for _ in 1..MAX_HELD_FRAMES {
+            hold.settle(false, 1.0);
+            assert!(hold.is_active());
+        }
+        hold.settle(false, 1.0);
+        assert!(!hold.is_active(), "a reveal that never gets ready still shows");
+    }
+
+    #[test]
+    fn a_new_bake_factor_ends_the_hold() {
+        let mut hold = RevealHold::default();
+        hold.hold(1.0, [((0, 0), None)]);
+        assert!(hold.image((0, 0), 1.0).is_some());
+        assert!(hold.image((0, 0), 2.0).is_none(), "another band's tile is not held");
+        hold.settle(false, 2.0);
+        assert!(!hold.is_active());
+    }
+
+    #[test]
+    fn holding_again_keeps_the_older_pixels_and_restarts_the_allowance() {
+        let mut hold = RevealHold::default();
+        hold.hold(1.0, [((0, 0), None)]);
+        for _ in 1..MAX_HELD_FRAMES {
+            hold.settle(false, 1.0);
+        }
+        hold.hold(1.0, [((0, 1), None)]);
+        hold.settle(false, 1.0);
+        assert!(hold.is_active());
+        assert!(hold.image((0, 0), 1.0).is_some() && hold.image((0, 1), 1.0).is_some());
+    }
+}
