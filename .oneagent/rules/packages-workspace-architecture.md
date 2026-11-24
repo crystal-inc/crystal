@@ -392,8 +392,10 @@ arrive as plain layers, and the HTML preview shows the page as captured.
 A scroll-pinned story lowers to one placed instance showing its first screen,
 with every screen it had as an editable variant in a component set beside the
 website (only the website is a placement root). The set stands level with its
-story; sets of stories close together stack without overlapping. The scroll
-distance the story stayed pinned for is taken out of the page before auto
+story; sets of stories close together stack without overlapping. A capture takes
+the scroll distance out at the source (see `@repo/web-capture`) and reports
+none left; for what a capture still reports (an older capture, a track the
+browser could not shorten) the distance is taken out of the page before auto
 layout is inferred: at every level from the story up to the page, what starts
 below that band moves up, and the parent and plain frames spanning the band get
 shorter (a `min-height` that held the band open is lowered with them). It is

@@ -15,8 +15,19 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   start from the top → prepare (fonts, images, stability, a full-height pass for
   lazy content, animations settled) → resolve an element root (`root.path`, the
   picker's structural path, plus `root.tag` when known; unresolved, or resolved to
-  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → `extractPageLayers` → capture local pinned scenes (full-height page
-  captures only) → embed source fonts. The document keeps its canonical dimensions and normal flow. One `maxCaptureMs` deadline covers it all.
+  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → take sticky stories' scroll distance out of
+  their tracks → `extractPageLayers` → give the tracks their distance back →
+  capture local pinned scenes (full-height page captures only) → embed source
+  fonts. One `maxCaptureMs` deadline covers it all.
+- A sticky story's scroll distance is time, not room, so the page is measured
+  without it (`pipeline/collapse-scroll-tracks.ts`): its track is given its
+  height less that distance, whatever the page made it of (a tall height, a
+  min-height, an empty spacer or pseudo-element), and the browser lays out what
+  follows again. A track with something painted in the band (content scrolling
+  past the story), a fixed owner, or a track that does not give up exactly the
+  distance keeps it. The story then says how much of its distance is left
+  (`activeEnd − start`, 0 when all of it went); its states are captured with the
+  track restored, and the source page gets every style back.
   Launching, navigating, screenshots and network policy stay with the host.
   `assertCapturePixelBudget` is exported so a host can refuse an over-budget
   viewport before it launches a browser.

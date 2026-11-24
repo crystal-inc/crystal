@@ -106,7 +106,8 @@ it('stores mounted sticky scenes inside one owner while preserving the source do
   </script>`);
   pages.push(page);
   const result = await capturePage(playwrightTestHost(page), { viewport });
-  expect(result.layerTree.root.rect.height).toBe(3000);
+  // The story's scroll distance is not part of the page.
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(occurrences(result.layerTree.root, 'Global navigation')).toBe(1);
   expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
   const owner = nodes(result.layerTree.root).find(
@@ -115,7 +116,8 @@ it('stores mounted sticky scenes inside one owner while preserving the source do
   expect(owner?.kind).toBe('frame');
   expect(owner?.interaction?.scrollScene).toMatchObject({
     start: 0,
-    activeEnd: 1800,
+    // Taken out of the page: none of it is left to remove.
+    activeEnd: 0,
     end: 2400,
     initialIndex: 0,
   });
@@ -143,7 +145,8 @@ it('reports continuous same-content scroll effects as local editable samples', a
   </script>`);
   pages.push(page);
   const result = await capturePage(playwrightTestHost(page), { viewport });
-  expect(result.layerTree.root.rect.height).toBe(3000);
+  // The story's scroll distance is not part of the page.
+  expect(result.layerTree.root.rect.height).toBe(1200);
   const owner = nodes(result.layerTree.root).find(
     (node) => node.interaction?.scrollScene,
   );
@@ -227,7 +230,7 @@ it('reserves a leave pose and reports truncated scene coverage at the existing s
       /local scene.*(bound|limit|truncat)/i.test(warning.message),
     ),
   ).toBe(true);
-  expect(result.layerTree.root.rect.height).toBe(16800);
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
@@ -314,7 +317,8 @@ it('retains already captured local scenes when a later extraction reaches the ag
       (warning) => warning.code === 'CAPTURE_LIMIT_EXCEEDED',
     ),
   ).toBe(true);
-  expect(result.layerTree.root.rect.height).toBe(3000);
+  // The story's scroll distance is not part of the page.
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
     true,
   );
@@ -338,14 +342,14 @@ it('retains a negative sticky inset as valid local scene metadata', async () => 
   expect(owner?.interaction?.scrollScene).toMatchObject({
     start: 10,
     top: -10,
-    activeEnd: 1210,
+    activeEnd: 10,
     end: 1800,
   });
   expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
     true,
   );
   expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
-  expect(result.layerTree.root.rect.height).toBe(2400);
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
@@ -364,4 +368,51 @@ it('keeps overlapping sticky stories valid when the following section starts bef
   expect(
     nodes(result.layerTree.root).some((node) => node.interaction?.scrollScene),
   ).toBe(false);
+});
+
+it.each([
+  [
+    'an empty pseudo-element',
+    `.story::after{content:'';display:block;height:1200px}`,
+  ],
+  [
+    'a padded content-box height',
+    `.story{box-sizing:content-box;height:1700px;padding:50px 0}`,
+  ],
+])('takes a story distance made of %s out of the page', async (_name, css) => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  const scene = owner?.interaction?.scrollScene;
+  expect(scene && scene.activeEnd - scene.start).toBe(0);
+  expect(scene?.states.length).toBeGreaterThanOrEqual(2);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  // The story keeps its own height (and padding); only its distance goes.
+  expect(result.layerTree.root.rect.height).toBeLessThanOrEqual(1300);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  // The source page gets its own styles back.
+  expect(
+    await page.evaluate(
+      () => document.querySelector('.story')!.getAttribute('style') ?? '',
+    ),
+  ).toBe('');
+});
+
+it('keeps the distance where content scrolls past the story', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1,p{margin:0}.story{height:1800px;position:relative}.stage{position:sticky;top:0;height:600px;width:800px}.over{position:absolute;top:1000px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div><p class="over">Scrolls over the story</p></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(2400);
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  const scene = owner?.interaction?.scrollScene;
+  expect(scene && scene.activeEnd - scene.start).toBe(1200);
 });

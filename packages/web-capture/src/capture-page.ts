@@ -1,4 +1,4 @@
-import type { CaptureWarning } from '@repo/api-contracts';
+import type { CaptureWarning, WebImportLayerNode } from '@repo/api-contracts';
 import {
   CaptureFailedError,
   CaptureLimitError,
@@ -23,6 +23,11 @@ import {
   planEditableScrollStates,
   type EditableScrollPlan,
 } from './pipeline/editable-scroll-states';
+import {
+  collapseScrollTracks,
+  restoreScrollTracksInPage,
+  type CollapsedScrollTracks,
+} from './pipeline/collapse-scroll-tracks';
 import { assertCapturePixelBudget } from './pipeline/pixel-budget';
 import { preparePageForCapture } from './pipeline/prepare-page';
 import { resolveCaptureRoot } from './pipeline/resolve-root';
@@ -227,6 +232,14 @@ async function captureContent(
   // each stop the jobs that have not started and tell the host about the running ones.
   const fontJobs = new AbortController();
   let scrollPlan: EditableScrollPlan | undefined;
+  let collapsed: CollapsedScrollTracks | undefined;
+  const restoreTracks = async () => {
+    if (!scrollPlan || !collapsed?.total) return;
+    await step(
+      'restore scroll tracks',
+      host.evaluate(restoreScrollTracksInPage, scrollPlan.key),
+    );
+  };
   const stopFonts = (): void => fontJobs.abort(deadline.reason);
   deadline.addEventListener('abort', stopFonts, { once: true });
   try {
@@ -252,13 +265,31 @@ async function captureContent(
     };
     if (viewport.fullHeight && !rootKey)
       scrollPlan = await planEditableScrollStates(host, deps);
+    // A sticky story's scroll distance is time, not room: the page is measured
+    // without it, and its tracks get it back for its states to be scrolled to.
+    if (scrollPlan)
+      collapsed = await step(
+        'collapse scroll tracks',
+        collapseScrollTracks(
+          host,
+          scrollPlan.key,
+          scrollPlan.regions
+            .filter((region) => region.document)
+            .flatMap((region) => region.pinnedRanges ?? []),
+        ),
+      );
+    if (collapsed?.total)
+      pageHeight = Math.max(viewport.height, pageHeight - collapsed.total);
     let extraction = await extractPageLayers(host, {
       ...deps,
+      ...(rootKey ? {} : { pageHeight }),
       ...(scrollPlan ? { identityKey: `${scrollPlan.key}_identity` } : {}),
-      ...(scrollPlan?.nextViewport
+      // Planned against the full page; a collapsed one moves its stops.
+      ...(scrollPlan?.nextViewport && !collapsed?.total
         ? { nextViewport: scrollPlan.nextViewport }
         : {}),
     });
+    await restoreTracks();
     if (scrollPlan)
       extraction = await captureEditableScrollStates(
         host,
@@ -266,6 +297,7 @@ async function captureContent(
         deps,
         scrollPlan,
       );
+    if (collapsed?.total) markCollapsedStories(extraction, collapsed);
     const { layerTree, warnings: normalizeWarnings } = extraction;
     // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
     // step, the tree keeps its CSS families and the capture says so.
@@ -304,6 +336,7 @@ async function captureContent(
   } finally {
     deadline.removeEventListener('abort', stopFonts);
     fontJobs.abort();
+    await restoreTracks().catch(() => undefined);
     await scrollPlan?.dispose();
     if (rootKey)
       await step(
@@ -369,4 +402,20 @@ async function underDeadline<T>(
     clearTimeout(timer);
     signal?.removeEventListener('abort', onCallerAbort);
   }
+}
+
+/** A story whose track gave up its distance says so: what is left of it. */
+function markCollapsedStories(
+  extraction: { layerTree: { root: WebImportLayerNode } },
+  collapsed: CollapsedScrollTracks,
+): void {
+  const visit = (node: WebImportLayerNode): void => {
+    const scene = node.interaction?.scrollScene;
+    const key = node.interaction?.sourceKey;
+    const removed = key === undefined ? undefined : collapsed.removed.get(key);
+    if (scene && removed !== undefined)
+      scene.activeEnd = Math.max(scene.start, scene.activeEnd - removed);
+    if (node.kind === 'frame') node.children.forEach(visit);
+  };
+  visit(extraction.layerTree.root);
 }
