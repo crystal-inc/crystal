@@ -398,7 +398,10 @@ export type {
   LandingProgress,
   LandingSource,
 } from './core/arrivalStaging/types';
-export { LANDING_MIN_NODES } from './core/arrivalStaging/ArrivalStaging';
+export {
+  LANDING_MIN_NODES,
+  PASTE_LANDING_LABEL,
+} from './core/arrivalStaging/ArrivalStaging';
 export {
   resolveBoxLabelPlacementFromCorners,
   projectBoxLabelPlacement,

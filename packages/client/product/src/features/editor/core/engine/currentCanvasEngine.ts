@@ -3,6 +3,7 @@ import type {
   ContainerLabelSource,
   SceneRevealPort,
   CanvasAnimationPort,
+  LandingPort,
   EyedropperSession,
   ClipboardHandler,
 } from '@repo/renderer';
@@ -15,6 +16,8 @@ export interface CanvasEyedropperPort {
 export interface CanvasEngineResetPort {
   readonly id: string;
   readonly sceneReveal?: SceneRevealPort;
+  /** Large arrivals prepared off the canvas and revealed at once. */
+  readonly landings?: LandingPort;
   readonly canvasAnimations?: CanvasAnimationPort;
   waitForImageAsset?(src: string): Promise<boolean> | null;
   getLoadedImageBytes?(src: string): Uint8Array | undefined;

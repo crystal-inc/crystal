@@ -20,6 +20,8 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
  * harness: an arrival below it must itself fit one frame.
  */
 export const LANDING_MIN_NODES = 400;
+/** The label a paste's landing carries, so the product can say what is coming. */
+export const PASTE_LANDING_LABEL = 'Paste';
 /** TypeScript time a frame may spend sending staged nodes to render-core. */
 export const LANDING_BUDGET_MS = 5;
 /** The same while a gesture is in flight: the gesture keeps the frame. */
