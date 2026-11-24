@@ -9,8 +9,7 @@
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
-import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
-import { landOnCanvas } from '@/features/editor/core/operations/landing/landOnCanvas';
+import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
 import type {
@@ -19,7 +18,6 @@ import type {
   WorkspaceRef,
 } from '@repo/workspace';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
-import { movePageRootsTo } from '@/features/editor/core/operations/placement/movePageRootsTo';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { runWebImportJob } from './webImportJobs';
 import { finalizeSourceImport } from '@repo/workspace/operations';
@@ -91,6 +89,15 @@ export function fileNameFromUrl(url: string): string {
   return labels.length > 1 ? labels.slice(0, -1).join('.') : labels[0]!;
 }
 
+/** The frame's name while the page is on its way: its host, without `www.`. */
+function pageHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
 /**
  * Normalize a user-typed target into a fetchable URL: trim it and prepend
  * `https://` when no scheme was given, so a bare host like `stripe.com` becomes
@@ -145,53 +152,53 @@ export async function importWebPage(
   return { workspaceId, warnings: [], dispose, committed };
 }
 
-/** Captures the page and inserts it into the created file as one action. */
+/** The width a page is captured at (`createWebLayersCaptureRequest`). */
+const CAPTURE_VIEWPORT = { width: 1440, height: 900 } as const;
+
+/**
+ * Holds the page's place in the created file with a frame at once, captures
+ * the page, and fills the frame, all as one undo step. The frame can be moved
+ * or deleted meanwhile; deleting it, or undoing the import, abandons it.
+ */
 async function fillFromWebPage(
   target: string,
   render: (url: string) => Promise<WebLayersCapture>,
   documents: WorkspaceDocumentService,
   ref: WorkspaceRef,
 ): Promise<void> {
-  const result = await render(target);
-  // Lower the captured tree into the shared source-IR: content-addressed image
-  // assets + a validated, parents-first node graph + unified warnings.
-  const ir = await convertWebLayersToSourceIR(result.layerTree, {
-    resolveFontFamily: resolveAvailableFontFamily,
-  });
-  // Fonts load with the document: its open scans the text nodes' families.
   const opened = await documents.open(ref, new AbortController().signal);
+  let result: WebLayersCapture;
+  let ir: Awaited<ReturnType<typeof convertWebLayersToSourceIR>>;
   try {
-    // The file is open, and may already hold work: land beside it, on the
-    // first page as it is now, keeping that page's name.
-    const graph = opened.doc.getPages()[0]?.sceneGraph;
-    const page = ir.pages[0];
-    const placed =
-      graph && page
-        ? {
-            ...ir,
-            pages: ir.pages.map((each, index) =>
-              index === 0
-                ? movePageRootsTo(page, placeRightOfContent(graph))
-                : each,
-            ),
-          }
-        : ir;
-    const pageId = opened.doc.getPages()[0]?.id;
-    const write = () =>
-      finalizeSourceImport(opened.doc, placed, {
+    const page = opened.doc.getPages()[0];
+    // The file may already hold work: the frame goes beside it.
+    const place = page ? placeRightOfContent(page.sceneGraph) : null;
+    const held =
+      page && place
+        ? await holdImportPlace({
+            doc: opened.doc,
+            pageId: page.id,
+            label: 'Import web page',
+            frame: { ...place, ...CAPTURE_VIEWPORT, name: pageHost(target) },
+          })
+        : null;
+    try {
+      result = await render(target);
+      // Lower the captured tree into the shared source-IR: content-addressed
+      // image assets + a validated, parents-first node graph + warnings.
+      ir = await convertWebLayersToSourceIR(result.layerTree, {
+        resolveFontFamily: resolveAvailableFontFamily,
+      });
+    } catch (error) {
+      held?.cancel();
+      throw error;
+    }
+    if (held) await held.fill(ir);
+    else
+      await finalizeSourceImport(opened.doc, ir, {
         label: 'Import web page',
         renamePages: false,
-        slices: LANDING_WRITE_SLICES,
       });
-    // On the open canvas the page lands hidden and shows at once, so the
-    // import is done only when it is on screen.
-    if (pageId) {
-      const { settled } = await landOnCanvas(
-        { pageId, label: 'Import web page' },
-        write,
-      );
-      await settled;
-    } else await write();
   } finally {
     await opened.close();
   }

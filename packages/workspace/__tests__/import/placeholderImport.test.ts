@@ -67,6 +67,14 @@ async function open() {
   return { doc, page, graph: page.sceneGraph };
 }
 
+const place = async (
+  job: Awaited<ReturnType<typeof beginPlaceholderImport>>,
+  each: ReturnType<typeof slices>,
+) => {
+  await job.place(ir(), each);
+  await job.write(each, { hidden: true });
+};
+
 const begin = (doc: WorkspaceDoc, pageId: string) =>
   beginPlaceholderImport(doc, {
     label: 'Import web page',
@@ -82,9 +90,7 @@ describe('placeholder import', () => {
     expect(graph.getNode(frame!)!.name).toBe('example.com');
 
     let turns = 0;
-    await job.write(
-      ir(),
-      slices(async () => {
+    await place(job, slices(async () => {
         // The user moves the frame mid-write; the edit is not held back.
         if (++turns !== 4) return;
         await doc.atomic('Move', () =>
@@ -119,14 +125,35 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it('lands visible where a canvas keeps it off screen, aligned to a moved frame', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [frame] = job.placeholderIds();
+    await job.place(ir(), slices());
+    await job.write(slices());
+    expect(graph.getNode('page')!.components.appearance.visible).toBe(true);
+    await doc.atomic('Move', () =>
+      graph.updateComponent(frame!, 'transform', { x: 300, y: 20 }),
+    );
+    job.align();
+    expect(graph.getNode('page')!.components.transform).toMatchObject({
+      x: 300,
+      y: 20,
+    });
+    job.reveal();
+    expect(graph.getNode(frame!)).toBeUndefined();
+    await doc.undo.undoAsync();
+    await doc.undo.undoAsync();
+    expect(graph.getAllNodes().size).toBe(0);
+    await doc.destroy();
+  });
+
   it('is abandoned when the user deletes the frame, and cleans up', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
     const [frame] = job.placeholderIds();
     await expect(
-      job.write(
-        ir(),
-        slices(() =>
+      place(job, slices(() =>
           doc.atomic('Delete', () => graph.removeNode(frame!)).then(() => {}),
         ),
       ),
@@ -146,9 +173,7 @@ describe('placeholder import', () => {
     const [frame] = job.placeholderIds();
     let undone = false;
     await expect(
-      job.write(
-        ir(),
-        slices(async () => {
+      place(job, slices(async () => {
           if (undone) return;
           undone = true;
           await doc.undo.undoAsync();
@@ -166,7 +191,7 @@ describe('placeholder import', () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
     const [frame] = job.placeholderIds();
-    await job.write(ir(), slices());
+    await place(job, slices());
     const note = createNode('rect', {
       transform: { x: 10, y: 10, width: 20, height: 20 },
     });

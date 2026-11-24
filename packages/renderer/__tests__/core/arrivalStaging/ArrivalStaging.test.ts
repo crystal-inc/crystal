@@ -172,6 +172,53 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('stages what was written just before end(), seen on the next frame', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const scope = harness.staging.beginLanding({ pageId: 'page' });
+    const first = addSite(graph, 3);
+    harness.frame();
+    const last = addSite(graph, 1);
+    scope.end();
+    harness.frame();
+    expect(harness.staging.isStaged(last)).toBe(true);
+    expect(onWire(harness, last)).toBe(false);
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    expect(wireVisible(harness, first)).toBe(true);
+    expect(wireVisible(harness, last)).toBe(true);
+    harness.dispose();
+  });
+
+  it('keeps prepared content off screen until the writer releases it', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const scope = harness.staging.beginLanding({
+      pageId: 'page',
+      holdReveal: true,
+    });
+    expect(scope.inert).toBe(false);
+    const root = addSite(graph, 3);
+    harness.frame();
+    scope.end();
+    let ready: boolean | null = null;
+    void scope.ready.then((value) => (ready = value));
+    for (let i = 0; i < 20 && ready === null; i += 1) {
+      harness.frame();
+      await Promise.resolve();
+    }
+    expect(ready).toBe(true);
+    // Held: prepared, still staged, never on the canvas.
+    for (let i = 0; i < 5; i += 1) harness.frame();
+    expect(harness.staging.isStaged(root)).toBe(true);
+    expect(wireVisible(harness, root)).toBe(false);
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    expect(wireVisible(harness, root)).toBe(true);
+    harness.dispose();
+  });
+
   it('shows what arrived at once when a scope is cancelled', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });
@@ -239,7 +286,12 @@ describe('ArrivalStaging', () => {
   it('answers a scope for another page with an inert handle', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph);
-    const scope = harness.staging.beginLanding({ pageId: 'elsewhere' });
+    const scope = harness.staging.beginLanding({
+      pageId: 'elsewhere',
+      holdReveal: true,
+    });
+    expect(scope.inert).toBe(true);
+    expect(await scope.ready).toBe(false);
     expect(await scope.settled).toBe('revealed');
     expect(harness.staging.hasLandings()).toBe(false);
     harness.dispose();

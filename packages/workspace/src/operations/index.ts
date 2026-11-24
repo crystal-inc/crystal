@@ -77,6 +77,7 @@ export {
   PlaceholderImportAbandoned,
   type PlaceholderFrame,
   type PlaceholderImport,
+  type PlaceholderWriteOptions,
 } from '../import/placeholderImport';
 export {
   finalizeSourceImport,
