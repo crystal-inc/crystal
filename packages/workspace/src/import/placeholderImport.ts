@@ -99,6 +99,8 @@ interface Holding {
 }
 
 function placeholderNode(frame: PlaceholderFrame): BaseNode {
+  // No paint of its own: the canvas draws the import's loading look over it,
+  // and a fill would show the frame's every change of size before that look.
   const node = createNode('frame', {
     transform: {
       x: frame.x,
@@ -106,6 +108,7 @@ function placeholderNode(frame: PlaceholderFrame): BaseNode {
       width: frame.width,
       height: frame.height,
     },
+    fills: { fills: [] },
   });
   node.name = frame.name;
   return node;
