@@ -12,16 +12,22 @@ const SLICES = 12;
 const LEAN = 0.35;
 /** Clip units per millisecond the sheen sweeps at. */
 const SPEED = 130 / 1600;
+/** A frame's look fades in this long when it first shows. */
+export const IMPORT_SKELETON_FADE_MS = 300;
 /** Frame proportions (height / width) a clip is drawn for; the nearest plays. */
 const ASPECTS = [0.25, 0.5, 1, 2, 4, 8, 16] as const;
 const bounds = [0, 0, SIZE, SIZE] as const;
 
+const still = [1, 0, 0, 1, 0, 0] as const;
 const base: CanvasAnimationPrimitive = {
   kind: 'roundedRect',
   radius: 0,
   bounds,
   tintSlot: 0,
-  samples: [{ timeMs: 0, transform: [1, 0, 0, 1, 0, 0], opacity: 1 }],
+  samples: [
+    { timeMs: 0, transform: still, opacity: 0 },
+    { timeMs: IMPORT_SKELETON_FADE_MS, transform: still, opacity: 1 },
+  ],
 };
 
 /**
@@ -42,30 +48,44 @@ function shimmer(aspect: number, index: number): CanvasAnimationClip {
       radius: 0,
       bounds: [i * width, 0, width, SIZE],
       tintSlot: 1,
+      // Fades in with the frame, then sweeps on a loop.
       samples: [
-        { timeMs: 0, transform: [1, 0, shear, 1, from, 0], opacity },
-        { timeMs: durationMs, transform: [1, 0, shear, 1, to, 0], opacity },
+        { timeMs: 0, transform: [1, 0, shear, 1, from, 0], opacity: 0 },
+        {
+          timeMs: IMPORT_SKELETON_FADE_MS,
+          transform: [1, 0, shear, 1, from, 0],
+          opacity,
+        },
+        {
+          timeMs: IMPORT_SKELETON_FADE_MS + durationMs,
+          transform: [1, 0, shear, 1, to, 0],
+          opacity,
+        },
       ],
     };
   };
   return {
     id: `import-skeleton-${index}`,
     durationMs,
-    introDurationMs: 0,
+    introDurationMs: IMPORT_SKELETON_FADE_MS,
     loop: true,
     fill: 'both',
     space: 'world',
     bounds,
     clip: bounds,
     primitives: [base, ...Array.from({ length: SLICES }, (_, i) => slice(i))],
-    reducedMotion: { primitives: [base] },
+    reducedMotion: {
+      primitives: [
+        { ...base, samples: [{ timeMs: 0, transform: still, opacity: 1 }] },
+      ],
+    },
   };
 }
 
 /** The loading veil over a frame holding an import's place: grey, with a sheen. */
 export const importSkeletonCatalog: CanvasAnimationCatalog = {
   formatVersion: 2,
-  sourceFingerprint: 'import-skeleton:v2',
+  sourceFingerprint: 'import-skeleton:v3',
   sampleRateHz: 60,
   images: [],
   clips: ASPECTS.map(shimmer),
