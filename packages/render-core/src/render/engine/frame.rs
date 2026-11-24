@@ -1394,12 +1394,12 @@ impl RenderState {
         let asset_upgrade_start = crate::metrics::now();
         let upgraded_assets =
             upgrade_deferred_assets(state, &deferred_decodes, clock, frame_start_ms, budget_ms);
-        // Background: hidden text laid out ahead of its reveal, with what is
-        // left of this frame once its pixels are submitted.
-        prelayout_staged_text(state, frame_start_ms + budget_ms, || clock.now_ms());
         crate::metrics::with_metrics(|m| {
             m.asset_upgrade_us = crate::metrics::elapsed_us(asset_upgrade_start)
         });
+        // Background: hidden text laid out ahead of its reveal, with what is
+        // left of this frame once its pixels are submitted.
+        prelayout_staged_text(state, frame_start_ms + budget_ms, || clock.now_ms());
 
         // POST-FRAME CACHE HOUSEKEEPING (`housekeeping_us` brackets everything from
         // here through the retained coverage-drain below). Four full-map sweeps that
