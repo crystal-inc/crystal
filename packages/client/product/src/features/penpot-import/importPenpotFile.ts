@@ -1,3 +1,4 @@
+import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import { PenpotImportError } from './PenpotImportError';
 import type { ImportWarning } from '@repo/engine/import';
 import type { GeometryProjectionEnvironment } from '@repo/renderer/geometry-projection';
@@ -71,5 +72,9 @@ export async function importPenpotFile(
       }
     },
   });
+  observeImportWarnings(
+    'penpot',
+    ir.warnings.map((w) => ({ kind: w.feature })),
+  );
   return { workspaceId, warnings: [...ir.warnings], dispose, committed };
 }

@@ -54,9 +54,7 @@ export function CrystalImportOutcome({
       {pending ? (
         // An import's outcome: keeps a closed import menu showing it.
         <div data-import-outcome className='flex flex-col gap-2'>
-          <ImportWarningsSummary
-            warnings={pending.warnings.map((entry) => entry.reason)}
-          />
+          <ImportWarningsSummary />
           <div className='flex items-center justify-end gap-2'>
             <Button variant='ghost' onClick={importer.discard}>
               Dismiss

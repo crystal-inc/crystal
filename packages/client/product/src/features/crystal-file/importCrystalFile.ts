@@ -1,3 +1,4 @@
+import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import {
   applyPatch,
   diff,
@@ -111,5 +112,9 @@ export async function importCrystalFile(
       warnings.push(...applyRejectionWarnings(result.rejected));
     },
   });
+  observeImportWarnings(
+    'crystal',
+    warnings.map((w) => ({ kind: w.feature })),
+  );
   return { workspaceId, warnings, dispose, committed };
 }

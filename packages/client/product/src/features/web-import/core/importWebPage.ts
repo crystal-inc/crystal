@@ -9,6 +9,7 @@
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
+import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
@@ -41,7 +42,11 @@ export interface ImportWebPageDeps {
 
 /** What an import needs from a capture: the layer tree and what the capture warns about. */
 export type WebLayersCapture = Pick<CaptureResult, 'layerTree'> & {
-  readonly warnings: readonly { readonly message: string }[];
+  readonly warnings: readonly {
+    /** The capture's diagnostic code, when it has one. */
+    readonly code?: string;
+    readonly message: string;
+  }[];
 };
 
 export interface ImportWebPageResult {
@@ -142,5 +147,9 @@ export async function importWebPage(
     ...ir.warnings.map((w) => w.reason),
   ];
 
+  observeImportWarnings('web', [
+    ...result.warnings.map((w) => ({ kind: w.code ?? 'capture' })),
+    ...ir.warnings.map((w) => ({ kind: w.feature })),
+  ]);
   return { workspaceId, warnings, dispose, committed };
 }
