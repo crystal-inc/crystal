@@ -1,5 +1,6 @@
 import { WorkspaceDoc } from '@repo/workspace';
 import type { ViewportState } from '@repo/engine/geometry';
+import type { LandingPort } from '@repo/renderer';
 import type { SceneTarget } from '@repo/engine/scene';
 import {
   attachSceneGraph,
@@ -38,6 +39,8 @@ export interface BootedEditor {
   setTool(tool: string, subTool?: string): void;
   /** Zero every counter in place, so a later flush measures only what follows. */
   resetCounters(): void;
+  /** The engine's landing port: a writer opens a scope so a large write shows at once. */
+  landings: LandingPort;
   destroy(): Promise<void>;
 }
 
@@ -150,6 +153,7 @@ export async function bootEditor(opts: {
       if (subTool !== undefined) state.setActiveSubTool(tool, subTool);
     },
     resetCounters: reset,
+    landings: engine.landings,
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
