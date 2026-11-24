@@ -9,6 +9,7 @@ import {
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
+import { arrivesCollapsed } from '@/features/editor/core/layers/arrivingCollapsed';
 
 /**
  * Every node id that is a parent of at least one other node. Collapsing all of
@@ -26,8 +27,9 @@ export function computeInitialCollapsedKeys(
   return parents;
 }
 
-/** What a batch does to a row: a node gone (`false`), one an agent created
- * (`true`), a new node (`'new'`), or one Undo brought back with the state it had. */
+/** What a batch does to a row: a node gone (`false`), one an agent or an
+ * import created (`true`), a new node (`'new'`), or one Undo brought back with
+ * the state it had. */
 type CollapseChange = boolean | 'new' | 'restore';
 
 /** Snapshot membership changes while the batch still describes the live graph. */
@@ -41,6 +43,10 @@ function collapseChanges(
     const key = sceneTargetKey(nodeSceneTarget(fact.nodeId));
     if (fact.change !== 'added') changes.set(key, false);
     else changes.set(key, batch.source.kind === 'local-undo' ? 'restore' : 'new');
+    if (fact.change === 'added' && arrivesCollapsed(fact.nodeId)) {
+      changes.set(key, true);
+      continue;
+    }
     if (batch.source.kind !== 'agent' || fact.change === 'removed') continue;
     const node = graph.getNode(fact.nodeId);
     if (node && (hasComponent(node, 'children') || hasComponent(node, 'instance')))
