@@ -308,6 +308,9 @@ export async function beginPlaceholderImport(
           graph.moveNode(rootId, parentId, index);
         }
         moveToFrame(rootId, placeholderId);
+        // The content keeps the name its frame showed (or the user gave it).
+        if (root.name !== placeholder.name)
+          graph.updateNode(rootId, { name: placeholder.name });
         if (hidden) graph.updateComponent(rootId, 'appearance', { visible });
         // What the user put into the frame meanwhile stays where it is.
         for (const childId of [...graph.getChildIds(placeholderId)])
