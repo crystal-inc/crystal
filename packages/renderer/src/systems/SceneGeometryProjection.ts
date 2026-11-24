@@ -1102,7 +1102,9 @@ export class SceneGeometryProjection {
                     options.outputTracking!.report(scope);
                   },
                 }
-              : {}),
+              : options.onDeferredOutput
+                ? { deferOutput: options.onDeferredOutput }
+                : {}),
             baseRead: read,
             read: stageRead,
             affectedIds,
