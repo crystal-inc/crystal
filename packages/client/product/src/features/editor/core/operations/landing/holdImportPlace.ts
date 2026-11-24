@@ -9,6 +9,7 @@ import {
   getCurrentCanvasEngine,
   type CanvasEngineResetPort,
 } from '../../engine/currentCanvasEngine';
+import { importSkeleton } from './importSkeleton';
 import { LANDING_WRITE_SLICES } from './landingWriteSlices';
 import { trackPendingImport } from './pendingImports';
 
@@ -43,6 +44,7 @@ export async function holdImportPlace(target: {
     label: target.label,
     pageId: target.pageId,
     frame: target.frame,
+    appearance: importSkeleton(),
   });
   const tracking = trackPendingImport();
   const track = () =>
