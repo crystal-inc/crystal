@@ -1408,6 +1408,7 @@ pub(super) fn blit_visible(
         textures,
         retained_prev,
         bake_factors,
+        reveal_hold,
         ..
     } = &mut *state;
     let canvas = screen.canvas();
@@ -1496,8 +1497,16 @@ pub(super) fn blit_visible(
         if bf <= 0.0 {
             continue; // guard against a garbage factor (never happens with real dpr/scale).
         }
-        let Some(surface) = textures.get_mut(tile) else {
-            continue; // evicted between prune and now (shouldn't happen) — skip.
+        // A tile held for a reveal keeps its pre-reveal pixels until release.
+        let image = match reveal_hold.image(tile, bf) {
+            Some(Some(image)) => image.clone(),
+            Some(None) => continue,
+            None => {
+                let Some(surface) = textures.get_mut(tile) else {
+                    continue; // evicted between prune and now (shouldn't happen) — skip.
+                };
+                surface.image_snapshot()
+            }
         };
         // The tile's baked WORLD rect projected to the CURRENT device rect.
         let dest = translated(tile_device_rect(tile, bf, &vp));
@@ -1512,11 +1521,10 @@ pub(super) fn blit_visible(
             stale_blitted_count += 1;
         }
 
-        // ANTI-COW: snapshot is taken + drawn + dropped here, never held across a
-        // frame (the tile is repainted on a LATER frame, by which point this Image
-        // is long gone). `draw_image_rect_with_sampling_options` stretches the tile
+        // ANTI-COW: a live snapshot is taken + drawn + dropped here, never held
+        // across a frame (the tile is repainted on a LATER frame, by which point
+        // this Image is long gone). Only a reveal's held snapshot outlives it. `draw_image_rect_with_sampling_options` stretches the tile
         // image into the dest rect with linear sampling.
-        let image = surface.image_snapshot();
         canvas.draw_image_rect_with_sampling_options(
             &image,
             None,
@@ -1524,6 +1532,18 @@ pub(super) fn blit_visible(
             sampling,
             &Paint::default(),
         );
+    }
+    // A held tile whose live texture went (evicted mid-reveal) still shows
+    // what it showed before the reveal.
+    for (tile, factor, image) in reveal_hold.tiles() {
+        if bake_factors.contains_key(&tile) {
+            continue;
+        }
+        let dest = translated(tile_device_rect(tile, factor, &vp));
+        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h {
+            continue;
+        }
+        canvas.draw_image_rect_with_sampling_options(image, None, dest, sampling, &Paint::default());
     }
 
     crate::metrics::with_metrics(|m| {

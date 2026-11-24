@@ -63,6 +63,8 @@ struct Context {
     /// bounds. Includes a program effect's bleed, which samples its own
     /// node image and so claims no margin.
     bounds_support: [f32; 2],
+    /// This node or an ancestor is not visible: the paint walk skips it.
+    hidden: bool,
 }
 
 impl Context {
@@ -70,6 +72,7 @@ impl Context {
         world: Affine::IDENTITY,
         filter_support: [0.0; 2],
         bounds_support: [0.0; 2],
+        hidden: false,
     };
 
     fn descend(self, shape: &Shape, local: &EffectiveLocal) -> Self {
@@ -92,6 +95,7 @@ impl Context {
                 self.bounds_support,
                 subtree_effect_outset_per_side(shape)[0],
             ),
+            hidden: self.hidden || !shape.visible,
         }
     }
 }
@@ -185,6 +189,14 @@ impl Iterator for PaintBoundsWalk<'_> {
     type Item = ProjectedNode;
 
     fn next(&mut self) -> Option<Self::Item> {
+        self.next_with_visibility().map(|(node, _)| node)
+    }
+}
+
+impl PaintBoundsWalk<'_> {
+    /// The next projected node and whether it is hidden — its own `visible`
+    /// flag or an ancestor's is off, so the tile paint walk never draws it.
+    pub fn next_with_visibility(&mut self) -> Option<(ProjectedNode, bool)> {
         while let Some(frame) = self.stack.pop() {
             let id = match &frame {
                 Frame::Root(id) | Frame::Child(id, _) => *id,
@@ -211,12 +223,15 @@ impl Iterator for PaintBoundsWalk<'_> {
             for &child in children {
                 self.stack.push(Frame::Child(child, context));
             }
-            return Some(ProjectedNode {
-                id,
-                local,
-                world: context.world,
-                ancestor_filter_support: parent.bounds_support,
-            });
+            return Some((
+                ProjectedNode {
+                    id,
+                    local,
+                    world: context.world,
+                    ancestor_filter_support: parent.bounds_support,
+                },
+                context.hidden,
+            ));
         }
         None
     }

@@ -9,7 +9,7 @@ use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::resource_needs::layout_resource_text;
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
-use super::text_nodes::layout_text_nodes;
+use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
     retile_needed, screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile,
@@ -205,6 +205,28 @@ impl RenderState {
                     && self.bake_factors.get(&tile).is_some_and(|&baked| (baked - factor).abs() <= 1e-3)
                     && !self.rebake_tiles.contains_key(&tile)
             })
+    }
+
+    /// Whether the resources visible tiles paint have arrived, so baking them
+    /// now is final: no deferred snapshot, no outstanding image upload or
+    /// instance text, and no text on screen still waiting for its layout.
+    /// Text deferred off screen does not hold a reveal back.
+    fn reveal_resources_ready(&self, visible: TileRange, factor: f32) -> bool {
+        let needs = &self.resource_needs;
+        if needs.uploads_pending || needs.text.pending() || !(needs.complete || needs.failed) {
+            return false;
+        }
+        if self.deferred_bake_ids.iter().any(|id| !self.deferred_text_ids.contains(id)) {
+            return false;
+        }
+        let screen = crate::tiles::grid::TileGrid::index_range(
+            &super::resource_needs::range_world(visible, factor),
+        );
+        !self.deferred_text_ids.iter().any(|&id| {
+            self.grid
+                .tiles_of(id)
+                .is_some_and(|tiles| !tiles.intersection(&screen).is_empty())
+        })
     }
 
     /// Count the live programs on screen without repainting anything, and
@@ -1326,6 +1348,14 @@ impl RenderState {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
+        // A reveal shows when every visible tile and what it paints are ready.
+        if state.reveal_hold.is_active() {
+            let ready = effects_complete
+                && deferred_decodes.is_empty()
+                && state.visible_raster_ready(&pending, visible, bake_vp.factor())
+                && state.reveal_resources_ready(visible, bake_vp.factor());
+            state.reveal_hold.settle(ready, bake_vp.factor());
+        }
         let presenting = state.scene_presentation.is_pending()
             || !state
                 .animation_player
@@ -1364,6 +1394,9 @@ impl RenderState {
         let asset_upgrade_start = crate::metrics::now();
         let upgraded_assets =
             upgrade_deferred_assets(state, &deferred_decodes, clock, frame_start_ms, budget_ms);
+        // Background: hidden text laid out ahead of its reveal, with what is
+        // left of this frame once its pixels are submitted.
+        prelayout_staged_text(state, frame_start_ms + budget_ms, || clock.now_ms());
         crate::metrics::with_metrics(|m| {
             m.asset_upgrade_us = crate::metrics::elapsed_us(asset_upgrade_start)
         });
@@ -1539,6 +1572,8 @@ impl RenderState {
         };
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
         let scene_work_owed = handoff_bake_owed
+            || state.reveal_hold.is_active()
+            || !state.staged_text.is_empty()
             || state.program_effect_compose_deferred
             || deferred_bakes
             || upgraded_assets

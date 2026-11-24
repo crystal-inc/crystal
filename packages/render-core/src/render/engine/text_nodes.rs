@@ -522,6 +522,63 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     crate::metrics::bump_text_laid_out(prepared);
 }
 
+/// Hidden text laid out ahead of its reveal per frame, at most.
+pub(super) const MAX_STAGED_TEXT_LAYOUTS_PER_FRAME: u32 = 16;
+
+/// Lay out hidden text a scene edit staged (`RenderState::staged_text`) into the
+/// retained cache, so the frames that reveal it find its paragraphs ready and
+/// index its painted extent exactly. Background work: only while no visible text
+/// is owed, only before the frame deadline, and at most
+/// `MAX_STAGED_TEXT_LAYOUTS_PER_FRAME`. Paint is prepared on reveal, as for any
+/// paragraph restored from the retained cache.
+pub(super) fn prelayout_staged_text(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
+    if state.staged_text.is_empty() || !state.deferred_text_ids.is_empty() || now_ms() >= deadline_ms {
+        return;
+    }
+    let mut batch = Vec::new();
+    while batch.len() < MAX_STAGED_TEXT_LAYOUTS_PER_FRAME as usize {
+        let Some(id) = state.staged_text.pop_front() else { break };
+        let owed = state.pool.get(id).is_some_and(|shape| shape.text.is_some())
+            && !super::frame::shown_with_ancestors(&state.pool, id)
+            && state.valid_cached_text(id).is_none()
+            && !batch.contains(&id);
+        if owed {
+            batch.push(id);
+        }
+    }
+    if batch.is_empty() {
+        return;
+    }
+    let mut fresh = TextLayoutCache::new();
+    let result = layout_text_batch_with_paints(
+        &state.pool,
+        &state.fonts,
+        &super::providers::DecodedAssets(&state.assets),
+        &state.modifiers,
+        &state.text_layout,
+        TextLayoutBatch {
+            candidates: &batch,
+            destination: &mut fresh,
+            deadline_ms,
+            max_layouts: MAX_STAGED_TEXT_LAYOUTS_PER_FRAME,
+            min_progress: 1,
+            hard_extra_ms: 0.0,
+        },
+        &now_ms,
+    );
+    for &id in batch[result.consumed..].iter().rev() {
+        state.staged_text.push_front(id);
+    }
+    for (id, cached) in fresh {
+        let bytes = state.pool.get(id).and_then(|shape| shape.text.as_ref()).and_then(|text| {
+            crate::render::text::text_layout_working_bytes(text, cached.stroke_paragraphs.is_some())
+        });
+        if let Some(bytes) = bytes {
+            state.retained_text_layout.insert(id, cached, bytes);
+        }
+    }
+}
+
 /// Prepare Fill paint at the layout boundary; a paint walk only reads cached paragraphs.
 pub(super) struct TextPaintRefresh {
     pub changed: Vec<u32>,
@@ -787,7 +844,7 @@ pub(super) mod testing {
 
     /// A root text node ("Lay me out", bundled Inter 24px opaque black) with a
     /// 200×100 fixed box — the same span shape the export tests rasterize.
-    fn text_shape(id: u32) -> Shape {
+    pub fn text_shape(id: u32) -> Shape {
         let span = TextSpan {
             font_id: 0,
             font_alias: "inter-400-normal".to_string(),
