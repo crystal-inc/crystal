@@ -39,7 +39,10 @@ import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/text
 import type { RenderCoreHost } from '../RenderCoreHost';
 import type { WakeSource } from '../readback/renderCoreFrameMetrics';
 import { ArrivalStaging } from '../../core/arrivalStaging/ArrivalStaging';
-import type { LandingPort } from '../../core/arrivalStaging/types';
+import type {
+  LandingPort,
+  StagedGeometryPort,
+} from '../../core/arrivalStaging/types';
 
 export interface RenderCoreGraphBindingHost {
   getCore(): RenderCoreHost | null;
@@ -64,6 +67,8 @@ export interface RenderCoreGraphBindingHost {
   ): Uint8Array | null | Promise<Uint8Array | null>;
   /** Whether scene geometry owes no deferred work; absent = settled. */
   isGeometrySettled?(): boolean;
+  /** The geometry owner that prepares a landing off-screen, when registered. */
+  stagedGeometry?(): StagedGeometryPort | null;
 }
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
@@ -322,6 +327,7 @@ export class RenderCoreGraphBinding {
       isGestureActive: () =>
         this.context?.presence.getLocalPresence() != null,
       isGeometrySettled: () => this.host.isGeometrySettled?.() ?? true,
+      getGeometry: () => this.host.stagedGeometry?.() ?? null,
       requestFrame: () => {
         if (!this.host.isDestroyed()) this.host.requestSceneStreamFrame();
       },

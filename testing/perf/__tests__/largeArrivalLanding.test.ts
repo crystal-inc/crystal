@@ -50,7 +50,9 @@ function insertForest(graph: SceneGraph): number {
       count += 1;
       for (let i = 0; i < 9; i += 1) {
         graph.addNode(
-          createNode('rect', { transform: { x: 0, y: 0, width: 8, height: 8 } }),
+          createNode('rect', {
+            transform: { x: 0, y: 0, width: 8, height: 8 },
+          }),
           row.id,
         );
         count += 1;
@@ -86,7 +88,7 @@ describe('large arrival landing', () => {
       total += booted.counts.deltaRecords;
     }
     console.info(
-      `[landing] ${nodes} nodes, ${perFrame.length} frames, records/frame max ${Math.max(...perFrame)}, ms/frame ${frameMs.map((ms) => ms.toFixed(1)).join(' ')}`,
+      `[landing] ${nodes} nodes, ${perFrame.length} frames, records ${perFrame.join(' ')}, records/frame max ${Math.max(...perFrame)}, ms/frame ${frameMs.map((ms) => ms.toFixed(1)).join(' ')}`,
     );
     expect(booted.pending()).toBe(0);
     expect(total).toBeGreaterThanOrEqual(nodes);

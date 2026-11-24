@@ -82,6 +82,11 @@ export interface GeometryProjectionOptions {
   readonly outputTracking?: GeometryOutputTracking;
   readonly invalidatedIds?: readonly string[];
   /**
+   * Solve exactly these nodes, reading every other node as it stands. For a
+   * self-contained subtree whose geometry nothing outside it reads or sets.
+   */
+  readonly scopeIds?: readonly string[];
+  /**
    * A slot for the worklist planned from `invalidatedIds` over the prepared
    * graph. The caller owns it and its validity: it holds one only while the
    * graph and the ids it was planned from still stand, because the closure
@@ -246,8 +251,24 @@ export interface GeometryStageContext {
   readonly reportDiagnostic: (diagnostic: GeometryProjectionDiagnostic) => void;
 }
 
+/** Asked between units of work: true to suspend there until resumed. */
+export type GeometryStepPause = () => boolean;
+
 /** Pure extension point. A stage returns desired component values and never writes. */
 export interface GeometryStage {
   readonly name: string;
   project(context: GeometryStageContext): SceneGeometryPlan;
+  /** `project`, suspendable at `pause` (see `projectSteps` on the projection). */
+  projectSteps?(
+    context: GeometryStageContext,
+    pause: GeometryStepPause,
+  ): Generator<void, SceneGeometryPlan, void>;
+}
+
+/** Run a suspendable computation to its end without suspending. */
+export function drainSteps<T>(steps: Generator<void, T, void>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }

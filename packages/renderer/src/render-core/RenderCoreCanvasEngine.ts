@@ -433,6 +433,7 @@ export class RenderCoreCanvasEngine {
       this.signalReloadRequired(code, reason),
     resolveAssetBytes: (key) => this.assetByteResolver?.(key) ?? null,
     isGeometrySettled: () => this.geometrySystem()?.hasDeferredWork() !== true,
+    stagedGeometry: () => this.geometrySystem()?.stagedGeometry ?? null,
   });
   private readonly frameDriver = new RenderCoreFrameDriver({
     isDestroyed: () => this.destroyed,
