@@ -36,6 +36,8 @@ export function createStagingHarness(
     threshold?: number;
     sliceNodes?: number;
     host?: Partial<ArrivalStagingHost>;
+    /** The systems pass, between admission and the push (engine order). */
+    onSystems?: (flags: DirtyFlags) => void;
   } = {},
 ): StagingHarness {
   const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
@@ -93,6 +95,7 @@ export function createStagingHarness(
     };
     const admitted = staging.admit(flags);
     systemsSaw.push(new Set(admitted.nodes));
+    if (!admitted.isEmpty) options.onSystems?.(admitted);
     applyDeltaV2ToPool(pool, serializer.serializeIncremental(admitted.nodes));
   };
   return {
