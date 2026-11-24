@@ -127,16 +127,22 @@ export function lowerCapturedScrollScenes(
       travel: data.activeEnd - data.start,
     });
   }
-  for (const scene of scenes)
-    if (
-      scene.travel > 0 &&
-      !removeScrollTravel(nodes, sourceById, page, scene.instance, scene.travel)
-    )
+  for (const scene of scenes) {
+    if (scene.travel <= 0) continue;
+    const kept = removeScrollTravel(
+      nodes,
+      sourceById,
+      page,
+      scene.instance,
+      scene.travel,
+    );
+    if (kept)
       warnings.push({
         nodeId: scene.instance.id,
         feature: 'Interaction',
-        reason: `Scroll distance kept below "${scene.instance.name}": content overlaps it`,
+        reason: `Scroll distance kept below "${scene.instance.name}": ${kept}`,
       });
+  }
   placeSets(nodes, page, scenes);
 }
 
@@ -173,7 +179,7 @@ function paintsItself(node: BaseNode): boolean {
  * level from the scene up to the page, what starts below the band moves up,
  * the parent and what spans the band get shorter. All or nothing: content
  * inside the band, a box that cannot be shortened, or a turned level keeps
- * the page as captured.
+ * the page as captured, and the answer says why; null when it was removed.
  */
 function removeScrollTravel(
   nodes: readonly BaseNode[],
@@ -181,7 +187,7 @@ function removeScrollTravel(
   page: BaseNode,
   pinned: BaseNode,
   travel: number,
-): boolean {
+): string | null {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const children = new Map<string, BaseNode[]>();
   for (const node of nodes)
@@ -202,10 +208,12 @@ function removeScrollTravel(
   let bottom = chain.components.transform.y + chain.components.transform.height;
   while (chain !== page) {
     const parent = chain.parentId ? byId.get(chain.parentId) : undefined;
-    if (!parent || turned(chain) || turned(parent)) return false;
+    if (!parent) return 'it is outside the page';
+    if (turned(chain) || turned(parent)) return `"${parent.name}" is turned`;
     const bandEnd = bottom + travel;
     // The band lies inside the parent, or it is not the space it reserved.
-    if (bandEnd > parent.components.transform.height + 0.5) return false;
+    if (bandEnd > parent.components.transform.height + 0.5)
+      return `it reaches past "${parent.name}"`;
     for (const sibling of children.get(parent.id) ?? []) {
       if (sibling === chain) continue;
       const { y, height } = sibling.components.transform;
@@ -217,9 +225,9 @@ function removeScrollTravel(
       else if (y + height <= bottom + 0.5) continue;
       else if (y < bottom && y + height >= bandEnd - 0.5 && resizable(sibling))
         shrinks.add(sibling.id);
-      else return false;
+      else return `"${sibling.name}" is in it`;
     }
-    if (!resizable(parent)) return false;
+    if (!resizable(parent)) return `"${parent.name}" cannot get shorter`;
     shrinks.add(parent.id);
     const parentHeight = parent.components.transform.height - travel;
     // The parent ends where it did, less the band: its own padding stays.
@@ -247,7 +255,7 @@ function removeScrollTravel(
       });
     }
   }
-  return true;
+  return null;
 }
 
 /** Where `node` is on the page, from the page's top; null outside it. */
