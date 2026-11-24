@@ -43,6 +43,8 @@ export interface ForestInsertSlices {
   readonly budgetMs: number;
   /** Resolves when the host has had its turn (a frame, a task). */
   readonly yield: () => Promise<void>;
+  /** The transaction one slice is written in; the open one by default. */
+  readonly write?: (slice: () => void) => void;
 }
 
 /**
@@ -60,14 +62,17 @@ export async function insertNodeForestInSlices(
   let next = 0;
   while (next < kept.length) {
     const started = performance.now();
-    scene.batchUpdate(() => {
-      // At least one node per slice, so a slow node never stalls the loop.
-      do addForestNode(scene, kept[next++]!, parentId);
-      while (
-        next < kept.length &&
-        performance.now() - started < slices.budgetMs
-      );
-    });
+    const slice = () =>
+      scene.batchUpdate(() => {
+        // At least one node per slice, so a slow node never stalls the loop.
+        do addForestNode(scene, kept[next++]!, parentId);
+        while (
+          next < kept.length &&
+          performance.now() - started < slices.budgetMs
+        );
+      });
+    if (slices.write) slices.write(slice);
+    else slice();
     if (next < kept.length) await slices.yield();
   }
 }

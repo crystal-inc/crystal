@@ -73,6 +73,12 @@ export {
   type RemoveNodesPreservingComponentInstancesInput,
 } from './removeNodesPreservingComponentInstances';
 export {
+  beginPlaceholderImport,
+  PlaceholderImportAbandoned,
+  type PlaceholderFrame,
+  type PlaceholderImport,
+} from '../import/placeholderImport';
+export {
   finalizeSourceImport,
   SourceImportValidationError,
   withTransientSourceImportScene,
