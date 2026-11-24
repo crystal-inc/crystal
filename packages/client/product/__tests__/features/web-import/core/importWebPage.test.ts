@@ -1,4 +1,6 @@
 import { hostedCreatedWorkspaceFixture } from '../../workspace-catalog/_hostedCreatedWorkspace';
+import { createNode } from '@repo/engine/nodes';
+import { PLACE_RIGHT_GAP } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { describe, expect, it, vi } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
@@ -150,6 +152,45 @@ describe('importWebPage', () => {
       render: async () => captureResult(sampleTree),
     });
     expect(warnings).toEqual([]);
+  });
+
+  it('lands beside what the user drew meanwhile, keeping their page name', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    let finish!: (capture: CaptureResult) => void;
+    const { workspaceId } = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      render: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const doc = await WorkspaceDoc.open({ workspaceId });
+    try {
+      const page = doc.getPages()[0]!;
+      await doc.atomic('Draw', () => {
+        page.sceneGraph.addNode(
+          createNode('rect', { transform: { x: 0, y: 0, width: 500, height: 300 } }),
+        );
+      });
+      doc.renamePage(page.id, 'Mine');
+      const drawn = new Set(page.sceneGraph.getRootIds());
+
+      finish(captureResult(sampleTree));
+      await settled(workspaceId);
+      const imported = page.sceneGraph
+        .getRootIds()
+        .filter((id) => !drawn.has(id));
+      expect(imported.length).toBeGreaterThan(0);
+      for (const id of imported)
+        expect(
+          page.sceneGraph.getNode(id)!.components.transform.x,
+        ).toBeGreaterThanOrEqual(500 + PLACE_RIGHT_GAP);
+      expect(doc.getPages()[0]!.name).toBe('Mine');
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('keeps the file when the capture fails, and fills it on retry', async () => {
