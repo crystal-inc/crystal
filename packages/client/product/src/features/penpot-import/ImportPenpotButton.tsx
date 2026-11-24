@@ -73,6 +73,11 @@ export function ImportPenpotButton({
       >
         {isPending ? 'Importing…' : 'Import .penpot'}
       </Button>
+      {busy ? (
+        <Button variant='ghost' onClick={discardPending}>
+          Cancel import
+        </Button>
+      ) : null}
       {incomplete ? (
         <CommittedWorkspaceRecovery
           error={incomplete}
@@ -83,9 +88,7 @@ export function ImportPenpotButton({
       {pending ? (
         // An import's outcome: keeps a closed import menu showing it.
         <div data-import-outcome className='flex flex-col gap-2'>
-          <ImportWarningsSummary
-            warnings={pending.warnings.map((w) => w.reason)}
-          />
+          <ImportWarningsSummary />
           <div className='flex items-center justify-end gap-2'>
             <Button variant='ghost' onClick={discardPending}>
               Dismiss

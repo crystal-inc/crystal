@@ -299,7 +299,9 @@ export function useWorkspaceImport<Input, Imported extends Result>({
       if (result.warnings.length || owner.current.disabled) setPending(result);
       else accept();
     } catch (failure) {
-      if (!(failure instanceof ImportPausedError))
+      if (!owns(attempt))
+        observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
+      else if (!(failure instanceof ImportPausedError))
         observeProduct({ type: 'output', kind: 'import', status: 'failed' });
       failed(attempt, failure);
     } finally {

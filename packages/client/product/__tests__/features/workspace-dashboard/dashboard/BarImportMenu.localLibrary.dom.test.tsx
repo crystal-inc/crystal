@@ -1,4 +1,6 @@
 import { RouterProvider } from '@/navigation/RouterProvider';
+import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { fakeDocuments } from '../../web-import/_fakeDocuments';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -72,16 +74,18 @@ it('imports a page into a Free account’s local library and opens it there, not
               },
             }}
           >
-            <DashboardImportMenu
-              target={{
-                location: {
-                  kind: 'project',
-                  teamId: fakeTeamId,
-                  projectId: fakeProjectId,
-                },
-                label: 'Project',
-              }}
-            />
+            <WorkspaceDocumentsProvider service={fakeDocuments}>
+              <DashboardImportMenu
+                target={{
+                  location: {
+                    kind: 'project',
+                    teamId: fakeTeamId,
+                    projectId: fakeProjectId,
+                  },
+                  label: 'Project',
+                }}
+              />
+            </WorkspaceDocumentsProvider>
           </WorkspaceCatalogContext>
         </QueryClientProvider>
       </RouterProvider>
@@ -102,5 +106,5 @@ it('imports a page into a Free account’s local library and opens it there, not
       ),
     { timeout: 5000 },
   );
-  expect(capturePage).toHaveBeenCalled();
+  await waitFor(() => expect(capturePage).toHaveBeenCalled());
 });

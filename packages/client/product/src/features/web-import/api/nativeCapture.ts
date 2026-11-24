@@ -29,6 +29,12 @@ export function nativeWebLayersRender(
     return {
       layerTree: WebImportLayerTreeSchema.parse(captured.layerTree),
       warnings: captured.warnings.map((warning) => ({
+        ...(typeof warning === 'object' &&
+        warning !== null &&
+        'code' in warning &&
+        typeof warning.code === 'string'
+          ? { code: warning.code }
+          : {}),
         message:
           typeof warning === 'object' && warning !== null && 'message' in warning
             ? String(warning.message)

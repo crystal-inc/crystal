@@ -4,9 +4,12 @@ import {
 } from '@/features/product-access/useProductAccess';
 import type { WorkspaceLocation } from '@repo/workspace';
 import {
+  useWorkspaceCatalog,
   useWorkspaceImport,
+  workspaceReferenceForCatalog,
   type ResourceOrigin,
 } from '@/features/workspace-catalog';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { getClientHost } from '@/platform';
 import { nativeWebLayersRender } from '../api/nativeCapture';
 import { importWebPage } from '../core/importWebPage';
@@ -27,17 +30,26 @@ export function useImportWebPageMutation(
   const server = useProductCapability('server-capture');
   const capturePage = getClientHost().browser?.capturePage;
   const available = server || !!capturePage;
+  const context = useWorkspaceCatalog();
+  const documents = useOptionalWorkspaceDocumentService();
   return useWorkspaceImport({
     location,
     origin,
     onImported,
-    disabled: disabled || !available,
+    disabled: disabled || !available || !documents,
     onError,
     importer: (input: string, options) => {
-      if (server) return importWebPage(input, options);
+      if (!documents) throw new ProductCapabilityUnavailableError();
+      const fill = {
+        documents,
+        reference: (workspaceId: string) =>
+          workspaceReferenceForCatalog(context, workspaceId, documents),
+      };
+      if (server) return importWebPage(input, { ...options, ...fill });
       if (!capturePage) throw new ProductCapabilityUnavailableError();
       return importWebPage(input, {
         ...options,
+        ...fill,
         render: nativeWebLayersRender(capturePage.bind(getClientHost().browser)),
       });
     },

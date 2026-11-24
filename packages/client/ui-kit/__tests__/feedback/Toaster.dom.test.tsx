@@ -1,8 +1,9 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Toaster } from '../../src/feedback/Toaster';
+import { CanvasToaster, Toaster } from '../../src/feedback/Toaster';
 import { notify, clearAllToasts } from '../../src/feedback/notify';
+import { RotateCw } from '../../src/icons';
 
 afterEach(() => {
   clearAllToasts();
@@ -43,7 +44,6 @@ describe('<Toaster> + notify()', () => {
     act(() => {
       notify('Update ready', {
         durationMs: 0,
-        placement: 'bottom-right',
         dismissible: true,
         button: { text: 'Restart now', action },
       });
@@ -130,5 +130,56 @@ describe('<Toaster> + notify()', () => {
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(action).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByText('Undo?')).toBeNull());
+  });
+
+  it('shows a canvas notification at the top of a mounted canvas, else in the app corner', async () => {
+    const placeOf = async (text: string) =>
+      (await screen.findByText(text))
+        .closest('[data-sonner-toaster]')
+        ?.getAttribute('data-y-position');
+    const view = render(
+      <>
+        <Toaster />
+        <div style={{ position: 'relative' }}>
+          <CanvasToaster />
+        </div>
+      </>,
+    );
+    act(() => {
+      notify('About the canvas', { placement: 'canvas', durationMs: 0 });
+      notify('About the app', { placement: 'app', durationMs: 0 });
+    });
+    expect(await placeOf('About the canvas')).toBe('top');
+    expect(await placeOf('About the app')).toBe('bottom');
+
+    view.rerender(<Toaster />);
+    act(() => {
+      notify('No canvas on screen', { placement: 'canvas', durationMs: 0 });
+    });
+    expect(await placeOf('No canvas on screen')).toBe('bottom');
+  });
+
+  it('replaces a toast in place by id, with a spinner and an icon-only action', async () => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      notify('Importing website…', { id: 'job', busy: true, durationMs: 0 });
+    });
+    expect(await screen.findByText('Importing website…')).toBeTruthy();
+    act(() => {
+      notify('Import failed', {
+        id: 'job',
+        severity: 'error',
+        durationMs: 0,
+        button: { text: 'Retry import', icon: RotateCw, action: retry },
+      });
+    });
+    expect(await screen.findByText('Import failed')).toBeTruthy();
+    expect(screen.queryByText('Importing website…')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Retry import' });
+    expect(button.textContent).toBe('');
+    await user.click(button);
+    expect(retry).toHaveBeenCalledOnce();
   });
 });
