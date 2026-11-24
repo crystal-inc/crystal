@@ -26,12 +26,10 @@ export function useWorkspaceCatalogResourceCache() {
           workspaceCatalogQueryKeys.resource(key, nativeScope),
         ),
       invalidateCurrentTeam: (userId: UserId, scope?: string) =>
-        client.invalidateQueries({
-          queryKey: workspaceCatalogQueryKeys.currentTeam(
-            userId,
-            scope ?? currentScope,
-          ),
-        }),
+        invalidateQueriesIncludingInFlight(
+          client,
+          workspaceCatalogQueryKeys.currentTeam(userId, scope ?? currentScope),
+        ),
     }),
     [client, nativeScope, currentScope],
   );

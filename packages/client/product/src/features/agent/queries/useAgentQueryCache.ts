@@ -4,6 +4,7 @@ import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/work
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { agentQueryKeys } from './queryKeys';
+import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 
 const openedSessionModelKey = (documentId: string, sessionId: string) =>
   ['agent', 'opened-session-model', documentId, sessionId] as const;
@@ -44,9 +45,10 @@ export function useAgentQueryCache() {
             : undefined;
         return service
           ? service.queries.invalidateSessions(documentId, libraryId)
-          : queryClient.invalidateQueries({
-              queryKey: agentQueryKeys.sessions(scoped(documentId)),
-            });
+          : invalidateQueriesIncludingInFlight(
+              queryClient,
+              agentQueryKeys.sessions(scoped(documentId)),
+            );
       },
       removeUndoableTurn(sessionId: string, turnId: string): void {
         queryClient.setQueriesData<readonly string[]>(
@@ -55,9 +57,10 @@ export function useAgentQueryCache() {
         );
       },
       refreshUndoableTurns(sessionId: string): Promise<void> {
-        return queryClient.invalidateQueries({
-          queryKey: agentQueryKeys.undoableTurns(sessionId),
-        });
+        return invalidateQueriesIncludingInFlight(
+          queryClient,
+          agentQueryKeys.undoableTurns(sessionId),
+        );
       },
     };
   }, [queryClient, documentId, key, service, binding]);

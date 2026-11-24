@@ -3,6 +3,7 @@ import type { WorkspaceId } from '@repo/workspace';
 import { useWorkspacePreviewRuntime } from '../context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
 import { debugWorkspacePreview } from '../debug';
+import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 
 export function useWorkspacePreviewRepair() {
   const queryClient = useQueryClient();
@@ -27,9 +28,10 @@ export function useWorkspacePreviewRepair() {
     },
     onSettled: async (_data, _error, workspaceId) => {
       debugWorkspacePreview('repair.invalidate', { workspaceId });
-      await queryClient.invalidateQueries({
-        queryKey: workspacePreviewQueryKeys.workspace(workspaceId),
-      });
+      await invalidateQueriesIncludingInFlight(
+        queryClient,
+        workspacePreviewQueryKeys.workspace(workspaceId),
+      );
     },
     ...mutationOptions,
   });
