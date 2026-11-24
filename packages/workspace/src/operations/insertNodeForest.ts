@@ -3,9 +3,8 @@
  *
  * The canonical "bulk import" insert step: add every node
  * parents-before-children inside one `batchUpdate` (a single shadow rebuild),
- * then sweep each node through `maybeCleanupNode` to drop degenerate nodes
- * (zero-size geometry, empty text, …) that upstream extractors occasionally
- * emit.
+ * leaving out degenerate leaves (zero-size geometry, empty text, …) that
+ * upstream extractors occasionally emit.
  *
  * The caller owns the labeled action: this runs inside a
  * `WorkspaceMutationContext.scene(pageId)` capability opened by
@@ -23,7 +22,7 @@
  * archive, paste, …): every bulk importer routes its insert step through here
  * so the batch / cleanup shape lives in exactly one place.
  */
-import { maybeCleanupNode } from '@repo/engine/operations';
+import { shouldCleanupNode } from '@repo/engine/operations';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
@@ -32,14 +31,19 @@ export function insertNodeForest(
   nodes: readonly BaseNode[],
   parentId?: string,
 ): void {
+  // Degenerate leaves (zero-size geometry, empty text, …) are dropped before
+  // they are written, by the same rule `maybeCleanupNode` applies: only a node
+  // with no children in the forest goes, so a container keeps its content.
+  // Deciding from the values in hand spares a read-back of every node inside
+  // the open transaction.
+  const parents = new Set<string>();
+  for (const node of nodes) if (node.parentId) parents.add(node.parentId);
   scene.batchUpdate(() => {
     for (const node of nodes) {
+      if (!parents.has(node.id) && shouldCleanupNode(node)) continue;
       scene.addNode(node, node.parentId ?? parentId ?? null, undefined, {
         preserveFractionalTransform: true,
       });
-    }
-    for (const node of nodes) {
-      maybeCleanupNode(scene, node.id);
     }
   });
 }
