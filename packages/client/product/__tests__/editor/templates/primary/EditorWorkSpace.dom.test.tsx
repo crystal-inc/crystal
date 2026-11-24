@@ -115,7 +115,6 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneGraph: () => null,
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
-  useWorkspaceSyncStatus: () => null,
 }));
 vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/navigation/RouterProvider')>()),
