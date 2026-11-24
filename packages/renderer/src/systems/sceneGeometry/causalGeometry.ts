@@ -1,4 +1,5 @@
 import {
+  isAutoFittingContainer,
   isTextLayoutFormat,
   type BaseNode,
   type TransformComponent,
@@ -298,6 +299,14 @@ export function fieldQuantity(field: GeometryTransformField): GeometryQuantity {
 
 const NO_LAYOUT_STROKE = JSON.stringify(null);
 
+function layoutDependsOnChildren(node: BaseNode | undefined): boolean {
+  return (
+    node === undefined ||
+    node.components.children?.flexLayout !== undefined ||
+    isAutoFittingContainer(node)
+  );
+}
+
 /** The layout stroke a node reserves, as a comparable key. */
 function layoutStrokeKey(node: BaseNode): string {
   const box = resolveCurrentLayoutBox(node);
@@ -473,6 +482,49 @@ export class GeometryInputLedger {
       if (inputs?.get(key) === input) inputs.delete(key);
       if (inputs?.size === 0) this.nodes.delete(input.nodeId);
     }
+  }
+  /**
+   * Whether every input still pending for these nodes holds a live permit:
+   * then any output read from them alone is owned. With `requireInput`, a
+   * node with no pending input proves nothing and answers false.
+   */
+  ownsPending(
+    nodeIds: Iterable<string>,
+    requireInput: boolean,
+    graph: Pick<SceneGraphLike, 'getNode'>,
+    answers = new Map<() => boolean, boolean>(),
+  ): boolean {
+    // Inputs of one source share one permit: ask each permit once.
+    const permitted = (input: InputRevision): boolean => {
+      const permit = input.permit;
+      if (permit === null) return false;
+      let answer = answers.get(permit);
+      if (answer === undefined) answers.set(permit, (answer = permit()));
+      return answer;
+    };
+    for (const id of nodeIds) {
+      const inputs = this.nodes.get(id);
+      if (inputs === undefined || inputs.size === 0) {
+        if (requireInput) return false;
+        continue;
+      }
+      let laysOut: boolean | undefined;
+      for (const input of inputs.values()) {
+        if (permitted(input)) continue;
+        // Which children a container holds moves no output of a container
+        // that neither lays them out nor fits them.
+        if (input.key === 'membership') {
+          laysOut ??= layoutDependsOnChildren(graph.getNode(id));
+          if (!laysOut) continue;
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+  /** These nodes' outputs were all evaluated and settled: drop their inputs. */
+  consume(nodeIds: Iterable<string>): void {
+    for (const id of nodeIds) this.nodes.delete(id);
   }
   acknowledge(nodeId: string, field: GeometryTransformField): void {
     const inputs = this.nodes.get(nodeId);

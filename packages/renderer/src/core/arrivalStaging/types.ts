@@ -76,3 +76,28 @@ export interface ArrivalStagingRead {
   /** Members of a landing that just revealed, roots first. */
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void;
 }
+
+/** What one step of a landing's off-screen geometry left. */
+export type StagedGeometryStep = 'more' | 'done' | 'fallback';
+
+/**
+ * The geometry owner's side of a landing: it prepares the landing's geometry
+ * in deadline-bounded steps and publishes it before the landing is sent.
+ * `fallback` hands the landing back to the ordinary path.
+ */
+export interface StagedGeometryPort {
+  step(
+    landingId: number,
+    roots: readonly string[],
+    members: ReadonlySet<string>,
+    deadline: number,
+  ): StagedGeometryStep;
+  /** This frame's changes outside the landing: a run reading one restarts. */
+  noteChanges(ids: Iterable<string>): void;
+  /** Start the landing's geometry over (a member changed). */
+  restart(landingId: number): void;
+  /** Forget the landing (revealed, cancelled or released). */
+  release(landingId: number): void;
+  /** Whether a member's only change is the landing's own publication. */
+  isOwnEcho(id: string): boolean;
+}

@@ -3,7 +3,11 @@ import { createNode, type BaseNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import type { LandingProgress } from '../../../src/core/arrivalStaging/types';
+import type {
+  LandingProgress,
+  StagedGeometryPort,
+  StagedGeometryStep,
+} from '../../../src/core/arrivalStaging/types';
 import { LANDING_BUDGET_MS } from '../../../src/core/arrivalStaging/ArrivalStaging';
 import { createStagingHarness, type StagingHarness } from './_stagingHarness';
 
@@ -37,7 +41,9 @@ function onWire(harness: StagingHarness, id: string): boolean {
 
 function wireVisible(harness: StagingHarness, id: string): boolean | undefined {
   const interned = harness.serializer.internedId(id);
-  return interned === undefined ? undefined : harness.pool.get(interned)?.visible;
+  return interned === undefined
+    ? undefined
+    : harness.pool.get(interned)?.visible;
 }
 
 describe('ArrivalStaging', () => {
@@ -54,8 +60,9 @@ describe('ArrivalStaging', () => {
 
     // The next frame hands the members to the systems (geometry) once.
     harness.frame();
-    expect([...children, root].every((id) => harness.systemsSaw.at(-1)!.has(id)))
-      .toBe(true);
+    expect(
+      [...children, root].every((id) => harness.systemsSaw.at(-1)!.has(id)),
+    ).toBe(true);
     expect(onWire(harness, root)).toBe(false);
 
     harness.frame();
@@ -85,7 +92,11 @@ describe('ArrivalStaging', () => {
     const root = addSite(graph, 2000);
     const perFrame: number[] = [];
     let previous = 0;
-    for (let i = 0; i < 200 && (i === 0 || harness.staging.hasLandings()); i += 1) {
+    for (
+      let i = 0;
+      i < 200 && (i === 0 || harness.staging.hasLandings());
+      i += 1
+    ) {
       harness.frame();
       const now = [...graph.getAllNodes().keys()].filter((id) =>
         onWire(harness, id),
@@ -132,7 +143,10 @@ describe('ArrivalStaging', () => {
   it('holds an explicit scope until it ends, whatever its size', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });
-    const scope = harness.staging.beginLanding({ pageId: 'page', label: 'Paste' });
+    const scope = harness.staging.beginLanding({
+      pageId: 'page',
+      label: 'Paste',
+    });
     const phases: LandingProgress['phase'][] = [];
     scope.onProgress((progress) => {
       if (phases.at(-1) !== progress.phase) phases.push(progress.phase);
@@ -149,7 +163,12 @@ describe('ArrivalStaging', () => {
     expect(await scope.settled).toBe('revealed');
     expect(wireVisible(harness, first)).toBe(true);
     expect(wireVisible(harness, second)).toBe(true);
-    expect(phases).toEqual(['receiving', 'processing', 'revealing', 'revealed']);
+    expect(phases).toEqual([
+      'receiving',
+      'processing',
+      'revealing',
+      'revealed',
+    ]);
     harness.dispose();
   });
 
@@ -165,7 +184,9 @@ describe('ArrivalStaging', () => {
     expect(await scope.settled).toBe('cancelled');
     expect(harness.staging.isStaged(root)).toBe(false);
     expect(wireVisible(harness, root)).toBe(true);
-    expect(graph.getChildIds(root).every((id) => onWire(harness, id))).toBe(true);
+    expect(graph.getChildIds(root).every((id) => onWire(harness, id))).toBe(
+      true,
+    );
     harness.dispose();
   });
 
@@ -222,5 +243,100 @@ describe('ArrivalStaging', () => {
     expect(await scope.settled).toBe('revealed');
     expect(harness.staging.hasLandings()).toBe(false);
     harness.dispose();
+  });
+
+  describe('with a geometry owner preparing the landing', () => {
+    /** `more` until the `stepsToDone`th step, which writes every member once. */
+    function geometryOwner(graph: SceneGraph, stepsToDone: number) {
+      const calls: string[] = [];
+      const published = new Map<string, BaseNode>();
+      let steps = 0;
+      let answer: StagedGeometryStep | null = null;
+      const port: StagedGeometryPort = {
+        step: (_id, _roots, members) => {
+          calls.push('step');
+          if (answer) return answer;
+          if (++steps < stepsToDone) return 'more';
+          graph.batchUpdate(() => {
+            for (const member of members)
+              graph.updateComponent(member, 'transform', {
+                x: graph.getNode(member)!.components.transform.x + 1,
+              });
+          });
+          for (const member of members)
+            published.set(member, graph.getNode(member)!);
+          return 'done';
+        },
+        noteChanges: () => {},
+        restart: () => {
+          calls.push('restart');
+          steps = 0;
+        },
+        release: () => calls.push('release'),
+        isOwnEcho: (id) =>
+          published.has(id) && published.get(id) === graph.getNode(id),
+      };
+      return {
+        port,
+        calls,
+        answer: (next: StagedGeometryStep) => (answer = next),
+      };
+    }
+
+    it('keeps the members from the systems, and its own echo too', () => {
+      const graph = createStandaloneSceneGraph();
+      const owner = geometryOwner(graph, 3);
+      const harness = createStagingHarness(graph, {
+        threshold: 10,
+        host: { getGeometry: () => owner.port },
+      });
+      const root = addSite(graph, 50);
+      for (let i = 0; i < 4; i += 1) harness.frame();
+      expect(owner.calls.filter((call) => call === 'step')).toHaveLength(3);
+      harness.settle();
+      expect(wireVisible(harness, root)).toBe(true);
+      // The publication echoed back as a change: diverted, never projected.
+      expect(harness.systemsSaw.every((seen) => !seen.has(root))).toBe(true);
+      expect(owner.calls).not.toContain('restart');
+      expect(owner.calls.at(-1)).toBe('release');
+      harness.dispose();
+    });
+
+    it('starts the geometry over when a member changes mid-way', () => {
+      const graph = createStandaloneSceneGraph();
+      const owner = geometryOwner(graph, 3);
+      const harness = createStagingHarness(graph, {
+        threshold: 10,
+        host: { getGeometry: () => owner.port },
+      });
+      const root = addSite(graph, 50);
+      harness.frame();
+      harness.frame();
+      graph.updateComponent(root, 'appearance', { opacity: 0.5 });
+      harness.frame();
+      expect(owner.calls).toContain('restart');
+      expect(harness.staging.isStaged(root)).toBe(true);
+      harness.settle();
+      expect(wireVisible(harness, root)).toBe(true);
+      harness.dispose();
+    });
+
+    it('hands the landing to the systems when the owner falls back', () => {
+      const graph = createStandaloneSceneGraph();
+      const owner = geometryOwner(graph, 3);
+      owner.answer('fallback');
+      const harness = createStagingHarness(graph, {
+        threshold: 10,
+        host: { getGeometry: () => owner.port },
+      });
+      const root = addSite(graph, 50);
+      harness.frame();
+      harness.frame();
+      expect(harness.systemsSaw.at(-1)!.has(root)).toBe(true);
+      expect(owner.calls).toContain('release');
+      harness.settle();
+      expect(wireVisible(harness, root)).toBe(true);
+      harness.dispose();
+    });
   });
 });

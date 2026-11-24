@@ -85,6 +85,7 @@ import {
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import {
   ZERO_GEOMETRY_FRAME_STATS,
+  drainSteps,
   isCurrentFlexFractionalTransform,
   markCurrentFlexFractionalTransform,
   type GeometryTransformField,
@@ -95,6 +96,8 @@ import {
   type GeometryReadView,
   type GeometrySize,
   type GeometryStage,
+  type GeometryStageContext,
+  type GeometryStepPause,
   type SceneGeometryPlan,
 } from './sceneGeometry/types';
 import {
@@ -143,6 +146,14 @@ import {
 import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
 import { createInstanceTextLayoutProjection } from './sceneGeometry/instanceTextLayoutProjection';
 import { componentSourceConsumers } from './sceneGeometry/componentSourceConsumers';
+import {
+  StagedGeometryRun,
+  type StagedRunHost,
+} from './sceneGeometry/stagedGeometryRun';
+import type {
+  StagedGeometryPort,
+  StagedGeometryStep,
+} from '../core/arrivalStaging/types';
 export { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS } from '../text-metrics/types';
 export {
   EditGeometryRejectedError,
@@ -788,6 +799,20 @@ export class SceneGeometryProjection {
     options: GeometryProjectionOptions = {},
     preparedGraph?: GeometryDependencyGraph | GeometryDependencyIndex,
   ): GeometryProjectionResult {
+    return drainSteps(this.projectSteps(read, options, preparedGraph));
+  }
+
+  /**
+   * `project`, suspendable: with `pause`, it yields at stage and node
+   * boundaries whenever `pause()` answers true and resumes where it stopped.
+   * The caller owns keeping `read` unchanged across the suspension.
+   */
+  *projectSteps(
+    read: GeometryReadView,
+    options: GeometryProjectionOptions = {},
+    preparedGraph?: GeometryDependencyGraph | GeometryDependencyIndex,
+    pause?: GeometryStepPause,
+  ): Generator<void, GeometryProjectionResult, void> {
     const textLayoutMetrics = this.getTextLayoutMetricsProvider();
     const compareIds = this.environment?.compareCodeUnits ?? compareCodeUnits;
     const maxTextBytes =
@@ -806,8 +831,12 @@ export class SceneGeometryProjection {
         stageDurations: NO_STAGE_TIMINGS,
       };
     }
+    const scopeIds =
+      options.invalidations === undefined ? options.scopeIds : undefined;
     const seedNodeIds =
-      options.invalidations !== undefined
+      scopeIds !== undefined
+        ? undefined
+        : options.invalidations !== undefined
         ? options.invalidations.map(({ nodeId }) => nodeId)
         : options.invalidatedIds !== undefined &&
             options.invalidatedIds.length > 0
@@ -820,6 +849,7 @@ export class SceneGeometryProjection {
         ? preparedGraph
         : undefined;
     const shouldDiscoverScope =
+      scopeIds === undefined &&
       reusableGraph === undefined &&
       (seedNodeIds !== undefined || options.maxTasks !== undefined);
     const scope = shouldDiscoverScope
@@ -842,9 +872,15 @@ export class SceneGeometryProjection {
         stageDurations: NO_STAGE_TIMINGS,
       };
     }
-    const dependencyGraph =
-      reusableGraph ??
-      buildGeometryDependencyGraph(read, compareIds, scope?.rootIds);
+    // An explicit scope solves exactly its nodes; the graph is only needed to
+    // name a cycle, so it is built then.
+    let builtGraph: GeometryDependencyGraph | GeometryDependencyIndex | undefined =
+      scopeIds !== undefined
+        ? undefined
+        : (reusableGraph ??
+          buildGeometryDependencyGraph(read, compareIds, scope?.rootIds));
+    const dependencyGraphFor = () =>
+      (builtGraph ??= buildGeometryDependencyGraph(read, compareIds, scopeIds));
     // An incremental projection descends into a container's children only once
     // the container can change what they read. A container's children lay out
     // in its local space from its size, so a container that was merely placed
@@ -859,19 +895,26 @@ export class SceneGeometryProjection {
         ? openContainerDescent(read, options.invalidations)
         : null;
     let worklist =
-      options.invalidations !== undefined
+      scopeIds !== undefined
+        ? scopeIds.map(
+            (nodeId): GeometryQuantityRef => ({
+              nodeId,
+              quantity: 'final-transform',
+            }),
+          )
+        : options.invalidations !== undefined
         ? planGeometryWorklist(
-            dependencyGraph,
+            dependencyGraphFor(),
             options.invalidations,
             compareIds,
             descent!.follows,
           )
         : options.invalidatedIds === undefined ||
             options.invalidatedIds.length === 0
-          ? fullTasks(dependencyGraph)
+          ? fullTasks(dependencyGraphFor())
           : (options.plannedWorklist?.tasks ??
             worklistForAffectedIds(
-              dependencyGraph,
+              dependencyGraphFor(),
               collectGeometryInvalidation(read, options.invalidatedIds, compareIds),
               compareIds,
             ));
@@ -895,7 +938,7 @@ export class SceneGeometryProjection {
       invalidations: options.invalidations?.length ?? null,
       tasks: worklist.length,
       nodes: affectedIds.size,
-      graphNodes: dependencyGraph.depthByNodeId.size,
+      graphNodes: builtGraph?.depthByNodeId.size ?? affectedIds.size,
     }));
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
     // The hierarchy is fixed for the whole projection, so each order is sorted
@@ -1048,7 +1091,7 @@ export class SceneGeometryProjection {
         let desired: SceneGeometryPlan;
         const reported = options.outputTracking ? new Set<string>() : undefined;
         try {
-          desired = measureDevWork(`geometry.stage.${stage.name}`, () => stage.project({
+          const stageContext: GeometryStageContext = {
             ...(options.outputTracking
               ? {
                   baselineResource: (id, version) =>
@@ -1071,7 +1114,15 @@ export class SceneGeometryProjection {
             activeTextCreationProperties: options.activeTextCreationProperties,
             textMeasurementAdmission,
             reportDiagnostic: (diagnostic) => passDiagnostics.push(diagnostic),
-          }), () => ({ candidates: affectedIds.size, pass }));
+          };
+          desired =
+            pause !== undefined && stage.projectSteps !== undefined
+              ? yield* stage.projectSteps(stageContext, pause)
+              : measureDevWork(
+                  `geometry.stage.${stage.name}`,
+                  () => stage.project(stageContext),
+                  () => ({ candidates: affectedIds.size, pass }),
+                );
         } catch (error) {
           if (error instanceof GeometryInvalidInputError) {
             return {
@@ -1169,6 +1220,7 @@ export class SceneGeometryProjection {
         }
         if (!geometryPlansEqual(beforeStage, patches))
           changingStages.push(stage.name);
+        if (pause?.()) yield;
       }
       // Assigned inside the ledger's closure, which flow analysis cannot see.
       const limit = textLimit as GeometryProjectionDiagnostic | null;
@@ -1201,7 +1253,7 @@ export class SceneGeometryProjection {
           ) ?? [];
         if (opened.length > 0) {
           worklist = planGeometryWorklist(
-            dependencyGraph,
+            dependencyGraphFor(),
             options.invalidations!,
             compareIds,
             descent!.follows,
@@ -1230,7 +1282,7 @@ export class SceneGeometryProjection {
       )?.pass;
       if (repeatedAtPass !== undefined) {
         const dependencyCycle = stableCyclePath(
-          dependencyGraph,
+          dependencyGraphFor(),
           worklist,
           compareIds,
         );
@@ -1277,10 +1329,15 @@ export class SceneGeometryProjection {
 }
 
 /** Partition current geometry writes through the shared precision and causal policy. */
+/** Publication granted to every field: a landing proves ownership as a whole. */
+const ALL_OWNED: Pick<GeometryOutputCollector, 'canPublish'> = {
+  canPublish: () => true,
+};
+
 function collectGeometryTransformWrites(
   node: BaseNode,
   patch: NodeComponentOverride,
-  outputs: GeometryOutputCollector,
+  outputs: Pick<GeometryOutputCollector, 'canPublish'>,
   owned: NonNullable<LocalSceneComponentPatch['transform']>,
   privateTransform?: NonNullable<LocalSceneComponentPatch['transform']>,
 ): void {
@@ -1861,6 +1918,35 @@ export class SceneGeometrySystem implements EngineSystem {
 
   /** Instance-walk units one projection may spend; the page default when unset. */
   private readonly instanceWorkLimit: number | undefined;
+  /** Landings whose geometry is prepared off-screen (`core/arrivalStaging`). */
+  private readonly stagedRuns = new Map<number, StagedGeometryRun>();
+  /** The landing side of `core/arrivalStaging`: geometry in bounded steps. */
+  readonly stagedGeometry: StagedGeometryPort = {
+    step: (landingId, _roots, members, deadline) =>
+      this.stepStaged(landingId, members, deadline),
+    noteChanges: (ids) => {
+      if (this.stagedRuns.size === 0) return;
+      for (const id of ids)
+        for (const [landingId, run] of this.stagedRuns)
+          // A whole-scene change may be anything a run read.
+          if (!run.done && (id === ALL_SENTINEL || run.reads(id)))
+            this.stagedRuns.delete(landingId);
+    },
+    restart: (landingId) => {
+      if (this.stagedRuns.get(landingId)?.done === false)
+        this.stagedRuns.delete(landingId);
+    },
+    release: (landingId) => {
+      this.stagedRuns.delete(landingId);
+    },
+    isOwnEcho: (id) => {
+      const node = this.graph?.getNode(id);
+      if (node === undefined) return false;
+      for (const run of this.stagedRuns.values())
+        if (run.published.get(id) === node) return true;
+      return false;
+    },
+  };
 
   constructor(
     projection: SceneGeometryProjection = new SceneGeometryProjection(),
@@ -2690,7 +2776,89 @@ export class SceneGeometrySystem implements EngineSystem {
     return stats;
   }
 
+  private stepStaged(
+    landingId: number,
+    members: ReadonlySet<string>,
+    deadline: number,
+  ): StagedGeometryStep {
+    const graph = this.graph;
+    if (
+      graph === null ||
+      graph !== this.context.state.getGraph() ||
+      this.context.state.canProjectDerivedGeometry?.() === false
+    )
+      return 'fallback';
+    let run = this.stagedRuns.get(landingId);
+    if (run === undefined) {
+      run = new StagedGeometryRun(this.stagedRunHost(graph), [...members]);
+      this.stagedRuns.set(landingId, run);
+    }
+    const status = run.step(deadline);
+    if (status === 'fallback') this.stagedRuns.delete(landingId);
+    return status;
+  }
+
+  private stagedRunHost(graph: SceneGraphLike): StagedRunHost {
+    let readGraph: SceneGraphLike | null = null;
+    const resolved = (): SceneGraphLike =>
+      (readGraph ??= this.geometryReadGraph(
+        graph,
+        MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+      ));
+    return {
+      createRead: () => graphGeometryRead(resolved()),
+      project: (read, options, pause) =>
+        this.projection.projectSteps(read, options, undefined, pause),
+      projectionOptions: () => ({
+        maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+        textMeasurementAdmission: (
+          resolved() as Partial<ResolvedInstanceGeometryGraph>
+        ).textProjection?.admission,
+        previousContainerSizes: this.previousContainerSizes,
+        constraintBaselines: this.pendingConstraints.read(),
+      }),
+      ownedWrites: (node, patch) => {
+        const owned: NonNullable<LocalSceneComponentPatch['transform']> = {};
+        const unowned: NonNullable<LocalSceneComponentPatch['transform']> =
+          {};
+        collectGeometryTransformWrites(node, patch, ALL_OWNED, owned, unowned);
+        if (Object.keys(unowned).length > 0) return null;
+        if (Object.keys(owned).length === 0) return 'unchanged';
+        const written = withResizedGeometry(node, { transform: owned });
+        return isCurrentFlexFractionalTransform(patch)
+          ? markCurrentFlexFractionalTransform(written)
+          : written;
+      },
+      owns: (ids, required, answers) =>
+        this.inputLedger.ownsPending(ids, required, graph, answers),
+      unproved: (id) => hasUnprovedInstanceGeometry(resolved(), id),
+      publish: (plan) => {
+        this.publishing = true;
+        try {
+          this.context.state.commitEphemeral(() =>
+            writeGeometryPlan(graph, plan),
+          );
+        } finally {
+          this.publishing = false;
+        }
+      },
+      adopt: (members) => {
+        // Their inputs are settled and their sizes are the ones to compare
+        // the next edit against, as a projected frame would leave them.
+        this.inputLedger.consume(members);
+        for (const id of members) {
+          if (this.containerSizes)
+            refreshContainerSize(this.containerSizes, graph, id);
+          refreshContainerSize(this.previousContainerSizes, graph, id);
+        }
+        this.fixedFreeTranslationEpoch.current = null;
+      },
+      getNode: (id) => graph.getNode(id),
+    };
+  }
+
   destroy(): void {
+    this.stagedRuns.clear();
     this.unsubscribeSourceConsumers?.();
     this.unsubscribeSourceConsumers = null;
     this.settledPagesUnsubscribe?.();
@@ -2716,6 +2884,7 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   private rebind(graph: SceneGraphLike, dirty?: DirtyFlags): void {
+    this.stagedRuns.clear();
     this.rememberSettledPage();
     this.restoredVersion = null;
     this.causalUnsubscribe?.();
