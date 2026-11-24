@@ -1,4 +1,5 @@
 import { transferableAbortController } from 'node:util';
+import { useOptionalWorkspaceConnection } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useSyncExternalStore } from 'react';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
@@ -36,7 +37,6 @@ import {
   useWorkspaceHeadSnapshot,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { WorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
-import { TopBarSyncStatus } from '@/features/editor/templates/primary/TopBarSyncStatus';
 
 const docs: WorkspaceDoc[] = [];
 
@@ -61,6 +61,16 @@ async function createDoc(workspaceId: string): Promise<WorkspaceDoc> {
   const doc = await WorkspaceTesting.open({ workspaceId });
   docs.push(doc);
   return doc;
+}
+
+/** The connection's own retry, as any sync control would call it. */
+function RetryConnection() {
+  const connection = useOptionalWorkspaceConnection();
+  return connection?.retry ? (
+    <button type='button' onClick={connection.retry}>
+      Retry sync
+    </button>
+  ) : null;
 }
 
 describe('WorkspaceRealtimeProvider lifecycle', () => {
@@ -188,7 +198,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('retries the realtime client from the sync status and reports a failed retry', async () => {
+  it('retries the realtime client and reports a failed retry', async () => {
     const doc = await createDoc('document-1');
     const onError = vi.fn();
     const failure = new Error('still unavailable');
@@ -215,7 +225,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
         createClient={createClient}
         onError={onError}
       >
-        <TopBarSyncStatus />
+        <RetryConnection />
       </WorkspaceRealtimeProvider>,
     );
     await waitFor(() => expect(createClient).toHaveBeenCalledOnce());

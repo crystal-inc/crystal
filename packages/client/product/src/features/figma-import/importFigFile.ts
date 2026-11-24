@@ -1,3 +1,4 @@
+import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import { FigImportError } from './FigImportError';
 /**
  * Parse a `.fig` archive into a brand-new workspace and return its `workspaceId`.
@@ -120,5 +121,9 @@ export async function importFigFile(
 
   // The `.fig` importer's `ImportWarning` is already the unified IR shape; copy
   // into a mutable array to match the (mutable) public result type.
+  observeImportWarnings(
+    'figma',
+    ir.warnings.map((w) => ({ kind: w.feature })),
+  );
   return { workspaceId, warnings: [...ir.warnings], dispose, committed };
 }

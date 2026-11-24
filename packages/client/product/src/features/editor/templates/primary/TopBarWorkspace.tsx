@@ -353,7 +353,8 @@ function FileSwitcher({
     <NewFileRow location={{ kind: 'draft', userId }} onDone={onDone} />
   );
   return (
-    <div className='flex max-h-[180px] flex-col overflow-y-auto'>
+    // A block, not a flex column: rows keep their height and the list scrolls.
+    <div className='max-h-[180px] overflow-y-auto'>
       {view.kind === 'overview' ? (
         <SwitcherOverview
           currentId={currentId}

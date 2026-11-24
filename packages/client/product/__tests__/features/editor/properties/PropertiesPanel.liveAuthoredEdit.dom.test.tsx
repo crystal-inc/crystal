@@ -968,6 +968,11 @@ describe('PropertiesPanel — live authored edits', () => {
     expect(
       context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
     ).toHaveLength(1);
+    // A new container starts collapsed; opening it shows what it captured.
+    const createdRow = screen.getByRole('treeitem', { name: created.name });
+    expect(createdRow.getAttribute('aria-expanded')).toBe('false');
+    act(() => createdRow.focus());
+    await rendered.user.keyboard('{ArrowRight}');
     expect(
       screen
         .getByRole('treeitem', { name: 'Contained section' })

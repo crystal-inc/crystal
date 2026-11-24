@@ -94,6 +94,11 @@ export class SourceImportValidationError extends Error {
 export interface FinalizeSourceImportOptions {
   /** Undo-stack label for the single atomic this import commits as. */
   readonly label: string;
+  /**
+   * Name each page after its IR page (default). False keeps the names of the
+   * pages it imports into, for an import into a file someone already works in.
+   */
+  readonly renamePages?: boolean;
 }
 
 export interface FinalizeSourceImportResult {
@@ -145,7 +150,8 @@ export async function finalizeSourceImport(
       const irPage = ir.pages[i]!;
       const pageId = pageIds[i]!;
       insertNodeForest(mutation.scene(pageId), bindImageNodeAssets(irPage));
-      doc.renamePage(pageId, irPage.meta.name);
+      if (options.renamePages !== false)
+        doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
     }
   });
