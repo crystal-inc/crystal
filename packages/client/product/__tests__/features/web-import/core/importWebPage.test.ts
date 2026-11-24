@@ -4,9 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceDoc } from '@repo/workspace';
 import {
+  fileNameFromUrl,
   importWebPage,
   normalizeImportUrl,
 } from '@/features/web-import/core/importWebPage';
+import { webImportJob } from '@/features/web-import/core/webImportJobs';
+import { fakeDocuments } from '../_fakeDocuments';
 import { sampleTree } from '@repo/workspace/web-import/testing';
 import {
   createFakeWorkspaceCatalog,
@@ -45,6 +48,29 @@ describe('normalizeImportUrl', () => {
   });
 });
 
+describe('fileNameFromUrl', () => {
+  it('names the file after the host without its last label', () => {
+    expect(fileNameFromUrl('https://analytics.sentry.com/x')).toBe(
+      'analytics.sentry',
+    );
+    expect(fileNameFromUrl('https://e2e.com')).toBe('e2e');
+    expect(fileNameFromUrl('https://www.stripe.com')).toBe('stripe');
+    expect(fileNameFromUrl('http://localhost:3000')).toBe('localhost');
+    expect(fileNameFromUrl('http://127.0.0.1:8080')).toBe('127.0.0.1');
+  });
+});
+
+const fill = {
+  documents: fakeDocuments,
+  reference: (workspaceId: string) => fakeDocuments.reference(workspaceId),
+};
+
+/** Until the background capture has filled the file (or failed). */
+const settled = (workspaceId: string) =>
+  vi.waitFor(() => {
+    expect(webImportJob(workspaceId)?.status).not.toBe('importing');
+  });
+
 /** Imports land in a project like any other workspace. */
 const importLocation = {
   kind: 'project',
@@ -53,9 +79,10 @@ const importLocation = {
 } as const;
 
 describe('importWebPage', () => {
-  it('renders (injected fake), converts, and inserts into a fresh workspace', async () => {
+  it('opens a fresh workspace at once and fills it once the page is captured', async () => {
     const fake = createFakeWorkspaceCatalog();
     const { workspaceId } = await importWebPage('https://example.com', {
+      ...fill,
       catalog: fake.catalog,
       location: importLocation,
       render: async () => captureResult(sampleTree),
@@ -63,6 +90,8 @@ describe('importWebPage', () => {
 
     expect(typeof workspaceId).toBe('string');
     expect(workspaceId.length).toBeGreaterThan(0);
+    await settled(workspaceId);
+    expect(webImportJob(workspaceId)).toBeUndefined();
 
     // Re-open the workspace the way the editor does on navigation — the import
     // released its own handle; the pool coalesces this re-acquire. The forest
@@ -85,6 +114,7 @@ describe('importWebPage', () => {
     const fake = createFakeWorkspaceCatalog();
     let seenUrl: string | undefined;
     await importWebPage('https://example.com/page', {
+      ...fill,
       catalog: fake.catalog,
       location: importLocation,
       render: async (url) => {
@@ -93,13 +123,14 @@ describe('importWebPage', () => {
       },
     });
 
-    expect(seenUrl).toBe('https://example.com/page');
+    await vi.waitFor(() => expect(seenUrl).toBe('https://example.com/page'));
   });
 
   it('prepends https:// to a bare host before rendering', async () => {
     const fake = createFakeWorkspaceCatalog();
     let seenUrl: string | undefined;
     await importWebPage('  stripe.com  ', {
+      ...fill,
       catalog: fake.catalog,
       location: importLocation,
       render: async (url) => {
@@ -107,12 +138,13 @@ describe('importWebPage', () => {
         return captureResult(sampleTree);
       },
     });
-    expect(seenUrl).toBe('https://stripe.com');
+    await vi.waitFor(() => expect(seenUrl).toBe('https://stripe.com'));
   });
 
   it('reports no warnings for a clean capture + conversion', async () => {
     const fake = createFakeWorkspaceCatalog();
     const { warnings } = await importWebPage('https://example.com', {
+      ...fill,
       catalog: fake.catalog,
       location: importLocation,
       render: async () => captureResult(sampleTree),
@@ -120,60 +152,34 @@ describe('importWebPage', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('merges the server capture warnings with the client convert warnings', async () => {
+  it('keeps the file when the capture fails, and fills it on retry', async () => {
     const fake = createFakeWorkspaceCatalog();
-    // A tree whose image references a MISSING asset → the converter emits a
-    // client-side fidelity warning. The server warnings are injected directly.
-    const treeWithMissingAsset: WebImportLayerTree = {
-      root: {
-        kind: 'frame',
-        name: 'Root',
-        rect: { x: 0, y: 0, width: 100, height: 100 },
-        opacity: 1,
-        fills: [],
-        cornerRadius: 0,
-        children: [
-          {
-            kind: 'image',
-            name: 'Broken image',
-            rect: { x: 0, y: 0, width: 50, height: 50 },
-            opacity: 1,
-            fills: [],
-            cornerRadius: 0,
-            assetId: 'missing-asset',
-          },
-        ],
-      },
-      assets: [],
-    };
-
-    const { warnings } = await importWebPage('https://example.com', {
+    const render = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Page did not respond'))
+      .mockResolvedValue(captureResult(sampleTree));
+    const { workspaceId } = await importWebPage('https://example.com', {
+      ...fill,
       catalog: fake.catalog,
       location: importLocation,
-      render: async () =>
-        captureResult(treeWithMissingAsset, [
-          {
-            code: 'PAGE_TRUNCATED',
-            severity: 'warning',
-            message: 'Page was truncated at 4000px.',
-          },
-          {
-            code: 'UNSUPPORTED_NODE',
-            severity: 'info',
-            message: 'Skipped a <video> element.',
-          },
-        ]),
+      render,
     });
+    await settled(workspaceId);
+    const failed = webImportJob(workspaceId);
+    expect(failed?.status).toBe('failed');
+    expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
 
-    // Server messages first, then convert warnings.
-    expect(warnings).toContain('Page was truncated at 4000px.');
-    expect(warnings).toContain('Skipped a <video> element.');
-    expect(
-      warnings.some((w) =>
-        w.includes('Image asset missing for "Broken image"'),
-      ),
-    ).toBe(true);
-    expect(warnings.length).toBe(3);
+    if (failed?.status === 'failed') failed.retry();
+    await settled(workspaceId);
+    expect(webImportJob(workspaceId)).toBeUndefined();
+    const doc = await WorkspaceDoc.open({ workspaceId });
+    try {
+      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeGreaterThan(
+        1,
+      );
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('registers a project import at the requested catalog location', async () => {
@@ -181,6 +187,7 @@ describe('importWebPage', () => {
     const projectId = 'project-1' as import('@repo/workspace').ProjectId;
 
     const result = await importWebPage('https://example.com', {
+      ...fill,
       catalog: fake.catalog,
       location: { kind: 'project', teamId: fakeTeamId, projectId },
       render: async () => captureResult(sampleTree),
@@ -189,7 +196,7 @@ describe('importWebPage', () => {
     expect(fake.catalog.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
         id: result.workspaceId,
-        name: 'example.com',
+        name: 'example',
         location: { kind: 'project', teamId: fakeTeamId, projectId },
         actorId: fakeUserId,
       }),
@@ -204,7 +211,8 @@ it('uses current capture format and display density through the authenticated ho
     signedInProductAuth().session,
     importLocation,
   );
-  const pause = new Error('Pause before creating the imported workspace');
+  const id = 'hosted-web-' + crypto.randomUUID();
+  fixture.expectCreate(id);
   let input: unknown;
   fixture.respondToCapture('https://example.com', async (request) => {
     input = await request.json();
@@ -212,22 +220,21 @@ it('uses current capture format and display density through the authenticated ho
   });
   vi.stubGlobal('devicePixelRatio', 1.5);
   try {
-    await expect(
-      importWebPage('https://example.com', {
-        catalog: fake.catalog,
-        location: importLocation,
-        hosted: {
-          runtime: fixture.runtime,
-          origin: fixture.runtime.links.capture({
-            kind: 'project',
-            id: fakeProjectId,
-          }),
-        },
-        beforeRegister: () => {
-          throw pause;
-        },
-      }),
-    ).rejects.toBe(pause);
+    const result = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      hosted: {
+        runtime: fixture.runtime,
+        origin: fixture.runtime.links.capture({
+          kind: 'project',
+          id: fakeProjectId,
+        }),
+      },
+      generateId: () => id,
+    });
+    await settled(result.workspaceId);
+    result.dispose();
     expect(input).toEqual({
       json: {
         url: 'https://example.com',
@@ -235,7 +242,6 @@ it('uses current capture format and display density through the authenticated ho
         formatVersion: 2,
       },
     });
-    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   } finally {
     fixture.destroy();
     vi.unstubAllGlobals();
@@ -252,6 +258,7 @@ it('registers web import through its original hosted parent and preserves the co
   fixture.expectCreate(id);
   try {
     const result = await importWebPage('https://example.com', {
+      ...fill,
       catalog: fake.catalog,
       location: importLocation,
       hosted: {
@@ -279,7 +286,7 @@ it('registers web import through its original hosted parent and preserves the co
   }
 });
 
-it('checks original pre-register admission after web render/conversion without starting metadata or a local producer', async () => {
+it('checks original pre-register admission before capturing, without starting metadata or a local producer', async () => {
   const fake = createFakeWorkspaceCatalog();
   const pause = new Error('Paused before metadata');
   const render = vi.fn(async () => captureResult(sampleTree));
@@ -288,13 +295,14 @@ it('checks original pre-register admission after web render/conversion without s
   });
   await expect(
     importWebPage('https://example.com', {
+      ...fill,
       catalog: fake.catalog,
       location: importLocation,
       render,
       beforeRegister,
     }),
   ).rejects.toBe(pause);
-  expect(render).toHaveBeenCalledOnce();
+  expect(render).not.toHaveBeenCalled();
   expect(beforeRegister).toHaveBeenCalledOnce();
   expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   expect(fake.catalog.getLocalIdentity).not.toHaveBeenCalled();

@@ -1,4 +1,5 @@
 import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
+import { IMPORT_DIFFERENCES_NOTE } from '@/shared/components/ImportWarningsSummary';
 import {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
@@ -371,7 +372,7 @@ describe('Project page', () => {
     expect(screen.getByRole('button', { name: 'New file' })).toBeTruthy();
   });
 
-  it('passes the exact Project placement to .fig and web imports while preserving warning ownership', async () => {
+  it('passes the exact Project placement to .fig and web imports, and opens a web import at once', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
@@ -389,7 +390,7 @@ describe('Project page', () => {
     });
     mocks.importWebPage.mockResolvedValue({
       workspaceId: 'web-workspace',
-      warnings: ['A fixed element was flattened.'],
+      warnings: [],
       dispose: webDispose,
     });
     renderProject(fake.catalog);
@@ -411,7 +412,7 @@ describe('Project page', () => {
       ),
     );
     expect((await screen.findByRole('status')).textContent).toContain(
-      'Unsupported blend mode was replaced.',
+      IMPORT_DIFFERENCES_NOTE,
     );
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(figDispose).toHaveBeenCalledOnce();
@@ -433,10 +434,6 @@ describe('Project page', () => {
         }),
       ),
     );
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'A fixed element was flattened.',
-    );
-    await user.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/web-workspace'),
     );
@@ -492,7 +489,7 @@ describe('Project page', () => {
       ),
     );
     expect((await screen.findByRole('status')).textContent).toContain(
-      'rounded to whole pixels',
+      IMPORT_DIFFERENCES_NOTE,
     );
     await user.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() =>
@@ -526,7 +523,7 @@ describe('Project page', () => {
     expect(mocks.importCrystalFile.mock.calls[0]![0].name).toBe('Drop.crystal');
     expect(hostPickFiles).not.toHaveBeenCalled();
     expect((await screen.findByRole('status')).textContent).toContain(
-      'rounded to whole pixels',
+      IMPORT_DIFFERENCES_NOTE,
     );
   });
 
