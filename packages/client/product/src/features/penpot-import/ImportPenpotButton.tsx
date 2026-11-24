@@ -73,6 +73,11 @@ export function ImportPenpotButton({
       >
         {isPending ? 'Importing…' : 'Import .penpot'}
       </Button>
+      {busy ? (
+        <Button variant='ghost' onClick={discardPending}>
+          Cancel import
+        </Button>
+      ) : null}
       {incomplete ? (
         <CommittedWorkspaceRecovery
           error={incomplete}

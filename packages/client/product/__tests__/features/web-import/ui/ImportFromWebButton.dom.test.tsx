@@ -172,6 +172,27 @@ describe('ImportFromWebButton', () => {
     expect(onImported).toHaveBeenCalledWith(expect.any(String));
   });
 
+  it('lets the user cancel an import in flight, which then never opens', async () => {
+    let finish!: (capture: ReturnType<typeof captureResult>) => void;
+    renderWebLayers.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const onImported = vi.fn();
+    renderButton(
+      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+    );
+    await typeAndImport('https://example.com');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    finish(captureResult(sampleTree));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(onImported).not.toHaveBeenCalled();
+  });
+
   it('shows a friendly message for a coded oRPC error', async () => {
     renderWebLayers.mockRejectedValue(new ORPCError('UNSAFE_URL'));
     const onImported = vi.fn();
