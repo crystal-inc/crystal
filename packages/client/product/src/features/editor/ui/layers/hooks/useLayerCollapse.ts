@@ -9,7 +9,6 @@ import {
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
-import { arrivesCollapsed } from '@/features/editor/core/layers/arrivingCollapsed';
 
 /**
  * Every node id that is a parent of at least one other node. Collapsing all of
@@ -27,12 +26,15 @@ export function computeInitialCollapsedKeys(
   return parents;
 }
 
-/** What a batch does to a row: a node gone (`false`), one an agent or an
- * import created (`true`), a new node (`'new'`), or one Undo brought back with
- * the state it had. */
+/** What a batch does to a row: a node gone (`false`), a new container
+ * (`true`), a new leaf (`'new'`), or one Undo brought back with the state it had. */
 type CollapseChange = boolean | 'new' | 'restore';
 
-/** Snapshot membership changes while the batch still describes the live graph. */
+/**
+ * Snapshot membership changes while the batch still describes the live graph.
+ * A container starts collapsed whoever made it: rows open only to reveal what
+ * is selected (`useRevealSelection` expands the ancestors, never the children).
+ */
 function collapseChanges(
   graph: Pick<SceneGraphLike, 'getNode'>,
   batch: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts'>,
@@ -41,16 +43,21 @@ function collapseChanges(
   for (const fact of batch.facts) {
     if (fact.kind !== 'node') continue;
     const key = sceneTargetKey(nodeSceneTarget(fact.nodeId));
-    if (fact.change !== 'added') changes.set(key, false);
-    else changes.set(key, batch.source.kind === 'local-undo' ? 'restore' : 'new');
-    if (fact.change === 'added' && arrivesCollapsed(fact.nodeId)) {
-      changes.set(key, true);
+    if (fact.change !== 'added') {
+      changes.set(key, false);
       continue;
     }
-    if (batch.source.kind !== 'agent' || fact.change === 'removed') continue;
+    if (batch.source.kind === 'local-undo') {
+      changes.set(key, 'restore');
+      continue;
+    }
     const node = graph.getNode(fact.nodeId);
-    if (node && (hasComponent(node, 'children') || hasComponent(node, 'instance')))
-      changes.set(sceneTargetKey(nodeSceneTarget(fact.nodeId)), true);
+    changes.set(
+      key,
+      node && (hasComponent(node, 'children') || hasComponent(node, 'instance'))
+        ? true
+        : 'new',
+    );
   }
   return changes;
 }
@@ -87,7 +94,7 @@ export function useLayerCollapse() {
   useCanvasSceneStore((s) => s.structuralVersion);
   const [seededGraph, setSeededGraph] = useState<SceneGraph | null>(null);
   // Rows collapsed when their node was removed, so Undo restores them as they
-  // were. A node that comes back any other way is new and starts expanded.
+  // were. A node that comes back any other way is new.
   const removedCollapsed = useRef(new Set<SceneTargetKey>());
   if (graph && graph !== seededGraph) {
     const nodes = graph.getAllNodes();

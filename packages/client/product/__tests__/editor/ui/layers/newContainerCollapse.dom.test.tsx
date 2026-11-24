@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
-import type { SceneGraph } from '@repo/engine/scene';
+import { nodeSceneTarget, type SceneGraph } from '@repo/engine/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { Layers } from '@/features/editor/ui/layers';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
@@ -16,6 +17,7 @@ const detachments: Array<() => void> = [];
 afterEach(async () => {
   cleanup();
   for (const detach of detachments.splice(0)) detach();
+  useSelectionStore.getState().clearSelection();
   useActivePageStore.setState({ activePageId: null });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   for (const doc of docs.splice(0)) await doc.destroy();
@@ -49,7 +51,7 @@ function addNest(g: SceneGraph, prefix: string, parentId: string | null) {
   g.addNode({ ...createTestNode('rect'), id: prefix + '-leaf', name: prefix + ' leaf' }, prefix + '-card');
 }
 
-describe('Layers collapse of agent-created containers', () => {
+describe('Layers collapse of new containers', () => {
   it('starts agent-created containers collapsed, nested ones included', async () => {
     const { doc, graph } = await mountTree();
     act(() => doc.ydoc.transact(() => addNest(graph, 'Agent', null), AGENT));
@@ -57,25 +59,6 @@ describe('Layers collapse of agent-created containers', () => {
     expect(visible('Agent card')).toBe(false);
     expect(visible('Agent leaf')).toBe(false);
   });
-
-  it.each(['separate batches', 'one batch'])(
-    'expands user replacements for deleted agent containers with the same IDs (%s)',
-    async (batching) => {
-      const { doc, graph } = await mountTree();
-      act(() => doc.ydoc.transact(() => addNest(graph, 'Shared', null), AGENT));
-      expect(visible('Shared card')).toBe(false);
-      const replace = () => {
-        graph.removeNode('Shared-board');
-        addNest(graph, 'Shared', null);
-      };
-      act(() => {
-        if (batching === 'one batch') graph.batchUpdate(replace);
-        else replace();
-      });
-      expect(visible('Shared card')).toBe(true);
-      expect(visible('Shared leaf')).toBe(true);
-    },
-  );
 
   it('restores a collapsed row when Undo brings its node back', async () => {
     const { doc, graph } = await mountTree();
@@ -88,17 +71,33 @@ describe('Layers collapse of agent-created containers', () => {
     expect(visible('Kept card')).toBe(false);
   });
 
-  it('keeps user-created containers expanded, as before', async () => {
+  it('starts what the user makes collapsed too, in one batch or several', async () => {
     const { graph } = await mountTree();
     act(() => addNest(graph, 'User', null));
-    expect(visible('User board')).toBe(true);
+    act(() => graph.batchUpdate(() => addNest(graph, 'Batch', null)));
+    for (const prefix of ['User', 'Batch']) {
+      expect(visible(`${prefix} board`)).toBe(true);
+      expect(visible(`${prefix} card`)).toBe(false);
+      expect(visible(`${prefix} leaf`)).toBe(false);
+    }
+  });
+
+  it('opens only the ancestors of what gets selected, never its children', async () => {
+    const { graph } = await mountTree();
+    act(() => addNest(graph, 'User', null));
+    act(() =>
+      useSelectionStore.getState().select(nodeSceneTarget('User-card')),
+    );
     expect(visible('User card')).toBe(true);
-    expect(visible('User leaf')).toBe(true);
+    expect(visible('User leaf')).toBe(false);
   });
 
   it('collapses an agent container added inside an expanded user board', async () => {
     const { doc, graph } = await mountTree();
     act(() => addNest(graph, 'User', null));
+    act(() =>
+      useSelectionStore.getState().select(nodeSceneTarget('User-leaf')),
+    );
     act(() =>
       doc.ydoc.transact(() => {
         graph.addNode({ ...createTestNode('frame'), id: 'a-frame', name: 'Agent frame' }, 'User-card');
