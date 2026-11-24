@@ -10,6 +10,7 @@ import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSession
 import {
   IMPORT_SKELETON_TINTS,
   importSkeletonCatalog,
+  importSkeletonClipId,
 } from './importSkeletonClip';
 
 const reducedMotion = () =>
@@ -40,7 +41,10 @@ export function ImportSkeletonOverlay() {
         instances.push({
           id: `import-skeleton:${id}`,
           generation: 1,
-          clipId: 'import-skeleton',
+          clipId: importSkeletonClipId(
+            Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y),
+            Math.hypot(quad[2].x - quad[1].x, quad[2].y - quad[1].y),
+          ),
           elapsedMs: now - since,
           placement: agentCanvasWorldPlacement(quad),
           tints: IMPORT_SKELETON_TINTS,
