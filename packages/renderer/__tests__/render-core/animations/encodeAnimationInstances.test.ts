@@ -52,6 +52,42 @@ it('matches the Rust fixture with both optional tracks followed by a legacy reco
   expect([...encode([plain])]).toEqual([...fixture.subarray(120)]);
 });
 
+it('matches the Rust fixture for a followed node followed by a plain record', () => {
+  const base = {
+    ...tracked,
+    generation: 1,
+    elapsedMs: 4,
+    placementTransition: undefined,
+    tintFade: undefined,
+  };
+  const followed = {
+    ...base,
+    id: 'followed',
+    instanceId: 9,
+    tints: [0x123456ff],
+    followWireId: 42,
+  };
+  const plain = { ...base, id: 'plain', instanceId: 10, elapsedMs: 0, tints: [] };
+  const fixture = readFileSync(
+    '../render-core/tests/fixtures/animations/instance-follow.bin',
+  );
+  expect([...encode([followed, plain])]).toEqual([...fixture]);
+  expect(() =>
+    encode([
+      {
+        ...followed,
+        placement: {
+          kind: 'screen',
+          worldAnchor: [0, 0],
+          offsetCssPx: [0, 0],
+          sizeCssPx: [10, 10],
+          rotation: 0,
+        },
+      },
+    ]),
+  ).toThrow(/Invalid animation follow/);
+});
+
 it('rejects tracks that the decoder cannot sample', () => {
   const move = tracked.placementTransition!;
   const fade = tracked.tintFade!;

@@ -27,6 +27,8 @@ pub struct AnimationInstance {
     pub reduced_motion: bool,
     /// Generic label accessory: shares the chrome owner's held label LOD gate.
     pub labels: bool,
+    /// Scene node whose live box the world placement follows (`follow.rs`).
+    pub follow_node: Option<u32>,
 }
 #[derive(Clone, Copy)]
 struct PlaybackClock {
@@ -47,6 +49,13 @@ pub(super) struct Playing {
     clip_clock: PlaybackClock,
     placement: Option<PlayingPlacement>,
     fade_clock: PlaybackClock,
+    /// The followed node's box when this placement was accepted.
+    pub(super) follow_reference: Option<super::follow::NodeBox>,
+    /// This frame's world affine from that box to the node's live box.
+    pub(super) follow_delta: Option<[f32; 6]>,
+    /// The transition departs from a pose drawn in the world, which the next
+    /// follow sync re-expresses against the newly measured box.
+    pub(super) departs_from_drawn: bool,
 }
 #[derive(Default)]
 pub struct AnimationPlayer {
@@ -117,6 +126,9 @@ impl Playing {
                 .clone()
                 .map(|track| PlayingPlacement { track, clock }),
             fade_clock: clock,
+            follow_reference: None,
+            follow_delta: None,
+            departs_from_drawn: false,
         }
     }
     fn replace_presentation(&mut self, next: &AnimationInstance, now: f64) {
@@ -128,20 +140,35 @@ impl Playing {
             || self.instance.placement != next.placement
             || self.instance.reduced_motion != next.reduced_motion
         {
+            // What is on screen now, the node's live preview included.
+            let drawn = match super::follow::followed(self.follow_delta, self.sampled_placement(now)) {
+                Cow::Owned(Placement::World(from)) => Some(from),
+                _ => None,
+            };
+            self.departs_from_drawn = false;
             self.placement = next.placement_transition.clone().map(|mut track| {
                 // The clip can have arrived long before this command. A new
                 // segment uses its sender's current unwrapped time, and an
                 // overlapping retarget departs from the actual native pose.
                 let end = track.start_ms + track.duration_ms;
                 if (track.start_ms..end).contains(&next.elapsed_ms) {
-                    if let Cow::Owned(Placement::World(from)) = self.sampled_placement(now) {
+                    if let Some(from) = drawn {
                         track.from = from;
                         track.start_ms = next.elapsed_ms;
                         track.duration_ms = end - next.elapsed_ms;
+                        self.departs_from_drawn = next.follow_node.is_some();
                     }
                 }
                 PlayingPlacement { track, clock }
             });
+        }
+        // A new placement was measured against the node as it stands now.
+        if self.instance.placement != next.placement
+            || self.instance.placement_transition != next.placement_transition
+            || self.instance.follow_node != next.follow_node
+        {
+            self.follow_reference = None;
+            self.follow_delta = None;
         }
         if self.instance.tint_fade != next.tint_fade
             || self.instance.reduced_motion != next.reduced_motion
@@ -161,6 +188,33 @@ impl Playing {
                 .sample(&self.instance.placement, placement.clock.elapsed(now));
         }
         Cow::Borrowed(&self.instance.placement)
+    }
+    /// Re-express a departure drawn in the world against the new follow delta,
+    /// so a drop the sender re-measures after the commit does not jump back.
+    pub(super) fn rebase_departure(&mut self) {
+        if !std::mem::take(&mut self.departs_from_drawn) {
+            return;
+        }
+        if let (Some(placement), Some(delta)) = (self.placement.as_mut(), self.follow_delta) {
+            if let Some(from) = super::follow::unfollowed(delta, placement.track.from) {
+                placement.track.from = from;
+            }
+        }
+    }
+    /// The placement this frame draws at: the sampled track, then the node's
+    /// live preview. `transitioning` is whether the sampled track itself moves.
+    pub(super) fn placed<'a>(
+        &'a self,
+        growth: &super::frame_growth::FrameGrowthPlayer,
+        now: f64,
+    ) -> (Cow<'a, Placement>, bool) {
+        let sampled = growth.placement(self.instance.id, self.sampled_placement(now));
+        let transitioning = matches!(sampled, Cow::Owned(_));
+        (super::follow::followed(self.follow_delta, sampled), transitioning)
+    }
+    /// Where a transition lands, under the same live preview.
+    pub(super) fn target(&self) -> Cow<'_, Placement> {
+        super::follow::followed(self.follow_delta, Cow::Borrowed(&self.instance.placement))
     }
     pub(super) fn elapsed(&self, now: f64) -> f64 {
         self.clip_clock.elapsed(now)

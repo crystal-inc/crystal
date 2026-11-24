@@ -988,6 +988,8 @@ export function createTauriRenderCoreHost(
       fireVoid('unregister_program', { id: wireId });
     },
     supportsFrameGrowth: Reflect.get(globalThis, '__CRYSTAL_FRAME_GROWTH__') === true,
+    supportsAnimationFollow:
+      Reflect.get(globalThis, '__CRYSTAL_ANIMATION_FOLLOW__') === true,
     supportsAnimationInstanceTransitions:
       Reflect.get(globalThis, '__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__') === true,
     registerAnimationClip(clipId, bytes): void {

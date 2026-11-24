@@ -281,6 +281,13 @@ impl RenderState {
                     .retain(|i| !old.placements.contains_key(&i.id));
                 self.animation_instances_pending = true;
             }
+            // Nor may a followed node's number: follow resumes once the sender
+            // names the node in the new id space.
+            for instance in &mut self.chrome.animations {
+                if instance.follow_node.take().is_some() {
+                    self.animation_instances_pending = true;
+                }
+            }
             self.animation_player.discard_frame_growth(&old);
             self.growth_inputs_pending = false;
             self.scene_reveal_region.clear();

@@ -112,6 +112,13 @@ export interface CanvasAnimationInstance {
   readonly placement: CanvasAnimationPlacement;
   /** Clip the canonical world quad with the matching scene frame's height track. */
   readonly growthNodeId?: string;
+  /**
+   * The world quad (and any placement transition) is measured against this
+   * node's committed box. The renderer carries it with the node's live preview:
+   * a drag, resize or group move of the node or an ancestor, and a commit that
+   * lands before the owner re-measures. Ignored by a renderer without support.
+   */
+  readonly followNodeId?: string;
   /** Ease-out cubic from this quad to placement.quad on the generation clock. */
   readonly placementTransition?: {
     readonly from: Extract<CanvasAnimationPlacement, { kind: 'world' }>['quad'];
@@ -151,6 +158,7 @@ export interface CanvasAnimationSnapshotInstance extends Omit<
 > {
   readonly instanceId: number;
   readonly growthWireId?: number;
+  readonly followWireId?: number;
   readonly clipId: number;
 }
 

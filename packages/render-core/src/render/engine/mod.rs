@@ -79,6 +79,8 @@ mod program_effects;
 mod snapshot_variants;
 mod text_nodes;
 mod text_overrides;
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod animation_follow_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod text_read_tests_metal;
 #[cfg(all(test, feature = "metal"))]
