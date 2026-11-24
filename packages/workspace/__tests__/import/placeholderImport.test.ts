@@ -112,6 +112,8 @@ describe('placeholder import', () => {
     const pageRoot = graph.getNode('page')!;
     expect(pageRoot.components.appearance.visible).toBe(true);
     expect(pageRoot.components.transform).toMatchObject({ x: 700, y: 40 });
+    // It keeps the name its frame showed.
+    expect(pageRoot.name).toBe('example.com');
     // The second root kept its own place, beside where the page started.
     expect(graph.getNode('set')!.components.transform).toMatchObject({
       x: 100 + 2040 - 500,
