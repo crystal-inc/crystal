@@ -16,6 +16,7 @@ import type {
   TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
+import type { ArrivalStagingRead } from './arrivalStaging/types';
 
 export interface Disposable {
   destroy(): void;
@@ -124,4 +125,10 @@ export interface SharedEngineContext {
    * These derived flags do not invalidate document geometry or tokens.
    */
   lodFlags: LodFlags;
+  /**
+   * Large arrivals held off the canvas until they are revealed at once. A
+   * staged node is in the document but not yet pointable, snappable or drawn.
+   * Absent where no engine stages (tests, headless readers).
+   */
+  staging?: ArrivalStagingRead;
 }

@@ -87,6 +87,8 @@ export interface EncodeContext {
   textLayoutMetrics?: TextLayoutMetricsProvider | null;
   /** Cold detached scenes opt into the same bounded whole-scene text policy. */
   maxInstanceTextMeasurementBytes?: number;
+  /** A staged landing's root goes out invisible until it is revealed. */
+  wireHidden?: (nodeId: string) => boolean;
 }
 
 /**
@@ -146,7 +148,7 @@ function writeCore(
   }
 
   let flags = 0;
-  if (a.visible) flags |= CORE_FLAGS.VISIBLE;
+  if (a.visible && !ctx.wireHidden?.(node.id)) flags |= CORE_FLAGS.VISIBLE;
   if (node.components.children?.clipContent) flags |= CORE_FLAGS.CLIP_CONTENT;
   if (t.flipHorizontal) flags |= CORE_FLAGS.FLIP_HORIZONTAL;
   view.setUint8(off + CORE_OFFSETS.flags, flags);

@@ -221,6 +221,10 @@ export interface OverlayContext {
   hasForeignRoots: boolean;
   /** Acknowledged prior publication, unchanged source revision and no structural previews. */
   allowRootPositions?: boolean;
+  /** Staged nodes to send now, parents first (see `core/arrivalStaging`). */
+  stagedSlice?: readonly string[];
+  /** Staged and not on the wire yet: they arrive only with their slice. */
+  isWithheld?: (id: string) => boolean;
 }
 
 /** What the overlay diff hands back: the delta bytes + the next-frame state. */
@@ -281,8 +285,21 @@ export function serializeOverlayIncremental(
   /** Ids whose effective node this diff re-emitted, restored or re-read. */
   const considered = new Set<string>(committedChanged);
 
+  // ── 0. Staged slice: one record each, no descendant sweep. ────────────
+  for (const id of ctx.stagedSlice ?? []) {
+    const node = localScene.getEffectiveNode(id);
+    if (node === undefined || registry.isInterned(id)) continue;
+    const parent = localScene.getEffectiveParentId(id) ?? null;
+    if (parent !== null && !registry.isInterned(parent)) continue;
+    records.push({ op: OPS.UPSERT, node, parentId: parent });
+    arrivals.record(id, parent);
+    affectedParents.add(parent);
+    considered.add(id);
+  }
+
   // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
   for (const [id, state] of plan.candidates) {
+    if (ctx.isWithheld?.(id)) continue;
     const prev = overlayPrev.get(id);
     if (
       prev !== undefined &&
@@ -329,6 +346,7 @@ export function serializeOverlayIncremental(
 
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
   for (const id of plan.left) {
+    if (ctx.isWithheld?.(id)) continue;
     considered.add(id);
     emitEffectiveUpsert(
       localScene,
@@ -343,6 +361,7 @@ export function serializeOverlayIncremental(
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
   for (const nodeId of committedChanged) {
     if (plan.has(nodeId)) continue; // already handled via the overlay pass.
+    if (ctx.isWithheld?.(nodeId)) continue;
     emitEffectiveUpsert(
       localScene,
       registry,

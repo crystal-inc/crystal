@@ -389,6 +389,16 @@ export * from './render-core/resource-budget/SharedResourceBudget';
 export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';
 
 export type { SceneReveal, SceneRevealPort } from './render-core/SceneReveal';
+export type {
+  BeginLandingOptions,
+  LandingHandle,
+  LandingOutcome,
+  LandingPhase,
+  LandingPort,
+  LandingProgress,
+  LandingSource,
+} from './core/arrivalStaging/types';
+export { LANDING_MIN_NODES } from './core/arrivalStaging/ArrivalStaging';
 export {
   resolveBoxLabelPlacementFromCorners,
   projectBoxLabelPlacement,

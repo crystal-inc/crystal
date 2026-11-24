@@ -1,0 +1,169 @@
+/**
+ * A landing converges on the mirror a one-shot insert gives.
+ *
+ * Invariant — for any scene, any large arrival (on the page root or inside a
+ * plain frame, with or without an explicit scope) and any edits made while it
+ * is staged (moves, removals, reparenting into and out of the landing, its
+ * roots removed as an undo would): every frame's mirror is wire-legal and
+ * shows no staged node, and once every landing settled the mirror equals one
+ * whole bulk of the final graph.
+ */
+import { afterAll, describe, expect } from 'vitest';
+import { it, fc } from '@fast-check/vitest';
+import type { SceneGraph } from '@repo/engine/scene';
+import { createNode } from '@repo/engine/nodes';
+import type { LandingHandle } from '../../../../src/core/arrivalStaging/types';
+import {
+  addForestV2,
+  buildGraphFromForestV2,
+  nodeForestV2Arb,
+} from '../../../render-core/delta/invariants/_arbitraries';
+import { canonicalDump, fullBulkDump } from '../../../render-core/delta/_poolDump';
+import { createStagingHarness, type StagingHarness } from '../_stagingHarness';
+
+type Edit =
+  | { kind: 'move-x'; pick: number; x: number }
+  | { kind: 'remove'; pick: number }
+  | { kind: 'reparent'; pick: number; under: number }
+  | { kind: 'undo-arrival' }
+  | { kind: 'add-root' };
+
+const editArb: fc.Arbitrary<Edit> = fc.oneof(
+  fc.record({
+    kind: fc.constant('move-x' as const),
+    pick: fc.nat(),
+    x: fc.integer({ min: -500, max: 500 }),
+  }),
+  fc.record({ kind: fc.constant('remove' as const), pick: fc.nat() }),
+  fc.record({
+    kind: fc.constant('reparent' as const),
+    pick: fc.nat(),
+    under: fc.nat(),
+  }),
+  fc.record({ kind: fc.constant('undo-arrival' as const) }),
+  fc.record({ kind: fc.constant('add-root' as const) }),
+);
+
+const arrivalForestArb = fc
+  .array(nodeForestV2Arb, { minLength: 1, maxLength: 3 })
+  .map((forests) => forests.flat())
+  .filter((forest) => forest.length > 0);
+
+function canHold(graph: SceneGraph, parentId: string, id: string): boolean {
+  if (parentId === id) return false;
+  if (graph.getNode(parentId)?.components.children === undefined) return false;
+  return !graph.getAncestors(parentId).some((n) => n.id === id);
+}
+
+function applyEdit(graph: SceneGraph, edit: Edit, arrivals: string[]): void {
+  if (edit.kind === 'add-root') {
+    graph.addNode(
+      createNode('rect', { transform: { x: 1, y: 2, width: 10, height: 10 } }),
+    );
+    return;
+  }
+  if (edit.kind === 'undo-arrival') {
+    for (const id of arrivals) if (graph.getNode(id)) graph.removeNode(id);
+    return;
+  }
+  const ids = [...graph.getAllNodes().keys()];
+  if (ids.length === 0) return;
+  const id = ids[edit.pick % ids.length]!;
+  if (edit.kind === 'move-x') {
+    graph.updateComponent(id, 'transform', { x: edit.x });
+  } else if (edit.kind === 'remove') {
+    graph.removeNode(id);
+  } else {
+    const parentId = ids[edit.under % ids.length]!;
+    if (canHold(graph, parentId, id)) graph.moveNode(id, parentId);
+  }
+}
+
+/** Runs in which a staged root was on the wire, hidden: the property bites. */
+let hiddenOnWire = 0;
+
+/** Every mirrored node hangs off the root or a mirrored parent; no staged node shows. */
+function expectFrameInvariants(harness: StagingHarness): void {
+  const { pool, serializer, staging, graph } = harness;
+  const hiddenRoots = new Set<number>();
+  for (const root of staging.stagedRoots()) {
+    const interned = serializer.internedId(root);
+    if (interned === undefined) continue;
+    const shape = pool.get(interned);
+    if (shape === undefined) continue;
+    expect(shape.visible).toBe(false);
+    hiddenRoots.add(interned);
+    hiddenOnWire += 1;
+  }
+  for (const id of graph.getAllNodes().keys()) {
+    const interned = serializer.internedId(id);
+    if (interned === undefined) continue;
+    const shape = pool.get(interned);
+    if (shape === undefined) continue;
+    expect(shape.parent === 0 || pool.get(shape.parent) !== undefined).toBe(
+      true,
+    );
+    if (!staging.isStaged(id)) continue;
+    // A staged node on the wire sits under its landing's hidden root.
+    let cursor: number | undefined = interned;
+    while (cursor !== undefined && cursor !== 0 && !hiddenRoots.has(cursor))
+      cursor = pool.get(cursor)?.parent;
+    expect(cursor !== undefined && hiddenRoots.has(cursor)).toBe(true);
+  }
+}
+
+describe('arrival staging', () => {
+  afterAll(() => {
+    expect(hiddenOnWire).toBeGreaterThan(0);
+  });
+
+  it.prop(
+    [
+      nodeForestV2Arb,
+      arrivalForestArb,
+      fc.nat(),
+      fc.boolean(),
+      fc.integer({ min: 0, max: 4 }),
+      fc.integer({ min: 1, max: 6 }),
+      fc.array(fc.array(editArb, { maxLength: 3 }), { maxLength: 8 }),
+    ],
+    { numRuns: 200 },
+  )(
+    'a landing converges on a one-shot insert, edits included',
+    (scene, arrival, parentPick, explicit, endAfter, sliceNodes, editsPerFrame) => {
+      const graph = buildGraphFromForestV2(scene);
+      const harness = createStagingHarness(graph, { threshold: 3, sliceNodes });
+      // On the page root, or inside an existing plain frame.
+      const frames = [...graph.getAllNodes().values()].filter(
+        (node) => node.type === 'frame',
+      );
+      const parentId =
+        frames.length === 0 || parentPick % 2 === 0
+          ? null
+          : frames[parentPick % frames.length]!.id;
+      let scope: LandingHandle | null = explicit
+        ? harness.staging.beginLanding({ pageId: 'page' })
+        : null;
+      const arrivals = addForestV2(graph, arrival, parentId);
+      for (let frame = 0; frame < editsPerFrame.length + 1; frame += 1) {
+        if (scope && frame >= endAfter) {
+          scope.end();
+          scope = null;
+        }
+        for (const edit of editsPerFrame[frame] ?? [])
+          applyEdit(graph, edit, arrivals);
+        harness.frame();
+        expectFrameInvariants(harness);
+      }
+      scope?.end();
+      harness.settle();
+      expectFrameInvariants(harness);
+      expect(harness.staging.hasLandings()).toBe(false);
+      expect(canonicalDump(harness.pool, harness.serializer, graph)).toEqual(
+        fullBulkDump(graph),
+      );
+      harness.dispose();
+    },
+    30_000,
+  );
+});

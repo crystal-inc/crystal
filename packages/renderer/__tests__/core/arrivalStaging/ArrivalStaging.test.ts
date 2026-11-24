@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import type { SceneGraph } from '@repo/engine/scene';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import type { LandingProgress } from '../../../src/core/arrivalStaging/types';
+import { LANDING_BUDGET_MS } from '../../../src/core/arrivalStaging/ArrivalStaging';
+import { createStagingHarness, type StagingHarness } from './_stagingHarness';
+
+function frame(x = 0, width = 400, height = 300): BaseNode {
+  return createNode('frame', {
+    transform: { x, y: 0, width, height },
+    children: { clipContent: false },
+  });
+}
+
+function rect(x = 0): BaseNode {
+  return createNode('rect', { transform: { x, y: 0, width: 10, height: 10 } });
+}
+
+/** A frame holding `count - 1` rects: `count` new nodes. */
+function addSite(
+  graph: SceneGraph,
+  count: number,
+  parentId: string | null = null,
+  root: BaseNode = frame(),
+): string {
+  graph.addNode(root, parentId);
+  for (let i = 1; i < count; i += 1) graph.addNode(rect(i), root.id);
+  return root.id;
+}
+
+function onWire(harness: StagingHarness, id: string): boolean {
+  const interned = harness.serializer.internedId(id);
+  return interned !== undefined && harness.pool.get(interned) !== undefined;
+}
+
+function wireVisible(harness: StagingHarness, id: string): boolean | undefined {
+  const interned = harness.serializer.internedId(id);
+  return interned === undefined ? undefined : harness.pool.get(interned)?.visible;
+}
+
+describe('ArrivalStaging', () => {
+  it('stages a large arrival off the canvas and reveals it at once', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 10 });
+    const root = addSite(graph, 300);
+    const children = graph.getChildIds(root);
+
+    harness.frame();
+    expect(harness.staging.isStaged(root)).toBe(true);
+    expect(harness.systemsSaw.at(-1)!.has(root)).toBe(false);
+    expect(onWire(harness, root)).toBe(false);
+
+    // The next frame hands the members to the systems (geometry) once.
+    harness.frame();
+    expect([...children, root].every((id) => harness.systemsSaw.at(-1)!.has(id)))
+      .toBe(true);
+    expect(onWire(harness, root)).toBe(false);
+
+    harness.frame();
+    expect(onWire(harness, root)).toBe(true);
+    expect(wireVisible(harness, root)).toBe(false);
+
+    harness.settle();
+    expect(harness.staging.isStaged(root)).toBe(false);
+    expect(wireVisible(harness, root)).toBe(true);
+    expect(children.every((id) => onWire(harness, id))).toBe(true);
+    harness.dispose();
+  });
+
+  it('leaves an arrival below the threshold on the ordinary path', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 10 });
+    const root = addSite(graph, 5);
+    harness.frame();
+    expect(harness.staging.isStaged(root)).toBe(false);
+    expect(wireVisible(harness, root)).toBe(true);
+    harness.dispose();
+  });
+
+  it('sends a landing over several frames within the frame budget', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 10 });
+    const root = addSite(graph, 2000);
+    const perFrame: number[] = [];
+    let previous = 0;
+    for (let i = 0; i < 200 && (i === 0 || harness.staging.hasLandings()); i += 1) {
+      harness.frame();
+      const now = [...graph.getAllNodes().keys()].filter((id) =>
+        onWire(harness, id),
+      ).length;
+      perFrame.push(now - previous);
+      previous = now;
+    }
+    expect(wireVisible(harness, root)).toBe(true);
+    // The initial estimate is 0.1 ms a node.
+    const budget = Math.floor(LANDING_BUDGET_MS / 0.1);
+    expect(perFrame.filter((n) => n > 0).length).toBeGreaterThan(10);
+    expect(Math.max(...perFrame)).toBeLessThanOrEqual(budget);
+    harness.dispose();
+  });
+
+  it('stages only what Phase 1 can prepare in isolation', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 5 });
+    const flex = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+      children: {
+        clipContent: false,
+        flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+      },
+    });
+    graph.addNode(flex, null);
+    harness.frame();
+    const inFlow = addSite(graph, 8, flex.id);
+    const set = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+      children: { clipContent: false },
+      componentSet: { defaultVariantId: 'none', variantAxes: [] },
+    });
+    const withSet = addSite(graph, 4, null);
+    graph.addNode(set, withSet);
+    for (let i = 0; i < 4; i += 1) graph.addNode(rect(i), set.id);
+    harness.frame();
+    expect(harness.staging.isStaged(inFlow)).toBe(false);
+    expect(harness.staging.isStaged(withSet)).toBe(false);
+    expect(wireVisible(harness, inFlow)).toBe(true);
+    harness.dispose();
+  });
+
+  it('holds an explicit scope until it ends, whatever its size', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const scope = harness.staging.beginLanding({ pageId: 'page', label: 'Paste' });
+    const phases: LandingProgress['phase'][] = [];
+    scope.onProgress((progress) => {
+      if (phases.at(-1) !== progress.phase) phases.push(progress.phase);
+    });
+    const first = addSite(graph, 3);
+    harness.frame();
+    const second = addSite(graph, 2);
+    for (let i = 0; i < 5; i += 1) harness.frame();
+    expect(harness.staging.isStaged(first)).toBe(true);
+    expect(harness.staging.isStaged(second)).toBe(true);
+    expect(onWire(harness, first)).toBe(false);
+    scope.end();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    expect(wireVisible(harness, first)).toBe(true);
+    expect(wireVisible(harness, second)).toBe(true);
+    expect(phases).toEqual(['receiving', 'processing', 'revealing', 'revealed']);
+    harness.dispose();
+  });
+
+  it('shows what arrived at once when a scope is cancelled', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const scope = harness.staging.beginLanding({ pageId: 'page' });
+    const root = addSite(graph, 40);
+    harness.frame();
+    harness.frame();
+    scope.cancel();
+    harness.frame();
+    expect(await scope.settled).toBe('cancelled');
+    expect(harness.staging.isStaged(root)).toBe(false);
+    expect(wireVisible(harness, root)).toBe(true);
+    expect(graph.getChildIds(root).every((id) => onWire(harness, id))).toBe(true);
+    harness.dispose();
+  });
+
+  it('cancels a landing whose roots were removed (an undo)', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 10 });
+    const outcomes: LandingProgress['phase'][] = [];
+    harness.staging.port.subscribe((progress) => outcomes.push(progress.phase));
+    const root = addSite(graph, 300);
+    harness.frame();
+    harness.frame();
+    harness.frame();
+    graph.removeNode(root);
+    harness.frame();
+    expect(harness.staging.hasLandings()).toBe(false);
+    expect(outcomes.at(-1)).toBe('cancelled');
+    expect(onWire(harness, root)).toBe(false);
+    harness.dispose();
+  });
+
+  it('completes a landing when a visible node moves into it', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 10 });
+    const outsider = rect(500);
+    graph.addNode(outsider, null);
+    harness.frame();
+    const root = addSite(graph, 300);
+    harness.frame();
+    harness.frame();
+    expect(harness.staging.isStaged(root)).toBe(true);
+    graph.moveNode(outsider.id, root);
+    harness.frame();
+    expect(harness.staging.isStaged(root)).toBe(false);
+    expect(wireVisible(harness, root)).toBe(true);
+    expect(wireVisible(harness, outsider.id)).toBe(true);
+    harness.dispose();
+  });
+
+  it('supersedes landings when the graph is rebound', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const scope = harness.staging.beginLanding({ pageId: 'page' });
+    addSite(graph, 3);
+    harness.frame();
+    harness.staging.reset();
+    expect(await scope.settled).toBe('superseded');
+    harness.dispose();
+  });
+
+  it('answers a scope for another page with an inert handle', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph);
+    const scope = harness.staging.beginLanding({ pageId: 'elsewhere' });
+    expect(await scope.settled).toBe('revealed');
+    expect(harness.staging.hasLandings()).toBe(false);
+    harness.dispose();
+  });
+});
