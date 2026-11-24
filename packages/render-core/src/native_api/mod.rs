@@ -19,6 +19,7 @@ pub use memory_experiment::{
 mod present_metrics;
 mod presentation;
 mod surface_reads;
+mod thread_priority;
 
 pub use crate::trace::{
     decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, FrameDemand,
