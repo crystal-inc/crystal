@@ -3,6 +3,7 @@ import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CanvasToaster, Toaster } from '../../src/feedback/Toaster';
 import { notify, clearAllToasts } from '../../src/feedback/notify';
+import { RotateCw } from '../../src/icons';
 
 afterEach(() => {
   clearAllToasts();
@@ -156,5 +157,29 @@ describe('<Toaster> + notify()', () => {
       notify('No canvas on screen', { placement: 'canvas', durationMs: 0 });
     });
     expect(await placeOf('No canvas on screen')).toBe('bottom');
+  });
+
+  it('replaces a toast in place by id, with a spinner and an icon-only action', async () => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      notify('Importing website…', { id: 'job', busy: true, durationMs: 0 });
+    });
+    expect(await screen.findByText('Importing website…')).toBeTruthy();
+    act(() => {
+      notify('Import failed', {
+        id: 'job',
+        severity: 'error',
+        durationMs: 0,
+        button: { text: 'Retry import', icon: RotateCw, action: retry },
+      });
+    });
+    expect(await screen.findByText('Import failed')).toBeTruthy();
+    expect(screen.queryByText('Importing website…')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Retry import' });
+    expect(button.textContent).toBe('');
+    await user.click(button);
+    expect(retry).toHaveBeenCalledOnce();
   });
 });

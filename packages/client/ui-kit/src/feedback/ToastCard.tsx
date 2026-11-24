@@ -1,7 +1,7 @@
 import { toast as sonnerToast } from 'sonner';
 import { IconButton } from '../buttons/IconButton';
 import { Button } from '../buttons/Button';
-import { X } from '../icons';
+import { Loader2, X } from '../icons';
 import { cn } from '../utils/cn';
 import type { Toast } from './notify';
 import {
@@ -29,7 +29,13 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         'border border-[var(--glass-border)]',
       )}
     >
-      {toast.severity !== 'info' ? (
+      {toast.busy ? (
+        <Loader2
+          aria-hidden='true'
+          size={14}
+          className='mt-[3px] shrink-0 animate-spin text-[var(--foreground-muted)]'
+        />
+      ) : toast.severity !== 'info' ? (
         <Icon
           aria-hidden='true'
           size={14}
@@ -40,7 +46,16 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         <span className='min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]'>
           {toast.message}
         </span>
-        {toast.button ? (
+        {toast.button?.icon ? (
+          <IconButton
+            icon={toast.button.icon}
+            size={14}
+            variant='compact'
+            ariaLabel={toast.button.text}
+            className='h-6 w-6 shrink-0 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground'
+            onClick={onAction}
+          />
+        ) : toast.button ? (
           <Button
             type='button'
             variant={toast.button.variant === 'link' ? 'ghost' : 'primary'}
