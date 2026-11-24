@@ -104,7 +104,7 @@ describe('placeholder import', () => {
     expect(graph.getNode('page')!.components.appearance.visible).toBe(false);
     expect(graph.getNode('set')!.components.appearance.visible).toBe(false);
     expect(job.placeholderIds()).toHaveLength(2);
-    expect(graph.getNode(frame!)!.components.transform.height).toBe(2000);
+    expect(graph.getNode(frame!)!.components.transform.height).toBe(900);
 
     const shown = job.reveal()!;
     expect([...shown.values()].sort()).toEqual(['page', 'set']);

@@ -152,8 +152,12 @@ export async function importWebPage(
   return { workspaceId, warnings: [], dispose, committed };
 }
 
-/** The width a page is captured at (`createWebLayersCaptureRequest`). */
-const CAPTURE_VIEWPORT = { width: 1440, height: 900 } as const;
+/**
+ * The place a page holds while it is captured: the capture width
+ * (`createWebLayersCaptureRequest`) and the height of a typical long page,
+ * since its real height is known only once the capture is done.
+ */
+const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
 
 /**
  * Holds the page's place in the created file with a frame at once, captures
@@ -179,7 +183,7 @@ async function fillFromWebPage(
             doc: opened.doc,
             pageId: page.id,
             label: 'Import web page',
-            frame: { ...place, ...CAPTURE_VIEWPORT, name: pageHost(target) },
+            frame: { ...place, ...HELD_PAGE_SIZE, name: pageHost(target) },
           })
         : null;
     try {
