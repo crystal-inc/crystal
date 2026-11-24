@@ -152,6 +152,22 @@ function resizable(node: BaseNode): boolean {
   );
 }
 
+/** Whether a node itself draws anything: content, or a visible paint. */
+function paintsItself(node: BaseNode): boolean {
+  const { components } = node;
+  if (!components.appearance.visible || components.appearance.opacity <= 0)
+    return false;
+  if (node.type !== 'frame' && node.type !== 'section' && node.type !== 'group')
+    return true;
+  return (
+    (components.fills?.fills ?? []).some(
+      (fill) => fill.visible && fill.opacity > 0,
+    ) ||
+    (components.strokes?.strokes ?? []).some((stroke) => stroke.visible) ||
+    (components.effects?.effects ?? []).some((effect) => effect.visible)
+  );
+}
+
 /**
  * Take the `travel` px band below a pinned scene out of the page: at every
  * level from the scene up to the page, what starts below the band moves up,
@@ -174,6 +190,8 @@ function removeScrollTravel(
         ...(children.get(node.parentId) ?? []),
         node,
       ]);
+  const paints = (node: BaseNode): boolean =>
+    paintsItself(node) || (children.get(node.id) ?? []).some(paints);
   const moves = new Map<string, number>();
   const shrinks = new Set<string>();
   const turned = (node: BaseNode) =>
@@ -192,6 +210,10 @@ function removeScrollTravel(
       if (sibling === chain) continue;
       const { y, height } = sibling.components.transform;
       if (y >= bandEnd - 0.5) moves.set(sibling.id, travel);
+      // Nothing painted in the band (a route announcer, an empty wrapper):
+      // it stays where it was relative to what follows, never above the band.
+      else if (y >= bottom - 0.5 && !paints(sibling))
+        moves.set(sibling.id, Math.min(travel, y - bottom));
       else if (y + height <= bottom + 0.5) continue;
       else if (y < bottom && y + height >= bandEnd - 0.5 && resizable(sibling))
         shrinks.add(sibling.id);
