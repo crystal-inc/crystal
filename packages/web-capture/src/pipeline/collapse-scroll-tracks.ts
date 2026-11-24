@@ -1,0 +1,160 @@
+import type { CaptureHost } from '../capture-host';
+import type { CapturePinnedRange } from './scroll-regions';
+
+/** How much of each sticky story's scroll distance its track gave up. */
+export interface CollapsedScrollTracks {
+  /** Removed px per story owner's source key. */
+  readonly removed: ReadonlyMap<number, number>;
+  readonly total: number;
+}
+
+/**
+ * Take the scroll distance out of every sticky story's track before the page
+ * is measured, whatever the page made it of (a tall height, a min-height, an
+ * empty spacer or pseudo-element): the track is given its height less that
+ * distance, and the browser lays everything after it out again. A track with
+ * something painted in that band (it is content scrolling past the story, not
+ * room) is left as it was. `restoreScrollTracksInPage` puts every style back.
+ *
+ * Self-contained: hosts serialize it.
+ */
+export function collapseScrollTracksInPage(input: {
+  stateKey: string;
+  ranges: { rootKey: string; travel: number }[];
+}): { rootKey: string; removed: number }[] {
+  const state = globalThis as unknown as Record<string, unknown>;
+  const restores: (() => void)[] = [];
+  state[`${input.stateKey}_collapsedTracks`] = restores;
+  const out: { rootKey: string; removed: number }[] = [];
+  const visible = (color: string) =>
+    color !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(color);
+  const paints = (el: Element): boolean => {
+    const cs = getComputedStyle(el);
+    if (cs.visibility !== 'visible' || Number(cs.opacity) === 0) return false;
+    if (
+      ['IMG', 'SVG', 'CANVAS', 'VIDEO', 'svg', 'PICTURE'].includes(el.tagName)
+    )
+      return true;
+    if (visible(cs.backgroundColor) || cs.backgroundImage !== 'none')
+      return true;
+    if (
+      ['Top', 'Right', 'Bottom', 'Left'].some(
+        (side) =>
+          parseFloat(
+            cs.getPropertyValue(`border-${side.toLowerCase()}-width`),
+          ) > 0 &&
+          visible(cs.getPropertyValue(`border-${side.toLowerCase()}-color`)),
+      )
+    )
+      return true;
+    return [...el.childNodes].some(
+      (child) =>
+        child.nodeType === Node.TEXT_NODE &&
+        (child.textContent ?? '').trim() !== '' &&
+        visible(cs.color),
+    );
+  };
+  for (const { rootKey, travel } of input.ranges) {
+    const owner = state[rootKey];
+    if (!(owner instanceof HTMLElement)) continue;
+    // A fixed owner takes no room in its track: its distance is not a band
+    // below it.
+    if (getComputedStyle(owner).position !== 'sticky') continue;
+    const track = owner.parentElement;
+    if (!track || track === document.body) continue;
+    const bandTop = owner.getBoundingClientRect().bottom;
+    const bandBottom = bandTop + travel;
+    let occupied = false;
+    for (const el of track.querySelectorAll('*')) {
+      if (owner.contains(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom <= bandTop + 0.5 || rect.top >= bandBottom - 0.5)
+        continue;
+      if (paints(el)) {
+        occupied = true;
+        break;
+      }
+    }
+    if (occupied) continue;
+    const before = track.getBoundingClientRect().height;
+    const saved = (['height', 'min-height', 'max-height'] as const).map(
+      (property) =>
+        [
+          property,
+          track.style.getPropertyValue(property),
+          track.style.getPropertyPriority(property),
+        ] as const,
+    );
+    const restore = () => {
+      for (const [property, value, priority] of saved)
+        if (value) track.style.setProperty(property, value, priority);
+        else track.style.removeProperty(property);
+    };
+    const ts = getComputedStyle(track);
+    // A content-box height leaves out the track's own padding and border.
+    const frame =
+      ts.boxSizing === 'content-box'
+        ? [
+            'padding-top',
+            'padding-bottom',
+            'border-top-width',
+            'border-bottom-width',
+          ]
+            .map((property) => parseFloat(ts.getPropertyValue(property)) || 0)
+            .reduce((sum, value) => sum + value, 0)
+        : 0;
+    track.style.setProperty(
+      'height',
+      `${before - travel - frame}px`,
+      'important',
+    );
+    track.style.setProperty('min-height', '0px', 'important');
+    track.style.setProperty('max-height', 'none', 'important');
+    const removed = before - track.getBoundingClientRect().height;
+    if (Math.abs(removed - travel) > 2) {
+      restore();
+      continue;
+    }
+    restores.push(restore);
+    out.push({ rootKey, removed });
+  }
+  return out;
+}
+
+/** Undo `collapseScrollTracksInPage`; idempotent. Self-contained. */
+export function restoreScrollTracksInPage(stateKey: string): void {
+  const state = globalThis as unknown as Record<string, unknown>;
+  const key = `${stateKey}_collapsedTracks`;
+  const restores = state[key] as (() => void)[] | undefined;
+  delete state[key];
+  for (const restore of [...(restores ?? [])].reverse()) restore();
+}
+
+export async function collapseScrollTracks(
+  host: CaptureHost,
+  stateKey: string,
+  ranges: readonly CapturePinnedRange[],
+): Promise<CollapsedScrollTracks> {
+  const byRoot = new Map(
+    ranges.flatMap((range) =>
+      range.rootKey && range.ownerSourceKey !== undefined
+        ? [[range.rootKey, range] as const]
+        : [],
+    ),
+  );
+  if (!byRoot.size) return { removed: new Map(), total: 0 };
+  const collapsed = await host.evaluate(collapseScrollTracksInPage, {
+    stateKey,
+    ranges: [...byRoot].map(([rootKey, range]) => ({
+      rootKey,
+      travel: range.activeEnd - range.start,
+    })),
+  });
+  const removed = new Map<number, number>();
+  let total = 0;
+  for (const { rootKey, removed: px } of collapsed) {
+    removed.set(byRoot.get(rootKey)!.ownerSourceKey!, px);
+    total += px;
+  }
+  return { removed, total };
+}
