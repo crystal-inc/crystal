@@ -188,7 +188,12 @@ wrappers stamp the right origin:
   of `await`s inside). The method always returns `Promise<T>`. Every Y.Doc write inside
   becomes:
   - one entry on the undo stack, labeled
-  - one outbound update bundle for collaboration peers
+  - one outbound update bundle for collaboration peers: on Yjs the action
+    holds the document (`outboundHeld` / `onOutboundRelease`) and the realtime
+    client sends every local update written meanwhile — chunks across `await`s
+    and the rollback compensation included — as one `Y.mergeUpdates` record on
+    release (a lone update unchanged; split at 64 MiB, or the inline frame size
+    without a staged transport). Local persistence still writes per transaction.
   - one IndexedDB flush
   - one selection sidecar snapshot
 

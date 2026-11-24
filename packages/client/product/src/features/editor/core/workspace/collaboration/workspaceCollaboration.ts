@@ -569,15 +569,30 @@ export class WorkspaceCollaboration {
     updateId: string,
     origin?: unknown,
   ): CollaborationGestureAssociation | null {
+    return this.associateQueuedUpdate(
+      updateId,
+      this.resolveQueuedAssociation(origin),
+    );
+  }
+  /** The gesture a local update written now under `origin` finishes. */
+  resolveQueuedAssociation(
+    origin?: unknown,
+  ): CollaborationGestureAssociation | null {
     const registered =
       origin !== null &&
       typeof origin === 'object' &&
       this.actionAssociations.has(origin);
-    const association = registered
+    return registered
       ? (this.actionAssociations.get(origin as object) ?? null)
       : this.actionAssociation === undefined
         ? this.currentCommitAssociation()
         : this.actionAssociation;
+  }
+  /** Correlate a queued update with an association resolved when it was written. */
+  associateQueuedUpdate(
+    updateId: string,
+    association: CollaborationGestureAssociation | null,
+  ): CollaborationGestureAssociation | null {
     if (association) {
       this.pendingCommits.set(updateId, association);
       const view = this.getLocalState().views.find(
