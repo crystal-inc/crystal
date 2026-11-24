@@ -2012,6 +2012,21 @@ export class SceneGeometrySystem implements EngineSystem {
     )
       return;
 
+    // Only staged arrivals changed: they join the projection on their own
+    // geometry turn (`core/arrivalStaging`), not as an unknown change now.
+    if (
+      dirty !== undefined &&
+      dirty.nodes.size === 0 &&
+      (dirty.stagedNodes?.size ?? 0) > 0 &&
+      !dirty.tokens &&
+      !dirty.editing &&
+      !this.geometryDeferred &&
+      owedTextIds.length === 0
+    ) {
+      this.version = graph.getVersion();
+      return;
+    }
+
     const nativeBefore = SceneGraph.readNativeRevision(graph);
     if (
       owedTextIds.length === 0 &&

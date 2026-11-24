@@ -13,6 +13,7 @@ import type {
 } from './types';
 
 const ALL_SENTINEL = '__all__';
+const EMPTY_IDS: ReadonlySet<string> = new Set();
 
 /**
  * Smallest arrival staged without an explicit scope. Calibrate with the perf
@@ -197,7 +198,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       this.release(new Set(cancelled), dirty, 'cancelled');
       touched = true;
     }
-    if (this.memberOf.size > 0) touched = this.divert(dirty) || touched;
+    const diverted =
+      this.memberOf.size > 0 ? this.divert(dirty) : EMPTY_IDS;
+    touched = diverted.size > 0 || touched;
     for (const landing of this.landings) {
       if (
         landing.ended &&
@@ -209,7 +212,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       }
     }
     if (!touched) return flags;
-    return { ...flags, isEmpty: flags.isEmpty && dirty.nodes.size === 0 };
+    return {
+      ...flags,
+      isEmpty: flags.isEmpty && dirty.nodes.size === 0,
+      ...(diverted.size > 0 ? { stagedNodes: diverted } : {}),
+    };
   }
 
   takeSlice(): readonly string[] {
@@ -515,8 +522,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   }
 
   /** Keep staged nodes from the systems until their landing's geometry turn. */
-  private divert(dirty: MutableDirty): boolean {
-    let changed = false;
+  private divert(dirty: MutableDirty): ReadonlySet<string> {
+    let diverted: Set<string> | null = null;
     for (const id of dirty.nodes) {
       const landing = this.memberOf.get(id);
       if (landing === undefined || landing.geometryFrame !== null) continue;
@@ -524,9 +531,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       dirty.nodeTouches.delete(id);
       dirty.transformPositionOnly?.delete(id);
       dirty.fontOnlyNodes?.delete(id);
-      changed = true;
+      (diverted ??= new Set()).add(id);
     }
-    return changed;
+    return diverted ?? EMPTY_IDS;
   }
 
   /** Hand a landing's members to the systems as full updates, once. */
