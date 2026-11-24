@@ -164,6 +164,22 @@ function releaseAll(retained: readonly HistoryRetention[]): void {
   for (const retention of retained) retention.release();
 }
 
+/** See {@link HistoryManager.openContinuation}. */
+export interface HistoryContinuation {
+  /** Hold one transaction's steps for the action. */
+  record(batch: HistoryBatch): void;
+  /** Whether the action's entry is still undoable, so a commit would land. */
+  isLive(): boolean;
+  /**
+   * Join the held steps to the action's entry. False when the entry is no
+   * longer undoable (undone, trimmed, cleared): nothing joined, and what the
+   * continuation wrote is the caller's to take back.
+   */
+  commit(): boolean;
+  /** Drop the held steps without joining them. */
+  discard(): void;
+}
+
 export class HistoryManager {
   /** Origin of every store transaction this manager writes. */
   readonly origin: object = Object.freeze({ kind: 'history' });
@@ -203,10 +219,16 @@ export class HistoryManager {
     // A labelled action owns its writes even when a layout pass or an await
     // outlasts the typing window. Explicit capture boundaries still separate
     // other writers, including a tracked agent editing the same document.
-    const continuesAction = this.scope !== null &&
+    const continuesAction =
+      this.scope !== null &&
       this.undoStack.length > this.scope.baselineUndoLength &&
-      batch.origin === this.scope.origin && top?.origin === batch.origin;
-    if (top && this.lastChange > 0 && (continuesAction || now - this.lastChange < this.captureTimeout)) {
+      batch.origin === this.scope.origin &&
+      top?.origin === batch.origin;
+    if (
+      top &&
+      this.lastChange > 0 &&
+      (continuesAction || now - this.lastChange < this.captureTimeout)
+    ) {
       this.appendSteps(top, batch.steps);
       if (batch.retention) top.retained.push(batch.retention);
       top.localOnly = false;
@@ -248,7 +270,11 @@ export class HistoryManager {
     for (const step of batch.steps) {
       const key = stepKey(step);
       if (step.kind === 'property') {
-        for (let index = scope.baselineUndoLength; index < this.undoStack.length; index += 1) {
+        for (
+          let index = scope.baselineUndoLength;
+          index < this.undoStack.length;
+          index += 1
+        ) {
           const entry = this.undoStack[index]!;
           const at = entry.index.get(key);
           if (at === undefined) continue;
@@ -273,7 +299,12 @@ export class HistoryManager {
       }
       const record: ForeignRecord =
         step.kind === 'property'
-          ? { kind: 'property', entity: step.entity, key: step.key, after: step.after }
+          ? {
+              kind: 'property',
+              entity: step.entity,
+              key: step.key,
+              after: step.after,
+            }
           : step.kind === 'lifecycle'
             ? { kind: 'lifecycle', entity: step.entity, after: step.after }
             : { kind: 'text', entity: step.entity, change: step.change };
@@ -332,6 +363,51 @@ export class HistoryManager {
     if (matches.length !== 1) return false;
     matches[0]!.effects.push(amendment);
     return true;
+  }
+
+  /**
+   * Writes an action makes after it closed, as work it carries on in the
+   * background. They are held aside and joined to the action's entry by
+   * `commit`, so one undo takes the action and its continuation back
+   * together; actions landing meanwhile keep entries of their own.
+   */
+  openContinuation(origin: unknown): HistoryContinuation {
+    const steps: HistoryStep[] = [];
+    const retained: HistoryRetention[] = [];
+    let open = true;
+    const entry = () => {
+      const matches = this.undoStack.filter((each) => each.origin === origin);
+      return matches.length === 1 ? matches[0]! : null;
+    };
+    return {
+      record: (batch) => {
+        if (!open) {
+          batch.retention?.release();
+          return;
+        }
+        steps.push(...batch.steps);
+        if (batch.retention) retained.push(batch.retention);
+      },
+      isLive: () => open && entry() !== null,
+      commit: () => {
+        if (!open) return false;
+        open = false;
+        const target = entry();
+        if (!target) {
+          releaseAll(retained);
+          return false;
+        }
+        this.appendSteps(target, steps);
+        target.retained.push(...retained);
+        if (steps.length > 0) target.localOnly = false;
+        return true;
+      },
+      discard: () => {
+        if (!open) return;
+        open = false;
+        releaseAll(retained);
+      },
+    };
   }
 
   // --- atomic actions ----------------------------------------------------
@@ -445,7 +521,10 @@ export class HistoryManager {
     return this.pop('redo', target);
   }
 
-  private pop(kind: 'undo' | 'redo', target: HistoryTarget): HistoryEntry | null {
+  private pop(
+    kind: 'undo' | 'redo',
+    target: HistoryTarget,
+  ): HistoryEntry | null {
     const from = kind === 'undo' ? this.undoStack : this.redoStack;
     const to = kind === 'undo' ? this.redoStack : this.undoStack;
     const dead: MutableEntry[] = [];
@@ -519,7 +598,8 @@ export class HistoryManager {
       const underPending = (entity: HistoryEntityPath) => {
         if (pendingKeys.size === 0) return false;
         for (let length = 1; length <= entity.length; length += 1)
-          if (pendingKeys.has(entityPathKey(entity.slice(0, length)))) return true;
+          if (pendingKeys.has(entityPathKey(entity.slice(0, length))))
+            return true;
         return false;
       };
       for (let index = steps.length - 1; index >= 0; index -= 1) {
@@ -527,7 +607,10 @@ export class HistoryManager {
         if (underPending(step.entity)) flush();
         if (step.kind === 'property') {
           const current = target.readProperty(step.entity, step.key);
-          if (current === UNRESOLVED || !historyValuesEqual(current, step.after))
+          if (
+            current === UNRESOLVED ||
+            !historyValuesEqual(current, step.after)
+          )
             continue;
           target.writeProperty(step.entity, step.key, step.before);
           performed = true;
@@ -592,7 +675,8 @@ export class HistoryManager {
     this.redoStack = [];
     for (const entry of entries) releaseAll(entry.retained.splice(0));
     if (this.scope) {
-      for (const entry of this.scope.detachedRedo) releaseAll(entry.retained.splice(0));
+      for (const entry of this.scope.detachedRedo)
+        releaseAll(entry.retained.splice(0));
       this.scope.detachedRedo.length = 0;
     }
   }
@@ -634,7 +718,8 @@ export class HistoryManager {
     let count = 0;
     for (const entry of [...this.undoStack, ...this.redoStack])
       count += entry.retained.length;
-    for (const entry of this.scope?.detachedRedo ?? []) count += entry.retained.length;
+    for (const entry of this.scope?.detachedRedo ?? [])
+      count += entry.retained.length;
     return count;
   }
 
@@ -667,7 +752,10 @@ export class HistoryManager {
   private trim(): void {
     if (this.scope !== null) return;
     if (this.undoStack.length <= this.limit) return;
-    const removed = this.undoStack.splice(0, this.undoStack.length - this.limit);
+    const removed = this.undoStack.splice(
+      0,
+      this.undoStack.length - this.limit,
+    );
     for (const entry of removed) releaseAll(entry.retained.splice(0));
   }
 
@@ -689,7 +777,10 @@ export class HistoryManager {
 
   /** Append steps, folding a repeated property / entity / body into its
    * first occurrence (first `before`, last `after`). */
-  private appendSteps(entry: MutableEntry, steps: readonly HistoryStep[]): void {
+  private appendSteps(
+    entry: MutableEntry,
+    steps: readonly HistoryStep[],
+  ): void {
     for (const step of steps) {
       const key = stepKey(step);
       const at = entry.index.get(key);

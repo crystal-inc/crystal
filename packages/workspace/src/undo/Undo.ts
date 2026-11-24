@@ -23,6 +23,7 @@ import {
   CAPTURE_TIMEOUT,
   HISTORY_LIMIT,
   HistoryManager,
+  type HistoryContinuation,
   type HistoryEntry,
   type HistoryEvent,
   type HistoryScope,
@@ -101,7 +102,13 @@ export type UndoHistoryAction = 'undo' | 'redo' | 'rollback';
  * `history` (written by undo / redo / rollback), `foreign` (another writer,
  * observed while an atomic action is open), or `null` (not history's).
  */
-export type HistoryTransactionKind = 'tracked' | 'history' | 'foreign' | null;
+export type HistoryTransactionKind =
+  | 'tracked'
+  | 'history'
+  | 'foreign'
+  /** A write continuing an action that already closed. */
+  | 'continuation'
+  | null;
 
 /** What history reads off one store transaction. */
 export interface HistoryTransactionProvenance {
@@ -127,6 +134,7 @@ export class Undo {
   readonly target: HistoryTarget;
   private readonly trackedOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
+  private readonly continuations = new Map<unknown, HistoryContinuation>();
   private currentHistoryAction: UndoHistoryAction | null = null;
   private currentAtomicScope: AtomicHistoryScope | null = null;
   private readonly atomicLifecycleHandlers =
@@ -180,12 +188,43 @@ export class Undo {
           revert: () => runUntracked(amendment.revert),
         };
         if (!this.history.amend(origin, effect))
-          throw new Error('History receipt does not refer to an applied undo item');
+          throw new Error(
+            'History receipt does not refer to an applied undo item',
+          );
         effect.apply();
       },
     });
     this.receipts.set(origin, receipt);
     return receipt;
+  }
+
+  /**
+   * Continue the action `actionOrigin` wrote, after it closed: transactions
+   * under `writeOrigin` are held for it and, on `commit`, joined to its undo
+   * entry. They never wait for or join another action.
+   */
+  continueAction(
+    actionOrigin: unknown,
+    writeOrigin: object,
+  ): HistoryContinuation {
+    if (this.continuations.has(writeOrigin))
+      throw new Error('This origin already continues an action');
+    const continuation = this.history.openContinuation(actionOrigin);
+    const release = () => this.continuations.delete(writeOrigin);
+    const owned: HistoryContinuation = {
+      record: (batch) => continuation.record(batch),
+      isLive: () => continuation.isLive(),
+      commit: () => {
+        release();
+        return continuation.commit();
+      },
+      discard: () => {
+        release();
+        continuation.discard();
+      },
+    };
+    this.continuations.set(writeOrigin, owned);
+    return owned;
   }
 
   /** Register an origin whose transactions are tracked (undoable) writes. */
@@ -213,16 +252,22 @@ export class Undo {
    * Store-agnostic: a Yjs transaction and a compact change's provenance both
    * carry exactly the origin and locality it reads.
    */
-  classifyHistoryTransaction(transaction: HistoryTransactionProvenance): HistoryTransactionKind {
+  classifyHistoryTransaction(
+    transaction: HistoryTransactionProvenance,
+  ): HistoryTransactionKind {
     const origin = transaction.origin;
     if (origin === this.history.origin) return 'history';
+    if (this.continuations.has(origin)) return 'continuation';
     if (
       this.trackedOrigins.has(origin) ||
       (!!origin &&
-        this.trackedOrigins.has((origin as { constructor: unknown }).constructor))
+        this.trackedOrigins.has(
+          (origin as { constructor: unknown }).constructor,
+        ))
     )
       return 'tracked';
-    if (!transaction.local && this.history.activeScope !== null) return 'foreign';
+    if (!transaction.local && this.history.activeScope !== null)
+      return 'foreign';
     return null;
   }
 
@@ -234,6 +279,12 @@ export class Undo {
     }
     if (kind === 'foreign') {
       this.history.recordForeign(batch);
+      return;
+    }
+    if (kind === 'continuation') {
+      const continuation = this.continuations.get(batch.origin);
+      if (continuation) continuation.record(batch);
+      else batch.retention?.release();
       return;
     }
     if (kind !== 'tracked') return;
@@ -253,7 +304,10 @@ export class Undo {
   noteHistoryCaptureFailure(error: unknown): void {
     if (!this.captureFailureReported) {
       this.captureFailureReported = true;
-      console.error('[workspace] history failed to record a change; history cleared', error);
+      console.error(
+        '[workspace] history failed to record a change; history cleared',
+        error,
+      );
     }
     this.history.clear();
   }
@@ -388,7 +442,8 @@ export class Undo {
   }
 
   private assertOpenScope(scope: AtomicHistoryScope): void {
-    if (scope.settled) throw new Error('Atomic history scope is already settled');
+    if (scope.settled)
+      throw new Error('Atomic history scope is already settled');
   }
 
   /** Drop all redo entries without touching undo history. */

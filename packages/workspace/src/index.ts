@@ -20,7 +20,11 @@ export {
   type NodeLifecycleHooks,
 } from '@repo/engine/scene';
 
-export type { WorkspaceScenePage, WorkspaceSceneView, ValueSourceWorkspace } from './design-document/WorkspaceSceneView';
+export type {
+  WorkspaceScenePage,
+  WorkspaceSceneView,
+  ValueSourceWorkspace,
+} from './design-document/WorkspaceSceneView';
 export { createCompactNodePageLookup } from './indexes/workspaceNodePageLookup';
 
 export type {
@@ -85,6 +89,7 @@ export type {
 export {
   WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
+  type ActionContinuation,
   type CompactWorkspaceOptions,
   type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,
@@ -174,7 +179,10 @@ export {
   PropertySourceDiagnostics,
   type PropertySourceDiagnostic,
 } from './indexes/PropertySourceDiagnostics';
-export { ComponentRegistry, type RemovedComponentSource } from './indexes/ComponentRegistry';
+export {
+  ComponentRegistry,
+  type RemovedComponentSource,
+} from './indexes/ComponentRegistry';
 export {
   Undo,
   UNDO_STACK_LIMIT,
@@ -284,4 +292,7 @@ export {
 
 export { mergeHooks } from './design-document/WorkspacePages';
 
-export { createSceneOverrideImageLookup, instanceOverrideImageUses } from './resources/imageReferences';
+export {
+  createSceneOverrideImageLookup,
+  instanceOverrideImageUses,
+} from './resources/imageReferences';
