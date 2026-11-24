@@ -7,15 +7,19 @@ import {
 import { createAgentCanvasGeometrySource } from '@/features/agent/ui/agentCanvasGeometry';
 import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import {
+  IMPORT_SKELETON_TINTS,
+  importSkeletonCatalog,
+} from './importSkeletonClip';
 
 const reducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * The loading veil over every frame holding an import's place on this canvas:
- * the agent's image-loading clip, played by render-core over the frame, so it
- * costs no repaint of the frame itself.
+ * The loading veil over every frame holding an import's place on this canvas,
+ * a sheen played by render-core's animation layer over the frame, so it costs
+ * no repaint of the frame itself.
  */
 export function ImportSkeletonOverlay() {
   const session = useCanvasSession();
@@ -36,10 +40,10 @@ export function ImportSkeletonOverlay() {
         instances.push({
           id: `import-skeleton:${id}`,
           generation: 1,
-          clipId: 'photo-loading',
+          clipId: 'import-skeleton',
           elapsedMs: now - since,
           placement: agentCanvasWorldPlacement(quad),
-          tints: [],
+          tints: IMPORT_SKELETON_TINTS,
           reducedMotion: reducedMotion(),
         });
       }
@@ -49,6 +53,7 @@ export function ImportSkeletonOverlay() {
       () => session.getEngine()?.canvasAnimations,
       undefined,
       refresh,
+      importSkeletonCatalog,
     );
     const stops = [
       pendingImports.subscribe(refresh),

@@ -80,6 +80,7 @@ export function createAgentCanvasAnimations(
   getPort: () => CanvasAnimationPort | undefined,
   now = () => performance.now(),
   invalidated?: () => void,
+  catalog: CanvasAnimationCatalog = agentCanvasAnimationCatalog,
 ) {
   let port: CanvasAnimationPort | undefined;
   let lease: CanvasAnimationLease | undefined;
@@ -118,7 +119,7 @@ export function createAgentCanvasAnimations(
     offInvalidation?.();
     lease?.dispose();
     port = next;
-    lease = port?.acquire(agentCanvasAnimationCatalog);
+    lease = port?.acquire(catalog);
     published = '';
     offInvalidation = port?.subscribeInvalidation?.(() => {
       if (disposed || port !== next) return;
