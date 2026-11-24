@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { workspacePreviewQueryKeys } from './queryKeys';
+import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 
 /**
  * Refetch every mounted preview view. The repository publishes one durable
@@ -11,9 +12,10 @@ export function useWorkspacePreviewInvalidation() {
   const queryClient = useQueryClient();
   return useCallback(
     () =>
-      queryClient.invalidateQueries({
-        queryKey: workspacePreviewQueryKeys.all,
-      }),
+      invalidateQueriesIncludingInFlight(
+        queryClient,
+        workspacePreviewQueryKeys.all,
+      ),
     [queryClient],
   );
 }

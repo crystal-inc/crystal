@@ -8,6 +8,7 @@ import type { CodeProject } from '@repo/api-contracts';
 import { getClientHost } from '@/platform';
 import { useCodeProjectOptions } from '../queries/useCodeProjectOptions';
 import { useCodeProjectOwnerId } from './useCodeProjectOwnerId';
+import { invalidateQueriesIncludingInFlight } from '@/shared/api/invalidateQueries';
 
 export type WorkspaceProject = Readonly<
   Pick<CodeProject, 'id' | 'name' | 'workspaceId'>
@@ -50,9 +51,10 @@ export function useWorkspaceProjects(documentId: string): {
   const available = ownerId !== null && !!host.localAi?.codeProject;
   const refresh = useCallback(async () => {
     if (ownerId !== null)
-      await client.invalidateQueries({
-        queryKey: ['local-code-projects', ownerId],
-      });
+      await invalidateQueriesIncludingInFlight(client, [
+        'local-code-projects',
+        ownerId,
+      ]);
   }, [client, ownerId]);
   const mutationKey = ['workspace-project-action', ownerId, documentId];
   const pendingActions = useIsMutating({ mutationKey });
