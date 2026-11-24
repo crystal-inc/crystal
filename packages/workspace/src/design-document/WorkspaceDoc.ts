@@ -551,13 +551,9 @@ export class WorkspaceDoc {
    * through `write` are authored like the action's own, never wait behind
    * other actions, and on `commit` join its undo entry, so one undo takes the
    * action and everything continued back. Other actions landing meanwhile
-   * keep entries of their own. With `holdOutbound`, peers get the
-   * continuation (and anything written meanwhile) as one update when it ends.
+   * keep entries of their own.
    */
-  continueAction(
-    actionOrigin: LocalOrigin,
-    options: { readonly holdOutbound?: boolean } = {},
-  ): ActionContinuation {
+  continueAction(actionOrigin: LocalOrigin): ActionContinuation {
     const writeOrigin: LocalOrigin = Object.freeze({
       kind: 'local',
       label: actionOrigin.label,
@@ -565,16 +561,11 @@ export class WorkspaceDoc {
     });
     const history = this.undo.continueAction(actionOrigin, writeOrigin);
     const releaseGeometry = this.registerAuthoredGeometryOrigin(writeOrigin);
-    const releaseOutbound = options.holdOutbound
-      ? this.holdOutboundForAtomic()
-      : null;
     let open = true;
     const close = () => {
-      if (!open) return false;
+      if (!open) return;
       open = false;
       releaseGeometry();
-      releaseOutbound?.();
-      return true;
     };
     return {
       write: (fn) => {
@@ -584,7 +575,6 @@ export class WorkspaceDoc {
       },
       isLive: () => open && history.isLive(),
       commit: () => {
-        // The entry joins before peers hear of it.
         const joined = history.commit();
         close();
         return joined;

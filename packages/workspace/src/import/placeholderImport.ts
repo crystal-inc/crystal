@@ -59,7 +59,10 @@ export interface PlaceholderImport {
    */
   place(ir: SourceImportIR, slices: ForestInsertSlices): Promise<void>;
   /** Write the placed content in slices. Rejects like `place`. */
-  write(slices: ForestInsertSlices, options?: PlaceholderWriteOptions): Promise<void>;
+  write(
+    slices: ForestInsertSlices,
+    options?: PlaceholderWriteOptions,
+  ): Promise<void>;
   /** Move the written content to where its frames are now. */
   align(): void;
   /**
@@ -127,10 +130,16 @@ export async function beginPlaceholderImport(
   });
   if (!started.ok)
     throw started.error.cause ?? new Error(started.error.message);
-  // Peers get the content and its reveal as one update.
-  const continuation: ActionContinuation = doc.continueAction(started.origin, {
-    holdOutbound: true,
-  });
+  const continuation: ActionContinuation = doc.continueAction(started.origin);
+  // From the first content write until the reveal, peers' updates wait, so
+  // they get the content and its reveal as one. Not while the page is
+  // captured: edits made meanwhile reach them as usual.
+  let releaseOutbound: (() => void) | null = null;
+  const finish = () => {
+    continuation.commit();
+    releaseOutbound?.();
+    releaseOutbound = null;
+  };
   const placeholders = [first.id];
   const holdings: Holding[] = [];
   let ended = false;
@@ -149,7 +158,7 @@ export async function beginPlaceholderImport(
     continuation.write(removeAll);
     // Joined, the import's step undoes to nothing and is passed over; when it
     // can no longer join, the removal simply stands.
-    continuation.commit();
+    finish();
   };
 
   const turnOf = (slices: ForestInsertSlices) => async () => {
@@ -231,6 +240,7 @@ export async function beginPlaceholderImport(
     options: PlaceholderWriteOptions = {},
   ) => {
     hidden = options.hidden === true;
+    releaseOutbound ??= doc.holdOutboundForAtomic();
     const roots = new Set(holdings.map((holding) => holding.rootId));
     const nodes = hidden
       ? content.map((node) =>
@@ -309,7 +319,7 @@ export async function beginPlaceholderImport(
         shown.set(placeholderId, rootId);
       }
     });
-    continuation.commit();
+    finish();
     return shown;
   };
 
