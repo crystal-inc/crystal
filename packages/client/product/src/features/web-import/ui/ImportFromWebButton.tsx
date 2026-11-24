@@ -184,9 +184,7 @@ function AvailableImportFromWebButton({
               </InlineNotice>
             ) : null}
 
-            {pending ? (
-              <ImportWarningsSummary warnings={pending.warnings} />
-            ) : null}
+            {pending ? <ImportWarningsSummary /> : null}
 
             <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
               <button
