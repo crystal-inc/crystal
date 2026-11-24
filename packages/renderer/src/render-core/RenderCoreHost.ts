@@ -219,6 +219,8 @@ export interface RenderCoreHost {
   readonly supportsAnimationInstanceTransitions?: boolean;
   /** Scene reveals and linked outline instances can share a renderer-timed height. */
   readonly supportsFrameGrowth?: boolean;
+  /** The decoder accepts an instance's followed node and tracks its live box. */
+  readonly supportsAnimationFollow?: boolean;
   /** Immutable clip definition; ordered before any frame that references it. */
   registerAnimationClip(clipId: number, bytes: Uint8Array): void;
   /**

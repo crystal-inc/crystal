@@ -622,6 +622,11 @@ impl RenderState {
         // tile scheduling can consume cached variant pixels.
         state.variant_bounds.get_mut().prepare_overlays(&state.pool, &state.modifiers);
         state.prepare_pending_modifiers_for_frame();
+        // Every placement read below (asset admission, compose) sees this frame's
+        // node boxes, modifiers included.
+        state
+            .animation_player
+            .sync_follow(&state.pool, &state.modifiers);
 
         // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
         // snapshot pre-passes below fill it with ids the bake budget pushed past this

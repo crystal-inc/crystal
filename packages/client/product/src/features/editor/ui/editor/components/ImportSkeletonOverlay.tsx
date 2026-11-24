@@ -80,6 +80,8 @@ export function ImportSkeletonOverlay() {
           ),
           elapsedMs,
           placement,
+          // A drag or resize of the frame carries its veil before the drop.
+          followNodeId: id,
           ...(eases &&
             move && {
               placementTransition: {

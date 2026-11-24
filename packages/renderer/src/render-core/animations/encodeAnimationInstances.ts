@@ -54,7 +54,8 @@ export function measureAnimationInstances(
       L.ANIMATION_INSTANCE_SIZE +
       i.tints.length * 4 +
       (i.placementTransition ? L.ANIMATION_PLACEMENT_TRANSITION_SIZE : 0) +
-      (i.tintFade ? L.ANIMATION_TINT_FADE_SIZE : 0)
+      (i.tintFade ? L.ANIMATION_TINT_FADE_SIZE : 0) +
+      (i.followWireId !== undefined ? L.ANIMATION_FOLLOW_NODE_SIZE : 0)
     );
   }, 0);
 }
@@ -93,8 +94,13 @@ export function encodeAnimationInstances(
         (i.placementTransition
           ? L.ANIMATION_INSTANCE_FLAG_PLACEMENT_TRANSITION
           : 0) |
-        (i.tintFade ? L.ANIMATION_INSTANCE_FLAG_TINT_FADE : 0),
+        (i.tintFade ? L.ANIMATION_INSTANCE_FLAG_TINT_FADE : 0) |
+        (i.followWireId !== undefined
+          ? L.ANIMATION_INSTANCE_FLAG_FOLLOW_NODE
+          : 0),
     );
+    if (i.followWireId !== undefined && p.kind !== 'world')
+      throw new Error('Invalid animation follow: requires a world quad');
     if (
       p.kind === 'screen' &&
       (Math.fround(p.sizeCssPx[0]) <= 0 || Math.fround(p.sizeCssPx[1]) <= 0)
@@ -139,6 +145,10 @@ export function encodeAnimationInstances(
           : L.ANIMATION_EASING_EASE_OUT_CUBIC,
       );
       offset += L.ANIMATION_TINT_FADE_SIZE;
+    }
+    if (i.followWireId !== undefined) {
+      u(L.ANIMATION_FOLLOW_NODE_OFFSET_NODE_ID, i.followWireId);
+      offset += L.ANIMATION_FOLLOW_NODE_SIZE;
     }
   }
   return offset;

@@ -72,6 +72,11 @@ pub extern "C" fn supports_animation_instance_transitions() -> u32 {
 }
 
 #[no_mangle]
+pub extern "C" fn supports_animation_follow() -> u32 {
+    1
+}
+
+#[no_mangle]
 pub extern "C" fn register_animation_clip(id: u32, ptr: *const u8, len: usize) {
     if ptr.is_null() || len == 0 || len > render_core::delta::generated_layout_v2::ANIMATION_MAX_BYTES {
         return;

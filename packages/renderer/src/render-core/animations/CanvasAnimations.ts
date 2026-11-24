@@ -306,6 +306,11 @@ export class CanvasAnimations implements CanvasAnimationPort {
       if (!value.growthNodeId || value.placement.kind !== 'world' || value.placementTransition)
         throw new Error('Frame growth requires a canonical world quad');
     }
+    if (
+      value.followNodeId !== undefined &&
+      (!value.followNodeId || value.placement.kind !== 'world')
+    )
+      throw new Error('Animation follow requires a node and a world quad');
     if (value.placementTransition || value.tintFade) {
       if (!this.supportsInstanceTransitions)
         throw new Error(

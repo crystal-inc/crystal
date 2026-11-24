@@ -653,10 +653,24 @@ export class RenderCoreGraphBinding {
           });
           encoded = sceneReveals.length;
           const instances = this.canvasAnimations.snapshot();
-          const animations = instances.some((item) => item.growthNodeId)
-            ? instances.map((item) => item.growthNodeId
-                ? { ...item, growthWireId: this.serializer?.internedId(item.growthNodeId) }
-                : item)
+          const follows = this.host.getCore()?.supportsAnimationFollow === true;
+          const animations = instances.some(
+            (item) => item.growthNodeId || (follows && item.followNodeId),
+          )
+            ? instances.map((item) => {
+                const followWireId =
+                  follows && item.followNodeId
+                    ? this.serializer?.internedId(item.followNodeId)
+                    : undefined;
+                return {
+                  ...item,
+                  ...(item.growthNodeId && {
+                    growthWireId: this.serializer?.internedId(item.growthNodeId),
+                  }),
+                  // A node the mirror never saw draws at the sent quad.
+                  ...(followWireId !== undefined && { followWireId }),
+                };
+              })
             : instances;
           return { sceneReveals, animations };
         } finally {

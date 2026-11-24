@@ -360,7 +360,8 @@ pub fn run() {
     let builder = tauri::Builder::default().append_invoke_initialization_script(
         "Object.defineProperties(window, {
             __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
-            __CRYSTAL_FRAME_GROWTH__: { value: true }
+            __CRYSTAL_FRAME_GROWTH__: { value: true },
+            __CRYSTAL_ANIMATION_FOLLOW__: { value: true }
         });",
     );
     #[cfg(target_os = "macos")]
