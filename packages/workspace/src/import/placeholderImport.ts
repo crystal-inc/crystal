@@ -53,7 +53,7 @@ export interface PlaceholderImport {
   /** The user took the import away: deleted its page frame, or undid it. */
   abandoned(): boolean;
   /**
-   * Fit the placeholders to the IR's first page: the page frame keeps its
+   * Fit the placeholders to the IR's first page: the page frame takes its
    * size, every further root gets a frame of its own. Rejects with
    * `PlaceholderImportAbandoned` once the import was taken away.
    */
@@ -197,10 +197,14 @@ export async function beginPlaceholderImport(
         // Every root keeps its offset from the first, which sits in the frame.
         const x = held.x + transform.x - (anchor?.x ?? 0);
         const y = held.y + transform.y - (anchor?.y ?? 0);
-        // The page frame keeps the size it was given until the content
-        // replaces it: resizing it first would only show a second guess.
+        // Once the content is known, the page frame takes its size.
         let placeholderId = first.id;
-        if (index > 0) {
+        if (index === 0)
+          graph.updateComponent(first.id, 'transform', {
+            width: transform.width,
+            height: transform.height,
+          });
+        else {
           const frame = placeholderNode({
             x,
             y,
