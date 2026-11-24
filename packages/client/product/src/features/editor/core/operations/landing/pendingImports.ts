@@ -43,6 +43,8 @@ export function trackPendingImport(): PendingImportTracking {
 }
 
 export const pendingImports = {
+  /** Every frame holding an import's place, on any page. */
+  placeholderIds: (): readonly string[] => [...placeholders.keys()],
   isPlaceholder: (id: string) => placeholders.has(id),
   isHiddenContent: (id: string) => content.has(id),
   version: () => version,

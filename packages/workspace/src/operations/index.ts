@@ -75,7 +75,6 @@ export {
 export {
   beginPlaceholderImport,
   PlaceholderImportAbandoned,
-  type PlaceholderAppearance,
   type PlaceholderFrame,
   type PlaceholderImport,
   type PlaceholderWriteOptions,
