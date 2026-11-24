@@ -384,7 +384,17 @@ pub struct RenderState {
     animation_player: crate::render::animations::player::AnimationPlayer,
     animation_instances_pending: bool,
     growth_inputs_pending: bool,
+    /// The time this frame samples every animation at (clips, transitions,
+    /// fades, frame growth): its render start, or when the host can predict
+    /// it, the moment its pixels reach the screen.
     animation_frame_ms: f64,
+    /// The host's prediction of how long after render start the next frame
+    /// is shown; consumed by that frame.
+    animation_present_lead_ms: Option<f64>,
+    /// The last animation time sampled with a lead. A frame that loses the
+    /// prediction holds this instead of sampling an earlier moment.
+    animation_time_floor_ms: Option<f64>,
+    animation_frame_start_ms: f64,
     pub(crate) animation_clips:
         std::collections::HashMap<u32, crate::render::animations::AnimationClip>,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
@@ -740,6 +750,9 @@ impl RenderState {
             animation_instances_pending: false,
             growth_inputs_pending: false,
             animation_frame_ms: 0.,
+            animation_present_lead_ms: None,
+            animation_time_floor_ms: None,
+            animation_frame_start_ms: 0.,
             animation_clips: std::collections::HashMap::new(),
             chrome: ChromeState::default(),
             background: BackgroundSlot::default(),

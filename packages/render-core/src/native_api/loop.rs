@@ -797,6 +797,11 @@ impl FrameCycle for RenderFrameCycle<'_> {
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType {
         self.animated = self.state.needs_animation_frame(clock.now_ms());
+        // Animate for the moment these pixels reach the screen, not the
+        // moment rendering starts: the start varies, the display does not.
+        if let Some(lead_ms) = self.pacing.and_then(|pacing| pacing.present_lead_ms()) {
+            self.state.set_animation_present_lead_ms(lead_ms);
+        }
         self.state.render(budget_ms, clock)
     }
 

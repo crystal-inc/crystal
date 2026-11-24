@@ -88,7 +88,7 @@ objc2-metal = { version = "0.3.2", default-features = false, optional = true, fe
 # reaches the crate root and `use …::CAMetalLayer` fails to resolve — a
 # standalone-build break that the apps/native graph masked via feature
 # unification (its NSView path pulls `CALayer` transitively).
-objc2-quartz-core = { version = "0.3.2", default-features = false, optional = true, features = ["objc2-core-foundation", "objc2-metal", "CALayer", "CAMetalLayer"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, optional = true, features = ["objc2-core-foundation", "objc2-metal", "CABase", "CALayer", "CAMetalLayer"] }
 
 # objc2-app-kit + winit + raw-window-handle are needed ONLY by the metal_window
 # example (window surface: CAMetalLayer/NSView/winit). The device/queue/skia
