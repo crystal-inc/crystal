@@ -1,15 +1,13 @@
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
-import * as Y from 'yjs';
 import { createNode } from '@repo/engine/nodes';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
 } from '@repo/engine/layout';
-import type { SceneChangeSource, SceneGraph } from '@repo/engine/scene';
-import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
-import type { DirtyFlags } from '../../../src/types';
-import { drain, fixture } from './_fixedFreeGeometryFixture';
+import type { SceneGraph } from '@repo/engine/scene';
+import { drain } from './_fixedFreeGeometryFixture';
+import { canonical, effective, owner, settle } from './_stagedLanding';
 import { createStagingHarness } from '../../core/arrivalStaging/_stagingHarness';
 import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
 
@@ -105,39 +103,6 @@ function arrive(graph: SceneGraph, root: Spec): string[] {
   };
   graph.batchUpdate(() => add(root, 'r', null));
   return members;
-}
-
-function owner() {
-  const doc = new Y.Doc();
-  doc.clientID = 219;
-  const f = fixture(Y.encodeStateAsUpdate(doc));
-  doc.destroy();
-  // The graph's own writes (its constructor origin) are authored here.
-  Object.assign(f.context.state, {
-    getGeometryPublicationPermit: (source: SceneChangeSource) =>
-      source.kind === 'local-authored' ? () => true : null,
-  });
-  return f;
-}
-
-function canonical(graph: SceneGraph) {
-  return [...graph.getAllNodes()]
-    .map(([id, node]) => [id, { ...node.components.transform }] as const)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-function effective(f: ReturnType<typeof owner>) {
-  return [...effectiveSceneGraph(f.graph, f.local).getAllNodes()]
-    .map(([id, node]) => [id, { ...node.components.transform }] as const)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-function settle(f: ReturnType<typeof owner>, first: DirtyFlags): void {
-  let dirty = first;
-  for (let frame = 0; frame < 12 && !dirty.isEmpty; frame += 1) {
-    f.system.update(dirty);
-    dirty = drain(f.graph);
-  }
 }
 
 describe('staged landing geometry', () => {

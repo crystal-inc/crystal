@@ -1331,11 +1331,6 @@ export class SceneGeometryProjection {
 }
 
 /** Partition current geometry writes through the shared precision and causal policy. */
-/** Publication granted to every field: a landing proves ownership as a whole. */
-const ALL_OWNED: Pick<GeometryOutputCollector, 'canPublish'> = {
-  canPublish: () => true,
-};
-
 function collectGeometryTransformWrites(
   node: BaseNode,
   patch: NodeComponentOverride,
@@ -1943,9 +1938,8 @@ export class SceneGeometrySystem implements EngineSystem {
     },
     isOwnEcho: (id) => {
       const node = this.graph?.getNode(id);
-      if (node === undefined) return false;
       for (const run of this.stagedRuns.values())
-        if (run.published.get(id) === node) return true;
+        if (run.knows(id, node)) return true;
       return false;
     },
   };
@@ -2801,39 +2795,50 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   private stagedRunHost(graph: SceneGraphLike): StagedRunHost {
-    let readGraph: SceneGraphLike | null = null;
-    const resolved = (): SceneGraphLike =>
-      (readGraph ??= this.geometryReadGraph(
-        graph,
-        MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
-      ));
     return {
-      createRead: () => graphGeometryRead(resolved()),
+      prepare: () => {
+        const resolved = this.geometryReadGraph(
+          graph,
+          MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+        );
+        return {
+          read: graphGeometryRead(resolved),
+          options: {
+            maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+            textMeasurementAdmission: (
+              resolved as Partial<ResolvedInstanceGeometryGraph>
+            ).textProjection?.admission,
+            previousContainerSizes: this.previousContainerSizes,
+            constraintBaselines: this.pendingConstraints.read(),
+          },
+          unproved: (id: string) => hasUnprovedInstanceGeometry(resolved, id),
+        };
+      },
       project: (read, options, pause) =>
         this.projection.projectSteps(read, options, undefined, pause),
-      projectionOptions: () => ({
-        maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
-        textMeasurementAdmission: (
-          resolved() as Partial<ResolvedInstanceGeometryGraph>
-        ).textProjection?.admission,
-        previousContainerSizes: this.previousContainerSizes,
-        constraintBaselines: this.pendingConstraints.read(),
-      }),
-      ownedWrites: (node, patch) => {
+      splitWrites: (node, patch, isPrivate) => {
         const owned: NonNullable<LocalSceneComponentPatch['transform']> = {};
         const unowned: NonNullable<LocalSceneComponentPatch['transform']> =
           {};
-        collectGeometryTransformWrites(node, patch, ALL_OWNED, owned, unowned);
-        if (Object.keys(unowned).length > 0) return null;
-        if (Object.keys(owned).length === 0) return 'unchanged';
-        const written = withResizedGeometry(node, { transform: owned });
-        return isCurrentFlexFractionalTransform(patch)
-          ? markCurrentFlexFractionalTransform(written)
-          : written;
+        collectGeometryTransformWrites(
+          node,
+          patch,
+          { canPublish: (_id, field) => !isPrivate(field) },
+          owned,
+          unowned,
+        );
+        const fractional = isCurrentFlexFractionalTransform(patch);
+        const resized = (transform: typeof owned) => {
+          const written = withResizedGeometry(node, { transform });
+          return fractional ? markCurrentFlexFractionalTransform(written) : written;
+        };
+        return {
+          owned: Object.keys(owned).length > 0 ? resized(owned) : null,
+          unowned: Object.keys(unowned).length > 0 ? resized(unowned) : null,
+        };
       },
       owns: (ids, required, answers) =>
         this.inputLedger.ownsPending(ids, required, graph, answers),
-      unproved: (id) => hasUnprovedInstanceGeometry(resolved(), id),
       publish: (plan) => {
         this.publishing = true;
         try {
@@ -2844,10 +2849,36 @@ export class SceneGeometrySystem implements EngineSystem {
           this.publishing = false;
         }
       },
-      adopt: (members) => {
+      keepPrivate: (plan) => {
+        this.background ??=
+          this.context.localScene?.forOwner(this.backgroundOwner, {
+            role: 'derived-background',
+          }) ?? null;
+        const next = new Map(this.privatePatches);
+        // The landing is not on the wire yet: its slices read these.
+        this.refeedingBackground = true;
+        try {
+          this.background?.batch(() => {
+            for (const [id, patch] of plan) {
+              next.set(id, patch);
+              this.background!.replaceOverride(id, patch);
+            }
+          });
+        } finally {
+          this.refeedingBackground = false;
+        }
+        this.privatePatches = next;
+        for (const id of plan.keys()) {
+          const node = graph.getNode(id);
+          if (node) this.privateSizing.set(id, privateSizingModes(node));
+        }
+      },
+      adopt: (members, retained) => {
         // Their inputs are settled and their sizes are the ones to compare
         // the next edit against, as a projected frame would leave them.
-        this.inputLedger.consume(members);
+        this.inputLedger.consume(
+          [...members].filter((id) => !retained.has(id)),
+        );
         for (const id of members) {
           if (this.containerSizes)
             refreshContainerSize(this.containerSizes, graph, id);

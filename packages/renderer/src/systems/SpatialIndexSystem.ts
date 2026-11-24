@@ -8,6 +8,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   getParentingConfig,
+  type BaseNode,
   type NodeComponents,
 } from '@repo/engine/nodes';
 import {
@@ -17,6 +18,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
+import type { LandingPreparer } from '../core/arrivalStaging/types';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
 import { instanceAwareNodeBounds } from '../selection/projectSceneSelection';
@@ -117,7 +119,9 @@ type NodeTouches = ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
 function movesDescendants(
   touched: ReadonlySet<keyof NodeComponents> | undefined,
 ): boolean {
-  return touched === undefined || touched.size === 0 || touched.has('transform');
+  return (
+    touched === undefined || touched.size === 0 || touched.has('transform')
+  );
 }
 
 /**
@@ -222,6 +226,25 @@ export function reconcileInsertionIndex(
   );
 }
 
+/** A landing's boxes, derived ahead of its reveal (see `prepareLanding`). */
+interface PreparedLanding {
+  readonly roots: readonly string[];
+  /** Members, parents first. */
+  readonly order: readonly string[];
+  cursor: number;
+  readonly bounds: Map<string, Bounds>;
+  /** `null`: not an insertion target. */
+  readonly insertion: Map<string, Bounds | null>;
+  /** The roots' ancestors outside the landing, as read: they place it. */
+  readonly anchors: Map<string, BaseNode | undefined>;
+  /** Instances: their boxes follow sources anywhere on the page. */
+  readonly instances: ReadonlySet<string>;
+  /** Boxes to derive again before the landing is ready. */
+  readonly stale: Set<string>;
+}
+
+const NO_ANCHOR = undefined;
+
 /**
  * Maintains the `SpatialIndex` from scene changes each frame. Hit-test
  * consumers (SelectionHandler / NodeDragInteraction candidate pre-filtering)
@@ -236,6 +259,38 @@ export class SpatialIndexSystem implements EngineSystem {
   private unsubscribeComponents: () => void = () => {};
   private unsubscribeStaging: () => void = () => {};
   private readonly cacheScope = createCacheScope();
+  /**
+   * Boxes of landings still staged, derived over the frames before their
+   * reveal so it inserts them instead of deriving them. Owner: this system;
+   * one entry per landing in flight; dropped by any change to a member, to
+   * what places its roots, or the landing ending; instances re-derive after
+   * any other change. Cleared with the scope on destroy.
+   */
+  private readonly preparedLandings = this.cacheScope.map<
+    number,
+    PreparedLanding
+  >();
+  private readonly landingPreparer: LandingPreparer = {
+    prepare: (landingId, roots, members, deadline) =>
+      this.prepareLanding(landingId, roots, members, deadline),
+    noteChanges: (ids) => {
+      for (const [landingId, prepared] of this.preparedLandings) {
+        for (const id of ids) {
+          if (
+            id === ALL_SENTINEL ||
+            prepared.bounds.has(id) ||
+            prepared.anchors.has(id)
+          ) {
+            this.preparedLandings.delete(landingId);
+            break;
+          }
+          for (const instance of prepared.instances)
+            prepared.stale.add(instance);
+        }
+      }
+    },
+    release: (landingId) => this.preparedLandings.delete(landingId),
+  };
   /**
    * What the indexes were last fully built from. Owner: this system, capacity
    * 1 (plus the overlay ids held at that build). A whole-scene resync over the
@@ -287,9 +342,15 @@ export class SpatialIndexSystem implements EngineSystem {
     context.insertionIndexGraph = graph;
     context.insertionIndexVersion = graph.getVersion();
     // A staged landing is not pointable; it joins the indexes when revealed.
-    this.unsubscribeStaging =
+    const unsubscribeRevealed =
       context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
       (() => {});
+    const unsubscribePreparer =
+      context.staging?.addPreparer(this.landingPreparer) ?? (() => {});
+    this.unsubscribeStaging = () => {
+      unsubscribeRevealed();
+      unsubscribePreparer();
+    };
     if (isComponentIndexChangeSource(components)) {
       // Built from the committed graph alone: no overlay box is in it.
       this.recordFullBuild(graph, pageId, components, new Set());
@@ -425,8 +486,124 @@ export class SpatialIndexSystem implements EngineSystem {
     return staging ? (id) => !staging.isStaged(id) : () => true;
   }
 
+  /** The boxes reveal will insert, derived in deadline-bounded steps. */
+  private prepareLanding(
+    landingId: number,
+    roots: readonly string[],
+    members: ReadonlySet<string>,
+    deadline: number,
+  ): boolean {
+    const graph = this.context.state.getGraph();
+    let prepared = this.preparedLandings.get(landingId);
+    if (prepared === undefined) {
+      const order: string[] = [];
+      const instances = new Set<string>();
+      const stack = [...roots].reverse();
+      while (stack.length > 0) {
+        const id = stack.pop()!;
+        const node = graph.getNode(id);
+        if (!members.has(id) || node === undefined) continue;
+        order.push(id);
+        if (node.components.instance !== undefined) instances.add(id);
+        const children = graph.getChildIds(id);
+        for (let i = children.length - 1; i >= 0; i -= 1)
+          stack.push(children[i]!);
+      }
+      const anchors = new Map<string, BaseNode | undefined>();
+      for (const root of roots) {
+        let parentId = graph.getNode(root)?.parentId ?? null;
+        while (parentId !== null && !anchors.has(parentId)) {
+          const parent = graph.getNode(parentId);
+          anchors.set(parentId, parent ?? NO_ANCHOR);
+          parentId = parent?.parentId ?? null;
+        }
+      }
+      prepared = {
+        roots,
+        order,
+        cursor: 0,
+        bounds: new Map(),
+        insertion: new Map(),
+        anchors,
+        instances,
+        stale: new Set(),
+      };
+      this.preparedLandings.set(landingId, prepared);
+    }
+    if (prepared.cursor >= prepared.order.length && prepared.stale.size === 0)
+      return true;
+    const { settled, bounds } = this.revealBounds(graph);
+    let checks = 0;
+    const derive = (id: string): void => {
+      prepared.bounds.set(id, bounds(id));
+      prepared.insertion.set(
+        id,
+        canBeInsertionTarget(settled, id)
+          ? insertionIndexBounds(settled, id)
+          : null,
+      );
+    };
+    for (const id of [...prepared.stale]) {
+      if ((++checks & 15) === 0 && performance.now() >= deadline) return false;
+      prepared.stale.delete(id);
+      derive(id);
+    }
+    while (prepared.cursor < prepared.order.length) {
+      if ((++checks & 15) === 0 && performance.now() >= deadline) return false;
+      derive(prepared.order[prepared.cursor++]!);
+    }
+    return true;
+  }
+
+  /** The box derivations `indexRevealed` uses, over the current scene. */
+  private revealBounds(graph: SceneGraphLike) {
+    const settled = settledSceneGraph(graph, this.context.localScene);
+    const textProjection = createInstanceTextLayoutProjection(
+      this.context.getTextLayoutMetricsProvider?.(),
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    );
+    const bounds = instanceAwareNodeBounds(
+      {
+        pageId: this.context.state.getActivePageId(),
+        graph: settled,
+        components: this.context.state.getComponentIndex(),
+        projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+      },
+      (id) => getNodeRotatedVisualBounds(settled, id),
+    );
+    return { settled, bounds };
+  }
+
+  /** A prepared landing whose boxes all stand: inserted one by one. */
+  private insertPrepared(rootIds: readonly string[]): boolean {
+    const graph = this.context.state.getGraph();
+    for (const [landingId, prepared] of this.preparedLandings) {
+      if (!rootIds.every((id) => prepared.roots.includes(id))) continue;
+      this.preparedLandings.delete(landingId);
+      if (
+        prepared.cursor < prepared.order.length ||
+        prepared.stale.size > 0 ||
+        [...prepared.anchors].some(([id, node]) => graph.getNode(id) !== node)
+      )
+        return false;
+      for (const id of prepared.order) {
+        if (graph.getNode(id) === undefined) continue;
+        this.context.spatialIndex.update(id, prepared.bounds.get(id)!);
+        const insertion = prepared.insertion.get(id) ?? null;
+        if (insertion === null) this.context.insertionIndex.remove(id);
+        else this.context.insertionIndex.update(id, insertion);
+      }
+      return true;
+    }
+    return false;
+  }
+
   /** A landing just revealed: its subtrees join both indexes now. */
   private indexRevealed(rootIds: readonly string[]): void {
+    if (this.insertPrepared(rootIds)) {
+      this.fullBuild.current = null;
+      return;
+    }
     const graph = this.context.state.getGraph();
     const pageId = this.context.state.getActivePageId();
     const components = this.context.state.getComponentIndex();
@@ -447,7 +624,13 @@ export class SpatialIndexSystem implements EngineSystem {
     );
     const roots = new Set(rootIds.filter((id) => graph.getNode(id)));
     this.fullBuild.current = null;
-    reconcileFreshIndex(settled, this.context.spatialIndex, roots, bounds, notStaged);
+    reconcileFreshIndex(
+      settled,
+      this.context.spatialIndex,
+      roots,
+      bounds,
+      notStaged,
+    );
     reconcileFreshIndex(
       settled,
       this.context.insertionIndex,

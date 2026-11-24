@@ -9,6 +9,7 @@ import type {
   LandingPhase,
   LandingPort,
   LandingProgress,
+  LandingPreparer,
   LandingSource,
   StagedGeometryPort,
 } from './types';
@@ -63,6 +64,12 @@ export interface ArrivalStagingHost {
    * a landing's members go to the systems in one frame.
    */
   getGeometry?(): StagedGeometryPort | null;
+  /**
+   * The displayed page's instances that draw from these component sets,
+   * transitively (an instance inside a set's source draws for its own
+   * instances too). Absent: no set is staged.
+   */
+  getComponentConsumers?(setIds: readonly string[]): Iterable<string>;
 }
 
 /** What the delta serializer asks staging, once per push. */
@@ -100,6 +107,8 @@ interface Landing {
   /** Whether the geometry owner was asked since the last (re)start. */
   geometryStarted: boolean;
   geometryRestarts: number;
+  /** Whether every preparer answered ready on the last frame it was asked. */
+  prepared: boolean;
   waitFrames: number;
   done: number;
   phase: LandingPhase;
@@ -130,6 +139,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly revealListeners = new Set<
     (rootIds: readonly string[]) => void
   >();
+  private readonly preparers = new Set<LandingPreparer>();
   private nextId = 1;
   private frame = 0;
   private msPerNode = INITIAL_MS_PER_NODE;
@@ -185,6 +195,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void {
     this.revealListeners.add(listener);
     return () => this.revealListeners.delete(listener);
+  }
+
+  addPreparer(preparer: LandingPreparer): () => void {
+    this.preparers.add(preparer);
+    return () => this.preparers.delete(preparer);
   }
 
   /** Whether the loop must keep running for staging alone. */
@@ -259,12 +274,44 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         touched = true;
       }
     }
+    this.prepare(dirty);
     if (!touched) return flags;
     return {
       ...flags,
       isEmpty: flags.isEmpty && dirty.nodes.size === 0,
       ...(diverted.size > 0 ? { stagedNodes: diverted } : {}),
     };
+  }
+
+  /**
+   * Ask every preparer, within this frame's budget, for landings whose
+   * geometry is ready; asked again each frame, since a change can undo it.
+   */
+  private prepare(dirty: MutableDirty): void {
+    if (this.preparers.size === 0 || this.landings.length === 0) return;
+    for (const preparer of this.preparers) preparer.noteChanges(dirty.nodes);
+    const deadline =
+      performance.now() +
+      (this.host.isGestureActive()
+        ? LANDING_GESTURE_BUDGET_MS
+        : LANDING_BUDGET_MS);
+    for (const landing of this.landings) {
+      if (landing.geometryFrame === null || landing.roots.size === 0) continue;
+      let ready = true;
+      for (const preparer of this.preparers)
+        if (
+          performance.now() >= deadline ||
+          !preparer.prepare(
+            landing.id,
+            [...landing.roots],
+            landing.members,
+            deadline,
+          )
+        )
+          ready = false;
+      landing.prepared = ready;
+      if (!ready) this.host.requestFrame();
+    }
   }
 
   takeSlice(): readonly string[] {
@@ -425,6 +472,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (!landing.ended || landing.geometryFrame === null) return false;
     if (this.frame <= landing.geometryFrame) return false;
     if (landing.pending.length > 0 || !this.emittedAll(landing)) return false;
+    if (this.preparers.size > 0 && !landing.prepared) return false;
     if (!this.host.isGeometrySettled()) {
       landing.waitFrames += 1;
       if (landing.waitFrames < LANDING_MAX_GEOMETRY_WAIT_FRAMES) return false;
@@ -480,7 +528,18 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         }
         continue;
       }
-      if (node === undefined || node.parentId === null) continue;
+      if (node === undefined) continue;
+      // Something shown now draws from a staged set: show the set with it.
+      const instance = node.components.instance;
+      if (instance) {
+        const source =
+          this.memberOf.get(instance.componentSetId) ??
+          this.memberOf.get(instance.variantId);
+        const own =
+          node.parentId === null ? undefined : this.memberOf.get(node.parentId);
+        if (source !== undefined && own !== source) escalate.add(source);
+      }
+      if (node.parentId === null) continue;
       const parentLanding = this.memberOf.get(node.parentId);
       if (parentLanding === undefined) continue;
       // A node already shown moved in: the landing completes now.
@@ -534,8 +593,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     }
     if (candidates.size < (scope ? 1 : this.threshold)) return false;
     const editing = this.host.getEditingNodeId();
-    const admitted: { root: string; members: string[] }[] = [];
-    let total = 0;
+    let admitted: { root: string; members: string[]; sets: string[] }[] = [];
     for (const id of candidates) {
       const node = graph.getNode(id)!;
       if (node.parentId !== null && candidates.has(node.parentId)) continue;
@@ -545,10 +603,22 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         this.host.isEmitted(member),
       );
       if (members === null) continue;
-      admitted.push({ root: id, members });
-      total += members.length;
+      const sets = members.filter((member) =>
+        hasComponent(graph.getNode(member)!, 'componentSet'),
+      );
+      if (sets.length > 0 && !this.host.getComponentConsumers) continue;
+      admitted.push({ root: id, members, sets });
     }
+    admitted = this.withShownConsumersOut(admitted, scope);
     if (admitted.length === 0) return false;
+    const total = admitted.reduce(
+      (sum, { members }) => sum + members.length,
+      0,
+    );
+    // Emission pops roots last-in first: sets go out before their instances.
+    admitted.sort(
+      (a, b) => (a.sets.length > 0 ? 1 : 0) - (b.sets.length > 0 ? 1 : 0),
+    );
     let landing = scope;
     if (landing === null) {
       if (total < this.threshold) return false;
@@ -578,6 +648,31 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   }
 
   /**
+   * A staged component set must not be drawn from by anything shown: every
+   * instance consuming it has to be staged and revealed with it. Drop each
+   * root holding a set some other node consumes, until none does (dropping
+   * one can leave another root's set consumed by a node now shown).
+   */
+  private withShownConsumersOut<
+    T extends { members: string[]; sets: string[] },
+  >(admitted: T[], scope: Landing | null): T[] {
+    if (!admitted.some(({ sets }) => sets.length > 0)) return admitted;
+    let kept = admitted;
+    for (;;) {
+      const staged = new Set<string>(scope?.members ?? []);
+      for (const { members } of kept) for (const id of members) staged.add(id);
+      const next = kept.filter(({ sets }) => {
+        if (sets.length === 0) return true;
+        for (const consumer of this.host.getComponentConsumers!(sets))
+          if (!staged.has(consumer)) return false;
+        return true;
+      });
+      if (next.length === kept.length) return kept;
+      kept = next;
+    }
+  }
+
+  /**
    * Keep staged nodes from the systems until their landing's geometry turn,
    * and afterwards the echo of the geometry the landing published itself. A
    * member changed while its geometry is prepared starts that over.
@@ -591,7 +686,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     for (const id of dirty.nodes) {
       const landing = this.memberOf.get(id);
       if (landing === undefined) continue;
-      const echo = geometry?.isOwnEcho(id) === true;
+      // A text re-measure marks a node it did not change: never an echo.
+      const echo =
+        !dirty.fontOnlyNodes?.has(id) && geometry?.isOwnEcho(id) === true;
       if (landing.geometryFrame !== null && !echo) continue;
       if (!echo) {
         landing.changedFrame = this.frame;
@@ -741,6 +838,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       changedFrame: this.frame,
       geometryStarted: false,
       geometryRestarts: 0,
+      prepared: false,
       waitFrames: 0,
       done: 0,
       phase: source === 'explicit' ? 'receiving' : 'processing',
@@ -761,6 +859,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private finish(landing: Landing, outcome: LandingOutcome): void {
     if (this.isFinished(landing)) return;
     this.host.getGeometry?.()?.release(landing.id);
+    for (const preparer of this.preparers) preparer.release(landing.id);
     landing.phase = outcome;
     this.notify(landing);
     landing.listeners.clear();
@@ -817,8 +916,9 @@ function subtreeOrder(
 /**
  * The subtree under a new arrival root, parents first, or `null` when Phase 1
  * cannot stage it: its parent's geometry depends on it (a Flex flow child, an
- * auto-fitting parent), it sits in or holds a component set, it holds the
- * node being text-edited, or a node already on the canvas moved into it.
+ * auto-fitting parent), it sits in a component set, it holds the node being
+ * text-edited, or a node already on the canvas moved into it. A component set
+ * it holds is new with it; who draws from it is the caller's check.
  */
 export function stageableSubtree(
   graph: StagingGraph,
@@ -855,12 +955,7 @@ export function stageableSubtree(
     visited.add(id);
     const node = graph.getNode(id);
     if (node === undefined) continue;
-    if (
-      hasComponent(node, 'componentSet') ||
-      id === editingNodeId ||
-      isShown(id)
-    )
-      return null;
+    if (id === editingNodeId || isShown(id)) return null;
     members.push(id);
     const children = graph.getChildIds(id);
     for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);

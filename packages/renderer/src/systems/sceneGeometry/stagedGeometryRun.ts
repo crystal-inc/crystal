@@ -2,10 +2,91 @@ import type { BaseNode } from '@repo/engine/nodes';
 import type { LocalSceneComponentPatch } from '@repo/engine/scene';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type {
+  GeometryOutputScope,
+  GeometryOutputTracking,
   GeometryProjectionOptions,
   GeometryProjectionResult,
   GeometryReadView,
+  GeometryTransformField,
 } from './types';
+import { fieldQuantity, outputKey } from './causalGeometry';
+
+/**
+ * Which outputs read, through any chain of stage reads, an input no permit
+ * proves (`GeometryOutputCollector`'s unattributed propagation, without the
+ * contributor sets): those fields stay private.
+ */
+class UnprovedTaint implements GeometryOutputTracking {
+  private readonly unproved: (id: string) => boolean;
+  private readonly unprovedIds = new Map<string, boolean>();
+  /** Produced quantities (`node\0quantity`) that read an unproved input. */
+  private readonly produced = new Set<string>();
+  private readonly fields = new Set<string>();
+  deferred = false;
+
+  constructor(unproved: (id: string) => boolean) {
+    this.unproved = unproved;
+  }
+
+  isTainted(nodeId: string, field: GeometryTransformField): boolean {
+    return this.fields.has(outputKey(nodeId, field));
+  }
+
+  /** One answer per inputs list within a stage, as the collector caches. */
+  private answers = new WeakMap<GeometryOutputScope['inputs'], boolean>();
+
+  baselineResource(): void {}
+  beginStage(): void {
+    this.answers = new WeakMap();
+  }
+  defer(): void {
+    this.deferred = true;
+  }
+
+  report(scope: GeometryOutputScope): void {
+    let tainted = this.answers.get(scope.inputs);
+    if (tainted === undefined) {
+      tainted = false;
+      for (const input of scope.inputs) {
+        let unproved = this.unprovedIds.get(input.nodeId);
+        if (unproved === undefined)
+          this.unprovedIds.set(
+            input.nodeId,
+            (unproved = this.unproved(input.nodeId)),
+          );
+        if (
+          unproved ||
+          this.produced.has(outputKey(input.nodeId, input.quantity))
+        ) {
+          tainted = true;
+          break;
+        }
+      }
+      this.answers.set(scope.inputs, tainted);
+    }
+    this.mark(scope.nodeId, scope.field, tainted);
+  }
+
+  unknown(nodeId: string, field: GeometryTransformField): void {
+    this.mark(nodeId, field, true);
+  }
+
+  private mark(
+    nodeId: string,
+    field: GeometryTransformField,
+    tainted: boolean,
+  ): void {
+    const quantity = outputKey(nodeId, fieldQuantity(field));
+    const key = outputKey(nodeId, field);
+    if (tainted) {
+      this.produced.add(quantity);
+      this.fields.add(key);
+    } else {
+      this.produced.delete(quantity);
+      this.fields.delete(key);
+    }
+  }
+}
 
 /**
  * A read pinned at first use: every node, parent and child list keeps the
@@ -64,22 +145,32 @@ export type StagedRunStatus = 'more' | 'done' | 'fallback';
 export type PermitAnswers = Map<() => boolean, boolean>;
 
 export interface StagedRunHost {
-  /** The scene the run reads, resolved as the system reads it. */
-  createRead(): GeometryReadView;
+  /**
+   * A fresh read of the scene, resolved as the system reads it, with the
+   * projection options and unproved-input answers that belong to that read.
+   */
+  prepare(): {
+    readonly read: GeometryReadView;
+    readonly options: GeometryProjectionOptions;
+    unproved(id: string): boolean;
+  };
   project(
     read: GeometryReadView,
     options: GeometryProjectionOptions,
     pause: () => boolean,
   ): Generator<void, GeometryProjectionResult, void>;
-  projectionOptions(): GeometryProjectionOptions;
   /**
-   * The canonical writes for one patch, or `null` when a field could only
-   * stay private (the run then falls back to the ordinary path).
+   * One patch split into canonical writes and fields that stay private: the
+   * ones `isPrivate` names and any the write policy never publishes.
    */
-  ownedWrites(
+  splitWrites(
     node: BaseNode,
     patch: NodeComponentOverride,
-  ): LocalSceneComponentPatch | null | 'unchanged';
+    isPrivate: (field: GeometryTransformField) => boolean,
+  ): {
+    readonly owned: LocalSceneComponentPatch | null;
+    readonly unowned: LocalSceneComponentPatch | null;
+  };
   /**
    * Whether the inputs pending for `ids` authorize publishing; `required`:
    * an id with no pending input proves nothing.
@@ -89,11 +180,14 @@ export interface StagedRunHost {
     required: boolean,
     answers?: PermitAnswers,
   ): boolean;
-  /** Whether a member's geometry depends on something no permit proves. */
-  unproved(id: string): boolean;
   publish(plan: ReadonlyMap<string, LocalSceneComponentPatch>): void;
-  /** The run's results are canonical now: settle the members' bookkeeping. */
-  adopt(members: ReadonlySet<string>): void;
+  /** Settled geometry no permit proves: the derived-background owner's. */
+  keepPrivate(plan: ReadonlyMap<string, LocalSceneComponentPatch>): void;
+  /**
+   * The run's results are canonical now: settle the members' bookkeeping,
+   * keeping the inputs of `retained` (their geometry stayed private).
+   */
+  adopt(members: ReadonlySet<string>, retained: ReadonlySet<string>): void;
   getNode(id: string): BaseNode | undefined;
 }
 
@@ -101,6 +195,11 @@ export interface StagedRunHost {
 const INITIAL_PUBLISH_NODES = 128;
 /** Fewest nodes one write carries: each write is a document update. */
 const MIN_PUBLISH_NODES = 32;
+/**
+ * Projections of one landing at most: an instance reads its source as it is
+ * stored, so sources the landing published are read again by another pass.
+ */
+const MAX_PASSES = 3;
 
 /**
  * One landing's geometry, prepared off-screen in deadline-bounded steps: a
@@ -121,8 +220,11 @@ export class StagedGeometryRun {
   private checks = 0;
   private readonly pause = (): boolean =>
     (++this.checks & 7) === 0 && performance.now() >= this.deadline;
-  /** Node objects as the run's own publication left them. */
-  readonly published = new Map<string, BaseNode>();
+  /**
+   * Members' node objects as the run read or published them last: one still
+   * holding that object has not changed since (a re-mark is no edit).
+   */
+  private readonly known = new Map<string, BaseNode>();
   /** Members that hold an instance: their resolution reads outside the read. */
   readonly holdsInstances: boolean;
 
@@ -130,10 +232,20 @@ export class StagedGeometryRun {
     this.host = host;
     this.order = order;
     this.members = new Set(order);
-    this.holdsInstances = order.some(
-      (id) => host.getNode(id)?.components.instance !== undefined,
-    );
+    let instances = false;
+    for (const id of order) {
+      const node = host.getNode(id);
+      if (node === undefined) continue;
+      this.known.set(id, node);
+      if (node.components.instance !== undefined) instances = true;
+    }
+    this.holdsInstances = instances;
     this.steps = this.run();
+  }
+
+  /** Whether `node` is what this run already read or wrote for `id`. */
+  knows(id: string, node: BaseNode | undefined): boolean {
+    return node !== undefined && this.known.get(id) === node;
   }
 
   get done(): boolean {
@@ -155,27 +267,61 @@ export class StagedGeometryRun {
   }
 
   private *run(): Generator<void, StagedRunStatus, void> {
-    this.read = new PinnedGeometryRead(this.host.createRead(), this.members);
+    let unowned = new Map<string, LocalSceneComponentPatch>();
+    for (let pass = 1; ; pass += 1) {
+      const outcome = yield* this.pass();
+      if (outcome === 'fallback') return 'fallback';
+      unowned = outcome.unowned;
+      // Instances read their sources as stored: another pass reads what this
+      // one published, until it publishes nothing.
+      if (!this.holdsInstances || outcome.written === 0) break;
+      if (pass >= MAX_PASSES) return 'fallback';
+    }
+    if (unowned.size > 0) this.host.keepPrivate(unowned);
+    this.host.adopt(this.members, new Set(unowned.keys()));
+    return 'done';
+  }
+
+  private *pass(): Generator<
+    void,
+    | 'fallback'
+    | { written: number; unowned: Map<string, LocalSceneComponentPatch> },
+    void
+  > {
+    this.publishing = false;
+    const prepared = this.host.prepare();
+    this.read = new PinnedGeometryRead(prepared.read, this.members);
+    // Instance geometry resolved from a source proves no authorship: what
+    // reads it stays private, as the ordinary path keeps it.
+    const taint = this.holdsInstances
+      ? new UnprovedTaint((id) => prepared.unproved(id))
+      : null;
     let deferred = false;
     const result = yield* this.host.project(
       this.read,
       {
-        ...this.host.projectionOptions(),
+        ...prepared.options,
         scopeIds: this.order,
-        // Geometry read from an unanswered measurement is not published.
-        onDeferredOutput: () => (deferred = true),
+        ...(taint
+          ? { outputTracking: taint }
+          : // Geometry read from an unanswered measurement is not published.
+            { onDeferredOutput: () => (deferred = true) }),
       },
       this.pause,
     );
-    if (deferred || result.diagnostics.length > 0) return 'fallback';
+    if (deferred || taint?.deferred || result.diagnostics.length > 0)
+      return 'fallback';
     const writes: [string, LocalSceneComponentPatch][] = [];
+    const unowned = new Map<string, LocalSceneComponentPatch>();
+    const isPrivate = (id: string) => (field: GeometryTransformField) =>
+      taint?.isTainted(id, field) === true;
     for (const [id, patch] of result.patches) {
       if (this.pause()) yield;
       const node = this.host.getNode(id);
       if (!this.members.has(id) || node === undefined) return 'fallback';
-      const owned = this.host.ownedWrites(node, patch);
-      if (owned === null || this.host.unproved(id)) return 'fallback';
-      if (owned !== 'unchanged') writes.push([id, owned]);
+      const split = this.host.splitWrites(node, patch, isPrivate(id));
+      if (split.owned) writes.push([id, split.owned]);
+      if (split.unowned) unowned.set(id, split.unowned);
     }
     if (writes.length > 0) {
       // Every member's inputs, and what the run read around them, must be
@@ -189,8 +335,7 @@ export class StagedGeometryRun {
     }
     this.publishing = true;
     if (!(yield* this.publish(writes))) return 'fallback';
-    this.host.adopt(this.members);
-    return 'done';
+    return { written: writes.length, unowned };
   }
 
   /** Write in chunks sized to the deadline. False: authority was revoked. */
@@ -222,7 +367,7 @@ export class StagedGeometryRun {
         msPerWrite = msPerWrite < 0 ? sample : msPerWrite * 0.7 + sample * 0.3;
       for (const id of chunk.keys()) {
         const node = this.host.getNode(id);
-        if (node) this.published.set(id, node);
+        if (node) this.known.set(id, node);
       }
       cursor = end;
     }

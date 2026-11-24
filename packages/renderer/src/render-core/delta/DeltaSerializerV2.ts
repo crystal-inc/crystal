@@ -122,6 +122,8 @@ export interface CommittedPositionChanges {
   readonly tokens?: boolean;
 }
 
+const EMPTY_REVEAL: ReadonlySet<string> = new Set();
+
 /**
  * The TypeScript writer for the render-core v2 delta boundary.
  *
@@ -279,6 +281,8 @@ export class DeltaSerializerV2 {
   private readonly deferredRoots = new DeferredSceneRoots();
   /** Large arrivals held off-screen (see `core/arrivalStaging`). */
   private stagedArrivals: StagedArrivalWire | null = null;
+  /** Ids this push shows only because their landing revealed. */
+  private revealOnly: ReadonlySet<string> = EMPTY_REVEAL;
 
   /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
   private readonly unsubscribeOverlay: () => void;
@@ -1312,9 +1316,9 @@ export class DeltaSerializerV2 {
       stagedSlice = staged.takeSlice();
       const revealed = staged.takeReveal();
       const incoming = changedIds ?? this.drainGraphChanges();
-      changedIds = this.withoutWithheld(
-        revealed.length === 0 ? incoming : new Set([...incoming, ...revealed]),
-      );
+      changedIds = this.withoutWithheld(incoming);
+      // Shown as they are on the wire: nothing that depends on them changed.
+      this.revealOnly = new Set(revealed.filter((id) => !incoming.has(id)));
     }
     const owed = this.pendingInstanceTextIds();
     let changed = changedIds;
@@ -1372,6 +1376,11 @@ export class DeltaSerializerV2 {
     streamRoots: boolean | 'all',
     stagedSlice: readonly string[] = [],
   ): ArrayBuffer {
+    const revealOnly = this.revealOnly;
+    this.revealOnly = EMPTY_REVEAL;
+    // Revealed ids join after every dependency expansion: re-encoded alone.
+    const withRevealed = (ids: ReadonlySet<string>): ReadonlySet<string> =>
+      revealOnly.size === 0 ? ids : new Set([...ids, ...revealOnly]);
     if (overlayActive(this.localScene) || this.overlayWasActive) {
       const graphChanged = this.withInvalidatedLocalConsumers(
         changedIds ?? this.drainGraphChanges(),
@@ -1381,11 +1390,13 @@ export class DeltaSerializerV2 {
         this.withDependentInstances(graphChanged),
       );
       const overlayAffected = new Set([...this.invalidatedOverlayIds]);
-      const effectiveChanged = this.withoutWithheld(
-        this.withEffectiveAutoLayoutDependents(
-          this.withOverlayComponentConsumers(
-            new Set([...committedChanged, ...overlayAffected]),
-            committedChanged,
+      const effectiveChanged = withRevealed(
+        this.withoutWithheld(
+          this.withEffectiveAutoLayoutDependents(
+            this.withOverlayComponentConsumers(
+              new Set([...committedChanged, ...overlayAffected]),
+              committedChanged,
+            ),
           ),
         ),
       );
@@ -1461,7 +1472,9 @@ export class DeltaSerializerV2 {
       ),
       streamRoots,
     );
-    const committedChanged = this.withoutWithheld(streamed.changed);
+    const committedChanged = withRevealed(
+      this.withoutWithheld(streamed.changed),
+    );
     const buffer = this.serializeCommittedIncremental(
       committedChanged,
       dependencyRecords,
