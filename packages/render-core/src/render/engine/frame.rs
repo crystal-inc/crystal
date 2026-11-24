@@ -418,6 +418,45 @@ pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
 }
 
 impl RenderState {
+    /// Sample the next frame's animations `lead_ms` after its render start:
+    /// the host's prediction of when that frame reaches the screen. Applies
+    /// to one frame; a frame without a lead samples at its render start.
+    pub fn set_animation_present_lead_ms(&mut self, lead_ms: f64) {
+        if lead_ms.is_finite() {
+            self.animation_present_lead_ms = Some(lead_ms.max(0.));
+        }
+    }
+
+    /// How far past its render start the last frame sampled its animations.
+    pub fn animation_lead_ms(&self) -> f64 {
+        self.animation_frame_ms - self.animation_frame_start_ms
+    }
+
+    /// The one time a frame's animations are sampled at — poses, placement
+    /// transitions, tint fades, frame growth, and the acceptance time of the
+    /// instances it receives, so an instance's first pose is the elapsed time
+    /// it was sent with. With a lead, never earlier than the previous led
+    /// frame: losing the prediction holds the motion instead of reversing it.
+    fn sample_animation_time(&mut self, frame_start_ms: f64) -> f64 {
+        let time = match self.animation_present_lead_ms.take() {
+            Some(lead) => {
+                let time = (frame_start_ms + lead).max(self.animation_time_floor_ms.unwrap_or(f64::MIN));
+                self.animation_time_floor_ms = Some(time);
+                time
+            }
+            None => match self.animation_time_floor_ms {
+                Some(floor) if frame_start_ms < floor => floor,
+                _ => {
+                    self.animation_time_floor_ms = None;
+                    frame_start_ms
+                }
+            },
+        };
+        self.animation_frame_ms = time;
+        self.animation_frame_start_ms = frame_start_ms;
+        time
+    }
+
     /// Live viewport for committed content pixels. A compositor translation is
     /// equivalent to extra world pan for tile visibility/culling, while the real
     /// viewport remains unchanged for the canvas background and screen-space chrome.
@@ -523,13 +562,13 @@ impl RenderState {
         // order (paint reads decoded/laid-out/baked state) — the shared deadline is
         // what's new, the order is fixed by data deps.
         let frame_start_ms = clock.now_ms();
-        state.animation_frame_ms = frame_start_ms;
+        let animation_ms = state.sample_animation_time(frame_start_ms);
         let growth_changed = state.growth_inputs_pending;
         if growth_changed {
             state
                 .animation_player
                 .growth
-                .replace(&state.chrome.frame_growth, frame_start_ms);
+                .replace(&state.chrome.frame_growth, animation_ms);
             state.growth_inputs_pending = false;
         }
         if !state.chrome.frame_growth.tracks.is_empty() || growth_changed {
@@ -538,7 +577,7 @@ impl RenderState {
             ));
             let (pose_changed, finished) = state.animation_player.growth.sample(
                 &state.chrome.scene_reveals,
-                frame_start_ms,
+                animation_ms,
                 |row| {
                     let onscreen = |id| {
                         state
@@ -574,7 +613,7 @@ impl RenderState {
         if state.animation_instances_pending {
             state
                 .animation_player
-                .replace(&state.chrome.animations, frame_start_ms);
+                .replace(&state.chrome.animations, animation_ms);
             state.animation_instances_pending = false;
         }
 
@@ -1712,3 +1751,7 @@ mod frame_budget_tests {
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 #[path = "frame_lod_tests.rs"]
 mod lod_invalidation_tests;
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+#[path = "animation_time_tests_metal.rs"]
+mod animation_time_tests;

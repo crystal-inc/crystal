@@ -16,6 +16,7 @@ mod messages;
 pub use memory_experiment::{
     MemoryExperimentControl, MemoryExperimentError, MemoryExperimentEvidence,
 };
+mod present_clock;
 mod present_metrics;
 mod presentation;
 mod surface_reads;
