@@ -11,7 +11,24 @@ export interface ToastButton {
   variant?: 'primary' | 'link';
 }
 
-export type ToastPlacement = 'bottom-center' | 'bottom-right';
+/**
+ * `app` (default): the bottom-right corner, for what concerns the app.
+ * `canvas`: the top of the canvas, for what concerns the canvas; the app corner
+ * when no canvas is on screen.
+ */
+export type ToastPlacement = 'app' | 'canvas';
+
+let canvasToasters = 0;
+/** A mounted `CanvasToaster` registers itself; the returned function unregisters it. */
+export function registerCanvasToaster(): () => void {
+  canvasToasters += 1;
+  let registered = true;
+  return () => {
+    if (!registered) return;
+    registered = false;
+    canvasToasters -= 1;
+  };
+}
 
 export interface ToastOptions {
   /** Auto-dismiss delay in ms. `0`, negative, or non-finite → sticky (no auto-dismiss). Default 4000. */
@@ -42,7 +59,8 @@ export interface Toast {
 /** Show a notification; timers and dismissal are owned by Sonner. */
 export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
   const duration = opts.durationMs ?? 4000;
-  const placement = opts.placement ?? 'bottom-center';
+  const placement: ToastPlacement =
+    opts.placement === 'canvas' && canvasToasters > 0 ? 'canvas' : 'app';
   const severity = opts.severity ?? 'info';
   const id = sonnerToast.custom(
     (id) =>
@@ -61,7 +79,7 @@ export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
       duration: duration > 0 && Number.isFinite(duration) ? duration : Infinity,
       dismissible: false,
       style:
-        placement === 'bottom-right'
+        placement === 'app'
           ? { left: 'auto', right: 0, width: '100%' }
           : {
               left: '50%',

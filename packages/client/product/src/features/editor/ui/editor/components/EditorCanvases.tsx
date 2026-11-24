@@ -1,3 +1,4 @@
+import { CanvasToaster } from '@repo/ui-kit/feedback/Toaster';
 import {
   useCallback,
   useState,
@@ -195,6 +196,8 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
           className='absolute inset-0 overflow-hidden'
           style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
         />
+        {/* Notifications about the canvas, at its top, while it is shown. */}
+        {hidden || mainContent ? null : <CanvasToaster />}
       </div>
       {panes.side && editor ? (
         <div

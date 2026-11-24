@@ -36,7 +36,7 @@ it('shows one notice per version and replaces it for a newer one', async () => {
     'Update ready. Restart the app to use the new version.',
     {
       durationMs: 0,
-      placement: 'bottom-right',
+      placement: 'app',
       dismissible: true,
       button: {
         text: 'Restart now',

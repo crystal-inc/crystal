@@ -48,7 +48,7 @@ export function presentAppUpdates(updates: AppUpdatesHost): () => void {
     notice?.dismiss();
     notice = notify('Update ready. Restart the app to use the new version.', {
       durationMs: 0,
-      placement: 'bottom-right',
+      placement: 'app',
       dismissible: true,
       button: { text: 'Restart now', variant: 'primary', action: restart },
     });
