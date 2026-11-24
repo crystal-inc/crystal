@@ -274,6 +274,25 @@ it('takes the pinned distance out at every level up to the page', async () => {
   ).toEqual([]);
 });
 
+it('lets what paints nothing in the pinned distance move with it', async () => {
+  const ir = await convertWebLayersToSourceIR(
+    nestedScene([
+      // An empty, 1 px element at the bottom (a route announcer).
+      {
+        kind: 'frame',
+        name: 'announcer',
+        rect: { ...bounds, y: 1799, height: 1 },
+        children: [],
+      },
+    ]),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  expect(named(nodes, 'track').components.transform.height).toBe(600);
+  expect(named(nodes, 'announcer').components.transform.y).toBe(600);
+  expect(named(nodes, 'continuation').components.transform.y).toBe(1400);
+});
+
 it('keeps the page as captured when content sits in the pinned distance', async () => {
   const ir = await convertWebLayersToSourceIR(
     nestedScene([
