@@ -144,7 +144,7 @@ describe('ImportFromWebButton', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('shows a warning summary and waits for the user before navigating', async () => {
+  it('says details may differ, without the warnings, and waits before navigating', async () => {
     renderWebLayers.mockResolvedValue(
       captureResult(sampleTree, [
         {
@@ -161,11 +161,10 @@ describe('ImportFromWebButton', () => {
     );
     await typeAndImport('https://example.com');
 
-    // The summary appears with the count + the warning list...
     const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('Imported with 1 warning');
-    expect(status.textContent).toContain('Page was truncated.');
-    // ...and navigation has NOT happened yet — the user must see the warnings.
+    expect(status.textContent).toBe(
+      'Imported. A few details may look a little different from the original.',
+    );
     expect(onImported).not.toHaveBeenCalled();
 
     const user = userEvent.setup();
