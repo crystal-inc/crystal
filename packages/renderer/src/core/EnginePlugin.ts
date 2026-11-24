@@ -16,7 +16,10 @@ import type {
   TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
-import type { ArrivalStagingRead } from './arrivalStaging/types';
+import type {
+  ArrivalStagingRead,
+  LandingPort,
+} from './arrivalStaging/types';
 
 export interface Disposable {
   destroy(): void;
@@ -131,4 +134,6 @@ export interface SharedEngineContext {
    * Absent where no engine stages (tests, headless readers).
    */
   staging?: ArrivalStagingRead;
+  /** Writers open a landing here so a large write shows at once. */
+  landings?: LandingPort;
 }

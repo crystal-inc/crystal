@@ -617,6 +617,7 @@ export class RenderCoreCanvasEngine {
     // Keep the concrete shim reference the driver tears down in `destroy`.
     this.textEditing = this.context.textEditing;
     this.context.staging = this.graphBinding.staging;
+    this.context.landings = this.graphBinding.landings;
 
     const ctx = this.context;
 

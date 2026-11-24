@@ -18,6 +18,10 @@ import {
   getImageDimensions,
 } from '@repo/shared';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import {
+  LANDING_MIN_NODES,
+  PASTE_LANDING_LABEL,
+} from '../../core/arrivalStaging/ArrivalStaging';
 import type { CanvasStateProvider, InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { submitCanvasCommand } from '../submitCanvasCommand';
@@ -522,15 +526,35 @@ export class ClipboardHandler extends BaseInputHandler {
         !this.context.interactionTasks.isCurrent(generation)
       )
         return;
-      await state.commit(COMMIT_LABEL.internal, () => {
-        prepared.stageResources();
-        const newIds = pasteInternalClipboard(
-          { ...this.context, state },
-          prepared.items,
-          paste,
-        );
-        if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
-      });
+      // A large paste lands hidden and shows at once, under one label the
+      // product can tell the user about while it is being prepared.
+      const size = prepared.items.reduce(
+        (total, item) =>
+          total + (item.kind === 'subtree' ? item.nodes.length : 1),
+        0,
+      );
+      const landing =
+        size >= LANDING_MIN_NODES
+          ? this.context.landings?.beginLanding({
+              pageId: state.getActivePageId(),
+              label: PASTE_LANDING_LABEL,
+            })
+          : undefined;
+      try {
+        await state.commit(COMMIT_LABEL.internal, () => {
+          prepared.stageResources();
+          const newIds = pasteInternalClipboard(
+            { ...this.context, state },
+            prepared.items,
+            paste,
+          );
+          if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
+        });
+        landing?.end();
+      } catch (error) {
+        landing?.cancel();
+        throw error;
+      }
       return;
     }
     if (

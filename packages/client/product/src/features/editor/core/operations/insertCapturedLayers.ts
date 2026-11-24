@@ -1,3 +1,5 @@
+import { landOnCanvas } from './landing/landOnCanvas';
+import { findScenePage } from '../engine/scenePage';
 import {
   bindImageNodeAssets,
   validateSourceIR,
@@ -37,15 +39,25 @@ export async function insertCapturedLayers(
   const placementRootIds = new Set(page.rootIds);
   const roots = page.nodes.filter((node) => placementRootIds.has(node.id));
   const nodes = bindImageNodeAssets(movePageRootsTo(page, target));
-  await session.state.commit(INSERT_FROM_BROWSER_LABEL, (scene) => {
-    doc.stageBinaryResourcesForAtomic({
-      fonts: ir.fonts ?? [],
-      images: [...ir.assets]
-        .filter(([id]) => !doc.hasImage(id))
-        .map(([id, bytes]) => ({ id, bytes })),
+  const commit = () =>
+    session.state.commit(INSERT_FROM_BROWSER_LABEL, (scene) => {
+      doc.stageBinaryResourcesForAtomic({
+        fonts: ir.fonts ?? [],
+        images: [...ir.assets]
+          .filter(([id]) => !doc.hasImage(id))
+          .map(([id, bytes]) => ({ id, bytes })),
+      });
+      insertNodeForest(scene, nodes);
     });
-    insertNodeForest(scene, nodes);
-  });
+  // A large page lands hidden and shows at once; select and frame it then.
+  const pageId = findScenePage(doc, graph)?.id;
+  if (pageId) {
+    const { settled } = await landOnCanvas(
+      { pageId, label: INSERT_FROM_BROWSER_LABEL, engine: session.getEngine() },
+      commit,
+    );
+    await settled;
+  } else await commit();
   // The forest insert drops degenerate nodes; only what landed is selected.
   const rootIds = roots
     .map((node) => node.id)

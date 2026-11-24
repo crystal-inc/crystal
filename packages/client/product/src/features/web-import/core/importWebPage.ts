@@ -9,6 +9,7 @@
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
+import { landOnCanvas } from '@/features/editor/core/operations/landing/landOnCanvas';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
 import type {
@@ -174,10 +175,21 @@ async function fillFromWebPage(
             ),
           }
         : ir;
-    await finalizeSourceImport(opened.doc, placed, {
-      label: 'Import web page',
-      renamePages: false,
-    });
+    const pageId = opened.doc.getPages()[0]?.id;
+    const write = () =>
+      finalizeSourceImport(opened.doc, placed, {
+        label: 'Import web page',
+        renamePages: false,
+      });
+    // On the open canvas the page lands hidden and shows at once, so the
+    // import is done only when it is on screen.
+    if (pageId) {
+      const { settled } = await landOnCanvas(
+        { pageId, label: 'Import web page' },
+        write,
+      );
+      await settled;
+    } else await write();
   } finally {
     await opened.close();
   }
