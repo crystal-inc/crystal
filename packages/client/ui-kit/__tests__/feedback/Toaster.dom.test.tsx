@@ -1,7 +1,7 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Toaster } from '../../src/feedback/Toaster';
+import { CanvasToaster, Toaster } from '../../src/feedback/Toaster';
 import { notify, clearAllToasts } from '../../src/feedback/notify';
 
 afterEach(() => {
@@ -43,7 +43,6 @@ describe('<Toaster> + notify()', () => {
     act(() => {
       notify('Update ready', {
         durationMs: 0,
-        placement: 'bottom-right',
         dismissible: true,
         button: { text: 'Restart now', action },
       });
@@ -130,5 +129,32 @@ describe('<Toaster> + notify()', () => {
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(action).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByText('Undo?')).toBeNull());
+  });
+
+  it('shows a canvas notification at the top of a mounted canvas, else in the app corner', async () => {
+    const placeOf = async (text: string) =>
+      (await screen.findByText(text))
+        .closest('[data-sonner-toaster]')
+        ?.getAttribute('data-y-position');
+    const view = render(
+      <>
+        <Toaster />
+        <div style={{ position: 'relative' }}>
+          <CanvasToaster />
+        </div>
+      </>,
+    );
+    act(() => {
+      notify('About the canvas', { placement: 'canvas', durationMs: 0 });
+      notify('About the app', { placement: 'app', durationMs: 0 });
+    });
+    expect(await placeOf('About the canvas')).toBe('top');
+    expect(await placeOf('About the app')).toBe('bottom');
+
+    view.rerender(<Toaster />);
+    act(() => {
+      notify('No canvas on screen', { placement: 'canvas', durationMs: 0 });
+    });
+    expect(await placeOf('No canvas on screen')).toBe('bottom');
   });
 });

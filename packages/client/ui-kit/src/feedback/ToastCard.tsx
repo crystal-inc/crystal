@@ -10,7 +10,7 @@ import {
 } from './noticePresentation';
 
 export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
-  const corner = toast.placement === 'bottom-right';
+  const corner = toast.placement === 'app';
   const { icon: Icon, accent } = noticePresentation[toast.severity];
   const onAction = (): void => {
     if (toast.button?.action() !== false) sonnerToast.dismiss(toast.id);
