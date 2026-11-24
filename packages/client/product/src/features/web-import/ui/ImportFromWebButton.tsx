@@ -103,8 +103,9 @@ function AvailableImportFromWebButton({
     triggerRef,
   } = useImportWebPageMutation(location, origin, onImported, disabled);
   const error = failure ? captureErrorMessage(failure) : null;
+  // Closing abandons an import in flight: it never opens, and a capture that
+  // has not been saved yet creates no file.
   const handleClose = () => {
-    if (importing) return;
     discardPending();
     setOpen(false);
     setUrl('');
@@ -135,7 +136,6 @@ function AvailableImportFromWebButton({
         <DashboardDialog
           title='Import from website'
           description='Turn any live page into an editable design.'
-          busy={importing}
           onClose={handleClose}
         >
           <form
@@ -189,7 +189,6 @@ function AvailableImportFromWebButton({
             <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
               <button
                 type='button'
-                disabled={importing}
                 onClick={handleClose}
                 className={SURFACE_BUTTON_CLASS}
                 style={SURFACE_BUTTON_STYLE}
