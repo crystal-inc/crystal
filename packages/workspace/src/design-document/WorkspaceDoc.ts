@@ -420,6 +420,22 @@ const NO_PERSISTENCE_STATUS: WorkspaceWriteStatus = Object.freeze({
 });
 const docPool = createRefCountedPool<WorkspaceDoc>();
 
+/** See {@link WorkspaceDoc.continueAction}. */
+export interface ActionContinuation {
+  /** Write as the action, outside the action queue. */
+  write(fn: () => void): void;
+  /** Whether the action is still undoable, so a commit would join it. */
+  isLive(): boolean;
+  /**
+   * Join what was written to the action's undo entry. False when the action
+   * is no longer undoable: the writes stand outside history, and taking them
+   * back is the caller's.
+   */
+  commit(): boolean;
+  /** End without joining: what was written stays, outside history. */
+  discard(): void;
+}
+
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
@@ -529,6 +545,56 @@ export class WorkspaceDoc {
       'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',
     );
   };
+
+  /**
+   * Carry on the action `actionOrigin` committed, in the background: writes
+   * through `write` are authored like the action's own, never wait behind
+   * other actions, and on `commit` join its undo entry, so one undo takes the
+   * action and everything continued back. Other actions landing meanwhile
+   * keep entries of their own. With `holdOutbound`, peers get the
+   * continuation (and anything written meanwhile) as one update when it ends.
+   */
+  continueAction(
+    actionOrigin: LocalOrigin,
+    options: { readonly holdOutbound?: boolean } = {},
+  ): ActionContinuation {
+    const writeOrigin: LocalOrigin = Object.freeze({
+      kind: 'local',
+      label: actionOrigin.label,
+      host: this,
+    });
+    const history = this.undo.continueAction(actionOrigin, writeOrigin);
+    const releaseGeometry = this.registerAuthoredGeometryOrigin(writeOrigin);
+    const releaseOutbound = options.holdOutbound
+      ? this.holdOutboundForAtomic()
+      : null;
+    let open = true;
+    const close = () => {
+      if (!open) return false;
+      open = false;
+      releaseGeometry();
+      releaseOutbound?.();
+      return true;
+    };
+    return {
+      write: (fn) => {
+        if (!open) throw new Error('The continuation has ended');
+        if (this.compactDoc) this.compactDoc.transact(writeOrigin, fn);
+        else transact(this.ydoc, writeOrigin, fn);
+      },
+      isLive: () => open && history.isLive(),
+      commit: () => {
+        // The entry joins before peers hear of it.
+        const joined = history.commit();
+        close();
+        return joined;
+      },
+      discard: () => {
+        history.discard();
+        close();
+      },
+    };
+  }
 
   /** Mint an opaque receipt for the exact history item owned by `origin`. */
   createHistoryReceipt(origin: LocalOrigin): HistoryReceipt {
@@ -1260,7 +1326,11 @@ export class WorkspaceDoc {
       this.propertySourceDiagnostics,
     );
     this.componentRegistry = new ComponentRegistry();
-    this.nodePageIndex = new NodePageIndex(this.ydoc, () => this.getPages(), () => this._pageGroups.readGroups());
+    this.nodePageIndex = new NodePageIndex(
+      this.ydoc,
+      () => this.getPages(),
+      () => this._pageGroups.readGroups(),
+    );
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
     this._pages = new WorkspacePages(this, () => this.yPages);
@@ -1403,7 +1473,10 @@ export class WorkspaceDoc {
 
   /** A storage transaction or its observers can still be updating derived views. */
   get hasUnpublishedChanges(): boolean {
-    return hasUnpublishedTransactions(this.ydoc) || (this.compactDoc?.hasUnpublishedChanges ?? false);
+    return (
+      hasUnpublishedTransactions(this.ydoc) ||
+      (this.compactDoc?.hasUnpublishedChanges ?? false)
+    );
   }
 
   /**
@@ -1501,7 +1574,8 @@ export class WorkspaceDoc {
       if (purpose === 'recovery') {
         for (const [key, use] of references) {
           const bodyUse = use === 'linked' ? 'linked' : 'required';
-          if (this.isImportedImagePlaceholder(key, bodyUse)) placeholders.add(key);
+          if (this.isImportedImagePlaceholder(key, bodyUse))
+            placeholders.add(key);
         }
       }
       const missingOverrideImages: string[] = [];
@@ -1526,7 +1600,8 @@ export class WorkspaceDoc {
             continue;
           }
           if (
-            !held && purpose === 'recovery' &&
+            !held &&
+            purpose === 'recovery' &&
             (use === 'override-source' || placeholders.has(key))
           ) {
             missingOverrideImages.push(key);
@@ -1540,7 +1615,9 @@ export class WorkspaceDoc {
       return {
         snapshot: {
           ...snapshot,
-          update: compact ? encodeCompactWorkspaceCapture({ ...compact, resources }) : resources,
+          update: compact
+            ? encodeCompactWorkspaceCapture({ ...compact, resources })
+            : resources,
         },
         missingOverrideImages,
       };
@@ -1605,10 +1682,16 @@ export class WorkspaceDoc {
   getPageBySceneGraph(graph: object | null): WorkspacePage | undefined {
     if (graph === null) return undefined;
     const known = this.pageByGraph.get(graph);
-    if (known && this.getPage(known.id) === known && known.isSceneGraphLoaded && known.sceneGraph === graph)
+    if (
+      known &&
+      this.getPage(known.id) === known &&
+      known.isSceneGraphLoaded &&
+      known.sceneGraph === graph
+    )
       return known;
     const page = this.getPages().find(
-      (candidate) => candidate.isSceneGraphLoaded && candidate.sceneGraph === graph,
+      (candidate) =>
+        candidate.isSceneGraphLoaded && candidate.sceneGraph === graph,
     );
     if (page) this.pageByGraph.set(graph, page);
     return page;
@@ -2062,11 +2145,15 @@ export class WorkspaceDoc {
   }
 
   /** Remember only omissions witnessed in the source archive. These resource facts outlive undo. */
-  recordImportedImagePlaceholders(keys: Iterable<string>, use: ImageBodyUse): void {
+  recordImportedImagePlaceholders(
+    keys: Iterable<string>,
+    use: ImageBodyUse,
+  ): void {
     const compact = this.compactDoc;
     const fields = [...keys]
-      .filter((key) =>
-        !this.hasImage(key) && !this.isImportedImagePlaceholder(key, use),
+      .filter(
+        (key) =>
+          !this.hasImage(key) && !this.isImportedImagePlaceholder(key, use),
       )
       .map((key) => importedImagePlaceholderField(key, use));
     if (!fields.length) return;
@@ -2085,9 +2172,11 @@ export class WorkspaceDoc {
   isImportedImagePlaceholder(key: string, use: ImageBodyUse): boolean {
     if (this.yImages.has(key)) return false;
     const field = importedImagePlaceholderField(key, use);
-    return (this.compactDoc
-      ? this.compactDoc.get('meta', COMPACT_META_ENTITY, field)
-      : this.yMeta.get(field)) === true;
+    return (
+      (this.compactDoc
+        ? this.compactDoc.get('meta', COMPACT_META_ENTITY, field)
+        : this.yMeta.get(field)) === true
+    );
   }
 
   /**
@@ -2107,8 +2196,12 @@ export class WorkspaceDoc {
   }
 
   /** Restoring a known placeholder leaves a durable body reference so subsequent loss is detected. */
-  private imageRegistryEntry(key: string, bytes: Uint8Array): Uint8Array | null {
-    if (this.imageStore === null || !isStoredImageKey(key)) return bytes.slice();
+  private imageRegistryEntry(
+    key: string,
+    bytes: Uint8Array,
+  ): Uint8Array | null {
+    if (this.imageStore === null || !isStoredImageKey(key))
+      return bytes.slice();
     this.imageStore.put(key, bytes.slice());
     return this.isImportedImagePlaceholder(key, 'required')
       ? encodeStoredImageRef(key)
@@ -2522,7 +2615,9 @@ export class WorkspaceDoc {
       // What undo may bring back stays collectable only once history lets go.
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
-        return kind === 'tracked' || kind === 'history';
+        return (
+          kind === 'tracked' || kind === 'history' || kind === 'continuation'
+        );
       },
       onError: (error) => undo.noteHistoryCaptureFailure(error),
     });
@@ -2837,7 +2932,9 @@ export class WorkspaceDoc {
         undo.recordHistoryBatch(batch, kindOf(transaction)),
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
-        return kind === 'tracked' || kind === 'history';
+        return (
+          kind === 'tracked' || kind === 'history' || kind === 'continuation'
+        );
       },
       onError: (error) => undo.noteHistoryCaptureFailure(error),
     });
