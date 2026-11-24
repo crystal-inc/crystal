@@ -297,6 +297,7 @@ impl RenderHost {
         let join = std::thread::Builder::new()
             .name("render-core".to_string())
             .spawn(move || {
+                super::thread_priority::mark_render_thread();
                 let Some(built) = build() else {
                     let _ = ready_tx.send(Err(SpawnError));
                     return;
