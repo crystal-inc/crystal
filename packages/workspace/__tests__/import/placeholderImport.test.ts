@@ -90,7 +90,9 @@ describe('placeholder import', () => {
     expect(graph.getNode(frame!)!.name).toBe('example.com');
 
     let turns = 0;
-    await place(job, slices(async () => {
+    await place(
+      job,
+      slices(async () => {
         // The user moves the frame mid-write; the edit is not held back.
         if (++turns !== 4) return;
         await doc.atomic('Move', () =>
@@ -148,12 +150,30 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it('holds peers back only from the first content write to the reveal', async () => {
+    const { doc, page } = await open();
+    // The Yjs sender's hold; a compact document batches on its own.
+    if (doc.backend !== 'yjs') return doc.destroy();
+    const job = await begin(doc, page.id);
+    // While the page is captured, edits go out as usual.
+    expect(doc.outboundHeld).toBe(false);
+    await job.place(ir(), slices());
+    expect(doc.outboundHeld).toBe(false);
+    await job.write(slices());
+    expect(doc.outboundHeld).toBe(true);
+    job.reveal();
+    expect(doc.outboundHeld).toBe(false);
+    await doc.destroy();
+  });
+
   it('is abandoned when the user deletes the frame, and cleans up', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
     const [frame] = job.placeholderIds();
     await expect(
-      place(job, slices(() =>
+      place(
+        job,
+        slices(() =>
           doc.atomic('Delete', () => graph.removeNode(frame!)).then(() => {}),
         ),
       ),
@@ -173,7 +193,9 @@ describe('placeholder import', () => {
     const [frame] = job.placeholderIds();
     let undone = false;
     await expect(
-      place(job, slices(async () => {
+      place(
+        job,
+        slices(async () => {
           if (undone) return;
           undone = true;
           await doc.undo.undoAsync();
