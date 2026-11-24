@@ -156,12 +156,18 @@ export class StagedGeometryRun {
 
   private *run(): Generator<void, StagedRunStatus, void> {
     this.read = new PinnedGeometryRead(this.host.createRead(), this.members);
+    let deferred = false;
     const result = yield* this.host.project(
       this.read,
-      { ...this.host.projectionOptions(), scopeIds: this.order },
+      {
+        ...this.host.projectionOptions(),
+        scopeIds: this.order,
+        // Geometry read from an unanswered measurement is not published.
+        onDeferredOutput: () => (deferred = true),
+      },
       this.pause,
     );
-    if (result.diagnostics.length > 0) return 'fallback';
+    if (deferred || result.diagnostics.length > 0) return 'fallback';
     const writes: [string, LocalSceneComponentPatch][] = [];
     for (const [id, patch] of result.patches) {
       if (this.pause()) yield;

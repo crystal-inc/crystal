@@ -28,7 +28,7 @@ export const LANDING_BUDGET_MS = 5;
 /** The same while a gesture is in flight: the gesture keeps the frame. */
 export const LANDING_GESTURE_BUDGET_MS = 1.5;
 /** TypeScript time a frame may spend preparing a landing's geometry. */
-export const LANDING_GEOMETRY_BUDGET_MS = 8;
+export const LANDING_GEOMETRY_BUDGET_MS = 6;
 /** Restarts (a member changed mid-way) before the ordinary path takes over. */
 export const LANDING_MAX_GEOMETRY_RESTARTS = 8;
 /** Frames a reveal waits for geometry still owed (text measurement) at most. */
@@ -95,6 +95,10 @@ interface Landing {
   admittedFrame: number;
   /** The frame its geometry was ready (prepared or handed to the systems). */
   geometryFrame: number | null;
+  /** The last frame a member changed: geometry starts on a quiet frame. */
+  changedFrame: number;
+  /** Whether the geometry owner was asked since the last (re)start. */
+  geometryStarted: boolean;
   geometryRestarts: number;
   waitFrames: number;
   done: number;
@@ -187,8 +191,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   needsFrames(): boolean {
     return this.landings.some(
       (landing) =>
-        landing.cancelRequested ||
-        (landing.ended && landing.roots.size > 0),
+        landing.cancelRequested || (landing.ended && landing.roots.size > 0),
     );
   }
 
@@ -204,9 +207,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (graph === null) return flags;
     const dirty = flags as MutableDirty;
     let touched = false;
-    if (this.memberOf.size > 0) touched = this.maintain(graph, dirty) || touched;
+    if (this.memberOf.size > 0)
+      touched = this.maintain(graph, dirty) || touched;
     touched = this.detect(graph, dirty) || touched;
-    const cancelled = this.landings.filter((landing) => landing.cancelRequested);
+    const cancelled = this.landings.filter(
+      (landing) => landing.cancelRequested,
+    );
     if (cancelled.length > 0) {
       this.release(new Set(cancelled), dirty, 'cancelled');
       touched = true;
@@ -223,12 +229,13 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         ? LANDING_GESTURE_BUDGET_MS
         : LANDING_GEOMETRY_BUDGET_MS);
     for (const landing of this.landings) {
-      if (
-        !landing.ended ||
-        landing.geometryFrame !== null ||
-        this.frame <= landing.admittedFrame
-      )
+      // A landing still changing (a peer publishing its geometry, say) is
+      // prepared once it holds still, not restarted on every frame.
+      if (!landing.ended || landing.geometryFrame !== null) continue;
+      if (this.frame <= landing.changedFrame) {
+        this.host.requestFrame();
         continue;
+      }
       const status =
         geometry === null ||
         landing.geometryRestarts > LANDING_MAX_GEOMETRY_RESTARTS
@@ -236,11 +243,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
           : performance.now() >= deadline
             ? 'more'
             : geometry.step(
-              landing.id,
-              [...landing.roots],
-              landing.members,
-              deadline,
-            );
+                landing.id,
+                [...landing.roots],
+                landing.members,
+                deadline,
+              );
+      landing.geometryStarted = status === 'more';
       if (status === 'more') this.host.requestFrame();
       else if (status === 'done') {
         landing.geometryFrame = this.frame;
@@ -357,7 +365,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
 
   beginLanding(options: BeginLandingOptions): LandingHandle {
     const active = this.host.getActivePageId();
-    const landing = this.createLanding('explicit', options.label, options.pageId);
+    const landing = this.createLanding(
+      'explicit',
+      options.label,
+      options.pageId,
+    );
     if (active === null || options.pageId !== active) {
       // No canvas shows that page: nothing to stage.
       landing.ended = true;
@@ -439,6 +451,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       const node = graph.getNode(id);
       if (landing !== undefined) {
         if (node === undefined) {
+          landing.changedFrame = this.frame;
+          landing.geometryStarted = false;
           this.host.getGeometry?.()?.restart(landing.id);
           this.memberOf.delete(id);
           landing.members.delete(id);
@@ -548,6 +562,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       this.landings.push(landing);
     }
     landing.admittedFrame = this.frame;
+    landing.changedFrame = this.frame;
     for (const { root, members } of admitted) {
       landing.roots.add(root);
       landing.pending.push(root);
@@ -578,13 +593,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (landing === undefined) continue;
       const echo = geometry?.isOwnEcho(id) === true;
       if (landing.geometryFrame !== null && !echo) continue;
-      if (
-        !echo &&
-        geometry !== null &&
-        landing.ended &&
-        this.frame > landing.admittedFrame
-      )
-        restarted.add(landing);
+      if (!echo) {
+        landing.changedFrame = this.frame;
+        if (geometry !== null && landing.geometryStarted)
+          restarted.add(landing);
+      }
       dirty.nodes.delete(id);
       dirty.nodeTouches.delete(id);
       dirty.transformPositionOnly?.delete(id);
@@ -595,15 +608,23 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return diverted ?? EMPTY_IDS;
   }
 
-  private restartGeometry(landing: Landing, geometry: StagedGeometryPort): void {
+  private restartGeometry(
+    landing: Landing,
+    geometry: StagedGeometryPort,
+  ): void {
     // A landing edited on every frame never settles: past the limit the
     // ordinary path takes it (see `admit`).
     landing.geometryRestarts += 1;
+    landing.geometryStarted = false;
     geometry.restart(landing.id);
   }
 
   /** Hand a landing's members to the systems as full updates, once. */
-  private inject(graph: StagingGraph, landing: Landing, dirty: MutableDirty): void {
+  private inject(
+    graph: StagingGraph,
+    landing: Landing,
+    dirty: MutableDirty,
+  ): void {
     landing.geometryFrame = this.frame;
     for (const id of subtreeOrder(graph, landing.roots, landing)) {
       dirty.nodes.add(id);
@@ -717,6 +738,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       outcome: 'revealed',
       admittedFrame: this.frame,
       geometryFrame: null,
+      changedFrame: this.frame,
+      geometryStarted: false,
       geometryRestarts: 0,
       waitFrames: 0,
       done: 0,
@@ -818,7 +841,9 @@ export function stageableSubtree(
       seen.add(ancestor.id);
       if (hasComponent(ancestor, 'componentSet')) return null;
       ancestor =
-        ancestor.parentId === null ? undefined : graph.getNode(ancestor.parentId);
+        ancestor.parentId === null
+          ? undefined
+          : graph.getNode(ancestor.parentId);
     }
   }
   const members: string[] = [];
