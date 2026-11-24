@@ -403,13 +403,13 @@ impl RenderState {
             self.variant_bounds.get_mut().advance_scene(previous_scene, &self.pool, &dirty_variants);
         }
         self.validate_translation_after_scene_delta();
-        // One paint projection supplies both canonical membership and
-        // invalidation at every cached bake factor. Reusing bounds here avoids
-        // repeating the hierarchy and text/effect extent derivation.
         // Hold the screen before the tiles it reveals start re-baking in place.
         if reveals_hidden_content(&self.pool, &applied) {
             self.hold_screen_for_reveal();
         }
+        // One paint projection supplies both canonical membership and
+        // invalidation at every cached bake factor. Reusing bounds here avoids
+        // repeating the hierarchy and text/effect extent derivation.
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
         // A node that moved out of, or was removed from, under a program
         // effect changed that effect's input: re-project the effect's node.
