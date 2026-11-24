@@ -31,19 +31,66 @@ export function insertNodeForest(
   nodes: readonly BaseNode[],
   parentId?: string,
 ): void {
-  // Degenerate leaves (zero-size geometry, empty text, …) are dropped before
-  // they are written, by the same rule `maybeCleanupNode` applies: only a node
-  // with no children in the forest goes, so a container keeps its content.
-  // Deciding from the values in hand spares a read-back of every node inside
-  // the open transaction.
+  const kept = keptNodes(nodes);
+  scene.batchUpdate(() => {
+    for (const node of kept) addForestNode(scene, node, parentId);
+  });
+}
+
+/** How a long forest write gives the thread back between its slices. */
+export interface ForestInsertSlices {
+  /** Time one slice may write before it yields, in ms. */
+  readonly budgetMs: number;
+  /** Resolves when the host has had its turn (a frame, a task). */
+  readonly yield: () => Promise<void>;
+}
+
+/**
+ * The same forest written in slices, each under `budgetMs`, yielding between
+ * them. Called inside one document action, it stays one undo step and one
+ * outbound update; the result equals `insertNodeForest`.
+ */
+export async function insertNodeForestInSlices(
+  scene: SceneGraphLike,
+  nodes: readonly BaseNode[],
+  slices: ForestInsertSlices,
+  parentId?: string,
+): Promise<void> {
+  const kept = keptNodes(nodes);
+  let next = 0;
+  while (next < kept.length) {
+    const started = performance.now();
+    scene.batchUpdate(() => {
+      // At least one node per slice, so a slow node never stalls the loop.
+      do addForestNode(scene, kept[next++]!, parentId);
+      while (
+        next < kept.length &&
+        performance.now() - started < slices.budgetMs
+      );
+    });
+    if (next < kept.length) await slices.yield();
+  }
+}
+
+/**
+ * Degenerate leaves (zero-size geometry, empty text, …) are dropped before
+ * they are written, by the same rule `maybeCleanupNode` applies: only a node
+ * with no children in the forest goes, so a container keeps its content.
+ */
+function keptNodes(nodes: readonly BaseNode[]): BaseNode[] {
   const parents = new Set<string>();
   for (const node of nodes) if (node.parentId) parents.add(node.parentId);
-  scene.batchUpdate(() => {
-    for (const node of nodes) {
-      if (!parents.has(node.id) && shouldCleanupNode(node)) continue;
-      scene.addNode(node, node.parentId ?? parentId ?? null, undefined, {
-        preserveFractionalTransform: true,
-      });
-    }
+  return nodes.filter(
+    (node) => parents.has(node.id) || !shouldCleanupNode(node),
+  );
+}
+
+function addForestNode(
+  scene: SceneGraphLike,
+  node: BaseNode,
+  parentId: string | undefined,
+): void {
+  scene.addNode(node, node.parentId ?? parentId ?? null, undefined, {
+    preserveFractionalTransform: true,
   });
 }

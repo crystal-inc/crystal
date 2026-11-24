@@ -55,7 +55,11 @@ import {
   type SourceImportIR,
   type SourceIRProblem,
 } from '@repo/engine/import';
-import { insertNodeForest } from '../operations/insertNodeForest';
+import {
+  insertNodeForest,
+  insertNodeForestInSlices,
+  type ForestInsertSlices,
+} from '../operations/insertNodeForest';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
@@ -99,6 +103,11 @@ export interface FinalizeSourceImportOptions {
    * pages it imports into, for an import into a file someone already works in.
    */
   readonly renamePages?: boolean;
+  /**
+   * Write the nodes in slices that yield between them, so a large import
+   * never holds the thread. Still one action: one undo step, one update out.
+   */
+  readonly slices?: ForestInsertSlices;
 }
 
 export interface FinalizeSourceImportResult {
@@ -131,11 +140,10 @@ export async function finalizeSourceImport(
 
   const rootIdsByPage = new Map<string, readonly string[]>();
 
-  // One labeled action through the sanctioned runner. The body is synchronous,
-  // so every write (asset stage, node insert, page rename) lands in a single Yjs
-  // transaction under the action origin → one undo step.
+  // One labeled action through the sanctioned runner → one undo step, also
+  // when the node writes are sliced across turns of the thread.
   const runner = new WorkspaceActionRunner(doc, { ownerId: 'source-import' });
-  const outcome = await runner.run(options.label, (mutation) => {
+  const outcome = await runner.run(options.label, async (mutation) => {
     // 2. Stage assets content-addressed; dedup — skip a hash already registered.
     doc.stageBinaryResourcesForAtomic({
       fonts: ir.fonts ?? [],
@@ -149,7 +157,14 @@ export async function finalizeSourceImport(
     for (let i = 0; i < ir.pages.length; i += 1) {
       const irPage = ir.pages[i]!;
       const pageId = pageIds[i]!;
-      insertNodeForest(mutation.scene(pageId), bindImageNodeAssets(irPage));
+      const nodes = bindImageNodeAssets(irPage);
+      if (options.slices)
+        await insertNodeForestInSlices(
+          mutation.scene(pageId),
+          nodes,
+          options.slices,
+        );
+      else insertNodeForest(mutation.scene(pageId), nodes);
       if (options.renamePages !== false)
         doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
@@ -166,4 +181,3 @@ export async function finalizeSourceImport(
 
   return { warnings: ir.warnings, rootIdsByPage };
 }
-
