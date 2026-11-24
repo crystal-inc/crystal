@@ -95,7 +95,6 @@ import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame
 import { useCanvasChromeRightInset } from '@/features/editor/core/hooks/useCanvasChromeRightInset';
 import { TopBarResources } from './TopBarResources';
 import { TopBarImportStatus } from './TopBarImportStatus';
-import { TopBarSyncStatus } from './TopBarSyncStatus';
 import { Collaborators } from '@/features/editor/core/workspace/collaboration/Collaborators';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
@@ -573,7 +572,7 @@ function PrimaryEditorBody({
                           the page strip uses the remaining titlebar space. */}
                         <Collaborators />
                         <TopBarImportStatus />
-                        <TopBarSyncStatus />
+                        {/* TODO(hosted): the sync status lived here; see useWorkspaceSyncStatus.ts. */}
                         <div
                           className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
                           data-editor-chrome-enter='top'
