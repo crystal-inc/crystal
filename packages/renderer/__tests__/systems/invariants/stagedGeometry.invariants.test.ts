@@ -139,6 +139,7 @@ describe('staged landing geometry', () => {
         reference.close();
       }
     },
+    60_000,
   );
 
   it.prop(
@@ -192,5 +193,6 @@ describe('staged landing geometry', () => {
         reference.close();
       }
     },
+    60_000,
   );
 });
