@@ -10,6 +10,8 @@ import type { SceneChangeSource, SceneGraph } from '@repo/engine/scene';
 import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
 import type { DirtyFlags } from '../../../src/types';
 import { drain, fixture } from './_fixedFreeGeometryFixture';
+import { createStagingHarness } from '../../core/arrivalStaging/_stagingHarness';
+import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
 
 /**
  * A landing's geometry prepared in suspended steps (`core/arrivalStaging`)
@@ -139,12 +141,9 @@ function settle(f: ReturnType<typeof owner>, first: DirtyFlags): void {
 }
 
 describe('staged landing geometry', () => {
-  it.prop([spec(4), fc.integer({ min: 0, max: 3 })], {
-    seed: 20261124,
-    numRuns: 120,
-  })(
+  it.prop([spec(4)], { seed: 20261124, numRuns: 120 })(
     'settles a suspended landing exactly as the ordinary path settles it',
-    (root, slack) => {
+    (root) => {
       const staged = owner();
       const reference = owner();
       try {
@@ -154,10 +153,10 @@ describe('staged landing geometry', () => {
         const members = arrive(staged.graph, root);
         drain(staged.graph); // staging keeps the arrival from the systems
         const port = staged.system.stagedGeometry;
+        // A deadline already past suspends at every pause point.
         let status = port.step(1, ['r'], new Set(members), 0);
         for (let i = 0; status === 'more' && i < 100_000; i += 1)
-          // A deadline already past suspends at every pause point.
-          status = port.step(1, ['r'], new Set(members), slack - 1);
+          status = port.step(1, ['r'], new Set(members), 0);
         if (status === 'fallback') {
           const dirty = drain(staged.graph);
           for (const id of members) dirty.nodes.add(id);
@@ -171,6 +170,59 @@ describe('staged landing geometry', () => {
         expect(canonical(staged.graph)).toEqual(canonical(reference.graph));
         expect(effective(staged)).toEqual(effective(reference));
       } finally {
+        staged.close();
+        reference.close();
+      }
+    },
+  );
+
+  it.prop(
+    [
+      spec(4),
+      fc.integer({ min: 1, max: 40 }),
+      fc.option(
+        fc.record({
+          frame: fc.nat(12),
+          x: fc.integer({ min: -50, max: 50 }),
+        }),
+      ),
+    ],
+    { seed: 20261125, numRuns: 80 },
+  )(
+    'lands through staging on the mirror and document a one-shot insert gives',
+    (root, sliceNodes, edit) => {
+      const staged = owner();
+      const reference = owner();
+      const harness = createStagingHarness(staged.graph, {
+        threshold: 1,
+        sliceNodes,
+        host: { getGeometry: () => staged.system.stagedGeometry },
+        onSystems: (flags) => staged.system.update(flags),
+      });
+      try {
+        arrive(staged.graph, root);
+        arrive(reference.graph, root);
+        settle(reference, drain(reference.graph));
+        // The root's place is authored whenever it is written: an edit lands
+        // the same mid-landing (restarting its geometry) as after it.
+        for (let frame = 0; frame < 2000; frame += 1) {
+          if (edit && frame === edit.frame) {
+            for (const f of [staged, reference])
+              f.graph.updateComponent('r', 'transform', { x: edit.x });
+            settle(reference, drain(reference.graph));
+          }
+          harness.frame();
+          if (frame > (edit?.frame ?? 0) && !harness.staging.hasLandings())
+            break;
+        }
+        harness.settle();
+        expect(harness.staging.hasLandings()).toBe(false);
+        expect(canonical(staged.graph)).toEqual(canonical(reference.graph));
+        expect(
+          canonicalDump(harness.pool, harness.serializer, staged.graph),
+        ).toEqual(fullBulkDump(staged.graph));
+      } finally {
+        harness.dispose();
         staged.close();
         reference.close();
       }
