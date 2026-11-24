@@ -19,6 +19,10 @@ import type {
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { movePageRootsTo } from '@/features/editor/core/operations/placement/movePageRootsTo';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
+import {
+  containerIds,
+  insertCollapsed,
+} from '@/features/editor/core/layers/arrivingCollapsed';
 import { runWebImportJob } from './webImportJobs';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
@@ -174,10 +178,14 @@ async function fillFromWebPage(
             ),
           }
         : ir;
-    await finalizeSourceImport(opened.doc, placed, {
-      label: 'Import web page',
-      renamePages: false,
-    });
+    await insertCollapsed(
+      placed.pages.flatMap((each) => [...containerIds(each.nodes)]),
+      () =>
+        finalizeSourceImport(opened.doc, placed, {
+          label: 'Import web page',
+          renamePages: false,
+        }),
+    );
   } finally {
     await opened.close();
   }
