@@ -91,6 +91,23 @@ export class SpatialIndex {
     this.tree.load(items);
   }
 
+  /**
+   * Insert or replace many entries at once, keeping every other one. RBush
+   * bulk-builds the batch into one subtree and grafts it, rather than
+   * splitting nodes once per entry as {@link insert} would.
+   */
+  insertMany(entries: Iterable<readonly [string, Bounds]>): void {
+    const items: SpatialItem[] = [];
+    for (const [id, bounds] of entries) {
+      const existing = this.items.get(id);
+      if (existing) this.tree.remove(existing);
+      const item = toItem(id, bounds);
+      this.items.set(id, item);
+      items.push(item);
+    }
+    this.tree.load(items);
+  }
+
   /** Ids whose AABB intersects `rect`. */
   search(rect: Bounds): string[] {
     const box = {

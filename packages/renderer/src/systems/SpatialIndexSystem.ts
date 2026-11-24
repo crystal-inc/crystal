@@ -586,13 +586,17 @@ export class SpatialIndexSystem implements EngineSystem {
         [...prepared.anchors].some(([id, node]) => graph.getNode(id) !== node)
       )
         return false;
+      const boxes: [string, Bounds][] = [];
+      const targets: [string, Bounds][] = [];
       for (const id of prepared.order) {
         if (graph.getNode(id) === undefined) continue;
-        this.context.spatialIndex.update(id, prepared.bounds.get(id)!);
+        boxes.push([id, prepared.bounds.get(id)!]);
         const insertion = prepared.insertion.get(id) ?? null;
         if (insertion === null) this.context.insertionIndex.remove(id);
-        else this.context.insertionIndex.update(id, insertion);
+        else targets.push([id, insertion]);
       }
+      this.context.spatialIndex.insertMany(boxes);
+      this.context.insertionIndex.insertMany(targets);
       return true;
     }
     return false;

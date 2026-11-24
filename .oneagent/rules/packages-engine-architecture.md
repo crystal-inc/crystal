@@ -1041,6 +1041,7 @@ index.insert(id, bounds)              // add (replaces if id exists)
 index.update(id, bounds)              // remove-by-ref + reinsert (no equals scan)
 index.remove(id)                      // no-op if untracked
 index.bulkLoad(entries)               // clear + RBush bulk-load (better-balanced tree)
+index.insertMany(entries)             // add/replace a batch: one bulk-built subtree, others kept
 index.search(rect): string[]          // ids whose AABB intersects rect
 index.has(id): boolean
 index.clear()

@@ -80,11 +80,6 @@ export interface GeometryProjectionOptions {
   readonly settledPatches?: ReadonlyMap<string, LocalSceneComponentPatch>;
   /** Opt-in causal output evaluation; absent for authored previews. */
   readonly outputTracking?: GeometryOutputTracking;
-  /**
-   * Without `outputTracking`: told of every node whose output a stage could
-   * not settle (a text measurement without an answer yet).
-   */
-  readonly onDeferredOutput?: (nodeId: string) => void;
   readonly invalidatedIds?: readonly string[];
   /**
    * Solve exactly these nodes, reading every other node as it stands. For a
