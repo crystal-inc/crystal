@@ -127,6 +127,8 @@ export async function finalizeSourceImport(
   const validation = validateSourceIR(ir);
   if (!validation.ok)
     throw new SourceImportValidationError(validation.problems);
+  // Validation and the write each take a turn of their own when sliced.
+  await options.slices?.yield();
 
   // Map IR pages to doc pages positionally. Allocation is OUTSIDE the atomic (see
   // the "Pages" note above — the page-registry observer only registers a new page
@@ -151,6 +153,7 @@ export async function finalizeSourceImport(
         .filter(([id]) => !doc.hasImage(id))
         .map(([id, bytes]) => ({ id, bytes })),
     });
+    await options.slices?.yield();
 
     // 3. Insert each page's nodes (parents-first is a validated invariant → no
     //    re-sort) and name the page after its IR meta.
