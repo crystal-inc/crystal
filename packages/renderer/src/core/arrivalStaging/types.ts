@@ -75,6 +75,26 @@ export interface ArrivalStagingRead {
   readonly revision: number;
   /** Members of a landing that just revealed, roots first. */
   onRevealed(listener: (rootIds: readonly string[]) => void): () => void;
+  /** Work a landing's reveal needs, done ahead in bounded steps. */
+  addPreparer(preparer: LandingPreparer): () => void;
+}
+
+/**
+ * Prepares, off-screen and in deadline-bounded steps, what a consumer would
+ * otherwise do for a whole landing in its reveal frame. A landing reveals
+ * once every preparer answered ready for it.
+ */
+export interface LandingPreparer {
+  /** True once the landing is prepared (a later step may be asked again). */
+  prepare(
+    landingId: number,
+    roots: readonly string[],
+    members: ReadonlySet<string>,
+    deadline: number,
+  ): boolean;
+  /** This frame's changes: drop what they make stale. */
+  noteChanges(ids: ReadonlySet<string>): void;
+  release(landingId: number): void;
 }
 
 /** What one step of a landing's off-screen geometry left. */
@@ -98,6 +118,6 @@ export interface StagedGeometryPort {
   restart(landingId: number): void;
   /** Forget the landing (revealed, cancelled or released). */
   release(landingId: number): void;
-  /** Whether a member's only change is the landing's own publication. */
+  /** Whether a member is as the landing's geometry read or published it. */
   isOwnEcho(id: string): boolean;
 }

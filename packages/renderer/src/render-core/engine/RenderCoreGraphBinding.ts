@@ -39,6 +39,7 @@ import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/text
 import type { RenderCoreHost } from '../RenderCoreHost';
 import type { WakeSource } from '../readback/renderCoreFrameMetrics';
 import { ArrivalStaging } from '../../core/arrivalStaging/ArrivalStaging';
+import { componentSourceConsumers } from '../../systems/sceneGeometry/componentSourceConsumers';
 import type {
   LandingPort,
   StagedGeometryPort,
@@ -328,6 +329,19 @@ export class RenderCoreGraphBinding {
         this.context?.presence.getLocalPresence() != null,
       isGeometrySettled: () => this.host.isGeometrySettled?.() ?? true,
       getGeometry: () => this.host.stagedGeometry?.() ?? null,
+      getComponentConsumers: (setIds) => {
+        const graph = this.graph;
+        const state = this.context?.state;
+        if (!graph || !state) return [];
+        return componentSourceConsumers(
+          {
+            pageId: state.getActivePageId(),
+            graph,
+            components: state.getComponentIndex(),
+          },
+          setIds,
+        );
+      },
       requestFrame: () => {
         if (!this.host.isDestroyed()) this.host.requestSceneStreamFrame();
       },
