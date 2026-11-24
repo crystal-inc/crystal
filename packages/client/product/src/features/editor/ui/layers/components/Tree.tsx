@@ -14,6 +14,7 @@ import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayersContext } from '../context/LayersContext';
 import { useLayerDrag } from '../hooks/useLayerDrag';
+import { useStagedLayers } from '../hooks/useStagedLayers';
 import { useRevealSelection } from '../hooks/useRevealSelection';
 import { useLayerTreeProjector } from '../hooks/useLayerTreeProjector';
 import { LayersDragRow } from './DragRow';
@@ -81,11 +82,19 @@ function LayersTreeContent({
     getRowRoot,
   );
 
+  const staged = useStagedLayers();
   const flatItems = useMemo(
-    () => projector.project(rootIds, collapsedKeys),
+    () => {
+      const items = projector.project(rootIds, collapsedKeys);
+      // A landing's new rows appear with it on the canvas; its containers
+      // arrive collapsed, so their own rows are the only ones to leave out.
+      return items.some((item) => staged.isStaged(item.node.id))
+        ? items.filter((item) => !staged.isStaged(item.node.id))
+        : items;
+    },
     // `revision` names the projector's invalidations; rootIds is reference-stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projector, revision, rootIds, collapsedKeys],
+    [projector, revision, rootIds, collapsedKeys, staged.version],
   );
 
   // The tree owns its own scrolling so the virtualizer has a viewport it can
