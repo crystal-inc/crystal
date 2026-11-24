@@ -17,7 +17,7 @@ const placeOf = (text: string) =>
     .closest('[data-sonner-toaster]')
     ?.getAttribute('data-y-position');
 
-it('shows the import on the canvas, offers a retry when it fails, and goes away when done', async () => {
+it('says nothing while the import runs, offers a retry on the canvas when it fails', async () => {
   const { doc, user } = await renderWithDoc(
     <>
       <Toaster />
@@ -43,11 +43,10 @@ it('shows the import on the canvas, offers a retry when it fails, and goes away 
   await screen.findByText('Import failed');
   expect(placeOf('Import failed')).toBe('top');
   await user.click(screen.getByRole('button', { name: 'Retry import' }));
-  await screen.findByText('Importing website…');
-  expect(placeOf('Importing website…')).toBe('top');
+  // The frame's skeleton shows the import running; no toast does.
+  await waitFor(() => expect(screen.queryByText('Import failed')).toBeNull());
+  expect(screen.queryByText('Importing website…')).toBeNull();
 
   await act(async () => succeed());
-  await waitFor(() =>
-    expect(screen.queryByText('Importing website…')).toBeNull(),
-  );
+  expect(screen.queryByText('Import failed')).toBeNull();
 });
