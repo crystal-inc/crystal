@@ -1,6 +1,4 @@
 import { hostedCreatedWorkspaceFixture } from '../../workspace-catalog/_hostedCreatedWorkspace';
-import { createNode } from '@repo/engine/nodes';
-import { PLACE_RIGHT_GAP } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { describe, expect, it, vi } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
@@ -154,10 +152,10 @@ describe('importWebPage', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('lands beside what the user drew meanwhile, keeping their page name', async () => {
+  it('holds its place with a frame the user can move, and lands there, keeping their page name', async () => {
     const fake = createFakeWorkspaceCatalog();
     let finish!: (capture: CaptureResult) => void;
-    const { workspaceId } = await importWebPage('https://example.com', {
+    const { workspaceId } = await importWebPage('https://www.example.com', {
       ...fill,
       catalog: fake.catalog,
       location: importLocation,
@@ -169,24 +167,25 @@ describe('importWebPage', () => {
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
       const page = doc.getPages()[0]!;
-      await doc.atomic('Draw', () => {
-        page.sceneGraph.addNode(
-          createNode('rect', { transform: { x: 0, y: 0, width: 500, height: 300 } }),
-        );
-      });
+      const graph = page.sceneGraph;
+      await vi.waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
+      const [frame] = graph.getRootIds();
+      expect(graph.getNode(frame!)!.name).toBe('example.com');
+      // While the page is captured, the user moves the frame and works on.
+      await doc.atomic('Move', () =>
+        graph.updateComponent(frame!, 'transform', { x: 900, y: 40 }),
+      );
       doc.renamePage(page.id, 'Mine');
-      const drawn = new Set(page.sceneGraph.getRootIds());
 
       finish(captureResult(sampleTree));
       await settled(workspaceId);
-      const imported = page.sceneGraph
-        .getRootIds()
-        .filter((id) => !drawn.has(id));
-      expect(imported.length).toBeGreaterThan(0);
-      for (const id of imported)
-        expect(
-          page.sceneGraph.getNode(id)!.components.transform.x,
-        ).toBeGreaterThanOrEqual(500 + PLACE_RIGHT_GAP);
+      expect(graph.getNode(frame!)).toBeUndefined();
+      const [root] = graph.getRootIds();
+      expect(graph.getNode(root!)!.components.transform).toMatchObject({
+        x: 900,
+        y: 40,
+      });
+      expect(graph.getNode(root!)!.components.appearance.visible).toBe(true);
       expect(doc.getPages()[0]!.name).toBe('Mine');
     } finally {
       await doc.destroy();

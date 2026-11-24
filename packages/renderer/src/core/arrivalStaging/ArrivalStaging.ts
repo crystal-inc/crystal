@@ -96,6 +96,8 @@ interface Landing {
   /** Emission stack: popped parents first; children pushed as visited. */
   readonly pending: string[];
   ended: boolean;
+  /** `end()` asked; the scope still takes this frame's arrivals, then ends. */
+  closing: boolean;
   /** `cancel()` asked; whatever exists shows next frame. */
   cancelRequested: boolean;
   outcome: LandingOutcome;
@@ -112,6 +114,10 @@ interface Landing {
   waitFrames: number;
   done: number;
   phase: LandingPhase;
+  /** Prepared content waits for the writer's `release()`. */
+  held: boolean;
+  resolveReady: (ready: boolean) => void;
+  readonly ready: Promise<boolean>;
   readonly listeners: Set<(progress: LandingProgress) => void>;
   resolve: (outcome: LandingOutcome) => void;
   readonly settled: Promise<LandingOutcome>;
@@ -206,7 +212,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   needsFrames(): boolean {
     return this.landings.some(
       (landing) =>
-        landing.cancelRequested || (landing.ended && landing.roots.size > 0),
+        landing.cancelRequested ||
+        landing.closing ||
+        (landing.ended && landing.roots.size > 0),
     );
   }
 
@@ -225,6 +233,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (this.memberOf.size > 0)
       touched = this.maintain(graph, dirty) || touched;
     touched = this.detect(graph, dirty) || touched;
+    this.closeEndedScopes();
     const cancelled = this.landings.filter(
       (landing) => landing.cancelRequested,
     );
@@ -417,7 +426,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       options.label,
       options.pageId,
     );
-    if (active === null || options.pageId !== active) {
+    landing.held = options.holdReveal === true;
+    const inert = active === null || options.pageId !== active;
+    if (inert) {
       // No canvas shows that page: nothing to stage.
       landing.ended = true;
       this.finish(landing, 'revealed');
@@ -427,16 +438,14 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     }
     return {
       id: landing.id,
+      inert,
       settled: landing.settled,
       end: () => {
-        if (landing.ended || this.isFinished(landing)) return;
-        landing.ended = true;
-        if (landing.roots.size === 0) {
-          this.drop(landing, 'revealed');
+        if (landing.ended || landing.closing || this.isFinished(landing))
           return;
-        }
-        landing.phase = 'processing';
-        this.notify(landing);
+        // What was written before `end()` is still the scope's, also when
+        // the canvas first sees it on the next frame: it closes there.
+        landing.closing = true;
         this.host.requestFrame();
       },
       cancel: () => {
@@ -447,6 +456,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
           return;
         }
         landing.cancelRequested = true;
+        this.host.requestFrame();
+      },
+      ready: landing.ready,
+      release: () => {
+        if (!landing.held) return;
+        landing.held = false;
         this.host.requestFrame();
       },
       onProgress: (listener) => {
@@ -476,6 +491,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (!this.host.isGeometrySettled()) {
       landing.waitFrames += 1;
       if (landing.waitFrames < LANDING_MAX_GEOMETRY_WAIT_FRAMES) return false;
+    }
+    if (landing.held) {
+      landing.resolveReady(true);
+      return false;
     }
     return true;
   }
@@ -801,6 +820,22 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     this.finish(landing, outcome);
   }
 
+  /** Scopes `end()`ed since the last frame close once it was admitted. */
+  private closeEndedScopes(): void {
+    for (const landing of [...this.landings]) {
+      if (!landing.closing) continue;
+      landing.closing = false;
+      landing.ended = true;
+      if (landing.roots.size === 0) {
+        this.drop(landing, 'revealed');
+        continue;
+      }
+      landing.phase = 'processing';
+      this.notify(landing);
+      this.host.requestFrame();
+    }
+  }
+
   private openScope(): Landing | null {
     const page = this.host.getActivePageId();
     for (let i = this.landings.length - 1; i >= 0; i -= 1) {
@@ -822,7 +857,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   ): Landing {
     let resolve!: (outcome: LandingOutcome) => void;
     const settled = new Promise<LandingOutcome>((r) => (resolve = r));
+    let resolveReady!: (ready: boolean) => void;
+    const ready = new Promise<boolean>((r) => (resolveReady = r));
     return {
+      held: false,
+      resolveReady,
+      ready,
       id: this.nextId++,
       source,
       ...(label !== undefined ? { label } : {}),
@@ -831,6 +871,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       members: new Set(),
       pending: [],
       ended: false,
+      closing: false,
       cancelRequested: false,
       outcome: 'revealed',
       admittedFrame: this.frame,
@@ -861,6 +902,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     this.host.getGeometry?.()?.release(landing.id);
     for (const preparer of this.preparers) preparer.release(landing.id);
     landing.phase = outcome;
+    landing.held = false;
+    landing.resolveReady(false);
     this.notify(landing);
     landing.listeners.clear();
     landing.resolve(outcome);

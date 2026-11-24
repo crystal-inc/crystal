@@ -53,10 +53,15 @@ export interface PlaceholderImport {
   /** The user took the import away: deleted its page frame, or undid it. */
   abandoned(): boolean;
   /**
-   * Land the IR's first page, hidden, sized into placeholders. Rejects with
+   * Fit the placeholders to the IR's first page: the page frame takes its
+   * size, every further root gets a frame of its own. Rejects with
    * `PlaceholderImportAbandoned` once the import was taken away.
    */
-  write(ir: SourceImportIR, slices: ForestInsertSlices): Promise<void>;
+  place(ir: SourceImportIR, slices: ForestInsertSlices): Promise<void>;
+  /** Write the placed content in slices. Rejects like `place`. */
+  write(slices: ForestInsertSlices, options?: PlaceholderWriteOptions): Promise<void>;
+  /** Move the written content to where its frames are now. */
+  align(): void;
   /**
    * Show the content in its placeholders' places and remove them, as part of
    * the import's one undo step. Answers placeholder id → content root id, or
@@ -65,6 +70,15 @@ export interface PlaceholderImport {
   reveal(): ReadonlyMap<string, string> | null;
   /** Take back the content and the placeholders. */
   cancel(): void;
+}
+
+export interface PlaceholderWriteOptions {
+  /**
+   * Hide the content in the document until `reveal`: for when no canvas
+   * keeps it off screen while it lands. A canvas does not lay out hidden
+   * content, so it is laid out when shown.
+   */
+  readonly hidden?: boolean;
 }
 
 /** The user took the import away while it was being written. */
@@ -138,23 +152,30 @@ export async function beginPlaceholderImport(
     continuation.commit();
   };
 
-  const write = async (ir: SourceImportIR, slices: ForestInsertSlices) => {
+  const turnOf = (slices: ForestInsertSlices) => async () => {
+    await slices.yield();
+    if (abandoned()) throw new PlaceholderImportAbandoned();
+  };
+  let content: readonly BaseNode[] = [];
+
+  let hidden = false;
+  const place = async (ir: SourceImportIR, slices: ForestInsertSlices) => {
     const validation = validateSourceIR(ir);
     if (!validation.ok)
       throw new SourceImportValidationError(validation.problems);
     const irPage = ir.pages[0];
     if (!irPage) return;
-    const turn = async () => {
-      await slices.yield();
-      if (abandoned()) throw new PlaceholderImportAbandoned();
-    };
-    await turn();
+    await turnOf(slices)();
 
     const nodes = bindImageNodeAssets(irPage);
     const byId = new Map(nodes.map((node) => [node.id, node]));
-    const roots = irPage.rootIds
-      .map((id) => byId.get(id))
-      .filter((node): node is BaseNode => node !== undefined);
+    // Every top-level node is placed and held, declared root or not (a
+    // definition beside a page); the first declared root sits in the frame.
+    const lead = byId.get(irPage.rootIds[0] ?? '');
+    const roots = [
+      ...(lead ? [lead] : []),
+      ...nodes.filter((node) => node.parentId === null && node !== lead),
+    ];
     const anchor = roots[0]?.components.transform;
     const held = graph.getNode(first.id)!.components.transform;
     const landed = new Map<string, BaseNode>();
@@ -190,7 +211,6 @@ export async function beginPlaceholderImport(
           components: {
             ...root.components,
             transform: { ...transform, x, y },
-            appearance: { ...root.components.appearance, visible: false },
           },
         });
         holdings.push({
@@ -200,13 +220,54 @@ export async function beginPlaceholderImport(
         });
       });
     });
-    await turn();
+    content = nodes.map((node) => landed.get(node.id) ?? node);
+    // A canvas takes the frames in before anything lands behind them, so a
+    // landing opened next never counts them as its own.
+    await turnOf(slices)();
+  };
 
-    await insertNodeForestInSlices(
-      graph,
-      nodes.map((node) => landed.get(node.id) ?? node),
-      { ...slices, write: continuation.write, yield: turn },
-    );
+  const write = async (
+    slices: ForestInsertSlices,
+    options: PlaceholderWriteOptions = {},
+  ) => {
+    hidden = options.hidden === true;
+    const roots = new Set(holdings.map((holding) => holding.rootId));
+    const nodes = hidden
+      ? content.map((node) =>
+          roots.has(node.id)
+            ? {
+                ...node,
+                components: {
+                  ...node.components,
+                  appearance: { ...node.components.appearance, visible: false },
+                },
+              }
+            : node,
+        )
+      : content;
+    const turn = turnOf(slices);
+    await turn();
+    await insertNodeForestInSlices(graph, nodes, {
+      ...slices,
+      write: continuation.write,
+      yield: turn,
+    });
+  };
+
+  /** Place a root where its frame is, writing only what changed. */
+  const moveToFrame = (rootId: string, placeholderId: string) => {
+    const root = graph.getNode(rootId)?.components.transform;
+    const frame = graph.getNode(placeholderId)?.components.transform;
+    if (!root || !frame || (root.x === frame.x && root.y === frame.y)) return;
+    graph.updateComponent(rootId, 'transform', { x: frame.x, y: frame.y });
+  };
+
+  const align = () => {
+    if (ended || abandoned()) return;
+    continuation.write(() => {
+      for (const { placeholderId, rootId } of holdings)
+        moveToFrame(rootId, placeholderId);
+    });
   };
 
   const reveal = (): ReadonlyMap<string, string> | null => {
@@ -230,18 +291,17 @@ export async function beginPlaceholderImport(
           graph.removeNode(placeholderId);
           continue;
         }
+        // Into the container the user moved its frame to, at the frame's
+        // place. On the page itself it already sits just above the frame:
+        // moving it again would lay the whole page out anew.
         const parentId = placeholder.parentId;
         const parent = parentId ? graph.getNode(parentId) : undefined;
         if (parent && canAcceptChildInGraph(graph, parent, root)) {
           const index = graph.getChildIds(parentId!).indexOf(placeholderId);
           graph.moveNode(rootId, parentId, index);
-        } else {
-          const index = graph.getRootIds().indexOf(placeholderId);
-          graph.moveNode(rootId, null, index);
         }
-        const { x, y } = placeholder.components.transform;
-        graph.updateComponent(rootId, 'transform', { x, y });
-        graph.updateComponent(rootId, 'appearance', { visible });
+        moveToFrame(rootId, placeholderId);
+        if (hidden) graph.updateComponent(rootId, 'appearance', { visible });
         // What the user put into the frame meanwhile stays where it is.
         for (const childId of [...graph.getChildIds(placeholderId)])
           moveNodePreservingWorldPosition(graph, childId, parentId);
@@ -257,7 +317,9 @@ export async function beginPlaceholderImport(
     placeholderIds: () => placeholders,
     contentRootIds: () => holdings.map((holding) => holding.rootId),
     abandoned,
+    place,
     write,
+    align,
     reveal,
     cancel,
   };

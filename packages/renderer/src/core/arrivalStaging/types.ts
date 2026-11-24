@@ -39,14 +39,28 @@ export interface BeginLandingOptions {
   readonly label?: string;
   /** Size hint for progress; staging admits whatever actually arrives. */
   readonly expectedNodes?: number;
+  /**
+   * Keep the prepared content off screen until `release()`, so the writer can
+   * show it in the same frame as changes of its own (a placeholder it removes).
+   */
+  readonly holdReveal?: boolean;
 }
 
 export interface LandingHandle {
   readonly id: number;
+  /** No canvas shows the page: nothing is staged, the content shows as written. */
+  readonly inert: boolean;
   /** The writer is done; the content shows once the renderer prepared it. */
   end(): void;
   /** Stop staging: whatever already arrived shows now. */
   cancel(): void;
+  /**
+   * With `holdReveal`: true once the content is prepared and waits only for
+   * `release()`; false when it settled otherwise (or no canvas stages it).
+   */
+  readonly ready: Promise<boolean>;
+  /** Show held content on the next frame. */
+  release(): void;
   readonly settled: Promise<LandingOutcome>;
   onProgress(listener: (progress: LandingProgress) => void): () => void;
 }
