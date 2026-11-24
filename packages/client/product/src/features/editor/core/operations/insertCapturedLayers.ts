@@ -1,3 +1,4 @@
+import { LANDING_WRITE_SLICES } from './landing/landingWriteSlices';
 import { landOnCanvas } from './landing/landOnCanvas';
 import { findScenePage } from '../engine/scenePage';
 import {
@@ -7,7 +8,7 @@ import {
 } from '@repo/engine/import';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import {
-  insertNodeForest,
+  insertNodeForestInSlices,
   SourceImportValidationError,
 } from '@repo/workspace/operations';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
@@ -40,14 +41,14 @@ export async function insertCapturedLayers(
   const roots = page.nodes.filter((node) => placementRootIds.has(node.id));
   const nodes = bindImageNodeAssets(movePageRootsTo(page, target));
   const commit = () =>
-    session.state.commit(INSERT_FROM_BROWSER_LABEL, (scene) => {
+    session.state.commit(INSERT_FROM_BROWSER_LABEL, async (scene) => {
       doc.stageBinaryResourcesForAtomic({
         fonts: ir.fonts ?? [],
         images: [...ir.assets]
           .filter(([id]) => !doc.hasImage(id))
           .map(([id, bytes]) => ({ id, bytes })),
       });
-      insertNodeForest(scene, nodes);
+      await insertNodeForestInSlices(scene, nodes, LANDING_WRITE_SLICES);
     });
   // A large page lands hidden and shows at once; select and frame it then.
   const pageId = findScenePage(doc, graph)?.id;

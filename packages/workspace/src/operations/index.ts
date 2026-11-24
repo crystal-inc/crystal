@@ -54,7 +54,11 @@ export {
   applyOpToLocalScene,
   type LocalSceneOperationContext,
 } from './applyOpToLocalScene';
-export { insertNodeForest } from './insertNodeForest';
+export {
+  insertNodeForest,
+  insertNodeForestInSlices,
+  type ForestInsertSlices,
+} from './insertNodeForest';
 export {
   planResetInstanceTargets,
   resetInstanceTargets,
