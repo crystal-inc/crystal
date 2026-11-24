@@ -344,12 +344,19 @@ export class StagedGeometryRun {
   ): Generator<void, boolean, void> {
     let cursor = 0;
     let msPerWrite = -1;
+    // The step a chunk was last written in: every step writes at least one,
+    // so an estimate a slow write inflated cannot stall the landing.
+    let wroteFor = -1;
     while (cursor < writes.length) {
       const remaining = this.deadline - performance.now();
-      if (msPerWrite >= 0 && remaining < msPerWrite * MIN_PUBLISH_NODES) {
+      if (
+        wroteFor === this.deadline &&
+        remaining < msPerWrite * MIN_PUBLISH_NODES
+      ) {
         yield;
         continue;
       }
+      wroteFor = this.deadline;
       const count =
         msPerWrite < 0
           ? INITIAL_PUBLISH_NODES
