@@ -1,0 +1,78 @@
+/**
+ * A LANDING is one large arrival of new nodes on the displayed page that the
+ * renderer brings in off-screen over several frames and reveals at once. It is
+ * renderer policy only: the document, history and sync never see it.
+ */
+
+/** Where a landing came from: a writer's explicit scope, or its size alone. */
+export type LandingSource = 'explicit' | 'detected';
+
+/**
+ * `receiving`: an explicit scope is still open. `processing`: the renderer is
+ * preparing it off-screen. `revealing`: it shows this frame. The last three
+ * are terminal.
+ */
+export type LandingPhase =
+  | 'receiving'
+  | 'processing'
+  | 'revealing'
+  | 'revealed'
+  | 'cancelled'
+  | 'superseded';
+
+export type LandingOutcome = 'revealed' | 'cancelled' | 'superseded';
+
+export interface LandingProgress {
+  readonly id: number;
+  readonly source: LandingSource;
+  readonly label?: string;
+  readonly phase: LandingPhase;
+  /** Nodes staged so far. */
+  readonly nodes: number;
+  /** Nodes the renderer has finished preparing (monotonic within a phase). */
+  readonly done: number;
+}
+
+export interface BeginLandingOptions {
+  /** The page the writer adds to; another page yields an inert handle. */
+  readonly pageId: string;
+  readonly label?: string;
+  /** Size hint for progress; staging admits whatever actually arrives. */
+  readonly expectedNodes?: number;
+}
+
+export interface LandingHandle {
+  readonly id: number;
+  /** The writer is done; the content shows once the renderer prepared it. */
+  end(): void;
+  /** Stop staging: whatever already arrived shows now. */
+  cancel(): void;
+  readonly settled: Promise<LandingOutcome>;
+  onProgress(listener: (progress: LandingProgress) => void): () => void;
+}
+
+/** The product-facing port, published by the engine like `sceneReveal`. */
+export interface LandingPort {
+  /**
+   * Open a scope: every new node that lands on `pageId` while it is open is
+   * staged together and revealed once, after `end()`.
+   */
+  beginLanding(options: BeginLandingOptions): LandingHandle;
+  /** Whether a node exists in the document but is not on the canvas yet. */
+  isStaged(id: string): boolean;
+  /** Every landing's progress, explicit and detected. */
+  subscribe(listener: (progress: LandingProgress) => void): () => void;
+  /** The landings in flight now. */
+  current(): readonly LandingProgress[];
+}
+
+/** What systems, interactions and chrome read: one predicate, one answer. */
+export interface ArrivalStagingRead {
+  isStaged(id: string): boolean;
+  /** Roots of the landings in flight. */
+  stagedRoots(): readonly string[];
+  /** Changes whenever the staged set gains or loses a landing. */
+  readonly revision: number;
+  /** Members of a landing that just revealed, roots first. */
+  onRevealed(listener: (rootIds: readonly string[]) => void): () => void;
+}

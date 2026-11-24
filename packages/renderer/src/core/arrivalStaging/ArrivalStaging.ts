@@ -1,0 +1,769 @@
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import { hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
+import type { DirtyFlags } from '../../types';
+import type {
+  ArrivalStagingRead,
+  BeginLandingOptions,
+  LandingHandle,
+  LandingOutcome,
+  LandingPhase,
+  LandingPort,
+  LandingProgress,
+  LandingSource,
+} from './types';
+
+const ALL_SENTINEL = '__all__';
+
+/**
+ * Smallest arrival staged without an explicit scope. Calibrate with the perf
+ * harness: an arrival below it must itself fit one frame.
+ */
+export const LANDING_MIN_NODES = 400;
+/** TypeScript time a frame may spend sending staged nodes to render-core. */
+export const LANDING_BUDGET_MS = 5;
+/** The same while a gesture is in flight: the gesture keeps the frame. */
+export const LANDING_GESTURE_BUDGET_MS = 1.5;
+/** Frames a reveal waits for geometry still owed (text measurement) at most. */
+export const LANDING_MAX_GEOMETRY_WAIT_FRAMES = 240;
+
+const INITIAL_MS_PER_NODE = 0.1;
+const MIN_SLICE_NODES = 16;
+const MAX_SLICE_NODES = 8192;
+
+/** The graph reads staging needs. */
+export interface StagingGraph {
+  getNode(id: string): BaseNode | undefined;
+  getChildIds(id: string): readonly string[];
+}
+
+export interface ArrivalStagingHost {
+  getGraph(): StagingGraph | null;
+  getActivePageId(): string | null;
+  /** Whether render-core's mirror holds the node. */
+  isEmitted(id: string): boolean;
+  /** False while nothing may be staged (a bulk re-seed or a page streaming in). */
+  canAdmit(): boolean;
+  getEditingNodeId(): string | null;
+  isGestureActive(): boolean;
+  /** Whether scene geometry owes no deferred work (text measured over frames). */
+  isGeometrySettled(): boolean;
+  requestFrame(): void;
+  /** Ids the systems must see as full updates on the next live frame. */
+  markNodesDirty(ids: readonly string[]): void;
+}
+
+/** What the delta serializer asks staging, once per push. */
+export interface StagedArrivalWire {
+  isStaged(id: string): boolean;
+  /** A staged root goes on the wire invisible until its landing reveals. */
+  isWireHidden(id: string): boolean;
+  /** Staged nodes to send now, parents first, within this frame's budget. */
+  takeSlice(): readonly string[];
+  /**
+   * Ids to encode with this push because their landing shows now: its roots
+   * (visible at last) and anything of it not on the wire yet, parents first.
+   */
+  takeReveal(): readonly string[];
+}
+
+interface Landing {
+  readonly id: number;
+  readonly source: LandingSource;
+  readonly label?: string;
+  readonly pageId: string | null;
+  readonly roots: Set<string>;
+  readonly members: Set<string>;
+  /** Emission stack: popped parents first; children pushed as visited. */
+  readonly pending: string[];
+  ended: boolean;
+  /** `cancel()` asked; whatever exists shows next frame. */
+  cancelRequested: boolean;
+  outcome: LandingOutcome;
+  admittedFrame: number;
+  /** The frame its members were handed to the systems (geometry), or null. */
+  geometryFrame: number | null;
+  waitFrames: number;
+  done: number;
+  phase: LandingPhase;
+  readonly listeners: Set<(progress: LandingProgress) => void>;
+  resolve: (outcome: LandingOutcome) => void;
+  readonly settled: Promise<LandingOutcome>;
+}
+
+type MutableDirty = DirtyFlags & {
+  readonly nodeTouches: Map<string, Set<keyof NodeComponents>>;
+};
+
+/**
+ * The single owner of landing state for one bound graph (one per
+ * `RenderCoreGraphBinding`; reset on rebind). Admission happens where every
+ * consumer learns what changed — the flushed `DirtyFlags` — and the one
+ * predicate `isStaged` is what systems, interactions and chrome ask.
+ */
+export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
+  private readonly host: ArrivalStagingHost;
+  private readonly threshold: number;
+  private readonly fixedSliceNodes: number | null;
+  private readonly landings: Landing[] = [];
+  private readonly memberOf = new Map<string, Landing>();
+  private readonly progressListeners = new Set<
+    (progress: LandingProgress) => void
+  >();
+  private readonly revealListeners = new Set<
+    (rootIds: readonly string[]) => void
+  >();
+  private nextId = 1;
+  private frame = 0;
+  private msPerNode = INITIAL_MS_PER_NODE;
+  private lastSliceSize = 0;
+  /** The slice handed out by this push: on the wire once the push encodes. */
+  private readonly inFlight = new Set<string>();
+  /** Released outside a frame's admission: encoded with the next push. */
+  private readonly owed: string[] = [];
+  private _revision = 0;
+
+  readonly port: LandingPort;
+
+  constructor(
+    host: ArrivalStagingHost,
+    /** `sliceNodes` fixes the nodes sent per frame instead of timing them. */
+    options: { threshold?: number; sliceNodes?: number } = {},
+  ) {
+    this.host = host;
+    this.threshold = options.threshold ?? LANDING_MIN_NODES;
+    this.fixedSliceNodes = options.sliceNodes ?? null;
+    this.port = {
+      beginLanding: (opts) => this.beginLanding(opts),
+      isStaged: (id) => this.isStaged(id),
+      subscribe: (listener) => {
+        this.progressListeners.add(listener);
+        return () => this.progressListeners.delete(listener);
+      },
+      current: () => this.landings.map((landing) => this.progress(landing)),
+    };
+  }
+
+  get revision(): number {
+    return this._revision;
+  }
+
+  isStaged(id: string): boolean {
+    return this.memberOf.size > 0 && this.memberOf.has(id);
+  }
+
+  isWireHidden(id: string): boolean {
+    const landing = this.memberOf.get(id);
+    return landing !== undefined && landing.roots.has(id);
+  }
+
+  stagedRoots(): readonly string[] {
+    return this.landings.flatMap((landing) => [...landing.roots]);
+  }
+
+  hasLandings(): boolean {
+    return this.landings.length > 0;
+  }
+
+  onRevealed(listener: (rootIds: readonly string[]) => void): () => void {
+    this.revealListeners.add(listener);
+    return () => this.revealListeners.delete(listener);
+  }
+
+  /** Whether the loop must keep running for staging alone. */
+  needsFrames(): boolean {
+    return this.landings.some(
+      (landing) =>
+        landing.cancelRequested ||
+        (landing.ended && landing.roots.size > 0),
+    );
+  }
+
+  /**
+   * Partition one flushed frame: keep landings in step with the changes,
+   * admit new large arrivals, keep staged nodes away from the systems until
+   * their geometry turn, and hand a landing's members to them once. Returns
+   * the flags the systems and the serializer should see.
+   */
+  admit(flags: DirtyFlags): DirtyFlags {
+    this.frame += 1;
+    const graph = this.host.getGraph();
+    if (graph === null) return flags;
+    const dirty = flags as MutableDirty;
+    let touched = false;
+    if (this.memberOf.size > 0) touched = this.maintain(graph, dirty) || touched;
+    touched = this.detect(graph, dirty) || touched;
+    const cancelled = this.landings.filter((landing) => landing.cancelRequested);
+    if (cancelled.length > 0) {
+      this.release(new Set(cancelled), dirty, 'cancelled');
+      touched = true;
+    }
+    if (this.memberOf.size > 0) touched = this.divert(dirty) || touched;
+    for (const landing of this.landings) {
+      if (
+        landing.ended &&
+        landing.geometryFrame === null &&
+        this.frame > landing.admittedFrame
+      ) {
+        this.inject(graph, landing, dirty);
+        touched = true;
+      }
+    }
+    if (!touched) return flags;
+    return { ...flags, isEmpty: flags.isEmpty && dirty.nodes.size === 0 };
+  }
+
+  takeSlice(): readonly string[] {
+    this.lastSliceSize = 0;
+    this.inFlight.clear();
+    const graph = this.host.getGraph();
+    if (graph === null || this.landings.length === 0) return [];
+    const slice: string[] = [];
+    const inSlice = this.inFlight;
+    const budget = this.sliceBudget();
+    for (const landing of this.landings) {
+      const ready =
+        landing.geometryFrame !== null && this.frame > landing.geometryFrame;
+      if (!ready) continue;
+      const before = slice.length;
+      while (landing.pending.length > 0 && slice.length < budget) {
+        const id = landing.pending.pop()!;
+        if (this.memberOf.get(id) !== landing) continue;
+        if (inSlice.has(id) || this.host.isEmitted(id)) continue;
+        const node = graph.getNode(id);
+        if (node === undefined) continue;
+        const parentId = node.parentId;
+        // A parent not on the wire yet visits this node as its child.
+        if (
+          parentId !== null &&
+          !inSlice.has(parentId) &&
+          !this.host.isEmitted(parentId)
+        )
+          continue;
+        slice.push(id);
+        inSlice.add(id);
+        landing.done += 1;
+        const children = graph.getChildIds(id);
+        for (let i = children.length - 1; i >= 0; i -= 1) {
+          if (this.memberOf.get(children[i]!) === landing)
+            landing.pending.push(children[i]!);
+        }
+      }
+      if (slice.length > before) this.notify(landing);
+    }
+    this.lastSliceSize = slice.length;
+    return slice;
+  }
+
+  /** Time the last push took, attributed to the slice it carried. */
+  noteSliceCost(ms: number): void {
+    const nodes = this.lastSliceSize;
+    this.lastSliceSize = 0;
+    if (nodes < 8 || !(ms >= 0)) return;
+    const sample = Math.min(5, Math.max(0.002, ms / nodes));
+    this.msPerNode = this.msPerNode * 0.5 + sample * 0.5;
+  }
+
+  takeReveal(): readonly string[] {
+    const shown = this.owed.splice(0);
+    if (this.landings.length === 0) return shown;
+    const graph = this.host.getGraph();
+    for (const landing of [...this.landings]) {
+      if (graph === null || !this.readyToReveal(landing)) continue;
+      const roots = [...landing.roots];
+      // Whatever the walk could not send (should be nothing) goes now.
+      const missing = subtreeOrder(graph, roots, landing).filter(
+        (id) =>
+          !landing.roots.has(id) &&
+          !this.inFlight.has(id) &&
+          !this.host.isEmitted(id),
+      );
+      this.unstage(landing);
+      landing.phase = 'revealing';
+      this.notify(landing);
+      shown.push(...roots, ...missing);
+      for (const listener of [...this.revealListeners]) listener(roots);
+      this.finish(landing, landing.outcome);
+    }
+    return shown;
+  }
+
+  /** Bring every landing in now (an export, a settled capture). */
+  completeAll(): void {
+    if (this.landings.length > 0)
+      this.release(new Set(this.landings), null, 'revealed');
+  }
+
+  /** The bound graph changed: whatever was staged belongs to another view. */
+  reset(): void {
+    const landings = [...this.landings];
+    this.landings.length = 0;
+    this.memberOf.clear();
+    if (landings.length > 0) this._revision += 1;
+    for (const landing of landings) this.finish(landing, 'superseded');
+  }
+
+  dispose(): void {
+    this.reset();
+    this.progressListeners.clear();
+    this.revealListeners.clear();
+  }
+
+  beginLanding(options: BeginLandingOptions): LandingHandle {
+    const active = this.host.getActivePageId();
+    const landing = this.createLanding('explicit', options.label, options.pageId);
+    if (active === null || options.pageId !== active) {
+      // No canvas shows that page: nothing to stage.
+      landing.ended = true;
+      this.finish(landing, 'revealed');
+    } else {
+      this.landings.push(landing);
+      this.notify(landing);
+    }
+    return {
+      id: landing.id,
+      settled: landing.settled,
+      end: () => {
+        if (landing.ended || this.isFinished(landing)) return;
+        landing.ended = true;
+        if (landing.roots.size === 0) {
+          this.drop(landing, 'revealed');
+          return;
+        }
+        landing.phase = 'processing';
+        this.notify(landing);
+        this.host.requestFrame();
+      },
+      cancel: () => {
+        if (this.isFinished(landing)) return;
+        landing.ended = true;
+        if (landing.roots.size === 0) {
+          this.drop(landing, 'cancelled');
+          return;
+        }
+        landing.cancelRequested = true;
+        this.host.requestFrame();
+      },
+      onProgress: (listener) => {
+        landing.listeners.add(listener);
+        return () => landing.listeners.delete(listener);
+      },
+    };
+  }
+
+  private sliceBudget(): number {
+    if (this.fixedSliceNodes !== null) return this.fixedSliceNodes;
+    const ms = this.host.isGestureActive()
+      ? LANDING_GESTURE_BUDGET_MS
+      : LANDING_BUDGET_MS;
+    return Math.max(
+      MIN_SLICE_NODES,
+      Math.min(MAX_SLICE_NODES, Math.floor(ms / this.msPerNode)),
+    );
+  }
+
+  private readyToReveal(landing: Landing): boolean {
+    if (landing.roots.size === 0) return false;
+    if (!landing.ended || landing.geometryFrame === null) return false;
+    if (this.frame <= landing.geometryFrame) return false;
+    if (landing.pending.length > 0 || !this.emittedAll(landing)) return false;
+    if (!this.host.isGeometrySettled()) {
+      landing.waitFrames += 1;
+      if (landing.waitFrames < LANDING_MAX_GEOMETRY_WAIT_FRAMES) return false;
+    }
+    return true;
+  }
+
+  /** Every root on the wire; the emission walk covers what is under them. */
+  private emittedAll(landing: Landing): boolean {
+    const onWire = (id: string): boolean =>
+      this.inFlight.has(id) || this.host.isEmitted(id);
+    for (const root of landing.roots) if (!onWire(root)) return false;
+    return landing.pending.every(
+      (id) => this.memberOf.get(id) !== landing || onWire(id),
+    );
+  }
+
+  /** Apply this frame's changes to the staged set. True when `dirty` changed. */
+  private maintain(graph: StagingGraph, dirty: MutableDirty): boolean {
+    const escalate = new Set<Landing>();
+    for (const id of dirty.nodes) {
+      if (id === ALL_SENTINEL) continue;
+      const landing = this.memberOf.get(id);
+      const node = graph.getNode(id);
+      if (landing !== undefined) {
+        if (node === undefined) {
+          this.memberOf.delete(id);
+          landing.members.delete(id);
+          landing.roots.delete(id);
+          continue;
+        }
+        const parentId = node.parentId;
+        const parentLanding =
+          parentId === null ? undefined : this.memberOf.get(parentId);
+        if (landing.roots.has(id)) {
+          // A root moved under something not shown: show both now.
+          if (
+            parentId !== null &&
+            (parentLanding !== undefined || !this.host.isEmitted(parentId))
+          ) {
+            escalate.add(landing);
+            if (parentLanding) escalate.add(parentLanding);
+          }
+          continue;
+        }
+        // Moved out from under its landing: show it now.
+        if (parentLanding !== landing) {
+          escalate.add(landing);
+          if (parentLanding) escalate.add(parentLanding);
+        }
+        continue;
+      }
+      if (node === undefined || node.parentId === null) continue;
+      const parentLanding = this.memberOf.get(node.parentId);
+      if (parentLanding === undefined) continue;
+      // A node already shown moved in: the landing completes now.
+      if (this.host.isEmitted(id)) escalate.add(parentLanding);
+      else this.adopt(graph, parentLanding, id);
+    }
+    let changed = false;
+    for (const landing of [...this.landings]) {
+      if (landing.roots.size > 0 || !landing.ended) continue;
+      // Every root removed (an undo, a peer's delete): nothing left to show.
+      this.drop(landing, 'cancelled');
+    }
+    const live = new Set(
+      [...escalate].filter((landing) => this.landings.includes(landing)),
+    );
+    if (live.size > 0) {
+      this.release(live, dirty, 'revealed');
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** New nodes under a staged one join its landing. */
+  private adopt(graph: StagingGraph, landing: Landing, id: string): void {
+    const stack = [id];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (this.memberOf.has(current)) continue;
+      this.memberOf.set(current, landing);
+      landing.members.add(current);
+      for (const child of graph.getChildIds(current)) stack.push(child);
+    }
+    landing.pending.push(id);
+  }
+
+  /** Admit this frame's large new arrivals. True when a landing grew. */
+  private detect(graph: StagingGraph, dirty: MutableDirty): boolean {
+    const scope = this.openScope();
+    if (dirty.nodes.size < (scope ? 1 : this.threshold)) return false;
+    if (!this.host.canAdmit()) return false;
+    const candidates = new Set<string>();
+    for (const id of dirty.nodes) {
+      if (
+        id === ALL_SENTINEL ||
+        this.memberOf.has(id) ||
+        dirty.nodeTouches.has(id) ||
+        this.host.isEmitted(id)
+      )
+        continue;
+      if (graph.getNode(id) !== undefined) candidates.add(id);
+    }
+    if (candidates.size < (scope ? 1 : this.threshold)) return false;
+    const editing = this.host.getEditingNodeId();
+    const admitted: { root: string; members: string[] }[] = [];
+    let total = 0;
+    for (const id of candidates) {
+      const node = graph.getNode(id)!;
+      if (node.parentId !== null && candidates.has(node.parentId)) continue;
+      if (node.parentId !== null && !this.host.isEmitted(node.parentId))
+        continue;
+      const members = stageableSubtree(graph, node, editing, (member) =>
+        this.host.isEmitted(member),
+      );
+      if (members === null) continue;
+      admitted.push({ root: id, members });
+      total += members.length;
+    }
+    if (admitted.length === 0) return false;
+    let landing = scope;
+    if (landing === null) {
+      if (total < this.threshold) return false;
+      landing = this.createLanding(
+        'detected',
+        undefined,
+        this.host.getActivePageId(),
+      );
+      landing.ended = true;
+      landing.phase = 'processing';
+      this.landings.push(landing);
+    }
+    landing.admittedFrame = this.frame;
+    for (const { root, members } of admitted) {
+      landing.roots.add(root);
+      landing.pending.push(root);
+      for (const member of members) {
+        this.memberOf.set(member, landing);
+        landing.members.add(member);
+      }
+    }
+    this._revision += 1;
+    this.notify(landing);
+    this.host.requestFrame();
+    return true;
+  }
+
+  /** Keep staged nodes from the systems until their landing's geometry turn. */
+  private divert(dirty: MutableDirty): boolean {
+    let changed = false;
+    for (const id of dirty.nodes) {
+      const landing = this.memberOf.get(id);
+      if (landing === undefined || landing.geometryFrame !== null) continue;
+      dirty.nodes.delete(id);
+      dirty.nodeTouches.delete(id);
+      dirty.transformPositionOnly?.delete(id);
+      dirty.fontOnlyNodes?.delete(id);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** Hand a landing's members to the systems as full updates, once. */
+  private inject(graph: StagingGraph, landing: Landing, dirty: MutableDirty): void {
+    landing.geometryFrame = this.frame;
+    for (const id of subtreeOrder(graph, landing.roots, landing)) {
+      dirty.nodes.add(id);
+      dirty.nodeTouches.delete(id);
+      dirty.transformPositionOnly?.delete(id);
+    }
+    this.host.requestFrame();
+  }
+
+  /**
+   * Show landings now, whatever their state, on the ordinary path: unstaged,
+   * every member handed to the systems and the serializer as a full update,
+   * parents first. Costs one ordinary insert; for escalations and cancels.
+   */
+  private release(
+    landings: ReadonlySet<Landing>,
+    dirty: MutableDirty | null,
+    outcome: LandingOutcome,
+  ): void {
+    const graph = this.host.getGraph();
+    const members = new Set<string>();
+    for (const landing of landings)
+      for (const id of landing.members) members.add(id);
+    const ids: string[] = [];
+    if (graph !== null) {
+      const tops = [...members].filter((id) => {
+        const parentId = graph.getNode(id)?.parentId ?? null;
+        return parentId === null || !members.has(parentId);
+      });
+      const stack = tops.reverse();
+      const seen = new Set<string>();
+      while (stack.length > 0) {
+        const id = stack.pop()!;
+        if (!members.has(id) || seen.has(id)) continue;
+        seen.add(id);
+        ids.push(id);
+        const children = graph.getChildIds(id);
+        for (let i = children.length - 1; i >= 0; i -= 1)
+          stack.push(children[i]!);
+      }
+    }
+    const roots: string[] = [];
+    for (const landing of landings) {
+      roots.push(...landing.roots);
+      this.unstage(landing);
+    }
+    if (dirty !== null) {
+      for (const id of ids) {
+        dirty.nodes.delete(id);
+        dirty.nodes.add(id);
+        dirty.nodeTouches.delete(id);
+        dirty.transformPositionOnly?.delete(id);
+      }
+    } else {
+      this.owed.push(...ids);
+      this.host.markNodesDirty(ids);
+      for (const listener of [...this.revealListeners]) listener(roots);
+    }
+    for (const landing of landings) {
+      landing.phase = 'revealing';
+      this.notify(landing);
+      this.finish(landing, outcome);
+    }
+    this.host.requestFrame();
+  }
+
+  private unstage(landing: Landing): void {
+    for (const id of landing.members)
+      if (this.memberOf.get(id) === landing) this.memberOf.delete(id);
+    const index = this.landings.indexOf(landing);
+    if (index >= 0) this.landings.splice(index, 1);
+    this._revision += 1;
+  }
+
+  private drop(landing: Landing, outcome: LandingOutcome): void {
+    this.unstage(landing);
+    this.finish(landing, outcome);
+  }
+
+  private openScope(): Landing | null {
+    const page = this.host.getActivePageId();
+    for (let i = this.landings.length - 1; i >= 0; i -= 1) {
+      const landing = this.landings[i]!;
+      if (
+        landing.source === 'explicit' &&
+        !landing.ended &&
+        landing.pageId === page
+      )
+        return landing;
+    }
+    return null;
+  }
+
+  private createLanding(
+    source: LandingSource,
+    label: string | undefined,
+    pageId: string | null,
+  ): Landing {
+    let resolve!: (outcome: LandingOutcome) => void;
+    const settled = new Promise<LandingOutcome>((r) => (resolve = r));
+    return {
+      id: this.nextId++,
+      source,
+      ...(label !== undefined ? { label } : {}),
+      pageId,
+      roots: new Set(),
+      members: new Set(),
+      pending: [],
+      ended: false,
+      cancelRequested: false,
+      outcome: 'revealed',
+      admittedFrame: this.frame,
+      geometryFrame: null,
+      waitFrames: 0,
+      done: 0,
+      phase: source === 'explicit' ? 'receiving' : 'processing',
+      listeners: new Set(),
+      resolve,
+      settled,
+    };
+  }
+
+  private isFinished(landing: Landing): boolean {
+    return (
+      landing.phase === 'revealed' ||
+      landing.phase === 'cancelled' ||
+      landing.phase === 'superseded'
+    );
+  }
+
+  private finish(landing: Landing, outcome: LandingOutcome): void {
+    if (this.isFinished(landing)) return;
+    landing.phase = outcome;
+    this.notify(landing);
+    landing.listeners.clear();
+    landing.resolve(outcome);
+  }
+
+  private progress(landing: Landing): LandingProgress {
+    return {
+      id: landing.id,
+      source: landing.source,
+      ...(landing.label !== undefined ? { label: landing.label } : {}),
+      phase: landing.phase,
+      nodes: landing.members.size,
+      done: Math.min(landing.done, landing.members.size),
+    };
+  }
+
+  private notify(landing: Landing): void {
+    if (landing.listeners.size === 0 && this.progressListeners.size === 0)
+      return;
+    const progress = this.progress(landing);
+    for (const listener of [...landing.listeners]) safeCall(listener, progress);
+    for (const listener of [...this.progressListeners])
+      safeCall(listener, progress);
+  }
+}
+
+function safeCall<T>(listener: (value: T) => void, value: T): void {
+  try {
+    listener(value);
+  } catch (error) {
+    console.error('[ArrivalStaging] listener threw', error);
+  }
+}
+
+/** The landing's members under its roots, parents first. */
+function subtreeOrder(
+  graph: StagingGraph,
+  roots: Iterable<string>,
+  landing: Landing,
+): string[] {
+  const out: string[] = [];
+  const stack = [...roots].reverse();
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (!landing.members.has(id)) continue;
+    out.push(id);
+    const children = graph.getChildIds(id);
+    for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
+  }
+  return out;
+}
+
+/**
+ * The subtree under a new arrival root, parents first, or `null` when Phase 1
+ * cannot stage it: its parent's geometry depends on it (a Flex flow child, an
+ * auto-fitting parent), it sits in or holds a component set, it holds the
+ * node being text-edited, or a node already on the canvas moved into it.
+ */
+export function stageableSubtree(
+  graph: StagingGraph,
+  root: BaseNode,
+  editingNodeId: string | null,
+  isShown: (id: string) => boolean = () => false,
+): string[] | null {
+  if (root.parentId !== null) {
+    const parent = graph.getNode(root.parentId);
+    if (parent === undefined) return null;
+    if (
+      parent.components.children?.flexLayout &&
+      root.components.layoutChild?.participation !== 'absolute'
+    )
+      return null;
+    if (isAutoFittingContainer(parent)) return null;
+    let ancestor: BaseNode | undefined = parent;
+    const seen = new Set<string>();
+    while (ancestor !== undefined && !seen.has(ancestor.id)) {
+      seen.add(ancestor.id);
+      if (hasComponent(ancestor, 'componentSet')) return null;
+      ancestor =
+        ancestor.parentId === null ? undefined : graph.getNode(ancestor.parentId);
+    }
+  }
+  const members: string[] = [];
+  const stack = [root.id];
+  const visited = new Set<string>();
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const node = graph.getNode(id);
+    if (node === undefined) continue;
+    if (
+      hasComponent(node, 'componentSet') ||
+      id === editingNodeId ||
+      isShown(id)
+    )
+      return null;
+    members.push(id);
+    const children = graph.getChildIds(id);
+    for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
+  }
+  return members;
+}

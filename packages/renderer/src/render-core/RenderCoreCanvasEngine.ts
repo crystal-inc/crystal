@@ -215,6 +215,10 @@ export class RenderCoreCanvasEngine {
   get sceneReveal() {
     return this.graphBinding.sceneReveal;
   }
+  /** Large arrivals processed hidden and revealed at once (`LandingPort`). */
+  get landings() {
+    return this.graphBinding.landings;
+  }
   get containerLabels() {
     return this.graphBinding.containerLabels;
   }
@@ -428,6 +432,7 @@ export class RenderCoreCanvasEngine {
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
     resolveAssetBytes: (key) => this.assetByteResolver?.(key) ?? null,
+    isGeometrySettled: () => this.geometrySystem()?.hasDeferredWork() !== true,
   });
   private readonly frameDriver = new RenderCoreFrameDriver({
     isDestroyed: () => this.destroyed,
@@ -611,6 +616,7 @@ export class RenderCoreCanvasEngine {
     });
     // Keep the concrete shim reference the driver tears down in `destroy`.
     this.textEditing = this.context.textEditing;
+    this.context.staging = this.graphBinding.staging;
 
     const ctx = this.context;
 
@@ -806,7 +812,8 @@ export class RenderCoreCanvasEngine {
       this.dirtyTracker.poll();
     }
     const tPolled = mark();
-    const dirty = this.dirtyTracker.flush();
+    // Large arrivals are staged here, where every consumer learns what changed.
+    const dirty = this.graphBinding.admitArrivals(this.dirtyTracker.flush());
     const tFlushed = mark();
 
     const shouldRun = this.frameDriver.shouldRun(

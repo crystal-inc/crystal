@@ -2659,6 +2659,11 @@ export class SceneGeometrySystem implements EngineSystem {
     this.measureStages = measure;
   }
 
+  /** Whether text quantities are still owed to later frames. */
+  hasDeferredWork(): boolean {
+    return this.deferredTextIds.size > 0;
+  }
+
   /**
    * Drain what the fixpoint did since the last call. DRAINING, not peeking: the
    * caller is the per-frame profiler sample, and a frame the systems pass sat

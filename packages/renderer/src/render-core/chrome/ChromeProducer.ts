@@ -467,8 +467,15 @@ export class ChromeProducer {
 
     // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
+    // A staged landing is not on the canvas yet: nothing describes it.
+    const staging = ctx.staging;
+    const stagedHover =
+      staging !== undefined &&
+      staging.stagedRoots().length > 0 &&
+      staging.isStaged(hoveredNodeId(sceneSelection) ?? '');
     const hoverSuppressed =
       local !== null ||
+      stagedHover ||
       ctx.getPlugin<SelectionInteractionSource>('selection')
         ?.isHoverSuppressed === true;
     const hoveredId = hoverSuppressed ? null : hoveredNodeId(sceneSelection);
@@ -522,7 +529,13 @@ export class ChromeProducer {
             presence: EVALUATED_SCENE_PRESENCE,
             worldTransformCache: chromeTransformCache,
           });
-    const heldSelection = preparedSelection.selectionChrome;
+    const stagedSelection =
+      staging !== undefined &&
+      staging.stagedRoots().length > 0 &&
+      [...preparedSelection.selectedIds].some((id) => staging.isStaged(id));
+    const heldSelection = stagedSelection
+      ? null
+      : preparedSelection.selectionChrome;
     const selection =
       heldSelection !== null || destination !== null
         ? {
@@ -590,7 +603,7 @@ export class ChromeProducer {
     // concrete collector also reads for itself.
     const readOnly = !ctx.state.isEditable();
     const cornerHandlesHiddenOutright =
-      readOnly || selectionVisibility?.cornerRadius === false;
+      readOnly || stagedSelection || selectionVisibility?.cornerRadius === false;
     const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&

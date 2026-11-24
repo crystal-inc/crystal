@@ -210,13 +210,14 @@ export function reconcileInsertionIndex(
   index: SpatialIndex,
   dirtyIds: ReadonlySet<string>,
   nodeTouches?: NodeTouches,
+  shouldIndex: (id: string) => boolean = () => true,
 ): void {
   reconcileSpatialIndex(
     graph,
     index,
     dirtyIds,
     (id) => insertionIndexBounds(graph, id),
-    (id) => canBeInsertionTarget(graph, id),
+    (id) => shouldIndex(id) && canBeInsertionTarget(graph, id),
     nodeTouches,
   );
 }
@@ -233,6 +234,7 @@ export class SpatialIndexSystem implements EngineSystem {
   readonly name = 'spatialIndex';
   private context!: SharedEngineContext;
   private unsubscribeComponents: () => void = () => {};
+  private unsubscribeStaging: () => void = () => {};
   private readonly cacheScope = createCacheScope();
   /**
    * What the indexes were last fully built from. Owner: this system, capacity
@@ -284,6 +286,10 @@ export class SpatialIndexSystem implements EngineSystem {
     );
     context.insertionIndexGraph = graph;
     context.insertionIndexVersion = graph.getVersion();
+    // A staged landing is not pointable; it joins the indexes when revealed.
+    this.unsubscribeStaging =
+      context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
+      (() => {});
     if (isComponentIndexChangeSource(components)) {
       // Built from the committed graph alone: no overlay box is in it.
       this.recordFullBuild(graph, pageId, components, new Set());
@@ -323,6 +329,7 @@ export class SpatialIndexSystem implements EngineSystem {
           );
     // Runs after Scene Geometry, which refeeds the ids it derived this frame.
     const settled = settledSceneGraph(graph, this.context.localScene);
+    const notStaged = this.notStaged();
     const resync = dirty.nodes.has(ALL_SENTINEL);
     const previous = this.fullBuild.current;
     // A whole-scene resync no edit preceded since the last full build. The
@@ -365,14 +372,14 @@ export class SpatialIndexSystem implements EngineSystem {
           this.context.spatialIndex,
           expandComponentGeometryDirtyIds(graph, pageId, components, stale),
           bounds,
-          () => true,
+          notStaged,
         );
         reconcileFreshIndex(
           settled,
           this.context.insertionIndex,
           stale,
           (id) => insertionIndexBounds(settled, id),
-          (id) => canBeInsertionTarget(settled, id),
+          (id) => notStaged(id) && canBeInsertionTarget(settled, id),
         );
         this.recordFullBuild(graph, pageId, components, overlayIds);
       } else {
@@ -386,7 +393,7 @@ export class SpatialIndexSystem implements EngineSystem {
             dirty.nodes,
           ),
           bounds,
-          () => true,
+          notStaged,
           dirty.nodeTouches,
         );
         reconcileInsertionIndex(
@@ -394,6 +401,7 @@ export class SpatialIndexSystem implements EngineSystem {
           this.context.insertionIndex,
           dirty.nodes,
           dirty.nodeTouches,
+          notStaged,
         );
         if (resync && isComponentIndexChangeSource(components))
           this.recordFullBuild(graph, pageId, components, this.overlayIds());
@@ -410,6 +418,43 @@ export class SpatialIndexSystem implements EngineSystem {
     } finally {
       fold?.abort();
     }
+  }
+
+  private notStaged(): (id: string) => boolean {
+    const staging = this.context.staging;
+    return staging ? (id) => !staging.isStaged(id) : () => true;
+  }
+
+  /** A landing just revealed: its subtrees join both indexes now. */
+  private indexRevealed(rootIds: readonly string[]): void {
+    const graph = this.context.state.getGraph();
+    const pageId = this.context.state.getActivePageId();
+    const components = this.context.state.getComponentIndex();
+    const settled = settledSceneGraph(graph, this.context.localScene);
+    const notStaged = this.notStaged();
+    const textProjection = createInstanceTextLayoutProjection(
+      this.context.getTextLayoutMetricsProvider?.(),
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    );
+    const bounds = instanceAwareNodeBounds(
+      {
+        pageId,
+        graph: settled,
+        components,
+        projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+      },
+      (id) => getNodeRotatedVisualBounds(settled, id),
+    );
+    const roots = new Set(rootIds.filter((id) => graph.getNode(id)));
+    this.fullBuild.current = null;
+    reconcileFreshIndex(settled, this.context.spatialIndex, roots, bounds, notStaged);
+    reconcileFreshIndex(
+      settled,
+      this.context.insertionIndex,
+      roots,
+      (id) => insertionIndexBounds(settled, id),
+      (id) => notStaged(id) && canBeInsertionTarget(settled, id),
+    );
   }
 
   /** Every id an overlay overrides: a superset of what derived geometry settles. */
@@ -442,6 +487,8 @@ export class SpatialIndexSystem implements EngineSystem {
   destroy(): void {
     this.unsubscribeComponents();
     this.unsubscribeComponents = () => {};
+    this.unsubscribeStaging();
+    this.unsubscribeStaging = () => {};
     this.cacheScope.dispose();
     this.context?.spatialIndex.clear();
     this.context?.insertionIndex.clear();

@@ -53,6 +53,8 @@ interface Topology {
   readonly tokens: unknown;
   readonly tokenVersion: number | null;
   readonly componentRevision: number;
+  /** Staged landings show no label; a reveal rebuilds. */
+  readonly stagingRevision: number;
   readonly graph: SceneGraphLike;
   readonly hasInstances: boolean;
   /** Examined instance ids: a change to one can move a component source. */
@@ -187,6 +189,7 @@ export class ContainerLabelPreparation {
       topology.tokens !== tokens ||
       topology.tokenVersion !== tokenVersion ||
       topology.componentRevision !== componentRevision ||
+      topology.stagingRevision !== (ctx.staging?.revision ?? 0) ||
       (!this.sources.notifyingComponents && topology.hasInstances) ||
       local ||
       changed === null
@@ -333,6 +336,7 @@ export class ContainerLabelPreparation {
       // Resolving an instance root keeps its type and parent: only a node
       // its type admits is worth resolving (most instances sit in a frame).
       if (!structurallyEligibleForLabel(concrete, effective)) continue;
+      if (ctx.staging?.isStaged(id)) continue;
       const node = graph.getNode(id);
       if (node === undefined || !eligibleForLabel(node, graph)) continue;
       const ordinal = candidates.length;
@@ -352,6 +356,7 @@ export class ContainerLabelPreparation {
       tokens,
       tokenVersion,
       componentRevision: this.sources.componentRevision,
+      stagingRevision: ctx.staging?.revision ?? 0,
       graph,
       hasInstances,
       instances,
@@ -386,6 +391,7 @@ export class ContainerLabelPreparation {
     });
     const isCandidate = (id: string, concrete: BaseNode): BaseNode | null => {
       if (!structurallyEligibleForLabel(concrete, effective)) return null;
+      if (ctx.staging?.isStaged(id)) return null;
       const node = graph.getNode(id);
       return node !== undefined && eligibleForLabel(node, graph) ? node : null;
     };
