@@ -76,6 +76,11 @@ export function ImportFigButton({
       >
         {isPending ? 'Importing…' : children}
       </Button>
+      {busy ? (
+        <Button variant='ghost' onClick={discardPending}>
+          Cancel import
+        </Button>
+      ) : null}
       {incomplete ? (
         <CommittedWorkspaceRecovery
           error={incomplete}
