@@ -2,10 +2,9 @@ import { FullProductAccess } from '@test/features/product-access/_fullProductAcc
 import { hostedCreatedWorkspaceFixture } from '../../workspace-catalog/_hostedCreatedWorkspace';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { RouterProvider } from '@/navigation/RouterProvider';
-import React, { useState } from 'react';
+import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -22,6 +21,10 @@ import {
   WorkspaceCatalogContext,
   type WorkspaceCatalogContextValue,
 } from '@/features/workspace-catalog';
+import { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { fakeDocuments } from '../_fakeDocuments';
+import { webImportJob } from '@/features/web-import/core/webImportJobs';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -104,7 +107,9 @@ function renderButton(
       <RouterProvider>
         <QueryClientProvider client={queryClient}>
           <WorkspaceCatalogContext value={{ status: 'ready', value: context }}>
-            {ui}
+            <WorkspaceDocumentsProvider service={fakeDocuments}>
+              {ui}
+            </WorkspaceDocumentsProvider>
           </WorkspaceCatalogContext>
         </QueryClientProvider>
       </RouterProvider>
@@ -124,56 +129,8 @@ describe('ImportFromWebButton', () => {
     cleanup();
   });
 
-  it('navigates immediately on a clean import (no warnings)', async () => {
-    renderWebLayers.mockResolvedValue(captureResult(sampleTree));
-    const onImported = vi.fn();
-
-    renderButton(
-      <ImportFromWebButton onImported={onImported} location={importLocation} />,
-    );
-    await typeAndImport('https://example.com');
-
-    await waitFor(() =>
-      expect(onImported).toHaveBeenCalledWith(expect.any(String)),
-    );
-    expect(renderWebLayers).toHaveBeenCalledWith(
-      'https://example.com',
-      undefined,
-    );
-    // No warning summary, no manual "Open file" gate.
-    expect(screen.queryByRole('status')).toBeNull();
-  });
-
-  it('says details may differ, without the warnings, and waits before navigating', async () => {
-    renderWebLayers.mockResolvedValue(
-      captureResult(sampleTree, [
-        {
-          code: 'PAGE_TRUNCATED',
-          severity: 'warning',
-          message: 'Page was truncated.',
-        },
-      ]),
-    );
-    const onImported = vi.fn();
-
-    renderButton(
-      <ImportFromWebButton onImported={onImported} location={importLocation} />,
-    );
-    await typeAndImport('https://example.com');
-
-    const status = await screen.findByRole('status');
-    expect(status.textContent).toBe(
-      'Imported. A few details may look a little different from the original.',
-    );
-    expect(onImported).not.toHaveBeenCalled();
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Open file' }));
-    expect(onImported).toHaveBeenCalledWith(expect.any(String));
-  });
-
-  it('lets the user cancel an import in flight, which then never opens', async () => {
-    let finish!: (capture: ReturnType<typeof captureResult>) => void;
+  it('opens the new file at once and fills it once the page is captured', async () => {
+    let finish!: (capture: CaptureResult) => void;
     renderWebLayers.mockReturnValue(
       new Promise((resolve) => {
         finish = resolve;
@@ -184,29 +141,51 @@ describe('ImportFromWebButton', () => {
       <ImportFromWebButton onImported={onImported} location={importLocation} />,
     );
     await typeAndImport('https://example.com');
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
 
-    finish(captureResult(sampleTree));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(onImported).not.toHaveBeenCalled();
+    // The file opens before the page is captured.
+    await waitFor(() =>
+      expect(onImported).toHaveBeenCalledWith(expect.any(String)),
+    );
+    const workspaceId = onImported.mock.calls[0]![0] as string;
+    expect(webImportJob(workspaceId)?.status).toBe('importing');
+
+    finish(
+      captureResult(sampleTree, [
+        {
+          code: 'PAGE_TRUNCATED',
+          severity: 'warning',
+          message: 'Page was truncated.',
+        },
+      ]),
+    );
+    await waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+    // Warnings are never shown for a web import.
+    expect(screen.queryByText('Page was truncated.')).toBeNull();
+    const doc = await WorkspaceDoc.open({ workspaceId });
+    try {
+      expect(
+        doc.getPages()[0]!.sceneGraph.getAllNodes().size,
+      ).toBeGreaterThan(1);
+    } finally {
+      await doc.destroy();
+    }
   });
 
-  it('shows a friendly message for a coded oRPC error', async () => {
+  it('keeps the opened file when the capture fails, ready to retry', async () => {
     renderWebLayers.mockRejectedValue(new ORPCError('UNSAFE_URL'));
     const onImported = vi.fn();
-
     renderButton(
       <ImportFromWebButton onImported={onImported} location={importLocation} />,
     );
     await typeAndImport('https://blocked.example');
 
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain(
-      "That URL can't be imported (blocked for safety).",
+    await waitFor(() =>
+      expect(onImported).toHaveBeenCalledWith(expect.any(String)),
     );
-    expect(onImported).not.toHaveBeenCalled();
+    const workspaceId = onImported.mock.calls[0]![0] as string;
+    await waitFor(() =>
+      expect(webImportJob(workspaceId)?.status).toBe('failed'),
+    );
   });
 
   it('disables the Import button until a URL is entered', async () => {
@@ -238,163 +217,34 @@ describe('ImportFromWebButton', () => {
   });
 });
 
-it.each([
-  'current',
-  'retired during render',
-  'unmounted during render',
-] as const)(
-  'V2 web capture stays on its original scoped API and producer: %s',
-  async (state) => {
-    const fixture = hostedCreatedWorkspaceFixture(
-      signedInProductAuth().session,
-      importLocation,
-    );
-    let finish!: (result: CaptureResult) => void;
-    fixture.respondToCapture(
-      'https://example.com',
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const calls = vi.fn();
-    const view = renderButton(
-      <ImportFromWebButton location={importLocation} onImported={calls} />,
-      fixture.runtime,
-    );
-    try {
-      await typeAndImport('https://example.com');
-      await waitFor(() =>
-        expect(
-          fixture.requests.filter(
-            (r) => new URL(r.url).pathname === '/rpc/capture/renderWebLayers',
-          ),
-        ).toHaveLength(1),
-      );
-      expect(renderWebLayers).not.toHaveBeenCalled();
-      const capture = fixture.requests.find(
-        (r) => new URL(r.url).pathname === '/rpc/capture/renderWebLayers',
-      );
-      expect(capture?.headers.get('x-crystal-csrf')).toBe('test-csrf-proof');
-      expect(capture?.credentials).toBe('include');
-      if (state === 'retired during render') fixture.runtime.scope.destroy();
-      if (state === 'unmounted during render') view.unmount();
-      finish(captureResult(sampleTree));
-      await waitFor(() =>
-        expect(
-          view.queryClient.getMutationCache().getAll().at(-1)?.state.status,
-        ).toBe('error'),
-      );
-      if (state === 'current') {
-        // This fixture deliberately denies an unannounced child ID: reaching actual scoped metadata creation
-        // proves capture completion stayed on the original producer, without fabricating a successful receipt.
-        await screen.findByRole('alert');
-        expect(
-          fixture.requests.filter(
-            (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
-          ),
-        ).toHaveLength(1);
-      } else {
-        expect(
-          fixture.requests.filter(
-            (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
-          ),
-        ).toHaveLength(0);
-      }
-      expect(calls).not.toHaveBeenCalled();
-    } finally {
-      view.unmount();
-      view.queryClient.clear();
-      fixture.destroy();
-      vi.unstubAllGlobals();
-    }
-  },
-);
-
-it('held hosted web capture cannot register after the committed external permission/refetch gate disables its owner', async () => {
+it('V2 web import creates its file on the original scoped API before any capture', async () => {
   const fixture = hostedCreatedWorkspaceFixture(
     signedInProductAuth().session,
     importLocation,
   );
-  let finish!: (result: CaptureResult) => void;
-  fixture.respondToCapture(
-    'https://example.com',
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
+  const calls = vi.fn();
+  const view = renderButton(
+    <ImportFromWebButton location={importLocation} onImported={calls} />,
+    fixture.runtime,
   );
-  function Owner() {
-    const [disabled, setDisabled] = useState(false);
-    return (
-      <>
-        <button onClick={() => setDisabled((value) => !value)}>
-          {disabled ? 'Resume parent authority' : 'Pause parent authority'}
-        </button>
-        <ImportFromWebButton
-          location={importLocation}
-          onImported={vi.fn()}
-          disabled={disabled}
-        />
-      </>
-    );
-  }
-  const view = renderButton(<Owner />, fixture.runtime, 3);
   try {
     await typeAndImport('https://example.com');
-    await waitFor(() =>
-      expect(
-        fixture.requests.filter(
-          (r) => new URL(r.url).pathname === '/rpc/capture/renderWebLayers',
-        ),
-      ).toHaveLength(1),
+    // This fixture deliberately denies an unannounced child ID: the refused
+    // create surfaces in the dialog, and nothing is captured without a file.
+    await screen.findByRole('alert');
+    const create = fixture.requests.filter(
+      (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
     );
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Pause parent authority',
-        hidden: true,
-      }),
-    );
-    expect(
-      screen
-        .getByRole('button', { name: 'Import from website', hidden: true })
-        .hasAttribute('disabled'),
-    ).toBe(true);
-    finish(captureResult(sampleTree));
-    await waitFor(() =>
-      expect(
-        view.queryClient.getMutationCache().getAll().at(-1)?.state.status,
-      ).toBe('error'),
-    );
-    expect(
-      fixture.requests.filter(
-        (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
-      ),
-    ).toHaveLength(0);
+    expect(create).toHaveLength(1);
+    expect(create[0]?.headers.get('x-crystal-csrf')).toBe('test-csrf-proof');
+    expect(create[0]?.credentials).toBe('include');
     expect(
       fixture.requests.filter(
         (r) => new URL(r.url).pathname === '/rpc/capture/renderWebLayers',
       ),
-    ).toHaveLength(1);
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Resume parent authority',
-        hidden: true,
-      }),
-    );
-    expect(
-      screen
-        .getByRole('button', { name: 'Import from website', hidden: true })
-        .hasAttribute('disabled'),
-    ).toBe(false);
-    expect(
-      view.queryClient.getMutationCache().getAll().at(-1)?.state.status,
-    ).toBe('error');
-    expect(
-      fixture.requests.filter(
-        (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
-      ),
     ).toHaveLength(0);
+    expect(renderWebLayers).not.toHaveBeenCalled();
+    expect(calls).not.toHaveBeenCalled();
   } finally {
     view.unmount();
     view.queryClient.clear();
