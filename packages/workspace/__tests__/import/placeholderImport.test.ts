@@ -7,7 +7,6 @@ import {
   PlaceholderImportAbandoned,
 } from '../../src/import/placeholderImport';
 import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
-import type { Fill, ProgramDefinition } from '@repo/paint';
 
 /** A page frame with rows of rects, and a second root beside it. */
 function ir(): SourceImportIR {
@@ -76,38 +75,12 @@ const place = async (
   await job.write(each, { hidden: true });
 };
 
-const SKELETON: ProgramDefinition = {
-  id: 'skeleton-test',
-  name: 'Skeleton',
-  role: 'fill',
-  source: 'half4 main(float2 p) { return half4(0.9, 0.9, 0.9, 1); }',
-  inputs: [],
-};
-const skeletonFill = (role: 'page' | 'companion'): Fill => ({
-  paint: {
-    type: 'program',
-    programId: SKELETON.id,
-    inputs: { role: role === 'page' ? 0 : 1 },
-  },
-  opacity: 1,
-  visible: true,
-});
-
-const begin = (doc: WorkspaceDoc, pageId: string, skeleton = false) =>
+const begin = (doc: WorkspaceDoc, pageId: string) =>
   beginPlaceholderImport(doc, {
     label: 'Import web page',
     pageId,
     frame: { x: 100, y: 100, width: 1440, height: 900, name: 'example.com' },
-    ...(skeleton
-      ? { appearance: { programs: [SKELETON], fill: skeletonFill } }
-      : {}),
   });
-
-const paints = (doc: WorkspaceDoc, id: string) =>
-  doc
-    .getPages()[0]!
-    .sceneGraph.getNode(id)
-    ?.components.fills?.fills.map((fill) => fill.paint);
 
 describe('placeholder import', () => {
   it('holds a real frame, writes hidden, and lands where the frame was moved, as one undo step', async () => {
@@ -235,56 +208,6 @@ describe('placeholder import', () => {
     expect(graph.getAllNodes().size).toBe(0);
     await doc.undo.redoAsync();
     expect([...graph.getAllNodes().keys()]).toEqual([frame]);
-    await doc.destroy();
-  });
-
-  it('shows its frames with the given look while it lands, and takes the look away with them', async () => {
-    const { doc, page, graph } = await open();
-    const job = await begin(doc, page.id, true);
-    const [frame] = job.placeholderIds();
-    expect(doc.programs.get(SKELETON.id)).toBeDefined();
-    expect(paints(doc, frame!)).toEqual([skeletonFill('page').paint]);
-    await place(job, slices());
-    const [, companion] = job.placeholderIds();
-    expect(paints(doc, companion!)).toEqual([skeletonFill('companion').paint]);
-
-    job.reveal();
-    expect(doc.programs.get(SKELETON.id)).toBeUndefined();
-    // The content keeps its own fills.
-    expect(paints(doc, 'page')![0]!.type).not.toBe('program');
-    await doc.undo.undoAsync();
-    expect(graph.getAllNodes().size).toBe(0);
-    expect(doc.programs.get(SKELETON.id)).toBeUndefined();
-    await doc.destroy();
-  });
-
-  it('takes the look away when cancelled, or when undone mid-import', async () => {
-    const { doc, page, graph } = await open();
-    const cancelled = await begin(doc, page.id, true);
-    cancelled.cancel();
-    expect(doc.programs.get(SKELETON.id)).toBeUndefined();
-    expect(graph.getAllNodes().size).toBe(0);
-
-    const job = await begin(doc, page.id, true);
-    const [frame] = job.placeholderIds();
-    let undone = false;
-    await expect(
-      place(
-        job,
-        slices(async () => {
-          if (undone) return;
-          undone = true;
-          await doc.undo.undoAsync();
-        }),
-      ),
-    ).rejects.toBeInstanceOf(PlaceholderImportAbandoned);
-    job.cancel();
-    expect(doc.programs.get(SKELETON.id)).toBeUndefined();
-    await doc.undo.redoAsync();
-    // Known limit: history restores the frame as it was when removed, so a
-    // redo brings it back with the look whose program is gone (drawing nothing).
-    expect([...graph.getAllNodes().keys()]).toEqual([frame]);
-    expect(doc.programs.get(SKELETON.id)).toBeUndefined();
     await doc.destroy();
   });
 

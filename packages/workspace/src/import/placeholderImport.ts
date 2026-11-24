@@ -23,7 +23,6 @@ import {
   createNode,
   type BaseNode,
 } from '@repo/engine/nodes';
-import type { Fill, ProgramDefinition } from '@repo/paint';
 import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import type { SceneGraph } from '@repo/engine/scene';
 import type {
@@ -44,17 +43,6 @@ export interface PlaceholderFrame {
   readonly width: number;
   readonly height: number;
   readonly name: string;
-}
-
-/** What the placeholders look like while they hold the import's place. */
-export interface PlaceholderAppearance {
-  /**
-   * Program definitions the placeholders' fills use. They are added with the
-   * placeholders and removed with them, so their ids must be the import's own.
-   */
-  readonly programs: readonly ProgramDefinition[];
-  /** The fill of the page frame, or of a frame held beside it. */
-  fill(role: 'page' | 'companion'): Fill;
 }
 
 export interface PlaceholderImport {
@@ -110,7 +98,7 @@ interface Holding {
   readonly visible: boolean;
 }
 
-function placeholderNode(frame: PlaceholderFrame, fill?: Fill): BaseNode {
+function placeholderNode(frame: PlaceholderFrame): BaseNode {
   const node = createNode('frame', {
     transform: {
       x: frame.x,
@@ -118,7 +106,6 @@ function placeholderNode(frame: PlaceholderFrame, fill?: Fill): BaseNode {
       width: frame.width,
       height: frame.height,
     },
-    ...(fill ? { fills: { fills: [fill] } } : {}),
   });
   node.name = frame.name;
   return node;
@@ -130,10 +117,8 @@ export async function beginPlaceholderImport(
     readonly label: string;
     readonly pageId: string;
     readonly frame: PlaceholderFrame;
-    readonly appearance?: PlaceholderAppearance;
   },
 ): Promise<PlaceholderImport> {
-  const appearance = options.appearance;
   const page = doc.getPage(options.pageId);
   if (!page) throw new Error(`No page ${options.pageId}`);
   const graph: SceneGraph = page.sceneGraph;
@@ -146,18 +131,6 @@ export async function beginPlaceholderImport(
   if (!started.ok)
     throw started.error.cause ?? new Error(started.error.message);
   const continuation: ActionContinuation = doc.continueAction(started.origin);
-  // The look is part of the background work, not of the action that opened
-  // it: undone mid-import, a redo brings back a plain frame, never one that
-  // shows an import nothing is doing any more.
-  if (appearance)
-    continuation.write(() => {
-      for (const program of appearance.programs) doc.programs.upsert(program);
-      const held = graph.getNode(first.id)?.components.fills?.fills ?? [];
-      graph.insertCollectionItem(first.id, 'fills', appearance.fill('page'));
-      for (const fill of held)
-        if (fill.referenceId)
-          graph.removeCollectionItem(first.id, 'fills', fill.referenceId);
-    });
   // From the first content write until the reveal, peers' updates wait, so
   // they get the content and its reveal as one. Not while the page is
   // captured: edits made meanwhile reach them as usual.
@@ -174,14 +147,9 @@ export async function beginPlaceholderImport(
   const abandoned = () =>
     !ended && (!continuation.isLive() || graph.getNode(first.id) === undefined);
 
-  const removePrograms = () => {
-    for (const program of appearance?.programs ?? [])
-      doc.programs.remove(program.id);
-  };
   const removeAll = () => {
     for (const id of [...holdings.map((h) => h.rootId), ...placeholders])
       if (graph.getNode(id)) graph.removeNode(id);
-    removePrograms();
   };
 
   const cancel = () => {
@@ -233,16 +201,13 @@ export async function beginPlaceholderImport(
         // replaces it: resizing it first would only show a second guess.
         let placeholderId = first.id;
         if (index > 0) {
-          const frame = placeholderNode(
-            {
-              x,
-              y,
-              width: transform.width,
-              height: transform.height,
-              name: root.name,
-            },
-            appearance?.fill('companion'),
-          );
+          const frame = placeholderNode({
+            x,
+            y,
+            width: transform.width,
+            height: transform.height,
+            name: root.name,
+          });
           graph.addNode(frame, null);
           placeholders.push(frame.id);
           placeholderId = frame.id;
@@ -353,7 +318,6 @@ export async function beginPlaceholderImport(
         graph.removeNode(placeholderId);
         shown.set(placeholderId, rootId);
       }
-      removePrograms();
     });
     finish();
     return shown;
