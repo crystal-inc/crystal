@@ -12,10 +12,6 @@ import type { CanvasSession } from '@/features/editor/core/workspace/canvasSessi
 import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
 import { placeRightOfContent } from './placement/placeRightOfContent';
 import { movePageRootsTo } from './placement/movePageRootsTo';
-import {
-  containerIds,
-  insertCollapsed,
-} from '@/features/editor/core/layers/arrivingCollapsed';
 
 export const INSERT_FROM_BROWSER_LABEL = 'Insert from browser';
 
@@ -41,17 +37,15 @@ export async function insertCapturedLayers(
   const placementRootIds = new Set(page.rootIds);
   const roots = page.nodes.filter((node) => placementRootIds.has(node.id));
   const nodes = bindImageNodeAssets(movePageRootsTo(page, target));
-  await insertCollapsed(containerIds(nodes), () =>
-    session.state.commit(INSERT_FROM_BROWSER_LABEL, (scene) => {
-      doc.stageBinaryResourcesForAtomic({
-        fonts: ir.fonts ?? [],
-        images: [...ir.assets]
-          .filter(([id]) => !doc.hasImage(id))
-          .map(([id, bytes]) => ({ id, bytes })),
-      });
-      insertNodeForest(scene, nodes);
-    }),
-  );
+  await session.state.commit(INSERT_FROM_BROWSER_LABEL, (scene) => {
+    doc.stageBinaryResourcesForAtomic({
+      fonts: ir.fonts ?? [],
+      images: [...ir.assets]
+        .filter(([id]) => !doc.hasImage(id))
+        .map(([id, bytes]) => ({ id, bytes })),
+    });
+    insertNodeForest(scene, nodes);
+  });
   // The forest insert drops degenerate nodes; only what landed is selected.
   const rootIds = roots
     .map((node) => node.id)
