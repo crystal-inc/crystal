@@ -2,6 +2,7 @@ import { createElement, isValidElement } from 'react';
 import { toast as sonnerToast } from 'sonner';
 import { ToastCard } from './ToastCard';
 import type { NoticeSeverity } from './noticePresentation';
+import type { IconComponent } from '../icons';
 
 /** An optional action button on a toast. Returning `false` from `action` keeps the toast open. */
 export interface ToastButton {
@@ -9,6 +10,8 @@ export interface ToastButton {
   action: () => boolean | void;
   /** Filled recovery action by default; callers may choose a quiet text link. */
   variant?: 'primary' | 'link';
+  /** Show only this icon; `text` stays the button's accessible name. */
+  icon?: IconComponent;
 }
 
 /**
@@ -19,15 +22,26 @@ export interface ToastButton {
 export type ToastPlacement = 'app' | 'canvas';
 
 let canvasToasters = 0;
+const canvasListeners = new Set<() => void>();
+const canvasChanged = () => {
+  for (const listener of canvasListeners) listener();
+};
 /** A mounted `CanvasToaster` registers itself; the returned function unregisters it. */
 export function registerCanvasToaster(): () => void {
   canvasToasters += 1;
+  canvasChanged();
   let registered = true;
   return () => {
     if (!registered) return;
     registered = false;
     canvasToasters -= 1;
+    canvasChanged();
   };
+}
+/** When the canvas comes or goes, so a lasting toast can be shown again where it belongs. */
+export function subscribeCanvasToasters(listener: () => void): () => void {
+  canvasListeners.add(listener);
+  return () => canvasListeners.delete(listener);
 }
 
 export interface ToastOptions {
@@ -39,6 +53,10 @@ export interface ToastOptions {
   button?: ToastButton;
   placement?: ToastPlacement;
   dismissible?: boolean;
+  /** Show a spinner: something is still in progress. */
+  busy?: boolean;
+  /** A toast shown again with the same id replaces it in place. */
+  id?: string;
 }
 
 /** The cancel handle `notify` returns — the imperative counterpart of an auto-dismiss timer. */
@@ -53,6 +71,7 @@ export interface Toast {
   severity: NoticeSeverity;
   placement: ToastPlacement;
   dismissible: boolean;
+  busy: boolean;
   button?: ToastButton;
 }
 
@@ -72,9 +91,11 @@ export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
           button: opts.button,
           placement,
           dismissible: opts.dismissible ?? false,
+          busy: opts.busy ?? false,
         },
       }),
     {
+      ...(opts.id === undefined ? {} : { id: opts.id }),
       toasterId: placement,
       duration: duration > 0 && Number.isFinite(duration) ? duration : Infinity,
       dismissible: false,
