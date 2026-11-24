@@ -1572,15 +1572,16 @@ impl RenderState {
         };
         let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
         let scene_work_owed = handoff_bake_owed
-            || state.reveal_hold.is_active()
-            || !state.staged_text.is_empty()
             || state.program_effect_compose_deferred
             || deferred_bakes
             || upgraded_assets
             || state.resource_needs.uploads_pending
             || state.resource_needs.text.pending()
             || (!state.resource_needs.complete && !state.resource_needs.failed);
-        let effective_type = if scene_work_owed || camera_settle_owed {
+        // A held reveal and hidden text laid out ahead keep the loop awake, but
+        // are not raster work of this frame: live programs keep their clock.
+        let held_work_owed = state.reveal_hold.is_active() || !state.staged_text.is_empty();
+        let effective_type = if scene_work_owed || camera_settle_owed || held_work_owed {
             FrameType::Partial
         } else {
             frame_type
