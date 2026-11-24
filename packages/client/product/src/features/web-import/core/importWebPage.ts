@@ -17,6 +17,8 @@ import type {
   WorkspaceRef,
 } from '@repo/workspace';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
+import { movePageRootsTo } from '@/features/editor/core/operations/placement/movePageRootsTo';
+import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { runWebImportJob } from './webImportJobs';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
@@ -157,7 +159,25 @@ async function fillFromWebPage(
   // Fonts load with the document: its open scans the text nodes' families.
   const opened = await documents.open(ref, new AbortController().signal);
   try {
-    await finalizeSourceImport(opened.doc, ir, { label: 'Import web page' });
+    // The file is open, and may already hold work: land beside it, on the
+    // first page as it is now, keeping that page's name.
+    const graph = opened.doc.getPages()[0]?.sceneGraph;
+    const page = ir.pages[0];
+    const placed =
+      graph && page
+        ? {
+            ...ir,
+            pages: ir.pages.map((each, index) =>
+              index === 0
+                ? movePageRootsTo(page, placeRightOfContent(graph))
+                : each,
+            ),
+          }
+        : ir;
+    await finalizeSourceImport(opened.doc, placed, {
+      label: 'Import web page',
+      renamePages: false,
+    });
   } finally {
     await opened.close();
   }

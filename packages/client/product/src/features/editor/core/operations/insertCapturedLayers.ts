@@ -3,7 +3,6 @@ import {
   validateSourceIR,
   type SourceImportIR,
 } from '@repo/engine/import';
-import type { BaseNode } from '@repo/engine/nodes';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import {
   insertNodeForest,
@@ -12,6 +11,7 @@ import {
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
 import { placeRightOfContent } from './placement/placeRightOfContent';
+import { movePageRootsTo } from './placement/movePageRootsTo';
 
 export const INSERT_FROM_BROWSER_LABEL = 'Insert from browser';
 
@@ -36,24 +36,7 @@ export async function insertCapturedLayers(
   const target = placeRightOfContent(graph);
   const placementRootIds = new Set(page.rootIds);
   const roots = page.nodes.filter((node) => placementRootIds.has(node.id));
-  const minX = Math.min(...roots.map((n) => n.components.transform.x));
-  const minY = Math.min(...roots.map((n) => n.components.transform.y));
-  const nodes = bindImageNodeAssets(page).map(
-    (node): BaseNode =>
-      node.parentId === null
-        ? {
-            ...node,
-            components: {
-              ...node.components,
-              transform: {
-                ...node.components.transform,
-                x: node.components.transform.x - minX + target.x,
-                y: node.components.transform.y - minY + target.y,
-              },
-            },
-          }
-        : node,
-  );
+  const nodes = bindImageNodeAssets(movePageRootsTo(page, target));
   await session.state.commit(INSERT_FROM_BROWSER_LABEL, (scene) => {
     doc.stageBinaryResourcesForAtomic({
       fonts: ir.fonts ?? [],
