@@ -136,7 +136,7 @@ export interface HistoryScope {
   /** When another tracked writer last wrote during the action. */
   otherLastChange: number;
   /** Another writer's entry → its step keys whose `before` the action wrote. */
-  overAction?: Map<MutableEntry, string[]>;
+  overAction?: Map<MutableEntry, Set<string>>;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
   /** Entities the action created: foreign writes matter to rollback only
@@ -386,8 +386,10 @@ export class HistoryManager {
         own.steps[at] = { ...merged, before: step.before };
       // Once the action is rolled back, undoing the writer restores what
       // the action replaced, not the action's value.
-      const keys = (scope.overAction ??= new Map()).get(own) ?? [];
-      if (!keys.includes(key)) scope.overAction.set(own, [...keys, key]);
+      const overAction = (scope.overAction ??= new Map());
+      let keys = overAction.get(own);
+      if (!keys) overAction.set(own, (keys = new Set()));
+      keys.add(key);
     }
   }
 
