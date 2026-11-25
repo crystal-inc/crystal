@@ -565,6 +565,52 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(entry!.rollbackBefore).toBeUndefined();
   });
 
+  it('keeps a continuation running, no longer undoable, once its action leaves history', () => {
+    const now = { value: 1000 };
+    const { manager, store, retentions } = setup(now, 3);
+    const action = { kind: 'local', label: 'Import' };
+    store.write(action, () => store.create(node, { x: 0 }));
+    const continuation = manager.openContinuation(action);
+    for (let index = 1; index <= 4; index += 1) {
+      manager.stopCapturing();
+      store.write(user, () => store.set(node, 'x', index));
+    }
+    expect(continuation.undone()).toBe(false);
+    expect(continuation.isLive()).toBe(false);
+    expect(continuation.commit()).toBe(false);
+    manager.clear();
+    expect(retentions.every((state) => state.released === 1)).toBe(true);
+  });
+
+  it('keeps a continuation running after history is cleared', () => {
+    const { manager, store } = setup();
+    const action = { kind: 'local', label: 'Import' };
+    store.write(action, () => store.create(node, { x: 0 }));
+    const continuation = manager.openContinuation(action);
+    manager.clear();
+    expect(continuation.undone()).toBe(false);
+    expect(continuation.commit()).toBe(false);
+  });
+
+  it('ends a continuation as undone when its action is undone, live again on redo', () => {
+    const { manager, store } = setup();
+    const action = { kind: 'local', label: 'Import' };
+    store.write(action, () => store.create(node, { x: 0 }));
+    const continuation = manager.openContinuation(action);
+    manager.undo(store);
+    expect(continuation.undone()).toBe(true);
+    expect(continuation.isLive()).toBe(false);
+    manager.redo(store);
+    expect(continuation.undone()).toBe(false);
+    expect(continuation.isLive()).toBe(true);
+    manager.undo(store);
+    // A new write drops the redo: still undone.
+    manager.stopCapturing();
+    store.write(user, () => store.create(['nodes', 'b']));
+    expect(continuation.undone()).toBe(true);
+    expect(continuation.commit()).toBe(false);
+  });
+
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
     const now = { value: 1000 };
     const { manager, store, retentions } = setup(now, 3);

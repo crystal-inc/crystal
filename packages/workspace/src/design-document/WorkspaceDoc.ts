@@ -428,9 +428,14 @@ export interface ActionContinuation {
   /** Whether the action is still undoable, so a commit would join it. */
   isLive(): boolean;
   /**
+   * Whether the user undid the action. One that left history because newer
+   * entries trimmed it, or history was cleared, is not undone.
+   */
+  undone(): boolean;
+  /**
    * Join what was written to the action's undo entry. False when the action
-   * is no longer undoable: the writes stand outside history, and taking them
-   * back is the caller's.
+   * is no longer undoable: the writes stand outside history, and after an
+   * undo taking them back is the caller's.
    */
   commit(): boolean;
   /** End without joining: what was written stays, outside history. */
@@ -575,6 +580,7 @@ export class WorkspaceDoc {
         else transact(this.ydoc, writeOrigin, fn);
       },
       isLive: () => open && history.isLive(),
+      undone: () => history.undone(),
       commit: () => {
         const joined = history.commit();
         close();

@@ -194,7 +194,7 @@ export async function beginPlaceholderImport(
   const abandoned = () =>
     cancelled ||
     (!ended &&
-      (!continuation.isLive() || graph.getNode(first.id) === undefined));
+      (continuation.undone() || graph.getNode(first.id) === undefined));
 
   const removeAll = () => {
     for (const id of [...holdings.map((h) => h.rootId), ...placeholders])

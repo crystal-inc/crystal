@@ -218,6 +218,7 @@ export class Undo {
     const owned: HistoryContinuation = {
       record: (batch) => continuation.record(batch),
       isLive: () => continuation.isLive(),
+      undone: () => continuation.undone(),
       commit: () => {
         release();
         return continuation.commit();
