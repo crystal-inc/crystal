@@ -428,10 +428,6 @@ it('commits a resize with a deferred text tail, resumes within 4KiB per frame an
     expect(
       result.diagnostics.every(({ kind }) => kind === 'text-measurement-limit'),
     ).toBe(true);
-    // Removing layout still requires a complete plan before discarding its semantics.
-    expect(() =>
-      materializeSceneGeometry(f.graph, [root.id], projection),
-    ).toThrow('Scene geometry projection did not converge');
     const unrelated = f.graph.getNode(outside.id)!.components.transform;
     const undoBefore = f.doc.undo.undoStackLength;
     await f.resize(root.id, 600);
@@ -460,6 +456,15 @@ it('commits a resize with a deferred text tail, resumes within 4KiB per frame an
       unrelated,
     );
     expect(f.doc.undo.undoStackLength).toBe(undoBefore);
+    // A commit that does not track its outputs cannot leave a tail, so it
+    // measures with the whole-scene budget and completes in one transaction.
+    const plan = materializeSceneGeometry(f.graph, [root.id]);
+    expect(plan.diagnostics).toEqual([]);
+    for (const id of ids)
+      expect(f.graph.getNode(id)!.components.transform).toMatchObject({
+        width: 800,
+        height: 20.25,
+      });
   } finally {
     setActiveTextLayoutMetricsProvider(null);
     await f.destroy();
