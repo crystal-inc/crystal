@@ -12,7 +12,7 @@ import {
 import { WorkspaceDoc } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
-import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
+import { convertCapturedPageInBackground } from '@/features/web-import';
 import {
   LocalAgentEditorRequestError,
   normalizeBrowserUrl,

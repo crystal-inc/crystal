@@ -7,7 +7,7 @@ import type {
   BrowserState,
 } from '@/platform/BrowserHost';
 import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
-import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
+import { convertCapturedPageInBackground } from '@/features/web-import';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
 
 export type BrowserCaptureOutcome =
