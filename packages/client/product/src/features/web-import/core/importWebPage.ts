@@ -20,21 +20,17 @@ import type {
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { runWebImportJob } from './webImportJobs';
-import {
-  finalizeSourceImport,
-  runStepsInSlices,
-} from '@repo/workspace/operations';
-import { reviveSourceIRSteps, type SourceImportIR } from '@repo/engine/import';
+import { finalizeSourceImport } from '@repo/workspace/operations';
 import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
 import {
   callForRawResponseBody,
   type RawRpcAnswer,
 } from '@/shared/api/rawResponseBody';
-import type {
-  CapturedPageSource,
-  ConvertedCapturedPage,
-} from '../background/convertCapturedPage';
-import { convertCapturedPageInBackground } from '../background/convertCapturedPageInBackground';
+import type { CapturedPageSource } from '../background/convertCapturedPage';
+import {
+  convertCapturedPageInBackground,
+  type CapturedPageImport,
+} from '../background/convertCapturedPageInBackground';
 import {
   createWebLayersCaptureRequest,
   renderWebLayers,
@@ -60,8 +56,8 @@ export interface ImportWebPageDeps {
   generateId?: () => string;
   now?: () => number;
   /** Capture a URL. Defaults to the oRPC capture client; a device that captures pages itself
-   *  passes its own (`nativeWebLayersRender`). */
-  render?: (url: string) => Promise<WebLayersCapture>;
+   *  passes its own (`nativeWebLayersRender`), whose tree is checked in the background. */
+  render?: (url: string) => Promise<CapturedPageSource>;
 }
 
 /** What an import needs from a capture: the layer tree and what the capture warns about. */
@@ -128,11 +124,9 @@ export async function importWebPage(
 ): Promise<ImportWebPageResult> {
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
-  // The capture's answer is large: unless a device captured it itself, it is
-  // taken undecoded and parsed with the conversion, off this thread.
-  const render: (url: string) => Promise<CapturedPageSource> = deps.render
-    ? async (url) => ({ kind: 'capture', capture: await deps.render!(url) })
-    : deps.hosted
+  const render: (url: string) => Promise<CapturedPageSource> =
+    deps.render ??
+    (deps.hosted
       ? (url) => {
           deps.hosted!.runtime.scope.assertActive();
           const api = createHostedCatalogApi(
@@ -155,7 +149,9 @@ export async function importWebPage(
                 context,
               }),
             ),
-          );
+          ));
+  // The capture's answer is large: it is taken undecoded (or, from a device,
+  // unchecked) and parsed with the conversion, off this thread.
   const target = normalizeImportUrl(url);
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
@@ -206,8 +202,7 @@ async function fillFromWebPage(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const opened = await documents.open(ref, new AbortController().signal);
-  let converted: ConvertedCapturedPage;
-  let ir: SourceImportIR;
+  let converted: Extract<CapturedPageImport, { ok: true }>;
   try {
     const page = opened.doc.getPages()[0];
     // The file may already hold work: the frame goes beside it.
@@ -227,15 +222,17 @@ async function fillFromWebPage(
       // image assets + a validated, parents-first node graph + warnings) in
       // the background, then rebuild its text bodies here a slice at a time,
       // so the canvas keeps its frames throughout.
-      converted = await convertCapturedPageInBackground(source, signal);
-      ir = await runStepsInSlices(
-        reviveSourceIRSteps(converted.ir),
-        LANDING_WRITE_SLICES,
+      const outcome = await convertCapturedPageInBackground(
+        { source },
+        { slices: LANDING_WRITE_SLICES, signal },
       );
+      if (!outcome.ok) throw new InvalidCapturedPageError();
+      converted = outcome;
     } catch (error) {
       held?.cancel();
       throw error;
     }
+    const { ir } = converted;
     if (held) await held.fill(ir);
     else
       await finalizeSourceImport(opened.doc, ir, {
@@ -248,8 +245,16 @@ async function fillFromWebPage(
   }
   observeImportWarnings('web', [
     ...converted.warnings.map((w) => ({ kind: w.code ?? 'capture' })),
-    ...ir.warnings.map((w) => ({ kind: w.feature })),
+    ...converted.ir.warnings.map((w) => ({ kind: w.feature })),
   ]);
+}
+
+/** A page this device captured that is not a layer tree the import reads. */
+export class InvalidCapturedPageError extends Error {
+  override name = 'InvalidCapturedPageError';
+  constructor() {
+    super('The captured page is not a valid layer tree');
+  }
 }
 
 /** The capture call's answer, undecoded when the transport could keep it so. */

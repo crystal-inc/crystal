@@ -4,7 +4,6 @@ import {
   type LocalAgentCaptureResult,
   type LocalAgentEditorRequest,
 } from '@repo/api-contracts/local-ai/helper';
-import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 import {
   fromWorkspace,
   print,
@@ -12,10 +11,8 @@ import {
 } from '@repo/crystal-format';
 import { WorkspaceDoc } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
-import {
-  convertWebLayersToSourceIR,
-  type FontFamilyResolver,
-} from '@repo/workspace/web-import';
+import { IMPORT_WRITE_SLICES } from '@/features/workspace-catalog';
+import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
 import {
   LocalAgentEditorRequestError,
   normalizeBrowserUrl,
@@ -33,13 +30,15 @@ function withoutImageSources(document: CrystalDocument): CrystalDocument {
   return { ...document, nodes };
 }
 
-/** Captures and converts only in a disposable document, with no access to the active workspace. */
+/**
+ * Captures and converts only in a disposable document, with no access to the active workspace.
+ * The capture is checked and converted in the background; the document is filled in slices.
+ */
 export async function captureLocalPage(
   request: Extract<LocalAgentEditorRequest, { op: 'capture-page' }>,
   deps: {
     browser: BrowserHost;
     signal: AbortSignal;
-    resolveFontFamily: FontFamilyResolver;
   },
 ): Promise<LocalAgentCaptureResult> {
   const { signal } = deps;
@@ -80,11 +79,23 @@ export async function captureLocalPage(
         'capture-failed',
         'Native capture returned no diagnostic image.',
       );
-    const tree = WebImportLayerTreeSchema.parse(captured.layerTree);
-    const ir = await convertWebLayersToSourceIR(tree, {
-      resolveFontFamily: deps.resolveFontFamily,
-    });
+    const converted = await convertCapturedPageInBackground(
+      {
+        source: {
+          kind: 'device-capture',
+          layerTree: captured.layerTree,
+          warnings: captured.warnings,
+        },
+      },
+      { slices: IMPORT_WRITE_SLICES, signal },
+    );
     signal.throwIfAborted();
+    if (!converted.ok)
+      throw new LocalAgentEditorRequestError(
+        'capture-failed',
+        'The page could not be captured.',
+      );
+    const { ir } = converted;
     const ephemeralWorkspace = await WorkspaceDoc.createEphemeral({
       workspaceId: 'local-agent-page-capture',
     });
@@ -92,17 +103,14 @@ export async function captureLocalPage(
       signal.throwIfAborted();
       await finalizeSourceImport(ephemeralWorkspace, ir, {
         label: 'Captured page',
+        slices: IMPORT_WRITE_SLICES,
       });
       signal.throwIfAborted();
       const crystal = print(
         withoutImageSources(fromWorkspace(ephemeralWorkspace)),
       );
       const warnings = [
-        ...captured.warnings.map((warning) =>
-          typeof warning === 'object' && warning !== null && 'code' in warning
-            ? String(warning.code)
-            : String(warning),
-        ),
+        ...converted.warnings.map((warning) => warning.code ?? warning.message),
         ...ir.warnings.map((warning) => warning.feature),
       ]
         .slice(0, LOCAL_AGENT_CAPTURE_LIMITS.warnings)

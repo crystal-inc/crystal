@@ -9,6 +9,7 @@ import {
   normalizeImportUrl,
 } from '@/features/web-import/core/importWebPage';
 import { webImportJob } from '@/features/web-import/core/webImportJobs';
+import type { CapturedPageSource } from '@/features/web-import/background/convertCapturedPage';
 import { fakeDocuments } from '../_fakeDocuments';
 import { sampleTree } from '@repo/workspace/web-import/testing';
 import {
@@ -21,11 +22,13 @@ import {
 function captureResult(
   layerTree: WebImportLayerTree,
   warnings: CaptureResult['warnings'] = [],
-): CaptureResult {
+): CapturedPageSource {
   return {
-    layerTree,
-    warnings,
-    metrics: { captureMs: 12, viewportWidth: 1440 },
+    kind: 'capture',
+    capture: {
+      layerTree,
+      warnings,
+    },
   };
 }
 
@@ -154,7 +157,7 @@ describe('importWebPage', () => {
 
   it('holds its place with a frame the user can move, and lands there, keeping their page name', async () => {
     const fake = createFakeWorkspaceCatalog();
-    let finish!: (capture: CaptureResult) => void;
+    let finish!: (capture: CapturedPageSource) => void;
     const { workspaceId } = await importWebPage('https://www.example.com', {
       ...fill,
       catalog: fake.catalog,
@@ -256,7 +259,11 @@ it('uses current capture format and display density through the authenticated ho
   let input: unknown;
   fixture.respondToCapture('https://example.com', async (request) => {
     input = await request.json();
-    return captureResult(sampleTree);
+    return {
+      layerTree: sampleTree,
+      warnings: [],
+      metrics: { captureMs: 12, viewportWidth: 1440 },
+    } satisfies CaptureResult;
   });
   vi.stubGlobal('devicePixelRatio', 1.5);
   try {
