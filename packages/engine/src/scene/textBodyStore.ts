@@ -180,11 +180,29 @@ export function initialTextBodyUpdate(
 
 /** Encode a fresh body holding `json` as one carrier entry. */
 function initialEntry(json: TextDocJson, clientID?: number): Uint8Array {
+  return seedBody(json, clientID).entry;
+}
+
+function seedBody(
+  json: TextDocJson,
+  clientID?: number,
+): { readonly doc: Y.Doc; readonly entry: Uint8Array } {
   const doc = new Y.Doc({ gc: false, guid: `text-body-seed-${++bodyGuid}` });
   if (clientID !== undefined) doc.clientID = clientID;
   hydrateTextFragment(doc.getXmlFragment(TEXT_BODY_FRAGMENT), json);
-  return Y.encodeStateAsUpdate(doc);
+  return { doc, entry: Y.encodeStateAsUpdate(doc) };
 }
+
+/**
+ * The document a new carrier's one entry was encoded from: exactly the body
+ * a store would rebuild from that entry, so its first read takes it instead
+ * of integrating the entry again (a large paste or import reads every text
+ * body it wrote). Owner: the carrier (weak), taken by the first read.
+ */
+const seededBodies = new WeakMap<
+  TextBodyCarrier,
+  { readonly doc: Y.Doc; readonly entry: Uint8Array }
+>();
 
 /** A client id reserved for converting one legacy node: the same node
  * converts to the same bytes on every peer. Never used for an edit. */
@@ -203,7 +221,9 @@ export function createTextBodyCarrier(
   clientID?: number,
 ): TextBodyCarrier {
   const carrier = new Y.Array<Uint8Array>();
-  carrier.push([initialEntry(json, clientID)]);
+  const seed = seedBody(json, clientID);
+  carrier.push([seed.entry]);
+  seededBodies.set(carrier, seed);
   return carrier;
 }
 
@@ -400,7 +420,16 @@ export class TextBodyStore {
       this.adopt(previous, carrier);
       return previous;
     }
-    const doc = new Y.Doc({ gc: false, guid: `text-body-${++bodyGuid}` });
+    const seed = seededBodies.get(carrier);
+    seededBodies.delete(carrier);
+    // Seeded: the carrier still holds exactly the entry it was created with.
+    const seeded =
+      seed !== undefined &&
+      entries.length === 1 &&
+      sameBytes(entries[0], seed.entry);
+    const doc = seeded
+      ? seed.doc
+      : new Y.Doc({ gc: false, guid: `text-body-${++bodyGuid}` });
     // A body document writes as the peer that holds it: the workspace
     // document's client id is unique to this peer's session, and one peer
     // never holds two live documents of the same body (a replacement carrier
@@ -421,7 +450,7 @@ export class TextBodyStore {
       effect: null,
       unobserve: () => {},
     };
-    if (entries.length > 0)
+    if (entries.length > 0 && !seeded)
       integrate(
         doc,
         entries.length === 1 ? entries[0]! : Y.mergeUpdates(entries),
