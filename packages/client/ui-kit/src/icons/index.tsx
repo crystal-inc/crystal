@@ -341,6 +341,7 @@ export function Loader2({
     </svg>
   );
 }
+Loader2.displayName = 'Loader2';
 export const Maximize2 = createIcon(IconoirExpand, 'Maximize2');
 export const MessageCircle = createIcon(IconoirChatBubble, 'MessageCircle');
 export const Minimize2 = createIcon(IconoirCollapse, 'Minimize2');
