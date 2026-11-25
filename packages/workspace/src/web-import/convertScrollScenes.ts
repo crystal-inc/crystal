@@ -219,7 +219,8 @@ function paintsItself(node: BaseNode): boolean {
 /**
  * Take the `travel` px band below a pinned scene out of the page: at every
  * level from the scene up to the page, what starts below the band moves up,
- * the parent and what spans the band get shorter. All or nothing: content
+ * the parent and what spans the band get shorter, and so does the band inside
+ * what spans it. All or nothing: content
  * inside the band, a box that cannot be shortened, or a turned level keeps
  * the page as captured, and the answer says why; null when it was removed.
  */
@@ -245,6 +246,36 @@ function removeScrollTravel(
   const turned = (node: BaseNode) =>
     node.components.transform.rotation !== 0 ||
     (node.components.transform.skew ?? 0) !== 0;
+  // The band [bottom, bandEnd] in `parent`'s own space, for all it holds but
+  // `skip`. A frame spanning the band is shortened, and so is the band inside it.
+  const takeOut = (
+    parent: BaseNode,
+    skip: BaseNode | null,
+    bottom: number,
+    bandEnd: number,
+  ): string | null => {
+    for (const sibling of children.get(parent.id) ?? []) {
+      if (sibling === skip) continue;
+      const { y, height } = sibling.components.transform;
+      if (y >= bandEnd - 0.5) moves.set(sibling.id, travel);
+      // Nothing painted in the band (a route announcer, an empty wrapper):
+      // it stays where it was relative to what follows, never above the band.
+      else if (y >= bottom - 0.5 && !paints(sibling))
+        moves.set(sibling.id, Math.min(travel, y - bottom));
+      else if (y + height <= bottom + 0.5) continue;
+      else if (
+        y < bottom &&
+        y + height >= bandEnd - 0.5 &&
+        resizable(sibling)
+      ) {
+        if (turned(sibling)) return `"${sibling.name}" is turned`;
+        const inner = takeOut(sibling, null, bottom - y, bandEnd - y);
+        if (inner) return inner;
+        shrinks.add(sibling.id);
+      } else return `"${sibling.name}" is in it`;
+    }
+    return null;
+  };
   let chain = pinned;
   // Below the scene itself the band is empty space inside its parent.
   let bottom = chain.components.transform.y + chain.components.transform.height;
@@ -256,19 +287,8 @@ function removeScrollTravel(
     // The band lies inside the parent, or it is not the space it reserved.
     if (bandEnd > parent.components.transform.height + 0.5)
       return `it reaches past "${parent.name}"`;
-    for (const sibling of children.get(parent.id) ?? []) {
-      if (sibling === chain) continue;
-      const { y, height } = sibling.components.transform;
-      if (y >= bandEnd - 0.5) moves.set(sibling.id, travel);
-      // Nothing painted in the band (a route announcer, an empty wrapper):
-      // it stays where it was relative to what follows, never above the band.
-      else if (y >= bottom - 0.5 && !paints(sibling))
-        moves.set(sibling.id, Math.min(travel, y - bottom));
-      else if (y + height <= bottom + 0.5) continue;
-      else if (y < bottom && y + height >= bandEnd - 0.5 && resizable(sibling))
-        shrinks.add(sibling.id);
-      else return `"${sibling.name}" is in it`;
-    }
+    const inside = takeOut(parent, chain, bottom, bandEnd);
+    if (inside) return inside;
     if (!resizable(parent)) return `"${parent.name}" cannot get shorter`;
     shrinks.add(parent.id);
     const parentHeight = parent.components.transform.height - travel;
