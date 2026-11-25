@@ -59,6 +59,7 @@ export {
   insertNodeForestInSlices,
   type ForestInsertSlices,
 } from './insertNodeForest';
+export { runStepsInSlices } from './runStepsInSlices';
 export {
   planResetInstanceTargets,
   resetInstanceTargets,

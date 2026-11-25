@@ -34,6 +34,7 @@ import {
   insertNodeForestInSlices,
   type ForestInsertSlices,
 } from '../operations/insertNodeForest';
+import { runStepsInSlices } from '../operations/runStepsInSlices';
 import { SourceImportValidationError } from './finalizeSourceImport';
 
 /** The place an import holds before its content is known. */
@@ -114,6 +115,35 @@ function placeholderNode(frame: PlaceholderFrame): BaseNode {
   return node;
 }
 
+/**
+ * An import's images and fonts into the document, each slice of them in one
+ * write under `slices.budgetMs`, waiting for `turn` between slices.
+ */
+async function registerResourcesInSlices(
+  doc: WorkspaceDoc,
+  ir: SourceImportIR,
+  continuation: ActionContinuation,
+  slices: ForestInsertSlices,
+  turn: () => Promise<void>,
+): Promise<void> {
+  const pending: (() => void)[] = [];
+  for (const [id, bytes] of ir.assets)
+    if (!doc.hasImage(id)) pending.push(() => doc.addImage(id, bytes));
+  for (const font of ir.fonts ?? []) pending.push(() => doc.addFont(font));
+  let next = 0;
+  while (next < pending.length) {
+    const started = performance.now();
+    continuation.write(() => {
+      do pending[next++]!();
+      while (
+        next < pending.length &&
+        performance.now() - started < slices.budgetMs
+      );
+    });
+    if (next < pending.length) await turn();
+  }
+}
+
 export async function beginPlaceholderImport(
   doc: WorkspaceDoc,
   options: {
@@ -174,22 +204,26 @@ export async function beginPlaceholderImport(
   const place = async (ir: SourceImportIR, slices: ForestInsertSlices) => {
     // Validated in turns, like every other step of a landing: a large IR
     // takes longer than a frame. Nothing is written before it passes.
-    const validating = validateSourceIRSteps(ir);
-    for (;;) {
-      const started = performance.now();
-      let next = validating.next();
-      while (!next.done && performance.now() - started < slices.budgetMs)
-        next = validating.next();
-      if (next.done) {
-        if (!next.value.ok)
-          throw new SourceImportValidationError(next.value.problems);
-        break;
-      }
-      await turnOf(slices)();
-    }
+    const validation = await runStepsInSlices(
+      validateSourceIRSteps(ir),
+      slices,
+      turnOf(slices),
+    );
+    if (!validation.ok)
+      throw new SourceImportValidationError(validation.problems);
     const irPage = ir.pages[0];
     if (!irPage) return;
     await turnOf(slices)();
+    // The registry checks every image's bytes against its key: a large
+    // import's images take longer than a frame, so they go in slices too,
+    // all before any content refers to them.
+    await registerResourcesInSlices(
+      doc,
+      ir,
+      continuation,
+      slices,
+      turnOf(slices),
+    );
 
     const nodes = bindImageNodeAssets(irPage);
     const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -204,9 +238,6 @@ export async function beginPlaceholderImport(
     const held = graph.getNode(first.id)!.components.transform;
     const landed = new Map<string, BaseNode>();
     continuation.write(() => {
-      for (const [id, bytes] of ir.assets)
-        if (!doc.hasImage(id)) doc.addImage(id, bytes);
-      for (const font of ir.fonts ?? []) doc.addFont(font);
       roots.forEach((root, index) => {
         const transform = root.components.transform;
         // Every root keeps its offset from the first, which sits in the frame.
