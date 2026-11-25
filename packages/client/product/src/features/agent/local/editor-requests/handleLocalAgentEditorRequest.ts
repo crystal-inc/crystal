@@ -28,9 +28,7 @@ import { localAgentEditorWork } from './localAgentEditorWork';
 import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
 import { compileLocalPrograms } from './compileLocalPrograms';
-import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import type { BrowserHost, ClientHost } from '@/platform';
-import type { FontFamilyResolver } from '@repo/workspace/web-import';
 
 export type LocalAgentEditorRequestHandler = (
   request: LocalAgentEditorRequest,
@@ -50,7 +48,6 @@ export interface LocalAgentEditorRequestDeps {
   canvas?(doc: WorkspaceDoc): CanvasSession | undefined;
   readonly fonts: FontResourceSource;
   readonly browser?: BrowserHost;
-  readonly resolveFontFamily?: FontFamilyResolver;
 }
 
 /**
@@ -144,7 +141,6 @@ async function answer(
     return captureLocalPage(request, {
       browser: deps.browser,
       signal,
-      resolveFontFamily: deps.resolveFontFamily ?? resolveAvailableFontFamily,
     });
   }
   if (
@@ -250,7 +246,6 @@ export function createLocalAgentEditorRequestHandler(
     },
     fonts: editorFontResourceSource,
     browser: getClientHost().browser,
-    resolveFontFamily: resolveAvailableFontFamily,
   };
   return (request, signal, observer) =>
     handleLocalAgentEditorRequest(request, signal, deps, observer);

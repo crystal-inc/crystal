@@ -4,10 +4,7 @@ import {
   StandardRPCSerializer,
 } from '@orpc/client/standard';
 import type { CaptureResult } from '@repo/api-contracts';
-import {
-  reviveSourceIR,
-  type SourceImportIR,
-} from '@repo/engine/import';
+import type { SourceImportIR } from '@repo/engine/import';
 import { textFragmentToPmJson } from '@repo/engine/nodes';
 import { setIdGenerator } from '@repo/shared';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
@@ -24,6 +21,26 @@ const counter = () => {
 };
 
 afterEach(() => counter());
+
+const SLICES = { budgetMs: 8, yield: () => Promise.resolve() };
+
+/** A runner over a fake worker that crosses a real structured-clone boundary. */
+function fakeWorkerRunner(onPartSize?: (size: number) => void) {
+  const runner = createBackgroundTaskRunner({
+    start: () => startFakeBackgroundWorker(BACKGROUND_TASKS),
+  });
+  return {
+    dispose: () => runner.dispose(),
+    run: ((task, input, options) =>
+      runner.run(task, input, {
+        ...options,
+        onPart: (part) => {
+          onPartSize?.((part as { nodes: unknown[] }).nodes.length);
+          options?.onPart?.(part);
+        },
+      })) as typeof runner.run,
+  };
+}
 
 /** The IR with every text body as ProseMirror JSON, for comparing. */
 const comparable = (ir: SourceImportIR) => ({
@@ -65,9 +82,8 @@ describe('converting a captured page in the background', () => {
     expect(expected.assets.size).toBeGreaterThan(0);
 
     counter();
-    const runner = createBackgroundTaskRunner({
-      start: () => startFakeBackgroundWorker(BACKGROUND_TASKS),
-    });
+    const parts: number[] = [];
+    const runner = fakeWorkerRunner((size) => parts.push(size));
     const body = new TextEncoder().encode(
       JSON.stringify(
         new StandardRPCSerializer(new StandardRPCJsonSerializer()).serialize(
@@ -75,27 +91,76 @@ describe('converting a captured page in the background', () => {
         ),
       ),
     ).buffer;
-    const parts: number[] = [];
     const converted = await convertCapturedPageInBackground(
-      { kind: 'rpc-body', bytes: body },
-      undefined,
-      {
-        run: (task, input, options) =>
-          runner.run(task, input, {
-            ...options,
-            onPart: (part) => {
-              parts.push((part as { nodes: unknown[] }).nodes.length);
-              options?.onPart?.(part);
-            },
-          }),
-      },
+      { source: { kind: 'rpc-body', bytes: body } },
+      { slices: SLICES, runner },
     );
-    expect(parts.length).toBeGreaterThan(0);
     runner.dispose();
+    expect(parts.length).toBeGreaterThan(0);
     expect(body.byteLength).toBe(0);
+    if (!converted.ok) throw new Error('expected a conversion');
     expect(converted.warnings).toEqual([
       { code: 'EXTRACTOR_PARTIAL', message: 'partly' },
     ]);
-    expect(comparable(reviveSourceIR(converted.ir))).toEqual(expected);
+    expect(comparable(converted.ir)).toEqual(expected);
+  });
+
+  it("checks a device's capture there and lands the same IR, roots renamed and validated", async () => {
+    counter();
+    const converted = await convertWebLayersToSourceIR(sampleTree, {
+      resolveFontFamily: resolveAvailableFontFamily,
+    });
+    const roots = new Set(converted.pages[0]!.rootIds);
+    const expected = comparable({
+      ...converted,
+      pages: converted.pages.map((page, index) =>
+        index === 0
+          ? {
+              ...page,
+              nodes: page.nodes.map((node) =>
+                roots.has(node.id) ? { ...node, name: 'Example' } : node,
+              ),
+            }
+          : page,
+      ),
+    });
+
+    counter();
+    const runner = fakeWorkerRunner();
+    const outcome = await convertCapturedPageInBackground(
+      {
+        source: {
+          kind: 'device-capture',
+          layerTree: sampleTree,
+          warnings: [{ code: 'EXTRACTOR_PARTIAL', message: 'partly' }, 'plain'],
+        },
+        rootName: 'Example',
+        validate: true,
+      },
+      { slices: SLICES, runner },
+    );
+    runner.dispose();
+    if (!outcome.ok) throw new Error('expected a conversion');
+    expect(outcome.warnings).toEqual([
+      { code: 'EXTRACTOR_PARTIAL', message: 'partly' },
+      { message: 'plain' },
+    ]);
+    expect(comparable(outcome.ir)).toEqual(expected);
+  });
+
+  it("answers a device's tree that breaks the contract as a problem, not a throw", async () => {
+    const runner = fakeWorkerRunner();
+    const outcome = await convertCapturedPageInBackground(
+      {
+        source: {
+          kind: 'device-capture',
+          layerTree: { root: 'not a layer' },
+          warnings: [],
+        },
+      },
+      { slices: SLICES, runner },
+    );
+    runner.dispose();
+    expect(outcome).toEqual({ ok: false, problem: 'layer-tree' });
   });
 });

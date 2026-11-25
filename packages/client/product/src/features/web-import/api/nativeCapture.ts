@@ -1,8 +1,7 @@
-import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 import { INSERT_PAGE_VIEWPORT } from '@/features/editor/core/browser/captureFromBrowser';
 import type { BrowserHost } from '@/platform';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
-import type { WebLayersCapture } from '../core/importWebPage';
+import type { CapturedPageSource } from '../background/convertCapturedPage';
 
 /** A capture this device refused or could not finish; its message is written for the user. */
 export class NativeCaptureError extends Error {
@@ -13,10 +12,11 @@ export class NativeCaptureError extends Error {
  * Import from web on a device that captures pages itself (the macOS app's hidden capture
  * session), for an account or document the server does not capture for. The page is loaded at
  * the same viewport and density as the server's import, so one page imports the same either way.
+ * Its tree is answered unchecked: the conversion holds it to the contract in the background.
  */
 export function nativeWebLayersRender(
   capturePage: NonNullable<BrowserHost['capturePage']>,
-): (url: string) => Promise<WebLayersCapture> {
+): (url: string) => Promise<CapturedPageSource> {
   return async (url) => {
     const captured = await capturePage({
       url,
@@ -27,19 +27,9 @@ export function nativeWebLayersRender(
     });
     if (!captured.ok) throw new NativeCaptureError(captured.message);
     return {
-      layerTree: WebImportLayerTreeSchema.parse(captured.layerTree),
-      warnings: captured.warnings.map((warning) => ({
-        ...(typeof warning === 'object' &&
-        warning !== null &&
-        'code' in warning &&
-        typeof warning.code === 'string'
-          ? { code: warning.code }
-          : {}),
-        message:
-          typeof warning === 'object' && warning !== null && 'message' in warning
-            ? String(warning.message)
-            : String(warning),
-      })),
+      kind: 'device-capture',
+      layerTree: captured.layerTree,
+      warnings: captured.warnings,
     };
   };
 }

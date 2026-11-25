@@ -1,13 +1,12 @@
-import { WebImportLayerTreeSchema } from '@repo/api-contracts';
-import { validateSourceIR, type SourceImportIR } from '@repo/engine/import';
-import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
+import type { SourceImportIR } from '@repo/engine/import';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
 import type {
   BrowserCaptureRequest,
   BrowserHost,
   BrowserState,
 } from '@/platform/BrowserHost';
-import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
+import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
 
 export type BrowserCaptureOutcome =
@@ -34,7 +33,8 @@ const FALLBACK_NAME = 'Web page';
  * Capture a fresh, hidden load of the browser's page — the whole page at
  * `INSERT_PAGE_VIEWPORT`, or the picked element at the pane's own size, so the
  * element lays out as the user saw it — then normalize it into the shared
- * source-import IR. The visible session is never touched.
+ * source-import IR in the background, its text bodies rebuilt here in
+ * frame-sized slices. The visible session is never touched.
  */
 export async function captureFromBrowser(
   host: Pick<BrowserHost, 'capturePage'>,
@@ -49,14 +49,21 @@ export async function captureFromBrowser(
   // The selection stays even when a fresh load lacks the element: it is still
   // on the live page, so clearing it would discard what the user picked.
   if (!result.ok) return { ok: false, message: result.message };
-  const tree = WebImportLayerTreeSchema.safeParse(result.layerTree);
-  if (!tree.success) return { ok: false, message: FAILED };
   const name = captureName(state, target);
-  const converted = await convertWebLayersToSourceIR(tree.data, {
-    resolveFontFamily: resolveAvailableFontFamily,
-  });
-  const ir = renameRoot(converted, name);
-  if (!validateSourceIR(ir).ok) return { ok: false, message: FAILED };
+  const converted = await convertCapturedPageInBackground(
+    {
+      source: {
+        kind: 'device-capture',
+        layerTree: result.layerTree,
+        warnings: result.warnings,
+      },
+      rootName: name,
+      validate: true,
+    },
+    { slices: LANDING_WRITE_SLICES },
+  );
+  if (!converted.ok) return { ok: false, message: FAILED };
+  const { ir } = converted;
   return {
     ok: true,
     ir,
@@ -116,23 +123,4 @@ function captureName(state: CaptureState, target: CaptureTarget): string {
   } catch {
     return FALLBACK_NAME;
   }
-}
-
-/** Declared website roots take the capture name; editable component libraries keep theirs. */
-function renameRoot(ir: SourceImportIR, name: string): SourceImportIR {
-  const page = ir.pages[0];
-  if (!page) return ir;
-  const roots = new Set(page.rootIds);
-  return {
-    ...ir,
-    pages: [
-      {
-        ...page,
-        nodes: page.nodes.map((node) =>
-          roots.has(node.id) ? { ...node, name } : node,
-        ),
-      },
-      ...ir.pages.slice(1),
-    ],
-  };
 }

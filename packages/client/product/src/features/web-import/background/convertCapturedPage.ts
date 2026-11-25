@@ -1,30 +1,55 @@
 /**
  * The background task that turns a captured page into an import: decode the
- * capture answer (when it arrives raw from the RPC call), lower its layer
- * tree into the source IR, and hand the IR back in its transferable form with
- * every image and font buffer moved, not copied. The caller revives the text
- * bodies (`reviveSourceIRSteps`) in slices on its own thread.
+ * capture answer (when it arrives raw from the RPC call), check a layer tree
+ * a device captured itself against the contract, lower the tree into the
+ * source IR, and hand the IR back in its transferable form with every image
+ * and font buffer moved, not copied (`sendSourceIR`). The caller revives the
+ * text bodies (`reviveSourceIRSteps`) in slices on its own thread.
  *
  * The worker imports this module: it must not import the runner
  * (`convertCapturedPageInBackground` is the caller's side).
  */
-import type { CaptureResult } from '@repo/api-contracts';
 import {
-  encodeSourceIRTransfer,
+  WebImportLayerTreeSchema,
+  type CaptureResult,
+} from '@repo/api-contracts';
+import {
+  validateSourceIR,
+  type SourceImportIR,
   type SourceImportIRTransfer,
-  type SourceImportNodeTransfer,
 } from '@repo/engine/import';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import { decodeRpcResponseBody } from '@/shared/api/decodeRpcResponseBody';
 import { defineBackgroundTask } from '@/shared/background/backgroundTask';
+import {
+  sendSourceIR,
+  type SourceIRNodesPart,
+} from '@/shared/background/sourceIRParts';
 import type { WebLayersCapture } from '../core/importWebPage';
 
 export type CapturedPageSource =
   /** The capture RPC's undecoded answer (`callForRawResponseBody`). */
   | { readonly kind: 'rpc-body'; readonly bytes: ArrayBuffer }
-  /** A capture already in memory (a device that captures pages itself). */
-  | { readonly kind: 'capture'; readonly capture: WebLayersCapture };
+  /** A capture already in memory and checked against the contract. */
+  | { readonly kind: 'capture'; readonly capture: WebLayersCapture }
+  /**
+   * What this device's own capture answered (`BrowserHost.capturePage`), not
+   * yet checked: its tree is held to `WebImportLayerTreeSchema` here.
+   */
+  | {
+      readonly kind: 'device-capture';
+      readonly layerTree: unknown;
+      readonly warnings: readonly unknown[];
+    };
+
+export interface ConvertCapturedPageRequest {
+  readonly source: CapturedPageSource;
+  /** The name the IR's declared roots take (a browser capture's page or element). */
+  readonly rootName?: string;
+  /** Hold the IR to `validateSourceIR` and answer `source-ir` when it fails. */
+  readonly validate?: boolean;
+}
 
 export interface ConvertedCapturedPage {
   /** What the capture warned about. */
@@ -32,50 +57,85 @@ export interface ConvertedCapturedPage {
   readonly ir: SourceImportIRTransfer;
 }
 
-/** A run of a page's nodes, sent ahead of the rest of the IR. */
-export interface CapturedPageNodes {
-  readonly page: number;
-  readonly nodes: readonly SourceImportNodeTransfer[];
-}
-
-/**
- * Nodes per part: reading a part back costs the caller's thread about 10 µs
- * a node (measured on a 3.6k-node capture), so a part stays a couple of ms.
- */
-const NODES_PER_PART = 200;
+export type ConvertCapturedPageResult =
+  | ({ readonly ok: true } & ConvertedCapturedPage)
+  /** The device's tree broke the contract, or the IR failed validation. */
+  | { readonly ok: false; readonly problem: 'layer-tree' | 'source-ir' };
 
 export const convertCapturedPageTask = defineBackgroundTask<
-  CapturedPageSource,
-  ConvertedCapturedPage,
-  CapturedPageNodes
+  ConvertCapturedPageRequest,
+  ConvertCapturedPageResult,
+  SourceIRNodesPart
 >({
   name: 'web-import/convert-captured-page',
-  async run(source, { emit }) {
-    const capture: WebLayersCapture =
-      source.kind === 'rpc-body'
-        ? (decodeRpcResponseBody(source.bytes) as CaptureResult)
-        : source.capture;
-    const ir = await convertWebLayersToSourceIR(capture.layerTree, {
+  async run({ source, rootName, validate }, { emit }) {
+    let capture: WebLayersCapture;
+    if (source.kind === 'rpc-body')
+      capture = decodeRpcResponseBody(source.bytes) as CaptureResult;
+    else if (source.kind === 'capture') capture = source.capture;
+    else {
+      const tree = WebImportLayerTreeSchema.safeParse(source.layerTree);
+      if (!tree.success) return { output: { ok: false, problem: 'layer-tree' } };
+      capture = {
+        layerTree: tree.data,
+        warnings: source.warnings.map(deviceCaptureWarning),
+      };
+    }
+    const converted = await convertWebLayersToSourceIR(capture.layerTree, {
       resolveFontFamily: resolveAvailableFontFamily,
     });
-    const encoded = encodeSourceIRTransfer(ir);
-    // The nodes go ahead in parts; the IR itself follows without them.
-    encoded.ir.pages.forEach((page, index) => {
-      for (let at = 0; at < page.nodes.length; at += NODES_PER_PART)
-        emit({ page: index, nodes: page.nodes.slice(at, at + NODES_PER_PART) });
-    });
+    const ir =
+      rootName === undefined ? converted : renameRoots(converted, rootName);
+    if (validate && !validateSourceIR(ir).ok)
+      return { output: { ok: false, problem: 'source-ir' } };
+    const sent = sendSourceIR(ir, emit);
     return {
       output: {
+        ok: true,
         warnings: capture.warnings.map((warning) => ({
           ...(warning.code === undefined ? {} : { code: warning.code }),
           message: warning.message,
         })),
-        ir: {
-          ...encoded.ir,
-          pages: encoded.ir.pages.map((page) => ({ ...page, nodes: [] })),
-        },
+        ir: sent.ir,
       },
-      transfer: encoded.transfer,
+      transfer: sent.transfer,
     };
   },
 });
+
+/** A device capture's warning: an object with a code and message, or anything else as text. */
+function deviceCaptureWarning(
+  warning: unknown,
+): WebLayersCapture['warnings'][number] {
+  return {
+    ...(typeof warning === 'object' &&
+    warning !== null &&
+    'code' in warning &&
+    typeof warning.code === 'string'
+      ? { code: warning.code }
+      : {}),
+    message:
+      typeof warning === 'object' && warning !== null && 'message' in warning
+        ? String(warning.message)
+        : String(warning),
+  };
+}
+
+/** Declared website roots take the capture name; editable component libraries keep theirs. */
+function renameRoots(ir: SourceImportIR, name: string): SourceImportIR {
+  const page = ir.pages[0];
+  if (!page) return ir;
+  const roots = new Set(page.rootIds);
+  return {
+    ...ir,
+    pages: [
+      {
+        ...page,
+        nodes: page.nodes.map((node) =>
+          roots.has(node.id) ? { ...node, name } : node,
+        ),
+      },
+      ...ir.pages.slice(1),
+    ],
+  };
+}

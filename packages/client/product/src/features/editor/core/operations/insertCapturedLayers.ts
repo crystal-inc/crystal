@@ -1,8 +1,15 @@
 import { holdImportPlace } from './landing/holdImportPlace';
 import { findScenePage } from '../engine/scenePage';
-import { validateSourceIR, type SourceImportIR } from '@repo/engine/import';
+import {
+  validateSourceIRSteps,
+  type SourceImportIR,
+} from '@repo/engine/import';
 import { nodeSceneTargets } from '@repo/engine/scene';
-import { SourceImportValidationError } from '@repo/workspace/operations';
+import {
+  runStepsInSlices,
+  SourceImportValidationError,
+} from '@repo/workspace/operations';
+import { LANDING_WRITE_SLICES } from './landing/landingWriteSlices';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
 import { placeRightOfContent } from './placement/placeRightOfContent';
@@ -15,13 +22,16 @@ export const INSERT_FROM_BROWSER_LABEL = 'Insert from browser';
  * (shown and zoomed to), the content lands hidden behind it and appears at
  * once wherever the frame is by then; then it is selected. Validation runs
  * before any write. Resolves to the inserted root ids (none when the user
- * removed the frame meanwhile).
+ * removed the frame meanwhile). A large IR is validated in frame-sized turns.
  */
 export async function insertCapturedLayers(
   session: CanvasSession,
   ir: SourceImportIR,
 ): Promise<readonly string[]> {
-  const validation = validateSourceIR(ir);
+  const validation = await runStepsInSlices(
+    validateSourceIRSteps(ir),
+    LANDING_WRITE_SLICES,
+  );
   if (!validation.ok)
     throw new SourceImportValidationError(validation.problems);
   const page = ir.pages[0];
