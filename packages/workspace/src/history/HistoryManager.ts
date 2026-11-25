@@ -316,9 +316,13 @@ export class HistoryManager {
    */
   recordForeign(batch: HistoryBatch): void {
     batch.retention?.release();
+    this.observeForeign(batch.steps);
+  }
+
+  private observeForeign(steps: readonly HistoryStep[]): void {
     const scope = this.scope;
     if (!scope) return;
-    for (const step of batch.steps) {
+    for (const step of steps) {
       const key = stepKey(step);
       if (step.kind === 'property') {
         for (
@@ -550,6 +554,8 @@ export class HistoryManager {
           batch.retention?.release();
           return;
         }
+        // An action open meanwhile sees these writes as another writer's.
+        this.observeForeign(batch.steps);
         steps.push(...batch.steps);
         if (batch.retention) retained.push(batch.retention);
       },

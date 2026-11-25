@@ -10,6 +10,7 @@ import {
   UNRESOLVED,
   entityPathKey,
   type EntityInstance,
+  type HistoryBatch,
   type HistoryEntityPath,
   type HistoryStep,
   type HistoryTarget,
@@ -150,14 +151,18 @@ function setup(now = { value: 1000 }, limit?: number) {
     retentions.push(state);
     return { release: () => (state.released += 1) };
   };
+  /** Origins routed elsewhere (a continuation's writes). */
+  const routes = new Map<object, (batch: HistoryBatch) => void>();
   const store = new MemoryStore((origin, steps) => {
     if (steps.length === 0) return;
-    if (origin === remote) manager.recordForeign({ origin, steps });
+    const route = routes.get(origin);
+    if (route) route({ origin, steps, retention: retention() });
+    else if (origin === remote) manager.recordForeign({ origin, steps });
     else if (origin === manager.origin)
       manager.recordHistory({ origin, steps, retention: retention() });
     else manager.recordTracked({ origin, steps, retention: retention() });
   });
-  return { manager, store, now, retentions };
+  return { manager, store, now, retentions, routes };
 }
 
 const user = { kind: 'local' };
@@ -609,6 +614,25 @@ describe('HistoryManager (store-agnostic)', () => {
     store.write(user, () => store.create(['nodes', 'b']));
     expect(continuation.undone()).toBe(true);
     expect(continuation.commit()).toBe(false);
+  });
+
+  it('keeps an entity an action created when a continuation wrote into it, on rollback', () => {
+    const { manager, store, routes } = setup();
+    const earlier = { kind: 'local', label: 'Import' };
+    store.write(earlier, () => store.create(node, { x: 0 }));
+    manager.stopCapturing();
+    const continuation = manager.openContinuation(earlier);
+    const continuing = { kind: 'local', label: 'Import', continuing: true };
+    routes.set(continuing, (batch) => continuation.record(batch));
+    const page = ['pages', 'p'];
+    const child = ['pages', 'p', 'c'];
+    const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
+    store.write(user, () => store.create(page, { name: 'Local' }));
+    store.transact(continuing, () => store.create(child, { x: 1 }));
+    manager.rollbackScope(scope, store);
+    expect(store.get(child, 'x')).toBe(1);
+    expect(store.get(page, 'name')).toBe('Local');
+    expect(continuation.commit()).toBe(true);
   });
 
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
