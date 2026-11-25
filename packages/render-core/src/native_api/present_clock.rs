@@ -47,8 +47,10 @@ pub(crate) struct PresentClock {
     pending: VecDeque<(u64, f64)>,
     /// The present time the latest started frame was predicted for.
     last_target: Option<f64>,
+    /// When the frame now rendering started, until it is submitted.
+    started: Option<f64>,
     /// The prediction made for the frame now rendering, until it is submitted.
-    rendering: Option<(f64, f64)>,
+    rendering: Option<f64>,
     /// Typical start-to-submit time of a frame.
     render_ms: f64,
     /// Learned extra time between submission and the earliest refresh a frame
@@ -91,7 +93,9 @@ impl PresentClock {
         // once the latest gaps are all longer, the cadence is theirs.
         let recent = &gaps[gaps.len().saturating_sub(MIN_GAPS + 1)..];
         let interval = if recent.len() > MIN_GAPS
-            && recent.iter().all(|gap| *gap > interval * (1. + SAME_INTERVAL) * 1.5)
+            && recent
+                .iter()
+                .all(|gap| *gap > interval * (1. + SAME_INTERVAL) * 1.5)
         {
             let shortest = recent.iter().copied().fold(f64::INFINITY, f64::min);
             if shortest > MAX_INTERVAL_MS {
@@ -127,6 +131,7 @@ impl PresentClock {
         if self.rendering.take().is_some() {
             self.last_target = self.pending.back().map(|(_, target)| *target);
         }
+        self.started = Some(now);
         let last = *self.shown.back()?;
         if now - last > STALE_MS || now < last - MAX_GAP_MS {
             return None;
@@ -143,25 +148,29 @@ impl PresentClock {
         }
         // A prediction far ahead means the queue or the grid is not what it
         // seems; render-start sampling is the honest answer then.
-        if target - now > interval * 4. {
+        if target - now > interval * 6. {
             return None;
         }
         self.last_target = Some(target);
-        self.rendering = Some((now, target));
+        self.rendering = Some(target);
         Some(target)
     }
 
     /// The frame predicted last was submitted as `ordinal` at `now`.
     pub(crate) fn submitted(&mut self, ordinal: u64, now: f64) {
-        let Some((started, target)) = self.rendering.take() else {
+        // Every frame teaches how long frames take, predicted or not, so a
+        // slow spell that suspended prediction does not outlive itself.
+        if let Some(started) = self.started.take() {
+            let took = (now - started).max(0.);
+            // Quicker to grow than to shrink: slow frames come in runs.
+            self.render_ms = if took > self.render_ms {
+                self.render_ms + (took - self.render_ms) * 0.5
+            } else {
+                self.render_ms * 0.85 + took * 0.15
+            };
+        }
+        let Some(target) = self.rendering.take() else {
             return;
-        };
-        let took = (now - started).max(0.);
-        // Fast to grow, slow to shrink: one slow frame should be planned for.
-        self.render_ms = if took > self.render_ms {
-            took
-        } else {
-            self.render_ms * 0.9 + took * 0.1
         };
         self.pending.push_back((ordinal, target));
         while self.pending.len() > MAX_PENDING {
@@ -176,7 +185,11 @@ impl PresentClock {
         }
         // Presents are ordered; a timestamp at or before the last one is a
         // duplicate or out of order and teaches nothing.
-        if self.shown.back().is_some_and(|last| presented <= *last + 0.5) {
+        if self
+            .shown
+            .back()
+            .is_some_and(|last| presented <= *last + 0.5)
+        {
             self.forget(ordinal);
             return;
         }
@@ -187,6 +200,17 @@ impl PresentClock {
         if let Some(target) = self.forget(ordinal) {
             if let Some(interval) = self.interval() {
                 let late = presented - target;
+                if late.abs() > interval * 0.5 {
+                    // The frames queued behind it, and the refresh the next
+                    // frame must follow, moved with it.
+                    let shift = (late / interval).round() * interval;
+                    for (_, queued) in &mut self.pending {
+                        *queued += shift;
+                    }
+                    if let Some(previous) = &mut self.last_target {
+                        *previous += shift;
+                    }
+                }
                 if late > interval * 0.5 {
                     // Shown a refresh later than planned: plan further ahead.
                     self.margin_ms = (self.margin_ms + late.min(interval) * 0.5).min(interval * 2.);
@@ -230,7 +254,13 @@ mod tests {
 
     /// Show `count` frames every `interval` from `start`, as `PresentClock`
     /// learns them (prediction, submission, present).
-    fn show(clock: &mut PresentClock, start: f64, interval: f64, count: u64, ordinal: &mut u64) -> f64 {
+    fn show(
+        clock: &mut PresentClock,
+        start: f64,
+        interval: f64,
+        count: u64,
+        ordinal: &mut u64,
+    ) -> f64 {
         let mut at = start;
         for _ in 0..count {
             *ordinal += 1;
@@ -262,7 +292,10 @@ mod tests {
     #[test]
     fn missed_refreshes_and_a_stray_timestamp_do_not_change_the_rate() {
         let mut clock = PresentClock::default();
-        for (n, at) in [0., 16.7, 50., 66.7, 83.3, 90.0, 116.7, 133.3].iter().enumerate() {
+        for (n, at) in [0., 16.7, 50., 66.7, 83.3, 90.0, 116.7, 133.3]
+            .iter()
+            .enumerate()
+        {
             clock.shown(n as u64 + 1, 1000. + at);
         }
         assert!((clock.interval().unwrap() - HZ60).abs() < 0.2);
@@ -275,7 +308,11 @@ mod tests {
         let end = show(&mut clock, 1000., HZ120, 8, &mut n);
         assert!((clock.interval().unwrap() - HZ120).abs() < 0.01);
         let end = show(&mut clock, end + HZ60, HZ60, 5, &mut n);
-        assert!((clock.interval().unwrap() - HZ60).abs() < 0.01, "{:?}", clock.interval());
+        assert!(
+            (clock.interval().unwrap() - HZ60).abs() < 0.01,
+            "{:?}",
+            clock.interval()
+        );
         show(&mut clock, end + HZ120, HZ120, 3, &mut n);
         assert!((clock.interval().unwrap() - HZ120).abs() < 0.01);
     }
@@ -304,15 +341,42 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_frame_is_planned_for_the_refresh_it_can_make() {
+    fn a_slow_frame_widens_the_plan_and_fast_ones_narrow_it_again() {
+        let mut clock = PresentClock::default();
+        let mut n = 0;
+        let mut last = show(&mut clock, 1000., HZ60, 6, &mut n);
+        n += 1;
+        clock.predict(last + 1.);
+        clock.submitted(n, last + 21.); // took 20 ms
+        clock.dropped(n);
+        let target = clock.predict(last + HZ60 + 1.).unwrap();
+        assert!(target >= last + 2. * HZ60 - 0.01, "{target}");
+        // Even with predictions suspended, quick frames bring it back.
+        for _ in 0..20 {
+            n += 1;
+            let target = clock.predict(last + 1.);
+            clock.submitted(n, last + 1.5);
+            last = target.unwrap_or(last + HZ60);
+            clock.shown(n, last);
+        }
+        let target = clock.predict(last + 1.).unwrap();
+        assert!((target - (last + HZ60)).abs() < 0.01, "{target} {last}");
+    }
+
+    #[test]
+    fn a_frame_shown_earlier_than_predicted_moves_the_queue_back() {
         let mut clock = PresentClock::default();
         let mut n = 0;
         let last = show(&mut clock, 1000., HZ60, 6, &mut n);
-        clock.predict(last + 1.);
-        clock.submitted(n + 1, last + 21.); // took 20 ms
-        clock.dropped(n + 1);
-        let target = clock.predict(last + HZ60 + 1.).unwrap();
-        assert!((target - (last + 3. * HZ60)).abs() < 0.01, "{target}");
+        clock.margin_ms = 20.;
+        n += 1;
+        let target = clock.predict(last + 2.).unwrap();
+        assert!((target - (last + 2. * HZ60)).abs() < 0.01);
+        clock.submitted(n, last + 3.);
+        clock.shown(n, last + HZ60);
+        // Not one refresh behind for good: the next frame takes the next one.
+        let next = clock.predict(last + HZ60 + 2.).unwrap();
+        assert!((next - (last + 2. * HZ60)).abs() < 0.01, "{next}");
     }
 
     #[test]
@@ -323,9 +387,7 @@ mod tests {
         let mut last = show(&mut clock, origin, HZ60, 6, &mut n);
         // The compositor shows a frame on the first refresh 8 ms after it
         // was submitted, which the frame's own time does not account for.
-        let compositor = |submitted: f64| {
-            origin + ((submitted + 8. - origin) / HZ60).ceil() * HZ60
-        };
+        let compositor = |submitted: f64| origin + ((submitted + 8. - origin) / HZ60).ceil() * HZ60;
         let mut late = 0;
         for _ in 0..4 {
             n += 1;
@@ -338,7 +400,10 @@ mod tests {
         }
         assert_eq!(late, 1, "only the first frame is mispredicted");
         let target = clock.predict(last + 10.).unwrap();
-        assert!((target - compositor(last + 11.)).abs() < 0.01, "{target} {last}");
+        assert!(
+            (target - compositor(last + 11.)).abs() < 0.01,
+            "{target} {last}"
+        );
     }
 
     #[test]

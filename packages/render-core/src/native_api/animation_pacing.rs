@@ -173,7 +173,9 @@ impl AnimationPacing {
     /// `None` when the display's timing is not known well enough to say.
     pub(crate) fn present_lead_ms(&self) -> Option<f64> {
         let now = self.local_ms(Instant::now());
-        self.present_clock().predict(now).map(|target| (target - now).max(0.))
+        self.present_clock()
+            .predict(now)
+            .map(|target| (target - now).max(0.))
     }
 
     pub(crate) fn take_discard(&self) -> bool {

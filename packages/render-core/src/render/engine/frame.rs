@@ -440,7 +440,8 @@ impl RenderState {
     fn sample_animation_time(&mut self, frame_start_ms: f64) -> f64 {
         let time = match self.animation_present_lead_ms.take() {
             Some(lead) => {
-                let time = (frame_start_ms + lead).max(self.animation_time_floor_ms.unwrap_or(f64::MIN));
+                let time =
+                    (frame_start_ms + lead).max(self.animation_time_floor_ms.unwrap_or(f64::MIN));
                 self.animation_time_floor_ms = Some(time);
                 time
             }
