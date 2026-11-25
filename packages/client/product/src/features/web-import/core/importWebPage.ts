@@ -3,9 +3,8 @@
  *
  * The file is created empty (named after the URL host) and the caller
  * navigates to it at once; capturing the page takes the longest, so it runs as
- * the file's fill (`workspaceFills`): opening the file waits for it on the
- * file's own loading surface, whose bar covers the import and then the
- * opening. The editor opens once the page is in the file.
+ * a job (`webImportJobs`) that fills the file while the editor route shows the
+ * file's loading screen. The editor opens once the page is in the file.
  *
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
@@ -22,14 +21,7 @@ import type {
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { placeSourceImportAt } from '@/features/editor/core/operations/placement/placeSourceImportAt';
-import { runWorkspaceFill } from '@/features/workspace-runtime/workspaceFills';
-import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
-import {
-  abandonOpening,
-  beginOpening,
-  markOpening,
-  type OpeningPrelude,
-} from '@/features/editor/core/opening/openingProgress';
+import { runWebImportJob } from './webImportJobs';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import {
   callForRawResponseBody,
@@ -38,7 +30,6 @@ import {
 import type { CapturedPageSource } from '../background/convertCapturedPage';
 import { convertCapturedPageInBackground } from '../background/convertCapturedPageInBackground';
 import {
-  captureErrorMessage,
   createWebLayersCaptureRequest,
   renderWebLayers,
 } from '@/features/web-import/api/captureClient';
@@ -177,35 +168,18 @@ export async function importWebPage(
     populate: async () => {},
   });
   const ref = deps.reference(workspaceId);
-  runWorkspaceFill(
-    workspaceId,
-    () =>
-      fillFromWebPage(
-        target,
-        render,
-        deps.documents,
-        ref,
-        deps.hosted?.runtime.scope.signal,
-      ),
-    captureErrorMessage,
+  runWebImportJob(workspaceId, pageHost(target), () =>
+    fillFromWebPage(
+      target,
+      render,
+      deps.documents,
+      ref,
+      deps.hosted?.runtime.scope.signal,
+    ),
   );
   // Warnings are not shown for a web import; they go to analytics only.
   return { workspaceId, warnings: [], dispose, committed };
 }
-
-/**
- * Importing a page is the first part of opening its file: the file's loading
- * bar stands for capture, conversion and the write, then for the opening.
- */
-const webImportPrelude = (host: string): OpeningPrelude => ({
-  kind: 'web-import',
-  milestones: [
-    { name: 'page-captured', defaultMs: 8000 },
-    { name: 'page-converted', defaultMs: 1500 },
-    { name: 'page-written', defaultMs: 2500 },
-  ],
-  note: `Importing ${host}…`,
-});
 
 /**
  * Captures the page and writes it into the created file as one undo step:
@@ -219,26 +193,7 @@ async function fillFromWebPage(
   ref: WorkspaceRef,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  const opening = workspaceViewIdentity(ref.workspaceId, ref).key;
-  beginOpening(opening, { prelude: webImportPrelude(pageHost(target)) });
-  try {
-    await writeWebPage(target, render, documents, ref, signal, opening);
-  } catch (error) {
-    abandonOpening(opening, { prelude: true });
-    throw error;
-  }
-}
-
-async function writeWebPage(
-  target: string,
-  render: (url: string) => Promise<CapturedPageSource>,
-  documents: WorkspaceDocumentService,
-  ref: WorkspaceRef,
-  signal: AbortSignal | undefined,
-  opening: string,
-): Promise<void> {
   const source = await render(target);
-  markOpening(opening, 'page-captured');
   // Lower the captured tree into the shared source-IR (content-addressed
   // image assets + a validated, parents-first node graph + warnings) in the
   // background, then rebuild its text bodies here a slice at a time.
@@ -247,7 +202,6 @@ async function writeWebPage(
     { slices: MAIN_THREAD_WRITE_SLICES, signal },
   );
   if (!converted.ok) throw new InvalidCapturedPageError();
-  markOpening(opening, 'page-converted');
   const opened = await documents.open(ref, new AbortController().signal);
   try {
     const page = opened.doc.getPages()[0];
@@ -264,8 +218,6 @@ async function writeWebPage(
   } finally {
     await opened.close();
   }
-  // Closed first: the file's own opening then takes the bar over.
-  markOpening(opening, 'page-written');
   observeImportWarnings('web', [
     ...converted.warnings.map((w) => ({ kind: w.code ?? 'capture' })),
     ...converted.ir.warnings.map((w) => ({ kind: w.feature })),
