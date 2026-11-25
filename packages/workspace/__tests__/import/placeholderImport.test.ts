@@ -170,6 +170,41 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it.each(['cancel', 'reveal'] as const)(
+    'releases its hold and settles its step when %s cannot write',
+    async (end) => {
+      const { doc, page, graph } = await open();
+      const job = await begin(doc, page.id);
+      await place(job, slices());
+      if (doc.backend === 'yjs') expect(doc.outboundHeld).toBe(true);
+      const removeGuard = doc.installLocalMutationGuard(() => {
+        throw new Error('paused');
+      });
+      expect(() => job[end]()).toThrow('paused');
+      removeGuard();
+      expect(doc.outboundHeld).toBe(false);
+      // Ended: a later call neither writes nor throws.
+      expect(job.reveal()).toBeNull();
+      expect(() => job.cancel()).not.toThrow();
+      // What was written joined the import's one step.
+      await doc.undo.undoAsync();
+      expect(graph.getAllNodes().size).toBe(0);
+      await doc.destroy();
+    },
+  );
+
+  it('takes no hold for a write after it ended', async () => {
+    const { doc, page } = await open();
+    const job = await begin(doc, page.id);
+    await job.place(ir(), slices());
+    job.cancel();
+    await expect(job.write(slices())).rejects.toBeInstanceOf(
+      PlaceholderImportAbandoned,
+    );
+    expect(doc.outboundHeld).toBe(false);
+    await doc.destroy();
+  });
+
   it('is abandoned when the user deletes the frame, and cleans up', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
