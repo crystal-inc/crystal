@@ -178,7 +178,6 @@ export const LIVE_FRAME_BUDGET_MS = 10;
 /** The least a live frame renders, so pending tiles always advance. */
 export const MIN_RENDER_SLICE_MS = 2;
 
-/** What the timesliced render may spend after `elapsedMs` of this frame's work. */
 /** The node ids a flushed frame hands the serializer: no sentinel, no font-only ids. */
 function serializedNodeIds(dirty: DirtyFlags): ReadonlySet<string> {
   return dirty.nodes.has(ALL_NODES_SENTINEL) || dirty.fontOnlyNodes?.size
@@ -190,6 +189,7 @@ function serializedNodeIds(dirty: DirtyFlags): ReadonlySet<string> {
     : dirty.nodes;
 }
 
+/** What the timesliced render may spend after `elapsedMs` of this frame's work. */
 export function liveRenderBudgetMs(elapsedMs: number): number {
   return Math.max(MIN_RENDER_SLICE_MS, LIVE_FRAME_BUDGET_MS - elapsedMs);
 }
