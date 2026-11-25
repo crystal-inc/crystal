@@ -180,7 +180,7 @@ export async function importWebPage(
   const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
     (signal): signal is AbortSignal => signal !== undefined,
   );
-  const job = runWebImportJob(
+  runWebImportJob(
     workspaceId,
     (signal) =>
       fillFromWebPage(target, render, deps.documents, ref, signal, () =>
@@ -195,11 +195,9 @@ export async function importWebPage(
   return {
     workspaceId,
     warnings: [],
-    // Abandoning the import also stops its capture and gives its place up.
-    dispose: () => {
-      job.cancel();
-      dispose();
-    },
+    // The file exists and is listed: releasing the warm doc leaves its job
+    // running. The job ends with its owner or its file (`runWebImportJob`).
+    dispose,
     committed,
   };
 }

@@ -379,7 +379,7 @@ async function rootCount(workspaceId: string) {
 }
 
 describe('a background web import that is given up', () => {
-  it('stops the capture and gives the held place up when the import is abandoned', async () => {
+  it('keeps filling the file when the dialog releases its result after the file was registered', async () => {
     const fake = createFakeWorkspaceCatalog();
     const { held, render } = heldCapture();
     const result = await importWebPage('https://example.com', {
@@ -389,18 +389,16 @@ describe('a background web import that is given up', () => {
       render,
     });
     await vi.waitFor(() => expect(held.signal).toBeDefined());
-    await vi.waitFor(async () =>
-      expect(await rootCount(result.workspaceId)).toBe(1),
-    );
 
+    // The dialog closes, or its attempt is no longer current, once the file
+    // is listed: only the warm doc is released.
     result.dispose();
-    expect(held.signal!.aborted).toBe(true);
-    expect(webImportJob(result.workspaceId)).toBeUndefined();
+    expect(held.signal!.aborted).toBe(false);
+    expect(webImportJob(result.workspaceId)?.status).toBe('importing');
     held.finish!(captureResult(sampleTree));
-    await vi.waitFor(async () =>
-      expect(await rootCount(result.workspaceId)).toBe(0),
-    );
+    await settled(result.workspaceId);
     expect(webImportJob(result.workspaceId)).toBeUndefined();
+    expect(await rootCount(result.workspaceId)).toBeGreaterThan(0);
   });
 
   it('is dropped, running or failed, when the account it ran for ends', async () => {
