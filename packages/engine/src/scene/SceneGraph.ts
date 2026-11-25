@@ -60,7 +60,12 @@ import {
 import { SceneTransaction } from './SceneTransaction';
 import type { TextBodyEventEffect } from './textBodyEvents';
 import { placementOfNode, type NodePlacement } from './nodePlacement';
-import { affectsHierarchy, preservesCanonicalForest, projectParentLinks } from './hierarchyProjection';
+import {
+  affectsHierarchy,
+  preservesCanonicalForest,
+  projectParentLinks,
+  removalOrphansNone,
+} from './hierarchyProjection';
 import {
   readHierarchyIndex,
   readHierarchyParent,
@@ -1846,7 +1851,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         batch.nodeChanges,
         this.shadow,
         (id) => readHierarchyParent(this.yNodes.get(id)),
-        (id) => this.nodeIndex.childSetSize(id) > 0,
+        (id) => this.nodeIndex.childSetOf(id),
         (id) => this.liveNodeExists(LIVE_READ, id),
       )
     );
@@ -1856,7 +1861,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
    * The parent each moved node takes, when this batch keeps a complete,
    * canonical forest canonical — or `null` when it may not (the forest is then
    * projected whole). A batch qualifies when it only adds below an existing
-   * parent, removes leaves, and moves existing nodes onto a link that is its
+   * parent, removes whole subtrees, and moves existing nodes onto a link that is its
    * own effective link: the new parent exists, survives the batch, and is not
    * below the node it receives. Such a move changes no other node's parent,
    * so projecting every node of the scene for it is work proportional to the
@@ -1873,7 +1878,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     for (const [id, { op }] of batch.nodeChanges) {
       if (op === 'recreated') return null;
       if (op === 'removed') {
-        if (this.nodeIndex.childSetSize(id) > 0) return null;
+        if (!removalOrphansNone(batch.nodeChanges, this.nodeIndex.childSetOf(id)))
+          return null;
         continue;
       }
       const parentId = rawParent(id);
