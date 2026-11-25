@@ -401,6 +401,46 @@ describe('a background web import that is given up', () => {
     expect(await rootCount(result.workspaceId)).toBeGreaterThan(0);
   });
 
+  it('stops writing and gives the place up when its owner ends while the page lands', async () => {
+    const lifetime = new AbortController();
+    let landing = false;
+    let holds = 0;
+    const documents = Object.assign(Object.create(fakeDocuments), {
+      lifetime: lifetime.signal,
+      open: async (ref: { workspaceId: string }) => {
+        const opened = await fakeDocuments.open(
+          ref as never,
+          new AbortController().signal,
+        );
+        const hold = opened.doc.holdOutboundForAtomic.bind(opened.doc);
+        // The first hold places the frame; the second opens the content
+        // write, and the account ends right after it starts.
+        opened.doc.holdOutboundForAtomic = () => {
+          const release = hold();
+          if (++holds === 2) {
+            landing = true;
+            queueMicrotask(() => lifetime.abort());
+          }
+          return release;
+        };
+        return opened;
+      },
+    }) as typeof fakeDocuments;
+    const fake = createFakeWorkspaceCatalog();
+    const { workspaceId } = await importWebPage('https://example.com', {
+      ...fill,
+      documents,
+      catalog: fake.catalog,
+      location: importLocation,
+      render: async () => captureResult(sampleTree),
+    });
+    await vi.waitFor(() => expect(landing).toBe(true));
+    await vi.waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+    // Give a write that kept going the time to land.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await rootCount(workspaceId)).toBe(0);
+  });
+
   it('is dropped, running or failed, when the account it ran for ends', async () => {
     const lifetime = new AbortController();
     const documents = Object.assign(Object.create(fakeDocuments), {

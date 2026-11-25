@@ -237,38 +237,50 @@ async function fillFromWebPage(
             frame: { ...place, ...HELD_PAGE_SIZE, name: pageHost(target) },
           })
         : null;
+    // Until the content lands, aborting gives the held place up and stops
+    // whatever is still being written.
     const giveUp = () => held?.cancel();
     signal.addEventListener('abort', giveUp, { once: true });
     try {
-      signal.throwIfAborted();
-      const source = await untilAborted(render(target, signal), signal);
-      // Lower the captured tree into the shared source-IR (content-addressed
-      // image assets + a validated, parents-first node graph + warnings) in
-      // the background, then rebuild its text bodies here a slice at a time,
-      // so the canvas keeps its frames throughout.
-      const outcome = await convertCapturedPageInBackground(
-        { source },
-        { slices: LANDING_WRITE_SLICES, signal },
-      );
-      if (!outcome.ok) throw new InvalidCapturedPageError();
-      converted = outcome;
-      // The capture took a while: write only for an owner still allowed to.
-      signal.throwIfAborted();
-      assertAuthority();
-    } catch (error) {
-      held?.cancel();
-      throw error;
+      try {
+        signal.throwIfAborted();
+        const source = await untilAborted(render(target, signal), signal);
+        // Lower the captured tree into the shared source-IR (content-addressed
+        // image assets + a validated, parents-first node graph + warnings) in
+        // the background, then rebuild its text bodies here a slice at a time,
+        // so the canvas keeps its frames throughout.
+        const outcome = await convertCapturedPageInBackground(
+          { source },
+          { slices: LANDING_WRITE_SLICES, signal },
+        );
+        if (!outcome.ok) throw new InvalidCapturedPageError();
+        converted = outcome;
+        // The capture took a while: write only for an owner still allowed to.
+        signal.throwIfAborted();
+        assertAuthority();
+      } catch (error) {
+        held?.cancel();
+        throw error;
+      }
+      const { ir } = converted;
+      if (held) {
+        await held.fill(ir);
+        signal.throwIfAborted();
+      } else
+        await finalizeSourceImport(opened.doc, ir, {
+          label: 'Import web page',
+          renamePages: false,
+          slices: {
+            ...MAIN_THREAD_WRITE_SLICES,
+            yield: async () => {
+              await MAIN_THREAD_WRITE_SLICES.yield();
+              signal.throwIfAborted();
+            },
+          },
+        });
     } finally {
       signal.removeEventListener('abort', giveUp);
     }
-    const { ir } = converted;
-    if (held) await held.fill(ir);
-    else
-      await finalizeSourceImport(opened.doc, ir, {
-        label: 'Import web page',
-        renamePages: false,
-        slices: MAIN_THREAD_WRITE_SLICES,
-      });
   } finally {
     await opened.close();
   }
