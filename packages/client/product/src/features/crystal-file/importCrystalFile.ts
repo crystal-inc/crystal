@@ -13,6 +13,7 @@ import { type WorkspaceCatalog, type WorkspaceLocation } from '@repo/workspace';
 import {
   type CommittedWorkspace,
   type RegisterImportedWorkspaceOptions,
+  IMPORT_WRITE_SLICES,
   registerImportedWorkspace,
 } from '@/features/workspace-catalog';
 
@@ -65,6 +66,8 @@ export async function importCrystalFile(
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   options.assertCurrent?.();
+  // Pure up to `populate` (unpack, parse, geometry count): no document is
+  // touched, so these steps can run off the main thread.
   const unpacked = unpack(bytes);
   if (!unpacked.ok)
     throw new CrystalImportError(
@@ -107,6 +110,7 @@ export async function importCrystalFile(
         {
           label: 'Import .crystal',
           authority: { kind: 'user' },
+          slices: IMPORT_WRITE_SLICES,
         },
       );
       warnings.push(...applyRejectionWarnings(result.rejected));
