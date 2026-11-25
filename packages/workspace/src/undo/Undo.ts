@@ -149,7 +149,11 @@ export class Undo {
     Map<UndoEventHandler, Set<() => void>>
   >();
 
+  /** The document's own origin: its graphs write an action's work under it. */
+  private readonly hostOrigin: object;
+
   constructor(trackedOrigin: object, binding: UndoHistoryBinding) {
+    this.hostOrigin = trackedOrigin;
     this.trackedOrigins.add(trackedOrigin);
     this.history = binding.manager;
     this.target = binding.target;
@@ -380,7 +384,7 @@ export class Undo {
   beginAtomicScope(label?: string, origin?: unknown): AtomicHistoryScope {
     const scope: AtomicHistoryScope = {
       settled: false,
-      history: this.history.beginScope(label, origin),
+      history: this.history.beginScope(label, origin, [this.hostOrigin]),
     };
     this.currentAtomicScope = scope;
     return scope;

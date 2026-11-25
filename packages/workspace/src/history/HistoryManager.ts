@@ -18,9 +18,11 @@
  *
  * Grouping: consecutive tracked writes within {@link CAPTURE_TIMEOUT} of each
  * other share an entry unless {@link stopCapturing} closed it; inside an open
- * atomic action every write without a label of its own joins the action's
- * entry however long it runs (only `stopCapturing` splits it); an atomic action detaches the redo branch until
- * its outcome is known; the undo stack keeps {@link HISTORY_LIMIT} entries.
+ * atomic action the action's own writes (its origin and the document's, see
+ * {@link HistoryManager.beginScope}) join its entry however long it runs (only
+ * `stopCapturing` splits it), while other writers keep the capture window; an
+ * atomic action detaches the redo branch until its outcome is known; the undo
+ * stack keeps {@link HISTORY_LIMIT} entries.
  *
  * Rollback of a failed atomic action inverts the steps of the entries it
  * wrote, as undo does, with one more rule: an entity the action created is
@@ -120,6 +122,10 @@ export interface HistoryScope {
   readonly label: string | undefined;
   readonly origin: unknown;
   readonly baselineUndoLength: number;
+  /** Origins whose writes are the action's own: its origin and the host's. */
+  readonly members: ReadonlySet<unknown>;
+  /** The entry the action writes into, once it has one. */
+  entry: MutableEntry | null;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
   readonly foreign: ForeignWrites;
@@ -217,28 +223,30 @@ export class HistoryManager {
     const now = this.now();
     const top = this.undoStack[this.undoStack.length - 1];
     let added = false;
-    // An open atomic action owns every tracked write without a label of its
-    // own (the graph writes under the document's origin) however long it
-    // runs. Explicit capture boundaries and labelled writers still separate.
+    // An open atomic action owns its own writes however long it runs: they
+    // join its entry, never another writer's (typing in a text editor keeps
+    // the capture window). Only explicit capture boundaries split it.
     const scope = this.scope;
-    const continuesAction =
-      scope !== null &&
-      this.undoStack.length > scope.baselineUndoLength &&
-      top?.origin === scope.origin &&
-      (batch.origin === scope.origin || labelOf(batch.origin) === undefined);
-    if (
-      top &&
-      this.lastChange > 0 &&
-      (continuesAction || now - this.lastChange < this.captureTimeout)
-    ) {
-      this.appendSteps(top, batch.steps);
-      if (batch.retention) top.retained.push(batch.retention);
-      top.localOnly = false;
+    const member = scope !== null && this.isActionWrite(scope, batch.origin);
+    const actionEntry = member ? this.liveActionEntry(scope) : null;
+    const target =
+      this.lastChange > 0
+        ? member
+          ? actionEntry
+          : top && now - this.lastChange < this.captureTimeout
+            ? top
+            : null
+        : null;
+    if (target) {
+      this.appendSteps(target, batch.steps);
+      if (batch.retention) target.retained.push(batch.retention);
+      target.localOnly = false;
     } else {
       const entry = this.createEntry(batch.origin);
       this.appendSteps(entry, batch.steps);
       if (batch.retention) entry.retained.push(batch.retention);
       this.undoStack.push(entry);
+      if (member) scope.entry = entry;
       added = true;
       this.emit('added', { entry, origin: batch.origin, type: 'undo' });
     }
@@ -341,15 +349,20 @@ export class HistoryManager {
     const now = this.now();
     const scope = this.scope;
     const top = this.undoStack[this.undoStack.length - 1];
-    const joinsTop = scope
-      ? this.undoStack.length > scope.baselineUndoLength
-      : this.lastChange > 0 && now - this.lastChange < this.captureTimeout;
-    if (top && joinsTop) {
-      top.effects.push(effect);
+    const joins = scope
+      ? this.liveActionEntry(scope)
+      : top &&
+          this.lastChange > 0 &&
+          now - this.lastChange < this.captureTimeout
+        ? top
+        : null;
+    if (joins) {
+      joins.effects.push(effect);
       return false;
     }
     if (!scope) this.clearRedo();
-    const entry = this.createEntry(origin);
+    const entry = this.createEntry(origin, scope !== null);
+    if (scope) scope.entry = entry;
     entry.localOnly = true;
     entry.effects.push(effect);
     this.undoStack.push(entry);
@@ -415,11 +428,18 @@ export class HistoryManager {
   // --- atomic actions ----------------------------------------------------
 
   /** Detach redo for one atomic action until it commits or rolls back. */
-  beginScope(label: string | undefined, origin: unknown): HistoryScope {
+  beginScope(
+    label: string | undefined,
+    origin: unknown,
+    /** Further origins writing for the action (the document's graphs). */
+    members: readonly unknown[] = [],
+  ): HistoryScope {
     const scope: HistoryScope = {
       label,
       origin,
       baselineUndoLength: this.undoStack.length,
+      members: new Set([origin, ...members]),
+      entry: null,
       detachedRedo: this.redoStack.splice(0),
       settled: false,
       foreign: { records: new Map(), byPrefix: new Map() },
@@ -761,8 +781,28 @@ export class HistoryManager {
     for (const entry of removed) releaseAll(entry.retained.splice(0));
   }
 
-  private createEntry(origin: unknown): MutableEntry {
-    const scope = this.scope;
+  /** Whether a write is the open action's own (unlabelled writers of its). */
+  private isActionWrite(scope: HistoryScope, origin: unknown): boolean {
+    return (
+      origin === scope.origin ||
+      (scope.members.has(origin) && labelOf(origin) === undefined)
+    );
+  }
+
+  /** The action's entry while it is still on the stack above the baseline. */
+  private liveActionEntry(scope: HistoryScope): MutableEntry | null {
+    const entry = scope.entry;
+    return entry &&
+      this.undoStack.lastIndexOf(entry) >= scope.baselineUndoLength
+      ? entry
+      : null;
+  }
+
+  private createEntry(
+    origin: unknown,
+    forAction = this.scope !== null && this.isActionWrite(this.scope, origin),
+  ): MutableEntry {
+    const scope = forAction ? this.scope : null;
     const ownLabel = labelOf(origin);
     return {
       id: (nextEntryId += 1),
