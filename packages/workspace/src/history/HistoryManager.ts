@@ -771,7 +771,6 @@ export class HistoryManager {
     try {
       while (from.length > 0) {
         const entry = from.pop()!;
-        if (kind === 'undo') this.noteContinuationFate(entry.origin, 'undone');
         const counterpart = this.createEntry(entry.origin);
         counterpart.label = entry.label;
         counterpart.origin = entry.origin;
@@ -784,19 +783,26 @@ export class HistoryManager {
           // The entry is consumed either way; what it wrote stays recorded.
           counterpart.retained.unshift(...entry.retained);
           dead.push(counterpart);
+          if (kind === 'undo')
+            this.noteContinuationFate(entry.origin, 'detached');
           throw error;
         } finally {
           this.counterpart = null;
         }
         if (!entry.localOnly && !performed) {
           dead.push(entry, counterpart);
+          // Skipped, not undone: it left history like a trimmed entry.
+          if (kind === 'undo')
+            this.noteContinuationFate(entry.origin, 'detached');
           continue;
         }
         counterpart.localOnly = entry.localOnly;
         counterpart.retained.unshift(...entry.retained);
         to.push(counterpart);
-        if (kind === 'undo') this.lastChange = 0;
-        else this.noteContinuationFate(counterpart.origin, 'live');
+        if (kind === 'undo') {
+          this.lastChange = 0;
+          this.noteContinuationFate(entry.origin, 'undone');
+        } else this.noteContinuationFate(counterpart.origin, 'live');
         this.emit('added', {
           entry: counterpart,
           origin: this,

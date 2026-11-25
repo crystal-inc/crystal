@@ -616,6 +616,36 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(continuation.commit()).toBe(false);
   });
 
+  it('does not end a continuation as undone when undo skips its dead action', () => {
+    const { manager, store } = setup();
+    const other = ['nodes', 'b'];
+    store.write(user, () => store.create(other, { y: 0 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Import' };
+    store.write(action, () => store.create(node, { x: 0 }));
+    const continuation = manager.openContinuation(action);
+    // A peer removes what the action created: its entry changes nothing.
+    store.write(remote, () => store.remove(node));
+    manager.undo(store);
+    expect(store.get(other, 'y')).toBe(UNRESOLVED);
+    expect(continuation.undone()).toBe(false);
+    expect(continuation.isLive()).toBe(false);
+    expect(continuation.commit()).toBe(false);
+  });
+
+  it('does not end a continuation as undone when undoing its action throws', () => {
+    const { manager, store } = setup();
+    const action = { kind: 'local', label: 'Import' };
+    store.write(action, () => store.create(node, { x: 0 }));
+    const continuation = manager.openContinuation(action);
+    const failing = Object.create(store) as typeof store;
+    failing.transact = () => {
+      throw new Error('store failed');
+    };
+    expect(() => manager.undo(failing)).toThrow('store failed');
+    expect(continuation.undone()).toBe(false);
+  });
+
   it('keeps an entity an action created when a continuation wrote into it, on rollback', () => {
     const { manager, store, routes } = setup();
     const earlier = { kind: 'local', label: 'Import' };
