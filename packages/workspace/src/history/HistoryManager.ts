@@ -20,7 +20,8 @@
  * other share an entry unless {@link stopCapturing} closed it; inside an open
  * atomic action the action's own writes (its origin and the document's, see
  * {@link HistoryManager.beginScope}) join its entry however long it runs (only
- * `stopCapturing` splits it), while other writers keep the capture window; an
+ * `stopCapturing` splits it), while other writers keep the capture window
+ * among their own writes and never join the action's entry; an
  * atomic action detaches the redo branch until its outcome is known; the undo
  * stack keeps {@link HISTORY_LIMIT} entries.
  *
@@ -126,6 +127,10 @@ export interface HistoryScope {
   readonly members: ReadonlySet<unknown>;
   /** The entry the action writes into, once it has one. */
   entry: MutableEntry | null;
+  /** Every entry the action opened (stopCapturing can split it). */
+  readonly entries: Set<MutableEntry>;
+  /** When another tracked writer last wrote during the action. */
+  otherLastChange: number;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
   readonly foreign: ForeignWrites;
@@ -229,11 +234,17 @@ export class HistoryManager {
     const scope = this.scope;
     const member = scope !== null && this.isActionWrite(scope, batch.origin);
     const actionEntry = member ? this.liveActionEntry(scope) : null;
+    // Another writer coalesces only with its own entry, timed by its own
+    // writes: never with the action's.
+    const last = scope && !member ? scope.otherLastChange : this.lastChange;
     const target =
       this.lastChange > 0
         ? member
           ? actionEntry
-          : top && now - this.lastChange < this.captureTimeout
+          : top &&
+              last > 0 &&
+              now - last < this.captureTimeout &&
+              !scope?.entries.has(top)
             ? top
             : null
         : null;
@@ -246,11 +257,15 @@ export class HistoryManager {
       this.appendSteps(entry, batch.steps);
       if (batch.retention) entry.retained.push(batch.retention);
       this.undoStack.push(entry);
-      if (member) scope.entry = entry;
+      if (member) {
+        scope.entry = entry;
+        scope.entries.add(entry);
+      }
       added = true;
       this.emit('added', { entry, origin: batch.origin, type: 'undo' });
     }
     this.lastChange = now;
+    if (scope && !member) scope.otherLastChange = now;
     this.trim();
     return added;
   }
@@ -338,6 +353,7 @@ export class HistoryManager {
   /** Close the open entry: the next tracked write starts a new one. */
   stopCapturing(): void {
     this.lastChange = 0;
+    if (this.scope) this.scope.otherLastChange = 0;
   }
 
   /**
@@ -362,7 +378,10 @@ export class HistoryManager {
     }
     if (!scope) this.clearRedo();
     const entry = this.createEntry(origin, scope !== null);
-    if (scope) scope.entry = entry;
+    if (scope) {
+      scope.entry = entry;
+      scope.entries.add(entry);
+    }
     entry.localOnly = true;
     entry.effects.push(effect);
     this.undoStack.push(entry);
@@ -440,6 +459,8 @@ export class HistoryManager {
       baselineUndoLength: this.undoStack.length,
       members: new Set([origin, ...members]),
       entry: null,
+      entries: new Set(),
+      otherLastChange: 0,
       detachedRedo: this.redoStack.splice(0),
       settled: false,
       foreign: { records: new Map(), byPrefix: new Map() },
