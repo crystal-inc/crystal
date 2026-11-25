@@ -12,13 +12,16 @@ const quad = [
 
 function harness(options: { transitions?: boolean; reduced?: boolean } = {}) {
   let ids: string[] = ['frame'];
+  let onCanvas = true;
+  let page: object = {};
   let now = 1000;
   let published: readonly CanvasAnimationInstance[] = [];
   let wake: { at: number; run: () => void } | null = null;
   const veil = createImportSkeletonVeil(
     {
       placeholderIds: () => ids,
-      readQuad: (id) => (ids.includes(id) ? quad : null),
+      readQuad: (id) => (onCanvas && ids.includes(id) ? quad : null),
+      showing: () => page,
       transitions: () => options.transitions ?? true,
       reducedMotion: () => options.reduced ?? false,
       publish: (instances) => {
@@ -39,6 +42,14 @@ function harness(options: { transitions?: boolean; reduced?: boolean } = {}) {
     published: () => published,
     remove: () => {
       ids = [];
+    },
+    /** The frame's node is gone while the import still lists it. */
+    deleteNode: () => {
+      onCanvas = false;
+    },
+    switchPage: () => {
+      page = {};
+      onCanvas = false;
     },
     advance(ms: number) {
       now += ms;
@@ -92,5 +103,31 @@ describe('import skeleton veil', () => {
       h.veil.refresh();
       expect(h.published()).toEqual([]);
     }
+  });
+
+  it('still fades out when the frame leaves the canvas before the import forgets it', () => {
+    const h = harness();
+    h.veil.refresh();
+    h.advance(500);
+    // The reveal removes the frame node first, then ends the tracking.
+    h.deleteNode();
+    h.veil.refresh();
+    h.remove();
+    h.veil.refresh();
+    expect(h.published()).toHaveLength(1);
+    expect(h.published()[0]!.tintFade?.durationMs).toBe(
+      IMPORT_SKELETON_FADE_OUT_MS,
+    );
+  });
+
+  it('leaves no look to fade out on another page', () => {
+    const h = harness();
+    h.veil.refresh();
+    h.advance(500);
+    h.switchPage();
+    h.veil.refresh();
+    h.remove();
+    h.veil.refresh();
+    expect(h.published()).toEqual([]);
   });
 });

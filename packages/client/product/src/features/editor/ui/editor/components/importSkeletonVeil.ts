@@ -19,6 +19,8 @@ export interface ImportSkeletonVeilSource {
   placeholderIds(): readonly string[];
   /** A frame's world quad, or `null` when it is not on this canvas. */
   readQuad(id: string): CanvasQuad | null;
+  /** What this canvas shows (its page); a change leaves nothing to fade. */
+  showing?(): unknown;
   /** Whether the renderer plays placement and tint transitions itself. */
   transitions(): boolean;
   reducedMotion(): boolean;
@@ -51,7 +53,16 @@ export function createImportSkeletonVeil(
   >();
   let cancelWake: (() => void) | undefined;
 
+  let showing: unknown = source.showing?.();
   const refresh = () => {
+    // Another page on this canvas: its frames leave no look here to fade out.
+    const nowShowing = source.showing?.();
+    if (nowShowing !== showing) {
+      showing = nowShowing;
+      shown.clear();
+      placed.clear();
+      leaving.clear();
+    }
     const now = source.now();
     const ids = source.placeholderIds();
     const eases = source.transitions();
@@ -85,11 +96,7 @@ export function createImportSkeletonVeil(
     const instances: CanvasAnimationInstance[] = [];
     for (const id of ids) {
       const quad = source.readQuad(id);
-      // Not on this canvas (another page): no look here to fade out later.
-      if (!quad) {
-        shown.delete(id);
-        continue;
-      }
+      if (!quad) continue;
       const since = started.get(id) ?? now;
       started.set(id, since);
       const placement = agentCanvasWorldPlacement(quad);

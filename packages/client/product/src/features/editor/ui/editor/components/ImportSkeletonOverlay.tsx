@@ -42,6 +42,7 @@ function ImportSkeletonVeil({ tints }: { tints: readonly number[] }) {
       {
         placeholderIds: () => pendingImports.placeholderIds(),
         readQuad: (id) => geometry.read(id),
+        showing: () => session.binding.getGraph(),
         transitions: () =>
           session.getEngine()?.canvasAnimations?.supportsInstanceTransitions ===
           true,
