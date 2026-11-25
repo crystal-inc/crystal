@@ -389,6 +389,33 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it.each(['cancel', 'first frame deleted'] as const)(
+    'never takes what the user dropped into a frame with it (%s)',
+    async (end) => {
+      const { doc, page, graph } = await open();
+      const job = await begin(doc, page.id);
+      await place(job, slices());
+      const [first, second] = job.placeholderIds();
+      const note = createNode('rect', {
+        transform: { x: 10, y: 10, width: 20, height: 20 },
+      });
+      await doc.atomic('Add', () => graph.addNode(note, second!));
+      const at = graph.getNode(second!)!.components.transform;
+      if (end === 'cancel') job.cancel();
+      else {
+        await doc.atomic('Delete', () => graph.removeNode(first!));
+        expect(job.reveal()).toBeNull();
+      }
+      expect(graph.getNode(second!)).toBeUndefined();
+      expect(graph.getNode(note.id)!.parentId).toBeNull();
+      expect(graph.getNode(note.id)!.components.transform).toMatchObject({
+        x: at.x + 10,
+        y: at.y + 10,
+      });
+      await doc.destroy();
+    },
+  );
+
   it('keeps what the user dropped into the frame', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
