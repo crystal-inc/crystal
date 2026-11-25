@@ -6,6 +6,7 @@ import { nodeSceneTargets } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
   INSERT_FROM_BROWSER_LABEL,
   insertCapturedLayers,
@@ -111,6 +112,29 @@ describe('insertCapturedLayers', () => {
     ).rejects.toThrow();
     expect(graph.getRootIds().length).toBe(before);
     expect(doc.undo.peekUndoLabel()).toBe(label);
+  });
+
+  it('lands but selects nothing when the user went to another page meanwhile', async () => {
+    const { session, doc, graph } = await openCanvasSession();
+    const ports = session.binding.state;
+    const otherId = await doc.atomic('page', () => doc.addPage('Other'));
+    const other = doc.getPages().find((page) => page.id === otherId)!;
+    ports.viewportSize.getState().setSize(1000, 800);
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    ports.viewportSize.getState().setVisible(visible, visible);
+    // The frame is shown and zoomed to; then the user switches page.
+    // The session's scene port is its own store, written only by its binding.
+    const scene = ports.scene as unknown as Parameters<
+      typeof attachSceneGraph
+    >[1];
+    vi.spyOn(ports.viewport.getState(), 'animateTo').mockImplementation(() =>
+      attachSceneGraph(other.sceneGraph, scene),
+    );
+    const roots = await insertCapturedLayers(session, await captureIrFixture());
+
+    expect(roots).toHaveLength(1);
+    expect(graph.getNode(roots[0]!)).toBeDefined();
+    expect(ports.selection.getState().selection.targets.size).toBe(0);
   });
 
   it('retains same-page component definitions while selecting only declared website roots', async () => {
