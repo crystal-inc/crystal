@@ -442,6 +442,32 @@ it('gives a story its track back when collapsing it outlives its step', async ()
   ).toBe('');
 });
 
+it('asks the page to restore no tracks when nothing was collapsed', async () => {
+  const page =
+    await openPage(`<!doctype html><style>body{margin:0;height:1400px}
+  .cards{display:flex;width:400px;height:120px;overflow-x:auto}
+  article{flex:none;width:400px;height:120px}</style>
+  <div class="cards" aria-label="Slides"><article>First card</article><article>Second card</article></div>
+  <script>document.querySelector('.cards').scrollLeft=400;</script>`);
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let restores = 0;
+  host.evaluate = async <A, R>(
+    fn: (arg: A) => R,
+    arg: A,
+  ): Promise<Awaited<R>> => {
+    if (fn.toString().includes('function restoreScrollTracksInPage')) {
+      restores += 1;
+      throw new Error('The page stopped answering');
+    }
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
+  expect(result.layerTree.root.rect.height).toBe(1400);
+  expect(restores).toBe(0);
+});
+
 function storyAfter(intro: number): string {
   return `<!doctype html><style>body{margin:0}h1{margin:0}.intro{height:${intro}px}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><div class="intro">Intro</div><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY<${intro}?'Initial view':'Scene '+Math.floor((scrollY-${intro})/600));</script>`;
 }

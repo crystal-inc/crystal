@@ -240,10 +240,11 @@ async function captureContent(
   const fontJobs = new AbortController();
   let scrollPlan: EditableScrollPlan | undefined;
   let collapsed: CollapsedScrollTracks | undefined;
+  let collapseStarted = false;
   const restoreTracks = async () => {
-    // Not gated on what the collapse reported: its answer can be lost after
-    // the page collapsed, and restoring is idempotent.
-    if (!scrollPlan) return;
+    // Gated on the page having started collapsing, not on its answer: that
+    // can be lost after the page collapsed, and restoring is idempotent.
+    if (!scrollPlan || !collapseStarted) return;
     await step(
       'restore scroll tracks',
       host.evaluate(restoreScrollTracksInPage, scrollPlan.key),
@@ -285,6 +286,7 @@ async function captureContent(
           scrollPlan.regions
             .filter((region) => region.document)
             .flatMap((region) => region.pinnedRanges ?? []),
+          () => (collapseStarted = true),
         ),
       );
     pageHeight = clampToCap(
@@ -301,7 +303,9 @@ async function captureContent(
         ? { nextViewport: scrollPlan.nextViewport }
         : {}),
     });
-    await restoreTracks();
+    // Nothing collapsed, nothing for a failed restore to leave behind.
+    if (collapsed?.total) await restoreTracks();
+    else await restoreTracks().catch(() => undefined);
     if (scrollPlan)
       extraction = await captureEditableScrollStates(
         host,
