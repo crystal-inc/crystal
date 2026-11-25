@@ -8,7 +8,13 @@ import {
   importWebPage,
   normalizeImportUrl,
 } from '@/features/web-import/core/importWebPage';
-import { webImportJob } from '@/features/web-import/core/webImportJobs';
+import {
+  awaitWorkspaceFill,
+  isWorkspaceFilling,
+  WorkspaceFillError,
+} from '@/features/workspace-runtime/workspaceFills';
+import { getOpeningProgress } from '@/features/editor/core/opening/openingProgress';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import type { CapturedPageSource } from '@/features/web-import/background/convertCapturedPage';
 import { fakeDocuments } from '../_fakeDocuments';
 import { sampleTree } from '@repo/workspace/web-import/testing';
@@ -70,9 +76,12 @@ const fill = {
 
 /** Until the background capture has filled the file (or failed). */
 const settled = (workspaceId: string) =>
-  vi.waitFor(() => {
-    expect(webImportJob(workspaceId)?.status).not.toBe('importing');
-  });
+  awaitWorkspaceFill(workspaceId).catch(() => {});
+const openingOf = (workspaceId: string) =>
+  getOpeningProgress(
+    workspaceViewIdentity(workspaceId, fakeDocuments.reference(workspaceId))
+      .key,
+  );
 
 /** Imports land in a project like any other workspace. */
 const importLocation = {
@@ -94,7 +103,7 @@ describe('importWebPage', () => {
     expect(typeof workspaceId).toBe('string');
     expect(workspaceId.length).toBeGreaterThan(0);
     await settled(workspaceId);
-    expect(webImportJob(workspaceId)).toBeUndefined();
+    expect(isWorkspaceFilling(workspaceId)).toBe(false);
 
     // Re-open the workspace the way the editor does on navigation — the import
     // released its own handle; the pool coalesces this re-acquire. The forest
@@ -167,10 +176,12 @@ describe('importWebPage', () => {
           finish = resolve;
         }),
     });
-    // The route shows the loading screen with this host meanwhile.
-    expect(webImportJob(workspaceId)).toEqual({
-      status: 'importing',
-      host: 'example.com',
+    // Opening the file waits for the import, its bar standing for it.
+    expect(isWorkspaceFilling(workspaceId)).toBe(true);
+    expect(openingOf(workspaceId)).toMatchObject({
+      reached: 0,
+      done: false,
+      note: 'Importing example.com…',
     });
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
@@ -182,7 +193,9 @@ describe('importWebPage', () => {
 
       finish(captureResult(sampleTree));
       await settled(workspaceId);
-      expect(webImportJob(workspaceId)).toBeUndefined();
+      expect(isWorkspaceFilling(workspaceId)).toBe(false);
+      // The import's stretches are behind; the file's own opening is next.
+      expect(openingOf(workspaceId)?.reached).toBeGreaterThan(0.5);
       const [root] = graph.getRootIds();
       expect(graph.getNode(root!)).toMatchObject({
         name: 'example.com',
@@ -197,7 +210,7 @@ describe('importWebPage', () => {
     }
   });
 
-  it('keeps the file when the capture fails, and fills it on retry', async () => {
+  it('fails the opening when the capture fails, and imports again when opened again', async () => {
     const fake = createFakeWorkspaceCatalog();
     const render = vi
       .fn()
@@ -209,9 +222,11 @@ describe('importWebPage', () => {
       location: importLocation,
       render,
     });
-    await settled(workspaceId);
-    const failed = webImportJob(workspaceId);
-    expect(failed?.status).toBe('failed');
+    await expect(awaitWorkspaceFill(workspaceId)).rejects.toBeInstanceOf(
+      WorkspaceFillError,
+    );
+    expect(isWorkspaceFilling(workspaceId)).toBe(true);
+    expect(openingOf(workspaceId)).toBeNull();
     expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
     // Nothing of the failed attempt is left in the file.
     const empty = await WorkspaceDoc.open({ workspaceId });
@@ -221,9 +236,9 @@ describe('importWebPage', () => {
       await empty.destroy();
     }
 
-    if (failed?.status === 'failed') failed.retry();
-    await settled(workspaceId);
-    expect(webImportJob(workspaceId)).toBeUndefined();
+    // Opening it again (the failure screen's retry) runs the import again.
+    await awaitWorkspaceFill(workspaceId);
+    expect(isWorkspaceFilling(workspaceId)).toBe(false);
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
       expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeGreaterThan(

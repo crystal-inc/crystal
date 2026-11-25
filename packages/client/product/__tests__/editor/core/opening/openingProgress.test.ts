@@ -97,4 +97,86 @@ describe('openingProgress', () => {
     expect(getOpeningProgress('w')).toBeNull();
     expect(seen.at(-1)).toBeNull();
   });
+
+  describe('with a prelude', () => {
+    const prelude = {
+      kind: 'import',
+      milestones: [
+        { name: 'captured', defaultMs: 6000 },
+        { name: 'written', defaultMs: 2000 },
+      ],
+      note: 'Importing e2e.com…',
+    };
+    const at = () => {
+      const progress = getOpeningProgress('w')!;
+      return openingBarPosition(progress, progress.reachedAt);
+    };
+
+    it('is one bar from the prelude through the opening, never going back', () => {
+      beginOpening('w', { prelude });
+      const positions = [at()];
+      expect(getOpeningProgress('w')?.note).toBe('Importing e2e.com…');
+      // Writing the page opens the document too: that opening joins nothing.
+      beginOpening('w');
+      markOpening('w', 'document');
+      abandonOpening('w');
+      positions.push(at());
+      clock += 5000;
+      markOpening('w', 'captured');
+      positions.push(at());
+      clock += 1000;
+      markOpening('w', 'written');
+      positions.push(at());
+      // The file's own opening takes the same bar over.
+      beginOpening('w');
+      for (const milestone of OPENING_MILESTONES.slice(0, -1)) {
+        clock += 100;
+        markOpening('w', milestone);
+        positions.push(at());
+      }
+      expect(getOpeningProgress('w')?.note).toBe('Importing e2e.com…');
+      markOpening('w', 'painted');
+      positions.push(1);
+      expect(positions[0]).toBe(0);
+      for (let i = 1; i < positions.length; i++)
+        expect(positions[i]!).toBeGreaterThanOrEqual(positions[i - 1]!);
+      expect(positions[3]!).toBeGreaterThan(0.5);
+      expect(getOpeningProgress('w')).toBeNull();
+    });
+
+    it("ignores the file's own milestones until its own opening takes over", () => {
+      beginOpening('w', { prelude });
+      markOpening('w', 'captured');
+      markOpening('w', 'written');
+      markOpening('w', 'document');
+      const before = getOpeningProgress('w')!.reached;
+      beginOpening('w');
+      markOpening('w', 'document');
+      expect(getOpeningProgress('w')!.reached).toBeGreaterThan(before);
+    });
+
+    it('is abandoned by its owner while the prelude runs, by anyone after', () => {
+      beginOpening('w', { prelude });
+      abandonOpening('w', { prelude: true });
+      expect(getOpeningProgress('w')).toBeNull();
+      beginOpening('w', { prelude });
+      markOpening('w', 'captured');
+      markOpening('w', 'written');
+      beginOpening('w');
+      abandonOpening('w');
+      expect(getOpeningProgress('w')).toBeNull();
+    });
+
+    it('paces the prelude by how long it took last time, for any file', () => {
+      beginOpening('a', { prelude });
+      clock += 1000;
+      markOpening('a', 'captured');
+      clock += 1000;
+      markOpening('a', 'written');
+      beginOpening('a');
+      for (const milestone of OPENING_MILESTONES) markOpening('a', milestone);
+      beginOpening('b', { prelude });
+      expect(getOpeningProgress('b')?.expectedMs).toBe(1000);
+    });
+  });
 });

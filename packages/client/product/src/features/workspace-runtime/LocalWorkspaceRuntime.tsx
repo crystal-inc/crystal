@@ -15,6 +15,7 @@ import {
   type RetainWorkspaceDocument,
 } from '@/features/editor/core/workspace/workspaceDocumentHandoff';
 import type { OpenedWorkspace, WorkspaceDocumentService } from './types';
+import { awaitWorkspaceFill, WorkspaceFillError } from './workspaceFills';
 export function LocalWorkspaceRuntime({
   reference,
   service,
@@ -93,21 +94,27 @@ function LocalWorkspaceAcquisition({
         closeWhenIdle();
       };
     };
-    void service.open(reference, controller.signal).then(
-      (resource) => {
-        owned = resource;
-        if (controller.signal.aborted) closeWhenIdle();
-        else setResult({ resource, retain });
-      },
-      (error) => {
-        if (!controller.signal.aborted)
-          setResult(
-            error instanceof Error
-              ? error
-              : new Error('Could not open local file', { cause: error }),
-          );
-      },
-    );
+    // A file still being filled (a web import) opens once it is filled.
+    void awaitWorkspaceFill(reference.workspaceId)
+      .then(() => {
+        controller.signal.throwIfAborted();
+        return service.open(reference, controller.signal);
+      })
+      .then(
+        (resource) => {
+          owned = resource;
+          if (controller.signal.aborted) closeWhenIdle();
+          else setResult({ resource, retain });
+        },
+        (error) => {
+          if (!controller.signal.aborted)
+            setResult(
+              error instanceof Error
+                ? error
+                : new Error('Could not open local file', { cause: error }),
+            );
+        },
+      );
     return () => {
       controller.abort();
       closeWhenIdle();
@@ -117,7 +124,9 @@ function LocalWorkspaceAcquisition({
   if (result instanceof Error && isForeignLibraryError(result))
     return <OpenOwnLibrary />;
   if (result instanceof Error)
-    return showLocalLibraryRecovery && reference.origin.kind === 'local' ? (
+    return showLocalLibraryRecovery &&
+      reference.origin.kind === 'local' &&
+      !(result instanceof WorkspaceFillError) ? (
       <LocalLibraryRecovery origin={reference.origin} retry={retry} />
     ) : failed ? (
       failed(result, retry)
