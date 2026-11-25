@@ -219,7 +219,10 @@ describe('product-global AppShell vocabulary', () => {
     ]);
   });
 
-  it('owns one production Toaster per host and none inside product', () => {
+  function toasterUsage(symbol: string): {
+    readonly importers: readonly string[];
+    readonly owners: readonly string[];
+  } {
     const importers: string[] = [];
     const owners: string[] = [];
 
@@ -237,17 +240,18 @@ describe('product-global AppShell vocabulary', () => {
       );
       if (!toasterImport || !ts.isImportDeclaration(toasterImport)) continue;
 
-      importers.push(relative(PRODUCT_ROOT, file));
       const localNames =
         toasterImport.importClause?.namedBindings &&
         ts.isNamedImports(toasterImport.importClause.namedBindings)
           ? toasterImport.importClause.namedBindings.elements
               .filter(
                 (element) =>
-                  (element.propertyName ?? element.name).text === 'Toaster',
+                  (element.propertyName ?? element.name).text === symbol,
               )
               .map((element) => element.name.text)
           : [];
+      if (localNames.length === 0) continue;
+      importers.push(relative(PRODUCT_ROOT, file));
 
       let renderCount = 0;
       function visit(node: ts.Node): void {
@@ -269,12 +273,26 @@ describe('product-global AppShell vocabulary', () => {
       );
     }
 
+    return { importers, owners };
+  }
+
+  it('owns one production Toaster per host and none inside product', () => {
+    const { importers, owners } = toasterUsage('Toaster');
     const hosts = [
       '../../../apps/native/src/main.tsx',
       '../../../apps/web/src/main.tsx',
     ];
     expect(importers).toEqual(hosts);
     expect(owners).toEqual(hosts);
+  });
+
+  it('mounts the canvas toast region once, in the main canvas pane', () => {
+    const { importers, owners } = toasterUsage('CanvasToaster');
+    const canvasPane = [
+      'src/features/editor/ui/editor/components/EditorCanvases.tsx',
+    ];
+    expect(importers).toEqual(canvasPane);
+    expect(owners).toEqual(canvasPane);
   });
 
   it('derives every bar-height consumer from the shared metric', () => {
