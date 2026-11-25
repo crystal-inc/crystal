@@ -567,6 +567,37 @@ function captureTransport(open?: () => Promise<unknown>) {
   return { host, invoke, normalizeFont, closed };
 }
 
+describe('native page host lookup', () => {
+  it('answers what native says of the name, and unknown for anything else', async () => {
+    for (const [answer, expected] of [
+      ['resolves', 'resolves'],
+      ['unresolvable', 'unresolvable'],
+      ['unknown', 'unknown'],
+      ['maybe', 'unknown'],
+      [undefined, 'unknown'],
+    ] as const) {
+      const native = transport(vi.fn(async () => answer));
+      await expect(
+        native.host.resolvePageHost!('https://missing.example'),
+      ).resolves.toBe(expected);
+      expect(native.invoke).toHaveBeenCalledWith('browser_resolve_host', {
+        url: 'https://missing.example',
+      });
+    }
+  });
+
+  it('never rejects when the command fails', async () => {
+    const native = transport(
+      vi.fn(async () => {
+        throw 'not allowed';
+      }),
+    );
+    await expect(
+      native.host.resolvePageHost!('https://example.com'),
+    ).resolves.toBe('unknown');
+  });
+});
+
 describe('native page capture', () => {
   const capture = vi.mocked(capturePage);
   beforeEach(() => {

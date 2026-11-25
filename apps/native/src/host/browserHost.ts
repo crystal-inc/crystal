@@ -394,6 +394,15 @@ export function createNativeBrowserHost(
       await openExternal(normalizeBrowserUrl(url));
     },
     maxCaptureSessions: MAX_CAPTURE_SESSIONS,
+    async resolvePageHost(url) {
+      // Native bounds the lookup itself; a refusal or an odd answer tells nothing.
+      const answer: unknown = await invoke('browser_resolve_host', {
+        url,
+      }).catch(() => 'unknown');
+      return answer === 'resolves' || answer === 'unresolvable'
+        ? answer
+        : 'unknown';
+    },
     async captureScreenshot({ url, viewport, signal }) {
       const opened = await openSession(url, viewport, signal);
       if (!opened.ok) return opened;
