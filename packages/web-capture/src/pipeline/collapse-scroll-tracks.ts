@@ -135,6 +135,8 @@ export async function collapseScrollTracks(
   host: CaptureHost,
   stateKey: string,
   ranges: readonly CapturePinnedRange[],
+  /** Told just before the page starts collapsing, so its tracks get restored. */
+  started?: () => void,
 ): Promise<CollapsedScrollTracks> {
   const byRoot = new Map(
     ranges.flatMap((range) =>
@@ -144,6 +146,7 @@ export async function collapseScrollTracks(
     ),
   );
   if (!byRoot.size) return { removed: new Map(), total: 0 };
+  started?.();
   const collapsed = await host.evaluate(collapseScrollTracksInPage, {
     stateKey,
     ranges: [...byRoot].map(([rootKey, range]) => ({
