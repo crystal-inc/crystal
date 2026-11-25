@@ -101,12 +101,10 @@ export function beginPageClone(
   // Attach to the doc first so subsequent nested sets have a live parent.
   yPages.set(newPageId, yPage);
 
-  const order = sourceNodes ? parentsFirst(sourceNodes) : [];
   // Where each node sits now: a peer moving one between slices must not
   // change the copy, which matches a single-shot clone of this moment.
   const placements = new Map<string, RawHierarchyPlacement>();
-  for (const id of order)
-    placements.set(id, readHierarchyPlacement(sourceNodes!.get(id)!));
+  const order = sourceNodes ? parentsFirst(sourceNodes, placements) : [];
   const deleted = new Set<string>();
   let next = 0;
   return {
@@ -132,11 +130,17 @@ export function beginPageClone(
  * The page's node ids with every parent before its children, so a page
  * copied over several transactions never shows a child without its parent.
  * Nodes no root reaches (a parent-link cycle) follow in store order.
+ * Records each node's placement as read into `placements`.
  */
-function parentsFirst(nodes: Y.Map<Y.Map<unknown>>): string[] {
+function parentsFirst(
+  nodes: Y.Map<Y.Map<unknown>>,
+  placements: Map<string, RawHierarchyPlacement>,
+): string[] {
   const children = new Map<string | null, string[]>();
   nodes.forEach((yNode, id) => {
-    const parent = readHierarchyPlacement(yNode).parentId;
+    const placement = readHierarchyPlacement(yNode);
+    placements.set(id, placement);
+    const parent = placement.parentId;
     const key = typeof parent === 'string' && nodes.has(parent) ? parent : null;
     let list = children.get(key);
     if (!list) children.set(key, (list = []));
