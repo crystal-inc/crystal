@@ -609,6 +609,16 @@ export class PackedDependencyEdges
     }
   }
 
+  /**
+   * Take over every record of `other`, whose sources this index does not
+   * hold (a subtree indexed on its own): the records it would have built.
+   */
+  adoptRecords(other: PackedDependencyEdges): void {
+    this.pendingOrder = null;
+    for (const [nodeId, record] of other.byNode) this.byNode.set(nodeId, record);
+    other.byNode.clear();
+  }
+
   /** Forget every edge leaving `nodeId`. */
   deleteNode(nodeId: string): void {
     this.pendingOrder = null;
@@ -869,7 +879,12 @@ export class GeometryDependencyForest {
    * entered: a node that moved between roots is removed from its old one and
    * added to its new one. A root that is no longer a page root is dropped.
    */
-  replaceRoots(read: GeometryReadView, rootIds: Iterable<string>): void {
+  replaceRoots(
+    read: GeometryReadView,
+    rootIds: Iterable<string>,
+    /** A root's subtree indexed ahead, when it still stands in `read`. */
+    prepared?: (rootId: string) => PreparedDependencyRoot | undefined,
+  ): void {
     const roots = [...new Set(rootIds)];
     // Remove every touched subtree first, so a node moving between two of
     // them is not deleted again after its new subtree added it.
@@ -893,6 +908,23 @@ export class GeometryDependencyForest {
         ordinal = this.nextOrdinal++;
         this.ordinalByRoot.set(rootId, ordinal);
       }
+      const ahead = prepared?.(rootId);
+      if (ahead !== undefined && ahead.install(this.outgoing)) {
+        const nodeIds = ahead.nodeIds;
+        for (const [nodeId, signature] of ahead.signatures)
+          this.edgeSignatureByNodeId.set(nodeId, signature);
+        for (let place = 0; place < nodeIds.length; place += 1) {
+          const nodeId = nodeIds[place]!;
+          this.depthByNodeId.set(nodeId, ahead.depthByNodeId.get(nodeId)!);
+          this.documentOrderByNodeId.set(
+            nodeId,
+            ordinal * ROOT_ORDER_STRIDE + place,
+          );
+          this.rootByNodeId.set(nodeId, rootId);
+        }
+        this.membersByRoot.set(rootId, nodeIds);
+        continue;
+      }
       const {
         nodeIds,
         depthByNodeId,
@@ -911,6 +943,132 @@ export class GeometryDependencyForest {
       }
       this.membersByRoot.set(rootId, nodeIds);
     }
+  }
+}
+
+/** Nodes one step of {@link PreparedDependencyRoot} handles between deadline checks. */
+const PREPARE_STEP_NODES = 32;
+
+/**
+ * One page root's subtree indexed ahead of the frame that re-indexes it (a
+ * landing, prepared off-screen), in deadline-bounded steps:
+ * {@link GeometryDependencyForest.replaceRoots} installs it instead of
+ * walking the subtree again. Its records are exactly what that walk builds:
+ * the same nodes in the same order, edges written by the same function.
+ *
+ * It holds while nothing its edges were derived from changed; the owner
+ * reports changes (`touch`) and the install checks each touched node
+ * against the read it is installed under (`stands`).
+ */
+export class PreparedDependencyRoot {
+  readonly rootId: string;
+  readonly nodeIds: string[] = [];
+  readonly depthByNodeId = new Map<string, number>();
+  readonly signatures = new Map<string, string>();
+  /** Nodes whose answers depend on more than their own node: instances. */
+  private readonly instances = new Set<string>();
+  private readonly parentByNodeId = new Map<string, string | null>();
+  private readonly childIdsByNodeId = new Map<string, readonly string[]>();
+  private readonly outgoing = new PackedDependencyEdges();
+  private readonly walk: { id: string; depth: number }[];
+  private readonly seen = new Set<string>();
+  private written = 0;
+  private readonly touched = new Set<string>();
+  private installed = false;
+
+  constructor(rootId: string) {
+    this.rootId = rootId;
+    this.walk = [{ id: rootId, depth: 0 }];
+  }
+
+  get done(): boolean {
+    return this.walk.length === 0 && this.written === this.nodeIds.length;
+  }
+
+  has(nodeId: string): boolean {
+    return this.depthByNodeId.has(nodeId);
+  }
+
+  /** Index more of the subtree; true once all of it is. */
+  step(read: GeometryReadView, deadline: number): boolean {
+    let count = 0;
+    // The walk `collectNodeOrder` makes, resumable.
+    while (this.walk.length > 0) {
+      if (++count % PREPARE_STEP_NODES === 0 && performance.now() >= deadline)
+        return false;
+      const { id, depth } = this.walk.pop()!;
+      const node = this.seen.has(id) ? undefined : read.getNode(id);
+      if (!node) continue;
+      this.seen.add(id);
+      this.depthByNodeId.set(id, depth);
+      this.parentByNodeId.set(id, read.getParentId(id) ?? null);
+      this.nodeIds.push(id);
+      if (node.components.instance) this.instances.add(id);
+      const childIds = read.getChildIds(id);
+      this.childIdsByNodeId.set(id, childIds);
+      for (let index = childIds.length - 1; index >= 0; index -= 1)
+        this.walk.push({ id: childIds[index]!, depth: depth + 1 });
+    }
+    // Edges in document order: chunks append to a record exactly as one pass.
+    // At least one chunk per step, so a spent budget still makes progress.
+    let wrote = false;
+    while (this.written < this.nodeIds.length) {
+      if (wrote && performance.now() >= deadline) return false;
+      wrote = true;
+      const chunk = this.nodeIds.slice(
+        this.written,
+        this.written + PREPARE_STEP_NODES,
+      );
+      this.outgoing.append((addEdge) =>
+        writeGeometryEdges(read, chunk, this.signatures, addEdge),
+      );
+      this.written += chunk.length;
+    }
+    return true;
+  }
+
+  /** `nodeId` may have changed what its edges, or its parent's, were derived from. */
+  touch(nodeId: string, parentId: string | null | undefined): void {
+    if (this.has(nodeId)) {
+      this.touched.add(nodeId);
+      const before = this.parentByNodeId.get(nodeId);
+      if (before) this.touched.add(before);
+    }
+    if (parentId && this.has(parentId)) this.touched.add(parentId);
+  }
+
+  /**
+   * Whether every touched node, and every instance (whose effective root
+   * reads its source), derives in `read` exactly what was indexed.
+   */
+  stands(read: GeometryReadView): boolean {
+    if (!this.done || this.installed) return false;
+    for (const id of this.touched) if (!this.nodeStands(read, id)) return false;
+    for (const id of this.instances) if (!this.nodeStands(read, id)) return false;
+    return true;
+  }
+
+  /** Move the records into `outgoing`; once, and only once indexed fully. */
+  install(outgoing: PackedDependencyEdges): boolean {
+    if (!this.done || this.installed) return false;
+    this.installed = true;
+    outgoing.adoptRecords(this.outgoing);
+    return true;
+  }
+
+  private nodeStands(read: GeometryReadView, id: string): boolean {
+    const node = read.getNode(id);
+    if (!node) return false;
+    if ((read.getParentId(id) ?? null) !== this.parentByNodeId.get(id))
+      return false;
+    if (geometryEdgeSignature(node) !== this.signatures.get(id)) return false;
+    const before = this.childIdsByNodeId.get(id)!;
+    const now = read.getChildIds(id);
+    if (now === before) return true;
+    if (now.length !== before.length) return false;
+    for (let index = 0; index < now.length; index += 1)
+      if (now[index] !== before[index]) return false;
+    return true;
   }
 }
 
