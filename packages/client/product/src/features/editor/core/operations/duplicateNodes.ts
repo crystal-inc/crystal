@@ -16,7 +16,10 @@ import {
 import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
 import { materializeSceneGeometry } from '@repo/renderer';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
-import { requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  requireGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -99,7 +102,7 @@ function placeCopiesAfterOriginals(
 export async function duplicateNodes(
   input: DuplicateNodesInput,
   context?: WorkspaceSceneContext,
-  selectCopies = useSelectionStore.getState().setSelection,
+  selectCopies?: (targets: ReturnType<typeof nodeSceneTargets>) => void,
   slices: WriteSlices = MAIN_THREAD_WRITE_SLICES,
 ): Promise<OperationResult<DuplicateNodesData>> {
   const doc = context?.doc ?? getCurrentDoc();
@@ -111,11 +114,10 @@ export async function duplicateNodes(
   }
 
   try {
+    // One graph for the whole duplicate: the page may change between slices.
+    const graph = context?.graph ?? requireGraph();
     const prepared = await runStepsInSlices(
-      prepareDuplicateForestSteps(
-        context?.graph ?? requireGraph(),
-        input.nodeIds,
-      ),
+      prepareDuplicateForestSteps(graph, input.nodeIds),
       slices,
     );
     if (!prepared.ok) return duplicateFailure(prepared.error);
@@ -123,7 +125,6 @@ export async function duplicateNodes(
       doc,
       'Duplicate',
       async (): Promise<OperationResult<DuplicateNodesData>> => {
-        const graph = context?.graph ?? requireGraph();
         // Planned inside the action, against the order the write will see.
         const started = prepared.prepared.beginMaterialize(
           graph,
@@ -135,7 +136,11 @@ export async function duplicateNodes(
         // A duplicate inserted into current Flex changes the owning island.
         // Persist its one validated fixpoint in the same atomic action.
         materializeSceneGeometry(graph, writer.rootIds);
-        selectCopies(nodeSceneTargets(writer.rootIds));
+        const targets = nodeSceneTargets(writer.rootIds);
+        if (selectCopies) selectCopies(targets);
+        // Not when the user went to another page meanwhile.
+        else if (useSceneStore.getState().graph === graph)
+          useSelectionStore.getState().setSelection(targets);
         return { ok: true, data: { rootIds: [...writer.rootIds] } };
       },
       context,

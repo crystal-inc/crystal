@@ -20,9 +20,9 @@ export const INSERT_FROM_BROWSER_LABEL = 'Insert from browser';
  * One captured page/element → the session's canvas page, at top level beside
  * the existing content, as one undo step. A frame holds its place at once
  * (shown and zoomed to), the content lands hidden behind it and appears at
- * once wherever the frame is by then; then it is selected. Validation runs
- * before any write. Resolves to the inserted root ids (none when the user
- * removed the frame meanwhile). A large IR is validated in frame-sized turns.
+ * once wherever the frame is by then; then it is selected, if its page is
+ * still the one shown. Validation runs before any write. Resolves to the
+ * inserted root ids (none when the user removed the frame meanwhile). A large IR is validated in frame-sized turns.
  */
 export async function insertCapturedLayers(
   session: CanvasSession,
@@ -62,6 +62,10 @@ export async function insertCapturedLayers(
   const rootIds = page.rootIds.filter(
     (id) => landed.has(id) && graph.getNode(id) !== undefined,
   );
-  if (rootIds.length > 0) session.state.select(nodeSceneTargets(rootIds));
+  // Not when the user went to another page (or view) meanwhile.
+  const stillShown =
+    session.binding.isCurrent() && session.binding.getGraph() === graph;
+  if (rootIds.length > 0 && stillShown)
+    session.state.select(nodeSceneTargets(rootIds));
   return rootIds;
 }
