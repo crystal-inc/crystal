@@ -1229,6 +1229,24 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       const state = this.readState();
       let victims: string[];
       if (
+        state !== LIVE_READ &&
+        state !== null &&
+        this.pendingHierarchy(state) &&
+        this.mergesPendingChildren(state)
+      ) {
+        // The transaction's own child lists: a second removal in one write
+        // (placeholders after a reveal) projected the whole page before.
+        victims = [];
+        const pending = this.transactionChildEntries(state, id).map(
+          (entry) => entry.id,
+        );
+        while (pending.length) {
+          const nodeId = pending.pop()!;
+          victims.push(nodeId);
+          for (const entry of this.transactionChildEntries(state, nodeId))
+            pending.push(entry.id);
+        }
+      } else if (
         state === LIVE_READ ||
         (state !== null && this.pendingHierarchy(state))
       ) {
