@@ -12,18 +12,20 @@ import {
 export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
   const corner = toast.placement === 'app';
   const { icon: Icon, accent } = noticePresentation[toast.severity];
+  const inlineAction = Boolean(toast.button?.icon);
   const onAction = (): void => {
     if (toast.button?.action() !== false) sonnerToast.dismiss(toast.id);
   };
   return (
     <div
       className={cn(
-        'flex items-start gap-2.5 px-3 text-label leading-5 shadow-lg backdrop-blur-md',
+        'flex gap-2.5 px-3 text-label leading-5 shadow-lg backdrop-blur-md',
+        inlineAction ? 'items-center' : 'items-start',
         toast.button || toast.dismissible
           ? 'pointer-events-auto'
           : 'pointer-events-none',
         corner
-          ? 'w-70 max-w-[calc(100vw-2rem)] items-start rounded-md py-3.5 leading-5'
+          ? 'w-70 max-w-[calc(100vw-2rem)] rounded-md py-3.5 leading-5'
           : 'max-w-sm rounded-lg py-2.5',
         'bg-[var(--color-surface-elevated)] text-[var(--foreground)]',
         'border border-[var(--glass-border)]',
@@ -39,11 +41,22 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
         <Icon
           aria-hidden='true'
           size={14}
-          className={cn('mt-[3px] shrink-0', accent)}
+          className={cn('shrink-0', !inlineAction && 'mt-[3px]', accent)}
         />
       ) : null}
-      <div className='flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1'>
-        <span className='min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]'>
+      {/* An icon action stays on the message's line; a text action may wrap. */}
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 gap-x-3 gap-y-1',
+          inlineAction ? 'items-center' : 'flex-wrap items-start',
+        )}
+      >
+        <span
+          className={cn(
+            'min-w-0 [overflow-wrap:anywhere]',
+            inlineAction ? 'flex-1' : 'flex-[1_1_12rem]',
+          )}
+        >
           {toast.message}
         </span>
         {toast.button?.icon ? (
