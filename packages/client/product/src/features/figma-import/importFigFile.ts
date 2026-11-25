@@ -1,3 +1,4 @@
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import { FigImportError } from './FigImportError';
 /**
@@ -16,7 +17,6 @@ import {
   finalizeSourceImport,
 } from '@repo/workspace/operations';
 import {
-  IMPORT_WRITE_SLICES,
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
@@ -91,7 +91,7 @@ export async function importFigFile(
       try {
         await finalizeSourceImport(doc, ir, {
           label: 'Import Figma file',
-          slices: IMPORT_WRITE_SLICES,
+          slices: MAIN_THREAD_WRITE_SLICES,
         });
       } catch (error) {
         if (error instanceof SourceImportValidationError)

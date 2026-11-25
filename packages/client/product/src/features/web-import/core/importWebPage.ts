@@ -10,6 +10,7 @@
  * round-trip; production defaults to the typed oRPC capture client.
  */
 import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
 import type {
@@ -36,7 +37,6 @@ import {
   renderWebLayers,
 } from '@/features/web-import/api/captureClient';
 import {
-  IMPORT_WRITE_SLICES,
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
@@ -238,7 +238,7 @@ async function fillFromWebPage(
       await finalizeSourceImport(opened.doc, ir, {
         label: 'Import web page',
         renamePages: false,
-        slices: IMPORT_WRITE_SLICES,
+        slices: MAIN_THREAD_WRITE_SLICES,
       });
   } finally {
     await opened.close();
