@@ -147,7 +147,10 @@ import {
   isUnsettledLayoutDiagnostic,
   traceUnsettledLayout,
 } from './sceneGeometry/editGeometryResult';
-import { textMetricsResourceVersion } from './sceneGeometry/textIntrinsicSize';
+import {
+  measureTextIntrinsic,
+  textMetricsResourceVersion,
+} from './sceneGeometry/textIntrinsicSize';
 import { createInstanceTextLayoutProjection } from './sceneGeometry/instanceTextLayoutProjection';
 import { componentSourceConsumers } from './sceneGeometry/componentSourceConsumers';
 import {
@@ -797,6 +800,73 @@ export class SceneGeometryProjection {
       this.environment?.compareCodeUnits ?? compareCodeUnits,
       scope.rootIds,
     );
+  }
+
+  /**
+   * Measure text ahead of the projection that settles it: each node through
+   * the text stage's own `measureTextIntrinsic` call, against the box `read`
+   * gives it, within one pass budget of new text. The answers stay in the
+   * measurement cache, where that projection reads them back uncharged.
+   * Returns the ids the budget did not reach, in order.
+   */
+  premeasureText(
+    read: GeometryReadView,
+    nodeIds: readonly string[],
+  ): readonly string[] {
+    const provider = this.getTextLayoutMetricsProvider();
+    if (!provider) return [];
+    let admittedBytes = 0;
+    let exhausted = false;
+    const admission: TextMeasurementAdmission = {
+      get exhausted() {
+        return exhausted;
+      },
+      defer: () => {},
+      refuse: () => {},
+      admit: (nodeId, encodedBytes) => {
+        // Too large for any request: the projection reports it, as ever.
+        if (encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES)
+          throw new TextLayoutMetricsError(
+            `node ${nodeId} needs ${encodedBytes} document bytes`,
+            'measurement-limit-exceeded',
+          );
+        if (admittedBytes + encodedBytes > this.maxTextMeasurementBytesPerPass)
+          exhausted = true;
+        if (exhausted)
+          throw new TextLayoutMetricsError(
+            `node ${nodeId} is measured on a later frame`,
+            'measurement-limit-exceeded',
+          );
+        admittedBytes += encodedBytes;
+      },
+    };
+    const remaining: string[] = [];
+    for (const id of nodeIds) {
+      if (exhausted) {
+        remaining.push(id);
+        continue;
+      }
+      const node = read.getNode(id);
+      if (
+        !node?.components.text ||
+        node.components.text.autoResize === 'fixed'
+      )
+        continue;
+      try {
+        measureTextIntrinsic(
+          provider,
+          id,
+          node.components.text,
+          node.components.transform,
+          undefined,
+          admission,
+        );
+      } catch (error) {
+        if (!(error instanceof TextLayoutMetricsError)) throw error;
+        if (exhausted) remaining.push(id);
+      }
+    }
+    return remaining;
   }
 
   project(
@@ -2120,10 +2190,10 @@ export class SceneGeometrySystem implements EngineSystem {
     // Editing-node transitions carry old/new ids in dirty.nodes. A cursor or
     // range change alone does not change any geometry quantity.
     const hasGeometryDirty = !!dirty && dirty.nodes.size > 0;
-    const owedTextIds = [...this.deferredTextIds]
+    let owedTextIds: readonly string[] = [...this.deferredTextIds]
       .filter((id) => graph.getNode(id))
       .sort(compareCodeUnits);
-    const reopenedTextIds = owedTextIds.slice(0, OWED_TEXT_REOPEN_LIMIT);
+    let reopenedTextIds = owedTextIds.slice(0, OWED_TEXT_REOPEN_LIMIT);
     if (
       !versionChanged &&
       !hasGeometryDirty &&
@@ -2145,6 +2215,31 @@ export class SceneGeometrySystem implements EngineSystem {
     ) {
       this.version = graph.getVersion();
       return;
+    }
+
+    // Owed text — a deferred tail, or the text of faces that just arrived —
+    // is measured ahead of the projection that settles it, one pass budget
+    // per frame. Settled slice by slice instead, each slice's projection
+    // re-solved every container above it: N texts in one layout tree cost
+    // N / slice whole layouts. Measured ahead, one projection settles them
+    // all and reads every answer back uncharged.
+    const measureAhead = this.textToMeasureAhead(graph, frameDirty, owedTextIds);
+    if (measureAhead !== null) {
+      const remaining = this.projection.premeasureText(
+        patchedGeometryRead(
+          graphGeometryRead(this.geometryReadGraph(graph)),
+          this.privatePatches,
+        ),
+        measureAhead,
+      );
+      this.deferredTextIds = new Set(measureAhead);
+      if (remaining.length > 0) {
+        this.markOwedText(remaining[0]!);
+        this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+        return;
+      }
+      owedTextIds = measureAhead;
+      reopenedTextIds = measureAhead;
     }
 
     const nativeBefore = SceneGraph.readNativeRevision(graph);
@@ -2788,11 +2883,48 @@ export class SceneGeometrySystem implements EngineSystem {
     // first owed node is the honest mark: its box is exactly what is pending.
     // Its pending quantity is text sizing, so it is marked as a text touch:
     // the frame keeps its dependency graph unless something else changed it.
-    if (first === undefined) return;
+    if (first !== undefined) this.markOwedText(first);
+  }
+
+  /** Wake the next frame for owed text: one owed node, marked as a text touch. */
+  private markOwedText(nodeId: string): void {
     const tracker = this.context.dirtyTracker;
     if (tracker?.markNodeComponents)
-      tracker.markNodeComponents(first, ['text']);
-    else tracker?.markNode(first);
+      tracker.markNodeComponents(nodeId, ['text']);
+    else tracker?.markNode(nodeId);
+  }
+
+  /**
+   * The text this frame measures ahead instead of projecting, or `null`: a
+   * frame whose only geometry input is owed text — the deferred tail, and
+   * text whose faces just arrived — over a scene unchanged since the last
+   * projection. Anything else projects as it always did.
+   */
+  private textToMeasureAhead(
+    graph: SceneGraphLike,
+    frameDirty: DirtyFlags | undefined,
+    owedTextIds: readonly string[],
+  ): string[] | null {
+    if (
+      frameDirty === undefined ||
+      frameDirty.tokens ||
+      frameDirty.editing ||
+      this.geometryDeferred ||
+      graph.getVersion() !== this.version
+    )
+      return null;
+    const ids = new Set(owedTextIds);
+    for (const id of frameDirty.nodes) {
+      const touches = frameDirty.nodeTouches.get(id);
+      if (
+        touches?.size !== 1 ||
+        !touches.has('text') ||
+        (!this.deferredTextIds.has(id) && !frameDirty.fontOnlyNodes?.has(id))
+      )
+        return null;
+      if (graph.getNode(id)) ids.add(id);
+    }
+    return ids.size === 0 ? null : [...ids].sort(compareCodeUnits);
   }
 
   /**
