@@ -706,7 +706,9 @@ Import from web and Insert from the built-in browser open at once: a frame
 holds the page's place on the canvas (`core/operations/landing/holdImportPlace`,
 over the workspace's `beginPlaceholderImport`), named after the page's host,
 while the page is converted in the background, written hidden in slices, prepared off screen and
-revealed in one frame where the frame then is.
+revealed in one frame where the frame then is. The frame is never in undo
+history: undo while the page loads works on the user's own actions, and only
+the revealed page becomes one undo step (deleting the frame cancels the import).
 
 `ImportSkeletonOverlay` draws a loading veil over every such frame through
 render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
