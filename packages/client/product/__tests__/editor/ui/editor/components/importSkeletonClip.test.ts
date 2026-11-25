@@ -7,6 +7,8 @@ import { encodeAnimationClip } from '../../../../../../../renderer/src/render-co
 import { ANIMATION_MAX_PRIMITIVES } from '../../../../../../../renderer/src/render-core/generated/deltaLayoutV2';
 import {
   IMPORT_SKELETON_LOOP_MS,
+  IMPORT_SKELETON_TILE_HOLD_MS,
+  IMPORT_SKELETON_TILE_IN_MS,
   IMPORT_SKELETON_SCATTER_MS,
   IMPORT_SKELETON_RING_STEP_MS,
   importSkeletonRingSteps,
@@ -137,7 +139,11 @@ describe('import skeleton tiles', () => {
     const firstLit = (p: CanvasAnimationPrimitive) =>
       p.samples.find((s) => s.opacity > 0)!.timeMs;
     // The middle lights again (one loop on) before the corner's first turn ends.
-    expect(firstLit(middle) + LOOP).toBeLessThan(firstLit(corner) + 500);
+    expect(firstLit(middle) + LOOP).toBeLessThan(
+      firstLit(corner) +
+        IMPORT_SKELETON_TILE_IN_MS +
+        IMPORT_SKELETON_TILE_HOLD_MS,
+    );
   });
 
   it('keeps the wave going and never lights most of the frame, or of its edges, at once', () => {
