@@ -212,19 +212,26 @@ async function captureContent(
     withinMs(work, limits.maxEvaluateMs, label);
   const { viewport } = preparation;
   const captureWarnings: CaptureWarning[] = [...preparation.warnings];
-  let pageHeight = viewport.height;
   // An element's own box bounds its capture; only a page capture is clamped to a page height.
-  if (viewport.fullHeight && !root) {
-    pageHeight = Math.max(viewport.height, preparation.height);
-    if (pageHeight > limits.maxPageHeight) {
+  const clampsPage = viewport.fullHeight && !root;
+  const fullHeight = clampsPage
+    ? Math.max(viewport.height, preparation.height)
+    : viewport.height;
+  let pageHeight = clampsPage
+    ? Math.min(fullHeight, limits.maxPageHeight)
+    : fullHeight;
+  // Decided once the scroll distance is out: the cap applies to what is left.
+  const clampToCap = (height: number): number => {
+    if (clampsPage && height > limits.maxPageHeight) {
       captureWarnings.push({
         code: 'PAGE_TRUNCATED',
         severity: 'warning',
-        message: `page height ${pageHeight}px exceeds cap ${limits.maxPageHeight}px; truncated`,
+        message: `page height ${height}px exceeds cap ${limits.maxPageHeight}px; truncated`,
       });
-      pageHeight = limits.maxPageHeight;
+      return limits.maxPageHeight;
     }
-  }
+    return height;
+  };
 
   const rootKey = root ? host.newStateKey() : undefined;
   // Font jobs outlive nothing that wants them: the font step timing out, the capture's deadline
@@ -278,8 +285,11 @@ async function captureContent(
             .flatMap((region) => region.pinnedRanges ?? []),
         ),
       );
-    if (collapsed?.total)
-      pageHeight = Math.max(viewport.height, pageHeight - collapsed.total);
+    pageHeight = clampToCap(
+      collapsed?.total
+        ? Math.max(viewport.height, fullHeight - collapsed.total)
+        : fullHeight,
+    );
     let extraction = await extractPageLayers(host, {
       ...deps,
       ...(rootKey ? {} : { pageHeight }),
