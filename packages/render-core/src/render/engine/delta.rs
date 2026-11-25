@@ -410,14 +410,19 @@ impl RenderState {
             self.variant_bounds.get_mut().advance_scene(previous_scene, &self.pool, &dirty_variants);
         }
         self.validate_translation_after_scene_delta();
-        // Hold the screen before the tiles it reveals start re-baking in place.
-        if reveals_hidden_content(&self.pool, &applied) {
-            self.hold_screen_for_reveal();
-        }
+        // Snapshot the screen before the revealed tiles start re-baking in place;
+        // hold it only once the projection shows the reveal reaches the screen.
+        let revealed = revealed_roots(&self.pool, &applied);
+        let screen = (!revealed.is_empty()).then(|| self.screen_for_reveal());
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
+        if let Some(screen) = screen {
+            if self.reveal_reaches(&revealed, &screen) {
+                self.reveal_hold.hold(screen.factor, screen.tiles);
+            }
+        }
         // A node that moved out of, or was removed from, under a program
         // effect changed that effect's input: re-project the effect's node.
         let left_hosts: Vec<u32> = applied
@@ -471,26 +476,38 @@ impl RenderState {
     }
 }
 
-/// Whether this edit made a hidden node visible: its own `visible` flag turned
-/// on and nothing above it hides it. A node inserted visible is no reveal.
-fn reveals_hidden_content(pool: &ShapesPool, applied: &AppliedDelta) -> bool {
-    applied.changes.iter().any(|(&id, &change)| {
-        change.contains(NodeChange::VISIBILITY)
-            && pool.get(id).is_some_and(|shape| shape.visible)
-            && super::frame::shown_with_ancestors(pool, id)
-    })
+/// The nodes this edit made visible: own `visible` flag turned on and nothing
+/// above them hides them. A node inserted visible is no reveal.
+fn revealed_roots(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
+    applied
+        .changes
+        .iter()
+        .filter(|(&id, &change)| {
+            change.contains(NodeChange::VISIBILITY)
+                && pool.get(id).is_some_and(|shape| shape.visible)
+                && super::frame::shown_with_ancestors(pool, id)
+        })
+        .map(|(&id, _)| id)
+        .collect()
+}
+
+/// The tiles on screen at one bake factor, with the pixels they show now.
+struct ScreenSnapshot {
+    factor: f32,
+    range: crate::tiles::grid::TileRange,
+    tiles: Vec<(crate::tiles::grid::Tile, Option<skia_safe::Image>)>,
 }
 
 impl RenderState {
-    /// Keep every tile on screen at the pixels it shows now until the reveal
-    /// is ready (`reveal_hold`): a cached tile at its texture, a transparent
-    /// or not yet baked one empty. Snapshots are copy-on-write: only a tile
-    /// that re-bakes before release pays for a second texture.
-    fn hold_screen_for_reveal(&mut self) {
+    /// The pixels every tile on screen shows now (`reveal_hold`): a cached
+    /// tile at its texture, a transparent or not yet baked one empty.
+    /// Snapshots are copy-on-write: only a tile that re-bakes before release
+    /// pays for a second texture.
+    fn screen_for_reveal(&mut self) -> ScreenSnapshot {
         let vp = self.bake_viewport();
         let factor = vp.factor();
         let (visible, _) = super::tile_space::visible_interest_rects(&vp);
-        let held: Vec<_> = visible
+        let tiles = visible
             .tiles()
             .map(|tile| {
                 let current = self
@@ -503,7 +520,25 @@ impl RenderState {
                 (tile, image)
             })
             .collect();
-        self.reveal_hold.hold(factor, held);
+        ScreenSnapshot { factor, range: visible, tiles }
+    }
+
+    /// Whether any indexed node under `roots` touches the held screen. Stops
+    /// at the first hit; a reveal off screen has nothing to hold.
+    fn reveal_reaches(&self, roots: &[u32], screen: &ScreenSnapshot) -> bool {
+        use super::resource_needs::range_world;
+        use crate::tiles::grid::{bounds_overlap, CANONICAL_INDEX_FACTOR};
+        let held = range_world(screen.range, screen.factor);
+        let mut stack = roots.to_vec();
+        while let Some(id) = stack.pop() {
+            if let Some(range) = self.grid.tiles_of(id) {
+                if bounds_overlap(&range_world(range, CANONICAL_INDEX_FACTOR), &held) {
+                    return true;
+                }
+            }
+            stack.extend_from_slice(self.pool.children_of(id));
+        }
+        false
     }
 }
 
