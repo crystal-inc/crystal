@@ -174,6 +174,7 @@ import {
 } from './workspaceRoots';
 import { seedFreshWorkspace } from './seedWorkspace';
 import { cloneYValue } from './pageClone';
+import type { WriteSlices } from '../operations/writeInSlices';
 import { compactFromWorkspaceDoc } from '../compact/compactFromWorkspace';
 import { CURRENT_WORKSPACE_SCHEMA_VERSION } from './workspaceSchema';
 import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
@@ -1778,6 +1779,35 @@ export class WorkspaceDoc {
    * Returns the new page id.
    */
   duplicatePage(id: string, newName?: string): string {
+    const { index, groupId } = this.duplicatePagePlacement(id);
+    return this._pages.duplicatePage(id, newName, index, groupId);
+  }
+
+  /**
+   * `duplicatePage` written in budgeted slices that give the thread back
+   * between them. Run it inside one action (`atomic`): it stays one undo step
+   * and one outbound update, and the copy equals what `duplicatePage` writes.
+   */
+  duplicatePageInSlices(
+    id: string,
+    slices: WriteSlices,
+    newName?: string,
+  ): Promise<string> {
+    const { index, groupId } = this.duplicatePagePlacement(id);
+    return this._pages.duplicatePageInSlices(
+      id,
+      slices,
+      newName,
+      index,
+      groupId,
+    );
+  }
+
+  /** Where a copy of page `id` goes: right after it, in its own group. */
+  private duplicatePagePlacement(id: string): {
+    index: string;
+    groupId: string | null;
+  } {
     const source = this.getPage(id);
     const groups = this.getPageGroups();
     const groupId =
@@ -1797,7 +1827,7 @@ export class WorkspaceDoc {
         : siblings[at]!.index,
       at === -1 ? null : (siblings[at + 1]?.index ?? null),
     );
-    return this._pages.duplicatePage(id, newName, index, groupId);
+    return { index, groupId };
   }
 
   // --- Page groups ---
