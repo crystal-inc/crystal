@@ -139,6 +139,9 @@ export interface HistoryScope {
   overAction?: Map<MutableEntry, string[]>;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
+  /** Entities the action created: foreign writes matter to rollback only
+   * at or below one of them. */
+  readonly created: Set<string>;
   readonly foreign: ForeignWrites;
 }
 
@@ -292,6 +295,9 @@ export class HistoryManager {
       this.noteOtherWriter(scope, dest, batch.steps);
     } else if (scope) {
       this.reachUnderOthers(scope, dest, batch.steps);
+      for (const step of batch.steps)
+        if (step.kind === 'lifecycle' && step.after !== null)
+          scope.created.add(entityPathKey(step.entity));
     }
     this.trim();
     return added;
@@ -426,6 +432,8 @@ export class HistoryManager {
   }
 
   private rememberForeign(scope: HistoryScope, step: HistoryStep): void {
+    const under = this.createdPrefixes(scope, step.entity);
+    if (under.length === 0) return;
     const { records, byPrefix } = scope.foreign;
     const key = stepKey(step);
     const known = records.get(key);
@@ -435,7 +443,7 @@ export class HistoryManager {
       else if (known.kind === 'lifecycle' && step.kind === 'lifecycle')
         known.after = step.after;
       else if (step.kind === 'text')
-        this.indexForeign(byPrefix, {
+        this.indexForeign(byPrefix, under, {
           kind: 'text',
           entity: step.entity,
           change: step.change,
@@ -454,15 +462,30 @@ export class HistoryManager {
           ? { kind: 'lifecycle', entity: step.entity, after: step.after }
           : { kind: 'text', entity: step.entity, change: step.change };
     records.set(key, record);
-    this.indexForeign(byPrefix, record);
+    this.indexForeign(byPrefix, under, record);
   }
 
+  /** Keys of the action's created entities at or above `entity`. */
+  private createdPrefixes(
+    scope: HistoryScope,
+    entity: HistoryEntityPath,
+  ): string[] {
+    const found: string[] = [];
+    if (scope.created.size === 0) return found;
+    for (let length = 1; length <= entity.length; length += 1) {
+      const prefix = entityPathKey(entity.slice(0, length));
+      if (scope.created.has(prefix)) found.push(prefix);
+    }
+    return found;
+  }
+
+  /** Rollback asks only about created entities, so index under those. */
   private indexForeign(
     byPrefix: Map<string, ForeignRecord[]>,
+    prefixes: readonly string[],
     record: ForeignRecord,
   ): void {
-    for (let length = 1; length <= record.entity.length; length += 1) {
-      const prefix = entityPathKey(record.entity.slice(0, length));
+    for (const prefix of prefixes) {
       let list = byPrefix.get(prefix);
       if (!list) byPrefix.set(prefix, (list = []));
       list.push(record);
@@ -612,6 +635,7 @@ export class HistoryManager {
       otherLastChange: 0,
       detachedRedo: this.redoStack.splice(0),
       settled: false,
+      created: new Set(),
       foreign: { records: new Map(), byPrefix: new Map() },
     };
     this.scope = scope;
