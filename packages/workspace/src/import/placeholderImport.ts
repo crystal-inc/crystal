@@ -34,7 +34,7 @@ import {
   insertNodeForestInSlices,
   type ForestInsertSlices,
 } from '../operations/insertNodeForest';
-import { runStepsInSlices } from '../operations/runStepsInSlices';
+import { runStepsInSlices } from '../operations/writeInSlices';
 import { SourceImportValidationError } from './finalizeSourceImport';
 
 /** The place an import holds before its content is known. */

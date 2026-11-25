@@ -59,8 +59,8 @@ export {
   insertNodeForestInSlices,
   type ForestInsertSlices,
 } from './insertNodeForest';
-export { runStepsInSlices } from './runStepsInSlices';
 export {
+  runStepsInSlices,
   writeInSlices,
   type SliceWriter,
   type WriteSlices,
