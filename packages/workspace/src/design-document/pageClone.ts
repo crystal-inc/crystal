@@ -19,6 +19,7 @@ import {
   SYS_VERSION,
   readHierarchyPlacement,
   writeHierarchyPlacement,
+  type RawHierarchyPlacement,
 } from '@repo/engine/scene';
 import {
   PAGE_CANVAS_BACKGROUND,
@@ -101,12 +102,27 @@ export function beginPageClone(
   yPages.set(newPageId, yPage);
 
   const order = sourceNodes ? parentsFirst(sourceNodes) : [];
+  // Where each node sits now: a peer moving one between slices must not
+  // change the copy, which matches a single-shot clone of this moment.
+  const placements = new Map<string, RawHierarchyPlacement>();
+  for (const id of order)
+    placements.set(id, readHierarchyPlacement(sourceNodes!.get(id)!));
+  const deleted = new Set<string>();
   let next = 0;
   return {
     writeSlice: (more) => {
       if (next >= order.length) return false;
-      do copyNode(sourceNodes!, newYNodes, idMap, order[next++]!);
-      while (more() && next < order.length);
+      do {
+        const id = order[next++]!;
+        const placement = placements.get(id)!;
+        // A parent deleted before it was copied: the child stands as a root,
+        // as the source graph projects it.
+        const kept = deleted.has(placement.parentId as string)
+          ? { ...placement, parentId: null }
+          : placement;
+        if (!copyNode(sourceNodes!, newYNodes, idMap, id, kept))
+          deleted.add(id);
+      } while (more() && next < order.length);
       return next < order.length;
     },
   };
@@ -150,14 +166,14 @@ function copyNode(
   newYNodes: Y.Map<Y.Map<unknown>>,
   idMap: ReadonlyMap<string, string>,
   oldId: string,
-): void {
+  placement: RawHierarchyPlacement,
+): boolean {
   const yNode = sourceNodes.get(oldId);
-  if (!yNode) return;
+  if (!yNode) return false;
   const newId = idMap.get(oldId)!;
   // Read remap-relevant fields from the SOURCE before cloning — the cloned
   // Y.Map must be attached to its parent before any reads/writes on it, so
   // we gather the remap inputs from the source first.
-  const placement = readHierarchyPlacement(yNode);
   const oldParent = placement.parentId as string | null | undefined;
   const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as
     | string
@@ -198,6 +214,7 @@ function copyNode(
       idMap.get(oldActiveVariant) ?? oldActiveVariant,
     );
   }
+  return true;
 }
 
 /**
