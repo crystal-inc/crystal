@@ -40,6 +40,9 @@ pub(crate) mod subtree_paint_bounds;
 pub mod lod;
 pub mod paint;
 pub mod paints;
+// Idle pipeline warm-up: a private probe scene rendered on its own context
+// while the canvas is idle, so first-use GPU pipeline compiles happen there.
+pub mod pipeline_warmup;
 pub(crate) mod primitives;
 // Agent-written SkSL programs (fills and effects): compile cache, knob uniforms,
 // per-node ping-pong state, diagnostics. Owned by `RenderState::programs`.

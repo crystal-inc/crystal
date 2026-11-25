@@ -12,6 +12,14 @@
 //! Run:
 //!   cargo test --release --features metal --test reveal_stall_metal -- --ignored --nocapture
 //! `REVEAL_ENCODED=1` registers JPEG bytes instead of decoded RGBA.
+//! `REVEAL_WARMUP=1` first runs the idle pipeline warm-up to completion on its
+//! own thread and context, as the native host does once the canvas is idle.
+//!
+//! COLD PROCESS. Metal caches compiled shaders on disk per application, so a
+//! second launch of the same binary is already warm. To measure the first-use
+//! compile a fresh install pays, run the binary from inside a throwaway `.app`
+//! bundle with a unique `CFBundleIdentifier` (an empty cache directory); the
+//! `first_frame_ms` / `first_frames_max_ms` line reports the spike.
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
 use std::time::Instant;
@@ -155,6 +163,17 @@ fn root(visible: bool) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// The staged page: hidden root, cards, images, blobs, a blurred header.
+/// `REVEAL_HIDE=card,image,blob,header` stages those nodes hidden, to find
+/// which family a frame's cost belongs to.
+fn shown(class: &str) -> u8 {
+    let hidden = std::env::var("REVEAL_HIDE").unwrap_or_default();
+    if hidden.split(',').any(|h| h == class) {
+        0
+    } else {
+        CORE_FLAG_VISIBLE
+    }
+}
+
 fn scene() -> Vec<u8> {
     let mut buf = Vec::new();
     let mut count = 0;
@@ -179,7 +198,7 @@ fn scene() -> Vec<u8> {
                 CARD_W,
                 CARD_H,
                 SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
-                CORE_FLAG_VISIBLE,
+                shown("card"),
             ),
             &s,
         );
@@ -195,7 +214,7 @@ fn scene() -> Vec<u8> {
                 CARD_W - 40.,
                 260.,
                 SECTION_BIT_IMAGE,
-                CORE_FLAG_VISIBLE,
+                shown("image"),
             ),
             &image_section(1000 + i),
         );
@@ -215,7 +234,7 @@ fn scene() -> Vec<u8> {
                     520.,
                     420.,
                     SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
-                    CORE_FLAG_VISIBLE,
+                    shown("blob"),
                 ),
                 &s,
             );
@@ -236,7 +255,7 @@ fn scene() -> Vec<u8> {
             1440.,
             96.,
             SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
-            CORE_FLAG_VISIBLE,
+            shown("header"),
         ),
         &s,
     );
@@ -411,7 +430,45 @@ fn reveal_then_zoom_pan_frame_costs() {
     }
 }
 
+fn warm_up_first() {
+    use render_core::platform::metal::{layer_screen_surface, make_context};
+    use render_core::render::pipeline_warmup::{self, WarmupGate};
+    let report = std::thread::spawn(|| {
+        let gate = WarmupGate::new();
+        gate.mark_presented();
+        gate.set_idle(true);
+        pipeline_warmup::run(&gate, || {
+            let mut skia = make_context()?.skia;
+            let screen = layer_screen_surface(
+                &mut skia,
+                pipeline_warmup::SCREEN_W,
+                pipeline_warmup::SCREEN_H,
+            )?;
+            Some((skia, screen))
+        })
+    })
+    .join()
+    .expect("warm-up thread");
+    eprintln!(
+        "warmup outcome={:?} frames={} wall_ms={:.0} busy_ms={:.0} max_frame_ms={:.1} peak_gpu_mib={:.1}",
+        report.outcome,
+        report.frames,
+        report.wall_ms,
+        report.busy_ms,
+        report.max_frame_ms,
+        report.peak_gpu_bytes as f64 / 1048576.
+    );
+    if std::env::var("REVEAL_WARMUP_STEPS").is_ok() {
+        for (i, (frames, ms)) in report.steps.iter().enumerate() {
+            eprintln!("warmup step {i:2} frames={frames:3} ms={ms:7.1}");
+        }
+    }
+}
+
 fn measure(k: f32) {
+    if std::env::var("REVEAL_WARMUP").is_ok() {
+        warm_up_first();
+    }
     let Some((ctx, screen)) = make_metal() else {
         eprintln!("no Metal device — skipping");
         return;
@@ -504,6 +561,12 @@ fn measure(k: f32) {
         }
     }
     let walls: Vec<f64> = recs.iter().map(|r| r.wall_ms).collect();
+    eprintln!(
+        "first_frame_ms={:.1} first_frames_max_ms={:.1} first_tile_painted={}",
+        walls.first().copied().unwrap_or(0.),
+        walls.iter().take(3).copied().fold(0., f64::max),
+        recs.first().map_or(0, |r| r.painted),
+    );
     for phase in ["reveal", "zoom-in", "pan", "zoom-out", "settle"] {
         let v: Vec<f64> = recs
             .iter()
