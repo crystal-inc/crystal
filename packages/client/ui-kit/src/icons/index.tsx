@@ -87,7 +87,6 @@ import {
   Puzzle as IconoirPuzzle,
   Reduce as IconoirReduce,
   Refresh as IconoirRefresh,
-  RefreshDouble as IconoirRefreshDouble,
   Repeat as IconoirRepeat,
   Rhombus as IconoirRhombus,
   Ruler as IconoirRuler,
@@ -318,7 +317,30 @@ export const Link = createIcon(IconoirLink, 'Link');
 export const List = createIcon(IconoirList, 'List');
 export const ListOrdered = createIcon(IconoirNumberedListLeft, 'ListOrdered');
 export const Lock = createIcon(IconoirLock, 'Lock');
-export const Loader2 = createIcon(IconoirRefreshDouble, 'Loader2');
+/** A loading spinner: a faint ring with one arc, spun by `animate-spin`. */
+export function Loader2({
+  size = '1.5em',
+  width,
+  height,
+  strokeWidth = 1.5,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={width ?? size}
+      height={height ?? size}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={strokeWidth}
+      strokeLinecap='round'
+      {...props}
+    >
+      <circle cx='12' cy='12' r='8.5' opacity={0.25} />
+      <path d='M12 3.5a8.5 8.5 0 0 1 8.5 8.5' />
+    </svg>
+  );
+}
 export const Maximize2 = createIcon(IconoirExpand, 'Maximize2');
 export const MessageCircle = createIcon(IconoirChatBubble, 'MessageCircle');
 export const Minimize2 = createIcon(IconoirCollapse, 'Minimize2');
