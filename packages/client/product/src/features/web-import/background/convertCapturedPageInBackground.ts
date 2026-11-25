@@ -1,8 +1,5 @@
-import { reviveSourceIRSteps, type SourceImportIR } from '@repo/engine/import';
-import {
-  runStepsInSlices,
-  type WriteSlices,
-} from '@repo/workspace/operations';
+import type { SourceImportIR } from '@repo/engine/import';
+import type { WriteSlices } from '@repo/workspace/operations';
 import {
   runBackgroundTask,
   type BackgroundTaskRunner,
@@ -43,9 +40,6 @@ export async function convertCapturedPageInBackground(
     onPart: parts.onPart,
   });
   if (!converted.ok) return converted;
-  const ir = await runStepsInSlices(
-    reviveSourceIRSteps(parts.assemble(converted.ir)),
-    options.slices,
-  );
+  const ir = await parts.revive(converted.ir, options.slices);
   return { ok: true, warnings: converted.warnings, ir };
 }

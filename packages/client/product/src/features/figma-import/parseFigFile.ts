@@ -643,15 +643,27 @@ async function extractFromFile(
   );
 }
 
+/** Refuse a `.fig` input over the size limit, before anything reads it. */
+export function assertFigInputSize(
+  size: number,
+  limits: Pick<FigImportLimits, 'maxInputBytes'> = DEFAULT_FIG_IMPORT_LIMITS,
+): void {
+  if (size > limits.maxInputBytes)
+    throw budgetError('input-size limit exceeded');
+}
+
+/** The input may be the file or its bytes already read (a background task gets bytes). */
 export async function parseFigFile(
-  file: File,
+  file: Blob | ArrayBuffer,
   overrides: Partial<FigImportLimits> = {},
 ): Promise<ParsedFigFile> {
   const limits = { ...DEFAULT_FIG_IMPORT_LIMITS, ...overrides };
   const ledger = createFigImportBudgetLedger();
-  if (file.size > limits.maxInputBytes)
-    throw budgetError('input-size limit exceeded');
-  const buffer = await file.arrayBuffer();
+  assertFigInputSize(
+    file instanceof ArrayBuffer ? file.byteLength : file.size,
+    limits,
+  );
+  const buffer = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
   const { archiveBytes, zipImages } = await extractFromFile(
     buffer,
     limits,

@@ -2,18 +2,23 @@
  * A source IR handed back by a background task: its transferable form
  * (`encodeSourceIRTransfer`) with the byte buffers moved, and its nodes sent
  * ahead in parts, so the caller's thread reads them a part at a time instead
- * of the whole IR in one task. The caller then rebuilds the text bodies
- * (`reviveSourceIRSteps`) in slices.
+ * of the whole IR in one task, then rebuilds the text bodies in slices
+ * (`receiveSourceIR`).
  *
  * The task side (`sendSourceIR`) runs in the worker; this module must not
  * import the runner.
  */
 import {
   encodeSourceIRTransfer,
+  reviveSourceIRSteps,
   type SourceImportIR,
   type SourceImportIRTransfer,
   type SourceImportNodeTransfer,
 } from '@repo/engine/import';
+import {
+  runStepsInSlices,
+  type WriteSlices,
+} from '@repo/workspace/operations';
 
 /** A run of a page's nodes, sent ahead of the rest of the IR. */
 export interface SourceIRNodesPart {
@@ -50,22 +55,32 @@ export function sendSourceIR(
   };
 }
 
-/** On the caller's side: collect the parts, then put them back into the IR. */
+/**
+ * On the caller's side: collect the parts, then put them back into the IR and
+ * rebuild its text bodies in `slices`.
+ */
 export function receiveSourceIR(): {
   readonly onPart: (part: SourceIRNodesPart) => void;
-  readonly assemble: (ir: SourceImportIRTransfer) => SourceImportIRTransfer;
+  readonly revive: (
+    ir: SourceImportIRTransfer,
+    slices: Pick<WriteSlices, 'budgetMs' | 'yield'>,
+  ) => Promise<SourceImportIR>;
 } {
   const nodes: SourceImportNodeTransfer[][] = [];
   return {
     onPart: (part) => {
       (nodes[part.page] ??= []).push(...part.nodes);
     },
-    assemble: (ir) => ({
-      ...ir,
-      pages: ir.pages.map((page, index) => ({
-        ...page,
-        nodes: nodes[index] ?? [],
-      })),
-    }),
+    revive: (ir, slices) =>
+      runStepsInSlices(
+        reviveSourceIRSteps({
+          ...ir,
+          pages: ir.pages.map((page, index) => ({
+            ...page,
+            nodes: nodes[index] ?? [],
+          })),
+        }),
+        slices,
+      ),
   };
 }

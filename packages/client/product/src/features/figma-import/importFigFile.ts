@@ -21,10 +21,7 @@ import {
   type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
 } from '@/features/workspace-catalog';
-import { parseFigFile } from './parseFigFile';
-import { buildTree } from './buildTree';
-import { buildComponentLibrary } from './convertNode';
-import { convertFigmaTreeToSourceIR } from './convertToSourceIR';
+import { convertFigFileInBackground } from './background/convertFigFileInBackground';
 import type { ImportWarning } from './importWarnings';
 
 // Document fonts (Roboto, Pacifico, …) are NOT loaded at import time —
@@ -66,33 +63,13 @@ export async function importFigFile(
 ): Promise<FigmaImportResult> {
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
-  // Pure up to the IR (parse, tree, library, conversion): no document is
-  // touched until `populate`, so these steps can run off the main thread.
-  const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  const tree = buildTree(nodeChanges);
-
-  // tree root is DOCUMENT, children are CANVAS (pages)
-  const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
-  if (canvasNodes.length === 0) {
-    throw new FigImportError('no-pages', 'No pages found in .fig file');
-  }
-
-  // Global component library across every canvas — lets a childless INSTANCE
-  // on one page resolve + inline a component that lives on another (Figma keeps
-  // shared components on a hidden "Internal Only" canvas).
-  const componentLibrary = buildComponentLibrary(canvasNodes);
-
-  // Lower the parsed canvases into the shared source-IR: one page per canvas,
-  // content-addressed image assets (deduped by hash), parents-first node graphs,
-  // and the unified warnings — the same normalization web import produces.
-  const ir = convertFigmaTreeToSourceIR(
-    canvasNodes,
-    blobs,
-    zipImages,
-    componentLibrary,
-  );
+  // Parse, tree, library and conversion are pure up to the IR: they run in
+  // the background (one page per canvas, content-addressed image assets,
+  // parents-first node graphs, the unified warnings — the same normalization
+  // web import produces), and the text bodies are rebuilt here in slices.
+  const ir = await convertFigFileInBackground(file, {
+    slices: IMPORT_WRITE_SLICES,
+  });
 
   const workspaceName = file.name.replace(/\.fig$/i, '');
 

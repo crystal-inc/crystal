@@ -1,0 +1,63 @@
+/**
+ * The background task that turns a `.fig` file into the source IR: parse the
+ * archive, build the tree and the component library, lower every canvas, and
+ * hand the IR back with its nodes in parts and its buffers moved
+ * (`sendSourceIR`). The caller rebuilds the text bodies in slices.
+ *
+ * A `FigImportError` is answered, not thrown: a thrown error crosses the
+ * worker as its name and message only, and the caller needs its code.
+ *
+ * The worker imports this module: it must not import the runner.
+ */
+import type { SourceImportIRTransfer } from '@repo/engine/import';
+import { defineBackgroundTask } from '@/shared/background/backgroundTask';
+import {
+  sendSourceIR,
+  type SourceIRNodesPart,
+} from '@/shared/background/sourceIRParts';
+import { buildTree } from '../buildTree';
+import { buildComponentLibrary } from '../convertNode';
+import { convertFigmaTreeToSourceIR } from '../convertToSourceIR';
+import { FigImportError, type FigImportErrorCode } from '../FigImportError';
+import { parseFigFile } from '../parseFigFile';
+
+export type ConvertFigFileResult =
+  | { readonly ok: true; readonly ir: SourceImportIRTransfer }
+  | {
+      readonly ok: false;
+      readonly code: FigImportErrorCode;
+      readonly message: string;
+    };
+
+export const convertFigFileTask = defineBackgroundTask<
+  ArrayBuffer,
+  ConvertFigFileResult,
+  SourceIRNodesPart
+>({
+  name: 'figma-import/convert-fig-file',
+  async run(bytes, { emit }) {
+    try {
+      const { nodeChanges, blobs, zipImages } = await parseFigFile(bytes);
+      const tree = buildTree(nodeChanges);
+      // The tree's root is the DOCUMENT; its CANVAS children are the pages.
+      const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
+      if (canvasNodes.length === 0)
+        throw new FigImportError('no-pages', 'No pages found in .fig file');
+      // One component library across every canvas, so an instance on one page
+      // resolves a component kept on another (Figma's "Internal Only" canvas).
+      const ir = convertFigmaTreeToSourceIR(
+        canvasNodes,
+        blobs,
+        zipImages,
+        buildComponentLibrary(canvasNodes),
+      );
+      const sent = sendSourceIR(ir, emit);
+      return { output: { ok: true, ir: sent.ir }, transfer: sent.transfer };
+    } catch (error) {
+      if (!(error instanceof FigImportError)) throw error;
+      return {
+        output: { ok: false, code: error.code, message: error.message },
+      };
+    }
+  },
+});
