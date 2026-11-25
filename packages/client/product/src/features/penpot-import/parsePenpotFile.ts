@@ -433,14 +433,26 @@ function parseShape(
   } as ParsedPenpotShape;
 }
 
+/** Refuse a `.penpot` input over the size limit, before anything reads it. */
+export function assertPenpotInputSize(
+  size: number,
+  limits: Pick<PenpotImportLimits, 'maxInputBytes'> = DEFAULT_PENPOT_IMPORT_LIMITS,
+): void {
+  if (size > limits.maxInputBytes)
+    throw budgetError('input-size limit exceeded');
+}
+
+/** The input may be the file or its bytes already read (a background task gets bytes). */
 export async function parsePenpotFile(
-  file: File,
+  file: Blob | ArrayBuffer,
   overrides: Partial<PenpotImportLimits> = {},
 ): Promise<ParsedPenpotFile> {
   const limits = { ...DEFAULT_PENPOT_IMPORT_LIMITS, ...overrides };
-  if (file.size > limits.maxInputBytes)
-    throw budgetError('input-size limit exceeded');
-  const buffer = await file.arrayBuffer();
+  assertPenpotInputSize(
+    file instanceof ArrayBuffer ? file.byteLength : file.size,
+    limits,
+  );
+  const buffer = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
   const signature = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 2));
   if (signature[0] !== 80 || signature[1] !== 75)
     throw new PenpotImportError(

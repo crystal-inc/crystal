@@ -26,6 +26,7 @@ const ir: SourceImportIR = {
 };
 
 vi.mock('@/features/penpot-import/parsePenpotFile', () => ({
+  assertPenpotInputSize: vi.fn(),
   parsePenpotFile: vi.fn(async () => ({
     files: [{ id: 'file-id', name: 'Penpot Library', features: [], pages: [] }],
   })),

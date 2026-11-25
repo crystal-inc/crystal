@@ -15,7 +15,7 @@ import {
 } from '@/features/workspace-catalog';
 import { convertPenpotFileToSourceIR } from './convertToSourceIR';
 import { createPenpotImportGeometryEnvironment } from './createGeometryEnvironment';
-import { parsePenpotFile } from './parsePenpotFile';
+import { parsePenpotFileInBackground } from './background/parsePenpotFileInBackground';
 
 export interface PenpotImportResult {
   committed?: CommittedWorkspace;
@@ -41,7 +41,9 @@ export async function importPenpotFile(
 ): Promise<PenpotImportResult> {
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
-  const parsed = await parsePenpotFile(file);
+  // The archive is read in the background; the conversion measures text with
+  // a DOM canvas, so it runs here.
+  const parsed = await parsePenpotFileInBackground(file);
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   const ir = convertPenpotFileToSourceIR(
