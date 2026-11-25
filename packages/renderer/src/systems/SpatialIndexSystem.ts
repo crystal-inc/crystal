@@ -294,8 +294,9 @@ function sameFields<T extends object>(a: T, b: T): boolean {
 const NO_ANCHOR = undefined;
 
 /**
- * Hold a prepared landing to this frame's changes: false when one can move a
- * box it derived. A node staged under a member since joins its order.
+ * Hold a prepared landing to this frame's changes: a box a change can move
+ * derives again, and false when a change moves what places the whole landing.
+ * A node staged under a member since joins its order.
  */
 function keepPreparedLanding(
   prepared: PreparedLanding,
@@ -318,8 +319,10 @@ function keepPreparedLanding(
         continue;
       }
       const now = settled.getNode(id);
-      if (!sameBoxInputs(prepared.reads.get(id), now)) return false;
-      prepared.reads.set(id, now);
+      if (now === undefined) return false;
+      if (!sameBoxInputs(prepared.reads.get(id), now))
+        staleSubtree(prepared, graph, id);
+      else prepared.reads.set(id, now);
       continue;
     }
     if (prepared.members.has(id)) {
@@ -330,6 +333,25 @@ function keepPreparedLanding(
       if (prepared.bounds.has(instance)) prepared.stale.add(instance);
   }
   return true;
+}
+
+/**
+ * A box reads its own node and its ancestors (an instance also reads its
+ * sources, see `instances`), so a change to a derived member moves its own
+ * box and the boxes under it: those derive again, the rest stand.
+ */
+function staleSubtree(
+  prepared: PreparedLanding,
+  graph: SceneGraphLike,
+  id: string,
+): void {
+  const stack = [id];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (!prepared.ordered.has(current)) continue;
+    if (prepared.reads.has(current)) prepared.stale.add(current);
+    for (const child of graph.getChildIds(current)) stack.push(child);
+  }
 }
 
 /**
@@ -389,10 +411,11 @@ export class SpatialIndexSystem implements EngineSystem {
   /**
    * Boxes of landings still staged, derived over the frames before their
    * reveal so it inserts them instead of deriving them. Owner: this system;
-   * one entry per landing in flight; dropped by a change to a member or to
-   * what places its roots that can move a box (`sameBoxInputs`), or the
-   * landing ending; a node staged under a member later is appended; instances
-   * re-derive after any other change. Cleared with the scope on destroy.
+   * one entry per landing in flight; a change to a member that can move a box
+   * (`sameBoxInputs`) re-derives that member's subtree, one to what places its
+   * roots drops the entry, as does the landing ending; a node staged under a
+   * member later is appended; instances re-derive after any other change.
+   * Cleared with the scope on destroy.
    */
   private readonly preparedLandings = this.cacheScope.map<
     number,

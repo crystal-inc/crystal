@@ -7,7 +7,8 @@
  * roots removed as an undo would): every frame's mirror is wire-legal and
  * shows no staged node, and once every landing settled the mirror equals one
  * whole bulk of the final graph, and the spatial index (whose boxes a landing
- * prepares ahead of its reveal) equals one built from the final graph.
+ * prepares ahead of its reveal) equals one built from the final graph — also
+ * when the edits land after the boxes were prepared, while the reveal is held.
  */
 import { afterAll, describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
@@ -250,6 +251,52 @@ describe('arrival staging', () => {
       expect(canonicalDump(harness.pool, harness.serializer, graph)).toEqual(
         fullBulkDump(graph),
       );
+      expectSpatialIndexOf(graph, spatial.spatialIndex);
+      spatial.system.destroy();
+      harness.dispose();
+    },
+    30_000,
+  );
+
+  it.prop(
+    [
+      nodeForestV2Arb,
+      arrivalForestArb,
+      fc.array(fc.array(editArb, { maxLength: 3 }), { maxLength: 6 }),
+    ],
+    { numRuns: 150 },
+  )(
+    'a held landing edited after its boxes were prepared indexes as it stands',
+    async (scene, arrival, editsPerFrame) => {
+      const graph = buildGraphFromForestV2(scene);
+      const spatial = spatialConsumer(graph);
+      const harness = createStagingHarness(graph, {
+        threshold: 3,
+        sliceNodes: 4,
+        onSystems: spatial.onSystems,
+      });
+      spatial.init(harness);
+      const scope = harness.staging.beginLanding({
+        pageId: 'page',
+        holdReveal: true,
+      });
+      const arrivals = addForestV2(graph, arrival, null);
+      harness.frame();
+      scope.end();
+      let ready: boolean | null = null;
+      scope.ready.then((value) => (ready = value));
+      for (let i = 0; i < 200 && ready === null; i += 1) {
+        harness.frame();
+        await Promise.resolve();
+      }
+      for (const edits of editsPerFrame) {
+        for (const edit of edits) applyEdit(graph, edit, arrivals);
+        harness.frame();
+        expectFrameInvariants(harness);
+      }
+      scope.release();
+      harness.settle();
+      expect(harness.staging.hasLandings()).toBe(false);
       expectSpatialIndexOf(graph, spatial.spatialIndex);
       spatial.system.destroy();
       harness.dispose();
