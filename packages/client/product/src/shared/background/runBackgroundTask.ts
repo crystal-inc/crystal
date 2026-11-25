@@ -10,6 +10,7 @@
  *   be read): every pending run rejects with `BackgroundWorkerCrashed`, and
  *   the next run starts a new worker.
  * A cancelled run rejects with its signal's reason and its reply is dropped.
+ * A run whose request cannot be posted rejects with that error, alone.
  * Parts a task emits reach `onPart` in order, before the run resolves; a
  * throwing `onPart` rejects (and cancels) the run.
  * Where there is no `Worker` (tests, a server render) the task runs on the
@@ -102,9 +103,23 @@ export function createBackgroundTaskRunner(options: {
     idleTimer = setTimeout(teardown, idleMs);
   };
 
+  /** A request the worker cannot take (an uncloneable input, a bad transfer
+   *  list) fails its own run only; the worker and other runs go on. */
+  const post = (request: BackgroundRequest, transfer: Transferable[]) => {
+    try {
+      worker?.postMessage(request, transfer);
+    } catch (error) {
+      const run = request.type === 'run' ? pending.get(request.id) : undefined;
+      if (!run) return;
+      pending.delete(request.id);
+      run.reject(error);
+      settled();
+    }
+  };
+
   const send = (request: BackgroundRequest, transfer: Transferable[]) => {
     if (!worker) return;
-    if (ready) worker.postMessage(request, transfer);
+    if (ready) post(request, transfer);
     else queued.push([request, transfer]);
   };
 
@@ -119,8 +134,7 @@ export function createBackgroundTaskRunner(options: {
       ready = true;
       const waiting = queued;
       queued = [];
-      for (const [request, transfer] of waiting)
-        worker?.postMessage(request, transfer);
+      for (const [request, transfer] of waiting) post(request, transfer);
       return;
     }
     const run = pending.get(reply.id);
@@ -188,16 +202,17 @@ export function createBackgroundTaskRunner(options: {
         signal?.addEventListener('abort', onAbort, { once: true });
         try {
           ensureWorker();
-          send({ type: 'run', id, task: task.name, input }, [
-            ...(runOptions.transfer ?? []),
-          ]);
         } catch (error) {
           crash(
             `The background worker could not start: ${
               error instanceof Error ? error.message : String(error)
             }`,
           );
+          return;
         }
+        send({ type: 'run', id, task: task.name, input }, [
+          ...(runOptions.transfer ?? []),
+        ]);
       });
     },
     prepare() {
