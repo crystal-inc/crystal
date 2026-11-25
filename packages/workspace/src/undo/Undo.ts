@@ -18,8 +18,8 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * origins.
  */
 
+import { NODES } from '@repo/engine/scene';
 import {
-  entityPathKey,
   type HistoryBatch,
   type HistoryEntityPath,
   type HistoryTarget,
@@ -33,8 +33,19 @@ import {
   type HistoryEvent,
   type HistoryScope,
 } from '../history/HistoryManager';
+import { PAGES } from '../design-document/workspaceRoots';
 
 export const UNDO_STACK_LIMIT = HISTORY_LIMIT;
+
+/**
+ * The node an entity belongs to: `['pages', page, 'nodes', id, …]` in a
+ * Yjs document, `['node', id, …]` in the compact store.
+ */
+function nodeOfEntity(entity: HistoryEntityPath): string | undefined {
+  if (entity[0] === PAGES && entity[2] === NODES) return entity[3];
+  if (entity[0] === 'node') return entity[1];
+  return undefined;
+}
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
  * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
@@ -140,7 +151,7 @@ export class Undo {
   private readonly trackedOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private readonly held = new Map<unknown, HeldHistoryAction>();
-  /** Entity path key → how many holders keep it out of history. */
+  /** Node id → how many holders keep it out of history. */
   private readonly excluded = new Map<string, number>();
   private currentHistoryAction: UndoHistoryAction | null = null;
   private currentAtomicScope: AtomicHistoryScope | null = null;
@@ -235,31 +246,29 @@ export class Undo {
   }
 
   /**
-   * Keep `entities` (and everything below them) out of history until the
-   * returned release: no write to them, whoever makes it, enters an entry,
-   * so undo and redo can neither take them back nor bring them back.
+   * Keep these nodes (with their rows and text bodies, on whichever page
+   * they are) out of history until the returned release: no write to them,
+   * whoever makes it, enters an entry, so undo and redo can neither take
+   * them back nor bring them back.
    */
-  keepOutOfHistory(entities: readonly HistoryEntityPath[]): () => void {
-    const keys = entities.map(entityPathKey);
-    for (const key of keys)
-      this.excluded.set(key, (this.excluded.get(key) ?? 0) + 1);
+  keepNodesOutOfHistory(nodeIds: readonly string[]): () => void {
+    for (const id of nodeIds)
+      this.excluded.set(id, (this.excluded.get(id) ?? 0) + 1);
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      for (const key of keys) {
-        const count = this.excluded.get(key)! - 1;
-        if (count === 0) this.excluded.delete(key);
-        else this.excluded.set(key, count);
+      for (const id of nodeIds) {
+        const count = this.excluded.get(id)! - 1;
+        if (count === 0) this.excluded.delete(id);
+        else this.excluded.set(id, count);
       }
     };
   }
 
   private isExcluded(entity: HistoryEntityPath): boolean {
-    for (let length = 1; length <= entity.length; length += 1)
-      if (this.excluded.has(entityPathKey(entity.slice(0, length))))
-        return true;
-    return false;
+    const id = nodeOfEntity(entity);
+    return id !== undefined && this.excluded.has(id);
   }
 
   /** Register an origin whose transactions are tracked (undoable) writes. */
