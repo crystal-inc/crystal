@@ -43,8 +43,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   the import. Sticky stories keep one owner and local alternatives captured
   from that owner alone. Conversion uses native editable component variants,
   with the definitions beside the page and one placed instance in its original
-  slot. The HTML runtime switches the instance presentation through an opt-in
-  transient variant API; document scrolling and controls preserve the normal continuation.
+  slot, showing the first screen; the import creates no behavior, so the HTML
+  preview shows the page as captured.
   Global navigation, cookie notices and neighboring sections are never repeated
   as scene content. Each copied local tree reserves unique transport keys in
   the capture session, preserves original identity and remaps every local reference.
@@ -132,8 +132,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   from those results. Up to 128 diagnostic-only matches use separate slots and
   merge into a supported candidate when it is admitted. Budget diagnostics
   identify the phase, limit and counts.
-  `@repo/workspace/web-import` resolves these records to ordinary behavior
-  entries consumed by the HTML preview runtime. Capture does not execute
+  `@repo/workspace/web-import` creates no behavior entries from these records:
+  an import keeps hover states, links and controls as plain layers. Capture does not execute
   or copy arbitrary source event handlers, form submissions or hidden UI states.
 - A full extraction reads at most four image resources concurrently: the current
   resource plus three upcoming reads. Completed lookahead occupies a slot until
