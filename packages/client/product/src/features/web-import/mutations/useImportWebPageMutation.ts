@@ -46,6 +46,10 @@ export function useImportWebPageMutation(
         reference: (workspaceId: string) =>
           workspaceReferenceForCatalog(context, workspaceId, documents),
       };
+      // TODO: no host pre-check on the server path, so a host that does not
+      // resolve fails only once the file exists. If needed, add a light server
+      // `capture.checkTarget(url)` over its `resolvePublicAddresses` and call it
+      // here before registering the file.
       if (server) return importWebPage(input, { ...options, ...fill });
       if (!capturePage) throw new ProductCapabilityUnavailableError();
       return importWebPage(input, {
