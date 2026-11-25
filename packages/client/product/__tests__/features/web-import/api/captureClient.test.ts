@@ -26,7 +26,7 @@ it('requests editable design layers at the original viewport', async () => {
     url: 'https://example.com',
     viewport: { width: 800, height: 900, pixelRatio: 1, fullHeight: true },
     formatVersion: 2,
-  });
+  }, {});
 });
 
 it('requests current display density while preserving editable design layers', async () => {
@@ -41,7 +41,7 @@ it('requests current display density while preserving editable design layers', a
     url: 'https://example.com',
     viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
     formatVersion: 2,
-  });
+  }, {});
 });
 
 describe('captureErrorMessage', () => {

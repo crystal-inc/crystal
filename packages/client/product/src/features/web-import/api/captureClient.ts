@@ -8,6 +8,7 @@
  * orchestration — a raw promise, no React hook. This file owns only the capture-specific bits: the
  * convenience signature + the `code → user message` policy.
  */
+import type { ClientContext } from '@orpc/client';
 import type { CaptureResult } from '@repo/api-contracts';
 import { apiClient } from '@/shared/api/client';
 import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
@@ -34,9 +35,15 @@ export function renderWebLayers(
   width?: number,
   height?: number,
   pixelRatio?: number,
+  options: {
+    /** Call context, e.g. `callForRawResponseBody`'s. */
+    readonly context?: ClientContext;
+    readonly signal?: AbortSignal;
+  } = {},
 ): Promise<CaptureResult> {
   return apiClient.capture.renderWebLayers(
     createWebLayersCaptureRequest(url, width, height, pixelRatio),
+    options,
   );
 }
 
