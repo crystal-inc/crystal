@@ -809,9 +809,7 @@ export class RenderCoreCanvasEngine {
     // shim re-pointed). Rebind the serializer/bridge to the new graph + arm a
     // bulk re-seed BEFORE the dirty poll, so the DirtyTracker's own `'__all__'`
     // on the new graph lands against a fresh, correctly-bound serializer.
-    const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
-    const graphChanged = this.graphBinding.ensureGraph(liveGraph);
-    if (graphChanged) this.firstFramePending = true;
+    const graphChanged = this.bindLiveGraph();
     const tGraphBound = mark();
 
     // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
@@ -1250,6 +1248,7 @@ export class RenderCoreCanvasEngine {
     for (let i = 0; i < maxFrames; i++) {
       // A settled frame shows the whole page: staged arrivals reach the systems
       // before the wire, then a page still streaming in is finished.
+      this.bindLiveGraph();
       this.graphBinding.completeLandings();
       const pass = this.settleSystemsPass();
       this.graphBinding.completeSceneStream();
@@ -1261,6 +1260,15 @@ export class RenderCoreCanvasEngine {
       if (code < 0) return false;
     }
     return false;
+  }
+
+  /** Bind the active page's graph (and the LocalScene); true on a switch. */
+  private bindLiveGraph(): boolean {
+    if (!this.context) return false;
+    const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
+    const graphChanged = this.graphBinding.ensureGraph(liveGraph);
+    if (graphChanged) this.firstFramePending = true;
+    return graphChanged;
   }
 
   /**

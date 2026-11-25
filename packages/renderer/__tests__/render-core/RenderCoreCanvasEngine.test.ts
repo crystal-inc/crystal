@@ -1906,6 +1906,30 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('binds a switched page before it polls, as a live frame does', () => {
+      const { core, calls } = recordingCore([RENDER_FULL]);
+      const sp = makeStateProvider(seedGraph());
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const graph2 = createStandaloneSceneGraph();
+      graph2.addNode(
+        createNode('ellipse', {
+          transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+        }),
+        null,
+      );
+      sp.setGraph(graph2);
+      calls.length = 0;
+
+      expect(engine.settleToFull()).toBe(true);
+
+      const firstApply = calls.find((c) => c.kind === 'applyDeltas');
+      expect(firstApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
+      engine.destroy();
+    });
+
     it('returns true immediately when the first frame is Full (one render)', () => {
       const { core, calls } = recordingCore([RENDER_FULL]);
       const graph = seedGraph();
