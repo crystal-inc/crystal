@@ -276,6 +276,28 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it('completes when more edits than history keeps land meanwhile', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    let edited = false;
+    await place(
+      job,
+      slices(async () => {
+        if (edited) return;
+        edited = true;
+        // Enough actions to push the import out of history.
+        for (let index = 0; index <= 100; index += 1)
+          await doc.atomic('Add', () =>
+            graph.addNode(createNode('rect', {}), null),
+          );
+      }),
+    );
+    expect(job.abandoned()).toBe(false);
+    expect([...job.reveal()!.values()].sort()).toEqual(['page', 'set']);
+    expect(graph.getNode('page')!.components.appearance.visible).toBe(true);
+    await doc.destroy();
+  });
+
   it('registers its images in slices, all before any content lands', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);

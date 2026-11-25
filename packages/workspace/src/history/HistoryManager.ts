@@ -182,6 +182,13 @@ function releaseAll(retained: readonly HistoryRetention[]): void {
   for (const retention of retained) retention.release();
 }
 
+/** Where a continued action's entry went. */
+interface ContinuationState {
+  readonly origin: unknown;
+  /** `detached`: trimmed or cleared from history, never undone. */
+  fate: 'live' | 'undone' | 'detached';
+}
+
 /** See {@link HistoryManager.openContinuation}. */
 export interface HistoryContinuation {
   /** Hold one transaction's steps for the action. */
@@ -189,9 +196,15 @@ export interface HistoryContinuation {
   /** Whether the action's entry is still undoable, so a commit would land. */
   isLive(): boolean;
   /**
+   * Whether the user undid the action (and has not redone it). An action
+   * that left history by trimming or clearing is not undone: it keeps
+   * running, and its continuation simply no longer joins an entry.
+   */
+  undone(): boolean;
+  /**
    * Join the held steps to the action's entry. False when the entry is no
-   * longer undoable (undone, trimmed, cleared): nothing joined, and what the
-   * continuation wrote is the caller's to take back.
+   * longer undoable: nothing joined. Undone, what the continuation wrote is
+   * the caller's to take back; trimmed or cleared, it simply stands.
    */
   commit(): boolean;
   /** Drop the held steps without joining them. */
@@ -205,6 +218,7 @@ export class HistoryManager {
   private redoStack: MutableEntry[] = [];
   private lastChange = 0;
   private scope: HistoryScope | null = null;
+  private readonly continuations = new Set<ContinuationState>();
   /** Collects the store's record of the writes an undo/redo is making. */
   private counterpart: MutableEntry | null = null;
   private readonly listeners = {
@@ -509,8 +523,24 @@ export class HistoryManager {
   openContinuation(origin: unknown): HistoryContinuation {
     const steps: HistoryStep[] = [];
     const retained: HistoryRetention[] = [];
+    const ofOrigin = (stack: readonly MutableEntry[]) =>
+      stack.some((each) => each.origin === origin);
+    const state: ContinuationState = {
+      origin,
+      fate: ofOrigin(this.undoStack)
+        ? 'live'
+        : ofOrigin(this.redoStack)
+          ? 'undone'
+          : 'detached',
+    };
+    this.continuations.add(state);
     let open = true;
+    const close = () => {
+      open = false;
+      this.continuations.delete(state);
+    };
     const entry = () => {
+      if (state.fate !== 'live') return null;
       const matches = this.undoStack.filter((each) => each.origin === origin);
       return matches.length === 1 ? matches[0]! : null;
     };
@@ -524,9 +554,10 @@ export class HistoryManager {
         if (batch.retention) retained.push(batch.retention);
       },
       isLive: () => open && entry() !== null,
+      undone: () => state.fate === 'undone',
       commit: () => {
         if (!open) return false;
-        open = false;
+        close();
         const target = entry();
         if (!target) {
           releaseAll(retained);
@@ -539,10 +570,21 @@ export class HistoryManager {
       },
       discard: () => {
         if (!open) return;
-        open = false;
+        close();
         releaseAll(retained);
       },
     };
+  }
+
+  /** An entry with `origin` left the undo stack: `undone` by an undo,
+   * `detached` by trimming or clearing; `live` when redo brings it back. */
+  private noteContinuationFate(
+    origin: unknown,
+    fate: ContinuationState['fate'],
+  ): void {
+    for (const state of this.continuations)
+      if (state.origin === origin && state.fate !== 'detached')
+        state.fate = fate;
   }
 
   // --- atomic actions ----------------------------------------------------
@@ -723,6 +765,7 @@ export class HistoryManager {
     try {
       while (from.length > 0) {
         const entry = from.pop()!;
+        if (kind === 'undo') this.noteContinuationFate(entry.origin, 'undone');
         const counterpart = this.createEntry(entry.origin);
         counterpart.label = entry.label;
         counterpart.origin = entry.origin;
@@ -747,6 +790,7 @@ export class HistoryManager {
         counterpart.retained.unshift(...entry.retained);
         to.push(counterpart);
         if (kind === 'undo') this.lastChange = 0;
+        else this.noteContinuationFate(counterpart.origin, 'live');
         this.emit('added', {
           entry: counterpart,
           origin: this,
@@ -866,6 +910,8 @@ export class HistoryManager {
     this.undoStack = [];
     this.redoStack = [];
     for (const entry of entries) releaseAll(entry.retained.splice(0));
+    for (const state of this.continuations)
+      if (state.fate === 'live') state.fate = 'detached';
     if (this.scope) {
       for (const entry of this.scope.detachedRedo)
         releaseAll(entry.retained.splice(0));
@@ -948,7 +994,10 @@ export class HistoryManager {
       0,
       this.undoStack.length - this.limit,
     );
-    for (const entry of removed) releaseAll(entry.retained.splice(0));
+    for (const entry of removed) {
+      releaseAll(entry.retained.splice(0));
+      this.noteContinuationFate(entry.origin, 'detached');
+    }
   }
 
   /** Whether a write is the open action's own (unlabelled writers of its). */
