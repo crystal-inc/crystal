@@ -23,6 +23,7 @@ import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import { useOptionalEditorTabsOwner } from './useEditorTabs';
 import { isWorkspacePage } from '../editor-tabs/editorTabs';
 import { tabAfterLeaving } from '../editor-tabs/tabActivationHistory';
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 
 interface PageInfo {
   id: string;
@@ -129,8 +130,9 @@ export function usePageActions() {
   const duplicatePage = useCallback(
     async (id: string): Promise<string> => {
       const stillCurrent = captureNavigation();
+      // A large page is copied in slices, giving the thread back between them.
       const newId = await runWorkspaceAction(doc, 'Duplicate page', () =>
-        doc.duplicatePage(id),
+        doc.duplicatePageInSlices(id, MAIN_THREAD_WRITE_SLICES),
       );
       if (stillCurrent()) setActivePageId(newId);
       return newId;
