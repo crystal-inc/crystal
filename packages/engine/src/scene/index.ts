@@ -188,6 +188,7 @@ export {
   applyComponentSetWrap,
   getVariantsOf,
   hasMultipleVariants,
+  autoFitInset,
 } from './componentHelpers';
 export {
   variantValuesFor,
