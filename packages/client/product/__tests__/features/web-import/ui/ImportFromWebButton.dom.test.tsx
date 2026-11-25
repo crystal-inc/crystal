@@ -24,7 +24,10 @@ import {
 import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { fakeDocuments } from '../_fakeDocuments';
-import { webImportJob } from '@/features/web-import/core/webImportJobs';
+import {
+  awaitWorkspaceFill,
+  isWorkspaceFilling,
+} from '@/features/workspace-runtime/workspaceFills';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -147,7 +150,7 @@ describe('ImportFromWebButton', () => {
       expect(onImported).toHaveBeenCalledWith(expect.any(String)),
     );
     const workspaceId = onImported.mock.calls[0]![0] as string;
-    expect(webImportJob(workspaceId)?.status).toBe('importing');
+    expect(isWorkspaceFilling(workspaceId)).toBe(true);
 
     finish(
       captureResult(sampleTree, [
@@ -158,14 +161,14 @@ describe('ImportFromWebButton', () => {
         },
       ]),
     );
-    await waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+    await awaitWorkspaceFill(workspaceId);
     // Warnings are never shown for a web import.
     expect(screen.queryByText('Page was truncated.')).toBeNull();
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
-      expect(
-        doc.getPages()[0]!.sceneGraph.getAllNodes().size,
-      ).toBeGreaterThan(1);
+      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeGreaterThan(
+        1,
+      );
     } finally {
       await doc.destroy();
     }
@@ -183,8 +186,9 @@ describe('ImportFromWebButton', () => {
       expect(onImported).toHaveBeenCalledWith(expect.any(String)),
     );
     const workspaceId = onImported.mock.calls[0]![0] as string;
-    await waitFor(() =>
-      expect(webImportJob(workspaceId)?.status).toBe('failed'),
+    await expect(awaitWorkspaceFill(workspaceId)).rejects.toThrow(
+      // The capture's own copy, shown by the file's failure screen.
+      /./,
     );
   });
 

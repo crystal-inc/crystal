@@ -54,12 +54,33 @@ export interface OpeningProgress {
   readonly expectedMs: number;
   /** The file is open. */
   readonly done: boolean;
+  /** What the wait is for, when it is more than opening (`Importing e2e.com…`). */
+  readonly note?: string;
+}
+
+/**
+ * Work that has to finish before the file can open at all — a web page being
+ * imported into it — shown as the first stretches of the same bar.
+ */
+export interface OpeningPrelude {
+  /** Names the prelude's measured pace (`web-import`), shared by every file. */
+  readonly kind: string;
+  /** Its milestones, in order, each with the stretch it takes when nothing is measured. */
+  readonly milestones: readonly {
+    readonly name: string;
+    readonly defaultMs: number;
+  }[];
+  readonly note?: string;
 }
 
 interface Opening {
+  readonly milestones: readonly string[];
   readonly stretches: readonly number[];
   readonly marks: number[];
   readonly startedAt: number;
+  readonly prelude?: OpeningPrelude;
+  /** The file's own opening has taken over from the prelude. */
+  joined: boolean;
   progress: OpeningProgress;
 }
 
@@ -84,14 +105,19 @@ function readMeasured(): Record<string, number[]> {
   }
 }
 
-function measuredStretches(workspaceId: string): readonly number[] {
-  const measured = readMeasured()[workspaceId];
+function measuredStretches(
+  key: string,
+  defaults: readonly number[],
+): readonly number[] {
+  const measured = readMeasured()[key];
   return Array.isArray(measured) &&
-    measured.length === OPENING_MILESTONES.length &&
+    measured.length === defaults.length &&
     measured.every((ms) => Number.isFinite(ms) && ms >= 0)
     ? measured
-    : DEFAULT_STRETCH_MS;
+    : defaults;
 }
+
+const preludeKey = (prelude: OpeningPrelude) => `prelude:${prelude.kind}`;
 
 function keepMeasured(workspaceId: string, stretches: number[]): void {
   try {
@@ -114,7 +140,7 @@ function progressOf(opening: Opening, at: number): OpeningProgress {
   let reached = 0;
   for (let index = 0; index < reachedCount; index++)
     reached += opening.stretches[index]! / total;
-  const done = reachedCount === OPENING_MILESTONES.length;
+  const done = reachedCount === opening.milestones.length;
   const nextStretch = done ? 0 : opening.stretches[reachedCount]!;
   return {
     reached: done ? 1 : Math.min(reached, 1),
@@ -122,6 +148,7 @@ function progressOf(opening: Opening, at: number): OpeningProgress {
     reachedAt: at,
     expectedMs: nextStretch,
     done,
+    ...(opening.prelude?.note ? { note: opening.prelude.note } : {}),
   };
 }
 
@@ -130,13 +157,46 @@ function notify(workspaceId: string, progress: OpeningProgress | null): void {
     listener(progress);
 }
 
-/** A new attempt to open `workspaceId` starts; any earlier one is forgotten. */
-export function beginOpening(workspaceId: string): void {
+const preludeDone = (opening: Opening) =>
+  opening.marks.length >= (opening.prelude?.milestones.length ?? 0);
+
+/**
+ * A new attempt to open `workspaceId` starts; any earlier one is forgotten.
+ *
+ * With a `prelude`, the bar first stands for that work, then for the opening.
+ * Until the prelude is done no other attempt replaces or abandons it (the
+ * prelude may open the document itself to write it); the file's own attempt
+ * that begins after it continues the same bar instead of starting a new one.
+ */
+export function beginOpening(
+  workspaceId: string,
+  options: { readonly prelude?: OpeningPrelude } = {},
+): void {
+  const existing = openings.get(workspaceId);
+  if (existing?.prelude && !options.prelude) {
+    if (preludeDone(existing)) existing.joined = true;
+    return;
+  }
   const at = now();
+  const { prelude } = options;
   const opening: Opening = {
-    stretches: measuredStretches(workspaceId),
+    milestones: [
+      ...(prelude?.milestones.map((milestone) => milestone.name) ?? []),
+      ...OPENING_MILESTONES,
+    ],
+    stretches: [
+      ...(prelude
+        ? measuredStretches(
+            preludeKey(prelude),
+            prelude.milestones.map((milestone) => milestone.defaultMs),
+          )
+        : []),
+      ...measuredStretches(workspaceId, DEFAULT_STRETCH_MS),
+    ],
     marks: [],
     startedAt: at,
+    prelude,
+    joined: false,
     progress: {
       reached: 0,
       next: 0,
@@ -157,31 +217,47 @@ export function beginOpening(workspaceId: string): void {
  */
 export function markOpening(
   workspaceId: string,
-  milestone: OpeningMilestone,
+  milestone: OpeningMilestone | (string & {}),
 ): void {
   const opening = openings.get(workspaceId);
   if (!opening) return;
-  const index = OPENING_MILESTONES.indexOf(milestone);
+  const index = opening.milestones.indexOf(milestone);
   if (index !== opening.marks.length) return;
+  // The file's own milestones count once its own attempt has taken over.
+  if (
+    opening.prelude &&
+    index >= opening.prelude.milestones.length &&
+    !opening.joined
+  )
+    return;
   const at = now();
   opening.marks.push(at);
   opening.progress = progressOf(opening, at);
   if (opening.progress.done) {
-    keepMeasured(
-      workspaceId,
-      opening.marks.map(
-        (mark, i) =>
-          mark - (i === 0 ? opening.startedAt : opening.marks[i - 1]!),
-      ),
+    const stretches = opening.marks.map(
+      (mark, i) => mark - (i === 0 ? opening.startedAt : opening.marks[i - 1]!),
     );
+    const own = stretches.length - OPENING_MILESTONES.length;
+    if (opening.prelude)
+      keepMeasured(preludeKey(opening.prelude), stretches.slice(0, own));
+    keepMeasured(workspaceId, stretches.slice(own));
     openings.delete(workspaceId);
   }
   notify(workspaceId, opening.progress);
 }
 
-/** The attempt to open `workspaceId` ended before the file opened. */
-export function abandonOpening(workspaceId: string): void {
-  if (!openings.delete(workspaceId)) return;
+/**
+ * The attempt to open `workspaceId` ended before the file opened. An opening
+ * still in its prelude is ended only by the prelude's owner (`prelude: true`).
+ */
+export function abandonOpening(
+  workspaceId: string,
+  options: { readonly prelude?: boolean } = {},
+): void {
+  const opening = openings.get(workspaceId);
+  if (!opening) return;
+  if (opening.prelude && !opening.joined && !options.prelude) return;
+  openings.delete(workspaceId);
   notify(workspaceId, null);
 }
 

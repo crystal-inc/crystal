@@ -94,7 +94,6 @@ import { useWorkSurfaceLayout } from '@/features/editor/core/workspace/useWorkSu
 import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { useCanvasChromeRightInset } from '@/features/editor/core/hooks/useCanvasChromeRightInset';
 import { TopBarResources } from './TopBarResources';
-import { WebImportNotice } from '@/features/web-import/ui/WebImportNotice';
 import { LandingNotice } from '@/features/editor/ui/editor/components/LandingNotice';
 import { Collaborators } from '@/features/editor/core/workspace/collaboration/Collaborators';
 import { TopBarWorkspace } from './TopBarWorkspace';
@@ -572,7 +571,6 @@ function PrimaryEditorBody({
                         {/* Trailing controls take only their content width;
                           the page strip uses the remaining titlebar space. */}
                         <Collaborators />
-                        <WebImportNotice />
                         <LandingNotice />
                         {/* TODO(hosted): the sync status lived here; see useWorkspaceSyncStatus.ts. */}
                         <div
