@@ -416,3 +416,33 @@ it('keeps the distance where content scrolls past the story', async () => {
   const scene = owner?.interaction?.scrollScene;
   expect(scene && scene.activeEnd - scene.start).toBe(1200);
 });
+
+const storyAfter = (intro: number) =>
+  `<!doctype html><style>body{margin:0}h1{margin:0}.intro{height:${intro}px}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><div class="intro">Intro</div><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY<${intro}?'Initial view':'Scene '+Math.floor((scrollY-${intro})/600));</script>`;
+const truncated = (warnings: readonly { code: string }[]) =>
+  warnings.some((warning) => warning.code === 'PAGE_TRUNCATED');
+
+it('measures a collapsed page against the cap from its full height', async () => {
+  // 2000 + 2400 + 600, less the 1800 distance, fits a 4000 cap.
+  const page = await openPage(storyAfter(2000));
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), {
+    viewport,
+    limits: { maxPageHeight: 4000 },
+  });
+  expect(result.layerTree.root.rect.height).toBe(3200);
+  expect(truncated(result.warnings)).toBe(false);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+});
+
+it('truncates a collapsed page at the cap rather than below it', async () => {
+  // 3000 + 2400 + 600 less 1800 is 4200: still over a 4000 cap.
+  const page = await openPage(storyAfter(3000));
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), {
+    viewport,
+    limits: { maxPageHeight: 4000 },
+  });
+  expect(result.layerTree.root.rect.height).toBe(4000);
+  expect(truncated(result.warnings)).toBe(true);
+});
