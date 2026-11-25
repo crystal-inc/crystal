@@ -30,7 +30,7 @@ it('says nothing while the import runs, offers a retry on the canvas when it fai
   let attempt = 0;
   let succeed!: () => void;
   act(() =>
-    runWebImportJob(doc.id, () => {
+    runWebImportJob(doc.id, 'example.com', () => {
       attempt += 1;
       return attempt === 1
         ? Promise.reject(new Error('Page did not respond'))
@@ -43,7 +43,7 @@ it('says nothing while the import runs, offers a retry on the canvas when it fai
   await screen.findByText('Import failed');
   expect(placeOf('Import failed')).toBe('top');
   await user.click(screen.getByRole('button', { name: 'Retry import' }));
-  // The frame's skeleton shows the import running; no toast does.
+  // The loading screen shows the import running; no toast does.
   await waitFor(() => expect(screen.queryByText('Import failed')).toBeNull());
   expect(screen.queryByText('Importing website…')).toBeNull();
 

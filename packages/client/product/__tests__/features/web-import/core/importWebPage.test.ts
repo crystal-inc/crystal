@@ -155,7 +155,7 @@ describe('importWebPage', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('holds its place with a frame the user can move, and lands there, keeping their page name', async () => {
+  it('writes nothing until the page is captured, then the whole page at once, named after its host', async () => {
     const fake = createFakeWorkspaceCatalog();
     let finish!: (capture: CapturedPageSource) => void;
     const { workspaceId } = await importWebPage('https://www.example.com', {
@@ -167,28 +167,30 @@ describe('importWebPage', () => {
           finish = resolve;
         }),
     });
+    // The route shows the loading screen with this host meanwhile.
+    expect(webImportJob(workspaceId)).toEqual({
+      status: 'importing',
+      host: 'example.com',
+    });
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
       const page = doc.getPages()[0]!;
       const graph = page.sceneGraph;
-      await vi.waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
-      const [frame] = graph.getRootIds();
-      expect(graph.getNode(frame!)!.name).toBe('example.com');
-      // While the page is captured, the user moves the frame and works on.
-      await doc.atomic('Move', () =>
-        graph.updateComponent(frame!, 'transform', { x: 900, y: 40 }),
-      );
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+      expect(graph.getRootIds()).toEqual([]);
       doc.renamePage(page.id, 'Mine');
 
       finish(captureResult(sampleTree));
       await settled(workspaceId);
-      expect(graph.getNode(frame!)).toBeUndefined();
+      expect(webImportJob(workspaceId)).toBeUndefined();
       const [root] = graph.getRootIds();
-      expect(graph.getNode(root!)!.components.transform).toMatchObject({
-        x: 900,
-        y: 40,
+      expect(graph.getNode(root!)).toMatchObject({
+        name: 'example.com',
+        components: {
+          transform: { x: 0, y: 0 },
+          appearance: { visible: true },
+        },
       });
-      expect(graph.getNode(root!)!.components.appearance.visible).toBe(true);
       expect(doc.getPages()[0]!.name).toBe('Mine');
     } finally {
       await doc.destroy();
@@ -211,6 +213,13 @@ describe('importWebPage', () => {
     const failed = webImportJob(workspaceId);
     expect(failed?.status).toBe('failed');
     expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
+    // Nothing of the failed attempt is left in the file.
+    const empty = await WorkspaceDoc.open({ workspaceId });
+    try {
+      expect(empty.getPages()[0]!.sceneGraph.getRootIds()).toEqual([]);
+    } finally {
+      await empty.destroy();
+    }
 
     if (failed?.status === 'failed') failed.retry();
     await settled(workspaceId);

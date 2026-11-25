@@ -5,9 +5,9 @@ import {
 /**
  * Workspace collection action: import a live URL into a brand-new workspace.
  *
- * The modal takes the URL and creates the file, which opens at once; the page
- * is captured in the background and shown in the editor's top bar until it
- * lands. URLs without a scheme are accepted (`stripe.com`) — `importWebPage`
+ * The modal takes the URL and creates the file, which is shown at once on its
+ * loading screen while the page is captured and written; the editor opens
+ * once the page is in the file. URLs without a scheme are accepted (`stripe.com`) — `importWebPage`
  * prepends `https://`.
  */
 import { useState, type ReactNode } from 'react';
