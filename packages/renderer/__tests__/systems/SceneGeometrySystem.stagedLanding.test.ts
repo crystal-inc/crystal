@@ -5,7 +5,10 @@ import {
   createNode,
   type BaseNode,
 } from '@repo/engine/nodes';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import type { SceneGraph } from '@repo/engine/scene';
 import { allDirty, drain } from './invariants/_fixedFreeGeometryFixture';
 import {
@@ -112,6 +115,105 @@ describe('a staged landing holding component sets', () => {
       fresh.close();
       // Something stayed private: the instance-read boxes.
       expect(effective(staged)).not.toEqual(canonical(staged.graph));
+    } finally {
+      staged.close();
+      reference.close();
+    }
+  });
+});
+
+/**
+ * Hug columns of Fill rows under a plain frame: every row is placed and sized
+ * by the landing, more than one publication chunk of them.
+ */
+function arriveColumns(graph: SceneGraph): Set<string> {
+  const ids = new Set(['board']);
+  graph.batchUpdate(() => {
+    const board = createNode('frame', {
+      transform: { x: 0, y: 0, width: 1000, height: 600 },
+      children: { clipContent: false },
+    });
+    board.id = 'board';
+    graph.addNode(board, null);
+    for (let c = 0; c < 5; c += 1) {
+      const column = createNode('frame', {
+        transform: { x: c * 200, y: 0, width: 180, height: 10 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+          },
+        },
+      });
+      column.id = `column.${c}`;
+      graph.addNode(column, 'board');
+      ids.add(column.id);
+      for (let i = 0; i < 40; i += 1) {
+        const row = createNode('rect', {
+          transform: { x: 0, y: 0, width: 20, height: 8 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            sizing: { horizontal: 'fill', vertical: 'fixed' },
+          },
+        });
+        row.id = `row.${c}.${i}`;
+        graph.addNode(row, column.id);
+        ids.add(row.id);
+      }
+    }
+  });
+  return ids;
+}
+
+describe('a staged landing publishing over several frames', () => {
+  it('is no change of the page to a frame that runs the systems meanwhile', () => {
+    const staged = owner();
+    const reference = owner();
+    try {
+      arriveColumns(reference.graph);
+      settle(reference, drain(reference.graph));
+
+      const members = arriveColumns(staged.graph);
+      // Staging keeps the arrival from the systems: they see it staged.
+      staged.system.update({
+        ...drain(staged.graph),
+        nodes: new Set(),
+        nodeTouches: new Map(),
+        stagedNodes: members,
+        isEmpty: false,
+      });
+      // One frame each, every deadline already past: the step suspends at
+      // every pause point and writes one chunk per frame.
+      let frame = 0;
+      const step = () =>
+        staged.system.stagedGeometry.step(1, ['board'], members, ++frame);
+      const before = staged.graph.getVersion();
+      let status = step();
+      for (let i = 0; i < 100_000; i += 1) {
+        if (status !== 'more' || staged.graph.getVersion() !== before) break;
+        status = step();
+      }
+      // Part of the landing is published, the rest is still to come.
+      expect(status).toBe('more');
+      const published = staged.graph.getVersion();
+      expect(published).not.toBe(before);
+
+      // A pan runs the systems before the publication's echo is flushed:
+      // nothing changed for them, so nothing is projected or written.
+      staged.system.update({
+        ...drain(staged.graph),
+        nodes: new Set(),
+        nodeTouches: new Map(),
+        viewport: true,
+        isEmpty: false,
+      });
+      expect(staged.graph.getVersion()).toBe(published);
+
+      for (let i = 0; status === 'more' && i < 100_000; i += 1) status = step();
+      expect(status).toBe('done');
+      expect(canonical(staged.graph)).toEqual(canonical(reference.graph));
     } finally {
       staged.close();
       reference.close();
