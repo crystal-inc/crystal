@@ -390,6 +390,23 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('child')).toBeUndefined();
       expect(graph.getNode('grandchild')).toBeUndefined();
     });
+
+    it('removes each subtree when one write removes several, after moving another', () => {
+      const { graph } = freshGraph();
+      for (const id of ['a', 'b', 'c']) graph.addNode(makeRect(id));
+      graph.addNode(makeRect('a1'), 'a');
+      graph.addNode(makeRect('b1'), 'b');
+      graph.addNode(makeRect('b2'), 'b1');
+      graph.addNode(makeRect('c1'), 'c');
+      graph.batchUpdate(() => {
+        // The hierarchy changed in this write before each removal.
+        graph.moveNode('c1', 'a');
+        graph.removeNode('a');
+        graph.addNode(makeRect('b3'), 'b1');
+        graph.removeNode('b');
+      });
+      expect([...graph.getAllNodes().keys()].sort()).toEqual(['c']);
+    });
   });
 
   describe('hierarchy', () => {

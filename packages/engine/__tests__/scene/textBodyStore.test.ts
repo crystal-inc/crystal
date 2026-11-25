@@ -86,6 +86,28 @@ describe('text body documents', () => {
     expect(textOf(b.graph, node.id)).toBe('hello');
   });
 
+  it('reads a new body from the document it was seeded with, and keeps writing through it', () => {
+    const a = peer();
+    const node = createTestNode('text');
+    a.graph.addNode(node);
+    const carrier = a.nodes.get(node.id)!.get(TEXT_BODY) as TextBodyCarrier;
+    const seededWith = carrier.get(0);
+    // The first read takes the seed rather than integrating its entry again.
+    const fragment = a.graph.textBodyFragment(node.id)!;
+    expect(fragment.doc!.guid.startsWith('text-body-seed-')).toBe(true);
+    expect(fragment.doc!.clientID).toBe(a.doc.clientID);
+    expect(textFragmentToPmJson(fragment)).toEqual(
+      textFragmentToPmJson(node.components.text!.doc),
+    );
+    a.graph.editTextBody(node.id, (body) => body.setPlainText('hello'));
+    expect(carrier.length).toBe(2);
+    expect(carrier.get(0)).toEqual(seededWith);
+    const b = peer();
+    sync(a.doc, b.doc);
+    expect(textOf(b.graph, node.id)).toBe('hello');
+    expect(b.graph.textBodyFragment(node.id)!.doc!.guid).not.toMatch(/seed/);
+  });
+
   it('merges concurrent edits of one body through the workspace updates', () => {
     const a = peer(1);
     const b = peer(2);
