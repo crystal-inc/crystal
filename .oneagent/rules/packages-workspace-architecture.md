@@ -391,8 +391,11 @@ arrive as plain layers, and the HTML preview shows the page as captured.
 
 A scroll-pinned story lowers to one placed instance showing its first screen,
 with every screen it had as an editable variant in a component set beside the
-website (only the website is a placement root). The set stands level with its
-story; sets of stories close together stack without overlapping. A capture takes
+website (only the website is a placement root). Its screens stand level with
+the story; sets of stories close together stack without overlapping. A set is
+written as its auto-fit leaves it (`autoFitInset` around its variants, sizes in
+whole pixels), after the variants' layout is inferred, so the first geometry
+pass after the import finds nothing to refit. A capture takes
 the scroll distance out at the source (see `@repo/web-capture`) and reports
 none left; for what a capture still reports (an older capture, a track the
 browser could not shorten) the distance is taken out of the page before auto

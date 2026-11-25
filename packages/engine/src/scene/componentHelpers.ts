@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import { getAutoFitPadding } from '../nodes/typeConfig/accessors';
 import { cloneNodesWithIdentity } from '../nodes/clone';
 import {
   createCloneIdentityContext,
@@ -229,6 +230,21 @@ export function hasMultipleVariants(
   getChildren: (parentId: string) => Iterable<BaseNode>,
 ): boolean {
   return getVariantsOf(setId, getChildren).length >= 2;
+}
+
+/**
+ * The inset an auto-fitting container leaves around the union of `children`,
+ * its direct children: its configured padding, except that a Component Set
+ * with fewer than two variants hugs them.
+ */
+export function autoFitInset(
+  node: BaseNode,
+  children: Iterable<BaseNode>,
+): number {
+  return hasComponent(node, 'componentSet') &&
+    !hasMultipleVariants(node.id, () => children)
+    ? 0
+    : getAutoFitPadding(node);
 }
 
 /**

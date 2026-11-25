@@ -192,8 +192,18 @@ it('lowers a pinned owner to one editable instance of its screens, beside the pa
     variantAxes: [],
     defaultVariantId: variants[0]!.id,
   });
-  // Beside the page, level with the scene.
-  expect(family.components.transform).toMatchObject({ x: 1060, y: 800 });
+  // Beside the page; its screens level with the scene, inside the set's inset.
+  expect(family.components.transform).toMatchObject({
+    x: 1060,
+    y: 780,
+    width: 1100,
+    height: 540,
+  });
+  expect(variants.map((node) => node.components.transform)).toMatchObject([
+    { x: 20, y: 20 },
+    { x: 400, y: 20 },
+    { x: 780, y: 20 },
+  ]);
   expect(variants).toHaveLength(3);
   expect(variants.every((node) => node.components.componentVariant)).toBe(true);
   expect(page.rootIds).toEqual([root.id]);
@@ -311,7 +321,7 @@ it('keeps the page as captured when content sits in the pinned distance', async 
   const family = nodes.find(
     (node) => node.id === story.components.instance!.componentSetId,
   )!;
-  expect(family.components.transform.y).toBe(800);
+  expect(family.components.transform.y).toBe(780);
 });
 
 it('stacks the sets of scenes close together so they never overlap', async () => {
@@ -347,8 +357,66 @@ it('stacks the sets of scenes close together so they never overlap', async () =>
     )!.components.transform;
   const first = setOf('story');
   const next = setOf('second story');
-  expect(first.y).toBe(800);
-  // Its scene moved up to 1900, but the first set reaches 1300 + 160.
+  expect(first.y).toBe(780);
+  // Its scene moved up to 1900; its set stands level with it, inset above,
+  // unless the first set (and the gap after it) reaches further.
   expect(named(nodes, 'second story').components.transform.y).toBe(1900);
-  expect(next.y).toBe(Math.max(1900, first.y + first.height + 160));
+  expect(next.y).toBe(Math.max(1900 - 20, first.y + first.height + 160));
+});
+
+it('writes each set as its auto-fit leaves it, in whole pixels', async () => {
+  const captured = pinnedScene();
+  if (captured.root.kind !== 'frame') throw new Error('fixture');
+  const story = captured.root.children[0]!;
+  if (story.kind !== 'frame') throw new Error('fixture');
+  story.children.forEach((screen, index) => {
+    screen.rect = { ...screen.rect, width: 300.4, height: 500.3 + index };
+  });
+  const ir = await convertWebLayersToSourceIR(captured);
+  const nodes = ir.pages[0]!.nodes;
+  const family = nodes.find(
+    (node) =>
+      node.id === named(nodes, 'story').components.instance!.componentSetId,
+  )!;
+  const variants = nodes.filter((node) => node.parentId === family.id);
+  // Stored sizes are what a write would round them to, so the fit that
+  // follows (20 around the union of the variants) changes nothing.
+  expect(variants.map((node) => node.components.transform)).toMatchObject([
+    { x: 20, y: 20, width: 300, height: 500 },
+    { x: 400, y: 20, width: 300, height: 501 },
+    { x: 780, y: 20, width: 300, height: 502 },
+  ]);
+  expect(family.components.transform).toMatchObject({
+    x: 1060,
+    y: 780,
+    width: 1100,
+    height: 542,
+  });
+});
+
+it('a set of one screen hugs it', async () => {
+  const captured = pinnedScene();
+  if (captured.root.kind !== 'frame') throw new Error('fixture');
+  const story = captured.root.children[0]!;
+  if (story.kind !== 'frame' || !story.interaction?.scrollScene)
+    throw new Error('fixture');
+  story.children = story.children.slice(0, 1);
+  story.interaction.scrollScene.states =
+    story.interaction.scrollScene.states.slice(0, 1);
+  const ir = await convertWebLayersToSourceIR(captured, {
+    inferAutoLayout: false,
+  });
+  const nodes = ir.pages[0]!.nodes;
+  const family = nodes.find(
+    (node) =>
+      node.id === named(nodes, 'story').components.instance!.componentSetId,
+  )!;
+  const [variant] = nodes.filter((node) => node.parentId === family.id);
+  expect(variant!.components.transform).toMatchObject({ x: 0, y: 0 });
+  expect(family.components.transform).toMatchObject({
+    x: 1060,
+    y: 800,
+    width: 300,
+    height: 500,
+  });
 });

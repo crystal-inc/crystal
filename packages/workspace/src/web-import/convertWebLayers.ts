@@ -33,7 +33,10 @@ import {
 } from './convertSvg';
 import type { FontFamilyResolver } from './fontFamily';
 import { convertWebFonts } from './convertWebFonts';
-import { lowerCapturedScrollScenes } from './convertScrollScenes';
+import {
+  lowerCapturedScrollScenes,
+  placeScrollSceneSets,
+} from './convertScrollScenes';
 
 export type ConvertWebLayersOptions = Readonly<{
   resolveFontFamily?: FontFamilyResolver;
@@ -520,9 +523,16 @@ export async function convertWebLayers(
       reason: `Skipped "${tree.root.name || tree.root.kind}" — conversion failed: ${reason}`,
     });
   }
-  lowerCapturedScrollScenes(nodes, sourceById, rootIds, frameIds, warnings);
+  const scrollScenes = lowerCapturedScrollScenes(
+    nodes,
+    sourceById,
+    rootIds,
+    frameIds,
+    warnings,
+  );
   if (options.inferAutoLayout !== false)
     applyCapturedAutoLayout(nodes, frameIds, warnings, sourceById);
+  placeScrollSceneSets(nodes, scrollScenes);
   return {
     nodes,
     rootIds,

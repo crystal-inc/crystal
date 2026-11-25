@@ -4,12 +4,59 @@ import {
   createInstanceNode,
   createNode,
   hasComponent,
+  normalizeTransformForWrite,
   type BaseNode,
 } from '@repo/engine/nodes';
-import { componentLayerId } from '@repo/engine/scene';
+import { autoFitInset, componentLayerId } from '@repo/engine/scene';
 
 /** The gap kept between scene component sets stacked beside the page. */
 const SET_GAP = 160;
+/** The gap between neighbouring variants in a scene component set. */
+const VARIANT_GAP = 80;
+
+/** A scroll scene's instance and the set holding its screens. */
+interface ScrollSceneSet {
+  readonly instance: BaseNode;
+  readonly family: BaseNode;
+  readonly variants: readonly BaseNode[];
+}
+
+/** What `placeScrollSceneSets` places once the page's layout is settled. */
+export interface LoweredScrollScenes {
+  readonly page: BaseNode;
+  readonly scenes: readonly ScrollSceneSet[];
+}
+
+/**
+ * Lay `variants` out in a row inside `family` and give the set the box its
+ * auto-fit would settle on, so the first geometry pass finds nothing to
+ * refit. Every box is written as the engine would store it.
+ */
+function fitSet(
+  family: BaseNode,
+  variants: readonly BaseNode[],
+  x: number,
+): void {
+  const inset = autoFitInset(family, variants);
+  let right = inset;
+  let height = 0;
+  for (const variant of variants) {
+    const transform = normalizeTransformForWrite(variant.type, {
+      ...variant.components.transform,
+      x: right,
+      y: inset,
+    });
+    variant.components.transform = transform;
+    right += transform.width + VARIANT_GAP;
+    height = Math.max(height, transform.height);
+  }
+  family.components.transform = normalizeTransformForWrite(family.type, {
+    ...family.components.transform,
+    x,
+    width: right - VARIANT_GAP + inset,
+    height: height + inset * 2,
+  });
+}
 
 /**
  * Turn each scroll-pinned scene into an instance showing its first screen,
@@ -23,10 +70,10 @@ export function lowerCapturedScrollScenes(
   rootIds: readonly string[],
   frameIds: Set<string>,
   warnings: ImportWarning[],
-): void {
+): LoweredScrollScenes | null {
   const page = nodes.find((node) => rootIds.includes(node.id));
-  if (!page) return;
-  const scenes: { instance: BaseNode; family: BaseNode; travel: number }[] = [];
+  if (!page) return null;
+  const scenes: (ScrollSceneSet & { travel: number })[] = [];
   for (const owner of [...nodes].reverse()) {
     const data = sourceById.get(owner.id)?.interaction?.scrollScene;
     if (!data) continue;
@@ -49,24 +96,10 @@ export function lowerCapturedScrollScenes(
       (variant): variant is BaseNode => variant !== undefined,
     );
     const defaultVariantId = completeVariants[data.initialIndex]!.id;
+    for (const variant of completeVariants)
+      variant.components.componentVariant = { coordinates: {} };
     const family = createNode('frame', {
       componentSet: { defaultVariantId, variantAxes: [] },
-      transform: {
-        x:
-          page.components.transform.x +
-          page.components.transform.width +
-          SET_GAP,
-        y: page.components.transform.y,
-        width: completeVariants.reduce(
-          (width, variant) => width + variant.components.transform.width + 80,
-          -80,
-        ),
-        height: Math.max(
-          ...completeVariants.map(
-            (variant) => variant.components.transform.height,
-          ),
-        ),
-      },
     });
     family.name = `${owner.name} scenes`;
     const byParent = new Map<string, BaseNode[]>();
@@ -78,16 +111,8 @@ export function lowerCapturedScrollScenes(
     }
     const definitionNodes: BaseNode[] = [family];
     const definitionIds = new Set<string>();
-    let variantX = 0;
     for (const variant of completeVariants) {
       variant.parentId = family.id;
-      variant.components.componentVariant = { coordinates: {} };
-      variant.components.transform = {
-        ...variant.components.transform,
-        x: variantX,
-        y: 0,
-      };
-      variantX += variant.components.transform.width + 80;
       const identities = new Set<string>();
       const visit = (node: BaseNode, path: string) => {
         definitionNodes.push(node);
@@ -124,6 +149,7 @@ export function lowerCapturedScrollScenes(
     scenes.push({
       instance: owner,
       family,
+      variants: completeVariants,
       travel: data.activeEnd - data.start,
     });
   }
@@ -143,6 +169,22 @@ export function lowerCapturedScrollScenes(
         reason: `Scroll distance kept below "${scene.instance.name}": ${kept}`,
       });
   }
+  return { page, scenes };
+}
+
+/**
+ * Stand each scene's set beside the page, fitted to its variants. Runs once
+ * the variants' own layout is settled: their sizes are what a set fits.
+ */
+export function placeScrollSceneSets(
+  nodes: readonly BaseNode[],
+  lowered: LoweredScrollScenes | null,
+): void {
+  if (!lowered) return;
+  const { page, scenes } = lowered;
+  const x =
+    page.components.transform.x + page.components.transform.width + SET_GAP;
+  for (const scene of scenes) fitSet(scene.family, scene.variants, x);
   placeSets(nodes, page, scenes);
 }
 
@@ -278,20 +320,27 @@ function pageY(nodes: readonly BaseNode[], page: BaseNode, node: BaseNode) {
 function placeSets(
   nodes: readonly BaseNode[],
   page: BaseNode,
-  scenes: readonly { instance: BaseNode; family: BaseNode }[],
+  scenes: readonly ScrollSceneSet[],
 ): void {
   const placed = scenes
     .map((scene) => ({
       family: scene.family,
       y: pageY(nodes, page, scene.instance),
+      inset: autoFitInset(scene.family, scene.variants),
     }))
     .sort((a, b) => (a.y ?? Infinity) - (b.y ?? Infinity));
   let below = -Infinity;
-  for (const { family, y } of placed) {
+  for (const { family, y, inset } of placed) {
     const pageTop = page.components.transform.y;
+    // The variants stand level with the scene; the set's inset is above them.
     const top =
-      y === null ? Math.max(pageTop, below) : Math.max(pageTop + y, below);
-    family.components.transform = { ...family.components.transform, y: top };
+      y === null
+        ? Math.max(pageTop, below)
+        : Math.max(pageTop + y - inset, below);
+    family.components.transform = normalizeTransformForWrite(family.type, {
+      ...family.components.transform,
+      y: top,
+    });
     below = top + family.components.transform.height + SET_GAP;
   }
 }
