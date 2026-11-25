@@ -58,7 +58,7 @@ export interface ImportWebPageDeps {
   now?: () => number;
   /** Capture a URL. Defaults to the oRPC capture client; a device that captures pages itself
    *  passes its own (`nativeWebLayersRender`), whose tree is checked in the background. */
-  render?: (url: string) => Promise<CapturedPageSource>;
+  render?: (url: string, signal?: AbortSignal) => Promise<CapturedPageSource>;
 }
 
 /** What an import needs from a capture: the layer tree and what the capture warns about. */
@@ -125,10 +125,13 @@ export async function importWebPage(
 ): Promise<ImportWebPageResult> {
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
-  const render: (url: string) => Promise<CapturedPageSource> =
+  const render: (
+    url: string,
+    signal: AbortSignal,
+  ) => Promise<CapturedPageSource> =
     deps.render ??
     (deps.hosted
-      ? (url) => {
+      ? (url, signal) => {
           deps.hosted!.runtime.scope.assertActive();
           const api = createHostedCatalogApi(
             deps.hosted!.runtime.scope,
@@ -137,17 +140,18 @@ export async function importWebPage(
           return capturedPageSource(
             callForRawResponseBody((context) =>
               api.capture.renderWebLayers(createWebLayersCaptureRequest(url), {
-                signal: deps.hosted!.runtime.scope.signal,
+                signal,
                 context,
               }),
             ),
           );
         }
-      : (url) =>
+      : (url, signal) =>
           capturedPageSource(
             callForRawResponseBody((context) =>
               renderWebLayers(url, undefined, undefined, undefined, {
                 context,
+                signal,
               }),
             ),
           ));
@@ -172,17 +176,32 @@ export async function importWebPage(
     populate: async () => {},
   });
   const ref = deps.reference(workspaceId);
-  runWebImportJob(workspaceId, () =>
-    fillFromWebPage(
-      target,
-      render,
-      deps.documents,
-      ref,
-      deps.hosted?.runtime.scope.signal,
-    ),
+  const hostedScope = deps.hosted?.runtime.scope;
+  const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
+    (signal): signal is AbortSignal => signal !== undefined,
+  );
+  const job = runWebImportJob(
+    workspaceId,
+    (signal) =>
+      fillFromWebPage(target, render, deps.documents, ref, signal, () =>
+        hostedScope?.assertActive(),
+      ),
+    {
+      signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
+      catalog: deps.catalog,
+    },
   );
   // Warnings are not shown for a web import; they go to analytics only.
-  return { workspaceId, warnings: [], dispose, committed };
+  return {
+    workspaceId,
+    warnings: [],
+    // Abandoning the import also stops its capture and gives its place up.
+    dispose: () => {
+      job.cancel();
+      dispose();
+    },
+    committed,
+  };
 }
 
 /**
@@ -199,12 +218,13 @@ const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
  */
 async function fillFromWebPage(
   target: string,
-  render: (url: string) => Promise<CapturedPageSource>,
+  render: (url: string, signal: AbortSignal) => Promise<CapturedPageSource>,
   documents: WorkspaceDocumentService,
   ref: WorkspaceRef,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
+  assertAuthority: () => void,
 ): Promise<void> {
-  const opened = await documents.open(ref, new AbortController().signal);
+  const opened = await documents.open(ref, signal);
   let converted: Extract<CapturedPageImport, { ok: true }>;
   try {
     const page = opened.doc.getPages()[0];
@@ -219,8 +239,11 @@ async function fillFromWebPage(
             frame: { ...place, ...HELD_PAGE_SIZE, name: pageHost(target) },
           })
         : null;
+    const giveUp = () => held?.cancel();
+    signal.addEventListener('abort', giveUp, { once: true });
     try {
-      const source = await render(target);
+      signal.throwIfAborted();
+      const source = await untilAborted(render(target, signal), signal);
       // Lower the captured tree into the shared source-IR (content-addressed
       // image assets + a validated, parents-first node graph + warnings) in
       // the background, then rebuild its text bodies here a slice at a time,
@@ -231,9 +254,14 @@ async function fillFromWebPage(
       );
       if (!outcome.ok) throw new InvalidCapturedPageError();
       converted = outcome;
+      // The capture took a while: write only for an owner still allowed to.
+      signal.throwIfAborted();
+      assertAuthority();
     } catch (error) {
       held?.cancel();
       throw error;
+    } finally {
+      signal.removeEventListener('abort', giveUp);
     }
     const { ir } = converted;
     if (held) await held.fill(ir);
@@ -250,6 +278,17 @@ async function fillFromWebPage(
     ...converted.warnings.map((w) => ({ kind: w.code ?? 'capture' })),
     ...converted.ir.warnings.map((w) => ({ kind: w.feature })),
   ]);
+}
+
+/** `work`, or the signal's reason once it aborts, whichever comes first. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort));
+  });
 }
 
 /** A page this device captured that is not a layer tree the import reads. */

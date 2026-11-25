@@ -353,6 +353,7 @@ export function createProductServices(options: {
     localLibrary: localLibraryHost,
     localAgent,
     assertHosted: assertFull,
+    lifetime: lifetime.signal,
     ...(!full
       ? {
           getDefaultOrigin: () => {

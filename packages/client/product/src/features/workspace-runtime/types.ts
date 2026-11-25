@@ -32,6 +32,8 @@ export interface WorkspaceDocumentService {
   >;
   flush(): Promise<void>;
   readonly hostedLifecycle: DocumentLifecycle;
+  /** Ends with the account the service was made for. */
+  readonly lifetime?: AbortSignal;
   captureHosted(ref: WorkspaceRef): HostedWorkspaceConfiguration;
 }
 
