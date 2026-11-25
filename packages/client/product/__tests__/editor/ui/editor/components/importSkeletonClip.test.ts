@@ -1,97 +1,111 @@
-import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { CanvasAnimationPrimitive } from '@repo/renderer';
 import { encodeAnimationClip } from '../../../../../../../renderer/src/render-core/animations/encodeAnimationClip';
+import { ANIMATION_MAX_PRIMITIVES } from '../../../../../../../renderer/src/render-core/generated/deltaLayoutV2';
 import {
-  IMPORT_SKELETON_FADE_MS,
-  IMPORT_SKELETON_PAUSE_MS,
-  IMPORT_SKELETON_SWEEP_MS,
+  IMPORT_SKELETON_LOOP_MS,
+  IMPORT_SKELETON_SPREAD_MS,
+  IMPORT_SKELETON_TILE_HOLD_MS,
+  IMPORT_SKELETON_TILE_IN_MS,
   importSkeletonCatalog,
   importSkeletonClipId,
+  importSkeletonGrid,
   importSkeletonTints,
 } from '@/features/editor/ui/editor/components/importSkeletonClip';
-import {
-  encodeImportSkeletonMask,
-  IMPORT_SKELETON_MASK_WIDTH,
-  importSkeletonMaskImage,
-} from '@/features/editor/ui/editor/components/importSkeletonMask';
 
-const x = (p: CanvasAnimationPrimitive, i: number) =>
-  p.samples[i]!.transform[4];
+/** A primitive's opacity at `timeMs`, as render-core interpolates it. */
+function opacityAt(p: CanvasAnimationPrimitive, timeMs: number): number {
+  const s = p.samples;
+  if (timeMs <= s[0]!.timeMs) return s[0]!.opacity;
+  for (let i = 1; i < s.length; i += 1) {
+    const a = s[i - 1]!;
+    const b = s[i]!;
+    if (timeMs <= b.timeMs)
+      return (
+        a.opacity +
+        ((b.opacity - a.opacity) * (timeMs - a.timeMs)) /
+          (b.timeMs - a.timeMs || 1)
+      );
+  }
+  return s.at(-1)!.opacity;
+}
 
-describe('import skeleton clips', () => {
-  it('encode for render-core: a tone and one soft sheen, no slices', () => {
+const centre = (p: CanvasAnimationPrimitive) => [
+  p.bounds[0] + p.bounds[2] / 2,
+  p.bounds[1] + p.bounds[3] / 2,
+];
+
+describe('import skeleton tiles', () => {
+  it('encode for render-core, as tiles only, within its primitive limit', () => {
     for (const clip of importSkeletonCatalog.clips) {
       expect(
-        encodeAnimationClip(clip, (id) => {
-          const image = importSkeletonCatalog.images.find((i) => i.id === id)!;
-          return { ...image, assetId: 1 };
-        }).byteLength,
+        encodeAnimationClip(clip, () => undefined as never).byteLength,
       ).toBeGreaterThan(0);
-      expect(clip.primitives.map((p) => p.kind)).toEqual([
-        'roundedRect',
-        'mask',
-      ]);
+      expect(clip.primitives.length).toBeLessThanOrEqual(
+        ANIMATION_MAX_PRIMITIVES,
+      );
+      expect(new Set(clip.primitives.map((p) => p.kind))).toEqual(
+        new Set(['roundedRect']),
+      );
       expect(clip.loop).toBe(true);
-      expect(clip.introDurationMs).toBe(IMPORT_SKELETON_FADE_MS);
-      expect(clip.durationMs).toBe(
-        IMPORT_SKELETON_SWEEP_MS + IMPORT_SKELETON_PAUSE_MS,
-      );
+      expect(clip.introDurationMs).toBe(IMPORT_SKELETON_LOOP_MS);
+      expect(clip.durationMs).toBe(IMPORT_SKELETON_LOOP_MS);
     }
   });
 
-  it('fades the tone in, eased, and holds it', () => {
-    const [tone] = importSkeletonCatalog.clips[0]!.primitives;
-    const opacities = tone!.samples.map((s) => s.opacity);
-    expect(opacities[0]).toBe(0);
-    expect(opacities.at(-1)).toBe(1);
-    expect(tone!.samples.at(-1)!.timeMs).toBe(IMPORT_SKELETON_FADE_MS);
-    // Ease out: most of the fade lands early, and never steps back.
-    expect(opacities[Math.floor(opacities.length / 2)]!).toBeGreaterThan(0.8);
-    opacities.forEach((o, i) =>
-      expect(o).toBeGreaterThanOrEqual(opacities[i - 1] ?? 0),
+  it('lays roughly square tiles out for any frame proportion', () => {
+    for (const aspect of [0.25, 0.5, 1, 2, 4, 8, 16]) {
+      const { cols, rows } = importSkeletonGrid(aspect);
+      expect(cols * rows).toBeLessThanOrEqual(240);
+      const tileAspect = (aspect * cols) / rows;
+      expect(tileAspect).toBeGreaterThan(0.5);
+      expect(tileAspect).toBeLessThan(2);
+    }
+  });
+
+  it('starts empty and fills from the middle out', () => {
+    const clip = importSkeletonCatalog.clips[2]!;
+    for (const tile of clip.primitives) expect(opacityAt(tile, 0)).toBe(0);
+    const byDistance = [...clip.primitives].sort((a, b) => {
+      const [ax, ay] = centre(a);
+      const [bx, by] = centre(b);
+      return Math.hypot(ax - 50, ay - 50) - Math.hypot(bx - 50, by - 50);
+    });
+    const firstFull = (p: CanvasAnimationPrimitive) =>
+      p.samples.find((s) => s.opacity === 1)!.timeMs;
+    expect(firstFull(byDistance[0]!)).toBeLessThan(
+      firstFull(byDistance.at(-1)!),
     );
+    // Every tile is in place once the spread and its fill-in are over.
+    const allIn = IMPORT_SKELETON_SPREAD_MS + IMPORT_SKELETON_TILE_IN_MS;
+    expect(allIn).toBeLessThan(IMPORT_SKELETON_TILE_HOLD_MS);
+    for (const tile of clip.primitives)
+      expect(opacityAt(tile, allIn + 1)).toBeCloseTo(1);
   });
 
-  it('sweeps the sheen across once per loop, eased in and out, then rests off the frame', () => {
+  it('loops without a jump: the loop ends where it begins', () => {
+    for (const clip of importSkeletonCatalog.clips)
+      for (const tile of clip.primitives) {
+        const loopStart = opacityAt(tile, IMPORT_SKELETON_LOOP_MS);
+        const loopEnd = opacityAt(tile, 2 * IMPORT_SKELETON_LOOP_MS);
+        expect(loopEnd).toBeCloseTo(loopStart, 5);
+        tile.samples.forEach((s, i) =>
+          expect(s.timeMs).toBeGreaterThanOrEqual(
+            tile.samples[i - 1]?.timeMs ?? 0,
+          ),
+        );
+      }
+  });
+
+  it('holds every tile still under reduced motion', () => {
     for (const clip of importSkeletonCatalog.clips) {
-      const sheen = clip.primitives[1]!;
-      const [, , band] = sheen.bounds;
-      const shear = sheen.samples[0]!.transform[2];
-      // Off the left edge through the fade-in…
-      expect(x(sheen, 0) + band).toBeLessThanOrEqual(0);
-      expect(sheen.samples[1]!.timeMs).toBe(IMPORT_SKELETON_FADE_MS);
-      expect(x(sheen, 1)).toBe(x(sheen, 0));
-      // …past the right edge, leaning, at the end of the sweep, where it rests.
-      const last = sheen.samples.at(-1)!;
-      expect(last.timeMs).toBeCloseTo(
-        IMPORT_SKELETON_FADE_MS + IMPORT_SKELETON_SWEEP_MS,
+      expect(clip.reducedMotion.primitives).toHaveLength(
+        clip.primitives.length,
       );
-      expect(last.transform[4] + shear * 100).toBeGreaterThanOrEqual(100);
-      // Slow at both ends, fastest in the middle, never backwards.
-      const steps = sheen.samples
-        .slice(1)
-        .map((s, i) => s.transform[4] - sheen.samples[i]!.transform[4])
-        .slice(1);
-      const mid = steps[Math.floor(steps.length / 2)]!;
-      expect(steps[0]!).toBeLessThan(mid / 10);
-      expect(steps.at(-1)!).toBeLessThan(mid / 10);
-      steps.forEach((step) => expect(step).toBeGreaterThanOrEqual(0));
-      // Baked at the catalog's rate, so linear interpolation stays smooth.
-      expect(
-        sheen.samples[2]!.timeMs - sheen.samples[1]!.timeMs,
-      ).toBeLessThanOrEqual(1000 / importSkeletonCatalog.sampleRateHz + 1e-6);
-    }
-  });
-
-  it('holds still under reduced motion: the tone alone', () => {
-    for (const clip of importSkeletonCatalog.clips) {
-      expect(clip.reducedMotion.primitives).toHaveLength(1);
-      const [tone] = clip.reducedMotion.primitives;
-      expect(tone!.kind).toBe('roundedRect');
-      expect(tone!.samples).toEqual([
-        { timeMs: 0, transform: [1, 0, 0, 1, 0, 0], opacity: 1 },
-      ]);
+      for (const tile of clip.reducedMotion.primitives)
+        expect(tile.samples).toEqual([
+          { timeMs: 0, transform: [1, 0, 0, 1, 0, 0], opacity: 1 },
+        ]);
     }
   });
 
@@ -101,48 +115,8 @@ describe('import skeleton clips', () => {
     expect(importSkeletonClipId(0, 0)).toBe('import-skeleton-2');
   });
 
-  it('tones the veil for a light or a dark canvas', () => {
-    // A faint cool shade, lifted back to the canvas by the sheen.
-    expect(importSkeletonTints('#fafafa')).toEqual([0x0f13200e, 0xffffffb3]);
-    // A faint lift, brightened a little more by the sheen.
-    expect(importSkeletonTints('#242424')).toEqual([0xffffff0f, 0xffffff14]);
-  });
-});
-
-describe('import skeleton sheen mask', () => {
-  it('is a valid PNG whose alpha rises and falls smoothly to zero at both edges', () => {
-    const png = encodeImportSkeletonMask();
-    expect(importSkeletonMaskImage.src).toBe(
-      `data:image/png;base64,${Buffer.from(png).toString('base64')}`,
-    );
-    const view = new DataView(png.buffer);
-    let offset = 8;
-    const chunks: { type: string; data: Uint8Array }[] = [];
-    while (offset < png.length) {
-      const length = view.getUint32(offset);
-      const type = String.fromCharCode(...png.subarray(offset + 4, offset + 8));
-      chunks.push({
-        type,
-        data: png.subarray(offset + 8, offset + 8 + length),
-      });
-      offset += 12 + length;
-    }
-    expect(chunks.map((c) => c.type)).toEqual(['IHDR', 'IDAT', 'IEND']);
-    const pixels = inflateSync(chunks[1]!.data);
-    const row = 1 + IMPORT_SKELETON_MASK_WIDTH * 4;
-    expect(pixels.length).toBe(row * importSkeletonMaskImage.height);
-    const alpha = Array.from(
-      { length: IMPORT_SKELETON_MASK_WIDTH },
-      (_, i) => pixels[1 + i * 4 + 3]!,
-    );
-    expect(alpha[0]).toBe(0);
-    expect(alpha.at(-1)).toBe(0);
-    expect(Math.max(...alpha)).toBe(255);
-    // No step anywhere wider than a couple of levels between neighbours.
-    alpha
-      .slice(1)
-      .forEach((a, i) =>
-        expect(Math.abs(a - alpha[i]!)).toBeLessThanOrEqual(4),
-      );
+  it('tones the tiles for a light or a dark canvas', () => {
+    expect(importSkeletonTints('#fafafa')).toEqual([0x0f132017]);
+    expect(importSkeletonTints('#242424')).toEqual([0xffffff1a]);
   });
 });
