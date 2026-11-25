@@ -1173,7 +1173,11 @@ impl RenderState {
             // deadline. If little remains, paint does a few tiles and returns
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
-            let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
+            // The compose and submit that follow paint are part of this frame:
+            // stop painting early enough for them to fit.
+            let paint_budget_ms = state
+                .compose_reserve
+                .paint_budget_ms(remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms()), budget_ms);
             let frame_type_result = if defer_direct_tile_raster {
                 // Direct modifier paint is the complete visible frame. Baking the
                 // committed tile cache at the same time cannot affect the pixels
@@ -1417,6 +1421,7 @@ impl RenderState {
         } else {
             VisibleRaster::BakeLevel
         };
+        let compose_start_ms = clock.now_ms();
         time_compose_passes(
             state,
             &instance_images,
@@ -1424,6 +1429,7 @@ impl RenderState {
             interacting,
             visible_ready,
         );
+        state.compose_reserve.observe(clock.now_ms() - compose_start_ms);
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
         // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
