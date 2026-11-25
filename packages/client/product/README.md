@@ -706,19 +706,21 @@ the revealed page becomes one undo step (deleting the frame cancels the import).
 `ImportSkeletonOverlay` draws a loading veil over every such frame through
 render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
 
-- **Tiles.** The frame fills in a grid of nearly square tiles, the way the
-  canvas bakes its own: 3–8 columns, up to 200 tiles, from one of 15 clips
-  drawn for frame proportions from 1:5 to about 20:1, 1.4× apart (the nearest
-  plays, stretched over the frame, with the same 0.4 %-of-width gap both
-  ways). The tiles light in rings shaped like the frame, so the fill meets
-  all four edges together: the middle ring first and the outermost 0.9 s
-  later. Within a ring the tiles start one after another, evenly spaced over
-  up to a further 0.7 s (less in the inner rings) in a fixed shuffled order,
-  so no part of a ring lights at once. Each tile only fades — in over
-  200 ms, held until 0.3 s, out over 0.5 s — and is never resized; at most
-  half of all tiles, and half of the tiles along the edges, are lit at once,
-  like the agent's loader, and the middle lights again, on a 1.85 s loop, as
-  the edges fade.
+- **Tiles.** The frame fills in a grid of nearly square tiles of about
+  150 world units, the way the canvas bakes its own, so tiles look alike on
+  every frame; only a frame that would need more than 240 of them gets
+  proportionally larger ones (render-core draws at most 256 primitives per
+  clip). Each frame's grid follows its own size, so the overlay builds the
+  clips of the frames shown and acquires them only once a frame needs one.
+  The tiles light in rings shaped like the frame, so the fill meets all four
+  edges together; each ring starts 225 ms after the one inside it, so the
+  wave moves at the same pace on every frame. Within a ring the tiles start
+  one after another, evenly spaced over up to a further 0.7 s (less in the
+  inner rings) in a fixed shuffled order. Each tile only fades — in over
+  200 ms, held until 0.3 s, out over 0.5 s — and is never resized. A new wave
+  leaves the middle every 1.3 s, before the last one reaches the edges, so
+  the middle never sits empty for long; at most half of all tiles, and of the
+  edge tiles, are lit at once, like the agent's loader.
 - **Colours.** The tiles' tint is translucent, so it sits on any canvas
   colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
   on a dark one white at 10 %. A change of theme or page background draws

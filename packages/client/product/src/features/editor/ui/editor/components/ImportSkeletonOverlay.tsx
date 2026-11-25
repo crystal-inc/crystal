@@ -1,4 +1,5 @@
 import { useMountEffect } from '@repo/shared/react';
+import type { CanvasAnimationInstance } from '@repo/renderer';
 import { createAgentCanvasAnimations } from '@/features/agent/ui/agentCanvasAnimations';
 import { createAgentCanvasGeometrySource } from '@/features/agent/ui/agentCanvasGeometry';
 import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
@@ -38,6 +39,24 @@ function ImportSkeletonVeil({ tints }: { tints: readonly number[] }) {
   const session = useCanvasSession();
   useMountEffect(() => {
     const geometry = createAgentCanvasGeometrySource(session);
+    // Each frame's grid follows its own size, so the catalog holds the clips
+    // of the frames shown; nothing is acquired until a frame needs one.
+    let clipIds = new Set<string>();
+    let animations: ReturnType<typeof createAgentCanvasAnimations> | undefined;
+    function publish(instances: readonly CanvasAnimationInstance[]) {
+      const needed = instances.map((instance) => instance.clipId);
+      if (needed.some((id) => !clipIds.has(id))) {
+        clipIds = new Set(needed);
+        animations?.dispose();
+        animations = createAgentCanvasAnimations(
+          () => session.getEngine()?.canvasAnimations,
+          undefined,
+          () => veil.refresh(),
+          importSkeletonCatalog([...clipIds]),
+        );
+      }
+      animations?.set(instances);
+    }
     const veil = createImportSkeletonVeil(
       {
         placeholderIds: () => pendingImports.placeholderIds(),
@@ -47,7 +66,7 @@ function ImportSkeletonVeil({ tints }: { tints: readonly number[] }) {
           session.getEngine()?.canvasAnimations?.supportsInstanceTransitions ===
           true,
         reducedMotion,
-        publish: (instances) => animations.set(instances),
+        publish,
         now: () => performance.now(),
         later(delayMs, refresh) {
           const timer = setTimeout(refresh, delayMs + 16);
@@ -55,12 +74,6 @@ function ImportSkeletonVeil({ tints }: { tints: readonly number[] }) {
         },
       },
       tints,
-    );
-    const animations = createAgentCanvasAnimations(
-      () => session.getEngine()?.canvasAnimations,
-      undefined,
-      veil.refresh,
-      importSkeletonCatalog,
     );
     const stops = [
       pendingImports.subscribe(veil.refresh),
@@ -71,7 +84,7 @@ function ImportSkeletonVeil({ tints }: { tints: readonly number[] }) {
     return () => {
       veil.dispose();
       for (const stop of stops) stop();
-      animations.dispose();
+      animations?.dispose();
     };
   });
   return null;
