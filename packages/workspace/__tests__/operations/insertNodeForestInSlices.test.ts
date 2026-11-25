@@ -112,9 +112,10 @@ describe('insertNodeForestInSlices', () => {
         .map((node) => node.id)
         .filter((id) => id !== 'empty'),
     );
-    // The first slice learns the commit's cost; every later one keeps it
-    // inside the budget, overshooting by one node at most, as adds do.
-    expect(slices[0]).toBeGreaterThan(8 + 1.5);
-    for (const ms of slices.slice(1)) expect(ms).toBeLessThanOrEqual(8 + 1.5);
+    // Before the commit's cost is known, a slice reserves what its adds cost;
+    // every slice keeps the commit inside the budget, overshooting by one
+    // node at most, as adds do.
+    expect(slices[0]).toBeGreaterThanOrEqual(8 / 2);
+    for (const ms of slices) expect(ms).toBeLessThanOrEqual(8 + 1.5);
   });
 });

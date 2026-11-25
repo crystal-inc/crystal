@@ -62,13 +62,15 @@ export async function insertNodeForestInSlices(
   let next = 0;
   // A slice's nodes are published after its adds return (the batch's shadow
   // rebuild, the transaction's observers): learnt per node from the slices
-  // before, and kept inside the budget with the adds.
+  // before, and kept inside the budget with the adds. Before the first one
+  // is measured, publishing a node is taken to cost what adding it did
+  // (measured on a 3.6k-node web capture: within a factor of 1.5 of it).
   let commitMsPerNode = -1;
   while (next < kept.length) {
     const started = performance.now();
     let added = 0;
     let addsEnded = started;
-    const reserve = Math.max(0, commitMsPerNode);
+    const known = commitMsPerNode >= 0;
     const slice = () =>
       scene.batchUpdate(() => {
         // At least one node per slice, so a slow node never stalls the loop.
@@ -77,7 +79,9 @@ export async function insertNodeForestInSlices(
           added += 1;
         } while (
           next < kept.length &&
-          performance.now() - started + added * reserve < slices.budgetMs
+          (known
+            ? performance.now() - started + added * commitMsPerNode
+            : 2 * (performance.now() - started)) < slices.budgetMs
         );
         addsEnded = performance.now();
       });
