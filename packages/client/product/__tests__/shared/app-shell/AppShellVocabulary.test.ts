@@ -232,33 +232,48 @@ describe('product-global AppShell vocabulary', () => {
       join(PRODUCT_ROOT, '../../../apps/web/src/main.tsx'),
     ]) {
       const sourceFile = parseTypeScript(file);
-      const toasterImport = sourceFile.statements.find(
-        (statement) =>
+      const toasterImports = sourceFile.statements.filter(
+        (statement): statement is ts.ImportDeclaration =>
           ts.isImportDeclaration(statement) &&
           ts.isStringLiteral(statement.moduleSpecifier) &&
           statement.moduleSpecifier.text === '@repo/ui-kit/feedback/Toaster',
       );
-      if (!toasterImport || !ts.isImportDeclaration(toasterImport)) continue;
+      if (toasterImports.length === 0) continue;
 
-      const localNames =
-        toasterImport.importClause?.namedBindings &&
-        ts.isNamedImports(toasterImport.importClause.namedBindings)
-          ? toasterImport.importClause.namedBindings.elements
-              .filter(
-                (element) =>
-                  (element.propertyName ?? element.name).text === symbol,
-              )
-              .map((element) => element.name.text)
-          : [];
-      if (localNames.length === 0) continue;
+      // A named binding says which export a file takes; a namespace or
+      // default binding does not, so it counts as taking every export.
+      const localNames: string[] = [];
+      const namespaceNames: string[] = [];
+      let takesEveryExport = false;
+      for (const declaration of toasterImports) {
+        const clause = declaration.importClause;
+        if (!clause) continue;
+        if (clause.name) takesEveryExport = true;
+        const bindings = clause.namedBindings;
+        if (bindings && ts.isNamespaceImport(bindings)) {
+          takesEveryExport = true;
+          namespaceNames.push(bindings.name.text);
+        } else if (bindings) {
+          for (const element of bindings.elements) {
+            if ((element.propertyName ?? element.name).text === symbol) {
+              localNames.push(element.name.text);
+            }
+          }
+        }
+      }
+      if (localNames.length === 0 && !takesEveryExport) continue;
       importers.push(relative(PRODUCT_ROOT, file));
 
       let renderCount = 0;
       function visit(node: ts.Node): void {
         if (
           (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
-          ts.isIdentifier(node.tagName) &&
-          localNames.includes(node.tagName.text)
+          ((ts.isIdentifier(node.tagName) &&
+            localNames.includes(node.tagName.text)) ||
+            (ts.isPropertyAccessExpression(node.tagName) &&
+              ts.isIdentifier(node.tagName.expression) &&
+              namespaceNames.includes(node.tagName.expression.text) &&
+              node.tagName.name.text === symbol))
         ) {
           renderCount += 1;
         }
