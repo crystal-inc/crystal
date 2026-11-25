@@ -1299,7 +1299,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         batch.nodeChanges,
         this.shadow,
         (id) => rawEngineParent(this.store, id),
-        (id) => this.nodeIndex.childSetSize(id) > 0,
+        (id) => this.nodeIndex.childSetOf(id),
         (id) => typeof this.readView.reset(id).get(SYS_TYPE) === 'string',
       )
     );
