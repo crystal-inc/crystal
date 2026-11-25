@@ -1,6 +1,7 @@
 import { WorkspaceDoc } from '@repo/workspace';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { LandingPort } from '@repo/renderer';
+import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import type { SceneTarget } from '@repo/engine/scene';
 import {
   attachSceneGraph,
@@ -65,6 +66,11 @@ export async function bootEditor(opts: {
    * the scene the way it meets a file being opened, not one built under it.
    */
   snapshot?: Parameters<typeof WorkspaceDoc.createEphemeralFromSnapshot>[0];
+  /**
+   * Give the counting host capabilities it lacks (a real text measurement
+   * core, say), so a profiling run measures work a stub would skip.
+   */
+  decorateHost?: (host: RenderCoreHost) => RenderCoreHost;
 }): Promise<BootedEditor> {
   const surface = installJsdomStubs({
     width: opts.width,
@@ -110,7 +116,9 @@ export async function bootEditor(opts: {
   }
   const detachScene = attachSceneGraph(page.sceneGraph);
 
-  const { host, counts, reset } = createRecordingHost();
+  const recording = createRecordingHost();
+  const { counts, reset } = recording;
+  const host = opts.decorateHost?.(recording.host) ?? recording.host;
   const session = createMainCanvasSession(doc, sessionScope.signal);
   const releaseSession = registerMainCanvasSession(
     createEditorSpace(),
