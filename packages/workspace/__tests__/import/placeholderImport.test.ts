@@ -93,8 +93,9 @@ describe('placeholder import', () => {
     await place(
       job,
       slices(async () => {
-        // The user moves the frame mid-write; the edit is not held back.
-        if (++turns !== 4) return;
+        // The user moves the frame mid-write (counted once both frames are
+        // placed); the edit is not held back.
+        if (job.placeholderIds().length < 2 || ++turns !== 4) return;
         await doc.atomic('Move', () =>
           graph.updateComponent(frame!, 'transform', { x: 700, y: 40 }),
         );

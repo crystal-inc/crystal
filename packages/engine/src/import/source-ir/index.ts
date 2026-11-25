@@ -8,6 +8,7 @@ export type {
 export {
   SOURCE_IMPORT_LIMITS,
   validateSourceIR,
+  validateSourceIRSteps,
   type SourceIRProblem,
   type SourceIRValidationResult,
   type DuplicateNodeIdProblem,
