@@ -109,4 +109,33 @@ describe('SpatialIndex', () => {
     index.remove('n150');
     expect(index.search(b(30 * 150, 1000, 1, 1))).toEqual([]);
   });
+
+  it.each([
+    [
+      'insertMany',
+      (index: SpatialIndex, e: [string, Bounds][]) => index.insertMany(e),
+    ],
+    [
+      'bulkLoad',
+      (index: SpatialIndex, e: [string, Bounds][]) => index.bulkLoad(e),
+    ],
+    [
+      'bulkLoadKeeping',
+      (index: SpatialIndex, e: [string, Bounds][]) => index.bulkLoadKeeping(e),
+    ],
+  ] as const)(
+    '%s keeps the last box of an id repeated in one call',
+    (_, load) => {
+      const index = new SpatialIndex();
+      load(index, [
+        ['a', b(0, 0, 10, 10)],
+        ['a', b(100, 100, 10, 10)],
+      ]);
+      expect(index.size).toBe(1);
+      expect(index.search(b(0, 0, 200, 200))).toEqual(['a']);
+      expect(index.search(b(0, 0, 10, 10))).toEqual([]);
+      index.remove('a');
+      expect(index.search(b(0, 0, 200, 200))).toEqual([]);
+    },
+  );
 });
