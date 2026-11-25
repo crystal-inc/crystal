@@ -337,7 +337,9 @@ export class Undo {
 
   /** Record one classified transaction's steps. */
   recordHistoryBatch(batch: HistoryBatch, kind: HistoryTransactionKind): void {
-    if (this.excluded.size > 0) batch = this.withoutExcluded(batch);
+    // A held action owns what it writes, kept out of everyone else's history.
+    if (this.excluded.size > 0 && kind !== 'held')
+      batch = this.withoutExcluded(batch);
     if (kind === 'history') {
       this.history.recordHistory(batch);
       return;

@@ -454,6 +454,34 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it.each([false, true])(
+    'never brings back content the user deleted while it loaded (with another node: %s)',
+    async (withOther) => {
+      const { doc, page, graph } = await open();
+      const job = await begin(doc, page.id);
+      const own = createNode('rect', {
+        transform: { x: -300, y: 0, width: 20, height: 20 },
+      });
+      await doc.atomic('Add', () => graph.addNode(own, null));
+      await place(job, slices());
+      // From the layers panel: the second root, still hidden.
+      await doc.atomic('Delete', () => {
+        graph.removeNode('set');
+        if (withOther) graph.removeNode(own.id);
+      });
+      expect([...job.reveal()!.values()]).toEqual(['page']);
+      while (doc.undo.history.undoDepth > 0) {
+        await doc.undo.undoAsync();
+        expect(graph.getNode('set')).toBeUndefined();
+      }
+      // The user's own node comes back with its action.
+      expect(graph.getNode(own.id)).toBeUndefined();
+      await doc.undo.redoAsync();
+      expect(graph.getNode(own.id)).toBeDefined();
+      await doc.destroy();
+    },
+  );
+
   it('keeps what the user dropped into the frame', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
