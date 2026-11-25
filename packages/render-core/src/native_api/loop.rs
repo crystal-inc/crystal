@@ -1120,7 +1120,9 @@ pub(crate) fn run_thread(
             },
         };
 
-        if let (Some(gate), Some(_)) = (&warmup, &next) {
+        // A message or a timeout wake (settle, parked-read deadline) may render;
+        // the next pass re-opens the gate once nothing is owed.
+        if let Some(gate) = &warmup {
             gate.set_idle(false);
         }
         match next {
