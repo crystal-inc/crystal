@@ -198,7 +198,10 @@ struct Waiting {
     sequence: u64,
     /// The collection that brought it in; the latest one is never trimmed.
     batch: u64,
+    /// When it arrived, or a frame last asked for it.
     since: std::time::Instant,
+    /// The trim epoch a frame last asked for it in; such a result is kept.
+    wanted: u64,
     done: Done,
 }
 
@@ -210,6 +213,8 @@ pub(crate) struct RasterPrep {
     done: HashMap<u32, Waiting>,
     sequence: u64,
     batch: u64,
+    /// Advances at every trim; results wanted since the last one are kept.
+    epoch: u64,
     /// The CPU decoded-raster budget finished results are held to.
     byte_limit: usize,
     unclaimed_ttl: std::time::Duration,
@@ -229,6 +234,7 @@ impl RasterPrep {
             done: HashMap::new(),
             sequence: 0,
             batch: 0,
+            epoch: 0,
             byte_limit: crate::budget::VramBudget::default().cpu_decoded_limit_bytes(),
             unclaimed_ttl: UNCLAIMED_TTL,
         }
@@ -253,22 +259,25 @@ impl RasterPrep {
     }
 
     /// Collect, then drop results unclaimed past their time, then the oldest
-    /// over the count or byte bound. The latest collection is kept whole: it is
-    /// no more than was in flight, and trimming it could starve its requests.
+    /// over the count or byte bound. The latest collection and results a frame
+    /// asked for since the last trim are kept: dropping them would re-decode.
     pub(super) fn trim(&mut self) {
         self.collect();
+        let epoch = self.epoch;
+        self.epoch += 1;
         if self.done.is_empty() {
             return;
         }
         let now = std::time::Instant::now();
         let (ttl, latest) = (self.unclaimed_ttl, self.batch);
+        let kept = |w: &Waiting| w.batch == latest || w.wanted == epoch;
         self.done
-            .retain(|_, w| w.batch == latest || now.duration_since(w.since) < ttl);
+            .retain(|_, w| kept(w) || now.duration_since(w.since) < ttl);
         let mut bytes: usize = self.done.values().map(|w| w.done.bytes()).sum();
         let mut oldest: Vec<(u64, u32, usize)> = self
             .done
             .iter()
-            .filter(|(_, w)| w.batch != latest)
+            .filter(|(_, w)| !kept(w))
             .map(|(&asset, w)| (w.sequence, asset, w.done.bytes()))
             .collect();
         oldest.sort_unstable();
@@ -297,17 +306,29 @@ impl RasterPrep {
                 self.in_flight.remove(&asset);
             }
             self.sequence += 1;
-            let waiting = Waiting { sequence: self.sequence, batch: self.batch, since, done };
+            let waiting = Waiting {
+                sequence: self.sequence,
+                batch: self.batch,
+                since,
+                wanted: u64::MAX,
+                done,
+            };
             self.done.insert(asset, waiting);
         }
     }
 
-    /// Whether a finished preparation for `asset`'s current registration waits.
+    /// Whether a finished preparation for `asset`'s current registration
+    /// waits. A result asked for is kept until the next trim's claim chance.
     pub(super) fn finished(&mut self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
-        self.trim();
-        self.done
-            .get(&asset)
-            .is_some_and(|w| Arc::ptr_eq(&w.done.registration, registration))
+        self.collect();
+        let (epoch, now) = (self.epoch, std::time::Instant::now());
+        self.done.get_mut(&asset).is_some_and(|w| {
+            let current = Arc::ptr_eq(&w.done.registration, registration);
+            if current {
+                (w.wanted, w.since) = (epoch, now);
+            }
+            current
+        })
     }
 
     /// Wait until nothing is in flight, or `timeout` passes.
@@ -334,7 +355,7 @@ impl RasterPrep {
         source: Option<&Image>,
         target: Target,
     ) -> Prepared {
-        self.trim();
+        self.collect();
         if let Some(Waiting { done, .. }) = self.done.remove(&asset) {
             if Arc::ptr_eq(&done.registration, registration) {
                 if done.failed {
@@ -671,6 +692,28 @@ mod tests {
 
         prep.forget(2);
         assert!(prep.done.is_empty(), "a re-registered or removed asset drops its result");
+    }
+
+    #[test]
+    fn a_result_a_frame_asked_for_survives_until_it_is_claimed() {
+        let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 9))));
+        let decoded = decode(&reg).unwrap();
+        let target = Target::Exact { size: (32, 32), mips: false };
+        let mut prep = RasterPrep::new();
+        prep.set_byte_limit(0);
+        prep.unclaimed_ttl = std::time::Duration::ZERO;
+        let _ = prep.request(1, &reg, Some(&decoded), target);
+        assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
+        assert!(prep.finished(1, &reg));
+        // Another job lands, and frame housekeeping trims, before the claim.
+        let _ = prep.request(2, &reg, Some(&decoded), target);
+        assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
+        prep.trim();
+        assert!(
+            matches!(prep.request(1, &reg, Some(&decoded), target), Prepared::Ready { .. }),
+            "a wanted result is claimed, not re-decoded"
+        );
+        assert!(prep.in_flight.is_empty());
     }
 
     #[test]
