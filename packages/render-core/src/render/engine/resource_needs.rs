@@ -132,6 +132,8 @@ struct Key {
 }
 
 pub(super) struct ImageNeed {
+    /// The indexed root whose discovery found it.
+    pub root: u32,
     pub asset: u32,
     pub fit: ImageFit,
     pub width: f32,
@@ -170,6 +172,15 @@ pub(super) struct ResourceNeeds {
     pub text_candidates: Option<std::sync::Arc<TextCandidates>>,
     roots: Vec<u32>,
     visible_roots: HashSet<u32>,
+    /// The roots the current walk visits: `roots` not already discovered.
+    walk_roots: Vec<u32>,
+    /// Roots whose discovery finished under the current raster inputs. A camera
+    /// move keeps what they found instead of walking them again.
+    discovered: HashSet<u32>,
+    /// The root the walk is inside, finished once the walk leaves it.
+    walking_root: Option<u32>,
+    /// Variants found per root, so a kept root keeps its variants.
+    root_variants: HashMap<u32, HashSet<u32>>,
     walk: Option<EffectiveOccurrenceResourceWalk>,
     pending: Option<PendingNode>,
     pub images: Vec<ImageNeed>,
@@ -189,6 +200,31 @@ pub(super) struct ResourceNeeds {
 }
 
 impl ResourceNeeds {
+    /// Begin discovery over `roots`, walking only those not yet discovered.
+    fn start_walk(&mut self, roots: Vec<u32>, visible_roots: HashSet<u32>) {
+        self.walk_roots = roots
+            .iter()
+            .copied()
+            .filter(|root| !self.discovered.contains(root))
+            .collect();
+        self.roots = roots;
+        self.visible_roots = visible_roots;
+        self.walking_root = None;
+        self.pending = None;
+        self.walk = Some(EffectiveOccurrenceResourceWalk::for_indexed_roots());
+        self.complete = false;
+        self.failed = false;
+    }
+
+    /// The walk reached a node of `root`; the root it was inside is finished.
+    fn enter_root(&mut self, root: u32) {
+        if self.walking_root != Some(root) {
+            if let Some(done) = self.walking_root.replace(root) {
+                self.discovered.insert(done);
+            }
+        }
+    }
+
     /// Positively observed image identities of current selected roots. Supported
     /// modifiers change geometry, not image identities; source changes reset
     /// these observations before discovery. Historical users are not proof.
@@ -371,26 +407,37 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 && old.modifiers == key.modifiers
                 && old.modifier_mode == key.modifier_mode
         });
-        if direct_translation
-            || !same_raster_inputs
-            || needs.key.as_ref().is_none_or(|old| old.grid != key.grid)
-            || roots != needs.roots
-            || visible_roots != needs.visible_roots
-        {
+        let same_inputs = !direct_translation
+            && same_raster_inputs
+            && needs.key.as_ref().is_some_and(|old| old.grid == key.grid);
+        if !same_inputs {
+            // What any root discovered may have changed: discover them all.
             needs.text.restart(
                 &state.pool,
                 raster_modifiers,
                 &mut state.text_override_layout,
                 !same_raster_inputs,
             );
-            needs.roots = roots;
-            needs.visible_roots = visible_roots;
+            needs.discovered.clear();
+            needs.root_variants.clear();
             needs.images.clear();
             needs.variants.clear();
-            needs.pending = None;
-            needs.walk = Some(EffectiveOccurrenceResourceWalk::for_indexed_roots());
-            needs.complete = false;
-            needs.failed = false;
+            needs.start_walk(roots, visible_roots);
+        } else if roots != needs.roots || visible_roots != needs.visible_roots {
+            // Only the camera moved. A root already discovered under these same
+            // inputs found exactly what it would find again: keep its images,
+            // variants and text, and walk only the roots that are new.
+            let current: HashSet<u32> = roots.iter().copied().collect();
+            needs.discovered.retain(|root| current.contains(root));
+            let kept = &needs.discovered;
+            needs.text.restart_keeping(kept);
+            needs.root_variants.retain(|root, _| kept.contains(root));
+            needs.images.retain(|need| kept.contains(&need.root));
+            for need in &mut needs.images {
+                need.visible = visible_roots.contains(&need.root);
+            }
+            needs.variants = needs.root_variants.values().flatten().copied().collect();
+            needs.start_walk(roots, visible_roots);
         }
         needs.key = Some(key);
     }
@@ -406,16 +453,22 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         crate::diagnostics::functions::Function::ResourceWalk,
     );
     let mut newly_observed_roots = HashSet::new();
+    let mut steps = 0u32;
     for step in 0..super::resource_text::discovery_limit() {
         if step > 0 && step % 32 == 0 && clock.now_ms() >= deadline {
             break;
         }
+        if needs.pending.is_none() && needs.walk.is_none() {
+            break;
+        }
+        steps += 1;
         if let Some(mut pending) = needs.pending.take() {
             if !pending.images_complete {
                 match pending.images.advance(&pending.resources, &state.pool) {
                     Some(image) => {
                         if let Some(image) = image {
                             needs.images.push(ImageNeed {
+                                root: pending.root,
                                 asset: image.asset_id,
                                 fit: image.fit,
                                 width: pending.width,
@@ -493,11 +546,17 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         let Some(walk) = needs.walk.as_mut() else {
             break;
         };
-        match walk.advance_with_modifiers(&state.pool, &needs.roots, Some(raster_modifiers)) {
+        match walk.advance_with_modifiers(&state.pool, &needs.walk_roots, Some(raster_modifiers)) {
             Ok(EffectiveOccurrenceResourceStep::Inspected) => {}
             Ok(EffectiveOccurrenceResourceStep::Node(node)) => {
+                needs.enter_root(node.root_id);
                 if let Some(variant) = node.occurrence.variant {
                     needs.variants.insert(variant);
+                    needs
+                        .root_variants
+                        .entry(node.root_id)
+                        .or_default()
+                        .insert(variant);
                 }
                 // Instance appearance is applied to its variant root, not drawn
                 // as an additional body on the instance itself.
@@ -562,6 +621,9 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 }
                 needs.complete = true;
                 needs.walk = None;
+                needs.walking_root = None;
+                let walked = std::mem::take(&mut needs.walk_roots);
+                needs.discovered.extend(walked);
             }
             Err(_) => {
                 needs.failed = true;
@@ -569,6 +631,9 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             }
         }
     }
+    crate::metrics::with_metrics(|m| {
+        m.resource_discovery_steps = m.resource_discovery_steps.saturating_add(steps)
+    });
     state.resource_needs = needs;
     if !newly_observed_roots.is_empty() {
         invalidate_resource_roots(state, newly_observed_roots.into_iter().collect());
@@ -688,6 +753,77 @@ mod tests {
         state.set_viewport(10_000., 0., 1., 256., 128., 1.);
         prepare_resource_needs(&mut state, &clock, f64::MAX);
         assert!(state.resource_needs.images.is_empty());
+    }
+
+    #[test]
+    fn a_camera_move_discovers_only_the_roots_it_brings_in() {
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
+        let mut state = RenderState::new(ctx, screen, Viewport {
+            surface_w: 256., surface_h: 128., ..Default::default()
+        });
+        // An instance of a variant holding an image, and plain images, side by
+        // side along x: panning changes which of them are visible.
+        state.pool.upsert(Shape {
+            id: 500, parent: ROOT_PARENT, kind: Kind::Frame,
+            x: 0., y: 2000., w: 20., h: 20., ..Default::default()
+        });
+        state.pool.upsert(Shape {
+            id: 501, parent: 500, kind: Kind::Image, x: 0., y: 0., w: 20., h: 20.,
+            image: Some(ImageRef { asset_id: 900, ..Default::default() }),
+            ..Default::default()
+        });
+        for i in 0..24u32 {
+            let x = i as f32 * 40.;
+            if i % 4 == 0 {
+                state.pool.upsert(Shape {
+                    id: 100 + i, parent: ROOT_PARENT, kind: Kind::Instance,
+                    x, y: 30., w: 20., h: 20., instance_variant: Some(500),
+                    ..Default::default()
+                });
+            } else {
+                state.pool.upsert(Shape {
+                    id: 100 + i, parent: ROOT_PARENT, kind: Kind::Image,
+                    x, y: 30., w: 20., h: 20.,
+                    image: Some(ImageRef { asset_id: 1 + i, ..Default::default() }),
+                    ..Default::default()
+                });
+            }
+        }
+        super::super::tiles::reindex_grid(&mut state);
+        let clock = InstantClock::new();
+        let steps = |state: &mut RenderState, x: f32| {
+            state.set_viewport(x, 0., 1., 256., 128., 1.);
+            crate::metrics::reset_frame_metrics();
+            prepare_resource_needs(state, &clock, f64::MAX);
+            assert!(state.resource_needs.complete);
+            crate::metrics::frame_metrics().resource_discovery_steps
+        };
+        let first = steps(&mut state, 0.);
+        let roots = state.resource_needs.roots.clone();
+        let images: HashSet<_> = state.resource_needs.images.iter().map(|n| n.asset).collect();
+        assert!(first as usize > roots.len(), "the first plan walks every root");
+        // Small pans: the visible roots change, the roots do not.
+        let mut visible_changed = false;
+        for x in [-300., -600., -300., 0.] {
+            let before = state.resource_needs.visible_roots.clone();
+            let taken = steps(&mut state, x);
+            visible_changed |= before != state.resource_needs.visible_roots;
+            assert_eq!(state.resource_needs.roots.len(), roots.len());
+            assert!(taken <= 1, "a pan over discovered roots walks none of them ({taken} steps)");
+            let now: HashSet<_> = state.resource_needs.images.iter().map(|n| n.asset).collect();
+            assert_eq!(now, images, "kept roots keep their images");
+            for need in &state.resource_needs.images {
+                assert_eq!(need.visible, state.resource_needs.visible_roots.contains(&need.root));
+            }
+            assert!(state.resource_needs.variants.contains(&500));
+        }
+        assert!(visible_changed, "the pans must move roots across the visible range");
+        // A scene edit invalidates what was discovered: everything is walked again.
+        let mut moved = state.pool.get(101).unwrap().clone();
+        moved.y += 1.;
+        state.pool.upsert(moved);
+        super::super::tiles::reindex_grid(&mut state);
+        assert!(steps(&mut state, 0.) as usize > roots.len());
     }
 
     #[test]

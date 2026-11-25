@@ -16,6 +16,8 @@
 //! copy), so the page carries the text a web import does.
 //! `REVEAL_WEB=1` puts every row in a frame with a background image, and
 //! `REVEAL_ROOT_IMAGE=1` gives the page itself one, as web imports do.
+//! `REVEAL_DEPTH=d` nests each card's content `d` frames deep, and
+//! `REVEAL_INSTANCES=n` makes every `n`th card an instance of one component.
 //! `REVEAL_ZOOM_ONLY=1` replaces the script with a continuous zoom in and out.
 //! `REVEAL_WARMUP=1` first runs the idle pipeline warm-up to completion on its
 //! own thread and context, as the native host does once the canvas is idle.
@@ -205,6 +207,104 @@ fn shown(class: &str) -> u8 {
     }
 }
 
+/// Id of the component instances draw (`REVEAL_INSTANCES`).
+const VARIANT: u32 = 900_000;
+
+/// `REVEAL_INSTANCES=n` makes every `n`th card an instance of one component.
+fn instance_every() -> Option<u32> {
+    std::env::var("REVEAL_INSTANCES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&n| n > 0)
+}
+
+/// `REVEAL_DEPTH=d` nests every card's content `d` frames deep.
+fn card_depth() -> u32 {
+    std::env::var("REVEAL_DEPTH")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+/// One card at `(x, y)` in `parent`: its content nested `card_depth()` frames
+/// deep, then a shadowed panel, an image of `asset` and the text. Returns the
+/// nodes written.
+fn card(buf: &mut Vec<u8>, id: &mut u32, mut parent: u32, mut x: f32, mut y: f32, asset: u32) -> u32 {
+    let mut count = 0;
+    for _ in 0..card_depth() {
+        upsert(
+            buf,
+            &core(*id, parent, KIND_FRAME, x, y, CARD_W, CARD_H, 0, shown("card")),
+            &[],
+        );
+        parent = *id;
+        (x, y) = (0., 0.);
+        *id += 1;
+        count += 1;
+    }
+    let mut s = fills(0xffffffff);
+    s.extend(effect(EFFECT_DROP_SHADOW, 0x00000040, (0., 12.), 32.));
+    upsert(
+        buf,
+        &core(
+            *id,
+            parent,
+            KIND_RECT,
+            x,
+            y,
+            CARD_W,
+            CARD_H,
+            SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+            shown("card"),
+        ),
+        &s,
+    );
+    *id += 1;
+    upsert(
+        buf,
+        &core(
+            *id,
+            parent,
+            KIND_IMAGE,
+            x + 20.,
+            y + 20.,
+            CARD_W - 40.,
+            260.,
+            SECTION_BIT_IMAGE,
+            shown("image"),
+        ),
+        &image_section(asset),
+    );
+    *id += 1;
+    count += 2;
+    for t in 0..text_per_card() {
+        let (size, copy) = if t == 0 {
+            (22., "Northwind field notes")
+        } else {
+            (14., "Hand-picked stays along the coast, with tide tables, ferry times and a short walk to every trailhead from the harbour.")
+        };
+        let ty = y + 290. + t as f32 * 4.;
+        upsert(
+            buf,
+            &core(
+                *id,
+                parent,
+                KIND_TEXT,
+                x + 20.,
+                ty.min(y + CARD_H - 24.),
+                CARD_W - 40.,
+                60.,
+                SECTION_BIT_TEXT,
+                shown("text"),
+            ),
+            &text_fixture::solid_text_section(copy, 1, size, 0x202024ff, 1),
+        );
+        *id += 1;
+        count += 1;
+    }
+    count
+}
+
 fn scene() -> Vec<u8> {
     let mut buf = Vec::new();
     let mut count = 0;
@@ -246,66 +346,26 @@ fn scene() -> Vec<u8> {
             }
             y -= band_y;
         }
-        let parent = band;
-        let mut s = fills(0xffffffff);
-        s.extend(effect(EFFECT_DROP_SHADOW, 0x00000040, (0., 12.), 32.));
-        upsert(
-            &mut buf,
-            &core(
+        let instanced = instance_every().is_some_and(|n| i % n == 0);
+        if instanced {
+            // A component instance standing where the card would be.
+            let mut c = core(
                 id,
-                parent,
-                KIND_RECT,
+                band,
+                KIND_INSTANCE,
                 x,
                 y,
                 CARD_W,
                 CARD_H,
-                SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+                0,
                 shown("card"),
-            ),
-            &s,
-        );
-        id += 1;
-        upsert(
-            &mut buf,
-            &core(
-                id,
-                parent,
-                KIND_IMAGE,
-                x + 20.,
-                y + 20.,
-                CARD_W - 40.,
-                260.,
-                SECTION_BIT_IMAGE,
-                shown("image"),
-            ),
-            &image_section(1000 + i),
-        );
-        id += 1;
-        count += 2;
-        for t in 0..text_per_card() {
-            let (size, copy) = if t == 0 {
-                (22., "Northwind field notes")
-            } else {
-                (14., "Hand-picked stays along the coast, with tide tables, ferry times and a short walk to every trailhead from the harbour.")
-            };
-            let ty = y + 290. + t as f32 * 4.;
-            upsert(
-                &mut buf,
-                &core(
-                    id,
-                    parent,
-                    KIND_TEXT,
-                    x + 20.,
-                    ty.min(y + CARD_H - 24.),
-                    CARD_W - 40.,
-                    60.,
-                    SECTION_BIT_TEXT,
-                    shown("text"),
-                ),
-                &text_fixture::solid_text_section(copy, 1, size, 0x202024ff, 1),
             );
+            c[OFFSET__RESERVED..OFFSET__RESERVED + 4].copy_from_slice(&VARIANT.to_le_bytes());
+            upsert(&mut buf, &c, &[]);
             id += 1;
             count += 1;
+        } else {
+            count += card(&mut buf, &mut id, band, x, y, 1000 + i);
         }
         if i % 9 == 4 {
             let mut s = fills(0x7c5bf5aa);
@@ -328,6 +388,17 @@ fn scene() -> Vec<u8> {
             id += 1;
             count += 1;
         }
+    }
+    if instance_every().is_some() {
+        // The component the instances draw, beside the page as a web import
+        // places its component sets.
+        upsert(
+            &mut buf,
+            &core(VARIANT, 0, KIND_FRAME, 1600., 0., CARD_W, CARD_H, 0, CORE_FLAG_VISIBLE),
+            &[],
+        );
+        let mut variant_id = VARIANT + 1;
+        count += 1 + card(&mut buf, &mut variant_id, VARIANT, 0., 0., 1000);
     }
     let mut s = fills(0xffffff99);
     s.extend(effect(EFFECT_BACKGROUND_BLUR, 0, (0., 0.), 40.));
@@ -440,6 +511,7 @@ struct Rec {
     full: bool,
     decode: f64,
     text: f64,
+    steps: u32,
     tile_paint: f64,
     upgrade: f64,
     compose: f64,
@@ -641,6 +713,7 @@ fn measure(k: f32) {
             full: ft == FrameType::Full,
             decode: ms(m.decode_us),
             text: ms(m.text_layout_us + m.override_text_us),
+            steps: m.resource_discovery_steps,
             tile_paint: ms(m.tile_paint_us),
             upgrade: ms(m.asset_upgrade_us),
             compose: ms(m.blit_visible_us + m.blit_chrome_us + m.flush_submit_us),
@@ -669,8 +742,8 @@ fn measure(k: f32) {
     if std::env::var("REVEAL_FRAMES").is_ok() {
         for (n, r) in recs.iter().enumerate() {
             eprintln!(
-                "{n:4} {:9} wall={:7.1} full={} decode={:5.1} text={:5.1} tile={:6.1} upgrade={:5.1} compose={:4.1} painted={:3} pending={:3} rebakes={:3} uploads={} decodes={} blank={}",
-                r.phase, r.wall_ms, r.full as u8, r.decode, r.text, r.tile_paint, r.upgrade, r.compose, r.painted, r.pending, r.rebakes, r.uploads, r.decodes, r.blank
+                "{n:4} {:9} wall={:7.1} full={} decode={:5.1} steps={:5} text={:5.1} tile={:6.1} upgrade={:5.1} compose={:4.1} painted={:3} pending={:3} rebakes={:3} uploads={} decodes={} blank={}",
+                r.phase, r.wall_ms, r.full as u8, r.decode, r.steps, r.text, r.tile_paint, r.upgrade, r.compose, r.painted, r.pending, r.rebakes, r.uploads, r.decodes, r.blank
             );
         }
     }
@@ -698,7 +771,7 @@ fn measure(k: f32) {
     }
     let sum = |f: fn(&Rec) -> f64| recs.iter().map(f).sum::<f64>();
     eprintln!(
-        "encoded={encoded} register_ms={register_ms:.0} frames={} max={:.1} p95={:.1} over16.7={} settled_ms={settled_at:?} total_ms={total_ms:.0} sum_decode={:.0} sum_tile={:.0} sum_upgrade={:.0} uploads={} decodes={} rebakes={}",
+        "encoded={encoded} register_ms={register_ms:.0} frames={} max={:.1} p95={:.1} over16.7={} settled_ms={settled_at:?} total_ms={total_ms:.0} sum_decode={:.0} sum_tile={:.0} sum_upgrade={:.0} uploads={} decodes={} rebakes={} discovery_steps={}",
         recs.len(),
         percentile(&walls, 1.),
         percentile(&walls, 0.95),
@@ -709,6 +782,7 @@ fn measure(k: f32) {
         recs.iter().map(|r| r.uploads).sum::<u32>(),
         recs.iter().map(|r| r.decodes).sum::<u32>(),
         recs.iter().map(|r| r.rebakes).sum::<u32>(),
+        recs.iter().map(|r| r.steps).sum::<u32>(),
     );
     // Settled pixels: a coarse hash of the whole surface, after the loop has
     // had every chance to finish what it owes.
