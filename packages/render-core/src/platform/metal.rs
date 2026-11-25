@@ -87,6 +87,53 @@ pub fn offscreen_surface(
     )
 }
 
+/// Run the idle pipeline warm-up (`render::pipeline_warmup`) on a context of
+/// its own over the system-default device — the device every host here uses —
+/// on a new low-priority thread. Returns `false` when this process already ran
+/// (or is running) the pass, or the thread could not start; the gate then
+/// simply never gets a reader.
+pub fn spawn_pipeline_warmup(
+    gate: std::sync::Arc<crate::render::pipeline_warmup::WarmupGate>,
+) -> bool {
+    use crate::render::pipeline_warmup::{self, WarmupOutcome, PROCESS_WARMUP};
+    if !PROCESS_WARMUP.claim() {
+        return false;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("render-core-pipeline-warmup".to_string())
+        .spawn(move || {
+            mark_utility_thread();
+            let report = pipeline_warmup::run(&gate, || {
+                let mut skia = make_context()?.skia;
+                let screen = layer_screen_surface(
+                    &mut skia,
+                    pipeline_warmup::SCREEN_W,
+                    pipeline_warmup::SCREEN_H,
+                )?;
+                Some((skia, screen))
+            });
+            PROCESS_WARMUP.finish(report.outcome.unwrap_or(WarmupOutcome::Cancelled));
+        });
+    if spawned.is_err() {
+        PROCESS_WARMUP.finish(WarmupOutcome::Cancelled);
+        return false;
+    }
+    true
+}
+
+/// `QOS_CLASS_UTILITY`: below anything drawing on screen, so the warm-up and
+/// the shader compiles it requests yield to the canvas under contention.
+fn mark_utility_thread() {
+    extern "C" {
+        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    const QOS_CLASS_UTILITY: u32 = 0x11;
+    // SAFETY: sets the calling thread's own QoS; no pointers involved.
+    unsafe {
+        pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    }
+}
+
 /// Build the resize factory for a visible layer. The screen allocation and
 /// drawable dimensions belong to the same render-thread resize transaction.
 pub fn layer_surface_resize(
@@ -677,6 +724,13 @@ impl crate::native_api::FrameTarget for LayerTarget {
 
     fn initialize_renderer(&mut self, state: &mut crate::render::RenderState) {
         configure_renderer(state, self.queue.clone());
+    }
+
+    fn start_pipeline_warmup(
+        &mut self,
+        gate: std::sync::Arc<crate::render::pipeline_warmup::WarmupGate>,
+    ) -> bool {
+        spawn_pipeline_warmup(gate)
     }
 
     fn begin_frame(

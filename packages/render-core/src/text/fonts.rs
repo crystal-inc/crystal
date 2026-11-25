@@ -501,7 +501,7 @@ impl FontStore {
     /// non-bundled subsets from its font providers on demand.
     pub fn with_bundled() -> Self {
         let mut store = Self::new();
-        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let inter = BUNDLED_INTER;
         store.register(inter, "inter-400-normal", FontFlags::default());
         store.register(inter, "inter-700-normal", FontFlags::default());
         store.register(inter, "inter-400-italic", FontFlags::default());
@@ -583,6 +583,10 @@ pub fn font_style(weight: i32, italic: bool) -> FontStyle {
         },
     )
 }
+
+/// The bundled Inter regular face, shared by the font store and the idle
+/// pipeline warm-up.
+pub(crate) const BUNDLED_INTER: &[u8] = include_bytes!("text_fonts/Inter-Regular.ttf");
 
 #[cfg(test)]
 mod tests {
