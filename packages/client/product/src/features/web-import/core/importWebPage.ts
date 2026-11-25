@@ -9,6 +9,7 @@
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
+import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
@@ -153,6 +154,8 @@ export async function importWebPage(
   // The capture's answer is large: it is taken undecoded (or, from a device,
   // unchecked) and parsed with the conversion, off this thread.
   const target = normalizeImportUrl(url);
+  // The worker loads while the page is captured.
+  prepareBackgroundTasks();
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
   await deps.beforeRegister?.();

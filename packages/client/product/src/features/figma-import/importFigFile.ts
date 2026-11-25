@@ -1,4 +1,5 @@
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
+import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import { FigImportError } from './FigImportError';
 /**
@@ -61,6 +62,8 @@ export async function importFigFile(
   file: File,
   options: ImportFigFileOptions,
 ): Promise<FigmaImportResult> {
+  // The worker loads while the input is read or captured.
+  prepareBackgroundTasks();
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   // Parse, tree, library and conversion are pure up to the IR: they run in

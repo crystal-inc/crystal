@@ -1,4 +1,5 @@
 import type { SourceImportIR } from '@repo/engine/import';
+import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
 import type {
   BrowserCaptureRequest,
@@ -42,6 +43,8 @@ export async function captureFromBrowser(
   target: CaptureTarget,
   pane: { width: number; height: number; pixelRatio: number },
 ): Promise<BrowserCaptureOutcome> {
+  // The worker loads while the page is captured.
+  prepareBackgroundTasks();
   if (!host.capturePage) return { ok: false, message: UNAVAILABLE };
   const request = browserCaptureRequest(state, target, pane);
   if (!request.ok) return request;

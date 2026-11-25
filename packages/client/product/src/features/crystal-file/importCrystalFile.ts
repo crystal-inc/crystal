@@ -1,4 +1,5 @@
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
+import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import {
   applyAssetRestore,
@@ -52,6 +53,8 @@ export async function importCrystalFile(
   file: File,
   options: ImportCrystalFileOptions,
 ): Promise<CrystalImportResult> {
+  // The worker loads while the input is read or captured.
+  prepareBackgroundTasks();
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   // Refused before it is read: `unpack` would reject it anyway, after the whole file sat in memory.

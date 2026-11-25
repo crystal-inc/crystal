@@ -1,4 +1,5 @@
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
+import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import { PenpotImportError } from './PenpotImportError';
 import type { ImportWarning } from '@repo/engine/import';
@@ -39,6 +40,8 @@ export async function importPenpotFile(
   file: File,
   options: ImportPenpotFileOptions,
 ): Promise<PenpotImportResult> {
+  // The worker loads while the input is read or captured.
+  prepareBackgroundTasks();
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   // The archive is read in the background; the conversion measures text with
