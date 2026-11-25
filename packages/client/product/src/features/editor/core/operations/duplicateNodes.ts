@@ -1,10 +1,13 @@
-import type {
-  DuplicateNodesInput,
-  OperationResult,
+import {
+  runStepsInSlices,
+  writeInSlices,
+  type DuplicateNodesInput,
+  type OperationResult,
+  type WriteSlices,
 } from '@repo/workspace/operations';
 import {
   insertionPointsAfter,
-  prepareDuplicateForest,
+  prepareDuplicateForestSteps,
   type DuplicateForestFailure,
   type DuplicateForestPlacement,
   type DuplicateRootPlacement,
@@ -17,6 +20,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 
 export interface DuplicateNodesData {
   rootIds: string[];
@@ -87,11 +91,16 @@ function placeCopiesAfterOriginals(
  * one `Duplicate` undo step. Every failure, thrown or typed, resolves to
  * `{ ok: false }`. Each copy lands right after its original in the original's
  * parent (see `placeCopiesAfterOriginals`).
+ *
+ * A large selection is copied and written in `slices`, giving the thread back
+ * between them; the write stays one action (one undo step, one outbound
+ * update) and lands what one batch would.
  */
 export async function duplicateNodes(
   input: DuplicateNodesInput,
   context?: WorkspaceSceneContext,
   selectCopies = useSelectionStore.getState().setSelection,
+  slices: WriteSlices = MAIN_THREAD_WRITE_SLICES,
 ): Promise<OperationResult<DuplicateNodesData>> {
   const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
@@ -102,27 +111,32 @@ export async function duplicateNodes(
   }
 
   try {
-    const prepared = prepareDuplicateForest(
-      context?.graph ?? requireGraph(),
-      input.nodeIds,
+    const prepared = await runStepsInSlices(
+      prepareDuplicateForestSteps(
+        context?.graph ?? requireGraph(),
+        input.nodeIds,
+      ),
+      slices,
     );
     if (!prepared.ok) return duplicateFailure(prepared.error);
     return await executeOperationAction(
       doc,
       'Duplicate',
-      (): OperationResult<DuplicateNodesData> => {
+      async (): Promise<OperationResult<DuplicateNodesData>> => {
         const graph = context?.graph ?? requireGraph();
         // Planned inside the action, against the order the write will see.
-        const materialized = prepared.prepared.materialize(
+        const started = prepared.prepared.beginMaterialize(
           graph,
           placeCopiesAfterOriginals(graph, prepared.prepared),
         );
-        if (!materialized.ok) return duplicateFailure(materialized.error);
+        if (!started.ok) return duplicateFailure(started.error);
+        const { writer } = started;
+        await writeInSlices(slices, (more) => writer.writeSlice(more));
         // A duplicate inserted into current Flex changes the owning island.
         // Persist its one validated fixpoint in the same atomic action.
-        materializeSceneGeometry(graph, materialized.rootIds);
-        selectCopies(nodeSceneTargets(materialized.rootIds));
-        return { ok: true, data: { rootIds: [...materialized.rootIds] } };
+        materializeSceneGeometry(graph, writer.rootIds);
+        selectCopies(nodeSceneTargets(writer.rootIds));
+        return { ok: true, data: { rootIds: [...writer.rootIds] } };
       },
       context,
     );

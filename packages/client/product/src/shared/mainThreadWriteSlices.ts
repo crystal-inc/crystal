@@ -1,12 +1,13 @@
 import type { WriteSlices } from '@repo/workspace/operations';
 
 /**
- * How a file import's document write shares the thread while it fills a new
- * workspace: slices of at most 8 ms, each followed by a task, so input and
- * frames run between them. A task rather than a frame, because the file may
- * have no canvas yet and a hidden tab draws no frames: the import still ends.
+ * How a large document write shares the main thread — a file import filling a
+ * new workspace, a duplicate of thousands of layers: slices of at most 8 ms,
+ * each followed by a task, so input and frames run between them. A task
+ * rather than a frame, because the file may have no canvas yet and a hidden
+ * tab draws no frames: the write still ends.
  */
-export const IMPORT_WRITE_SLICES: WriteSlices = {
+export const MAIN_THREAD_WRITE_SLICES: WriteSlices = {
   budgetMs: 8,
   yield: yieldToHost,
 };

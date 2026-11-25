@@ -1,3 +1,4 @@
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import {
   applyAssetRestore,
@@ -11,7 +12,6 @@ import { type WorkspaceCatalog, type WorkspaceLocation } from '@repo/workspace';
 import {
   type CommittedWorkspace,
   type RegisterImportedWorkspaceOptions,
-  IMPORT_WRITE_SLICES,
   registerImportedWorkspace,
 } from '@/features/workspace-catalog';
 
@@ -94,7 +94,7 @@ export async function importCrystalFile(
         {
           label: 'Import .crystal',
           authority: { kind: 'user' },
-          slices: IMPORT_WRITE_SLICES,
+          slices: MAIN_THREAD_WRITE_SLICES,
         },
       );
       warnings.push(...applyRejectionWarnings(result.rejected));
