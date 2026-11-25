@@ -508,6 +508,48 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(retentions.every((state) => state.released === 1)).toBe(true);
   });
 
+  it("undoes typing coalesced over an action's write back to the action's value", () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 'v0' }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 't1'));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'k', 'a2'));
+    now.value += 100;
+    // The same keystroke run writes k again, over the action's value.
+    store.write(typing, () => store.set(node, 'k', 't2'));
+    manager.commitScope(scope);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([2, 'a2']);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 'v0']);
+  });
+
+  it('rolls an action back under typing coalesced over its write', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 'v0' }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 't1'));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'k', 'a2'));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 't2'));
+    manager.rollbackScope(scope, store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 't2']);
+    manager.undo(store);
+    expect(store.get(node, 'k')).toBe('v0');
+  });
+
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
     const now = { value: 1000 };
     const { manager, store, retentions } = setup(now, 3);

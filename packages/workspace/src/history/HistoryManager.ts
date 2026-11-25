@@ -337,31 +337,33 @@ export class HistoryManager {
     steps: readonly HistoryStep[],
   ): void {
     for (const step of steps) {
-      if (step.kind === 'property') {
-        const key = stepKey(step);
-        let overwritesAction = false;
-        for (const entry of scope.entries) {
-          const at = entry.index.get(key);
-          if (at === undefined) continue;
-          const action = entry.steps[at]!;
-          if (
-            action.kind === 'property' &&
-            historyValuesEqual(action.after, step.before)
-          )
-            overwritesAction = true;
-          (entry.rollbackBefore ??= new Map()).set(at, step.after);
-        }
-        // The writer's own first step over a value the action wrote: once
-        // the action is rolled back, undoing it restores what the action
-        // replaced, not the action's value.
-        const at = own.index.get(key)!;
-        if (overwritesAction && own.steps[at] === step)
-          (scope.overAction ??= new Map()).set(own, [
-            ...(scope.overAction.get(own) ?? []),
-            key,
-          ]);
-      }
       this.rememberForeign(scope, step);
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      let overwritesAction = false;
+      for (const entry of scope.entries) {
+        const at = entry.index.get(key);
+        if (at === undefined) continue;
+        const action = entry.steps[at]!;
+        if (
+          action.kind === 'property' &&
+          historyValuesEqual(action.after, step.before)
+        )
+          overwritesAction = true;
+        (entry.rollbackBefore ??= new Map()).set(at, step.after);
+      }
+      if (!overwritesAction) continue;
+      // The writer's step over a value the action wrote starts at that
+      // value, also when it coalesced into an earlier write of the same
+      // run: undoing it alone must not reach back past the action.
+      const at = own.index.get(key)!;
+      const merged = own.steps[at]!;
+      if (merged !== step && merged.kind === 'property')
+        own.steps[at] = { ...merged, before: step.before };
+      // Once the action is rolled back, undoing the writer restores what
+      // the action replaced, not the action's value.
+      const keys = (scope.overAction ??= new Map()).get(own) ?? [];
+      if (!keys.includes(key)) scope.overAction.set(own, [...keys, key]);
     }
   }
 
