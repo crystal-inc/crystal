@@ -298,6 +298,15 @@ const TEXT_CONTENT_QUANTITIES = [
  */
 const OWED_TEXT_REOPEN_LIMIT = 128;
 
+/** The page's text whose box follows its measurement, in page order. */
+function measurableTextIds(graph: SceneGraphLike): string[] {
+  const ids: string[] = [];
+  for (const node of graph.getAllNodes().values())
+    if (node.components.text && node.components.text.autoResize !== 'fixed')
+      ids.push(node.id);
+  return ids;
+}
+
 /** Re-open text sizing for nodes still owed a measurement, as a text edit would. */
 function textContentInvalidations(
   nodeIds: readonly string[],
@@ -807,14 +816,15 @@ export class SceneGeometryProjection {
    * the text stage's own `measureTextIntrinsic` call, against the box `read`
    * gives it, within one pass budget of new text. The answers stay in the
    * measurement cache, where that projection reads them back uncharged.
-   * Returns the ids the budget did not reach, in order.
+   * Answers the ids the budget did not reach, in order, and the bytes it
+   * measured.
    */
   premeasureText(
     read: GeometryReadView,
     nodeIds: readonly string[],
-  ): readonly string[] {
+  ): { readonly remaining: readonly string[]; readonly measuredBytes: number } {
     const provider = this.getTextLayoutMetricsProvider();
-    if (!provider) return [];
+    if (!provider) return { remaining: [], measuredBytes: 0 };
     let admittedBytes = 0;
     let exhausted = false;
     const admission: TextMeasurementAdmission = {
@@ -866,7 +876,7 @@ export class SceneGeometryProjection {
         if (exhausted) remaining.push(id);
       }
     }
-    return remaining;
+    return { remaining, measuredBytes: admittedBytes };
   }
 
   project(
@@ -1873,6 +1883,15 @@ export class SceneGeometrySystem implements EngineSystem {
   private publishing = false;
   private version = -1;
   private geometryDeferred = false;
+  /**
+   * The page's text a whole-scene projection still has to measure ahead, for
+   * the graph and revision it was listed from; `null` when none is owed.
+   */
+  private sceneTextAhead: {
+    readonly graph: SceneGraphLike;
+    readonly version: number;
+    readonly ids: readonly string[];
+  } | null = null;
   private readonly cacheScope = createCacheScope();
   /**
    * The settled private geometry of pages this system left, keyed by their
@@ -2225,21 +2244,27 @@ export class SceneGeometrySystem implements EngineSystem {
     // all and reads every answer back uncharged.
     const measureAhead = this.textToMeasureAhead(graph, frameDirty, owedTextIds);
     if (measureAhead !== null) {
-      const remaining = this.projection.premeasureText(
-        patchedGeometryRead(
-          graphGeometryRead(this.geometryReadGraph(graph)),
-          this.privatePatches,
-        ),
+      const { remaining, measuredBytes } = this.premeasure(
+        graph,
         measureAhead,
       );
+      // Text that fits this frame's budget is settled now, as it always was.
+      // Measured over earlier frames, it is settled on a frame of its own: no
+      // frame measures more than one budget of new text.
+      const measuredBefore = owedTextIds.length > 0;
       this.deferredTextIds = new Set(measureAhead);
-      if (remaining.length > 0) {
-        this.markOwedText(remaining[0]!);
+      if (remaining.length > 0 || (measuredBefore && measuredBytes > 0)) {
+        this.markOwedText(remaining[0] ?? measureAhead[0]!);
         this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
         return;
       }
       owedTextIds = measureAhead;
       reopenedTextIds = measureAhead;
+    }
+    const sceneText = this.measureSceneTextAhead(graph, dirty);
+    if (sceneText === 'wait') {
+      this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+      return;
     }
 
     const nativeBefore = SceneGraph.readNativeRevision(graph);
@@ -2454,9 +2479,13 @@ export class SceneGeometrySystem implements EngineSystem {
           textMeasurementAdmission: (
             readGraph as Partial<ResolvedInstanceGeometryGraph>
           ).textProjection?.admission,
-          ...(invalidations === undefined
-            ? { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }
-            : { invalidations }),
+          // A page measured ahead over earlier frames owes this projection
+          // only what its layout moved: one budget, the rest a tail.
+          ...(invalidations !== undefined
+            ? { invalidations }
+            : sceneText === 'ahead'
+              ? {}
+              : { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }),
           previousContainerSizes: previousSizes,
           // Private results are the current geometry, not new authored inputs.
           // Restarting from canonical widths would rewrap the admitted prefix
@@ -2895,6 +2924,75 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 
   /**
+   * Measure `ids` ahead through the read this frame's projection would make.
+   * The text being edited is left to the projection, which measures it with
+   * the caret's typing style.
+   */
+  private premeasure(
+    graph: SceneGraphLike,
+    ids: readonly string[],
+  ): { readonly remaining: readonly string[]; readonly measuredBytes: number } {
+    const editing = this.context.state.getEditingState().nodeId;
+    return this.projection.premeasureText(
+      patchedGeometryRead(
+        graphGeometryRead(this.geometryReadGraph(graph)),
+        this.privatePatches,
+      ),
+      editing ? ids.filter((id) => id !== editing) : ids,
+    );
+  }
+
+  /**
+   * A whole-scene projection — a page opened, switched to or resynced —
+   * measures every text of the page. That is done ahead, one budget per frame,
+   * while the page shows the geometry it was stored with; the projection then
+   * reads every answer back uncharged instead of measuring the whole page in
+   * one frame.
+   *
+   * `wait`: text is still owed, or this frame measured the last of it — the
+   * projection runs on a frame of its own, so no frame measures more than
+   * one budget; the next frame projects the whole scene. `ahead`: measured
+   * over earlier frames, the page projects now and owes that projection one
+   * budget at most (what its layout moved). `none`: the page's text fitted
+   * this frame's budget, or this is no whole-scene projection.
+   */
+  private measureSceneTextAhead(
+    graph: SceneGraphLike,
+    dirty: DirtyFlags | undefined,
+  ): 'wait' | 'ahead' | 'none' {
+    if (
+      !(
+        this.version < 0 ||
+        this.geometryDeferred ||
+        dirty === undefined ||
+        dirty.nodes.has(ALL_SENTINEL)
+      )
+    ) {
+      this.sceneTextAhead = null;
+      return 'none';
+    }
+    const owed = this.sceneTextAhead;
+    const continuing = owed !== null && owed.graph === graph;
+    const ids =
+      continuing && owed.version === graph.getVersion()
+        ? owed.ids
+        : measurableTextIds(graph);
+    const { remaining, measuredBytes } = this.premeasure(graph, ids);
+    if (remaining.length === 0 && (!continuing || measuredBytes === 0)) {
+      this.sceneTextAhead = null;
+      return continuing ? 'ahead' : 'none';
+    }
+    this.sceneTextAhead = {
+      graph,
+      version: graph.getVersion(),
+      ids: remaining,
+    };
+    this.geometryDeferred = true;
+    this.markOwedText(remaining[0] ?? ids[0]!);
+    return 'wait';
+  }
+
+  /**
    * The text this frame measures ahead instead of projecting, or `null`: a
    * frame whose only geometry input is owed text — the deferred tail, and
    * text whose faces just arrived — over a scene unchanged since the last
@@ -2937,7 +3035,7 @@ export class SceneGeometrySystem implements EngineSystem {
 
   /** Whether text quantities are still owed to later frames. */
   hasDeferredWork(): boolean {
-    return this.deferredTextIds.size > 0;
+    return this.deferredTextIds.size > 0 || this.sceneTextAhead !== null;
   }
 
   /**
@@ -3138,6 +3236,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.cacheScope.dispose();
     this.diagnostics = [];
     this.deferredTextIds = new Set();
+    this.sceneTextAhead = null;
     this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
     this.measureStages = false;
     this.geometryDeferred = false;
@@ -3183,6 +3282,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.fixedFreeTranslationEpoch.current = null;
     this.graph = graph;
     this.deferredTextIds = new Set();
+    this.sceneTextAhead = null;
     this.dependencyGraph = null;
     this.dependencyForest = null;
     this.dependencyStructuralVersion = undefined;
