@@ -83,11 +83,17 @@ export async function holdImportPlace(target: {
           throw error;
         }
         landing?.end();
-        await landing?.ready;
-        done = true;
-        // The frames go and the content shows in the same frame.
-        const shown = job.reveal();
-        landing?.release();
+        let shown: ReadonlyMap<string, string> | null;
+        try {
+          await landing?.ready;
+          // The frames go and the content shows in the same frame. Only once
+          // it did is the import done: a failed reveal is given up below.
+          shown = job.reveal();
+          done = true;
+        } finally {
+          // A held reveal never outlives the import, revealed or not.
+          landing?.release();
+        }
         tracking.end();
         return shown;
       } catch (error) {

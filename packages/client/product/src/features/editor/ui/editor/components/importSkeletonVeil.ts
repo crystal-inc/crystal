@@ -85,7 +85,11 @@ export function createImportSkeletonVeil(
     const instances: CanvasAnimationInstance[] = [];
     for (const id of ids) {
       const quad = source.readQuad(id);
-      if (!quad) continue;
+      // Not on this canvas (another page): no look here to fade out later.
+      if (!quad) {
+        shown.delete(id);
+        continue;
+      }
       const since = started.get(id) ?? now;
       started.set(id, since);
       const placement = agentCanvasWorldPlacement(quad);

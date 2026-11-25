@@ -55,7 +55,11 @@ function getNodeIcon(node: BaseNode | undefined): NodeIcon {
 /** A frame holding an import's place, until the import arrives. */
 const IMPORTING_ICON: NodeIcon = {
   icon: Loader2,
-  props: { className: 'animate-spin', 'aria-label': 'Importing' },
+  props: {
+    className: 'animate-spin motion-reduce:animate-none',
+    role: 'img',
+    'aria-label': 'Importing',
+  },
 };
 
 export interface LayersRowProps {
