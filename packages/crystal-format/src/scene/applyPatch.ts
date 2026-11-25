@@ -16,7 +16,7 @@ import {
   reconcileValueSources,
   type ValueSourceResolutionSnapshot,
 } from '@repo/workspace';
-import { isImportingName, writeInSlices, type SliceWriter, type WriteSlices } from '@repo/workspace/operations';
+import { writeInSlices, type SliceWriter, type WriteSlices } from '@repo/workspace/operations';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
 import { writeScopeAllows, type TokenSetWriteGrant, type TokenWriteScope } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
@@ -185,40 +185,6 @@ class Writer {
     return this.authority.scopeRootIds ?? this.authority.scopeRootId ?? (this.authority.scopeTokenSets === undefined ? null : []);
   }
 
-  /** The node marked as an import in progress at or above `id`, if any. */
-  private importingAt(id: string | null): BaseNode | null {
-    const visited = new Set<string>();
-    for (let current = id; current !== null && !visited.has(current); ) {
-      visited.add(current);
-      const node = this.locate(current)?.node;
-      if (!node) return null;
-      if (isImportingName(node.name)) return node;
-      current = node.parentId;
-    }
-    return null;
-  }
-
-  /**
-   * The import in progress `op` would write into: its frame (or content not
-   * yet revealed) is replaced when the import finishes, so an agent leaves it be.
-   */
-  private importingTarget(op: CrystalPatchOp): BaseNode | null {
-    switch (op.op) {
-      case 'add':
-        return this.importingAt(op.node.parentId);
-      case 'remove':
-      case 'set':
-      case 'text':
-        return this.importingAt(op.id);
-      case 'move':
-        return this.importingAt(op.id) ?? this.importingAt(op.parentId);
-      case 'reorder':
-        return this.importingAt(op.parentId);
-      default:
-        return null;
-    }
-  }
-
   private tokenWriteScope(): TokenWriteScope | undefined {
     if (this.authority.kind !== 'agent') return undefined;
     const store = this.workspace.tokenStore;
@@ -273,9 +239,6 @@ class Writer {
       const target = typeof scopeRoot === 'string' ? `frame "${scopeRoot}"` : scopeRoot.length > 0 ? `frames ${scopeRoot.map(id => `"${id}"`).join(', ')}` : 'assigned frames';
       return this.reject(op, 'outside-scope', `outside the ${target} and Token Set grants this agent may write in`, opSubjectId(op));
     }
-    const importing = this.authority.kind === 'agent' ? this.importingTarget(op) : null;
-    if (importing !== null)
-      return this.reject(op, 'not-allowed', `"${importing.name}" is a page still being imported; its content replaces it when the import finishes`, opSubjectId(op));
     switch (op.op) {
       case 'baseFontSize':
         this.workspace.tokenStore.setBaseFontSize(op.value);
