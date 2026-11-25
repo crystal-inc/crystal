@@ -599,6 +599,11 @@ export class HistoryManager {
     }
   }
 
+  /** Is `entry` one the open atomic action wrote? */
+  isActionEntry(entry: HistoryEntry): boolean {
+    return this.scope?.entries.has(entry as MutableEntry) ?? false;
+  }
+
   get activeScope(): HistoryScope | null {
     return this.scope;
   }

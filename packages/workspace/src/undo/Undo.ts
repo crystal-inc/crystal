@@ -395,6 +395,11 @@ export class Undo {
     return this.currentAtomicScope;
   }
 
+  /** Is `item` an entry the open atomic action wrote (not another writer's)? */
+  isAtomicActionEntry(item: UndoStackItem): boolean {
+    return this.history.isActionEntry(item as HistoryEntry);
+  }
+
   /** Observe the real `AtomicContext` outcome without labels or timing guesses. */
   subscribeAtomicHistoryLifecycle(
     handler: AtomicHistoryLifecycleHandler,
