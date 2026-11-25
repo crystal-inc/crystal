@@ -36,9 +36,9 @@ use std::sync::Arc;
 /// `last_used` is the frame the asset's GPU texture was last referenced by a
 /// VISIBLE node — the LRU key for cold-asset eviction.
 ///
-/// CONSCIOUS DEVIATION (matrix §7, C.9): decode runs on the RENDER THREAD at
-/// first paint (the `render()` post-pass), not off-thread — off-thread decode is
-/// a phase-8 optimization.
+/// Decoding and resampling run on `RasterPrep`'s workers where the host has
+/// threads (native); the render thread only uploads finished rasters. Without
+/// threads (wasm) they run inline at first paint (the `render()` post-pass).
 pub(crate) struct AssetEntry {
     pub(super) registration: Arc<AssetRegistration>,
     /// The decoded raster (non-texture / CPU-backed), kept across GPU eviction
@@ -246,19 +246,17 @@ pub(super) fn decode_referenced_assets(
         if need.visible {
             visible_assets.insert(need.asset);
         }
-        let native = state
-            .assets
-            .get(&need.asset)
-            .and_then(|entry| entry.cpu_source.as_ref());
-        let (dw, dh) = if let Some(native) = native {
-            fit_device_footprint(
-                need.fit,
-                need.width,
-                need.height,
-                native.width() as f32,
-                native.height() as f32,
-                factor,
-            )
+        // The native size: the decoded source's, else the encoded header's, so
+        // a first decode is prepared for the fit-aware footprint too.
+        let native = state.assets.get(&need.asset).and_then(|entry| match &entry.cpu_source {
+            Some(src) => Some((src.width() as f32, src.height() as f32)),
+            None => entry
+                .registration
+                .pixel_dimensions()
+                .map(|(w, h)| (w as f32, h as f32)),
+        });
+        let (dw, dh) = if let Some((native_w, native_h)) = native {
+            fit_device_footprint(need.fit, need.width, need.height, native_w, native_h, factor)
         } else {
             (need.width * factor, need.height * factor)
         };
@@ -290,7 +288,12 @@ pub(super) fn decode_referenced_assets(
     // post-paint upgrade shares the SAME frame budget (read live via the metric),
     // so a frame with N first-decodes + M re-uploads never exceeds the cap total.
     {
-        let RenderState { assets, ctx, .. } = state;
+        let RenderState {
+            assets,
+            ctx,
+            raster_prep,
+            ..
+        } = state;
         // UPLOAD ORDER — VISIBLE FIRST, then DETERMINISTIC (asset id). The
         // footprints map iterates in arbitrary HashMap order, so under the
         // per-frame upload budget (`MAX_IMAGE_UPLOADS_PER_FRAME`) an ON-SCREEN
@@ -335,7 +338,7 @@ pub(super) fn decode_referenced_assets(
                 // Over budget → leave this asset's texture as-is for this frame (stale
                 // blit or placeholder); it's still referenced next frame, so it retries
                 // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
-                match ensure_asset_uploaded(entry, ctx, footprint, remaining) {
+                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, remaining) {
                     UploadOutcome::Uploaded => newly_uploaded.push(asset_id),
                     // A resident old texture supplies coverage, but its required
                     // replacement must still keep the render loop awake.
@@ -350,7 +353,22 @@ pub(super) fn decode_referenced_assets(
                 }
                 continue;
             }
-            // First-decode path → DEFER past paint (placeholder this frame, pop next).
+            // A first decode the preparation pool has finished lands now: taking
+            // it is an upload, not a decode, so its users repaint this frame.
+            if raster_prep.finished(asset_id, &entry.registration) {
+                let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
+                    .saturating_sub(crate::metrics::image_uploads_this_frame());
+                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, remaining) {
+                    UploadOutcome::Uploaded => {
+                        newly_uploaded.push(asset_id);
+                        continue;
+                    }
+                    UploadOutcome::Skipped => continue,
+                    UploadOutcome::Deferred => {}
+                }
+            }
+            // First-decode path → DEFER past paint (placeholder this frame, pop
+            // once prepared).
             deferred.push(DeferredDecode {
                 asset_id,
                 footprint,
@@ -446,7 +464,14 @@ pub(super) fn upgrade_deferred_assets(
         // frame), spreading a big first-paint batch across frames.
         let remaining =
             MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(crate::metrics::image_uploads_this_frame());
-        match ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining) {
+        match ensure_asset_uploaded(
+            entry,
+            &mut state.ctx,
+            &mut state.raster_prep,
+            d.asset_id,
+            d.footprint,
+            remaining,
+        ) {
             UploadOutcome::Uploaded => {
                 super::resource_needs::invalidate_resource_users(state, d.asset_id);
                 if d.animation_only {
@@ -544,6 +569,12 @@ impl RenderState {
     /// Drop a registered image asset (frees its bytes + any cached decode). A
     /// node still referencing the id paints the gray placeholder on the next frame.
     /// No-op for an unknown id.
+    /// Block until no image preparation is running (bounded by `timeout`).
+    /// For tests that assert what a frame shows once its images are prepared.
+    pub(crate) fn wait_for_image_preparation(&mut self, timeout: std::time::Duration) -> bool {
+        self.raster_prep.wait_idle(timeout)
+    }
+
     pub fn unregister_asset(&mut self, id: u32) {
         super::resource_needs::invalidate_resource_users(self, id);
         self.assets.remove(id);

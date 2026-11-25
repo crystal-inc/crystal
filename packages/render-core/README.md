@@ -213,7 +213,7 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 ## Known limitations
 
 - A component instance nested inside a baked snapshot paints inline within that bake rather than getting a cached snapshot of its own, so the content is correct but the amortization is one level deep.
-- Encoded-image registration may decode on the render thread; the web host normally avoids this by registering decoded RGBA bytes.
+- Image decoding and resampling run on a small worker pool on native; the render thread only uploads finished rasters. The wasm build has no threads and still prepares them inline, so the web host registers decoded RGBA bytes.
 - A background blur samples only the tile plus its bleed margin, so a radius wide enough to reach beyond that margin blurs against the clamped edge rather than the true neighbouring content — the same bound the layer-blur path accepts.
 - The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
 

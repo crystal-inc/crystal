@@ -170,9 +170,12 @@ fn viewport() -> Viewport {
     }
 }
 
+/// One frame, then wait for the image preparation it queued (decodes and
+/// resamples run off the render thread), so the next frame finds it ready.
 fn render_once(state: &mut RenderState) {
     let clock = InstantClock { start: Instant::now() };
     state.render(16.0, &clock);
+    render_core::testing::await_image_preparation(state);
 }
 
 /// (1) MIPMAP GATE: a 200px-native asset drawn into an 80×80 box (downscale) is
@@ -247,8 +250,9 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
 }
 
 /// (2) PLACEHOLDER-THEN-UPGRADE: a never-decoded visible image paints the gray
-/// placeholder on the FIRST frame (decode deferred past paint), then pops to the
-/// real pixels on the NEXT frame with NO new decode.
+/// placeholder on the FIRST frame (its decode queued off the render thread),
+/// then pops to the real pixels on the first frame after the decode finished,
+/// which takes it with no decode of its own — and no later frame decodes again.
 #[test]
 fn placeholder_first_frame_then_real_image_pops_next_frame() {
     let Some((ctx, screen)) = make_metal() else {
@@ -263,36 +267,39 @@ fn placeholder_first_frame_then_real_image_pops_next_frame() {
     state.apply_deltas(&one_image_scene(10, 0.0, 0.0, 200.0, 200.0, 1));
 
     // ── FRAME 1: the image is visible but never decoded → the paint draws the
-    // gray placeholder (#E8E8E8) this frame; the decode is deferred to AFTER the
-    // blit. Probe a pixel away from the centered photo-icon glyph (top-left
-    // interior) so we read the flat placeholder fill, not the icon.
+    // gray placeholder (#E8E8E8); the decode is queued after the blit and runs
+    // on the preparation pool, never inside this frame. Probe a pixel away from
+    // the centered photo-icon glyph (top-left interior) so we read the flat
+    // placeholder fill, not the icon.
     render_once(&mut state);
     let px1 = state.screen_pixel(10, 10);
     assert!(
         px1[0] > 0xD0 && px1[1] > 0xD0 && px1[2] > 0xD0 && px1[0].abs_diff(px1[1]) < 16,
         "(2) frame 1 paints the GRAY placeholder (decode deferred), got {px1:?}"
     );
-    // The deferred decode ran post-paint THIS frame (so the upgrade is queued),
-    // and dirtied the node's tiles.
     let decodes_frame1 = frame_metrics().image_decodes;
     assert_eq!(
-        decodes_frame1, 1,
-        "(2) the deferred decode ran once post-paint on frame 1, got {decodes_frame1}"
+        decodes_frame1, 0,
+        "(2) frame 1 only queues the decode, got {decodes_frame1}"
     );
 
-    // ── FRAME 2: the dirtied tiles re-bake with the now-resident real image, and
-    // NO new decode runs (the asset is hot). The probed pixel pops to red.
+    // ── FRAME 2: the finished decode lands before paint (counted once), its
+    // texture uploads, and the node's tiles re-bake with it: the pixel pops red.
     render_once(&mut state);
     let decodes_frame2 = frame_metrics().image_decodes;
     let px2 = state.screen_pixel(10, 10);
     assert_eq!(
-        decodes_frame2, 0,
-        "(2) frame 2 re-uses the hot texture — NO new decode, got {decodes_frame2}"
+        decodes_frame2, 1,
+        "(2) the prepared decode lands once on frame 2, got {decodes_frame2}"
     );
     assert!(
         px2[0] > 150 && px2[1] < 90 && px2[2] < 90,
         "(2) frame 2 POPS to the real red image, got {px2:?}"
     );
+
+    // ── FRAME 3: the asset is hot — NO new decode.
+    render_once(&mut state);
+    assert_eq!(frame_metrics().image_decodes, 0, "(2) a hot texture never decodes again");
     eprintln!(
         "{{\"event\":\"placeholder_pop\",\"frame1_pixel\":{px1:?},\"frame2_pixel\":{px2:?},\"frame1_decodes\":{decodes_frame1},\"frame2_decodes\":{decodes_frame2}}}"
     );
@@ -660,10 +667,6 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
     state.render(budget_ms, &make_clock());
     let decodes_frame1 = frame_metrics().image_decodes;
     assert!(
-        decodes_frame1 >= 1,
-        "frame 1 makes SOME progress (the progress guarantee), got {decodes_frame1}"
-    );
-    assert!(
         decodes_frame1 < N,
         "a tight budget must NOT decode the WHOLE batch in one frame, got {decodes_frame1}/{N}"
     );
@@ -674,6 +677,7 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
     // lost, just spread across frames.
     for _ in 0..300 {
         state.render(budget_ms, &make_clock());
+        render_core::testing::await_image_preparation(&mut state);
     }
     let missing: Vec<u32> = (0..N).filter(|&i| !state.asset_texture_resident(i + 1)).collect();
     assert!(missing.is_empty(), "every asset must eventually resolve, missing ids: {missing:?}");

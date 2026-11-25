@@ -68,6 +68,9 @@ mod input;
 mod paint_bounds;
 mod providers;
 mod raster;
+mod raster_prep;
+mod compose_reserve;
+use compose_reserve::ComposeReserve;
 mod resource_budget;
 mod resource_needs;
 mod resource_occurrence;
@@ -323,6 +326,8 @@ pub struct RenderState {
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
     assets: AssetStore,
+    /// Decodes and resamples image sources off the render thread.
+    raster_prep: raster_prep::RasterPrep,
     /// BUDGETED SNAPSHOT POOL (8d.3): the ONE `makeImageSnapshot` cache. Effects
     /// bake INTO tiles since audit BLOK 4 / P4 (no per-leaf snapshots), so the one
     /// consumer is `SnapshotKey::Variant` — `snapshot_referenced_variants` bakes
@@ -518,6 +523,10 @@ pub struct RenderState {
     /// full fidelity — WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
     /// settle reindex) would leave the degraded tiles cached indefinitely.
     was_interacting: bool,
+    /// What composing and submitting a frame has recently cost (ms). Tile paint
+    /// stops this much before the frame deadline, so the frame — compose
+    /// included — ends inside its budget instead of a refresh late.
+    compose_reserve: ComposeReserve,
     /// TEST-ONLY mirror of the LAST frame's `interacting` (fast-mode) decision (B1).
     /// Lets a native test assert the engage-gating logic directly — robust against
     /// tile-cache raster timing (the `save_layers` tally is only nonzero on frames
@@ -731,6 +740,7 @@ impl RenderState {
             pending: None,
             rebake_tiles: std::collections::HashMap::new(),
             assets: AssetStore::with_pin_registry(pin_registry),
+            raster_prep: raster_prep::RasterPrep::new(),
             snapshot_pool: SnapshotPool::new(),
             compositor_translation: None,
             direct_modifier_paint: false,
@@ -785,6 +795,7 @@ impl RenderState {
             viewport_motion: settle::MotionSettle::at_rest(),
             fast_mode_override: None,
             was_interacting: false,
+            compose_reserve: ComposeReserve::default(),
             last_interacting_for_test: false,
             debug_tiles: false,
             bleed_scratches: BleedScratches::default(),
