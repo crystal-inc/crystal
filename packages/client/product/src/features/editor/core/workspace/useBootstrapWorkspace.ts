@@ -46,7 +46,7 @@ import { attachSelectionPruning } from './selectionPruning';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import {
-  loadDocumentFonts,
+  startDocumentFontLoad,
   createDocObserverHandle,
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
@@ -302,23 +302,28 @@ async function bootstrapWorkspace(
     );
     setupCleanups.push(() => docObserverHandle.dispose());
 
-    // Document pre-scan: fan out parallel fetches for every (family,
-    // weight, italic) tuple the doc references. Fire-and-forget — bundled
-    // Inter is already painting, and the loader's `onFontLoaded` callback
-    // triggers a re-render once each doc-specific binary lands.
+    // Document pre-scan: fan out parallel loads for every (family, weight,
+    // italic) tuple the doc references. The faces the document carries or
+    // this device cached are awaited: the canvas then measures its text once,
+    // against them. Arriving after its first projection, each face sent every
+    // text using it through measurement and layout again. Faces fetched from
+    // the network stay fire-and-forget — bundled Inter paints until they land.
     //
     // Pass the handle so the prescan can gate its shared module writes
     // (`setCurrentDocFontCount`) on still being the current owner. A StrictMode
     // loser that resolves after the winner exits before changing that slot.
-    loadDocumentFonts(
+    const documentFonts = startDocumentFontLoad(
       firstPage,
       undefined,
       docObserverHandle,
       doc.getFonts(),
       fontUsages,
-    ).catch((err: unknown) => {
+    );
+    documentFonts.done.catch((err: unknown) => {
       console.warn('[useBootstrapWorkspace] document font prescan failed', err);
     });
+    await documentFonts.local;
+    signal.throwIfAborted();
 
     const activate = (): void => {
       signal.throwIfAborted();
