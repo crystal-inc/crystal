@@ -179,8 +179,7 @@ export class DeltaSerializerV2 {
       node.parentId === null &&
       node.components.instance === undefined &&
       node.components.children?.flexLayout === undefined &&
-      this.registry.isInterned(node.id) &&
-      this.registry.parentOf.has(node.id) &&
+      this.registry.isEmitted(node.id) &&
       this.registry.parentOf.get(node.id) === null &&
       !this.overlayWasActive &&
       !overlayActive(this.localScene)
@@ -486,9 +485,14 @@ export class DeltaSerializerV2 {
     this.stagedArrivals = staged;
   }
 
-  /** Whether the mirror holds a node (staging asks what is on the wire). */
+  /** Whether a node holds a wire id (sent, or referenced by a sent record). */
   isInterned(nodeId: string): boolean {
     return this.registry.isInterned(nodeId);
+  }
+
+  /** Whether the mirror holds a node (staging asks what is on the wire). */
+  isEmitted(nodeId: string): boolean {
+    return this.registry.isEmitted(nodeId);
   }
 
   /** Whether page roots are still owed to the mirror (the loop must keep running). */
@@ -851,7 +855,7 @@ export class DeltaSerializerV2 {
   } {
     if (this.deferredUnits.size === 0)
       return { changed: changedIds, roots: [] };
-    const onWire = (id: string) => this.registry.isInterned(id);
+    const onWire = (id: string) => this.registry.isEmitted(id);
     const unitOf = (id: string) =>
       this.deferredUnits.unitOf(this.graph, id, (other) =>
         other !== id && onWire(other),
@@ -866,7 +870,7 @@ export class DeltaSerializerV2 {
         changed.add(id);
         continue;
       }
-      if (this.registry.isInterned(id)) {
+      if (this.registry.isEmitted(id)) {
         all = true;
         changed.add(id);
         continue;
@@ -916,7 +920,7 @@ export class DeltaSerializerV2 {
     if (
       head === undefined ||
       (head.parentId !== null &&
-        !this.registry.isInterned(head.parentId) &&
+        !this.registry.isEmitted(head.parentId) &&
         !arrivals.includes(head.parentId))
     )
       return;
@@ -1419,7 +1423,7 @@ export class DeltaSerializerV2 {
     if (staged === null) return ids;
     let out: Set<string> | null = null;
     for (const id of ids) {
-      if (!staged.isStaged(id) || this.registry.isInterned(id)) continue;
+      if (!staged.isStaged(id) || this.registry.isEmitted(id)) continue;
       out ??= new Set(ids);
       out.delete(id);
     }
@@ -1482,7 +1486,7 @@ export class DeltaSerializerV2 {
               stagedSlice,
               isWithheld: (id: string) =>
                 this.stagedArrivals!.isStaged(id) &&
-                !this.registry.isInterned(id),
+                !this.registry.isEmitted(id),
             }
           : {}),
       });
@@ -1790,7 +1794,7 @@ export class DeltaSerializerV2 {
     // Staged nodes, parents first, each under a parent already on the wire.
     for (const id of stagedSlice) {
       const node = this.graph.getNode(id);
-      if (node === undefined || this.registry.isInterned(id)) continue;
+      if (node === undefined || this.registry.isEmitted(id)) continue;
       const parentId = node.parentId;
       this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId });
@@ -1819,7 +1823,7 @@ export class DeltaSerializerV2 {
         // under a text ancestor) surfaces only its root — the recursive
         // retirement through our own childOrder mirror covers both paths, so
         // interned ids never leak and an already-retired id is skipped here.
-        if (!this.registry.isInterned(nodeId)) continue;
+        if (!this.registry.isEmitted(nodeId)) continue;
         const removeId = this.registry.internedId(nodeId);
         if (removeId === undefined) continue;
         affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
@@ -1850,7 +1854,7 @@ export class DeltaSerializerV2 {
         records.push({ op: OPS.POSITION, node, parentId: null });
         continue;
       }
-      const wasEmitted = this.registry.isInterned(nodeId);
+      const wasEmitted = this.registry.isEmitted(nodeId);
       const oldParent = this.registry.parentOf.get(nodeId) ?? null;
       records.push({ op: OPS.UPSERT, node, parentId: node.parentId });
       const newParent = node.parentId;
@@ -1926,7 +1930,7 @@ export class DeltaSerializerV2 {
     for (const dependency of this.installedDependencies.values()) {
       const rootId = dependency.source.address.nodeId;
       if (
-        this.registry.isInterned(rootId) &&
+        this.registry.isEmitted(rootId) &&
         this.registry.parentOf.get(rootId) === null
       ) {
         return true;
@@ -1949,7 +1953,7 @@ export class DeltaSerializerV2 {
     arrived: readonly string[] | undefined,
     records: RecordV2[],
   ): void {
-    if (parent !== null && !this.registry.isInterned(parent)) {
+    if (parent !== null && !this.registry.isEmitted(parent)) {
       // Parent retired (or never emitted) this batch — its own REMOVE cascades
       // the children on the reader side; nothing to reorder.
       this.registry.childOrder.delete(parent);
@@ -1968,14 +1972,14 @@ export class DeltaSerializerV2 {
     // Their existing slots are composed once, below, from the live mirror.
     const actual = childIds.filter(
       (id) =>
-        this.registry.isInterned(id) &&
+        this.registry.isEmitted(id) &&
         this.registry.parentOf.get(id) === parent,
     );
 
     const cached = this.registry.childOrder.get(parent) ?? [];
     const predicted = cached.filter(
       (id) =>
-        this.registry.isInterned(id) &&
+        this.registry.isEmitted(id) &&
         this.registry.parentOf.get(id) === parent,
     );
     const predictedSet = new Set(predicted); // membership checks; `predicted` keeps the order
@@ -2022,7 +2026,7 @@ export class DeltaSerializerV2 {
       const child = this.graph.getNode(childId);
       if (child === undefined) return;
       const wireParent = parent ?? parentId;
-      if (!this.registry.isInterned(childId)) {
+      if (!this.registry.isEmitted(childId)) {
         this.emitForeignDependency(child, records);
         records.push({ op: OPS.UPSERT, node: child, parentId: wireParent });
         arrivals.record(childId, wireParent);

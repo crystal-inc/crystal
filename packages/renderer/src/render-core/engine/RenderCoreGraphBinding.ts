@@ -318,7 +318,7 @@ export class RenderCoreGraphBinding {
     this.staging = new ArrivalStaging({
       getGraph: () => this.graph,
       getActivePageId: () => this.context?.state.getActivePageId() ?? null,
-      isEmitted: (id) => this.serializer?.isInterned(id) === true,
+      isEmitted: (id) => this.serializer?.isEmitted(id) === true,
       canAdmit: () =>
         this.serializer !== null &&
         !this.needsBulk &&

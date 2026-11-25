@@ -288,9 +288,9 @@ export function serializeOverlayIncremental(
   // ── 0. Staged slice: one record each, no descendant sweep. ────────────
   for (const id of ctx.stagedSlice ?? []) {
     const node = localScene.getEffectiveNode(id);
-    if (node === undefined || registry.isInterned(id)) continue;
+    if (node === undefined || registry.isEmitted(id)) continue;
     const parent = localScene.getEffectiveParentId(id) ?? null;
-    if (parent !== null && !registry.isInterned(parent)) continue;
+    if (parent !== null && !registry.isEmitted(parent)) continue;
     records.push({ op: OPS.UPSERT, node, parentId: parent });
     arrivals.record(id, parent);
     affectedParents.add(parent);
@@ -320,8 +320,7 @@ export function serializeOverlayIncremental(
       prev.parent === null &&
       state.parent === null &&
       prev.key === state.key &&
-      registry.isInterned(id) &&
-      registry.parentOf.has(id) &&
+      registry.isEmitted(id) &&
       registry.parentOf.get(id) === null
     ) {
       const node = localScene.getEffectiveNode(id);
@@ -413,7 +412,7 @@ function emitEffectiveUpsert(
   const node = localScene.getEffectiveNode(id);
   if (node === undefined) {
     // Hidden (or otherwise gone from the merged view) → REMOVE if emitted.
-    if (!registry.isInterned(id)) return;
+    if (!registry.isEmitted(id)) return;
     const removeId = registry.internedId(id);
     if (removeId === undefined) return;
     affectedParents.add(registry.parentOf.get(id) ?? null);
@@ -422,7 +421,7 @@ function emitEffectiveUpsert(
     return;
   }
   const parent = localScene.getEffectiveParentId(id) ?? null;
-  const wasEmitted = registry.isInterned(id);
+  const wasEmitted = registry.isEmitted(id);
   const oldParent = registry.parentOf.get(id) ?? null;
 
   records.push({ op: OPS.UPSERT, node, parentId: parent });
@@ -466,7 +465,7 @@ function emitUninternedEffectiveDescendants(
     orderedEffectiveChildEntries(localScene, parentId),
     (entry, parent) => {
       const effectiveParent = parent?.id ?? parentId;
-      if (!registry.isInterned(entry.id)) {
+      if (!registry.isEmitted(entry.id)) {
         records.push({
           op: OPS.UPSERT,
           node: entry.node,
@@ -494,7 +493,7 @@ function reconcileEffectiveChildOrder(
   records: RecordV2[],
   hasForeignRoots: boolean,
 ): void {
-  if (parent !== null && !registry.isInterned(parent)) {
+  if (parent !== null && !registry.isEmitted(parent)) {
     registry.childOrder.delete(parent);
     return;
   }
@@ -502,12 +501,12 @@ function reconcileEffectiveChildOrder(
   const actual = orderedEffectiveChildEntries(localScene, parent)
     .map((e) => e.id)
     .filter(
-      (id) => registry.isInterned(id) && registry.parentOf.get(id) === parent,
+      (id) => registry.isEmitted(id) && registry.parentOf.get(id) === parent,
     );
 
   const cached = registry.childOrder.get(parent) ?? [];
   const predicted = cached.filter(
-    (id) => registry.isInterned(id) && registry.parentOf.get(id) === parent,
+    (id) => registry.isEmitted(id) && registry.parentOf.get(id) === parent,
   );
   const predictedSet = new Set(predicted);
   for (const id of arrived ?? []) {
