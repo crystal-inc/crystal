@@ -13,7 +13,8 @@ import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
-import type { CaptureResult } from '@repo/api-contracts';
+import { observeProduct } from '@/features/product-analytics/core/observe';
+import type { CaptureResult, ImportFailureCode } from '@repo/api-contracts';
 import type {
   WorkspaceCatalog,
   WorkspaceLocation,
@@ -34,6 +35,7 @@ import {
   type CapturedPageImport,
 } from '../background/convertCapturedPageInBackground';
 import {
+  captureFailureCode,
   createWebLayersCaptureRequest,
   renderWebLayers,
 } from '@/features/web-import/api/captureClient';
@@ -177,14 +179,24 @@ export async function importWebPage(
   });
   const ref = deps.reference(workspaceId);
   const hostedScope = deps.hosted?.runtime.scope;
+  // A device that captures pages itself brings its own `render`.
+  const engine = deps.render ? 'device' : 'crystal';
   const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
     (signal): signal is AbortSignal => signal !== undefined,
   );
   runWebImportJob(
     workspaceId,
     (signal) =>
-      fillFromWebPage(target, render, deps.documents, ref, signal, () =>
-        hostedScope?.assertActive(),
+      reportFailure(signal, engine, (reached) =>
+        fillFromWebPage(
+          target,
+          render,
+          deps.documents,
+          ref,
+          signal,
+          () => hostedScope?.assertActive(),
+          reached,
+        ),
       ),
     {
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
@@ -209,6 +221,36 @@ export async function importWebPage(
  */
 const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
 
+/** What a failure means at the step an attempt has reached. */
+type FailureAt = (error: unknown) => ImportFailureCode;
+
+/**
+ * Runs one attempt and reports why it failed to analytics, once, as a closed
+ * code: never the address, the page or the error's text. Giving up is not a
+ * failure.
+ */
+async function reportFailure(
+  signal: AbortSignal,
+  engine: 'crystal' | 'device',
+  attempt: (reached: (failure: FailureAt) => void) => Promise<void>,
+): Promise<void> {
+  let failure: FailureAt = () => 'unknown';
+  try {
+    await attempt((next) => {
+      failure = next;
+    });
+  } catch (error) {
+    if (!signal.aborted)
+      observeProduct({
+        type: 'import.failed',
+        source: 'web',
+        code: failure(error),
+        engine,
+      });
+    throw error;
+  }
+}
+
 /**
  * Holds the page's place in the created file with a frame at once, captures
  * the page, and fills the frame, all as one undo step. The frame can be moved
@@ -221,8 +263,11 @@ async function fillFromWebPage(
   ref: WorkspaceRef,
   signal: AbortSignal,
   assertAuthority: () => void,
+  reached: (failure: FailureAt) => void,
 ): Promise<void> {
+  reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);
+  reached(() => 'write-failed');
   let converted: Extract<CapturedPageImport, { ok: true }>;
   try {
     const page = opened.doc.getPages()[0];
@@ -244,7 +289,13 @@ async function fillFromWebPage(
     try {
       try {
         signal.throwIfAborted();
+        reached(captureFailureCode);
         const source = await untilAborted(render(target, signal), signal);
+        reached((error) =>
+          error instanceof InvalidCapturedPageError
+            ? 'invalid-page'
+            : 'conversion-failed',
+        );
         // Lower the captured tree into the shared source-IR (content-addressed
         // image assets + a validated, parents-first node graph + warnings) in
         // the background, then rebuild its text bodies here a slice at a time,
@@ -255,6 +306,7 @@ async function fillFromWebPage(
         );
         if (!outcome.ok) throw new InvalidCapturedPageError();
         converted = outcome;
+        reached(() => 'write-failed');
         // The capture took a while: write only for an owner still allowed to.
         signal.throwIfAborted();
         assertAuthority();

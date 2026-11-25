@@ -1,4 +1,4 @@
-import type { BrowserHost } from '@/platform';
+import type { BrowserCaptureError, BrowserHost } from '@/platform';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
 import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 import type { CapturedPageSource } from '../background/convertCapturedPage';
@@ -6,6 +6,12 @@ import type { CapturedPageSource } from '../background/convertCapturedPage';
 /** A capture this device refused or could not finish; its message is written for the user. */
 export class NativeCaptureError extends Error {
   override name = 'NativeCaptureError';
+  /** The host's closed reason, which analytics counts (the message stays on this device). */
+  readonly error: BrowserCaptureError;
+  constructor(error: BrowserCaptureError, message: string) {
+    super(message);
+    this.error = error;
+  }
 }
 
 /**
@@ -26,7 +32,8 @@ export function nativeWebLayersRender(
         pixelRatio: capturePixelRatio(globalThis.devicePixelRatio ?? 1),
       },
     });
-    if (!captured.ok) throw new NativeCaptureError(captured.message);
+    if (!captured.ok)
+      throw new NativeCaptureError(captured.error, captured.message);
     return {
       kind: 'device-capture',
       layerTree: captured.layerTree,
