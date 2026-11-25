@@ -487,6 +487,27 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(store.get(node, 'name')).toBe('Remote');
   });
 
+  it('drops the detached redo when a rolled-back action leaves another writer above it', () => {
+    const { manager, store, now, retentions } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, t: 1 }));
+    manager.stopCapturing();
+    now.value += 10;
+    store.write(user, () => store.set(node, 'x', 2));
+    manager.undo(store);
+    expect(manager.redoDepth).toBe(1);
+    const scope = manager.beginScope('Failing', { label: 'Failing' }, [user]);
+    store.write(user, () => store.set(node, 'y', 1));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 't', 2));
+    manager.rollbackScope(scope, store);
+    // Redo would replay x over a state the typing changed since.
+    expect(manager.redoDepth).toBe(0);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([1, ABSENT, 2]);
+    manager.clear();
+    expect(retentions.every((state) => state.released === 1)).toBe(true);
+  });
+
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
     const now = { value: 1000 };
     const { manager, store, retentions } = setup(now, 3);

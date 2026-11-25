@@ -582,14 +582,16 @@ export class HistoryManager {
    * (newest first, theirs wins, foreign content kept — see the module
    * comment), revert their effects, drop the entries and restore the
    * detached redo branch. Entries other tracked writers opened meanwhile
-   * stay. `popped` is emitted for each dropped entry, as for an undo.
+   * stay, and then invalidate that branch instead. `popped` is emitted for
+   * each dropped entry, as for an undo.
    * Throws the first effect failure after everything has run.
    */
   rollbackScope(scope: HistoryScope, target: HistoryTarget | null): void {
     this.settle(scope);
     const above = this.undoStack.splice(scope.baselineUndoLength);
     const entries = above.filter((entry) => scope.entries.has(entry));
-    this.undoStack.push(...above.filter((entry) => !scope.entries.has(entry)));
+    const others = above.filter((entry) => !scope.entries.has(entry));
+    this.undoStack.push(...others);
     let firstFailure: { error: unknown } | null = null;
     try {
       if (target && entries.length > 0) {
@@ -614,7 +616,10 @@ export class HistoryManager {
         this.emit('popped', { entry, origin: this, type: 'undo' });
       }
       this.discard(this.redoStack.splice(0));
-      this.redoStack = [...scope.detachedRedo];
+      // Another writer's entries stay: redo no longer follows the state,
+      // so it is invalidated as a commit would.
+      if (others.length > 0) this.discard(scope.detachedRedo);
+      else this.redoStack = [...scope.detachedRedo];
       this.discard(entries);
       this.lastChange = 0;
       this.trim();
