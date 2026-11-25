@@ -142,14 +142,16 @@ export class DeferredSceneUnits {
       nodes += size;
     };
     const notOnWire = () => false;
-    for (const id of required) {
+    // A required unit never splits, even reached on the way to another.
+    const requiredIds = new Set(required);
+    for (const id of requiredIds) {
       // Each step takes one unit off the queue: a split adds only its children.
       for (
         let unit = this.unitOf(graph, id, notOnWire);
         unit !== undefined;
         unit = this.unitOf(graph, id, notOnWire)
       )
-        takeOne(unit, true, unit === id);
+        takeOne(unit, true, requiredIds.has(unit));
     }
     if (all) {
       for (let i = 0; i < this.order.length; i += 1) {
