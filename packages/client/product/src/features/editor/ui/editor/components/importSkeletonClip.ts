@@ -7,41 +7,34 @@ import type {
 } from '@repo/renderer';
 
 const SIZE = 100;
-/** One pass of the wave across the frame; it starts over without a pause. */
-export const IMPORT_SKELETON_LOOP_MS = 1800;
 /**
- * A tile's pulse within its own loop, as the agent's loader cells pulse:
- * dark, up to its peak, down to an afterglow, dark again for the rest.
+ * One loop of the tiles: they fill in from the middle out, and the middle
+ * fades as the edges fill, so the next fill starts as the last one ends.
  */
-export const IMPORT_SKELETON_PULSE: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [0.35, 0.9],
-  [0.55, 0.35],
-  [0.75, 0],
-  [1, 0],
-];
-/** Columns light one after another across the whole loop, so the wave never
- * pauses: the first column lights again just after the last. */
-/** How far behind the middle row the top and bottom rows light. */
-const ROW_LAG = 0.2;
-/** The frame's faint ground fades in this long when it first shows. */
-export const IMPORT_SKELETON_FADE_MS = 400;
+export const IMPORT_SKELETON_LOOP_MS = 1900;
+/** A tile fills in this long, settling from slightly smaller. */
+export const IMPORT_SKELETON_TILE_IN_MS = 360;
+/** A tile starts fading away this far into its own loop… */
+export const IMPORT_SKELETON_TILE_HOLD_MS = 900;
+/** …and is gone this long after, dark until its next turn. */
+export const IMPORT_SKELETON_TILE_OUT_MS = 600;
+/** The outermost ring starts this much after the middle one. */
+export const IMPORT_SKELETON_SPREAD_MS = 900;
 /** The look fades out this long once the content shows in its place. */
 export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 /** Tiles a clip may draw, under render-core's 256 primitives per clip. */
 const MAX_TILES = 240;
 /** Space between tiles, as a share of the frame's width. */
 const GAP = 0.004;
-/** A tile's resting opacity under reduced motion, as the agent's cells rest. */
-const REDUCED_TILE_OPACITY = 0.4;
+/** A tile's scale when it starts filling in. */
+const START_SCALE = 0.92;
 /** Frame proportions (height / width) a clip is drawn for; the nearest plays. */
 const ASPECTS = [0.25, 0.5, 1, 2, 4, 8, 16] as const;
 const bounds = [0, 0, SIZE, SIZE] as const;
 const still: CanvasAnimationSample['transform'] = [1, 0, 0, 1, 0, 0];
-const easeInOutSine = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 /** Poses per eased segment; render-core interpolates linearly between them. */
-const SEGMENT_STEPS = 5;
+const SEGMENT_STEPS = 6;
 
 /** Columns and rows of roughly square tiles for frames `aspect` times taller than wide. */
 export function importSkeletonGrid(aspect: number): {
@@ -59,56 +52,72 @@ export function importSkeletonGrid(aspect: number): {
   return { cols, rows };
 }
 
-/** A tile's opacity `fraction` of the way into its own loop (eased per segment). */
-export function importSkeletonPulse(fraction: number): number {
-  for (let i = 1; i < IMPORT_SKELETON_PULSE.length; i += 1) {
-    const [t1, o1] = IMPORT_SKELETON_PULSE[i]!;
-    if (fraction > t1) continue;
-    const [t0, o0] = IMPORT_SKELETON_PULSE[i - 1]!;
-    return o0 + (o1 - o0) * easeInOutSine((fraction - t0) / (t1 - t0 || 1));
+/** Opacity and scale `phase` ms into a tile's own loop. */
+function tilePose(phase: number): { opacity: number; scale: number } {
+  if (phase < IMPORT_SKELETON_TILE_IN_MS) {
+    const t = easeOutCubic(phase / IMPORT_SKELETON_TILE_IN_MS);
+    return { opacity: t, scale: START_SCALE + (1 - START_SCALE) * t };
   }
-  return 0;
+  if (phase < IMPORT_SKELETON_TILE_HOLD_MS) return { opacity: 1, scale: 1 };
+  const out = phase - IMPORT_SKELETON_TILE_HOLD_MS;
+  if (out >= IMPORT_SKELETON_TILE_OUT_MS) return { opacity: 0, scale: 1 };
+  return {
+    opacity: 1 - easeOutCubic(out / IMPORT_SKELETON_TILE_OUT_MS),
+    scale: 1,
+  };
 }
 
-/** Where in its loop a pose is taken: every segment of the pulse, eased. */
-const PULSE_PHASES = IMPORT_SKELETON_PULSE.slice(1).flatMap(([t1], i) => {
-  const t0 = IMPORT_SKELETON_PULSE[i]![0];
-  return Array.from(
-    { length: SEGMENT_STEPS },
-    (_, k) =>
-      (t0 + ((t1 - t0) * (k + 1)) / SEGMENT_STEPS) * IMPORT_SKELETON_LOOP_MS,
-  );
-});
+/** Where in its loop a tile is, `delay` after the first: the phases a pose is taken at. */
+const TILE_PHASES = [
+  ...Array.from(
+    { length: SEGMENT_STEPS + 1 },
+    (_, i) => (IMPORT_SKELETON_TILE_IN_MS * i) / SEGMENT_STEPS,
+  ),
+  ...Array.from(
+    { length: SEGMENT_STEPS + 1 },
+    (_, i) =>
+      IMPORT_SKELETON_TILE_HOLD_MS +
+      (IMPORT_SKELETON_TILE_OUT_MS * i) / SEGMENT_STEPS,
+  ),
+];
 
 /**
- * One tile's samples over the intro (the first pass, dark before its turn)
- * and the loop after it, whose wrap meets the intro's end exactly.
+ * One tile's samples over the intro (the first loop, nothing before its
+ * delay) and the loop after it, whose wrap meets the intro's end exactly.
  */
-function tileSamples(delay: number): CanvasAnimationSample[] {
+function tileSamples(
+  cell: { x: number; y: number; w: number; h: number },
+  delay: number,
+): CanvasAnimationSample[] {
   const loop = IMPORT_SKELETON_LOOP_MS;
   const times = new Set<number>([0, loop, 2 * loop, delay]);
-  for (const phase of [0, ...PULSE_PHASES]) {
+  for (const phase of TILE_PHASES) {
     times.add(delay + phase);
     times.add(loop + ((delay + phase) % loop));
   }
+  const cx = cell.x + cell.w / 2;
+  const cy = cell.y + cell.h / 2;
   return [...times]
     .filter((t) => t >= 0 && t <= 2 * loop)
     .sort((a, b) => a - b)
-    .map((timeMs) => ({
-      timeMs,
-      transform: still,
-      opacity:
+    .map((timeMs) => {
+      const { opacity, scale } =
         timeMs < delay
-          ? 0
-          : importSkeletonPulse(((timeMs - delay) % loop) / loop),
-    }));
+          ? { opacity: 0, scale: START_SCALE }
+          : tilePose((timeMs - delay) % loop);
+      return {
+        timeMs,
+        transform: [scale, 0, 0, scale, cx * (1 - scale), cy * (1 - scale)],
+        opacity,
+      };
+    });
 }
 
 /**
- * The look for frames `aspect` times taller than wide: a faint ground, and
- * over it a wave of tiles crossing the frame left to right, the middle rows
- * leading, each tile lighting briefly and dimming as the next ones light —
- * the agent's loader, drawn at the size of the page.
+ * The look for frames `aspect` times taller than wide: the frame fills in
+ * tiles, the middle first and the edges last, the way the canvas bakes its
+ * own tiles; each holds briefly and fades as the fill reaches the edges, and
+ * the middle fills again as the edges fade.
  */
 function tiles(aspect: number, index: number): CanvasAnimationClip {
   const { cols, rows } = importSkeletonGrid(aspect);
@@ -117,39 +126,35 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
   // The clip is stretched over the frame: the same gap on the canvas both ways.
   const gx = (SIZE * GAP) / 2;
   const gy = gx / aspect;
-  const middle = (rows - 1) / 2;
-  const cells: { rect: [number, number, number, number]; delay: number }[] = [];
+  // Square rings around the middle, as the agent's loader moves in rows:
+  // mirrored tiles share a ring and light together, the middle one first.
+  const ringOf = (c: number, r: number) =>
+    Math.max(
+      Math.floor(Math.abs(c - (cols - 1) / 2)),
+      Math.floor(Math.abs(r - (rows - 1) / 2)),
+    );
+  const outer = ringOf(0, 0) || 1;
+  const cells: { x: number; y: number; w: number; h: number; delay: number }[] =
+    [];
   for (let r = 0; r < rows; r += 1)
     for (let c = 0; c < cols; c += 1)
       cells.push({
-        rect: [c * w + gx, r * h + gy, w - 2 * gx, h - 2 * gy],
-        // Wrapped into the loop: a lagging row's last tiles light at its start.
-        delay:
-          (IMPORT_SKELETON_LOOP_MS *
-            (c / cols +
-              (Math.abs(r - middle) / Math.max(1, middle)) * ROW_LAG)) %
-          IMPORT_SKELETON_LOOP_MS,
+        x: c * w + gx,
+        y: r * h + gy,
+        w: w - 2 * gx,
+        h: h - 2 * gy,
+        delay: (ringOf(c, r) / outer) * IMPORT_SKELETON_SPREAD_MS,
       });
   const tile = (
-    rect: [number, number, number, number],
+    cell: (typeof cells)[number],
     samples: CanvasAnimationSample[],
   ): CanvasAnimationPrimitive => ({
     kind: 'roundedRect',
     radius: 0,
-    bounds: rect,
+    bounds: [cell.x, cell.y, cell.w, cell.h],
     tintSlot: 0,
     samples,
   });
-  const ground = (
-    samples: CanvasAnimationSample[],
-  ): CanvasAnimationPrimitive => ({
-    kind: 'roundedRect',
-    radius: 0,
-    bounds,
-    tintSlot: 1,
-    samples,
-  });
-  const fadeSteps = 12;
   return {
     id: `import-skeleton-${index}`,
     durationMs: IMPORT_SKELETON_LOOP_MS,
@@ -159,34 +164,20 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
     space: 'world',
     bounds,
     clip: bounds,
-    primitives: [
-      ground(
-        Array.from({ length: fadeSteps + 1 }, (_, i) => ({
-          timeMs: (IMPORT_SKELETON_FADE_MS * i) / fadeSteps,
-          transform: still,
-          opacity: easeOutCubic(i / fadeSteps),
-        })),
-      ),
-      ...cells.map(({ rect, delay }) => tile(rect, tileSamples(delay))),
-    ],
-    // Still: the ground, and every tile resting dim.
+    primitives: cells.map((cell) => tile(cell, tileSamples(cell, cell.delay))),
+    // Still: every tile in place, nothing moving.
     reducedMotion: {
-      primitives: [
-        ground([{ timeMs: 0, transform: still, opacity: 1 }]),
-        ...cells.map(({ rect }) =>
-          tile(rect, [
-            { timeMs: 0, transform: still, opacity: REDUCED_TILE_OPACITY },
-          ]),
-        ),
-      ],
+      primitives: cells.map((cell) =>
+        tile(cell, [{ timeMs: 0, transform: still, opacity: 1 }]),
+      ),
     },
   };
 }
 
-/** The loading veil over a frame holding an import's place: a wave of tiles. */
+/** The loading veil over a frame holding an import's place: tiles filling in. */
 export const importSkeletonCatalog: CanvasAnimationCatalog = {
   formatVersion: 2,
-  sourceFingerprint: 'import-skeleton:v6-wave',
+  sourceFingerprint: 'import-skeleton:v7-tiles',
   sampleRateHz: 60,
   images: [],
   clips: ASPECTS.map(tiles),
@@ -207,9 +198,9 @@ export function importSkeletonClipId(width: number, height: number): string {
 }
 
 /**
- * The tiles' colour, then the frame's ground, as straight RGBA over the
- * canvas colour `surface`: translucent, so both sit on any canvas colour — a
- * cool shade on a light canvas, a lift on a dark one.
+ * The tiles' colour, as straight RGBA over the canvas colour `surface`:
+ * translucent, so it sits on any canvas colour — a faint cool shade on a
+ * light canvas, a faint lift on a dark one.
  */
 export function importSkeletonTints(surface: string): readonly number[] {
   const rgb = cssToRgb24(surface);
@@ -219,5 +210,5 @@ export function importSkeletonTints(surface: string): readonly number[] {
   };
   const luminance =
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
-  return luminance > 0.18 ? [0x0f13201c, 0x0f13200b] : [0xffffff1f, 0xffffff0b];
+  return luminance > 0.18 ? [0x0f132017] : [0xffffff1a];
 }
