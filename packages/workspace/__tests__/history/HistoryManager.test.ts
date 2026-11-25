@@ -665,6 +665,37 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(continuation.commit()).toBe(true);
   });
 
+  it("indexes only a continuation's writes under entities the action created", () => {
+    const { manager, store, routes } = setup();
+    const earlier = { kind: 'local', label: 'Import' };
+    store.write(earlier, () => store.create(node, { x: 0 }));
+    manager.stopCapturing();
+    const continuation = manager.openContinuation(earlier);
+    const continuing = { kind: 'local', label: 'Import', continuing: true };
+    routes.set(continuing, (batch) => continuation.record(batch));
+    const page = ['pages', 'p'];
+    const child = ['pages', 'p', 'c'];
+    const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
+    store.write(user, () => store.create(page, { name: 'Local' }));
+    store.write(user, () => store.set(node, 'x', 5));
+    // The import goes on elsewhere, at size; one write lands in the page.
+    store.transact(continuing, () => {
+      for (let index = 0; index < 1000; index += 1)
+        store.create(['pages', 'import', `n${index}`], { x: index });
+      store.set(node, 'x', 9);
+      store.create(child, { x: 1 });
+    });
+    expect(scope.foreign.records.size).toBe(1);
+    const indexed = [...scope.foreign.byPrefix.values()].reduce((sum, list) => sum + list.length, 0);
+    expect(indexed).toBe(1);
+    manager.rollbackScope(scope, store);
+    // Kept: the page the import wrote into, and the import's value of x.
+    expect(store.get(child, 'x')).toBe(1);
+    expect(store.get(page, 'name')).toBe('Local');
+    expect(store.get(node, 'x')).toBe(9);
+    expect(continuation.commit()).toBe(true);
+  });
+
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
     const now = { value: 1000 };
     const { manager, store, retentions } = setup(now, 3);
