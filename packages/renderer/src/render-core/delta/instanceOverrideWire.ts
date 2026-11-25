@@ -238,6 +238,7 @@ export function collectInstanceOverrideWire(
       graph,
       components: resolution.components,
       instanceId: instance.id,
+      memo: resolution.memo,
       projectLayoutNode: (node, occurrenceKey, sourceNode) =>
         projectInstanceLayoutNode(
           textProjection,

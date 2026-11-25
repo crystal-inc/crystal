@@ -10,6 +10,7 @@ import {
   resolveInstanceTreeResult,
   type ComponentIndexReader,
   type InstanceTreeWorkBudget,
+  type ResolveInstanceTreeInput,
   LocalScene,
   type LocalSceneView,
   type SceneGraphLike,
@@ -165,6 +166,8 @@ export function resolvedInstanceGeometryGraph(input: {
   readonly workBudget?: InstanceTreeWorkBudget;
   /** One caller-owned text admission ledger for this read view. */
   readonly textProjection?: InstanceTextLayoutProjection;
+  /** Resolutions shared with the caller's other readers. */
+  readonly memo?: ResolveInstanceTreeInput['memo'];
 }): ResolvedInstanceGeometryGraph {
   const components = projectedComponentIndex(
     input.pageId,
@@ -192,6 +195,7 @@ export function resolvedInstanceGeometryGraph(input: {
       components,
       instanceId: id,
       workBudget,
+      memo: input.memo,
       projectLayoutNode: (node, occurrenceKey, sourceNode) =>
         projectInstanceLayoutNode(
           input.textProjection,

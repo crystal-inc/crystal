@@ -27,6 +27,7 @@ import type {
 } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
+import { recordInstanceTreeReads, type InstanceTreeMemo } from './instanceTreeMemo';
 import {
   materializeInstancePropertyOverrideList,
   materializeInstancePropertyOverrides,
@@ -72,6 +73,11 @@ export interface ResolveInstanceTreeInput {
   readonly projection?: InstanceTreeProjection;
   /** Optional caller-owned aggregate budget shared across many resolutions. */
   readonly workBudget?: InstanceTreeWorkBudget;
+  /**
+   * Resolutions shared with the caller's other readers. A remembered tree is
+   * reused only where this input reads exactly what its walk read.
+   */
+  readonly memo?: InstanceTreeMemo<ResolveInstanceTreeResult>;
   /**
    * Optional pure intrinsic-geometry projection for effective occurrence
    * layers. The engine owns Flex, but it deliberately does not own text/font
@@ -291,14 +297,36 @@ function instanceNode(node: BaseNode | undefined): InstanceNode | undefined {
   return node && hasComponent(node, 'instance') ? node : undefined;
 }
 
-function applyParentOwnedInstanceSize(
+/**
+ * What a walk reads of the instance's placement: its parent's Flex layout and
+ * the parent's world affine. Nothing else of the parent or the ancestors.
+ */
+interface InstancePlacementReads {
+  parentFlexLayout(parentId: string): FlexLayout | null | undefined;
+  parentWorld(parentId: string): Affine2D;
+}
+
+function graphPlacementReads(graph: SceneGraphLike): InstancePlacementReads {
+  return {
+    parentFlexLayout: (parentId) => parentFlexLayoutOf(graph, parentId),
+    parentWorld: (parentId) => nodeWorldAffine(graph, parentId),
+  };
+}
+
+function parentFlexLayoutOf(
   graph: SceneGraphLike,
+  parentId: string,
+): FlexLayout | null | undefined {
+  return graph.getNode(parentId)?.components.children?.flexLayout;
+}
+
+function applyParentOwnedInstanceSize(
+  placement: InstancePlacementReads,
   concrete: InstanceNode,
   effective: InstanceNode,
 ): InstanceNode {
   if (concrete.parentId === null) return effective;
-  const parent = graph.getNode(concrete.parentId);
-  const hasLayout = parent?.components.children?.flexLayout !== undefined;
+  const hasLayout = placement.parentFlexLayout(concrete.parentId) !== undefined;
   const layoutChild = concrete.components.layoutChild;
   if (!hasLayout || !layoutChild) return effective;
   const ownsHorizontal = layoutChild.sizing.horizontal === 'fill';
@@ -468,10 +496,17 @@ export function effectiveInstanceRootWorldAffine(
   graph: SceneGraphLike,
   root: InstanceNode,
 ): Affine2D {
+  return placedInstanceRootWorldAffine(graphPlacementReads(graph), root);
+}
+
+function placedInstanceRootWorldAffine(
+  placement: InstancePlacementReads,
+  root: InstanceNode,
+): Affine2D {
   const local = nodeLocalAffine(root);
   return root.parentId === null
     ? local
-    : concatAffine(nodeWorldAffine(graph, root.parentId), local);
+    : concatAffine(placement.parentWorld(root.parentId), local);
 }
 
 function clipRegion(
@@ -651,8 +686,12 @@ export function resolveInstanceLayer(
 /** Reuse one instance root and override-path index for several synchronous
  * reads of the same scene state. No document data is retained after the read. */
 export function createInstanceLayerLookup(
-  input: ResolveInstanceTreeInput,
+  lookupInput: ResolveInstanceTreeInput,
 ): (path: ComponentLayerPath) => ResolvedSceneTarget | undefined {
+  const input = {
+    ...lookupInput,
+    components: walkComponentReader(lookupInput.components),
+  };
   const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
   if (!sourceRoot) return () => undefined;
   const rootInstance = projectInstanceRoot(sourceRoot, input.projection);
@@ -663,7 +702,7 @@ export function createInstanceLayerLookup(
     rootInstance,
   });
   const effectiveRoot = applyParentOwnedInstanceSize(
-    input.graph,
+    graphPlacementReads(input.graph),
     sourceRoot,
     node,
   );
@@ -1542,6 +1581,7 @@ function walkInstanceTreeInternal(
   input: ResolveInstanceTreeInput,
   control?: InstanceTreeWalkControl,
   pruneHidden = control !== undefined,
+  placement: InstancePlacementReads = graphPlacementReads(input.graph),
 ): WalkedInstanceTree | undefined {
   const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
   if (!sourceRoot) return undefined;
@@ -1553,7 +1593,7 @@ function walkInstanceTreeInternal(
     rootInstance,
   });
   const effectiveRoot = applyParentOwnedInstanceSize(
-    input.graph,
+    placement,
     sourceRoot,
     node,
   );
@@ -1564,10 +1604,7 @@ function walkInstanceTreeInternal(
         variantId: rootInstance.components.instance.variantId,
       })
     : undefined;
-  const rootWorld = effectiveInstanceRootWorldAffine(
-    input.graph,
-    effectiveRoot,
-  );
+  const rootWorld = placedInstanceRootWorldAffine(placement, effectiveRoot);
   const layers: WalkedInstanceLayer[] = [];
   if (source !== undefined) {
     walkComponentScopes(
@@ -1596,10 +1633,7 @@ function walkInstanceTreeInternal(
       layers,
     },
     control,
-    sourceRoot.parentId
-      ? input.graph.getNode(sourceRoot.parentId)?.components.children
-          ?.flexLayout
-      : null,
+    sourceRoot.parentId ? placement.parentFlexLayout(sourceRoot.parentId) : null,
   );
 }
 
@@ -1607,12 +1641,144 @@ function walkInstanceTreeInternal(
 export function resolveInstanceTreeResult(
   input: ResolveInstanceTreeInput,
 ): ResolveInstanceTreeResult {
+  // A projected switch is a question about a state no view holds.
+  const memo = input.projection === undefined ? input.memo : undefined;
+  if (memo === undefined) return resolveUnmemoized(input);
   if (instanceNode(input.graph.getNode(input.instanceId)) === undefined) {
     return { status: 'unavailable' };
   }
-  const control = defaultInstanceTreeWalkControl(input.workBudget);
+  const read = { ...input, components: walkComponentReader(input.components) };
+  const entry = memo.lookup(input.instanceId, read);
+  if (entry !== undefined) {
+    // The walk would charge the same work: admit it exactly as the walk would.
+    const control = defaultInstanceTreeWalkControl(input.workBudget);
+    try {
+      control.preflight(entry.peak);
+      control.allocate(entry.charged);
+    } catch (error) {
+      if (error instanceof InstanceTreeProjectionRejected)
+        return { status: 'rejected' };
+      throw error;
+    }
+    return entry.result;
+  }
+  const recorded = recordInstanceTreeReads(read);
+  const meter = { charged: 0, peak: 0 };
+  const result = resolveWalk(recorded.input, meter, {
+    parentFlexLayout: (parentId) =>
+      recorded.derive(parentId, parentFlexLayoutOf),
+    parentWorld: (parentId) => recorded.derive(parentId, nodeWorldAffine),
+  });
+  if (result.status === 'resolved')
+    memo.store(
+      input.instanceId,
+      {
+        pageId: input.pageId,
+        result,
+        charged: meter.charged,
+        peak: meter.peak,
+      },
+      recorded.recording,
+    );
+  return result;
+}
+
+interface InstanceTreeWorkMeter {
+  charged: number;
+  peak: number;
+}
+
+function meteredControl(
+  control: InstanceTreeWalkControl,
+  meter: InstanceTreeWorkMeter | undefined,
+): InstanceTreeWalkControl {
+  if (meter === undefined) return control;
+  const need = (units: number) => {
+    meter.peak = Math.max(meter.peak, meter.charged + units);
+  };
+  return {
+    visit: () => {
+      need(1);
+      control.visit();
+      meter.charged += 1;
+    },
+    preflight: (pending) => {
+      need(pending);
+      control.preflight(pending);
+    },
+    allocate: (units) => {
+      need(units);
+      control.allocate(units);
+      meter.charged += units;
+    },
+    cycle: () => control.cycle(),
+  };
+}
+
+/**
+ * What a walk reads of a component SET node: its name (the root's), its
+ * property definitions and its default variant. Its placement on the canvas
+ * is no part of any occurrence, so a walk is handed only these fields and a
+ * remembered walk is not discarded because its set was moved.
+ */
+function componentSetAsWalkReads(node: BaseNode): BaseNode {
+  return {
+    id: node.id,
+    type: node.type,
+    name: node.name,
+    parentId: node.parentId,
+    components: {
+      componentSet: node.components.componentSet,
+      componentPropertyDefs: node.components.componentPropertyDefs,
+    },
+  } as BaseNode;
+}
+
+function walkComponentReader(
+  components: ComponentIndexReader,
+): ComponentIndexReader {
+  const reader: ComponentIndexReader = {
+    resolveComponentSet: (reference) => {
+      const source = components.resolveComponentSet(reference);
+      return source === undefined
+        ? undefined
+        : { ...source, node: componentSetAsWalkReads(source.node) };
+    },
+    getComponentSet: (address) => components.getComponentSet(address),
+    getVariant: (address) => components.getVariant(address),
+    getVariantLayer: (address) => components.getVariantLayer(address),
+    getInstances: (address) => components.getInstances(address),
+  };
+  if (components.alternateVariantLayers !== undefined)
+    reader.alternateVariantLayers = (address) =>
+      components.alternateVariantLayers!(address);
+  return reader;
+}
+
+function resolveUnmemoized(
+  input: ResolveInstanceTreeInput,
+): ResolveInstanceTreeResult {
+  return resolveWalk({
+    ...input,
+    components: walkComponentReader(input.components),
+  });
+}
+
+/** The walk itself, over a reader that already narrowed set nodes. */
+function resolveWalk(
+  input: ResolveInstanceTreeInput,
+  meter?: InstanceTreeWorkMeter,
+  placement?: InstancePlacementReads,
+): ResolveInstanceTreeResult {
+  if (instanceNode(input.graph.getNode(input.instanceId)) === undefined) {
+    return { status: 'unavailable' };
+  }
+  const control = meteredControl(
+    defaultInstanceTreeWalkControl(input.workBudget),
+    meter,
+  );
   try {
-    const walked = walkInstanceTreeInternal(input, control, false);
+    const walked = walkInstanceTreeInternal(input, control, false, placement);
     if (walked === undefined) return { status: 'rejected' };
     control.allocate(walked.layers.length * 2 + 1);
 
@@ -1722,7 +1888,10 @@ export function resolveInstanceTreeWithWalkControl(
   input: ResolveInstanceTreeInput,
   control: InstanceTreeWalkControl,
 ): ResolvedInstanceWalkTree | undefined {
-  const walked = walkInstanceTreeInternal(input, control);
+  const walked = walkInstanceTreeInternal(
+    { ...input, components: walkComponentReader(input.components) },
+    control,
+  );
   if (!walked) return undefined;
   control.allocate(walked.layers.length + 1);
   return {

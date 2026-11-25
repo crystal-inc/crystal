@@ -124,6 +124,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         graph: projectionGraph,
         components: effectiveResolution.components,
         instanceId: source.id,
+        memo: effectiveResolution.memo,
         projectLayoutNode: (node, occurrenceKey, sourceNode) =>
           projectInstanceLayoutNode(
             textProjection,

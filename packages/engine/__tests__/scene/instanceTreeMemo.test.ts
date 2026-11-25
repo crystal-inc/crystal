@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
+import type { BaseNode } from '../../src/nodes';
+import {
+  componentLayerId,
+  createInstanceTreeWorkBudget,
+  InstanceTreeMemo,
+  resolveInstanceTreeResult,
+  type ComponentIndexReader,
+  type ResolveInstanceTreeResult,
+  type SceneGraphLike,
+} from '../../src/scene';
+import type { SceneGraph } from '../../src/scene/SceneGraph';
+
+const PAGE = 'page';
+
+function fixture() {
+  const graph = createStandaloneSceneGraph() as SceneGraph;
+  const add = (node: BaseNode, id: string, parentId: string | null = null) => {
+    node.id = id;
+    graph.addNode(node, parentId);
+  };
+  add(
+    createTestNode('frame', {
+      transform: { x: 500, y: 0, width: 120, height: 60, rotation: 0 },
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    'set',
+  );
+  add(
+    createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 120, height: 60, rotation: 0 },
+      componentVariant: { coordinates: {} },
+    }),
+    'variant',
+    'set',
+  );
+  add(
+    createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 40, height: 20, rotation: 0 },
+      componentLayer: { id: componentLayerId('body') },
+    }),
+    'body',
+    'variant',
+  );
+  add(
+    createTestNode('frame', {
+      transform: { x: 0, y: 200, width: 120, height: 60, rotation: 0 },
+      instance: { componentSetId: 'set', variantId: 'variant' },
+      instanceOverrides: { properties: [] },
+    }),
+    'instance',
+  );
+  const components = (scene: SceneGraphLike): ComponentIndexReader => ({
+    resolveComponentSet: ({ pageId, nodeId }) => {
+      const node = pageId === PAGE ? scene.getNode(nodeId) : undefined;
+      return node?.components.componentSet
+        ? { address: { pageId, nodeId }, node, scene }
+        : undefined;
+    },
+    getComponentSet: ({ nodeId }) => scene.getNode(nodeId),
+    getVariant: ({ variantId }) => scene.getNode(variantId),
+    getVariantLayer: () => scene.getNode('body'),
+    getInstances: () => [{ pageId: PAGE, nodeId: 'instance' }],
+  });
+  return { graph, components };
+}
+
+function resolve(
+  graph: SceneGraphLike,
+  components: ComponentIndexReader,
+  memo?: InstanceTreeMemo<ResolveInstanceTreeResult>,
+  limit?: number,
+) {
+  const workBudget =
+    limit === undefined ? undefined : createInstanceTreeWorkBudget(limit);
+  const result = resolveInstanceTreeResult({
+    pageId: PAGE,
+    graph,
+    components,
+    instanceId: 'instance',
+    memo,
+    workBudget,
+  });
+  return { result, remaining: workBudget?.remaining };
+}
+
+/** A view that hands out a fresh copy of every node, unchanged. */
+function copyingView(graph: SceneGraph): SceneGraphLike {
+  return new Proxy(graph, {
+    get(target, property) {
+      if (property === 'getNode')
+        return (id: string) => {
+          const node = target.getNode(id);
+          return node && { ...node };
+        };
+      const value = Reflect.get(target, property, target) as unknown;
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+describe('InstanceTreeMemo', () => {
+  it('answers a repeated read with the remembered tree', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const first = resolve(graph, components(graph), memo).result;
+    expect(first.status).toBe('resolved');
+    expect(resolve(graph, components(graph), memo).result).toBe(first);
+  });
+
+  it('serves another view that reads the same values', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const first = resolve(graph, components(graph), memo).result;
+    const view = copyingView(graph);
+    expect(resolve(view, components(view), memo).result).toBe(first);
+  });
+
+  it('keeps the tree when only the set moved on the canvas', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const first = resolve(graph, components(graph), memo).result;
+    graph.updateComponent('set', 'transform', { x: 900 });
+    expect(resolve(graph, components(graph), memo).result).toBe(first);
+  });
+
+  it('walks again when a source layer changed, and matches a fresh walk', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const first = resolve(graph, components(graph), memo).result;
+    graph.updateComponent('body', 'transform', { width: 70 });
+    const next = resolve(graph, components(graph), memo).result;
+    expect(next).not.toBe(first);
+    expect(next).toEqual(resolve(graph, components(graph)).result);
+  });
+
+  it('walks again when the instance moved: its world placement changed', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const first = resolve(graph, components(graph), memo).result;
+    graph.updateComponent('instance', 'transform', { x: 33 });
+    expect(resolve(graph, components(graph), memo).result).not.toBe(first);
+  });
+
+  it('charges a shared budget exactly as the walk would', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    resolve(graph, components(graph), memo);
+    const fresh = resolve(graph, components(graph), undefined, 1000);
+    const shared = resolve(graph, components(graph), memo, 1000);
+    expect(shared.remaining).toBe(fresh.remaining);
+    expect(fresh.remaining).toBeLessThan(1000);
+    // Too small for the walk: the remembered tree is refused the same way.
+    const used = 1000 - fresh.remaining!;
+    const refusedFresh = resolve(graph, components(graph), undefined, used - 1);
+    const refusedShared = resolve(graph, components(graph), memo, used - 1);
+    expect(refusedFresh.result.status).toBe('rejected');
+    expect(refusedShared.result.status).toBe('rejected');
+    expect(refusedShared.remaining).toBe(refusedFresh.remaining);
+  });
+
+  it('forgets everything on clear', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const first = resolve(graph, components(graph), memo).result;
+    memo.clear();
+    expect(resolve(graph, components(graph), memo).result).not.toBe(first);
+    memo.dispose();
+    const after = resolve(graph, components(graph), memo).result;
+    expect(resolve(graph, components(graph), memo).result).not.toBe(after);
+  });
+});

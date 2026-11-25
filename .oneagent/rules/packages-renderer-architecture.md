@@ -110,6 +110,8 @@ They participate in atomic insertion, geometry and cleanup while only primary
 roots are returned for selection. Invalid companion ordering/source space is
 rejected before mutation. Resources stay document-owned in the transfer port.
 
+Scene Geometry, the spatial index and the serializer resolve the same component instances. They share one `InstanceTreeMemo` (`SharedEngineContext.instanceTrees`, cleared when the binding rebinds its graph, disposed with the engine): each still resolves against its own view — pinned staged reads, the settled scene, the effective one — and reuses a tree only where its reads answer the same there (see the engine README).
+
 ## Editor chrome
 
 `ChromeProducer` builds a flat, binary chrome state from engine context and transient gesture state. Dedicated collectors cover:

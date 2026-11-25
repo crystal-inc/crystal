@@ -325,7 +325,9 @@ function keepPreparedLanding(
     if (prepared.members.has(id)) {
       if (!appendStagedSubtree(prepared, graph, id)) return false;
     }
-    for (const instance of prepared.instances) prepared.stale.add(instance);
+    // One not derived yet is derived when the walk reaches it.
+    for (const instance of prepared.instances)
+      if (prepared.bounds.has(instance)) prepared.stale.add(instance);
   }
   return true;
 }
@@ -448,6 +450,7 @@ export class SpatialIndexSystem implements EngineSystem {
             context.getTextLayoutMetricsProvider?.(),
             MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
           ),
+          memo: context.instanceTrees,
         },
         (id) => getNodeRotatedVisualBounds(graph, id),
       ),
@@ -539,6 +542,7 @@ export class SpatialIndexSystem implements EngineSystem {
           graph: settled,
           components,
           projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+          memo: this.context.instanceTrees,
         },
         (id) => getNodeRotatedVisualBounds(settled, id, fold?.geometry),
       );
@@ -695,6 +699,7 @@ export class SpatialIndexSystem implements EngineSystem {
         graph: settled,
         components: this.context.state.getComponentIndex(),
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+        memo: this.context.instanceTrees,
       },
       (id) => getNodeRotatedVisualBounds(settled, id),
     );
@@ -752,6 +757,7 @@ export class SpatialIndexSystem implements EngineSystem {
         graph: settled,
         components,
         projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+        memo: this.context.instanceTrees,
       },
       (id) => getNodeRotatedVisualBounds(settled, id),
     );
