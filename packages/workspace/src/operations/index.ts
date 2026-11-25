@@ -79,6 +79,10 @@ export {
   type RemoveNodesPreservingComponentInstancesInput,
 } from './removeNodesPreservingComponentInstances';
 export {
+  addNodesOutsideHistory,
+  type NodesOutsideHistory,
+} from './addNodesOutsideHistory';
+export {
   beginPlaceholderImport,
   PlaceholderImportAbandoned,
   type PlaceholderFrame,
