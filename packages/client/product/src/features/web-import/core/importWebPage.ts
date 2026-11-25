@@ -20,9 +20,21 @@ import type {
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { runWebImportJob } from './webImportJobs';
-import { finalizeSourceImport } from '@repo/workspace/operations';
-import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
-import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import {
+  finalizeSourceImport,
+  runStepsInSlices,
+} from '@repo/workspace/operations';
+import { reviveSourceIRSteps, type SourceImportIR } from '@repo/engine/import';
+import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
+import {
+  callForRawResponseBody,
+  type RawRpcAnswer,
+} from '@/shared/api/rawResponseBody';
+import type {
+  CapturedPageSource,
+  ConvertedCapturedPage,
+} from '../background/convertCapturedPage';
+import { convertCapturedPageInBackground } from '../background/convertCapturedPageInBackground';
 import {
   createWebLayersCaptureRequest,
   renderWebLayers,
@@ -115,19 +127,34 @@ export async function importWebPage(
 ): Promise<ImportWebPageResult> {
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
-  const render =
-    deps.render ??
-    (deps.hosted
-      ? (url: string) => {
+  // The capture's answer is large: unless a device captured it itself, it is
+  // taken undecoded and parsed with the conversion, off this thread.
+  const render: (url: string) => Promise<CapturedPageSource> = deps.render
+    ? async (url) => ({ kind: 'capture', capture: await deps.render!(url) })
+    : deps.hosted
+      ? (url) => {
           deps.hosted!.runtime.scope.assertActive();
-          return createHostedCatalogApi(
+          const api = createHostedCatalogApi(
             deps.hosted!.runtime.scope,
             deps.hosted!.origin,
-          ).capture.renderWebLayers(createWebLayersCaptureRequest(url), {
-            signal: deps.hosted!.runtime.scope.signal,
-          });
+          );
+          return capturedPageSource(
+            callForRawResponseBody((context) =>
+              api.capture.renderWebLayers(createWebLayersCaptureRequest(url), {
+                signal: deps.hosted!.runtime.scope.signal,
+                context,
+              }),
+            ),
+          );
         }
-      : renderWebLayers);
+      : (url) =>
+          capturedPageSource(
+            callForRawResponseBody((context) =>
+              renderWebLayers(url, undefined, undefined, undefined, {
+                context,
+              }),
+            ),
+          );
   const target = normalizeImportUrl(url);
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
@@ -146,7 +173,13 @@ export async function importWebPage(
   });
   const ref = deps.reference(workspaceId);
   runWebImportJob(workspaceId, () =>
-    fillFromWebPage(target, render, deps.documents, ref),
+    fillFromWebPage(
+      target,
+      render,
+      deps.documents,
+      ref,
+      deps.hosted?.runtime.scope.signal,
+    ),
   );
   // Warnings are not shown for a web import; they go to analytics only.
   return { workspaceId, warnings: [], dispose, committed };
@@ -166,13 +199,14 @@ const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
  */
 async function fillFromWebPage(
   target: string,
-  render: (url: string) => Promise<WebLayersCapture>,
+  render: (url: string) => Promise<CapturedPageSource>,
   documents: WorkspaceDocumentService,
   ref: WorkspaceRef,
+  signal: AbortSignal | undefined,
 ): Promise<void> {
   const opened = await documents.open(ref, new AbortController().signal);
-  let result: WebLayersCapture;
-  let ir: Awaited<ReturnType<typeof convertWebLayersToSourceIR>>;
+  let converted: ConvertedCapturedPage;
+  let ir: SourceImportIR;
   try {
     const page = opened.doc.getPages()[0];
     // The file may already hold work: the frame goes beside it.
@@ -187,12 +221,16 @@ async function fillFromWebPage(
           })
         : null;
     try {
-      result = await render(target);
-      // Lower the captured tree into the shared source-IR: content-addressed
-      // image assets + a validated, parents-first node graph + warnings.
-      ir = await convertWebLayersToSourceIR(result.layerTree, {
-        resolveFontFamily: resolveAvailableFontFamily,
-      });
+      const source = await render(target);
+      // Lower the captured tree into the shared source-IR (content-addressed
+      // image assets + a validated, parents-first node graph + warnings) in
+      // the background, then rebuild its text bodies here a slice at a time,
+      // so the canvas keeps its frames throughout.
+      converted = await convertCapturedPageInBackground(source, signal);
+      ir = await runStepsInSlices(
+        reviveSourceIRSteps(converted.ir),
+        LANDING_WRITE_SLICES,
+      );
     } catch (error) {
       held?.cancel();
       throw error;
@@ -207,7 +245,17 @@ async function fillFromWebPage(
     await opened.close();
   }
   observeImportWarnings('web', [
-    ...result.warnings.map((w) => ({ kind: w.code ?? 'capture' })),
+    ...converted.warnings.map((w) => ({ kind: w.code ?? 'capture' })),
     ...ir.warnings.map((w) => ({ kind: w.feature })),
   ]);
+}
+
+/** The capture call's answer, undecoded when the transport could keep it so. */
+async function capturedPageSource(
+  answer: Promise<RawRpcAnswer<WebLayersCapture>>,
+): Promise<CapturedPageSource> {
+  const taken = await answer;
+  return taken.kind === 'body'
+    ? { kind: 'rpc-body', bytes: taken.bytes }
+    : { kind: 'capture', capture: taken.value };
 }

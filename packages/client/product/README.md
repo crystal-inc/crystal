@@ -646,6 +646,33 @@ loads fonts by family from its cache / CDN and the product never calls
 supported — the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
 
+## Background tasks
+
+Large pure data transforms run off the editor's thread, so the canvas keeps
+its frames while they work. `shared/background` owns the mechanism:
+
+- A task is one module: `defineBackgroundTask({ name, run(input, { signal,
+  emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
+  structured-clone data; buffers named in `transfer` move both ways. A task
+  touches no document, scene, store or DOM: whatever cannot be cloned (a text
+  body's `Y.XmlFragment`) is encoded by the task and decoded by its caller.
+  A large result can go ahead in parts (`emit`), each read by the editor in a
+  task of its own.
+- `runBackgroundTask(task, input, { signal, transfer, onPart })` runs it in
+  ONE shared worker, started on first use and stopped 30 s after its last run,
+  at once when its last pending run is cancelled, or when it crashes (every
+  pending run then rejects with `BackgroundWorkerCrashed`). Without `Worker`
+  (tests) the task runs on the calling thread. The worker starts like the page
+  preview worker: a module URL on web, a Blob in the app. It sets its own id
+  generator, so ids it mints never repeat the editor's.
+- An RPC call can take its answer undecoded (`callForRawResponseBody`, wired
+  into every RPC link): auth, headers and typed errors are unchanged, and the
+  bytes are decoded in the background (`decodeRpcResponseBody`).
+
+Import from web is the first task: the capture answer is parsed and converted
+to the source IR in the background, its text bodies rebuilt and its images
+registered in frame-sized slices before the content is written.
+
 ## Video export
 
 The Export section of the properties panel offers an MP4 video of a single selected
