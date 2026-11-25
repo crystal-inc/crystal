@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type * as Y from 'yjs';
 import { createNode } from '@repo/engine/nodes';
+import { readHierarchyPlacement } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
 import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 
@@ -87,6 +89,60 @@ describe('duplicatePageInSlices', () => {
     expect(sliced.getPages()).toHaveLength(1);
     await whole.destroy();
     await sliced.destroy();
+  });
+
+  it('copies the page as it was when it began, whatever moves between slices', async () => {
+    const whole = await seeded();
+    sequentialUuids();
+    const wholeId = await whole.atomic('Duplicate page', () =>
+      whole.duplicatePage(whole.getPages()[0]!.id),
+    );
+    const wholeDump = dump(whole, wholeId);
+    vi.restoreAllMocks();
+
+    const sliced = await seeded();
+    const graph = sliced.getPages()[0]!.sceneGraph;
+    sequentialUuids();
+    let turns = 0;
+    const slicedId = await sliced.atomic('Duplicate page', () =>
+      sliced.duplicatePageInSlices(sliced.getPages()[0]!.id, {
+        budgetMs: 0,
+        yield: async () => {
+          // Another writer reparents a node not copied yet.
+          if (++turns === 1) graph.moveNode('f2g1', 'f0');
+        },
+      }),
+    );
+    expect(dump(sliced, slicedId)).toEqual(wholeDump);
+    await whole.destroy();
+    await sliced.destroy();
+  });
+
+  it('never points a copy at a parent it did not write', async () => {
+    const doc = await seeded();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    let turns = 0;
+    const copyId = await doc.atomic('Duplicate page', () =>
+      doc.duplicatePageInSlices(doc.getPages()[0]!.id, {
+        budgetMs: 0,
+        yield: async () => {
+          // Another writer deletes a node not copied yet, leaving its
+          // children (as a peer's concurrent delete can).
+          if (++turns === 1) graph.removeNodeOnly('f3');
+        },
+      }),
+    );
+    const copy = doc.getPage(copyId)!.sceneGraph;
+    expect(copy.getAllNodes().size).toBe(43);
+    const yNodes = doc.ydoc
+      .getMap<Y.Map<Y.Map<unknown>>>('pages')
+      .get(copyId)!
+      .get('nodes') as Y.Map<Y.Map<unknown>>;
+    for (const node of copy.getAllNodes().values()) {
+      const stored = readHierarchyPlacement(yNodes.get(node.id)!).parentId;
+      if (stored !== null) expect(yNodes.has(stored as string)).toBe(true);
+    }
+    await doc.destroy();
   });
 
   it('stays one undo step when a yield outlasts the capture window', async () => {
