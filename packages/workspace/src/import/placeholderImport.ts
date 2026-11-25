@@ -186,6 +186,14 @@ export async function beginPlaceholderImport(
   };
   const holdings: Holding[] = [];
   let content: readonly BaseNode[] = [];
+  // The content is the held action's alone until it shows: what the user
+  // does to it meanwhile (deleting a hidden root from the layers panel) never
+  // enters their history, so undo cannot bring back a root never shown.
+  let releaseContent: (() => void) | null = null;
+  const releaseContentHistory = () => {
+    releaseContent?.();
+    releaseContent = null;
+  };
   let ended = false;
   // Cancelled imports count as abandoned, so every later step stops promptly.
   let cancelled = false;
@@ -240,6 +248,7 @@ export async function beginPlaceholderImport(
       },
       // Content that could not be taken back lands, for undo to take back.
       () => (removed ? action.discard() : action.commit()),
+      releaseContentHistory,
       frames.remove,
       releaseHold,
     ]);
@@ -353,6 +362,9 @@ export async function beginPlaceholderImport(
             : node,
         )
       : content;
+    releaseContent ??= doc.keepNodesOutOfHistory(
+      content.map((node) => node.id),
+    );
     const turn = turnOf(slices);
     await turn();
     await insertNodeForestInSlices(graph, nodes, {
@@ -422,6 +434,7 @@ export async function beginPlaceholderImport(
     runAll([
       () => action.write(() => showContent(shown)),
       action.commit,
+      releaseContentHistory,
       frames.remove,
       releaseHold,
     ]);
