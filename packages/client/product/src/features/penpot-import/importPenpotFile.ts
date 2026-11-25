@@ -8,6 +8,7 @@ import {
   finalizeSourceImport,
 } from '@repo/workspace/operations';
 import {
+  IMPORT_WRITE_SLICES,
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
@@ -62,7 +63,10 @@ export async function importPenpotFile(
     workspaceName,
     populate: async (doc) => {
       try {
-        await finalizeSourceImport(doc, ir, { label: 'Import Penpot file' });
+        await finalizeSourceImport(doc, ir, {
+          label: 'Import Penpot file',
+          slices: IMPORT_WRITE_SLICES,
+        });
       } catch (error) {
         if (error instanceof SourceImportValidationError)
           throw new PenpotImportError('invalid-design', error.message, {

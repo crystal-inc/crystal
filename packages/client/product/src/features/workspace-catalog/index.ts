@@ -35,6 +35,7 @@ export {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
 } from './application/registerImportedWorkspace';
+export { IMPORT_WRITE_SLICES } from './application/importWriteSlices';
 export {
   type ResourceOrigin,
   createResourceLinkContext,

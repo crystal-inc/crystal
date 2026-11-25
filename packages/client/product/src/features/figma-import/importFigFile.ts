@@ -16,6 +16,7 @@ import {
   finalizeSourceImport,
 } from '@repo/workspace/operations';
 import {
+  IMPORT_WRITE_SLICES,
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
@@ -65,6 +66,8 @@ export async function importFigFile(
 ): Promise<FigmaImportResult> {
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
+  // Pure up to the IR (parse, tree, library, conversion): no document is
+  // touched until `populate`, so these steps can run off the main thread.
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
@@ -97,7 +100,8 @@ export async function importFigFile(
   // `finalizeSourceImport` validates the IR
   // off-document, stages every asset once, and inserts all pages as ONE atomic
   // (it maps IR pages to doc pages positionally, allocating surplus outside the
-  // atomic so the page-registry observer can see them before the insert).
+  // atomic so the page-registry observer can see them before the insert),
+  // written in slices so the thread stays responsive.
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
   await options.beforeRegister?.();
@@ -108,7 +112,10 @@ export async function importFigFile(
     workspaceName,
     populate: async (doc) => {
       try {
-        await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+        await finalizeSourceImport(doc, ir, {
+          label: 'Import Figma file',
+          slices: IMPORT_WRITE_SLICES,
+        });
       } catch (error) {
         if (error instanceof SourceImportValidationError)
           throw new FigImportError('invalid-design', error.message, {

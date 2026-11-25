@@ -40,6 +40,7 @@ import {
   renderWebLayers,
 } from '@/features/web-import/api/captureClient';
 import {
+  IMPORT_WRITE_SLICES,
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
@@ -240,6 +241,7 @@ async function fillFromWebPage(
       await finalizeSourceImport(opened.doc, ir, {
         label: 'Import web page',
         renamePages: false,
+        slices: IMPORT_WRITE_SLICES,
       });
   } finally {
     await opened.close();
