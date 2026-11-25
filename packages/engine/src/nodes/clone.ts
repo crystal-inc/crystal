@@ -7,10 +7,7 @@ import {
   generateId,
 } from '@repo/shared';
 import * as Y from 'yjs';
-import {
-  cloneTextDocFragment,
-  copyTextDocFragmentInto,
-} from './text/textDocFragment';
+import { copyTextDocFragmentInto } from './text/textDocFragment';
 import { cloneBehaviorParam } from './behavior';
 import {
   createCloneIdentityContext,
@@ -58,16 +55,29 @@ export function cloneNode(node: BaseNode, mode: CloneMode): BaseNode {
  */
 export function cloneNodeSnapshot(nodes: readonly BaseNode[]): BaseNode[] {
   const identity = createCloneIdentityContext('variant');
-  let document: Y.Doc | undefined;
-  const copyText = (source: Y.XmlFragment): Y.XmlFragment => {
-    document ??= new Y.Doc();
-    return copyTextDocFragmentInto(
-      document.getXmlFragment(String(document.share.size)),
-      source,
-    );
-  };
-  return nodes.map((node) =>
-    cloneNodeWithIdentity(node, identity, node.id, copyText),
+  return nodes.map((node) => cloneNodeWithIdentity(node, identity, node.id));
+}
+
+/**
+ * The private document one clone operation's rich-text bodies are copied
+ * into. A document per body costs a Y.Doc (and its random ids) per text
+ * node, which dominated copying thousands of them; bodies sharing one stay
+ * independent fragments.
+ */
+const cloneTextDocuments = new WeakMap<CloneIdentityContext, Y.Doc>();
+
+function copyTextBody(
+  identity: CloneIdentityContext,
+  source: Y.XmlFragment,
+): Y.XmlFragment {
+  let document = cloneTextDocuments.get(identity);
+  if (!document) {
+    document = new Y.Doc();
+    cloneTextDocuments.set(identity, document);
+  }
+  return copyTextDocFragmentInto(
+    document.getXmlFragment(String(document.share.size)),
+    source,
   );
 }
 
@@ -109,7 +119,6 @@ function cloneNodeWithIdentity(
   node: BaseNode,
   identity: CloneIdentityContext,
   componentLayerScope: ComponentLayerIdentityScope,
-  copyText = cloneTextDocFragment,
 ): BaseNode {
   const c = node.components;
   const components: NodeComponents = {
@@ -155,7 +164,7 @@ function cloneNodeWithIdentity(
     // A text component's `doc` is a Y.XmlFragment — it can't be structuredClone'd
     // or shared by reference (a Y type has exactly one parent), so it deep-clones
     // through the shared PM-JSON round-trip.
-    components.text = { ...c.text, doc: copyText(c.text.doc) };
+    components.text = { ...c.text, doc: copyTextBody(identity, c.text.doc) };
   }
   if (c.points) {
     components.points = {
