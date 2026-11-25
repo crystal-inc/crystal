@@ -95,6 +95,11 @@ interface Landing {
   readonly members: Set<string>;
   /** Emission stack: popped parents first; children pushed as visited. */
   readonly pending: string[];
+  /**
+   * Members the next push must send whatever its budget, parents first: the
+   * new parents of a member already on the wire that moved within its landing.
+   */
+  readonly urgent: string[];
   ended: boolean;
   /** `end()` asked; the scope still takes this frame's arrivals, then ends. */
   closing: boolean;
@@ -331,34 +336,37 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const slice: string[] = [];
     const inSlice = this.inFlight;
     const budget = this.sliceBudget();
+    /** Send one member if its parent is on the wire; its children follow. */
+    const send = (landing: Landing, id: string): void => {
+      if (this.memberOf.get(id) !== landing) return;
+      if (inSlice.has(id) || this.host.isEmitted(id)) return;
+      const node = graph.getNode(id);
+      if (node === undefined) return;
+      const parentId = node.parentId;
+      // A parent not on the wire yet visits this node as its child.
+      if (
+        parentId !== null &&
+        !inSlice.has(parentId) &&
+        !this.host.isEmitted(parentId)
+      )
+        return;
+      slice.push(id);
+      inSlice.add(id);
+      landing.done += 1;
+      const children = graph.getChildIds(id);
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        if (this.memberOf.get(children[i]!) === landing)
+          landing.pending.push(children[i]!);
+      }
+    };
     for (const landing of this.landings) {
+      const before = slice.length;
+      // Owed by a member already on the wire: not held to readiness or budget.
+      for (const id of landing.urgent.splice(0)) send(landing, id);
       const ready =
         landing.geometryFrame !== null && this.frame > landing.geometryFrame;
-      if (!ready) continue;
-      const before = slice.length;
-      while (landing.pending.length > 0 && slice.length < budget) {
-        const id = landing.pending.pop()!;
-        if (this.memberOf.get(id) !== landing) continue;
-        if (inSlice.has(id) || this.host.isEmitted(id)) continue;
-        const node = graph.getNode(id);
-        if (node === undefined) continue;
-        const parentId = node.parentId;
-        // A parent not on the wire yet visits this node as its child.
-        if (
-          parentId !== null &&
-          !inSlice.has(parentId) &&
-          !this.host.isEmitted(parentId)
-        )
-          continue;
-        slice.push(id);
-        inSlice.add(id);
-        landing.done += 1;
-        const children = graph.getChildIds(id);
-        for (let i = children.length - 1; i >= 0; i -= 1) {
-          if (this.memberOf.get(children[i]!) === landing)
-            landing.pending.push(children[i]!);
-        }
-      }
+      while (ready && landing.pending.length > 0 && slice.length < budget)
+        send(landing, landing.pending.pop()!);
       if (slice.length > before) this.notify(landing);
     }
     this.lastSliceSize = slice.length;
@@ -544,6 +552,13 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         if (parentLanding !== landing) {
           escalate.add(landing);
           if (parentLanding) escalate.add(parentLanding);
+        } else if (
+          parentId !== null &&
+          this.host.isEmitted(id) &&
+          !this.host.isEmitted(parentId) &&
+          !this.owePlacement(graph, landing, parentId)
+        ) {
+          escalate.add(landing);
         }
         continue;
       }
@@ -579,6 +594,35 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       changed = true;
     }
     return changed;
+  }
+
+  /**
+   * A member on the wire moved under a member that is not: the push carrying
+   * the move must place that parent, and every ancestor of it not on the wire
+   * yet, under the landing's hidden root first, or the move references a
+   * parent the mirror never received. False when the chain does not reach the
+   * wire inside the landing (the caller shows the landing instead).
+   */
+  private owePlacement(
+    graph: StagingGraph,
+    landing: Landing,
+    parentId: string,
+  ): boolean {
+    const chain: string[] = [];
+    let cursor: string | null = parentId;
+    while (cursor !== null && !this.host.isEmitted(cursor)) {
+      const node = graph.getNode(cursor);
+      if (
+        node === undefined ||
+        this.memberOf.get(cursor) !== landing ||
+        chain.includes(cursor)
+      )
+        return false;
+      chain.push(cursor);
+      cursor = node.parentId;
+    }
+    landing.urgent.push(...chain.reverse());
+    return true;
   }
 
   /** New nodes under a staged one join its landing. */
@@ -870,6 +914,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       roots: new Set(),
       members: new Set(),
       pending: [],
+      urgent: [],
       ended: false,
       closing: false,
       cancelRequested: false,

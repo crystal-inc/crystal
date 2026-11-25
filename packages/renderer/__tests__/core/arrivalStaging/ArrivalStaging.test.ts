@@ -9,6 +9,7 @@ import type {
   StagedGeometryStep,
 } from '../../../src/core/arrivalStaging/types';
 import { LANDING_BUDGET_MS } from '../../../src/core/arrivalStaging/ArrivalStaging';
+import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
 import { createStagingHarness, type StagingHarness } from './_stagingHarness';
 
 function frame(x = 0, width = 400, height = 300): BaseNode {
@@ -269,6 +270,55 @@ describe('ArrivalStaging', () => {
     expect(harness.staging.isStaged(root)).toBe(false);
     expect(wireVisible(harness, root)).toBe(true);
     expect(wireVisible(harness, outsider.id)).toBe(true);
+    harness.dispose();
+  });
+
+  it('places the new parents of a sent member moved within its landing, hidden', () => {
+    // Shrunk from the landing property (seed 393476106): a member already on
+    // the wire moved under a member not sent yet referenced a parent the
+    // mirror never received, outside the landing's hidden root.
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, {
+      threshold: 3,
+      sliceNodes: 2,
+    });
+    const first = rect();
+    const middle = rect();
+    const target = frame();
+    const second = rect();
+    const moved = rect();
+    graph.addNode(first, null);
+    graph.addNode(middle, first.id);
+    graph.addNode(target, middle.id);
+    graph.addNode(second, null);
+    graph.addNode(moved, second.id);
+    harness.frame();
+    harness.frame();
+    harness.frame();
+    expect(onWire(harness, moved.id)).toBe(true);
+    expect(onWire(harness, target.id)).toBe(false);
+
+    graph.moveNode(moved.id, target.id);
+    harness.frame();
+    expect(harness.staging.isStaged(moved.id)).toBe(true);
+    const pool = (id: string) =>
+      harness.pool.get(harness.serializer.internedId(id)!);
+    expect(pool(moved.id)?.parent).toBe(
+      harness.serializer.internedId(target.id),
+    );
+    expect(pool(target.id)?.parent).toBe(
+      harness.serializer.internedId(middle.id),
+    );
+    expect(pool(middle.id)?.parent).toBe(
+      harness.serializer.internedId(first.id),
+    );
+    expect(pool(first.id)?.visible).toBe(false);
+
+    harness.settle();
+    expect(harness.staging.hasLandings()).toBe(false);
+    expect(canonicalDump(harness.pool, harness.serializer, graph)).toEqual(
+      fullBulkDump(graph),
+    );
     harness.dispose();
   });
 
