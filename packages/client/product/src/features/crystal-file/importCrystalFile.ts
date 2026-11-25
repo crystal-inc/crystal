@@ -1,12 +1,10 @@
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import {
+  applyAssetRestore,
   applyPatch,
-  diff,
   fromWorkspace,
   MAX_CONTAINER_BYTES,
-  parse,
-  restoreAssets,
-  unpack,
+  rebaseOntoFreshDocument,
 } from '@repo/crystal-format';
 import { type ImportWarning } from '@repo/engine/import';
 import { type WorkspaceCatalog, type WorkspaceLocation } from '@repo/workspace';
@@ -19,11 +17,10 @@ import {
 
 import {
   applyRejectionWarnings,
-  countRoundedGeometry,
   CrystalImportError,
-  parseErrorMessage,
   roundedGeometryWarning,
 } from './crystalImportReport';
+import { prepareCrystalImportInBackground } from './background/prepareCrystalImportInBackground';
 
 export interface CrystalImportResult {
   readonly workspaceId: string;
@@ -64,31 +61,17 @@ export async function importCrystalFile(
       `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`,
     );
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await file.arrayBuffer();
   options.assertCurrent?.();
-  // Pure up to `populate` (unpack, parse, geometry count): no document is
-  // touched, so these steps can run off the main thread.
-  const unpacked = unpack(bytes);
-  if (!unpacked.ok)
-    throw new CrystalImportError(
-      'container',
-      `Not a valid .crystal file: ${unpacked.error}`,
-    );
+  // Unpack, parse, the geometry count, the image plan and the diff from an
+  // empty document are pure: they run in the background, and only the patch
+  // and the bundle's bytes come back.
+  const prepared = await prepareCrystalImportInBackground(bytes);
   options.assertCurrent?.();
   options.hosted?.runtime.scope.assertActive();
-  const parsed = parse(unpacked.bundle.text, { mode: 'strict' });
-  if (!parsed.ok)
-    throw new CrystalImportError(
-      'parse',
-      parseErrorMessage(parsed.diagnostics),
-      parsed.diagnostics,
-    );
-  // A workspace with no page is one the editor cannot open.
-  if (parsed.doc.pages.length === 0)
-    throw new CrystalImportError('parse', 'design.crystal has no pages');
 
   const warnings: ImportWarning[] = [];
-  const rounded = roundedGeometryWarning(countRoundedGeometry(parsed.doc));
+  const rounded = roundedGeometryWarning(prepared.roundedGeometry);
   if (rounded) warnings.push(rounded);
   await options.beforeRegister?.();
   options.assertCurrent?.();
@@ -97,7 +80,7 @@ export async function importCrystalFile(
     ...options,
     workspaceName: crystalWorkspaceName(file.name),
     populate: async (doc) => {
-      const missing = restoreAssets(doc, unpacked.bundle, parsed.doc);
+      const missing = applyAssetRestore(doc, prepared, prepared.assets);
       for (const key of missing) {
         warnings.push({
           feature: 'Image',
@@ -106,7 +89,8 @@ export async function importCrystalFile(
       }
       const result = await applyPatch(
         doc,
-        diff(fromWorkspace(doc), parsed.doc),
+        // The new workspace holds only its default page.
+        rebaseOntoFreshDocument(prepared.patchFromEmpty, fromWorkspace(doc)),
         {
           label: 'Import .crystal',
           authority: { kind: 'user' },
