@@ -417,8 +417,34 @@ it('keeps the distance where content scrolls past the story', async () => {
   expect(scene && scene.activeEnd - scene.start).toBe(1200);
 });
 
-const storyAfter = (intro: number) =>
-  `<!doctype html><style>body{margin:0}h1{margin:0}.intro{height:${intro}px}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><div class="intro">Intro</div><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY<${intro}?'Initial view':'Scene '+Math.floor((scrollY-${intro})/600));</script>`;
+it('gives a story its track back when collapsing it outlives its step', async () => {
+  const page = await openPage(storyAfter(0));
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  host.evaluate = async <A, R>(
+    fn: (arg: A) => R,
+    arg: A,
+  ): Promise<Awaited<R>> => {
+    const answer = await evaluate(fn, arg);
+    // The page has collapsed the track; its answer arrives too late.
+    if (fn.toString().includes('function collapseScrollTracksInPage'))
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
+    return answer;
+  };
+  await expect(
+    capturePage(host, { viewport, limits: { maxEvaluateMs: 3_000 } }),
+  ).rejects.toThrow();
+  expect(
+    await page.evaluate(
+      () => document.querySelector('.story')!.getAttribute('style') ?? '',
+    ),
+  ).toBe('');
+});
+
+function storyAfter(intro: number): string {
+  return `<!doctype html><style>body{margin:0}h1{margin:0}.intro{height:${intro}px}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><div class="intro">Intro</div><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY<${intro}?'Initial view':'Scene '+Math.floor((scrollY-${intro})/600));</script>`;
+}
 const truncated = (warnings: readonly { code: string }[]) =>
   warnings.some((warning) => warning.code === 'PAGE_TRUNCATED');
 

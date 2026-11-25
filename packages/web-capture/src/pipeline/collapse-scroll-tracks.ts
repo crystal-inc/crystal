@@ -55,6 +55,7 @@ export function collapseScrollTracksInPage(input: {
     );
   };
   for (const { rootKey, travel } of input.ranges) {
+    if (!(travel > 0)) continue;
     const owner = state[rootKey];
     if (!(owner instanceof HTMLElement)) continue;
     // A fixed owner takes no room in its track: its distance is not a band
