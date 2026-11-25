@@ -130,6 +130,7 @@ import {
   indexAfter,
   indexBetween,
   installLocalMutationGuard,
+  NODES,
   SYS_NAME,
   SYS_VERSION,
   transact,
@@ -421,6 +422,16 @@ const NO_PERSISTENCE_STATUS: WorkspaceWriteStatus = Object.freeze({
 });
 const docPool = createRefCountedPool<WorkspaceDoc>();
 
+/** See {@link WorkspaceDoc.holdAction}. */
+export interface HeldAction {
+  /** Write as the action, outside the action queue. */
+  write(fn: () => void): void;
+  /** Land what was written as one undo entry; false when nothing was. */
+  commit(): boolean;
+  /** End without an entry: what was written stays, outside history. */
+  discard(): void;
+}
+
 /** See {@link WorkspaceDoc.continueAction}. */
 export interface ActionContinuation {
   /** Write as the action, outside the action queue. */
@@ -591,6 +602,81 @@ export class WorkspaceDoc {
         close();
       },
     };
+  }
+
+  /**
+   * Write one action over time, in the background, that enters history only
+   * when it lands: writes through `write` are authored, never wait behind
+   * other actions and touch neither undo stack; `commit` pushes them as one
+   * entry labelled `label`, above whatever landed meanwhile.
+   */
+  holdAction(label: string): HeldAction {
+    const writeOrigin: LocalOrigin = Object.freeze({
+      kind: 'local',
+      label,
+      host: this,
+    });
+    const history = this.undo.holdAction(writeOrigin);
+    const releaseGeometry = this.registerAuthoredGeometryOrigin(writeOrigin);
+    let open = true;
+    const close = () => {
+      if (!open) return;
+      open = false;
+      releaseGeometry();
+    };
+    return {
+      write: (fn) => {
+        if (!open) throw new Error('The held action has ended');
+        this.writeAs(writeOrigin, fn);
+      },
+      commit: () => {
+        const landed = history.commit();
+        close();
+        return landed;
+      },
+      discard: () => {
+        history.discard();
+        close();
+      },
+    };
+  }
+
+  /** Authored by the user, never tracked: see {@link writeOutsideHistory}. */
+  private readonly outsideHistoryOrigin: LocalOrigin = Object.freeze({
+    kind: 'local',
+    host: this,
+  });
+
+  /**
+   * Write as the user (authored, checked like any edit) without an undo
+   * entry: no undo or redo takes these writes back or brings them back.
+   */
+  writeOutsideHistory(fn: () => void): void {
+    this.outsideHistoryGeometry ??= this.registerAuthoredGeometryOrigin(
+      this.outsideHistoryOrigin,
+    );
+    this.writeAs(this.outsideHistoryOrigin, fn);
+  }
+  private outsideHistoryGeometry: (() => void) | null = null;
+
+  /**
+   * Keep these nodes of `pageId` out of history until the returned release:
+   * no write to them, by anyone, enters an undo entry.
+   */
+  keepNodesOutOfHistory(
+    pageId: string,
+    nodeIds: readonly string[],
+  ): () => void {
+    return this.undo.keepOutOfHistory(
+      nodeIds.map((id) =>
+        this.compactDoc ? ['node', id] : [PAGES, pageId, NODES, id],
+      ),
+    );
+  }
+
+  private writeAs(origin: LocalOrigin, fn: () => void): void {
+    if (this.compactDoc) this.compactDoc.transact(origin, fn);
+    else transact(this.ydoc, origin, fn);
   }
 
   /** Mint an opaque receipt for the exact history item owned by `origin`. */
@@ -2642,7 +2728,10 @@ export class WorkspaceDoc {
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
         return (
-          kind === 'tracked' || kind === 'history' || kind === 'continuation'
+          kind === 'tracked' ||
+          kind === 'history' ||
+          kind === 'continuation' ||
+          kind === 'held'
         );
       },
       onError: (error) => undo.noteHistoryCaptureFailure(error),
@@ -2959,7 +3048,10 @@ export class WorkspaceDoc {
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
         return (
-          kind === 'tracked' || kind === 'history' || kind === 'continuation'
+          kind === 'tracked' ||
+          kind === 'history' ||
+          kind === 'continuation' ||
+          kind === 'held'
         );
       },
       onError: (error) => undo.noteHistoryCaptureFailure(error),

@@ -90,6 +90,7 @@ export {
   WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
   type ActionContinuation,
+  type HeldAction,
   type CompactWorkspaceOptions,
   type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,

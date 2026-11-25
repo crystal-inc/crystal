@@ -214,6 +214,16 @@ export interface HistoryContinuation {
   discard(): void;
 }
 
+/** See {@link HistoryManager.holdAction}. */
+export interface HeldHistoryAction {
+  /** Hold one transaction's steps for the action. */
+  record(batch: HistoryBatch): void;
+  /** Land the held steps as one new undo entry; false when there were none. */
+  commit(): boolean;
+  /** Drop the held steps: what was written stands outside history. */
+  discard(): void;
+}
+
 export class HistoryManager {
   /** Origin of every store transaction this manager writes. */
   readonly origin: object = Object.freeze({ kind: 'history' });
@@ -602,6 +612,53 @@ export class HistoryManager {
       discard: () => {
         if (!open) return;
         close();
+        releaseAll(retained);
+      },
+    };
+  }
+
+  /**
+   * An action written over time in the background that enters history only
+   * when it lands: its writes are held aside (an action open meanwhile sees
+   * them as another writer's), and `commit` pushes them as one entry on top
+   * of the stack, as if the whole action were made at that moment.
+   */
+  holdAction(origin: unknown): HeldHistoryAction {
+    const steps: HistoryStep[] = [];
+    const retained: HistoryRetention[] = [];
+    let open = true;
+    return {
+      record: (batch) => {
+        if (!open) {
+          batch.retention?.release();
+          return;
+        }
+        this.observeForeign(batch.steps);
+        steps.push(...batch.steps);
+        if (batch.retention) retained.push(batch.retention);
+      },
+      commit: () => {
+        if (!open) return false;
+        open = false;
+        if (steps.length === 0) {
+          releaseAll(retained);
+          return false;
+        }
+        this.clearRedo();
+        const entry = this.createEntry(origin, false);
+        this.appendSteps(entry, steps);
+        entry.retained.push(...retained);
+        this.undoStack.push(entry);
+        // Closed: the next write starts an entry of its own.
+        if (this.scope) this.scope.otherLastChange = 0;
+        else this.lastChange = 0;
+        this.emit('added', { entry, origin, type: 'undo' });
+        this.trim();
+        return true;
+      },
+      discard: () => {
+        if (!open) return;
+        open = false;
         releaseAll(retained);
       },
     };

@@ -18,11 +18,17 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * origins.
  */
 
-import type { HistoryBatch, HistoryTarget } from '@repo/engine/history';
+import {
+  entityPathKey,
+  type HistoryBatch,
+  type HistoryEntityPath,
+  type HistoryTarget,
+} from '@repo/engine/history';
 import {
   CAPTURE_TIMEOUT,
   HISTORY_LIMIT,
   HistoryManager,
+  type HeldHistoryAction,
   type HistoryContinuation,
   type HistoryEntry,
   type HistoryEvent,
@@ -108,6 +114,8 @@ export type HistoryTransactionKind =
   | 'foreign'
   /** A write continuing an action that already closed. */
   | 'continuation'
+  /** A write of an action held until it lands (see `holdAction`). */
+  | 'held'
   | null;
 
 /** What history reads off one store transaction. */
@@ -135,6 +143,9 @@ export class Undo {
   private readonly trackedOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private readonly continuations = new Map<unknown, HistoryContinuation>();
+  private readonly held = new Map<unknown, HeldHistoryAction>();
+  /** Entity path key → how many holders keep it out of history. */
+  private readonly excluded = new Map<string, number>();
   private currentHistoryAction: UndoHistoryAction | null = null;
   private currentAtomicScope: AtomicHistoryScope | null = null;
   private readonly atomicLifecycleHandlers =
@@ -232,6 +243,59 @@ export class Undo {
     return owned;
   }
 
+  /**
+   * Hold the transactions written under `writeOrigin` for one action that
+   * enters history only on `commit`, as one entry on top (see
+   * `HistoryManager.holdAction`).
+   */
+  holdAction(writeOrigin: object): HeldHistoryAction {
+    if (this.held.has(writeOrigin))
+      throw new Error('This origin already holds an action');
+    const action = this.history.holdAction(writeOrigin);
+    const release = () => this.held.delete(writeOrigin);
+    const owned: HeldHistoryAction = {
+      record: (batch) => action.record(batch),
+      commit: () => {
+        release();
+        return action.commit();
+      },
+      discard: () => {
+        release();
+        action.discard();
+      },
+    };
+    this.held.set(writeOrigin, owned);
+    return owned;
+  }
+
+  /**
+   * Keep `entities` (and everything below them) out of history until the
+   * returned release: no write to them, whoever makes it, enters an entry,
+   * so undo and redo can neither take them back nor bring them back.
+   */
+  keepOutOfHistory(entities: readonly HistoryEntityPath[]): () => void {
+    const keys = entities.map(entityPathKey);
+    for (const key of keys)
+      this.excluded.set(key, (this.excluded.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const key of keys) {
+        const count = this.excluded.get(key)! - 1;
+        if (count === 0) this.excluded.delete(key);
+        else this.excluded.set(key, count);
+      }
+    };
+  }
+
+  private isExcluded(entity: HistoryEntityPath): boolean {
+    for (let length = 1; length <= entity.length; length += 1)
+      if (this.excluded.has(entityPathKey(entity.slice(0, length))))
+        return true;
+    return false;
+  }
+
   /** Register an origin whose transactions are tracked (undoable) writes. */
   addTrackedOrigin(origin: unknown): void {
     this.trackedOrigins.add(origin);
@@ -263,6 +327,7 @@ export class Undo {
     const origin = transaction.origin;
     if (origin === this.history.origin) return 'history';
     if (this.continuations.has(origin)) return 'continuation';
+    if (this.held.has(origin)) return 'held';
     if (
       this.trackedOrigins.has(origin) ||
       (!!origin &&
@@ -278,6 +343,10 @@ export class Undo {
 
   /** Record one classified transaction's steps. */
   recordHistoryBatch(batch: HistoryBatch, kind: HistoryTransactionKind): void {
+    if (this.excluded.size > 0) {
+      const steps = batch.steps.filter((step) => !this.isExcluded(step.entity));
+      if (steps.length !== batch.steps.length) batch = { ...batch, steps };
+    }
     if (kind === 'history') {
       this.history.recordHistory(batch);
       return;
@@ -289,6 +358,12 @@ export class Undo {
     if (kind === 'continuation') {
       const continuation = this.continuations.get(batch.origin);
       if (continuation) continuation.record(batch);
+      else batch.retention?.release();
+      return;
+    }
+    if (kind === 'held') {
+      const action = this.held.get(batch.origin);
+      if (action) action.record(batch);
       else batch.retention?.release();
       return;
     }
