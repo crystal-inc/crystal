@@ -10,7 +10,7 @@ import { subscribeWebImportJobs, webImportJob } from '../core/webImportJobs';
 
 /**
  * A website import into the open file that failed, shown on its canvas with a
- * retry. While it runs the file shows its loading screen instead (`WebImportGate`).
+ * retry. While it runs, its frame's skeleton on the canvas says so.
  */
 export function WebImportNotice() {
   const doc = useWorkspaceDoc();

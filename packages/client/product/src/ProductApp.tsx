@@ -174,7 +174,6 @@ import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureSc
 import { EditorErrorBoundary } from '@/features/editor/ui/status/EditorErrorBoundary';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
-import { WebImportGate } from '@/features/web-import/ui/WebImportGate';
 import { WorkspaceSwitchChromeProvider } from '@/features/editor/templates/primary/shell/WorkspaceSwitchChrome';
 import { workspaceRefKey } from '@repo/workspace';
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
@@ -402,19 +401,7 @@ function ProductScreen({
         <WorkspaceSwitchChromeProvider
           workspaceKey={workspaceRefKey(reference)}
         >
-          <WebImportGate
-            workspaceId={route.workspaceId}
-            importing={(host) => (
-              <EditorLoadingSurface
-                workspaceId={route.workspaceId}
-                reference={reference}
-                onBack={backToDashboard}
-                note={`Importing ${host}…`}
-              />
-            )}
-          >
-            {editor}
-          </WebImportGate>
+          {editor}
         </WorkspaceSwitchChromeProvider>
       );
     }

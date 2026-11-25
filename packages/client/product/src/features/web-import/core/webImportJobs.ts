@@ -1,18 +1,13 @@
 /**
- * Web imports filling a file just created for them. The file is registered at
- * once and its route shows the file's loading screen while the page is
- * captured and written (`WebImportGate`); the import goes on when the user
- * leaves. A failed import keeps the empty file, which opens with a retry.
+ * Web imports that fill a file after it opened. A file is created and shown at
+ * once; its page is captured meanwhile and lands when ready, even after the
+ * user left the file. A failed import keeps the file and can be retried.
  *
  * An in-flight work registry, keyed by workspace id, for the app's lifetime.
  */
 export type WebImportJob =
-  | {
-      readonly status: 'importing';
-      /** What is being imported, as the loading screen names it. */
-      readonly host: string;
-    }
-  | { readonly status: 'failed'; readonly host: string; retry(): void };
+  | { readonly status: 'importing' }
+  | { readonly status: 'failed'; retry(): void };
 
 const jobs = new Map<string, WebImportJob>();
 const listeners = new Set<() => void>();
@@ -24,16 +19,15 @@ const publish = (workspaceId: string, job: WebImportJob | null) => {
 
 export function runWebImportJob(
   workspaceId: string,
-  host: string,
   run: () => Promise<void>,
 ): void {
   const attempt = () => {
-    publish(workspaceId, { status: 'importing', host });
+    publish(workspaceId, { status: 'importing' });
     run().then(
       () => publish(workspaceId, null),
       (error: unknown) => {
         console.error('Web import failed:', error);
-        publish(workspaceId, { status: 'failed', host, retry: attempt });
+        publish(workspaceId, { status: 'failed', retry: attempt });
       },
     );
   };
