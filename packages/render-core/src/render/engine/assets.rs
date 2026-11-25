@@ -297,8 +297,23 @@ pub(super) fn decode_referenced_assets(
             assets,
             ctx,
             raster_prep,
+            admission,
             ..
         } = state;
+        let upload_start_count = crate::metrics::image_uploads_this_frame();
+        // An upload is one atomic GPU copy: admit it only while it is predicted
+        // to end inside the slice, and not at all on a frame that owes tiles.
+        let upload_allowance = |clock_ms: f64,
+                                admission: &super::frame_admission::FrameAdmission,
+                                bytes: f64| {
+            let uploads = crate::metrics::image_uploads_this_frame();
+            let started = uploads.saturating_sub(upload_start_count);
+            if admission.admit_upload(started, clock_ms - frame_start_ms, decode_deadline_ms, bytes) {
+                MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(uploads)
+            } else {
+                0
+            }
+        };
         // UPLOAD ORDER — VISIBLE FIRST, then DETERMINISTIC (asset id). The
         // footprints map iterates in arbitrary HashMap order, so under the
         // per-frame upload budget (`MAX_IMAGE_UPLOADS_PER_FRAME`) an ON-SCREEN
@@ -338,13 +353,24 @@ pub(super) fn decode_referenced_assets(
             // Already-decoded paths (hot or evicted-with-source) → resolve now: the
             // gate decision is known (native size in hand) and any re-upload is cheap.
             if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
-                let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
-                    .saturating_sub(crate::metrics::image_uploads_this_frame());
                 // Over budget → leave this asset's texture as-is for this frame (stale
                 // blit or placeholder); it's still referenced next frame, so it retries
                 // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
-                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, remaining) {
-                    UploadOutcome::Uploaded => newly_uploaded.push(asset_id),
+                let upload_started = std::cell::Cell::new(None);
+                let budget = |bytes| {
+                    let now = clock.now_ms();
+                    upload_started.set(Some(now));
+                    upload_allowance(now, admission, bytes)
+                };
+                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, budget) {
+                    UploadOutcome::Uploaded => {
+                        if let Some(start) = upload_started.get() {
+                            admission
+                                .upload
+                                .observe(clock.now_ms() - start, uploaded_bytes(entry));
+                        }
+                        newly_uploaded.push(asset_id)
+                    }
                     // A resident old texture supplies coverage, but its required
                     // replacement must still keep the render loop awake.
                     UploadOutcome::Deferred => {
@@ -361,10 +387,19 @@ pub(super) fn decode_referenced_assets(
             // A first decode the preparation pool has finished lands now: taking
             // it is an upload, not a decode, so its users repaint this frame.
             if raster_prep.finished(asset_id, &entry.registration) {
-                let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
-                    .saturating_sub(crate::metrics::image_uploads_this_frame());
-                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, remaining) {
+                let upload_started = std::cell::Cell::new(None);
+                let budget = |bytes| {
+                    let now = clock.now_ms();
+                    upload_started.set(Some(now));
+                    upload_allowance(now, admission, bytes)
+                };
+                match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, budget) {
                     UploadOutcome::Uploaded => {
+                        if let Some(start) = upload_started.get() {
+                            admission
+                                .upload
+                                .observe(clock.now_ms() - start, uploaded_bytes(entry));
+                        }
                         newly_uploaded.push(asset_id);
                         continue;
                     }
@@ -386,6 +421,14 @@ pub(super) fn decode_referenced_assets(
         super::resource_needs::invalidate_resource_users(state, asset_id);
     }
     deferred
+}
+
+/// What the resident texture of `entry` copied to the GPU.
+fn uploaded_bytes(entry: &AssetEntry) -> f64 {
+    super::raster::texture_bytes(
+        (entry.upload_px.0.max(0) as u32, entry.upload_px.1.max(0) as u32),
+        entry.mipmapped,
+    )
 }
 
 /// FIX #22 — S1 BUDGET for the post-paint upgrade loop. Whether the loop should
@@ -467,8 +510,9 @@ pub(super) fn upgrade_deferred_assets(
         // LEVER 3: share the frame's upload budget with the pre-paint pass — once
         // exhausted, the upload is deferred (placeholder persists, retried next
         // frame), spreading a big first-paint batch across frames.
-        let remaining =
-            MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(crate::metrics::image_uploads_this_frame());
+        let remaining = |_| {
+            MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(crate::metrics::image_uploads_this_frame())
+        };
         match ensure_asset_uploaded(
             entry,
             &mut state.ctx,

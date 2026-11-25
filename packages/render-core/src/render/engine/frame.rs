@@ -23,7 +23,7 @@ use super::{
 use crate::render::paint::reset_save_layer_count;
 use crate::render::programs::LivePrograms;
 use super::live_drawers::{live_drawers, ProgramInput};
-use crate::render::{next_lod_flags, run_frame, Clock, FrameType, Viewport};
+use crate::render::{next_lod_flags, run_frame_admitted, Clock, FrameType, Viewport};
 use crate::tiles::grid::{Tile, TileRange};
 use crate::tiles::pending::{PendingTiles, TileBatch};
 
@@ -801,7 +801,10 @@ impl RenderState {
         // S1: time-gate the upload loop to a FRACTION of the frame budget so a heavy
         // batch can't starve paint — the rest is retried next frame (decode is
         // naturally resumable: it re-derives its footprints every call).
-        let decode_deadline_ms = budget_ms * DECODE_BUDGET_FRACTION;
+        // A frame that owes tiles sets their cost aside first (`frame_admission`).
+        let decode_deadline_ms = state
+            .admission
+            .upload_slice_ms(budget_ms * DECODE_BUDGET_FRACTION);
         let deferred_decodes =
             decode_referenced_assets(state, clock, frame_start_ms, decode_deadline_ms);
         crate::metrics::with_metrics(|m| m.decode_us = crate::metrics::elapsed_us(decode_start));
@@ -1117,6 +1120,20 @@ impl RenderState {
             && !state.resource_needs.uploads_pending
             && !state.resource_needs.text.pending();
         let program_frame = state.program_frame();
+        // Tile admission (`frame_admission`): the first tile is forced unless other
+        // work already took a share of this frame (and always over blank tiles or
+        // after a frame that owed tiles); every other tile starts only if
+        // predicted to fit.
+        let admission = state.admission;
+        let first_tile_forced = admission.first_tile_forced(
+            blank_visible > 0,
+            clock.now_ms() - frame_start_ms,
+            budget_ms,
+        );
+        let tile_cost = std::cell::Cell::new(admission.tile);
+        let tiles_left = std::cell::Cell::new(pending.len());
+        let items_painted = std::cell::Cell::new(0usize);
+        let ran_tile_schedule = std::cell::Cell::new(false);
         let (frame_type, deferred_effects) = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
@@ -1236,9 +1253,10 @@ impl RenderState {
                 // re-prioritized on the next render tick.
                 FrameType::Partial
             } else {
+                ran_tile_schedule.set(!pending.is_empty());
                 let mut batches = pending.batches();
                 let started_continuation = std::cell::Cell::new(false);
-                run_frame(
+                run_frame_admitted(
                     &mut batches,
                     paint_budget_ms,
                     clock,
@@ -1251,7 +1269,21 @@ impl RenderState {
                             crate::render::paint::save_layer_count()
                         }
                     },
+                    |items, start_ms| {
+                        let mut predicted = admission;
+                        predicted.tile = tile_cost.get();
+                        tiles_left.get() == 0
+                            || predicted.admit_tile(
+                                items,
+                                clock.now_ms() - start_ms,
+                                paint_budget_ms,
+                                first_tile_forced,
+                            )
+                    },
                     |batch| {
+                        let item_start_ms = clock.now_ms();
+                        tiles_left.set(tiles_left.get().saturating_sub(batch.len()));
+                        items_painted.set(items_painted.get() + 1);
                         #[cfg(debug_assertions)]
                         let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
                             crate::diagnostics::functions::Function::TileWork,
@@ -1306,6 +1338,9 @@ impl RenderState {
                             );
                             let _ = ctx.flush(None);
                         }
+                        let mut cost = tile_cost.get();
+                        cost.observe(clock.now_ms() - item_start_ms, 1.0);
+                        tile_cost.set(cost);
                     },
                 )
             };
@@ -1357,6 +1392,10 @@ impl RenderState {
         // Occurrences drawn without their program effect for want of this
         // render's on-demand bake budget: repaint their tiles in place on a
         // later render, which bakes the next share of them.
+        state.admission.tile = tile_cost.get();
+        state
+            .admission
+            .finish_frame(ran_tile_schedule.get(), items_painted.get());
         let effects_complete = deferred_effects.is_empty() && incomplete_effect_bakes.is_empty();
         let frame_type = if effects_complete {
             frame_type

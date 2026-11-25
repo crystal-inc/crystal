@@ -131,6 +131,36 @@ pub fn run_frame<Work: FrameWork>(
     max_tiles: usize,
     max_cost: u32,
     read_cost: impl Fn() -> u32,
+    paint_tile: impl FnMut(Work),
+) -> FrameType {
+    run_frame_admitted(
+        pending,
+        budget_ms,
+        clock,
+        max_tiles,
+        max_cost,
+        read_cost,
+        |_, _| true,
+        paint_tile,
+    )
+}
+
+/// [`run_frame`] that also asks `admit(painted_items, start_ms)` BEFORE
+/// pulling each item. A refused item stays in `pending` and the frame returns
+/// `Partial`, so a caller that predicts what an item costs keeps the frame from
+/// starting work that would end past its deadline instead of only stopping
+/// after it. The first item is subject to `admit` too: the caller decides
+/// whether this frame owes progress (`engine::frame_admission`). `admit` must
+/// return `true` once `pending` is empty, or a drained schedule reads `Partial`.
+#[allow(clippy::too_many_arguments)]
+pub fn run_frame_admitted<Work: FrameWork>(
+    pending: &mut impl Iterator<Item = Work>,
+    budget_ms: f64,
+    clock: &impl Clock,
+    max_tiles: usize,
+    max_cost: u32,
+    read_cost: impl Fn() -> u32,
+    mut admit: impl FnMut(usize, f64) -> bool,
     mut paint_tile: impl FnMut(Work),
 ) -> FrameType {
     #[cfg(debug_assertions)]
@@ -141,10 +171,15 @@ pub fn run_frame<Work: FrameWork>(
     let max_tiles = max_tiles.max(1);
     let start = clock.now_ms();
     let mut painted: usize = 0;
+    let mut items: usize = 0;
 
     loop {
+        if !admit(items, start) {
+            return FrameType::Partial;
+        }
         match pending.next() {
             Some(work) => {
+                items += 1;
                 let tile_count = work.tile_count();
                 paint_tile(work);
                 painted += tile_count;
@@ -284,6 +319,58 @@ mod tests {
             painted <= 7,
             "the deadline must stop a heavy-tile frame near the budget              (painted {painted}, ~16/3+1 expected), not at a 16-tile batch boundary"
         );
+    }
+
+    #[test]
+    fn a_refused_item_is_left_in_pending_and_the_frame_is_partial() {
+        // Tiles cost 6 ms; the caller admits an item only while 6 ms still
+        // fit in 16. The third would end at 18 ms, so it is never started.
+        struct SharedClock(std::rc::Rc<std::cell::Cell<f64>>);
+        impl Clock for SharedClock {
+            fn now_ms(&self) -> f64 {
+                self.0.get()
+            }
+        }
+        let t = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let clock = SharedClock(t.clone());
+        let mut pending = (0..8).map(|i| (i, 0));
+        let mut painted = Vec::new();
+        let result = run_frame_admitted(
+            &mut pending,
+            16.0,
+            &clock,
+            usize::MAX,
+            u32::MAX,
+            || 0,
+            |_, start| t.get() - start + 6.0 <= 16.0,
+            |tile| {
+                t.set(t.get() + 6.0);
+                painted.push(tile);
+            },
+        );
+        assert_eq!(result, FrameType::Partial);
+        assert_eq!(painted, vec![(0, 0), (1, 0)]);
+        assert_eq!(pending.next(), Some((2, 0)), "the refused tile was not taken");
+    }
+
+    #[test]
+    fn a_refused_first_item_paints_nothing() {
+        let clock = FakeClock::new(0.1);
+        let mut pending = vec![(0, 0)].into_iter();
+        let mut painted = 0;
+        let result = run_frame_admitted(
+            &mut pending,
+            16.0,
+            &clock,
+            usize::MAX,
+            u32::MAX,
+            || 0,
+            |_, _| false,
+            |_| painted += 1,
+        );
+        assert_eq!(result, FrameType::Partial);
+        assert_eq!(painted, 0);
+        assert_eq!(pending.next(), Some((0, 0)));
     }
 
     #[test]

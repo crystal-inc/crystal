@@ -70,6 +70,8 @@ mod providers;
 mod raster;
 mod raster_prep;
 mod compose_reserve;
+mod frame_admission;
+use frame_admission::FrameAdmission;
 use compose_reserve::ComposeReserve;
 mod resource_budget;
 mod resource_needs;
@@ -527,6 +529,9 @@ pub struct RenderState {
     /// stops this much before the frame deadline, so the frame — compose
     /// included — ends inside its budget instead of a refresh late.
     compose_reserve: ComposeReserve,
+    /// What tiles and uploads have recently cost, and whether the last frame
+    /// owed tiles it did not paint (`frame_admission`).
+    admission: FrameAdmission,
     /// TEST-ONLY mirror of the LAST frame's `interacting` (fast-mode) decision (B1).
     /// Lets a native test assert the engage-gating logic directly — robust against
     /// tile-cache raster timing (the `save_layers` tally is only nonzero on frames
@@ -796,6 +801,7 @@ impl RenderState {
             fast_mode_override: None,
             was_interacting: false,
             compose_reserve: ComposeReserve::default(),
+            admission: FrameAdmission::default(),
             last_interacting_for_test: false,
             debug_tiles: false,
             bleed_scratches: BleedScratches::default(),
@@ -931,6 +937,10 @@ mod metatile_tests;
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 #[path = "image_needs_metal.rs"]
 mod image_needs_metal;
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+#[path = "frame_admission_tests_metal.rs"]
+mod frame_admission_tests_metal;
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 #[path = "resource_text_tests/mod.rs"]

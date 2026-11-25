@@ -297,13 +297,23 @@ fn downsample(src: &Image, target: (u32, u32)) -> Option<Image> {
     }
 }
 
+/// Bytes a texture of `size` pixels occupies, its mip chain included.
+pub(super) fn texture_bytes((w, h): (u32, u32), mipmapped: bool) -> f64 {
+    let base = w as f64 * h as f64 * 4.0;
+    if mipmapped {
+        base * 4.0 / 3.0
+    } else {
+        base
+    }
+}
+
 pub(super) fn ensure_asset_uploaded(
     entry: &mut AssetEntry,
     ctx: &mut gpu::DirectContext,
     prep: &mut RasterPrep,
     asset_id: u32,
     footprint: AssetFootprint,
-    budget_remaining: u32,
+    budget_remaining: impl FnOnce(f64) -> u32,
 ) -> UploadOutcome {
     // A missing `cpu_source` is a first decode (or a FIX #17 budget-dropped
     // raster re-materializing). The decode runs on the preparation pool, not
@@ -364,8 +374,10 @@ pub(super) fn ensure_asset_uploaded(
     }
 
     // A (re)upload IS needed. LEVER 3: timeslice — defer when the per-frame upload
-    // budget is exhausted, leaving the existing texture state untouched.
-    if budget_remaining == 0 {
+    // budget is exhausted, leaving the existing texture state untouched. The
+    // budget is asked only now, with the bytes this upload copies, so the
+    // caller can predict what it costs (`frame_admission`).
+    if budget_remaining(texture_bytes((target_w, target_h), want_mip)) == 0 {
         return UploadOutcome::Deferred;
     }
 
