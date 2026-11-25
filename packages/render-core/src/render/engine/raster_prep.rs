@@ -150,7 +150,21 @@ pub(super) fn resize(src: &Image, target_w: u32, target_h: u32) -> Option<Image>
     src.make_scaled(&info, sampling)
 }
 
+/// The asset id whose preparation panics, for the worker's unwind test.
+#[cfg(test)]
+const PANICKING_ASSET: u32 = u32::MAX;
+
+/// `run`, answering a panic in decode or resample as a failed preparation, so
+/// the asset resolves to its placeholder and the worker lives on.
+fn run_guarded(job: Job) -> (u32, Done) {
+    let (asset, registration) = (job.asset, job.registration.clone());
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job)))
+        .unwrap_or_else(|_| (asset, Done::failed(registration)))
+}
+
 fn run(job: Job) -> (u32, Done) {
+    #[cfg(test)]
+    assert_ne!(job.asset, PANICKING_ASSET, "a preparation that panics");
     let decoded = match job.source {
         Some(_) => None,
         None => match decode(&job.registration) {
@@ -366,7 +380,7 @@ impl RasterPrep {
             }
             // No worker: prepare inline.
             Err(job) => {
-                let (_, done) = run(job);
+                let (_, done) = run_guarded(job);
                 if done.failed {
                     Prepared::Failed
                 } else {
@@ -382,7 +396,7 @@ impl RasterPrep {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod pool {
-    use super::{run, Done, Job};
+    use super::{run_guarded, Done, Job};
     use std::sync::{mpsc, Arc, Mutex};
 
     pub(super) struct Pool {
@@ -423,7 +437,7 @@ mod pool {
                             Err(_) => return,
                         };
                         let Ok(job) = job else { return };
-                        if out.send(run(job)).is_err() {
+                        if out.send(run_guarded(job)).is_err() {
                             return;
                         }
                     })
@@ -613,6 +627,23 @@ mod tests {
             panic!("expected the replacement's decode");
         };
         assert_eq!(pixels(&decoded), pixels(&decode(&new).unwrap()));
+    }
+
+    #[test]
+    fn a_preparation_that_panics_fails_and_frees_its_slot() {
+        let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 6))));
+        let target = Target::Footprint(footprint(10.0, 10.0));
+        let mut prep = RasterPrep::new();
+        assert!(matches!(
+            settle(&mut prep, PANICKING_ASSET, &reg, None, target),
+            Prepared::Failed
+        ));
+        assert!(prep.in_flight.is_empty());
+        // The worker that caught it still prepares.
+        assert!(matches!(
+            settle(&mut prep, 1, &reg, None, target),
+            Prepared::Ready { .. }
+        ));
     }
 
     #[test]
