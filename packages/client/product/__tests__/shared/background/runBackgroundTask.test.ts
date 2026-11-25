@@ -160,6 +160,23 @@ describe('background task runner', () => {
     instance.dispose();
   });
 
+  it('prepares the worker ahead of a run, which then reuses it', async () => {
+    const { instance, workers } = runner();
+    instance.prepare();
+    expect(workers).toHaveLength(1);
+    const result = await instance.run(sum, { bytes: new Uint8Array([2, 3]) });
+    expect(result.total).toBe(5);
+    expect(workers).toHaveLength(1);
+    instance.dispose();
+  });
+
+  it('stops a prepared worker that no run used, after the idle time', async () => {
+    const { instance, workers } = runner(20);
+    instance.prepare();
+    await vi.waitFor(() => expect(workers[0]!.terminated).toBe(true));
+    instance.dispose();
+  });
+
   it('runs on the calling thread where there is no Worker', async () => {
     expect(typeof Worker).toBe('undefined');
     const result = await runBackgroundTask(sum, { bytes: new Uint8Array([4]) });

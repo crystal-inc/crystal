@@ -41,6 +41,11 @@ export interface BackgroundTaskRunner {
     input: Input,
     options?: BackgroundRunOptions<Part>,
   ): Promise<Output>;
+  /**
+   * Start the worker ahead of a run that is about to come, so it is loaded by
+   * then. Idle teardown still applies when no run follows.
+   */
+  prepare(): void;
   /** Terminate the worker; pending runs reject. */
   dispose(): void;
 }
@@ -195,6 +200,19 @@ export function createBackgroundTaskRunner(options: {
         }
       });
     },
+    prepare() {
+      try {
+        ensureWorker();
+      } catch (error) {
+        crash(
+          `The background worker could not start: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        return;
+      }
+      settled();
+    },
     dispose: () => crash('The background worker was disposed'),
   };
 }
@@ -226,4 +244,14 @@ export function runBackgroundTask<Input, Output, Part = never>(
     return runOnThisThread(task, input, options);
   shared ??= createBackgroundTaskRunner({ start: startBackgroundWorker });
   return shared.run(task, input, options);
+}
+
+/**
+ * Start the shared worker now, for a run expected soon (an import whose
+ * capture or file read takes a while), so loading it does not delay the run.
+ */
+export function prepareBackgroundTasks(): void {
+  if (typeof Worker === 'undefined') return;
+  shared ??= createBackgroundTaskRunner({ start: startBackgroundWorker });
+  shared.prepare();
 }
