@@ -88,4 +88,25 @@ describe('duplicatePageInSlices', () => {
     await whole.destroy();
     await sliced.destroy();
   });
+
+  it('stays one undo step when a yield outlasts the capture window', async () => {
+    const doc = await seeded();
+    const source = doc.getPages()[0]!.id;
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const undoBefore = doc.undo.undoStackLength;
+    const copyId = await doc.atomic('Duplicate page', () =>
+      doc.duplicatePageInSlices(source, {
+        budgetMs: 0,
+        yield: async () => {
+          clock += 2_000;
+        },
+      }),
+    );
+    expect(doc.undo.undoStackLength - undoBefore).toBe(1);
+    await doc.undo.undoAsync();
+    expect(doc.getPage(copyId)).toBeUndefined();
+    expect(doc.getPages()).toHaveLength(1);
+    await doc.destroy();
+  });
 });

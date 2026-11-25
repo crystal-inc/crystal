@@ -17,9 +17,10 @@
  * undone instead, so a single undo always does something when it can.
  *
  * Grouping: consecutive tracked writes within {@link CAPTURE_TIMEOUT} of each
- * other share an entry unless {@link stopCapturing} closed it; an atomic
- * action detaches the redo branch until its outcome is known; the undo stack
- * keeps {@link HISTORY_LIMIT} entries.
+ * other share an entry unless {@link stopCapturing} closed it; inside an open
+ * atomic action every write without a label of its own joins the action's
+ * entry however long it runs (only `stopCapturing` splits it); an atomic action detaches the redo branch until
+ * its outcome is known; the undo stack keeps {@link HISTORY_LIMIT} entries.
  *
  * Rollback of a failed atomic action inverts the steps of the entries it
  * wrote, as undo does, with one more rule: an entity the action created is
@@ -216,14 +217,15 @@ export class HistoryManager {
     const now = this.now();
     const top = this.undoStack[this.undoStack.length - 1];
     let added = false;
-    // A labelled action owns its writes even when a layout pass or an await
-    // outlasts the typing window. Explicit capture boundaries still separate
-    // other writers, including a tracked agent editing the same document.
+    // An open atomic action owns every tracked write without a label of its
+    // own (the graph writes under the document's origin) however long it
+    // runs. Explicit capture boundaries and labelled writers still separate.
+    const scope = this.scope;
     const continuesAction =
-      this.scope !== null &&
-      this.undoStack.length > this.scope.baselineUndoLength &&
-      batch.origin === this.scope.origin &&
-      top?.origin === batch.origin;
+      scope !== null &&
+      this.undoStack.length > scope.baselineUndoLength &&
+      top?.origin === scope.origin &&
+      (batch.origin === scope.origin || labelOf(batch.origin) === undefined);
     if (
       top &&
       this.lastChange > 0 &&

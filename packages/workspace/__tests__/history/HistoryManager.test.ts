@@ -198,6 +198,30 @@ describe('HistoryManager (store-agnostic)', () => {
     expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([240, 120]);
   });
 
+  it('keeps an atomic action one entry when its host-origin writes outlast the capture window', () => {
+    const { manager, store, now } = setup();
+    store.write(user, () => store.create(node, { x: 1, y: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action);
+    // The graph writes under the document's own origin, not the action's.
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'y', 2));
+    // A writer with a label of its own keeps an entry of its own.
+    now.value += 2_000;
+    store.write({ kind: 'agent', label: 'Agent edit' }, () => store.set(node, 'z', 2));
+    manager.commitScope(scope);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
+      undefined,
+      'Duplicate page',
+      'Agent edit',
+    ]);
+    manager.undo(store);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 1, ABSENT]);
+  });
+
   it('coalesces writes inside the capture window unless capturing stopped', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node));
