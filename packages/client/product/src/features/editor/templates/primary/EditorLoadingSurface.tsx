@@ -21,7 +21,6 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { SceneMirrorPreview } from './SceneMirrorPreview';
-import { useOpeningNote } from '@/features/editor/core/hooks/useOpeningNote';
 import {
   useMountChromeSnapshot,
   useWorkspaceSwitchChrome,
@@ -72,8 +71,11 @@ export function EditorLoadingSurface({
   onBack,
   workspaceId,
   reference,
+  note,
 }: {
   readonly onBack: () => void;
+  /** What is happening before the file can open, said under the bar (`Importing e2e.com…`). */
+  readonly note?: string;
   /** The file being opened, when known: its last picture stands in for the canvas. */
   readonly workspaceId?: string;
   readonly reference?: WorkspaceRef;
@@ -82,8 +84,6 @@ export function EditorLoadingSurface({
     workspaceId === undefined
       ? undefined
       : workspaceViewIdentity(workspaceId, reference).key;
-  // An import into the file says so (`Importing e2e.com…`), under the bar too.
-  const note = useOpeningNote(openingKey);
   const chrome = useWorkspaceSwitchChrome();
   const mountTools = useMountChromeSnapshot(chrome?.tools?.row);
   return (
@@ -98,7 +98,7 @@ export function EditorLoadingSurface({
         aria-busy='true'
         className='bg-app-shell'
       >
-        <LoadingCanvas workspaceId={openingKey} />
+        <LoadingCanvas workspaceId={openingKey} note={note} />
         {chrome?.tools ? (
           <div
             ref={mountTools}
@@ -137,7 +137,13 @@ export function EditorLoadingSurface({
  * The canvas layer under the shell: the panes' tray and, in the one pane, the
  * canvas placeholder — where the editor's canvases will be.
  */
-function LoadingCanvas({ workspaceId }: { readonly workspaceId?: string }) {
+function LoadingCanvas({
+  workspaceId,
+  note,
+}: {
+  readonly workspaceId?: string;
+  readonly note?: string;
+}) {
   return (
     <div
       aria-hidden='true'
@@ -159,7 +165,7 @@ function LoadingCanvas({ workspaceId }: { readonly workspaceId?: string }) {
           boxShadow: 'var(--app-split-pane-shadow)',
         }}
       >
-        <EditorCanvasPlaceholder workspaceId={workspaceId}>
+        <EditorCanvasPlaceholder workspaceId={workspaceId} note={note}>
           <SceneMirrorPreview workspaceId={workspaceId} />
         </EditorCanvasPlaceholder>
       </div>

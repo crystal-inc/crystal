@@ -3,10 +3,8 @@ import type { WorkspaceDocumentService } from '@/features/workspace-runtime/type
 
 /** Opens a file from its own pool, the way the app's document service does. */
 export const fakeDocuments = {
-  reference: (workspaceId: string): WorkspaceRef => ({
-    workspaceId,
-    origin: { kind: 'local', accountId: 'reader', libraryId: 'library' },
-  }),
+  reference: (workspaceId: string) =>
+    ({ workspaceId }) as unknown as WorkspaceRef,
   open: async (ref: { workspaceId: string }) => {
     const doc = await WorkspaceDoc.open({ workspaceId: ref.workspaceId });
     return { doc, close: () => doc.destroy() };

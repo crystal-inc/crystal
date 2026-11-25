@@ -539,20 +539,15 @@ is released once the editor's own canvas has painted. It is a picture: no
 input reaches it, and a file changed elsewhere since shows its older state
 until the document arrives.
 
-**Import from web** opens its new file the same way, only longer. The file is
-registered (empty, named after the host) and shown at once, and opening it
-waits for its fill (`workspace-runtime/workspaceFills`): the runtime keeps
-showing the same loading surface it shows while any file loads, from the click
-through the import until the document is open, and the editor then takes over
-exactly as for any file. The bar is one opening with a prelude (`openingProgress`):
-the import's stretches (page captured, converted, written as one undo step),
-then the file's own milestones, never moving back; `Importing <host>…` sits
-under the bar until the placeholder lifts. A failed import fails the opening:
-the file's failure screen (`Import failed`, the capture's own message,
-`Retry import`) replaces the surface, nothing opens the editor on the empty
-file, and retrying (or opening the file again later) imports again. The page
-frame is named after the host and placed right of whatever the file holds,
-every further root (a scroll scene's set) at its offset from it.
+**Import from web** opens its new file the same way. The file is registered
+(empty, named after the host) and shown at once, but its route keeps the
+loading surface up, with `Importing <host>…` under the bar, while the page is
+captured, converted in the background and written as one undo step
+(`web-import/core/webImportJobs`, `WebImportGate`). The editor opens only once
+the page is in the file. A failed import leaves the file empty and opens it
+with the `Import failed` toast and its retry, which shows the loading surface
+again. The page frame is named after the host and placed right of whatever the
+file holds, every further root (a scroll scene's set) at its offset from it.
 
 ## Document images
 

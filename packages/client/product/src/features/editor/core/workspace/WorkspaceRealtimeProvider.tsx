@@ -66,7 +66,6 @@ import {
 } from './compactDocumentSession';
 import type { CompactSnapshotLoad } from './compactRealtimeClient';
 import { documentFormatFor, rememberDocumentFormat } from './documentFormat';
-import { awaitWorkspaceFill } from '@/features/workspace-runtime/workspaceFills';
 
 /** A server-proven hosted view was exposed by this acquisition before access ended. */
 export class WorkspaceViewRevokedError extends WorkspaceAccessDeniedError {
@@ -665,8 +664,7 @@ export async function openHostedWorkspaceResource(
     devTrace('workspace.access-refresh-start', () => ({
       documentId,
       epoch,
-      reason:
-        typeof reason === 'object' ? reason.kind : (reason ?? 'access-change'),
+      reason: typeof reason === 'object' ? reason.kind : reason ?? 'access-change',
     }));
     const keepOfflineEdit =
       reason === 'reconnect' &&
@@ -1065,20 +1063,6 @@ function WorkspaceRealtimeDocumentProvider({
       }
     };
     void (async () => {
-      // A file still being filled (a web import) opens once it is filled;
-      // until then this view shows its fallback, as while the file loads.
-      try {
-        await awaitWorkspaceFill(props.documentId);
-      } catch (error) {
-        if (!cancelled)
-          setFailure(
-            error instanceof Error
-              ? error
-              : new Error('Could not open workspace.', { cause: error }),
-          );
-        return;
-      }
-      if (cancelled) return;
       try {
         acquiredProps = {
           ...props,

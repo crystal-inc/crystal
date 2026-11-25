@@ -18,7 +18,6 @@ import {
 } from '@/shared/work-surface';
 import { LOADING_PULSE_CLASS_NAME, useLoadingPulsePhase } from './LoadingBar';
 import { LoadingTrack } from '@/shared/components/LoadingTrack';
-import { useOpeningNote } from '@/features/editor/core/hooks/useOpeningNote';
 
 /**
  * Where the loading bar centres: the canvas OPENING when the placeholder is
@@ -51,6 +50,7 @@ export function EditorCanvasPlaceholder({
   lifted = false,
   workspaceId,
   canvasColor,
+  note,
   className,
   style,
   children,
@@ -63,6 +63,8 @@ export function EditorCanvasPlaceholder({
   readonly canvasColor?: string;
   /** The file being opened: the loading bar shows how far its opening has come. */
   readonly workspaceId?: string;
+  /** A line under the bar saying what the wait is for, when it is more than opening. */
+  readonly note?: string;
   readonly className?: string;
   readonly style?: CSSProperties;
   /** Drawn over the pulse: a picture of the file, when one is known. */
@@ -70,7 +72,6 @@ export function EditorCanvasPlaceholder({
 }) {
   const [gone, setGone] = useState(false);
   const phase = useLoadingPulsePhase();
-  const note = useOpeningNote(workspaceId);
   const { theme } = useTheme();
   if (gone) return null;
   const background =
@@ -108,8 +109,7 @@ export function EditorCanvasPlaceholder({
       >
         <div className='relative'>
           <CanvasLoadingBar workspaceId={workspaceId} />
-          {/* What the wait is for, when it is more than opening (an import):
-              under the bar, so the bar stays where opening the file puts it. */}
+          {/* Under the bar, not beside it: the bar stays where opening the file puts it. */}
           {note ? (
             <p className='absolute left-1/2 top-full mt-3 -translate-x-1/2 whitespace-nowrap text-[13px] leading-5 text-foreground-muted'>
               {note}
