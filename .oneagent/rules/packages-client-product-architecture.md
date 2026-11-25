@@ -724,7 +724,7 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
   wave moves at the same pace on every frame. Within a ring the tiles start
   one after another, evenly spaced over up to a further 0.7 s (less in the
   inner rings) in a fixed shuffled order. Each tile only fades — in over
-  200 ms, held until 0.3 s, out over 0.5 s — and is never resized. A new wave
+  400 ms, held until 0.4 s, out over 1 s — and is never resized. A new wave
   leaves the middle every 1.3 s, before the last one reaches the edges, so
   the middle never sits empty for long; at most half of all tiles, and of the
   edge tiles, are lit at once, like the agent's loader.

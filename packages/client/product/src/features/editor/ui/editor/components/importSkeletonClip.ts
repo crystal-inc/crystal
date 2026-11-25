@@ -13,11 +13,11 @@ const SIZE = 100;
  */
 export const IMPORT_SKELETON_LOOP_MS = 1300;
 /** A tile fades in this quickly, in place. */
-export const IMPORT_SKELETON_TILE_IN_MS = 200;
+export const IMPORT_SKELETON_TILE_IN_MS = 400;
 /** A tile starts fading away this far into its own loop… */
-export const IMPORT_SKELETON_TILE_HOLD_MS = 300;
+export const IMPORT_SKELETON_TILE_HOLD_MS = 400;
 /** …and is gone this long after, dark until its next turn. */
-export const IMPORT_SKELETON_TILE_OUT_MS = 500;
+export const IMPORT_SKELETON_TILE_OUT_MS = 1000;
 /** Each ring starts this much after the one inside it: the wave moves at
  * the same pace over every frame, as its tiles are the same size. */
 export const IMPORT_SKELETON_RING_STEP_MS = 225;
