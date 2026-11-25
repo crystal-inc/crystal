@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
 import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import {
@@ -72,5 +73,48 @@ describe('insertNodeForestInSlices', () => {
     expect(sliced.doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(0);
     await whole.doc.destroy();
     await sliced.doc.destroy();
+  });
+
+  it('keeps a slice inside its budget with the commit that follows its adds', async () => {
+    // A scene whose adds cost 1 ms each and whose batch then costs 0.5 ms per
+    // node it added (the shadow rebuild, the transaction's observers).
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const added: string[] = [];
+    let inBatch = 0;
+    const scene = {
+      addNode: (node: BaseNode) => {
+        added.push(node.id);
+        inBatch += 1;
+        clock += 1;
+      },
+      batchUpdate: (fn: () => void) => {
+        inBatch = 0;
+        fn();
+        clock += 0.5 * inBatch;
+      },
+    } as unknown as SceneGraphLike;
+    const slices: number[] = [];
+    let sliceStarted = 0;
+    try {
+      await insertNodeForestInSlices(scene, forest(), {
+        budgetMs: 8,
+        yield: async () => {
+          slices.push(clock - sliceStarted);
+          sliceStarted = clock;
+        },
+      });
+    } finally {
+      now.mockRestore();
+    }
+    expect(added).toEqual(
+      forest()
+        .map((node) => node.id)
+        .filter((id) => id !== 'empty'),
+    );
+    // The first slice learns the commit's cost; every later one keeps it
+    // inside the budget, overshooting by one node at most, as adds do.
+    expect(slices[0]).toBeGreaterThan(8 + 1.5);
+    for (const ms of slices.slice(1)) expect(ms).toBeLessThanOrEqual(8 + 1.5);
   });
 });

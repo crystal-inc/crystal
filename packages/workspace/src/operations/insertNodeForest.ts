@@ -60,19 +60,32 @@ export async function insertNodeForestInSlices(
 ): Promise<void> {
   const kept = keptNodes(nodes);
   let next = 0;
+  // A slice's nodes are published after its adds return (the batch's shadow
+  // rebuild, the transaction's observers): learnt per node from the slices
+  // before, and kept inside the budget with the adds.
+  let commitMsPerNode = -1;
   while (next < kept.length) {
     const started = performance.now();
+    let added = 0;
+    let addsEnded = started;
+    const reserve = Math.max(0, commitMsPerNode);
     const slice = () =>
       scene.batchUpdate(() => {
         // At least one node per slice, so a slow node never stalls the loop.
-        do addForestNode(scene, kept[next++]!, parentId);
-        while (
+        do {
+          addForestNode(scene, kept[next++]!, parentId);
+          added += 1;
+        } while (
           next < kept.length &&
-          performance.now() - started < slices.budgetMs
+          performance.now() - started + added * reserve < slices.budgetMs
         );
+        addsEnded = performance.now();
       });
     if (slices.write) slices.write(slice);
     else slice();
+    const sample = Math.max(0, performance.now() - addsEnded) / added;
+    commitMsPerNode =
+      commitMsPerNode < 0 ? sample : commitMsPerNode * 0.5 + sample * 0.5;
     if (next < kept.length) await slices.yield();
   }
 }
