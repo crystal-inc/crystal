@@ -706,24 +706,24 @@ the revealed page becomes one undo step (deleting the frame cancels the import).
 `ImportSkeletonOverlay` draws a loading veil over every such frame through
 render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
 
-- **Wave.** Over a faint ground that fades in over 400 ms, a grid of
-  roughly square tiles (3–8 columns, up to 240 tiles, picked per frame
-  proportion, with the same 0.4 %-of-width gap both ways) pulses the way the
-  agent's loader cells do: each tile is dark most of the time, rises to 90 %,
-  dims to a 35 % afterglow and goes dark, all within 75 % of an 1.8 s loop.
-  The columns light one after another across the whole loop, the middle rows
-  leading and the top and bottom up to a fifth of a loop behind, so a wave
-  crosses the frame left to right and the next starts as it ends — the frame
+- **Tiles.** The frame fills in a grid of roughly square tiles, the way the
+  canvas bakes its own: 3–8 columns, up to 240 tiles, picked per frame
+  proportion (a clip per proportion, stretched over the frame, with the same
+  0.4 %-of-width gap both ways). The tiles light in square rings around the
+  middle, as the agent's loader moves in rows: mirrored tiles share a ring
+  and light together, the middle ring first and the outermost 0.9 s later.
+  Each tile fills in over 360 ms (ease-out cubic, settling from 92 % scale),
+  holds until 0.9 s into its turn and fades over 0.6 s, so the middle fades
+  as the edges fill and fills again, on a 1.9 s loop, as they fade: the frame
   is never held full.
-- **Colours.** Both tints are translucent, so they sit on any canvas colour:
-  on a light canvas (relative luminance above 0.18) the tiles are `#0F1320`
-  at 11 % and the ground at 4 %, on a dark one white at 12 % and 4 %. A
-  change of theme or page background draws the veil anew in the new tone.
+- **Colours.** The tiles' tint is translucent, so it sits on any canvas
+  colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
+  on a dark one white at 10 %. A change of theme or page background draws
+  the veil anew in the new tone.
 - **Hand-off.** Once a frame goes — its content revealed in its place, or the
   import given up — its veil fades out over 320 ms (ease-out cubic) where it
   was, over the content showing beneath it.
-- **Reduced motion.** The ground and every tile resting dim (40 %), still,
-  and no fade-out.
+- **Reduced motion.** Every tile in place, still, and no fade-out.
 
 ## Video export
 

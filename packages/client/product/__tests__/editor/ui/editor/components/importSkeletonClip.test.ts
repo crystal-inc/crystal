@@ -3,16 +3,12 @@ import type { CanvasAnimationPrimitive } from '@repo/renderer';
 import { encodeAnimationClip } from '../../../../../../../renderer/src/render-core/animations/encodeAnimationClip';
 import { ANIMATION_MAX_PRIMITIVES } from '../../../../../../../renderer/src/render-core/generated/deltaLayoutV2';
 import {
-  IMPORT_SKELETON_FADE_MS,
   IMPORT_SKELETON_LOOP_MS,
   importSkeletonCatalog,
   importSkeletonClipId,
   importSkeletonGrid,
-  importSkeletonPulse,
   importSkeletonTints,
 } from '@/features/editor/ui/editor/components/importSkeletonClip';
-
-const LOOP = IMPORT_SKELETON_LOOP_MS;
 
 /** A primitive's opacity at `timeMs`, as render-core interpolates it. */
 function opacityAt(p: CanvasAnimationPrimitive, timeMs: number): number {
@@ -31,8 +27,13 @@ function opacityAt(p: CanvasAnimationPrimitive, timeMs: number): number {
   return s.at(-1)!.opacity;
 }
 
-describe('import skeleton wave', () => {
-  it('encodes for render-core: a ground and tiles, within the primitive limit', () => {
+const centre = (p: CanvasAnimationPrimitive) => [
+  p.bounds[0] + p.bounds[2] / 2,
+  p.bounds[1] + p.bounds[3] / 2,
+];
+
+describe('import skeleton tiles', () => {
+  it('encode for render-core, as tiles only, within its primitive limit', () => {
     for (const clip of importSkeletonCatalog.clips) {
       expect(
         encodeAnimationClip(clip, () => undefined as never).byteLength,
@@ -40,13 +41,12 @@ describe('import skeleton wave', () => {
       expect(clip.primitives.length).toBeLessThanOrEqual(
         ANIMATION_MAX_PRIMITIVES,
       );
-      expect(clip.primitives[0]!.tintSlot).toBe(1);
-      expect(clip.primitives.slice(1).every((p) => p.tintSlot === 0)).toBe(
-        true,
+      expect(new Set(clip.primitives.map((p) => p.kind))).toEqual(
+        new Set(['roundedRect']),
       );
       expect(clip.loop).toBe(true);
-      expect(clip.durationMs).toBe(LOOP);
-      expect(clip.introDurationMs).toBe(LOOP);
+      expect(clip.introDurationMs).toBe(IMPORT_SKELETON_LOOP_MS);
+      expect(clip.durationMs).toBe(IMPORT_SKELETON_LOOP_MS);
     }
   });
 
@@ -60,66 +60,61 @@ describe('import skeleton wave', () => {
     }
   });
 
-  it('pulses each tile like the agent loader: up, an afterglow, then dark', () => {
-    expect(importSkeletonPulse(0)).toBe(0);
-    expect(importSkeletonPulse(0.35)).toBeCloseTo(0.9);
-    expect(importSkeletonPulse(0.55)).toBeCloseTo(0.35);
-    expect(importSkeletonPulse(0.75)).toBeCloseTo(0);
-    expect(importSkeletonPulse(0.9)).toBe(0);
+  it('starts empty and fills from the middle out', () => {
+    const clip = importSkeletonCatalog.clips[2]!;
+    for (const tile of clip.primitives) expect(opacityAt(tile, 0)).toBe(0);
+    const byDistance = [...clip.primitives].sort((a, b) => {
+      const [ax, ay] = centre(a);
+      const [bx, by] = centre(b);
+      return Math.hypot(ax - 50, ay - 50) - Math.hypot(bx - 50, by - 50);
+    });
+    const firstFull = (p: CanvasAnimationPrimitive) =>
+      p.samples.find((s) => s.opacity === 1)!.timeMs;
+    expect(firstFull(byDistance[0]!)).toBeLessThan(
+      firstFull(byDistance.at(-1)!),
+    );
   });
 
-  it('never holds the frame full: some tiles light while others dim', () => {
+  it('never holds the frame full: the middle fades as the edges fill, and fills again as they fade', () => {
     for (const clip of importSkeletonCatalog.clips) {
-      const tiles = clip.primitives.slice(1);
-      for (let t = LOOP; t <= 2 * LOOP; t += LOOP / 24) {
-        const lit = tiles.filter((p) => opacityAt(p, t) > 0.3).length;
-        const dark = tiles.filter((p) => opacityAt(p, t) < 0.05).length;
+      let full = 0;
+      let steps = 0;
+      for (
+        let t = IMPORT_SKELETON_LOOP_MS;
+        t < 2 * IMPORT_SKELETON_LOOP_MS;
+        t += 20
+      ) {
+        steps += 1;
+        const lit = clip.primitives.filter((p) => opacityAt(p, t) > 0.3).length;
         expect(lit).toBeGreaterThan(0);
-        expect(dark).toBeGreaterThan(0);
-        expect(lit).toBeLessThan(tiles.length * 0.6);
+        if (clip.primitives.every((p) => opacityAt(p, t) > 0.95)) full += 1;
       }
+      expect(full / steps).toBeLessThan(0.1);
     }
   });
 
-  it('crosses left to right, the middle rows leading', () => {
-    const clip = importSkeletonCatalog.clips[2]!;
-    const { cols, rows } = importSkeletonGrid(1);
-    const tiles = clip.primitives.slice(1);
-    const peak = (p: CanvasAnimationPrimitive) =>
-      p.samples.reduce((a, b) => (b.opacity > a.opacity ? b : a)).timeMs;
-    const at = (r: number, c: number) => tiles[r * cols + c]!;
-    const mid = Math.floor(rows / 2);
-    expect(peak(at(mid, 0))).toBeLessThan(peak(at(mid, cols - 1)));
-    expect(peak(at(mid, 0))).toBeLessThan(peak(at(0, 0)));
-  });
-
-  it('starts dark, fades its ground in, and loops without a jump', () => {
-    for (const clip of importSkeletonCatalog.clips) {
-      const [ground, ...tiles] = clip.primitives;
-      expect(opacityAt(ground!, 0)).toBe(0);
-      expect(opacityAt(ground!, IMPORT_SKELETON_FADE_MS)).toBe(1);
-      for (const tile of tiles) {
-        expect(opacityAt(tile, 0)).toBe(0);
-        expect(opacityAt(tile, 2 * LOOP)).toBeCloseTo(opacityAt(tile, LOOP), 5);
+  it('loops without a jump: the loop ends where it begins', () => {
+    for (const clip of importSkeletonCatalog.clips)
+      for (const tile of clip.primitives) {
+        const loopStart = opacityAt(tile, IMPORT_SKELETON_LOOP_MS);
+        const loopEnd = opacityAt(tile, 2 * IMPORT_SKELETON_LOOP_MS);
+        expect(loopEnd).toBeCloseTo(loopStart, 5);
         tile.samples.forEach((s, i) =>
           expect(s.timeMs).toBeGreaterThanOrEqual(
             tile.samples[i - 1]?.timeMs ?? 0,
           ),
         );
       }
-    }
   });
 
-  it('rests under reduced motion: the ground and every tile dim and still', () => {
+  it('holds every tile still under reduced motion', () => {
     for (const clip of importSkeletonCatalog.clips) {
-      const [ground, ...tiles] = clip.reducedMotion.primitives;
-      expect(ground!.samples).toEqual([
-        { timeMs: 0, transform: [1, 0, 0, 1, 0, 0], opacity: 1 },
-      ]);
-      expect(tiles).toHaveLength(clip.primitives.length - 1);
-      for (const tile of tiles)
+      expect(clip.reducedMotion.primitives).toHaveLength(
+        clip.primitives.length,
+      );
+      for (const tile of clip.reducedMotion.primitives)
         expect(tile.samples).toEqual([
-          { timeMs: 0, transform: [1, 0, 0, 1, 0, 0], opacity: 0.4 },
+          { timeMs: 0, transform: [1, 0, 0, 1, 0, 0], opacity: 1 },
         ]);
     }
   });
@@ -130,8 +125,27 @@ describe('import skeleton wave', () => {
     expect(importSkeletonClipId(0, 0)).toBe('import-skeleton-2');
   });
 
-  it('tones the tiles and the ground for a light or a dark canvas', () => {
-    expect(importSkeletonTints('#fafafa')).toEqual([0x0f13201c, 0x0f13200b]);
-    expect(importSkeletonTints('#242424')).toEqual([0xffffff1f, 0xffffff0b]);
+  it('tones the tiles for a light or a dark canvas', () => {
+    expect(importSkeletonTints('#fafafa')).toEqual([0x0f132017]);
+    expect(importSkeletonTints('#242424')).toEqual([0xffffff1a]);
+  });
+});
+
+describe('import skeleton rings', () => {
+  it('lights mirrored tiles together, the middle first, as the agent loader moves in rows', () => {
+    for (const [index, aspect] of [0.25, 0.5, 1, 2, 4, 8, 16].entries()) {
+      const clip = importSkeletonCatalog.clips[index]!;
+      const { cols, rows } = importSkeletonGrid(aspect);
+      const at = (r: number, c: number) => clip.primitives[r * cols + c]!;
+      const firstLit = (p: CanvasAnimationPrimitive) =>
+        p.samples.find((s) => s.opacity > 0)!.timeMs;
+      for (let r = 0; r < rows; r += 1)
+        for (let c = 0; c < cols; c += 1) {
+          const mirror = at(rows - 1 - r, cols - 1 - c);
+          expect(firstLit(mirror)).toBe(firstLit(at(r, c)));
+        }
+      const mid = at(Math.floor((rows - 1) / 2), Math.floor((cols - 1) / 2));
+      expect(firstLit(mid)).toBeLessThanOrEqual(firstLit(at(0, 0)));
+    }
   });
 });
