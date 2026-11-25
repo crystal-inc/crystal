@@ -550,6 +550,21 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(store.get(node, 'k')).toBe('v0');
   });
 
+  it('forgets rollback values once the action commits', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { k: 1 }));
+    manager.stopCapturing();
+    const scope = manager.beginScope('Edit', { label: 'Edit' }, [user]);
+    store.write(user, () => store.set(node, 'k', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 3));
+    const [entry] = [...scope.entries];
+    expect(entry!.rollbackBefore?.size).toBe(1);
+    manager.commitScope(scope);
+    expect(entry!.rollbackBefore).toBeUndefined();
+  });
+
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
     const now = { value: 1000 };
     const { manager, store, retentions } = setup(now, 3);

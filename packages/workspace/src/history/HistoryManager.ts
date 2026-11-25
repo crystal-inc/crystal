@@ -573,6 +573,7 @@ export class HistoryManager {
   /** A committed action invalidates the detached redo branch. */
   commitScope(scope: HistoryScope): void {
     this.settle(scope);
+    this.forgetRollback(scope);
     // Anything that left redo while the action ran is gone for good.
     this.discard(this.redoStack.splice(0));
     this.discard(scope.detachedRedo);
@@ -623,6 +624,7 @@ export class HistoryManager {
       if (others.length > 0) this.discard(scope.detachedRedo);
       else this.redoStack = [...scope.detachedRedo];
       this.discard(entries);
+      this.forgetRollback(scope);
       this.lastChange = 0;
       this.trim();
     }
@@ -655,6 +657,12 @@ export class HistoryManager {
 
   get activeScope(): HistoryScope | null {
     return this.scope;
+  }
+
+  /** Rollback values serve only the open action; a settled one drops them. */
+  private forgetRollback(scope: HistoryScope): void {
+    for (const entry of scope.entries) delete entry.rollbackBefore;
+    scope.overAction = undefined;
   }
 
   private settle(scope: HistoryScope): void {
