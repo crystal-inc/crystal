@@ -5,6 +5,7 @@ import {
   canonicalizeFlexState,
   resolveFlexLayout,
   settleNestedFlexLayout,
+  settleNestedFlexLayoutSteps,
   type FlexBoxChange,
   type FlexContainerSizing,
   type FlexItemSizing,
@@ -149,6 +150,46 @@ it.prop([treeArbitrary], { numRuns: 300 })(
     expect(settled.rejected).toBe(false);
     expect(settled.converged).toBe(true);
     expect(boxes).toEqual(reference);
+  },
+);
+
+it.prop([treeArbitrary, fc.array(fc.boolean(), { minLength: 1 })], {
+  numRuns: 200,
+})(
+  '[AL-SETTLE-003] a suspended settlement solves and ends exactly as an uninterrupted one',
+  (nodes, pauses) => {
+    const run = (pause: () => boolean) => {
+      const boxes = new Map(nodes.map((node, id) => [id, { ...node.box }]));
+      const solve = solver(nodes, boxes);
+      const solved: number[] = [];
+      const steps = settleNestedFlexLayoutSteps(
+        bottomUpContainers(nodes),
+        (id, changed) => {
+          solved.push(id);
+          return solve(id, changed);
+        },
+        pause,
+      );
+      let suspensions = 0;
+      for (;;) {
+        const next = steps.next();
+        if (next.done)
+          return { settled: next.value, boxes, solved, suspensions };
+        suspensions += 1;
+      }
+    };
+    let call = 0;
+    const suspended = run(() => pauses[call++ % pauses.length]!);
+    const whole = run(() => false);
+    expect(whole.suspensions).toBe(0);
+    expect(suspended.solved).toEqual(whole.solved);
+    expect(suspended.boxes).toEqual(whole.boxes);
+    expect(suspended.settled).toEqual(whole.settled);
+    const direct = new Map(nodes.map((node, id) => [id, { ...node.box }]));
+    expect(
+      settleNestedFlexLayout(bottomUpContainers(nodes), solver(nodes, direct)),
+    ).toEqual(whole.settled);
+    expect(direct).toEqual(whole.boxes);
   },
 );
 
