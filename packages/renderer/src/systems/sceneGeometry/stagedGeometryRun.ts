@@ -222,6 +222,8 @@ export class StagedGeometryRun {
   private status: StagedRunStatus = 'more';
   /** The current step's deadline, read wherever the run suspends. */
   private deadline = 0;
+  /** When the current step began. */
+  private stepStarted = 0;
   /**
    * Read at every suspension point: one unit between them can be a whole
    * container's Flex solve or an instance's resolution, so skipping reads let
@@ -235,6 +237,8 @@ export class StagedGeometryRun {
   private readonly known = new Map<string, BaseNode>();
   /** Members that hold an instance: their resolution reads outside the read. */
   readonly holdsInstances: boolean;
+  /** Those members, in order. */
+  private readonly instanceIds: readonly string[];
   /** Members that hold text: a measurement may have no answer yet. */
   private readonly holdsText: boolean;
 
@@ -242,16 +246,17 @@ export class StagedGeometryRun {
     this.host = host;
     this.order = order;
     this.members = new Set(order);
-    let instances = false;
+    const instances: string[] = [];
     let text = false;
     for (const id of order) {
       const node = host.getNode(id);
       if (node === undefined) continue;
       this.known.set(id, node);
-      if (node.components.instance !== undefined) instances = true;
+      if (node.components.instance !== undefined) instances.push(id);
       if (node.components.text !== undefined) text = true;
     }
-    this.holdsInstances = instances;
+    this.instanceIds = instances;
+    this.holdsInstances = instances.length > 0;
     this.holdsText = text;
     this.steps = this.run();
   }
@@ -274,6 +279,7 @@ export class StagedGeometryRun {
   step(deadline: number): StagedRunStatus {
     if (this.status !== 'more') return this.status;
     this.deadline = deadline;
+    this.stepStarted = performance.now();
     const next = this.steps.next();
     if (next.done) this.status = next.value;
     return this.status;
@@ -322,6 +328,12 @@ export class StagedGeometryRun {
     this.publishing = false;
     const prepared = this.host.prepare();
     this.read = new PinnedGeometryRead(prepared.read, this.members);
+    // An instance's resolution is one unpausable walk: start each in the first
+    // half of a step. The pinned read keeps them for the projection.
+    for (const id of this.instanceIds) {
+      if (performance.now() >= (this.stepStarted + this.deadline) / 2) yield;
+      this.read.getNode(id);
+    }
     // Instance geometry resolved from a source proves no authorship, and a
     // box read from an unanswered measurement is not settled: what reads
     // either stays private, as the ordinary path keeps it.

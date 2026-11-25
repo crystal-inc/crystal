@@ -186,6 +186,7 @@ function* textIntrinsicSteps(
   if (!textLayoutMetrics) {
     if (context.deferOutput)
       for (const id of affectedIds) {
+        if (pause()) yield;
         const node = read.getNode(id);
         if (node && hasComponent(node, 'text')) context.deferOutput(id);
       }
