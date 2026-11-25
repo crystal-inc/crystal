@@ -225,3 +225,17 @@ fn hidden_text_is_laid_out_ahead_of_its_reveal() {
     settle(&mut state);
     assert!(state.deferred_text_ids.is_empty());
 }
+
+#[test]
+fn a_reveal_off_screen_holds_nothing() {
+    let mut state = fixture();
+    let mut shapes = subtree(false);
+    shapes[0].x = 20_000.;
+    state.apply_edit_for_test(shapes, &[]);
+    settle(&mut state);
+    let mut shown = frame(true);
+    shown.x = 20_000.;
+    state.apply_edit_for_test(vec![shown], &[]);
+    assert!(state.grid.tiles_of(11).is_some(), "the revealed content is indexed");
+    assert!(!state.reveal_hold.is_active(), "nothing on screen waits for it");
+}

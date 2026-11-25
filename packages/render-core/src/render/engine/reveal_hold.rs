@@ -36,8 +36,9 @@ impl RevealHold {
     }
 
     /// Hold `tiles`, cached at `factor`, at the pixels they show now. A tile
-    /// already held keeps its older snapshot: that is what is on screen. Holding
-    /// again restarts the frame allowance.
+    /// already held keeps its older snapshot: that is what is on screen. The
+    /// frame allowance counts from the first hold, so repeated reveals cannot
+    /// keep old pixels on screen indefinitely.
     pub(super) fn hold(&mut self, factor: f32, tiles: impl IntoIterator<Item = (Tile, Option<Image>)>) {
         if self.is_active() && (self.factor - factor).abs() > 1e-3 {
             self.release();
@@ -46,7 +47,6 @@ impl RevealHold {
         for (tile, image) in tiles {
             self.tiles.entry(tile).or_insert(image);
         }
-        self.frames = 0;
     }
 
     /// The held pixels of `tile`, when it is held at `factor`; `Some(None)`
@@ -115,15 +115,19 @@ mod tests {
     }
 
     #[test]
-    fn holding_again_keeps_the_older_pixels_and_restarts_the_allowance() {
+    fn holding_again_keeps_the_older_pixels_within_the_first_allowance() {
         let mut hold = RevealHold::default();
         hold.hold(1.0, [((0, 0), None)]);
         for _ in 1..MAX_HELD_FRAMES {
             hold.settle(false, 1.0);
         }
         hold.hold(1.0, [((0, 1), None)]);
-        hold.settle(false, 1.0);
-        assert!(hold.is_active());
         assert!(hold.image((0, 0), 1.0).is_some() && hold.image((0, 1), 1.0).is_some());
+        hold.settle(false, 1.0);
+        assert!(!hold.is_active(), "a repeated reveal does not extend the hold");
+
+        hold.hold(1.0, [((0, 0), None)]);
+        hold.settle(false, 1.0);
+        assert!(hold.is_active(), "a hold after release starts a fresh allowance");
     }
 }
