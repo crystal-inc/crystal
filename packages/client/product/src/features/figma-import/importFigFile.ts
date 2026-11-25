@@ -68,7 +68,7 @@ export async function importFigFile(
   // parents-first node graphs, the unified warnings — the same normalization
   // web import produces), and the text bodies are rebuilt here in slices.
   const ir = await convertFigFileInBackground(file, {
-    slices: IMPORT_WRITE_SLICES,
+    slices: MAIN_THREAD_WRITE_SLICES,
   });
 
   const workspaceName = file.name.replace(/\.fig$/i, '');

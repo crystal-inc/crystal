@@ -11,7 +11,7 @@ import {
 } from '@repo/crystal-format';
 import { WorkspaceDoc } from '@repo/workspace';
 import { finalizeSourceImport } from '@repo/workspace/operations';
-import { IMPORT_WRITE_SLICES } from '@/features/workspace-catalog';
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
 import {
   LocalAgentEditorRequestError,
@@ -87,7 +87,7 @@ export async function captureLocalPage(
           warnings: captured.warnings,
         },
       },
-      { slices: IMPORT_WRITE_SLICES, signal },
+      { slices: MAIN_THREAD_WRITE_SLICES, signal },
     );
     signal.throwIfAborted();
     if (!converted.ok)
@@ -103,7 +103,7 @@ export async function captureLocalPage(
       signal.throwIfAborted();
       await finalizeSourceImport(ephemeralWorkspace, ir, {
         label: 'Captured page',
-        slices: IMPORT_WRITE_SLICES,
+        slices: MAIN_THREAD_WRITE_SLICES,
       });
       signal.throwIfAborted();
       const crystal = print(
