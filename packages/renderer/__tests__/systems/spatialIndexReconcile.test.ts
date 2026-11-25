@@ -47,6 +47,33 @@ describe('reconcileSpatialIndex', () => {
     expect(index.search(pointRect(550, 550))).toEqual([b.id]);
   });
 
+  it('walks no subtree that is outside the index (a staged landing)', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    g.addNode(frame);
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    g.addNode(child, frame.id);
+    const staged = new Set([frame.id, child.id]);
+    const index = new SpatialIndex();
+    const descendants = vi.spyOn(g, 'getDescendants');
+    const derived: string[] = [];
+    reconcileSpatialIndex(
+      g,
+      index,
+      new Set([frame.id]),
+      (id) => {
+        derived.push(id);
+        return getNodeRotatedVisualBounds(g, id);
+      },
+      (id) => !staged.has(id),
+      undefined,
+      (id) => staged.has(id),
+    );
+    expect(descendants).not.toHaveBeenCalled();
+    expect(derived).toEqual([]);
+    expect(index.size).toBe(0);
+  });
+
   it('descendant cascade: moving a parent frame updates a child node AABB', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
