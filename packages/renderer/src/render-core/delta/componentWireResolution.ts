@@ -1,4 +1,8 @@
-import type { ComponentIndexReader } from '@repo/engine/scene';
+import type {
+  ComponentIndexReader,
+  InstanceTreeMemo,
+  ResolveInstanceTreeResult,
+} from '@repo/engine/scene';
 
 /** Page-qualified component lookup shared by every component wire section. */
 export interface ComponentWireResolution {
@@ -6,4 +10,6 @@ export interface ComponentWireResolution {
   readonly components: ComponentIndexReader;
   /** Instances whose exact page-qualified source disappeared this frame. */
   readonly blockedInstanceIds?: ReadonlySet<string>;
+  /** Resolutions shared with the canvas's other readers. */
+  readonly memo?: InstanceTreeMemo<ResolveInstanceTreeResult>;
 }

@@ -8,7 +8,12 @@ import type {
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
 import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
+import type {
+  InstanceTreeMemo,
+  LocalScene,
+  ResolveInstanceTreeResult,
+  SceneGraphLike,
+} from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 import type {
@@ -98,6 +103,12 @@ export interface SharedEngineContext {
   getTextLayoutMetricsProvider?: () => TextLayoutMetricsProvider | null;
   textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
+  /**
+   * Instance resolutions shared by the systems and the serializer of this
+   * canvas; each reuse is proven against the asking view's own reads.
+   * Absent in narrow contexts, which then resolve every time.
+   */
+  instanceTrees?: InstanceTreeMemo<ResolveInstanceTreeResult>;
   /**
    * R-tree of node visual AABBs in world space, kept in step with the scene by
    * `SpatialIndexSystem`. Plugins query it for hit-test candidate filtering

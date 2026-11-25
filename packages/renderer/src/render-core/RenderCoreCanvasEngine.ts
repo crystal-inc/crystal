@@ -1588,6 +1588,7 @@ export class RenderCoreCanvasEngine {
       this.plugins.clear();
       this.context.keyboard.destroy();
       this.context.worldTransformCache.dispose();
+      this.context.instanceTrees?.dispose();
     }
 
     this.graphBinding.destroy();

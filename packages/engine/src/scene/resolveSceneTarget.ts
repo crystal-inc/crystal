@@ -32,6 +32,8 @@ export interface ResolveSceneTargetInput {
   readonly projection?: InstanceTreeProjection;
   /** Renderer-owned intrinsic geometry; omitted by headless domain callers. */
   readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
+  /** Resolutions shared with the caller's other readers. */
+  readonly memo?: ResolveInstanceTreeInput['memo'];
 }
 
 export interface ResolvedSceneTarget {
@@ -58,6 +60,7 @@ export function resolveSceneTarget(
       graph: input.graph,
       components: input.components,
       projectLayoutNode: input.projectLayoutNode,
+      memo: input.memo,
       instanceId: target.instanceId,
       ...(input.projection === undefined
         ? {}
@@ -73,6 +76,7 @@ export function resolveSceneTarget(
       graph: input.graph,
       components: input.components,
       projectLayoutNode: input.projectLayoutNode,
+      memo: input.memo,
       instanceId: node.id,
       ...(input.projection === undefined
         ? {}

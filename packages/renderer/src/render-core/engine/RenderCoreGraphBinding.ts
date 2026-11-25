@@ -427,15 +427,21 @@ export class RenderCoreGraphBinding {
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
     localScene.rebind(graph);
+    // Remembered resolutions read the previous graph: none can stand here.
+    this.context?.instanceTrees?.clear();
     const programDefinitions =
       this.context?.state.getProgramDefinitions?.() ?? null;
+    const context = this.context;
     const serializer = new DeltaSerializerV2(
       graph,
       localScene,
-      this.context
+      context
         ? {
-            pageId: this.context.state.getActivePageId(),
-            components: this.context.state.getComponentIndex(),
+            pageId: context.state.getActivePageId(),
+            components: context.state.getComponentIndex(),
+            get memo() {
+              return context.instanceTrees;
+            },
           }
         : undefined,
       (consumerIds) => {
