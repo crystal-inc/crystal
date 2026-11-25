@@ -50,8 +50,9 @@ use placeholder::draw_placeholder;
 use tile::tile_shader;
 
 pub use footprint::{
-    fit_device_footprint, node_downscales_asset, resident_texture_serves, upload_target_dim,
-    AssetFootprint, MAX_IMAGE_UPLOAD_PX,
+    export_raster_target, fit_device_footprint, image_source_device_footprint,
+    node_downscales_asset, resident_texture_serves, upload_target_dim, AssetFootprint,
+    MAX_IMAGE_UPLOAD_PX,
 };
 
 #[cfg(test)]

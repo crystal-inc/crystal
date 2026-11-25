@@ -27,6 +27,84 @@ pub fn fit_device_footprint(
     (dst.width() * factor, dst.height() * factor)
 }
 
+/// The device-pixel size the WHOLE source of `image` is painted at by one
+/// occurrence, given the occurrence's box in its own units (`local`), the same
+/// box's two edges in device pixels (`device`), and the source's `native` pixel
+/// size. Every fit is honoured, so a source sampled at this size resolves the
+/// occurrence exactly as the native source would:
+///   * `fill` / `contain` / `cover` — the `fit_dst` rect the source maps onto;
+///   * `crop` — the box divided by the cropped fraction of the source, because
+///     only that fraction is stretched across the box;
+///   * `tile` — one period, the native size × `tile_scale` in local units.
+///
+/// Unlike the canvas' `fit_device_footprint`, which sizes a shared GPU texture
+/// and is stepped and capped for that, this answers an export, which draws one
+/// fixed frame: anything it cannot measure answers the native size, never less.
+pub fn image_source_device_footprint(
+    image: &crate::scene::paint_data::ImageRef,
+    local: (f32, f32),
+    device: (f32, f32),
+    native: (u32, u32),
+) -> (f32, f32) {
+    let (native_w, native_h) = (native.0 as f32, native.1 as f32);
+    let full = (native_w, native_h);
+    let (local_w, local_h) = local;
+    let (device_w, device_h) = device;
+    if ![local_w, local_h, device_w, device_h]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
+    {
+        return full;
+    }
+    let size = match image.fit {
+        ImageFit::Fill | ImageFit::Contain | ImageFit::Cover => {
+            fit_device_footprint(image.fit, device_w, device_h, native_w, native_h, 1.0)
+        }
+        ImageFit::Crop => match super::crop::crop_unit_rect(image.crop) {
+            Some((left, top, right, bottom)) if right > left && bottom > top => {
+                (device_w / (right - left), device_h / (bottom - top))
+            }
+            _ => return full,
+        },
+        ImageFit::Tile => {
+            let scale = match image.tile_scale {
+                Some(s) if s.is_finite() && s > 0.0 => s,
+                _ => 1.0,
+            };
+            (
+                native_w * scale * device_w / local_w,
+                native_h * scale * device_h / local_h,
+            )
+        }
+    };
+    if size.0.is_finite() && size.1.is_finite() {
+        size
+    } else {
+        full
+    }
+}
+
+/// The pixel size an export retains a `native`-sized source at, for the
+/// largest device footprint (`footprint`, see [`image_source_device_footprint`])
+/// any of its occurrences paints it at: that footprint rounded up per axis,
+/// never above native (a larger raster adds no detail) and never below one
+/// pixel. Each axis is sized on its own; every draw maps the source's own unit
+/// space onto its destination, so a resident raster of another aspect is
+/// sampled correctly. `None` for a degenerate source.
+pub fn export_raster_target(footprint: (f32, f32), native: (u32, u32)) -> Option<(u32, u32)> {
+    if native.0 == 0 || native.1 == 0 {
+        return None;
+    }
+    let axis = |want: f32, native: u32| -> u32 {
+        if !want.is_finite() || want >= native as f32 {
+            native
+        } else {
+            (want.ceil().max(1.0) as u32).min(native)
+        }
+    };
+    Some((axis(footprint.0, native.0), axis(footprint.1, native.1)))
+}
+
 /// Per-asset device-footprint aggregate across every referencing VISIBLE node
 /// this frame (8e.1 gated mipmaps + 8e.2 footprint-downscale). Two SEPARATE
 /// rollups are kept from the same per-node footprints, because they answer two

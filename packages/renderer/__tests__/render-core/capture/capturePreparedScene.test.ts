@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { exportOk, exportError, type ExportResult } from '@repo/engine/export';
+import {
+  degradation,
+  exportOk,
+  exportError,
+  omittedOutcome,
+  type ExportResult,
+} from '@repo/engine/export';
 import type { ExportChannel } from '../../../src/render-core/readback/ExportChannel';
 import type { SceneRasterizerViewportV1 } from '../../../src/render-core/SceneRasterizer';
 import type { DetachedPngComposer } from '../../../src/render-core/browserCandidateRuntime/detachedPngComposer';
@@ -147,6 +153,26 @@ describe('prepared region capture', () => {
       height: 600,
       diagnostics: [],
     });
+  });
+
+  it('reports what the renderer drew short of the scene as diagnostics', async () => {
+    const f = regionFixture();
+    f.exportRegion.mockResolvedValue(
+      exportOk(f.bytes, {
+        outcomes: [
+          omittedOutcome('42', degradation('image-budget-rejected')),
+        ],
+      }),
+    );
+    const output = await capturePreparedScene({
+      kind: 'region',
+      channel: f,
+      options: f.options,
+      signal: f.controller.signal,
+    });
+    expect(output.diagnostics).toEqual([
+      { kind: 'lossy-rendering', feature: 'image-budget-rejected', nodeId: '42' },
+    ]);
   });
 
   it('preserves a failed export instead of returning an image with a guessed MIME', async () => {

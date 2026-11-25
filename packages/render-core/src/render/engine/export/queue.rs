@@ -11,6 +11,10 @@ pub struct RasterExportArtifact {
     /// Nodes painted WITHOUT their program effects (their content could not be
     /// baked), in paint order; empty when every effect drew.
     pub effects_omitted: Vec<u32>,
+    /// Image nodes painted as a placeholder because their image could not be
+    /// prepared within the export's resource budget, in discovery order (one
+    /// node per asset); empty when every image drew.
+    pub images_omitted: Vec<u32>,
 }
 
 impl RasterExportArtifact {
@@ -18,10 +22,18 @@ impl RasterExportArtifact {
     pub fn report(&self) -> crate::export::pdf::ExportReport {
         use crate::export::pdf::{Degradation, DegradationCode, ExportReport};
         ExportReport {
-            degradations: self.effects_omitted.iter().map(|&node| Degradation {
-                code: DegradationCode::EffectRasterizationFailed,
-                node,
-            }).collect(),
+            degradations: self
+                .effects_omitted
+                .iter()
+                .map(|&node| Degradation {
+                    code: DegradationCode::EffectRasterizationFailed,
+                    node,
+                })
+                .chain(self.images_omitted.iter().map(|&node| Degradation {
+                    code: DegradationCode::ImageBudgetRejected,
+                    node,
+                }))
+                .collect(),
         }
     }
 }
@@ -245,9 +257,12 @@ mod artifact_report_tests {
     fn raster_program_omissions_use_the_shared_export_report() {
         let mut artifact = RasterExportArtifact {
             bytes: vec![3, 1, 4], node_geometry: None, effects_omitted: vec![7, 11],
+            images_omitted: Vec::new(),
         };
         assert_eq!(artifact.report().to_json(), "[{\"code\":\"effect-rasterization-failed\",\"status\":\"omitted\",\"node\":7},{\"code\":\"effect-rasterization-failed\",\"status\":\"omitted\",\"node\":11}]");
         artifact.effects_omitted.clear();
         assert_eq!(artifact.report().to_json(), "[]");
+        artifact.images_omitted.push(5);
+        assert_eq!(artifact.report().to_json(), "[{\"code\":\"image-budget-rejected\",\"status\":\"omitted\",\"node\":5}]");
     }
 }

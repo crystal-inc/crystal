@@ -1,5 +1,6 @@
 use super::assets::AssetEntry;
 use super::raster_prep::{Prepared, RasterPrep, Target};
+use super::resources::pinned_assets::AssetRegistration;
 use crate::render::images::AssetFootprint;
 use skia_safe::{gpu, Data, Image};
 
@@ -195,6 +196,105 @@ pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
     let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
     entry.cpu_source = Some(raster);
     true
+}
+
+/// The raster an EXPORT paints `registration` with, sized `target` against the
+/// registration's `header` dimensions (see `images::export_raster_target`), and
+/// the source's decoded native size. `None` when the source does not decode.
+///
+/// Only what the export needs survives: a pixel registration is read in place
+/// rather than copied, an encoded one is decoded and dropped, and either is
+/// brought down to `target` by successive halvings, each a 2×2 average, then
+/// one final bilinear step of at most 2×. A single bilinear pass from a source
+/// many times larger than its destination would sample four of its pixels per
+/// output pixel and alias; the chain reads every one of them.
+///
+/// A decoder that applies an orientation the header did not state swaps the
+/// axes; the target swaps with them.
+pub(super) fn export_raster(
+    registration: &AssetRegistration,
+    header: (u32, u32),
+    target: (u32, u32),
+) -> Option<(Image, (u32, u32))> {
+    if let Some((pixels, width, height)) = registration.rgba_source() {
+        if (width, height) == target {
+            let raster = super::assets::raster_from_rgba(pixels, width, height)?;
+            return Some((raster, (width, height)));
+        }
+        let info = skia_safe::ImageInfo::new(
+            (i32::try_from(width).ok()?, i32::try_from(height).ok()?),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let row_bytes = usize::try_from(width).ok()?.checked_mul(4)?;
+        if pixels.len() != row_bytes.checked_mul(usize::try_from(height).ok()?)? {
+            return None;
+        }
+        // SAFETY: `borrowed` and every image read from it are dropped before
+        // this function returns; `downsample` returns only rasters that own
+        // their pixels, so nothing outlives the `pixels` borrow.
+        let borrowed =
+            skia_safe::images::raster_from_data(&info, unsafe { Data::new_bytes(pixels) }, row_bytes)?;
+        let raster = downsample(&borrowed, target)?;
+        return Some((raster, (width, height)));
+    }
+    crate::metrics::bump_image_decodes();
+    let decoded = super::raster_prep::decode(registration)?;
+    let native = (decoded.width() as u32, decoded.height() as u32);
+    let target = if native == header {
+        target
+    } else if native == (header.1, header.0) {
+        (target.1, target.0)
+    } else {
+        crate::render::images::export_raster_target(
+            (
+                native.0 as f32 * target.0 as f32 / header.0.max(1) as f32,
+                native.1 as f32 * target.1 as f32 / header.1.max(1) as f32,
+            ),
+            native,
+        )?
+    };
+    if native == target {
+        return Some((decoded, native));
+    }
+    let raster = downsample(&decoded, target)?;
+    Some((raster, native))
+}
+
+/// Halve `src` toward `target` (an exact 2×2 average per step), then resample
+/// the last step of at most 2× bilinearly. The result owns its pixels.
+fn downsample(src: &Image, target: (u32, u32)) -> Option<Image> {
+    let (target_w, target_h) = (target.0.max(1), target.1.max(1));
+    let sampling = skia_safe::SamplingOptions::new(
+        skia_safe::sampling_options::FilterMode::Linear,
+        skia_safe::MipmapMode::None,
+    );
+    let mut current: Option<Image> = None;
+    loop {
+        let from = current.as_ref().unwrap_or(src);
+        let (w, h) = (from.width() as u32, from.height() as u32);
+        let step = |size: u32, target: u32| {
+            if size > target.saturating_mul(2) {
+                size.div_ceil(2)
+            } else {
+                target
+            }
+        };
+        let next = (step(w, target_w), step(h, target_h));
+        let info = skia_safe::ImageInfo::new(
+            (next.0 as i32, next.1 as i32),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Premul,
+            from.color_space(),
+        );
+        let scaled = from.make_scaled(&info, sampling)?;
+        let done = next == (target_w, target_h);
+        current = Some(scaled);
+        if done {
+            return current;
+        }
+    }
 }
 
 pub(super) fn ensure_asset_uploaded(

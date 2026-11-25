@@ -401,6 +401,7 @@ pub(crate) fn slice_region_base(
 }
 
 mod encoded;
+mod image_plan;
 mod job;
 mod pdf;
 pub(crate) use pdf::PdfExportQueue;
@@ -417,6 +418,8 @@ mod tests;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod resource_admission_tests_metal;
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod image_footprint_tests_metal;
 /// Offscreen-export regressions that need a real GPU context (gated on the native
 /// Metal build). Two independent bugs are covered:
 ///   * text scrolled off-screen exported BLANK-of-text (the frame text cache
