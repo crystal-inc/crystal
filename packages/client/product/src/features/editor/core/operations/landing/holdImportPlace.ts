@@ -28,8 +28,8 @@ export interface HeldImportPlace {
 /**
  * Hold an import's place with a real frame on the canvas, at once, and fill
  * it when the content is ready. The frame can be moved, resized or deleted
- * meanwhile, and other edits are never held back; the whole import is one
- * undo step.
+ * meanwhile, and other edits are never held back. The frame is never in undo
+ * history; the content enters it as one step once it shows.
  */
 export async function holdImportPlace(target: {
   readonly doc: WorkspaceDoc;
@@ -67,7 +67,9 @@ export async function holdImportPlace(target: {
         // holds it there; the frames were placed before, so they stay on it.
         // Without such a canvas the content is hidden in the document.
         const engine =
-          target.engine === undefined ? getCurrentCanvasEngine() : target.engine;
+          target.engine === undefined
+            ? getCurrentCanvasEngine()
+            : target.engine;
         const landing = engine?.landings?.beginLanding({
           pageId: target.pageId,
           label: target.label,

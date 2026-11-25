@@ -253,8 +253,9 @@ async function reportFailure(
 
 /**
  * Holds the page's place in the created file with a frame at once, captures
- * the page, and fills the frame, all as one undo step. The frame can be moved
- * or deleted meanwhile; deleting it, or undoing the import, abandons it.
+ * the page, and fills the frame; the page enters undo history as one step
+ * once it shows. The frame, never undoable itself, can be moved or deleted
+ * meanwhile; deleting it abandons the import.
  */
 async function fillFromWebPage(
   target: string,

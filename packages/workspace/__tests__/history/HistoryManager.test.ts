@@ -151,7 +151,7 @@ function setup(now = { value: 1000 }, limit?: number) {
     retentions.push(state);
     return { release: () => (state.released += 1) };
   };
-  /** Origins routed elsewhere (a continuation's writes). */
+  /** Origins routed elsewhere (a held action's writes). */
   const routes = new Map<object, (batch: HistoryBatch) => void>();
   const store = new MemoryStore((origin, steps) => {
     if (steps.length === 0) return;
@@ -568,132 +568,6 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(entry!.rollbackBefore?.size).toBe(1);
     manager.commitScope(scope);
     expect(entry!.rollbackBefore).toBeUndefined();
-  });
-
-  it('keeps a continuation running, no longer undoable, once its action leaves history', () => {
-    const now = { value: 1000 };
-    const { manager, store, retentions } = setup(now, 3);
-    const action = { kind: 'local', label: 'Import' };
-    store.write(action, () => store.create(node, { x: 0 }));
-    const continuation = manager.openContinuation(action);
-    for (let index = 1; index <= 4; index += 1) {
-      manager.stopCapturing();
-      store.write(user, () => store.set(node, 'x', index));
-    }
-    expect(continuation.undone()).toBe(false);
-    expect(continuation.isLive()).toBe(false);
-    expect(continuation.commit()).toBe(false);
-    manager.clear();
-    expect(retentions.every((state) => state.released === 1)).toBe(true);
-  });
-
-  it('keeps a continuation running after history is cleared', () => {
-    const { manager, store } = setup();
-    const action = { kind: 'local', label: 'Import' };
-    store.write(action, () => store.create(node, { x: 0 }));
-    const continuation = manager.openContinuation(action);
-    manager.clear();
-    expect(continuation.undone()).toBe(false);
-    expect(continuation.commit()).toBe(false);
-  });
-
-  it('ends a continuation as undone when its action is undone, live again on redo', () => {
-    const { manager, store } = setup();
-    const action = { kind: 'local', label: 'Import' };
-    store.write(action, () => store.create(node, { x: 0 }));
-    const continuation = manager.openContinuation(action);
-    manager.undo(store);
-    expect(continuation.undone()).toBe(true);
-    expect(continuation.isLive()).toBe(false);
-    manager.redo(store);
-    expect(continuation.undone()).toBe(false);
-    expect(continuation.isLive()).toBe(true);
-    manager.undo(store);
-    // A new write drops the redo: still undone.
-    manager.stopCapturing();
-    store.write(user, () => store.create(['nodes', 'b']));
-    expect(continuation.undone()).toBe(true);
-    expect(continuation.commit()).toBe(false);
-  });
-
-  it('does not end a continuation as undone when undo skips its dead action', () => {
-    const { manager, store } = setup();
-    const other = ['nodes', 'b'];
-    store.write(user, () => store.create(other, { y: 0 }));
-    manager.stopCapturing();
-    const action = { kind: 'local', label: 'Import' };
-    store.write(action, () => store.create(node, { x: 0 }));
-    const continuation = manager.openContinuation(action);
-    // A peer removes what the action created: its entry changes nothing.
-    store.write(remote, () => store.remove(node));
-    manager.undo(store);
-    expect(store.get(other, 'y')).toBe(UNRESOLVED);
-    expect(continuation.undone()).toBe(false);
-    expect(continuation.isLive()).toBe(false);
-    expect(continuation.commit()).toBe(false);
-  });
-
-  it('does not end a continuation as undone when undoing its action throws', () => {
-    const { manager, store } = setup();
-    const action = { kind: 'local', label: 'Import' };
-    store.write(action, () => store.create(node, { x: 0 }));
-    const continuation = manager.openContinuation(action);
-    const failing = Object.create(store) as typeof store;
-    failing.transact = () => {
-      throw new Error('store failed');
-    };
-    expect(() => manager.undo(failing)).toThrow('store failed');
-    expect(continuation.undone()).toBe(false);
-  });
-
-  it('keeps an entity an action created when a continuation wrote into it, on rollback', () => {
-    const { manager, store, routes } = setup();
-    const earlier = { kind: 'local', label: 'Import' };
-    store.write(earlier, () => store.create(node, { x: 0 }));
-    manager.stopCapturing();
-    const continuation = manager.openContinuation(earlier);
-    const continuing = { kind: 'local', label: 'Import', continuing: true };
-    routes.set(continuing, (batch) => continuation.record(batch));
-    const page = ['pages', 'p'];
-    const child = ['pages', 'p', 'c'];
-    const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
-    store.write(user, () => store.create(page, { name: 'Local' }));
-    store.transact(continuing, () => store.create(child, { x: 1 }));
-    manager.rollbackScope(scope, store);
-    expect(store.get(child, 'x')).toBe(1);
-    expect(store.get(page, 'name')).toBe('Local');
-    expect(continuation.commit()).toBe(true);
-  });
-
-  it("indexes only a continuation's writes under entities the action created", () => {
-    const { manager, store, routes } = setup();
-    const earlier = { kind: 'local', label: 'Import' };
-    store.write(earlier, () => store.create(node, { x: 0 }));
-    manager.stopCapturing();
-    const continuation = manager.openContinuation(earlier);
-    const continuing = { kind: 'local', label: 'Import', continuing: true };
-    routes.set(continuing, (batch) => continuation.record(batch));
-    const page = ['pages', 'p'];
-    const child = ['pages', 'p', 'c'];
-    const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
-    store.write(user, () => store.create(page, { name: 'Local' }));
-    store.write(user, () => store.set(node, 'x', 5));
-    // The import goes on elsewhere, at size; one write lands in the page.
-    store.transact(continuing, () => {
-      for (let index = 0; index < 1000; index += 1)
-        store.create(['pages', 'import', `n${index}`], { x: index });
-      store.set(node, 'x', 9);
-      store.create(child, { x: 1 });
-    });
-    expect(scope.foreign.records.size).toBe(1);
-    const indexed = [...scope.foreign.byPrefix.values()].reduce((sum, list) => sum + list.length, 0);
-    expect(indexed).toBe(1);
-    manager.rollbackScope(scope, store);
-    // Kept: the page the import wrote into, and the import's value of x.
-    expect(store.get(child, 'x')).toBe(1);
-    expect(store.get(page, 'name')).toBe('Local');
-    expect(store.get(node, 'x')).toBe(9);
-    expect(continuation.commit()).toBe(true);
   });
 
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {

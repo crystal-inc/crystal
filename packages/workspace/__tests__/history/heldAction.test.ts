@@ -23,7 +23,8 @@ function rect(id: string, parentId: string | null = null): BaseNode {
 
 const open = () => WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
 const graphOf = (doc: WorkspaceDoc) => doc.getPages()[0]!.sceneGraph;
-const ids = (doc: WorkspaceDoc) => [...graphOf(doc).getAllNodes().keys()].sort();
+const ids = (doc: WorkspaceDoc) =>
+  [...graphOf(doc).getAllNodes().keys()].sort();
 
 describe('held action', () => {
   it('lands its writes as one undo entry when committed, above actions made meanwhile', async () => {
