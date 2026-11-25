@@ -241,7 +241,9 @@ async function captureContent(
   let scrollPlan: EditableScrollPlan | undefined;
   let collapsed: CollapsedScrollTracks | undefined;
   const restoreTracks = async () => {
-    if (!scrollPlan || !collapsed?.total) return;
+    // Not gated on what the collapse reported: its answer can be lost after
+    // the page collapsed, and restoring is idempotent.
+    if (!scrollPlan) return;
     await step(
       'restore scroll tracks',
       host.evaluate(restoreScrollTracksInPage, scrollPlan.key),
