@@ -34,6 +34,11 @@ export interface ResolvedInstanceGeometryGraph extends SceneGraphLike {
   /** Resolution reads overrides, variants and possibly another page without exact source permits. */
   readonly hasUnprovedGeometryInput: (nodeId: string) => boolean;
   readonly rejectedInstanceId: () => string | undefined;
+  /**
+   * A node's parent without resolving it: resolution never moves a node, so
+   * walking the hierarchy (depth ordering) costs no instance walk.
+   */
+  readonly parentIdOf: (nodeId: string) => string | null | undefined;
 }
 
 const NO_TRANSFORM_PATCHES: EffectiveTransformPatches = new Map();
@@ -215,6 +220,7 @@ export function resolvedInstanceGeometryGraph(input: {
     rejectedInstanceId: () => rejectedInstanceId,
     hasUnprovedGeometryInput: (id: string) =>
       isInstanceGeometryInput(input.graph, id),
+    parentIdOf: (id: string) => input.graph.getNode(id)?.parentId,
   });
 }
 

@@ -8,6 +8,7 @@ import {
 import { resizeNodeGeometry } from '@repo/engine/geometry';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
+import type { ResolvedInstanceGeometryGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import {
   type GeometryReadView,
   type GeometryStageContext,
@@ -131,9 +132,12 @@ export function resumeGeometryPlan(
 }
 
 export function graphGeometryRead(graph: SceneGraphLike): GeometryReadView {
+  // A resolved-instance view answers parents without resolving instances.
+  const parentOf = (graph as Partial<ResolvedInstanceGeometryGraph>)
+    .parentIdOf;
   return {
     getNode: (id) => graph.getNode(id),
-    getParentId: (id) => graph.getNode(id)?.parentId,
+    getParentId: parentOf ?? ((id) => graph.getNode(id)?.parentId),
     getChildIds: (parentId) => graph.getChildIds(parentId),
     getRootIds: () => graph.getRootIds(),
     getRevision: () => graph.getVersion(),

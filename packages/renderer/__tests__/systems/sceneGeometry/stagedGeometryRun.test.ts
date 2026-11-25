@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createNode, type BaseNode } from '@repo/engine/nodes';
+import {
+  createInstanceNode,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import type { LocalSceneComponentPatch } from '@repo/engine/scene';
 import type { GeometryProjectionResult } from '../../../src/systems/sceneGeometry/types';
 import {
@@ -81,5 +85,69 @@ describe('StagedGeometryRun', () => {
     }
     expect(status).toBe('done');
     expect(new Set(h.published).size).toBe(2000);
+  });
+
+  it('resolves each instance before projecting, in the first half of a step', () => {
+    const nodes = new Map<string, BaseNode>();
+    for (let i = 0; i < 6; i += 1) {
+      const node =
+        i % 2 === 0
+          ? createInstanceNode({
+              transform: { x: 0, y: 0, width: 4, height: 4, rotation: 0 },
+              componentSetId: 'set',
+              variantId: 'variant',
+            })
+          : createNode('rect');
+      node.id = `n${i}`;
+      nodes.set(node.id, node);
+    }
+    const budget = 8;
+    let stepStart = 0;
+    const starts: number[] = [];
+    const baseReads = new Map<string, number>();
+    let projectedInstanceReads = 0;
+    const value: StagedRunHost = {
+      prepare: () => ({
+        read: {
+          getNode: (id) => {
+            baseReads.set(id, (baseReads.get(id) ?? 0) + 1);
+            if (nodes.get(id)?.components.instance) {
+              starts.push(performance.now() - stepStart);
+              busy(3); // an instance walk
+            }
+            return nodes.get(id);
+          },
+          getParentId: () => null,
+          getChildIds: () => [],
+          getRootIds: () => [...nodes.keys()],
+        },
+        options: {},
+        unproved: () => false,
+      }),
+      // eslint-disable-next-line require-yield
+      project: function* (read): Generator<void, GeometryProjectionResult, void> {
+        for (const id of nodes.keys())
+          if (read.getNode(id)?.components.instance) projectedInstanceReads += 1;
+        return { patches: new Map(), passes: 1, diagnostics: [], stageDurations: [] };
+      },
+      splitWrites: () => ({ owned: null, unowned: null }),
+      owns: () => true,
+      publish: () => {},
+      keepPrivate: () => {},
+      adopt: () => {},
+      getNode: (id) => nodes.get(id),
+    };
+    const run = new StagedGeometryRun(value, [...nodes.keys()]);
+    let status = 'more';
+    for (let i = 0; status === 'more' && i < 100; i += 1) {
+      stepStart = performance.now();
+      status = run.step(stepStart + budget);
+    }
+    expect(status).toBe('done');
+    expect(starts).toHaveLength(3);
+    for (const start of starts) expect(start).toBeLessThan(budget / 2);
+    // The projection read the answers the run resolved, not new ones.
+    expect(projectedInstanceReads).toBe(3);
+    for (const id of ['n0', 'n2', 'n4']) expect(baseReads.get(id)).toBe(1);
   });
 });
