@@ -44,6 +44,7 @@ import {
 } from '../interactions/LiveEditSession';
 import { committedConstraintSizeToken } from '../interactions/constraintCommitCoordinator';
 import {
+  effectiveInstanceRootGraph,
   resolvedInstanceGeometryGraph,
   hasUnprovedInstanceGeometry,
   isInstanceGeometryInput,
@@ -105,6 +106,7 @@ import {
   buildGeometryDependencyGraph,
   geometryEdgeSignature,
   GeometryDependencyForest,
+  PreparedDependencyRoot,
   geometryRootOf,
   indexedFlowParent,
   containerReadsChildren,
@@ -151,6 +153,7 @@ import {
   type StagedRunHost,
 } from './sceneGeometry/stagedGeometryRun';
 import type {
+  LandingPreparer,
   StagedGeometryPort,
   StagedGeometryStep,
 } from '../core/arrivalStaging/types';
@@ -1915,6 +1918,37 @@ export class SceneGeometrySystem implements EngineSystem {
   private readonly instanceWorkLimit: number | undefined;
   /** Landings whose geometry is prepared off-screen (`core/arrivalStaging`). */
   private readonly stagedRuns = new Map<number, StagedGeometryRun>();
+  /**
+   * The dependency subtrees of landings still staged, indexed over the
+   * frames before their reveal so the frame that first re-indexes their
+   * roots installs them instead of walking every member. Owner: this system;
+   * one entry per landing in flight, one subtree per page root of it. Valid
+   * while every change to a member (or under one) is checked (`touch`) when
+   * installed; consumed by the install, dropped with the landing, on a
+   * whole-scene change and on rebind. Cleared with the scope on destroy.
+   */
+  private readonly preparedDependencies = this.cacheScope.map<
+    number,
+    Map<string, PreparedDependencyRoot>
+  >();
+  private unsubscribeDependencyPreparer: (() => void) | null = null;
+  private readonly dependencyPreparer: LandingPreparer = {
+    prepare: (landingId, roots, _members, deadline) =>
+      this.prepareDependencies(landingId, roots, deadline),
+    noteChanges: (ids) => {
+      if (this.preparedDependencies.size === 0) return;
+      for (const id of ids) {
+        if (id === ALL_SENTINEL) {
+          this.preparedDependencies.clear();
+          return;
+        }
+        const parentId = this.graph?.getNode(id)?.parentId;
+        for (const entries of this.preparedDependencies.values())
+          for (const entry of entries.values()) entry.touch(id, parentId);
+      }
+    },
+    release: (landingId) => this.preparedDependencies.delete(landingId),
+  };
   /** The landing side of `core/arrivalStaging`: geometry in bounded steps. */
   readonly stagedGeometry: StagedGeometryPort = {
     step: (landingId, _roots, members, deadline) =>
@@ -2034,6 +2068,8 @@ export class SceneGeometrySystem implements EngineSystem {
           this.geometryDeferred = true;
         }
       }) ?? null;
+    this.unsubscribeDependencyPreparer =
+      context.staging?.addPreparer(this.dependencyPreparer) ?? null;
     this.rebind(context.state.getGraph());
   }
 
@@ -2269,6 +2305,12 @@ export class SceneGeometrySystem implements EngineSystem {
         );
         this.dependencyForest = null;
       } else {
+        // Edges read structure alone: an instance root's resolved occurrence
+        // differs from its effective root only in its box, so the subtrees
+        // are indexed without laying every instance out.
+        const structure = graphGeometryRead(
+          this.dependencyStructureGraph(graph, readGraph),
+        );
         // The index a whole-scene projection left is this page before the
         // frame's changes: its forest needs only the touched roots re-indexed.
         const forest =
@@ -2286,11 +2328,14 @@ export class SceneGeometrySystem implements EngineSystem {
           for (const id of dirty.nodes) {
             const before = forest.rootOf(id);
             if (before !== undefined) roots.add(before);
-            const after = geometryRootOf(read, id);
+            const after = geometryRootOf(structure, id);
             if (after !== undefined) roots.add(after);
           }
-          forest.replaceRoots(read, roots);
-        } else this.dependencyForest = GeometryDependencyForest.build(read);
+          forest.replaceRoots(structure, roots, (rootId) =>
+            this.takePreparedDependencies(rootId, structure),
+          );
+        } else
+          this.dependencyForest = GeometryDependencyForest.build(structure);
         this.dependencyGraph = this.dependencyForest!.index;
       }
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
@@ -2770,6 +2815,47 @@ export class SceneGeometrySystem implements EngineSystem {
     return stats;
   }
 
+  /** A landing's page-root subtrees indexed ahead, in deadline-bounded steps. */
+  private prepareDependencies(
+    landingId: number,
+    roots: readonly string[],
+    deadline: number,
+  ): boolean {
+    const graph = this.graph;
+    if (graph === null || graph !== this.context.state.getGraph()) return true;
+    let entries = this.preparedDependencies.get(landingId);
+    if (entries === undefined) {
+      entries = new Map();
+      // Only a page root is indexed on its own; a landing under a frame is
+      // part of that frame's subtree and indexed with it.
+      for (const root of roots)
+        if (graph.getNode(root)?.parentId === null)
+          entries.set(root, new PreparedDependencyRoot(root));
+      this.preparedDependencies.set(landingId, entries);
+    }
+    let structure: GeometryReadView | null = null;
+    for (const entry of entries.values()) {
+      if (entry.done) continue;
+      structure ??= graphGeometryRead(this.dependencyStructureGraph(graph, graph));
+      if (!entry.step(structure, deadline)) return false;
+    }
+    return true;
+  }
+
+  /** The subtree of `rootId` indexed ahead, when it still stands in `read`. */
+  private takePreparedDependencies(
+    rootId: string,
+    read: GeometryReadView,
+  ): PreparedDependencyRoot | undefined {
+    for (const entries of this.preparedDependencies.values()) {
+      const entry = entries.get(rootId);
+      if (entry === undefined) continue;
+      entries.delete(rootId);
+      return entry.stands(read) ? entry : undefined;
+    }
+    return undefined;
+  }
+
   private stepStaged(
     landingId: number,
     members: ReadonlySet<string>,
@@ -2895,6 +2981,8 @@ export class SceneGeometrySystem implements EngineSystem {
 
   destroy(): void {
     this.stagedRuns.clear();
+    this.unsubscribeDependencyPreparer?.();
+    this.unsubscribeDependencyPreparer = null;
     this.unsubscribeSourceConsumers?.();
     this.unsubscribeSourceConsumers = null;
     this.settledPagesUnsubscribe?.();
@@ -2921,6 +3009,7 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private rebind(graph: SceneGraphLike, dirty?: DirtyFlags): void {
     this.stagedRuns.clear();
+    this.preparedDependencies.clear();
     this.rememberSettledPage();
     this.restoredVersion = null;
     this.causalUnsubscribe?.();
@@ -3109,6 +3198,24 @@ export class SceneGeometrySystem implements EngineSystem {
    * those tests about the stage they construct; production always supplies
    * both methods through CanvasStateProvider.
    */
+  /**
+   * What the dependency forest indexes: the canonical graph with instance
+   * roots as their effective roots. Resolving an occurrence lays it out, and
+   * its layout moves only the root's box, never what an edge reads (children,
+   * Flex direction and sizing, participation, text): the same edges as
+   * `readGraph`, without laying out every instance under a touched root.
+   */
+  private dependencyStructureGraph(
+    graph: SceneGraphLike,
+    readGraph: SceneGraphLike,
+  ): SceneGraphLike {
+    const pageId = this.context.state.getActivePageId?.();
+    const components = this.context.state.getComponentIndex?.();
+    return pageId === undefined || components === undefined
+      ? readGraph
+      : effectiveInstanceRootGraph({ pageId, graph, components });
+  }
+
   private geometryReadGraph(
     graph: SceneGraphLike,
     maxTextMeasurementBytes?: number,
