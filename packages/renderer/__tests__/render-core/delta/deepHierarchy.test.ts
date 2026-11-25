@@ -20,7 +20,7 @@ import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerialize
 import { findCanvasInsertionTarget } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import { applyDeltaV2ToPool, DecodedPoolV2 } from './_deltaDecodeV2';
-import { createRootResolver } from '../../../src/render-core/delta/sceneStream';
+import { DeferredSceneUnits } from '../../../src/render-core/delta/sceneStream';
 
 const depth = 12288;
 const last = String(depth - 1);
@@ -114,16 +114,19 @@ it('refreshes Component Set chrome when a distant ancestor or descendant changes
 
 it('selects the visible root on first streaming past ten thousand levels and terminates cycles', () => {
   const frame = graph.getNode('0')!;
-  const resolver = createRootResolver({
-    getNode: (id) => ({
+  const units = new DeferredSceneUnits();
+  units.reset(['0']);
+  const lookup = {
+    getNode: (id: string) => ({
       ...frame,
       id,
       parentId:
         id === 'cycle' ? id : Number(id) === 0 ? null : String(Number(id) - 1),
     }),
-  });
-  expect(resolver('12000')).toBe('0');
-  expect(resolver('cycle')).toBeUndefined();
+  };
+  const offWire = () => false;
+  expect(units.unitOf(lookup, '12000', offWire)).toBe('0');
+  expect(units.unitOf(lookup, 'cycle', offWire)).toBeUndefined();
 });
 
 it('picks the deepest visible insertion target', () => {
@@ -219,7 +222,7 @@ it('installs nested foreign component definitions before encoding the outer inst
   }
 }, 30000);
 
-it('streams a deferred 4096-level frame subtree completely on the next frame', () => {
+it('streams a deferred 4096-level frame subtree in, a budget of levels a frame', () => {
   const page = createStandaloneSceneGraph();
   const levels = 4096;
   page.batchUpdate(() => {
@@ -232,11 +235,16 @@ it('streams a deferred 4096-level frame subtree completely on the next frame', (
   });
   const writer = new DeltaSerializerV2(page, new LocalScene(page));
   try {
-    writer.setSceneStreamFocus(() => ['visible'], 1);
+    writer.setSceneStreamFocus(() => ['visible'], 1024);
     expect(new DataView(writer.serializeBulk()).getUint32(6, true)).toBe(1);
     expect(writer.hasDeferredScene()).toBe(true);
-    writer.serializeIncremental(new Set());
+    // Too deep for one frame's budget: the chain is sent a node at a time
+    // until what remains of it fits, then whole.
+    let frames = 0;
+    while (writer.hasDeferredScene() && frames++ < 8)
+      writer.serializeIncremental(new Set());
     expect(writer.hasDeferredScene()).toBe(false);
+    expect(frames).toBe(4);
     expect(writer.internedId(String(levels - 1))).toBeDefined();
   } finally {
     writer.dispose();
