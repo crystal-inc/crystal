@@ -139,6 +139,49 @@ describe('scene streaming', () => {
     30_000,
   );
 
+  it.prop(
+    [forestArb, fc.nat(), fc.nat(), fc.integer({ min: 1, max: 4 })],
+    { numRuns: 100 },
+  )(
+    'the first bulk holds every component set, whole, and the way to it',
+    (forest, hostPick, focusPick, nodesPerFrame) => {
+      const graph = buildGraphFromForestV2(forest);
+      const hosts = [...graph.getAllNodes().values()]
+        .filter((node) => node.components.children !== undefined)
+        .map((node) => node.id);
+      fc.pre(hosts.length > 0);
+      const set = createNode('frame', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+        children: { clipContent: false },
+        componentSet: { defaultVariantId: 'none', variantAxes: [] },
+      });
+      const variant = createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      graph.addNode(set, hosts[hostPick % hosts.length]!);
+      graph.addNode(variant, set.id);
+      const ids = [...graph.getAllNodes().keys()];
+      const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+      serializer.setSceneStreamFocus(
+        () => [ids[focusPick % ids.length]!],
+        nodesPerFrame,
+      );
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const inPool = (id: string) => {
+        const interned = serializer.internedId(id);
+        return interned !== undefined && pool.get(interned) !== undefined;
+      };
+      for (const id of [
+        set.id,
+        variant.id,
+        ...graph.getAncestors(set.id).map((node) => node.id),
+      ])
+        expect(inPool(id)).toBe(true);
+      serializer.dispose();
+    },
+  );
+
   it.prop([forestArb, fc.integer({ min: 1, max: 4 })], { numRuns: 60 })(
     'the first bulk holds exactly the roots near the view',
     (forest, nodesPerFrame) => {

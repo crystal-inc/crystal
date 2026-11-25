@@ -18,11 +18,11 @@ import type { SceneGraph } from '@repo/engine/scene';
  * is sent as its node alone and its children become units in its place
  * (their parent's order reconciled the same way), so a page drawn as one tree
  * — an imported web page is a single root — streams like a page of many
- * roots instead of going out whole. Every unit holding a component set goes
- * with the first batch, because an instance anywhere may reference its
- * sources — its own variant, a swap target, a nested instance's override —
- * and the mirror must hold a source before any instance drawing from it
- * paints.
+ * roots instead of going out whole. Every component set goes with the first
+ * batch, whole, together with the units on the way down to it (split as
+ * usual), because an instance anywhere may reference its sources — its own
+ * variant, a swap target, a nested instance's override — and the mirror must
+ * hold a source before any instance drawing from it paints.
  */
 
 /**
@@ -99,8 +99,9 @@ export class DeferredSceneUnits {
   }
 
   /**
-   * Take the units the next streamed frame emits: every unit in `required`
-   * whole, then the units near the view (`nearView` is asked again after each
+   * Take the units the next streamed frame emits: every node in `required`
+   * with its whole subtree, and each unit on the way down to it (a unit too
+   * large splits as usual), then the units near the view (`nearView` is asked again after each
    * split, as a split unit's children are units of their own), then the queue
    * in order, until about `nodesPerFrame` nodes. `all` takes everything whole.
    * `bulk`: the first delta of a page, which holds everything near the view
@@ -110,7 +111,7 @@ export class DeferredSceneUnits {
    */
   take(
     graph: Pick<SceneGraph, 'getNode' | 'getChildIds'>,
-    required: ReadonlySet<string>,
+    required: Iterable<string>,
     nearView: () => Iterable<string>,
     all: boolean,
     nodesPerFrame: number,
@@ -118,7 +119,7 @@ export class DeferredSceneUnits {
   ): TakenSceneUnit[] {
     const taken: TakenSceneUnit[] = [];
     let nodes = 0;
-    const takeOne = (id: string, whole: boolean): void => {
+    const takeOne = (id: string, whole: boolean, unsplit = false): void => {
       const parentId = this.pending.get(id);
       if (parentId === undefined) return;
       this.pending.delete(id);
@@ -126,7 +127,10 @@ export class DeferredSceneUnits {
       if (node === undefined || node.parentId !== parentId) return;
       const children = graph.getChildIds(id);
       const size = whole ? subtreeSize(graph, id) : 0;
-      if (!whole || (size > nodesPerFrame && children.length > 0)) {
+      if (
+        !whole ||
+        (!unsplit && size > nodesPerFrame && children.length > 0)
+      ) {
         taken.push({ id, whole: false });
         nodes += 1;
         const at = this.order.indexOf(id);
@@ -137,7 +141,16 @@ export class DeferredSceneUnits {
       taken.push({ id, whole: true });
       nodes += size;
     };
-    for (const id of required) takeOne(id, true);
+    const notOnWire = () => false;
+    for (const id of required) {
+      // Each step takes one unit off the queue: a split adds only its children.
+      for (
+        let unit = this.unitOf(graph, id, notOnWire);
+        unit !== undefined;
+        unit = this.unitOf(graph, id, notOnWire)
+      )
+        takeOne(unit, true, unit === id);
+    }
     if (all) {
       for (let i = 0; i < this.order.length; i += 1) {
         const id = this.order[i]!;
