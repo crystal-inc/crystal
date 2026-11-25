@@ -276,6 +276,8 @@ export class HistoryManager {
     if (scope && !member) {
       scope.otherLastChange = now;
       this.noteOtherWriter(scope, dest, batch.steps);
+    } else if (scope) {
+      this.reachUnderOthers(scope, dest, batch.steps);
     }
     this.trim();
     return added;
@@ -360,6 +362,46 @@ export class HistoryManager {
           ]);
       }
       this.rememberForeign(scope, step);
+    }
+  }
+
+  /**
+   * The action wrote over a value another writer's entry above the action's
+   * produced (the action's entry is older, its write newer). That entry is
+   * undone first and finds its value gone, so undoing the action restores
+   * what was there before that writer; a rollback, which leaves the writer's
+   * entry, still restores the writer's value.
+   */
+  private reachUnderOthers(
+    scope: HistoryScope,
+    own: MutableEntry,
+    steps: readonly HistoryStep[],
+  ): void {
+    const from = this.undoStack.lastIndexOf(own) + 1;
+    if (from === 0 || from === this.undoStack.length) return;
+    for (const step of steps) {
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      const at = own.index.get(key)!;
+      if (own.steps[at] !== step) continue;
+      let lowest: HistoryStep | undefined;
+      let newest: HistoryStep | undefined;
+      for (let index = from; index < this.undoStack.length; index += 1) {
+        const entry = this.undoStack[index]!;
+        if (scope.entries.has(entry)) continue;
+        const other = entry.index.get(key);
+        if (other === undefined) continue;
+        lowest ??= entry.steps[other];
+        newest = entry.steps[other];
+      }
+      if (
+        lowest?.kind !== 'property' ||
+        newest?.kind !== 'property' ||
+        !historyValuesEqual(newest.after, step.before)
+      )
+        continue;
+      own.steps[at] = { ...step, before: lowest.before };
+      (own.rollbackBefore ??= new Map()).set(at, step.before);
     }
   }
 
