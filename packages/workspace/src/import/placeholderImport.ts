@@ -32,7 +32,10 @@ import {
   insertNodeForestInSlices,
   type ForestInsertSlices,
 } from '../operations/insertNodeForest';
-import { removeOwnedNodes } from '../operations/removeOwnedNodes';
+import {
+  liftForeignChildren,
+  removeOwnedNodes,
+} from '../operations/removeOwnedNodes';
 import { runStepsInSlices } from '../operations/writeInSlices';
 import { SourceImportValidationError } from './finalizeSourceImport';
 
@@ -187,12 +190,45 @@ export async function beginPlaceholderImport(
   // Cancelled imports count as abandoned, so every later step stops promptly.
   let cancelled = false;
 
+  // While it loads, a frame holds nobody else's content: whatever is put in
+  // it moves out at once, to where the frame sits, outside history. So
+  // deleting a frame never takes it along, and undo never restores it under
+  // a frame that is gone.
+  const watches: (() => void)[] = [];
+  let liftQueued = false;
+  const liftOut = () => {
+    liftQueued = false;
+    if (ended) return;
+    const ids = frames.ids();
+    try {
+      frames.write(() => liftForeignChildren(graph, new Set(ids), ids));
+    } catch {
+      // Not allowed to write now: the end lifts it out instead.
+    }
+  };
+  const watch = (ids: readonly string[]) => {
+    for (const id of ids)
+      watches.push(
+        graph.subscribeChildren(id, (children) => {
+          if (children.length === 0 || liftQueued) return;
+          liftQueued = true;
+          // Subscribers must not write synchronously.
+          queueMicrotask(liftOut);
+        }),
+      );
+  };
+  const unwatch = () => {
+    for (const stop of watches.splice(0)) stop();
+  };
+  watch([first]);
+
   const abandoned = () =>
     cancelled || (!ended && graph.getNode(first) === undefined);
 
   const cancel = () => {
     if (ended) return;
     ended = cancelled = true;
+    unwatch();
     let removed = false;
     runAll([
       () => {
@@ -285,7 +321,10 @@ export async function beginPlaceholderImport(
           height: size.height,
         }),
       );
-    if (more.length > 0) frames.add(more);
+    if (more.length > 0) {
+      frames.add(more);
+      watch(more.map((frame) => frame.id));
+    }
     content = nodes.map((node) => landed.get(node.id) ?? node);
     // A canvas takes the frames in before anything lands behind them, so a
     // landing opened next never counts them as its own.
@@ -375,6 +414,7 @@ export async function beginPlaceholderImport(
       return null;
     }
     ended = true;
+    unwatch();
     const shown = new Map<string, string>();
     // The content lands as one entry; the frames go outside history, so
     // neither undo nor redo shows one again. What the user put into a frame
