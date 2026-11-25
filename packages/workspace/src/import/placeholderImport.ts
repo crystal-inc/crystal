@@ -36,6 +36,7 @@ import {
 } from '../operations/insertNodeForest';
 import { runStepsInSlices } from '../operations/writeInSlices';
 import { SourceImportValidationError } from './finalizeSourceImport';
+import { importedName, importingName } from './importingName';
 
 /** The place an import holds before its content is known. */
 export interface PlaceholderFrame {
@@ -111,7 +112,8 @@ function placeholderNode(frame: PlaceholderFrame): BaseNode {
     },
     fills: { fills: [] },
   });
-  node.name = frame.name;
+  // Marked as an import in progress for every reader of the document.
+  node.name = importingName(frame.name);
   return node;
 }
 
@@ -264,6 +266,8 @@ export async function beginPlaceholderImport(
         }
         landed.set(root.id, {
           ...root,
+          // Content a reader sees before the reveal is marked like its frame.
+          name: importingName(root.name),
           components: {
             ...root.components,
             transform: { ...transform, x, y },
@@ -358,9 +362,10 @@ export async function beginPlaceholderImport(
           graph.moveNode(rootId, parentId, index);
         }
         moveToFrame(rootId, placeholderId);
-        // The content keeps the name its frame showed (or the user gave it).
-        if (root.name !== placeholder.name)
-          graph.updateNode(rootId, { name: placeholder.name });
+        // The content keeps the name its frame showed (or the user gave it),
+        // no longer marked as importing.
+        const name = importedName(placeholder.name);
+        if (root.name !== name) graph.updateNode(rootId, { name });
         if (hidden) graph.updateComponent(rootId, 'appearance', { visible });
         // What the user put into the frame meanwhile stays where it is.
         for (const childId of [...graph.getChildIds(placeholderId)])

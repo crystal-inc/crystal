@@ -7,6 +7,7 @@ import {
   beginPlaceholderImport,
   PlaceholderImportAbandoned,
 } from '../../src/import/placeholderImport';
+import { isImportingName } from '../../src/import/importingName';
 import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 
 /** A page frame with rows of rects, and a second root beside it. */
@@ -88,7 +89,8 @@ describe('placeholder import', () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
     const [frame] = job.placeholderIds();
-    expect(graph.getNode(frame!)!.name).toBe('example.com');
+    // Every reader of the document sees the frame as an import in progress.
+    expect(graph.getNode(frame!)!.name).toBe('example.com (importing…)');
 
     let turns = 0;
     await place(
@@ -107,6 +109,9 @@ describe('placeholder import', () => {
     expect(graph.getNode('set')!.components.appearance.visible).toBe(false);
     expect(job.placeholderIds()).toHaveLength(2);
     expect(graph.getNode(frame!)!.components.transform.height).toBe(2000);
+    // Every frame and content root written so far says so too.
+    for (const id of [...job.placeholderIds(), ...job.contentRootIds()])
+      expect(isImportingName(graph.getNode(id)!.name)).toBe(true);
 
     const shown = job.reveal()!;
     expect([...shown.values()].sort()).toEqual(['page', 'set']);
@@ -114,8 +119,11 @@ describe('placeholder import', () => {
     const pageRoot = graph.getNode('page')!;
     expect(pageRoot.components.appearance.visible).toBe(true);
     expect(pageRoot.components.transform).toMatchObject({ x: 700, y: 40 });
-    // It keeps the name its frame showed.
+    // It keeps the name its frame showed, no longer marked as importing.
     expect(pageRoot.name).toBe('example.com');
+    expect(graph.getNode('set')!.name).toBe('set');
+    for (const node of graph.getAllNodes().values())
+      expect(isImportingName(node.name)).toBe(false);
     // The second root kept its own place, beside where the page started.
     expect(graph.getNode('set')!.components.transform).toMatchObject({
       x: 100 + 2040 - 500,
@@ -254,6 +262,31 @@ describe('placeholder import', () => {
       x: 110,
       y: 110,
     });
+    await doc.destroy();
+  });
+
+  it('keeps the name the user gave its frame meanwhile, without the mark', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [frame] = job.placeholderIds();
+    await place(job, slices());
+    await doc.atomic('Rename', () =>
+      graph.updateNode(frame!, { name: 'Landing (importing…)' }),
+    );
+    job.reveal();
+    expect(graph.getNode('page')!.name).toBe('Landing');
+    await doc.destroy();
+  });
+
+  it('leaves no marked node behind when cancelled', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await place(job, slices());
+    job.cancel();
+    const marked = [...graph.getAllNodes().values()].filter((node) =>
+      isImportingName(node.name),
+    );
+    expect(marked).toEqual([]);
     await doc.destroy();
   });
 });
