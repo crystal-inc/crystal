@@ -633,10 +633,12 @@ native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
 an ID. Import (`Import .crystal` on the dashboard, or a
 web drop on the workspace list) refuses a file over `MAX_CONTAINER_BYTES`
-before reading it, then runs `unpack` and a strict `parse`, and refuses a
-design with no pages, so a refused file creates no workspace; it then
-populates a NEW workspace with `restoreAssets` and one
-`applyPatch(diff(fromWorkspace(doc), parsed))`. What the workspace could not
+before reading it. In the background it runs `unpack` and a strict `parse`,
+refuses a design with no pages, plans the absent images
+(`planAssetRestore`) and diffs the design from an empty document, so a
+refused file creates no workspace and the editor never holds the parsed
+design; it then populates a NEW workspace with `applyAssetRestore` and one
+`applyPatch(rebaseOntoFreshDocument(patch, fromWorkspace(doc)))`. What the workspace could not
 take is reported, not thrown: each `ApplyRejection` becomes an `Import`
 warning, and a rounding report counts the fractional `x y w h` values the
 engine will round to whole pixels on write (types where
@@ -672,9 +674,24 @@ its frames while they work. `shared/background` owns the mechanism:
   into every RPC link): auth, headers and typed errors are unchanged, and the
   bytes are decoded in the background (`decodeRpcResponseBody`).
 
-Import from web is the first task: the capture answer is parsed and converted
-to the source IR in the background, its text bodies rebuilt and its images
-registered in frame-sized slices before the content is written.
+The importers use it:
+
+- **Web pages** (`web-import/convert-captured-page`): the server's capture
+  answer, or a device's own unchecked capture (Import from web, Insert and
+  Copy in the built-in browser, the on-device agent's page capture), is
+  checked against the layer-tree contract, converted to the source IR and,
+  for a browser capture, renamed and validated there.
+- **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
+  library and conversion. The size limit is checked before the file is read.
+- **`.crystal`** (`crystal-file/prepare-import`): see File exchange.
+- **`.penpot`** (`penpot-import/parse-penpot-file`): the archive parse only;
+  the conversion measures text with a DOM canvas and stays on the editor's
+  thread.
+
+A source IR comes back with its nodes in parts (`shared/background/sourceIRParts`)
+and its text bodies are rebuilt in frame-sized slices; a `.crystal` patch comes
+back in parts too. An importer's own error is answered as its code and message
+and rebuilt on the editor's side, so its user copy is unchanged.
 
 ## Video export
 
