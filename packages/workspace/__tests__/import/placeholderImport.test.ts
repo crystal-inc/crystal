@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import type { SourceImportIR } from '@repo/engine/import';
 import { computeImageHash } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -415,6 +416,43 @@ describe('placeholder import', () => {
       await doc.destroy();
     },
   );
+
+  it('holds no user content while it loads: a drop moves out, and undo never orphans it', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await place(job, slices());
+    const [first] = job.placeholderIds();
+    const note = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20 },
+    });
+    await doc.atomic('Add', () => graph.addNode(note, null));
+    await doc.atomic('Move into', () =>
+      moveNodePreservingWorldPosition(graph, note.id, first!),
+    );
+    await Promise.resolve();
+    // Out again, where it was dropped.
+    expect(graph.getNode(note.id)!.parentId).toBeNull();
+    expect(graph.getNode(note.id)!.components.transform).toMatchObject({
+      x: 150,
+      y: 160,
+    });
+    // Deleting the frame now takes nothing of the user's.
+    await doc.atomic('Delete', () => graph.removeNode(first!));
+    expect(graph.getNode(note.id)).toBeDefined();
+    expect(job.reveal()).toBeNull();
+    // However far back undo goes, the note is never left under a frame
+    // that is gone.
+    while (doc.undo.history.undoDepth > 0) {
+      await doc.undo.undoAsync();
+      const node = graph.getNode(note.id);
+      if (node) {
+        expect(node.parentId).toBeNull();
+        expect(node.components.transform).toMatchObject({ x: 150, y: 160 });
+      }
+    }
+    expect(graph.getNode(first!)).toBeUndefined();
+    await doc.destroy();
+  });
 
   it('keeps what the user dropped into the frame', async () => {
     const { doc, page, graph } = await open();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { wrapInContainer } from '@repo/engine/operations';
 import { WorkspaceTesting } from '../../src/testing';
 import type { WorkspaceDoc } from '../../src/design-document/WorkspaceDoc';
 import { addNodesOutsideHistory } from '../../src/operations/addNodesOutsideHistory';
@@ -52,6 +53,36 @@ describe('addNodesOutsideHistory', () => {
     await doc.undo.redoAsync();
     await doc.undo.undoAsync();
     expect(ids(doc)).toEqual([other.id]);
+    await doc.destroy();
+  });
+
+  it('undoes a user action that changed them with other nodes as a whole', async () => {
+    const { doc, page, graph } = await open();
+    const outside = addNodesOutsideHistory(doc, page.id, [frame(100)]);
+    const [id] = outside.ids();
+    const other = frame(300);
+    await doc.atomic('Add', () => graph.addNode(other, null));
+    let wrapper: string | null = null;
+    await doc.atomic('Wrap', () => {
+      wrapper = wrapInContainer(graph, [id!, other.id], 'frame');
+    });
+    expect(graph.getNode(id!)!.parentId).toBe(wrapper);
+    await doc.undo.undoAsync();
+    // Not left under a wrapper that is gone, at its local position.
+    expect(graph.getNode(wrapper!)).toBeUndefined();
+    expect(graph.getNode(id!)!.parentId).toBeNull();
+    expect(graph.getNode(id!)!.components.transform).toMatchObject({
+      x: 100,
+      y: 0,
+    });
+    expect(graph.getNode(other.id)!.parentId).toBeNull();
+    await doc.undo.redoAsync();
+    expect(graph.getNode(id!)!.parentId).toBe(wrapper);
+    expect(graph.getNode(other.id)!.parentId).toBe(wrapper);
+    // Its removal still never enters history.
+    outside.remove();
+    await doc.undo.undoAsync();
+    expect(graph.getNode(id!)).toBeUndefined();
     await doc.destroy();
   });
 

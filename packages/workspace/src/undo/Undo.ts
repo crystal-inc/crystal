@@ -46,6 +46,10 @@ function nodeOfEntity(entity: HistoryEntityPath): string | undefined {
   if (entity[0] === 'node') return entity[1];
   return undefined;
 }
+
+/** Is `entity` a node itself, not one of its rows or its text body? */
+const isNodeEntity = (entity: HistoryEntityPath): boolean =>
+  entity.length === (entity[0] === PAGES ? 4 : 2);
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
  * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
@@ -271,6 +275,22 @@ export class Undo {
     return id !== undefined && this.excluded.has(id);
   }
 
+  /**
+   * A kept-out node never appears or disappears through history. Its other
+   * changes stay out too, unless the same transaction changed other nodes:
+   * then they are part of that action, which must undo whole (a wrap that
+   * took the node in, undone without moving it back out).
+   */
+  private withoutExcluded(batch: HistoryBatch): HistoryBatch {
+    const mixed = batch.steps.some((step) => !this.isExcluded(step.entity));
+    const steps = batch.steps.filter(
+      (step) =>
+        !this.isExcluded(step.entity) ||
+        (mixed && !(step.kind === 'lifecycle' && isNodeEntity(step.entity))),
+    );
+    return steps.length === batch.steps.length ? batch : { ...batch, steps };
+  }
+
   /** Register an origin whose transactions are tracked (undoable) writes. */
   addTrackedOrigin(origin: unknown): void {
     this.trackedOrigins.add(origin);
@@ -317,10 +337,7 @@ export class Undo {
 
   /** Record one classified transaction's steps. */
   recordHistoryBatch(batch: HistoryBatch, kind: HistoryTransactionKind): void {
-    if (this.excluded.size > 0) {
-      const steps = batch.steps.filter((step) => !this.isExcluded(step.entity));
-      if (steps.length !== batch.steps.length) batch = { ...batch, steps };
-    }
+    if (this.excluded.size > 0) batch = this.withoutExcluded(batch);
     if (kind === 'history') {
       this.history.recordHistory(batch);
       return;
