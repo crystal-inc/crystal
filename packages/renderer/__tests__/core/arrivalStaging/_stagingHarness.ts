@@ -47,7 +47,7 @@ export function createStagingHarness(
     {
       getGraph: () => graph,
       getActivePageId: () => 'page',
-      isEmitted: (id) => serializer.isInterned(id),
+      isEmitted: (id) => serializer.isEmitted(id),
       canAdmit: () => true,
       getEditingNodeId: () => null,
       isGestureActive: () => false,

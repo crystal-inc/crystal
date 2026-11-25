@@ -322,6 +322,51 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('sends a variant an earlier slice only referenced from an instance', () => {
+    // An instance UPSERT interns its variant's wire id; that is not the
+    // variant reaching the mirror.
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, {
+      threshold: 4,
+      sliceNodes: 2,
+      host: { getComponentConsumers: () => [] },
+    });
+    const root = frame();
+    const set = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+      children: { clipContent: false },
+      componentSet: { defaultVariantId: 'v', variantAxes: [] },
+    });
+    const variant = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+      children: { clipContent: false },
+      componentVariant: { coordinates: {} },
+    });
+    const inner = rect();
+    const instance = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+      children: { clipContent: false },
+      instance: { componentSetId: set.id, variantId: variant.id },
+    });
+    graph.addNode(root, null);
+    graph.addNode(instance, root.id);
+    graph.addNode(set, root.id);
+    graph.addNode(variant, set.id);
+    graph.addNode(inner, variant.id);
+    for (let i = 0; i < 4; i += 1) graph.addNode(rect(i), root.id);
+    harness.frame();
+    expect(harness.staging.isStaged(root.id)).toBe(true);
+
+    harness.settle();
+    expect(harness.staging.hasLandings()).toBe(false);
+    expect(onWire(harness, variant.id)).toBe(true);
+    expect(onWire(harness, inner.id)).toBe(true);
+    expect(canonicalDump(harness.pool, harness.serializer, graph)).toEqual(
+      fullBulkDump(graph),
+    );
+    harness.dispose();
+  });
+
   it('supersedes landings when the graph is rebound', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });
