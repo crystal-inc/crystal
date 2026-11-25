@@ -130,6 +130,24 @@ export type SourceIRValidationResult =
  * throwing — never-silent, and collects all defects rather than the first.
  */
 export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
+  const steps = validateSourceIRSteps(ir);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}
+
+/** Nodes one validation step checks before it suspends. */
+const VALIDATION_STEP_NODES = 64;
+
+/**
+ * {@link validateSourceIR} in steps: it suspends between nodes, so a caller
+ * with a frame budget can spread a large IR over several turns. The IR must
+ * not change while it is validated.
+ */
+export function* validateSourceIRSteps(
+  ir: SourceImportIR,
+): Generator<void, SourceIRValidationResult, void> {
   const problems: SourceIRProblem[] = [];
   const candidate = ir as unknown;
   if (typeof candidate !== 'object' || candidate === null) {
@@ -209,7 +227,7 @@ export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
     }
   }
 
-  fields.pages.forEach((page, pageIndex) => {
+  for (const [pageIndex, page] of (fields.pages as unknown[]).entries()) {
     const path = `pages[${pageIndex}]`;
     if (typeof page !== 'object' || page === null) {
       problems.push({
@@ -217,7 +235,7 @@ export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
         path,
         reason: 'must be an object',
       });
-      return;
+      continue;
     }
     const pageFields = page as Record<string, unknown>;
     if (!Array.isArray(pageFields.nodes)) {
@@ -226,7 +244,7 @@ export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
         path: `${path}.nodes`,
         reason: 'must be an array',
       });
-      return;
+      continue;
     }
     if (!Array.isArray(pageFields.rootIds)) {
       problems.push({
@@ -234,7 +252,7 @@ export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
         path: `${path}.rootIds`,
         reason: 'must be an array',
       });
-      return;
+      continue;
     }
     if (!(pageFields.imageNodeAssets instanceof Map)) {
       problems.push({
@@ -242,10 +260,10 @@ export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
         path: `${path}.imageNodeAssets`,
         reason: 'must be a Map',
       });
-      return;
+      continue;
     }
     try {
-      validatePage(
+      yield* validatePage(
         page as unknown as SourceImportPage,
         pageIndex,
         fields.assets as ReadonlyMap<string, Uint8Array>,
@@ -258,7 +276,7 @@ export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
         reason: error instanceof Error ? error.message : 'invalid page shape',
       });
     }
-  });
+  }
   return problems.length === 0 ? { ok: true } : { ok: false, problems };
 }
 
@@ -272,12 +290,12 @@ function malformedSourceIR(
   };
 }
 
-function validatePage(
+function* validatePage(
   page: SourceImportPage,
   pageIndex: number,
   assets: ReadonlyMap<string, Uint8Array>,
   problems: SourceIRProblem[],
-): void {
+): Generator<void, void, void> {
   if (page.nodes.length > SOURCE_IMPORT_LIMITS.maxNodesPerPage) {
     problems.push({
       kind: 'resource-limit',
@@ -293,7 +311,8 @@ function validatePage(
   const firstIndexById = new Map<string, number>();
   const nodeById = new Map<string, BaseNode>();
   const invalidNodeIds = new Set<string>();
-  page.nodes.forEach((node, index) => {
+  for (const [index, node] of page.nodes.entries()) {
+    if (index > 0 && index % VALIDATION_STEP_NODES === 0) yield;
     const reason = invalidNodeReason(node);
     if (reason) {
       problems.push({
@@ -306,11 +325,11 @@ function validatePage(
     }
     if (firstIndexById.has(node.id)) {
       problems.push({ kind: 'duplicate-node-id', pageIndex, nodeId: node.id });
-      return;
+      continue;
     }
     firstIndexById.set(node.id, index);
     nodeById.set(node.id, node);
-  });
+  }
 
   // Relational validation can require graph walks. Once the page has already
   // failed its node budget, keep the remaining pass linear: numeric, duplicate,
@@ -323,10 +342,11 @@ function validatePage(
     const descendantsOf = (id: string): BaseNode[] =>
       collectDescendants(id, childrenById);
 
-    page.nodes.forEach((node, index) => {
-      if (invalidNodeIds.has(node.id)) return;
-      if (node.parentId === null) return;
-      if (invalidNodeIds.has(node.parentId)) return;
+    for (const [index, node] of page.nodes.entries()) {
+      if (index > 0 && index % VALIDATION_STEP_NODES === 0) yield;
+      if (invalidNodeIds.has(node.id)) continue;
+      if (node.parentId === null) continue;
+      if (invalidNodeIds.has(node.parentId)) continue;
       const parent = nodeById.get(node.parentId);
       if (parent === undefined) {
         problems.push({
@@ -335,7 +355,7 @@ function validatePage(
           nodeId: node.id,
           parentId: node.parentId,
         });
-        return;
+        continue;
       }
       // Parents-first: the parent's first occurrence must come strictly before.
       const parentIndex = firstIndexById.get(node.parentId)!;
@@ -362,7 +382,7 @@ function validatePage(
           childId: node.id,
         });
       }
-    });
+    }
   }
 
   for (const rootId of page.rootIds) {
@@ -379,7 +399,7 @@ function validatePage(
     }
   }
 
-  validateAssets(page, pageIndex, assets, problems, invalidNodeIds);
+  yield* validateAssets(page, pageIndex, assets, problems, invalidNodeIds);
 }
 
 function invalidNumberReason(
@@ -496,13 +516,13 @@ function invalidNodeReason(node: BaseNode): string | null {
   return null;
 }
 
-function validateAssets(
+function* validateAssets(
   page: SourceImportPage,
   pageIndex: number,
   assets: ReadonlyMap<string, Uint8Array>,
   problems: SourceIRProblem[],
   invalidNodeIds: ReadonlySet<string>,
-): void {
+): Generator<void, void, void> {
   for (const [nodeId, hash] of page.imageNodeAssets) {
     if (!assets.has(hash)) {
       problems.push({
@@ -514,7 +534,8 @@ function validateAssets(
       });
     }
   }
-  for (const node of page.nodes) {
+  for (const [index, node] of page.nodes.entries()) {
+    if (index > 0 && index % VALIDATION_STEP_NODES === 0) yield;
     if (invalidNodeIds.has(node.id)) continue;
     for (const fill of node.components.fills?.fills ?? []) {
       if (fill.paint.type === 'image' && !assets.has(fill.paint.imageHash)) {

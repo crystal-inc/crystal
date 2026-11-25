@@ -15,7 +15,7 @@
  */
 import {
   bindImageNodeAssets,
-  validateSourceIR,
+  validateSourceIRSteps,
   type SourceImportIR,
 } from '@repo/engine/import';
 import {
@@ -172,9 +172,21 @@ export async function beginPlaceholderImport(
 
   let hidden = false;
   const place = async (ir: SourceImportIR, slices: ForestInsertSlices) => {
-    const validation = validateSourceIR(ir);
-    if (!validation.ok)
-      throw new SourceImportValidationError(validation.problems);
+    // Validated in turns, like every other step of a landing: a large IR
+    // takes longer than a frame. Nothing is written before it passes.
+    const validating = validateSourceIRSteps(ir);
+    for (;;) {
+      const started = performance.now();
+      let next = validating.next();
+      while (!next.done && performance.now() - started < slices.budgetMs)
+        next = validating.next();
+      if (next.done) {
+        if (!next.value.ok)
+          throw new SourceImportValidationError(next.value.problems);
+        break;
+      }
+      await turnOf(slices)();
+    }
     const irPage = ir.pages[0];
     if (!irPage) return;
     await turnOf(slices)();
