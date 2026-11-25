@@ -195,3 +195,12 @@ describe('import skeleton rings', () => {
     expect(tileScatter(2, 3)).not.toBe(tileScatter(3, 2));
   });
 });
+
+describe('import skeleton tiles in place', () => {
+  it('never changes a tile size or position, only its opacity', () => {
+    for (const clip of importSkeletonCatalog.clips)
+      for (const tile of clip.primitives)
+        for (const s of tile.samples)
+          expect(s.transform).toEqual([1, 0, 0, 1, 0, 0]);
+  });
+});
