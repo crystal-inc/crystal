@@ -20,3 +20,11 @@ export {
   type IllegalParentingProblem,
 } from './validate';
 export { describeSourceIRProblem } from './describeProblem';
+export {
+  encodeSourceIRTransfer,
+  reviveSourceIR,
+  reviveSourceIRSteps,
+  type SourceImportIRTransfer,
+  type SourceImportNodeTransfer,
+  type SourceImportPageTransfer,
+} from './transfer';
