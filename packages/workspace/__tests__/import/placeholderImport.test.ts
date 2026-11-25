@@ -205,6 +205,34 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it('stops with PlaceholderImportAbandoned once cancelled mid-place or mid-write', async () => {
+    for (const phase of ['place', 'write'] as const) {
+      const { doc, page, graph } = await open();
+      const job = await begin(doc, page.id);
+      let writing = false;
+      let turnsAfterCancel = 0;
+      let cancelled = false;
+      const each = slices(() => {
+        if (cancelled) ++turnsAfterCancel;
+        else if (phase === 'place' || writing) {
+          cancelled = true;
+          job.cancel();
+        }
+      });
+      const run = (async () => {
+        await job.place(ir(), each);
+        writing = true;
+        await job.write(each, { hidden: true });
+      })();
+      await expect(run).rejects.toBeInstanceOf(PlaceholderImportAbandoned);
+      expect(job.abandoned()).toBe(true);
+      expect(turnsAfterCancel).toBe(0);
+      expect(graph.getAllNodes().size).toBe(0);
+      expect(doc.outboundHeld).toBe(false);
+      await doc.destroy();
+    }
+  });
+
   it('is abandoned when the user deletes the frame, and cleans up', async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
