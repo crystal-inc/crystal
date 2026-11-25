@@ -745,7 +745,11 @@ impl RenderState {
             pending: None,
             rebake_tiles: std::collections::HashMap::new(),
             assets: AssetStore::with_pin_registry(pin_registry),
-            raster_prep: raster_prep::RasterPrep::new(),
+            raster_prep: {
+                let mut prep = raster_prep::RasterPrep::new();
+                prep.set_byte_limit(budget.cpu_decoded_limit_bytes());
+                prep
+            },
             snapshot_pool: SnapshotPool::new(),
             compositor_translation: None,
             direct_modifier_paint: false,
