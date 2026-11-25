@@ -112,6 +112,9 @@ describe('import skeleton veil', () => {
     // The reveal removes the frame node first, then ends the tracking.
     h.deleteNode();
     h.veil.refresh();
+    // No frame without the veil between the node going and the fade-out.
+    expect(h.published()).toHaveLength(1);
+    expect(h.published()[0]!.tintFade).toBeUndefined();
     h.remove();
     h.veil.refresh();
     expect(h.published()).toHaveLength(1);
