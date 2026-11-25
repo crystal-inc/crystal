@@ -1509,6 +1509,8 @@ impl RenderState {
             state.frame_counter,
             state.budget.cpu_decoded_limit_bytes(),
         );
+        // Finished preparations nobody claimed are held to the same budget.
+        state.raster_prep.trim();
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
         // textures during this frame's bakes, leaving stale stamps. Keep the two

@@ -587,6 +587,7 @@ impl RenderState {
     pub fn register_asset(&mut self, id: u32, bytes: Vec<u8>) {
         let registration = Arc::new(AssetRegistration::encoded(bytes));
         super::resource_needs::invalidate_resource_users(self, id);
+        self.raster_prep.forget(id);
         self.assets.register(id, registration, None);
     }
 
@@ -612,20 +613,22 @@ impl RenderState {
         let cpu_source = raster_from_rgba(&rgba, w, h);
         let registration = Arc::new(AssetRegistration::rgba(rgba, w, h));
         super::resource_needs::invalidate_resource_users(self, id);
+        self.raster_prep.forget(id);
         self.assets.register(id, registration, cpu_source);
     }
 
-    /// Drop a registered image asset (frees its bytes + any cached decode). A
-    /// node still referencing the id paints the gray placeholder on the next frame.
-    /// No-op for an unknown id.
     /// Block until no image preparation is running (bounded by `timeout`).
     /// For tests that assert what a frame shows once its images are prepared.
     pub(crate) fn wait_for_image_preparation(&mut self, timeout: std::time::Duration) -> bool {
         self.raster_prep.wait_idle(timeout)
     }
 
+    /// Drop a registered image asset (frees its bytes + any cached decode). A
+    /// node still referencing the id paints the gray placeholder on the next frame.
+    /// No-op for an unknown id.
     pub fn unregister_asset(&mut self, id: u32) {
         super::resource_needs::invalidate_resource_users(self, id);
+        self.raster_prep.forget(id);
         self.assets.remove(id);
     }
 

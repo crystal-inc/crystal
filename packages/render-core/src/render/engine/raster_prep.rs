@@ -26,6 +26,10 @@ const MAX_IN_FLIGHT: usize = 8;
 /// (its node scrolled away) is dropped oldest first, so they stay bounded too.
 const MAX_DONE: usize = 2 * MAX_IN_FLIGHT;
 
+/// A visible image asks for its preparation every frame; one unclaimed this
+/// long belongs to a node nobody draws any more.
+const UNCLAIMED_TTL: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// One preparation: decode `registration` when `source` is absent, then
 /// resample to the target `target_for` picks from the native size.
 struct Job {
@@ -70,6 +74,18 @@ struct Done {
     resized: Option<Image>,
     upload: Option<Upload>,
     failed: bool,
+}
+
+impl Done {
+    fn failed(registration: Arc<AssetRegistration>) -> Self {
+        Done { registration, decoded: None, resized: None, upload: None, failed: true }
+    }
+
+    /// Estimated host bytes of the rasters this result holds.
+    fn bytes(&self) -> usize {
+        let raster = |image: &Image| image.width() as usize * image.height() as usize * 4;
+        self.decoded.iter().chain(&self.resized).map(raster).sum()
+    }
 }
 
 /// What a request finds.
@@ -139,18 +155,7 @@ fn run(job: Job) -> (u32, Done) {
         Some(_) => None,
         None => match decode(&job.registration) {
             Some(image) => Some(image),
-            None => {
-                return (
-                    job.asset,
-                    Done {
-                        registration: job.registration,
-                        decoded: None,
-                        resized: None,
-                        upload: None,
-                        failed: true,
-                    },
-                )
-            }
+            None => return (job.asset, Done::failed(job.registration)),
         },
     };
     let source = job
@@ -174,13 +179,26 @@ fn run(job: Job) -> (u32, Done) {
     )
 }
 
+/// A finished preparation waiting for its request.
+struct Waiting {
+    sequence: u64,
+    /// The collection that brought it in; the latest one is never trimmed.
+    batch: u64,
+    since: std::time::Instant,
+    done: Done,
+}
+
 /// The preparation queue a `RenderState` owns.
 pub(crate) struct RasterPrep {
     pool: pool::Pool,
     /// The registration each asset's in-flight job prepares.
     in_flight: HashMap<u32, Arc<AssetRegistration>>,
-    done: HashMap<u32, (u64, Done)>,
+    done: HashMap<u32, Waiting>,
     sequence: u64,
+    batch: u64,
+    /// The CPU decoded-raster budget finished results are held to.
+    byte_limit: usize,
+    unclaimed_ttl: std::time::Duration,
 }
 
 impl Default for RasterPrep {
@@ -196,11 +214,67 @@ impl RasterPrep {
             in_flight: HashMap::new(),
             done: HashMap::new(),
             sequence: 0,
+            batch: 0,
+            byte_limit: crate::budget::VramBudget::default().cpu_decoded_limit_bytes(),
+            unclaimed_ttl: UNCLAIMED_TTL,
+        }
+    }
+
+    /// Hold finished results to `bytes` (the CPU decoded-raster budget).
+    pub(super) fn set_byte_limit(&mut self, bytes: usize) {
+        self.byte_limit = bytes;
+        self.trim();
+    }
+
+    /// Drop whatever was prepared for `asset`: its registration changed or left.
+    pub(super) fn forget(&mut self, asset: u32) {
+        self.collect();
+        self.done.remove(&asset);
+    }
+
+    /// Drop every finished result nobody has claimed yet.
+    pub(super) fn clear_finished(&mut self) {
+        self.collect();
+        self.done.clear();
+    }
+
+    /// Collect, then drop results unclaimed past their time, then the oldest
+    /// over the count or byte bound. The latest collection is kept whole: it is
+    /// no more than was in flight, and trimming it could starve its requests.
+    pub(super) fn trim(&mut self) {
+        self.collect();
+        if self.done.is_empty() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let (ttl, latest) = (self.unclaimed_ttl, self.batch);
+        self.done
+            .retain(|_, w| w.batch == latest || now.duration_since(w.since) < ttl);
+        let mut bytes: usize = self.done.values().map(|w| w.done.bytes()).sum();
+        let mut oldest: Vec<(u64, u32, usize)> = self
+            .done
+            .iter()
+            .filter(|(_, w)| w.batch != latest)
+            .map(|(&asset, w)| (w.sequence, asset, w.done.bytes()))
+            .collect();
+        oldest.sort_unstable();
+        for (_, asset, size) in oldest {
+            if self.done.len() <= MAX_DONE && bytes <= self.byte_limit {
+                break;
+            }
+            self.done.remove(&asset);
+            bytes -= size;
         }
     }
 
     fn collect(&mut self) {
-        for (asset, done) in self.pool.finished() {
+        let finished = self.pool.finished();
+        if finished.is_empty() {
+            return;
+        }
+        self.batch += 1;
+        let since = std::time::Instant::now();
+        for (asset, done) in finished {
             if self
                 .in_flight
                 .get(&asset)
@@ -209,25 +283,17 @@ impl RasterPrep {
                 self.in_flight.remove(&asset);
             }
             self.sequence += 1;
-            self.done.insert(asset, (self.sequence, done));
-        }
-        while self.done.len() > MAX_DONE {
-            let oldest = self
-                .done
-                .iter()
-                .min_by_key(|(_, (seq, _))| *seq)
-                .map(|(&asset, _)| asset);
-            let Some(oldest) = oldest else { break };
-            self.done.remove(&oldest);
+            let waiting = Waiting { sequence: self.sequence, batch: self.batch, since, done };
+            self.done.insert(asset, waiting);
         }
     }
 
     /// Whether a finished preparation for `asset`'s current registration waits.
     pub(super) fn finished(&mut self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
-        self.collect();
+        self.trim();
         self.done
             .get(&asset)
-            .is_some_and(|(_, done)| Arc::ptr_eq(&done.registration, registration))
+            .is_some_and(|w| Arc::ptr_eq(&w.done.registration, registration))
     }
 
     /// Wait until nothing is in flight, or `timeout` passes.
@@ -254,8 +320,8 @@ impl RasterPrep {
         source: Option<&Image>,
         target: Target,
     ) -> Prepared {
-        self.collect();
-        if let Some((_, done)) = self.done.remove(&asset) {
+        self.trim();
+        if let Some(Waiting { done, .. }) = self.done.remove(&asset) {
             if Arc::ptr_eq(&done.registration, registration) {
                 if done.failed {
                     return Prepared::Failed;
@@ -550,6 +616,33 @@ mod tests {
     }
 
     #[test]
+    fn unclaimed_results_are_dropped_by_age_bytes_and_registration() {
+        let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 7))));
+        let decoded = decode(&reg).unwrap();
+        let target = Target::Exact { size: (32, 32), mips: false };
+        let finish = |prep: &mut RasterPrep, asset: u32| {
+            let _ = prep.request(asset, &reg, Some(&decoded), target);
+            assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
+        };
+        let mut prep = RasterPrep::new();
+        prep.unclaimed_ttl = std::time::Duration::ZERO;
+        finish(&mut prep, 1);
+        finish(&mut prep, 2);
+        prep.trim();
+        assert_eq!(prep.done.keys().copied().collect::<Vec<_>>(), vec![2], "only the latest batch outlives its time");
+
+        let mut prep = RasterPrep::new();
+        prep.set_byte_limit(0);
+        finish(&mut prep, 1);
+        finish(&mut prep, 2);
+        prep.trim();
+        assert_eq!(prep.done.keys().copied().collect::<Vec<_>>(), vec![2], "over budget, older results go");
+
+        prep.forget(2);
+        assert!(prep.done.is_empty(), "a re-registered or removed asset drops its result");
+    }
+
+    #[test]
     fn finished_preparations_nobody_collects_stay_bounded() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 5))));
         let decoded = decode(&reg).unwrap();
@@ -564,7 +657,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
-        prep.collect();
+        prep.trim();
         assert!(prep.done.len() <= MAX_DONE);
     }
 }
