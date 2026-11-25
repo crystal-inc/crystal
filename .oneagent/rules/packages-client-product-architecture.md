@@ -700,6 +700,44 @@ and its text bodies are rebuilt in frame-sized slices; a `.crystal` patch comes
 back in parts too. An importer's own error is answered as its code and message
 and rebuilt on the editor's side, so its user copy is unchanged.
 
+## An import holding its place
+
+Import from web and Insert from the built-in browser open at once: a frame
+holds the page's place on the canvas (`core/operations/landing/holdImportPlace`,
+over the workspace's `beginPlaceholderImport`), named `<host> (importing…)` so
+an agent reading the document sees an import in progress, while the page is
+converted in the background, written hidden in slices, prepared off screen and
+revealed in one frame where the frame then is.
+
+`ImportSkeletonOverlay` draws a loading veil over every such frame through
+render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
+
+- **Tone.** A rectangle over the whole frame, fading in over 400 ms
+  (ease-out cubic, baked at 60 Hz).
+- **Sheen.** One soft band, 40 % of the frame wide, whose alpha is a raised
+  cosine (`sin²`, zero with a flat slope at both edges) from a 256 × 4 mask
+  image sampled linearly — no slices, no visible steps. It leans 0.35 units
+  back per unit down on the canvas (a clip per frame proportion keeps the lean
+  when the clip is stretched over the frame), waits off the left edge through
+  the fade-in, crosses the frame in 1.7 s eased in and out (sine), then rests
+  off the right edge for 0.9 s: a 2.6 s loop.
+- **Colours.** Both tints are translucent, so they sit on any canvas colour.
+  On a light canvas (relative luminance above 0.18) the tone is `#0F1320` at
+  5.5 % (≈ `#EDEDEE` on `#FAFAFA`) and the sheen white at 70 %, lifting it
+  back to the canvas; on a dark one the tone is white at 5.9 % (≈ `#313131`
+  on `#242424`) and the sheen white at 7.8 % (≈ `#414141` at its peak). A
+  change of theme or page background draws the veil anew in the new tone.
+- **Hand-off.** Once a frame goes — its content revealed in its place, or the
+  import given up — its veil fades out over 320 ms (ease-out cubic) where it
+  was, over the content showing beneath it.
+- **Reduced motion.** The tone alone, still, and no fade-out.
+
+Measured on Metal (2880 × 1800 offscreen, one page-sized frame, wall time
+including clear, submit and wait): the veil with its sheen costs 0.87 ms a
+frame against 1.26 ms for the twelve-slice sheen it replaced when the frame
+fills the view, and the same (0.88 vs 0.84 ms) when it fits; the tone alone is
+0.64–0.68 ms and an empty frame 0.32–0.34 ms.
+
 ## Video export
 
 The Export section of the properties panel offers an MP4 video of a single selected
