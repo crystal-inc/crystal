@@ -8,6 +8,13 @@ import {
   importSkeletonClipId,
   importSkeletonGrid,
   importSkeletonTints,
+  IMPORT_SKELETON_SCATTER_MS,
+  IMPORT_SKELETON_SPREAD_MS,
+  tileScatter,
+  importSkeletonRing,
+  importSkeletonClipIndex,
+  importSkeletonClipAspect,
+  IMPORT_SKELETON_ASPECT_STEP,
 } from '@/features/editor/ui/editor/components/importSkeletonClip';
 
 /** A primitive's opacity at `timeMs`, as render-core interpolates it. */
@@ -51,9 +58,9 @@ describe('import skeleton tiles', () => {
   });
 
   it('lays roughly square tiles out for any frame proportion', () => {
-    for (const aspect of [0.25, 0.5, 1, 2, 4, 8, 16]) {
+    for (const aspect of [0.2, 0.3, 0.625, 1, 1.7, 2.5, 4, 6, 10, 20]) {
       const { cols, rows } = importSkeletonGrid(aspect);
-      expect(cols * rows).toBeLessThanOrEqual(240);
+      expect(cols * rows).toBeLessThanOrEqual(200);
       const tileAspect = (aspect * cols) / rows;
       expect(tileAspect).toBeGreaterThan(0.5);
       expect(tileAspect).toBeLessThan(2);
@@ -119,10 +126,22 @@ describe('import skeleton tiles', () => {
     }
   });
 
-  it('plays the clip nearest the frame proportions', () => {
-    expect(importSkeletonClipId(1440, 3600)).toBe('import-skeleton-3');
-    expect(importSkeletonClipId(400, 100)).toBe('import-skeleton-0');
-    expect(importSkeletonClipId(0, 0)).toBe('import-skeleton-2');
+  it('plays a clip drawn for nearly the frame proportion', () => {
+    for (const [w, h] of [
+      [1440, 900],
+      [1440, 3600],
+      [400, 100],
+      [1440, 12000],
+      [0, 0],
+    ] as const) {
+      const index = importSkeletonClipIndex(w, h);
+      expect(importSkeletonClipId(w, h)).toBe(`import-skeleton-${index}`);
+      const want = w > 0 ? h / w : 1;
+      const got = importSkeletonClipAspect(index);
+      expect(Math.abs(Math.log(got / want))).toBeLessThanOrEqual(
+        Math.log(IMPORT_SKELETON_ASPECT_STEP) / 2 + 1e-9,
+      );
+    }
   });
 
   it('tones the tiles for a light or a dark canvas', () => {
@@ -132,20 +151,47 @@ describe('import skeleton tiles', () => {
 });
 
 describe('import skeleton rings', () => {
-  it('lights mirrored tiles together, the middle first, as the agent loader moves in rows', () => {
-    for (const [index, aspect] of [0.25, 0.5, 1, 2, 4, 8, 16].entries()) {
-      const clip = importSkeletonCatalog.clips[index]!;
+  it('shapes the rings like the frame: the fill meets all four edges together', () => {
+    for (const aspect of [0.3, 0.625, 1, 2.5, 6]) {
       const { cols, rows } = importSkeletonGrid(aspect);
-      const at = (r: number, c: number) => clip.primitives[r * cols + c]!;
-      const firstLit = (p: CanvasAnimationPrimitive) =>
-        p.samples.find((s) => s.opacity > 0)!.timeMs;
-      for (let r = 0; r < rows; r += 1)
-        for (let c = 0; c < cols; c += 1) {
-          const mirror = at(rows - 1 - r, cols - 1 - c);
-          expect(firstLit(mirror)).toBe(firstLit(at(r, c)));
-        }
-      const mid = at(Math.floor((rows - 1) / 2), Math.floor((cols - 1) / 2));
-      expect(firstLit(mid)).toBeLessThanOrEqual(firstLit(at(0, 0)));
+      expect(importSkeletonRing(0, 0, cols, rows)).toBe(1);
+      expect(importSkeletonRing(cols - 1, rows - 1, cols, rows)).toBe(1);
+      const midC = Math.floor((cols - 1) / 2);
+      const midR = Math.floor((rows - 1) / 2);
+      // The middle of each edge is reached with the corners.
+      if (rows > 2)
+        expect(importSkeletonRing(midC, 0, cols, rows)).toBeGreaterThanOrEqual(
+          0.75,
+        );
+      if (cols > 2)
+        expect(importSkeletonRing(0, midR, cols, rows)).toBeGreaterThanOrEqual(
+          0.75,
+        );
+      expect(importSkeletonRing(midC, midR, cols, rows)).toBeLessThan(0.5);
     }
+  });
+
+  it('starts each ring after the one inside it, its tiles scattered a little', () => {
+    const index = importSkeletonClipIndex(1440, 900);
+    const clip = importSkeletonCatalog.clips[index]!;
+    const { cols, rows } = importSkeletonGrid(importSkeletonClipAspect(index));
+    const starts = new Set<number>();
+    for (let r = 0; r < rows; r += 1)
+      for (let c = 0; c < cols; c += 1) {
+        const tile = clip.primitives[r * cols + c]!;
+        const start = tile.samples.find((s) => s.opacity > 0)!.timeMs;
+        const ring = importSkeletonRing(c, r, cols, rows);
+        expect(start).toBeGreaterThan(ring * IMPORT_SKELETON_SPREAD_MS);
+        expect(start).toBeLessThanOrEqual(
+          ring * IMPORT_SKELETON_SPREAD_MS + IMPORT_SKELETON_SCATTER_MS + 100,
+        );
+        starts.add(Math.round(start));
+      }
+    expect(starts.size).toBeGreaterThan(cols * rows * 0.4);
+  });
+
+  it('scatters the same way every time', () => {
+    expect(tileScatter(2, 3)).toBe(tileScatter(2, 3));
+    expect(tileScatter(2, 3)).not.toBe(tileScatter(3, 2));
   });
 });

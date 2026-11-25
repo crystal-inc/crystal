@@ -11,30 +11,71 @@ const SIZE = 100;
  * One loop of the tiles: they fill in from the middle out, and the middle
  * fades as the edges fill, so the next fill starts as the last one ends.
  */
-export const IMPORT_SKELETON_LOOP_MS = 1900;
+export const IMPORT_SKELETON_LOOP_MS = 1850;
 /** A tile fills in this long, settling from slightly smaller. */
 export const IMPORT_SKELETON_TILE_IN_MS = 360;
 /** A tile starts fading away this far into its own loop… */
-export const IMPORT_SKELETON_TILE_HOLD_MS = 900;
+export const IMPORT_SKELETON_TILE_HOLD_MS = 800;
 /** …and is gone this long after, dark until its next turn. */
-export const IMPORT_SKELETON_TILE_OUT_MS = 600;
+export const IMPORT_SKELETON_TILE_OUT_MS = 650;
 /** The outermost ring starts this much after the middle one. */
 export const IMPORT_SKELETON_SPREAD_MS = 900;
+/** Within its ring, each tile starts up to this much late, the same every loop. */
+export const IMPORT_SKELETON_SCATTER_MS = 320;
 /** The look fades out this long once the content shows in its place. */
 export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 /** Tiles a clip may draw, under render-core's 256 primitives per clip. */
-const MAX_TILES = 240;
+const MAX_TILES = 200;
 /** Space between tiles, as a share of the frame's width. */
 const GAP = 0.004;
 /** A tile's scale when it starts filling in. */
 const START_SCALE = 0.92;
-/** Frame proportions (height / width) a clip is drawn for; the nearest plays. */
-const ASPECTS = [0.25, 0.5, 1, 2, 4, 8, 16] as const;
+/** Neighbouring clip proportions differ by this factor. */
+export const IMPORT_SKELETON_ASPECT_STEP = 1.4;
+/**
+ * Frame proportions (height / width) a clip is drawn for, from one fifth to
+ * about twenty times taller than wide; the nearest plays, so its tiles stay
+ * nearly square, and its rings follow the frame's own shape either way.
+ */
+const ASPECTS = Array.from(
+  { length: 15 },
+  (_, i) => 0.2 * IMPORT_SKELETON_ASPECT_STEP ** i,
+);
 const bounds = [0, 0, SIZE, SIZE] as const;
 const still: CanvasAnimationSample['transform'] = [1, 0, 0, 1, 0, 0];
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 /** Poses per eased segment; render-core interpolates linearly between them. */
-const SEGMENT_STEPS = 6;
+const SEGMENT_STEPS = 4;
+
+/**
+ * How far out a tile's ring is, from 0 (the middle) to 1 (the edge): rings
+ * are shaped like the frame and come in one step per tile from the middle.
+ */
+export function importSkeletonRing(
+  c: number,
+  r: number,
+  cols: number,
+  rows: number,
+): number {
+  // A tile's centre as a share of the frame's half width and half height.
+  const reach = (cc: number, rr: number) =>
+    Math.max(
+      Math.abs(cc + 0.5 - cols / 2) / (cols / 2),
+      Math.abs(rr + 0.5 - rows / 2) / (rows / 2),
+    );
+  const inner = reach(Math.floor((cols - 1) / 2), Math.floor((rows - 1) / 2));
+  const outer = reach(0, 0);
+  const steps = Math.max(1, Math.ceil(Math.max(cols, rows) / 2) - 1);
+  const share = outer > inner ? (reach(c, r) - inner) / (outer - inner) : 0;
+  return Math.round(share * steps) / steps;
+}
+
+/** A tile's fixed share of the scatter, in [0, 1), from its place alone. */
+export function tileScatter(c: number, r: number): number {
+  let h = (c * 374761393 + r * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
 
 /** Columns and rows of roughly square tiles for frames `aspect` times taller than wide. */
 export function importSkeletonGrid(aspect: number): {
@@ -126,14 +167,9 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
   // The clip is stretched over the frame: the same gap on the canvas both ways.
   const gx = (SIZE * GAP) / 2;
   const gy = gx / aspect;
-  // Square rings around the middle, as the agent's loader moves in rows:
-  // mirrored tiles share a ring and light together, the middle one first.
-  const ringOf = (c: number, r: number) =>
-    Math.max(
-      Math.floor(Math.abs(c - (cols - 1) / 2)),
-      Math.floor(Math.abs(r - (rows - 1) / 2)),
-    );
-  const outer = ringOf(0, 0) || 1;
+  // Rings shaped like the frame, so the fill meets all four edges together;
+  // within a ring each tile starts a little late by its own fixed amount.
+  const ringOf = (c: number, r: number) => importSkeletonRing(c, r, cols, rows);
   const cells: { x: number; y: number; w: number; h: number; delay: number }[] =
     [];
   for (let r = 0; r < rows; r += 1)
@@ -143,7 +179,12 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
         y: r * h + gy,
         w: w - 2 * gx,
         h: h - 2 * gy,
-        delay: (ringOf(c, r) / outer) * IMPORT_SKELETON_SPREAD_MS,
+        // The middle starts together, so each fill starts as the last ends.
+        delay:
+          ringOf(c, r) * IMPORT_SKELETON_SPREAD_MS +
+          (ringOf(c, r) > 0
+            ? tileScatter(c, r) * IMPORT_SKELETON_SCATTER_MS
+            : 0),
       });
   const tile = (
     cell: (typeof cells)[number],
@@ -183,9 +224,9 @@ export const importSkeletonCatalog: CanvasAnimationCatalog = {
   clips: ASPECTS.map(tiles),
 };
 
-/** The clip drawn for a `width` × `height` frame. */
-export function importSkeletonClipId(width: number, height: number): string {
-  const aspect = width > 0 ? height / width : 1;
+/** The index of the clip drawn for a `width` × `height` frame. */
+export function importSkeletonClipIndex(width: number, height: number): number {
+  const aspect = width > 0 && height > 0 ? height / width : 1;
   let best = 0;
   ASPECTS.forEach((candidate, index) => {
     if (
@@ -194,7 +235,17 @@ export function importSkeletonClipId(width: number, height: number): string {
     )
       best = index;
   });
-  return `import-skeleton-${best}`;
+  return best;
+}
+
+/** The proportion (height / width) clip `index` is drawn for. */
+export function importSkeletonClipAspect(index: number): number {
+  return ASPECTS[index]!;
+}
+
+/** The clip drawn for a `width` × `height` frame. */
+export function importSkeletonClipId(width: number, height: number): string {
+  return `import-skeleton-${importSkeletonClipIndex(width, height)}`;
 }
 
 /**

@@ -713,16 +713,18 @@ the revealed page becomes one undo step (deleting the frame cancels the import).
 `ImportSkeletonOverlay` draws a loading veil over every such frame through
 render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
 
-- **Tiles.** The frame fills in a grid of roughly square tiles, the way the
-  canvas bakes its own: 3–8 columns, up to 240 tiles, picked per frame
-  proportion (a clip per proportion, stretched over the frame, with the same
-  0.4 %-of-width gap both ways). The tiles light in square rings around the
-  middle, as the agent's loader moves in rows: mirrored tiles share a ring
-  and light together, the middle ring first and the outermost 0.9 s later.
-  Each tile fills in over 360 ms (ease-out cubic, settling from 92 % scale),
-  holds until 0.9 s into its turn and fades over 0.6 s, so the middle fades
-  as the edges fill and fills again, on a 1.9 s loop, as they fade: the frame
-  is never held full.
+- **Tiles.** The frame fills in a grid of nearly square tiles, the way the
+  canvas bakes its own: 3–8 columns, up to 200 tiles, from one of 15 clips
+  drawn for frame proportions from 1:5 to about 20:1, 1.4× apart (the nearest
+  plays, stretched over the frame, with the same 0.4 %-of-width gap both
+  ways). The tiles light in rings shaped like the frame, so the fill meets
+  all four edges together: the middle ring starts at once and the outermost
+  0.9 s later, and every other tile starts up to 0.32 s late by a fixed
+  amount of its own, so a ring scatters rather than flashing at once. Each
+  tile fills in over 360 ms (ease-out cubic, settling from 92 % scale), holds
+  until 0.8 s into its turn and fades over 0.65 s, so the middle fades as the
+  edges fill and fills again, on a 1.85 s loop, as they fade: the frame is
+  never held full.
 - **Colours.** The tiles' tint is translucent, so it sits on any canvas
   colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
   on a dark one white at 10 %. A change of theme or page background draws
