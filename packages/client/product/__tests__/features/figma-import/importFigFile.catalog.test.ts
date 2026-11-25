@@ -25,6 +25,7 @@ const ir: SourceImportIR = {
 };
 
 vi.mock('@/features/figma-import/parseFigFile', () => ({
+  assertFigInputSize: vi.fn(),
   parseFigFile: vi.fn(async () => ({
     nodeChanges: [],
     blobs: [],
