@@ -1,15 +1,16 @@
 /**
  * Import a live URL into a brand-new workspace.
  *
- * The file is created empty (named after the URL host) and the caller
- * navigates to it at once; capturing the page takes the longest, so it runs as
- * a job (`webImportJobs`) that fills the file while the editor route shows the
- * file's loading screen. The editor opens once the page is in the file.
+ * The file is created empty (named after the URL host) and opened at once;
+ * capturing the page takes the longest, so it runs as a background job that
+ * fills the file when ready (`webImportJobs`). The caller navigates to the
+ * returned `workspaceId`.
  *
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
 import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
+import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
 import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
@@ -20,15 +21,18 @@ import type {
 } from '@repo/workspace';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
-import { placeSourceImportAt } from '@/features/editor/core/operations/placement/placeSourceImportAt';
 import { runWebImportJob } from './webImportJobs';
 import { finalizeSourceImport } from '@repo/workspace/operations';
+import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
 import {
   callForRawResponseBody,
   type RawRpcAnswer,
 } from '@/shared/api/rawResponseBody';
 import type { CapturedPageSource } from '../background/convertCapturedPage';
-import { convertCapturedPageInBackground } from '../background/convertCapturedPageInBackground';
+import {
+  convertCapturedPageInBackground,
+  type CapturedPageImport,
+} from '../background/convertCapturedPageInBackground';
 import {
   createWebLayersCaptureRequest,
   renderWebLayers,
@@ -95,8 +99,8 @@ export function fileNameFromUrl(url: string): string {
   return labels.length > 1 ? labels.slice(0, -1).join('.') : labels[0]!;
 }
 
-/** What the import is called while it runs, and its page frame's name: the host, without `www.`. */
-export function pageHost(url: string): string {
+/** The frame's name while the page is on its way: its host, without `www.`. */
+function pageHost(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '');
   } catch {
@@ -168,7 +172,7 @@ export async function importWebPage(
     populate: async () => {},
   });
   const ref = deps.reference(workspaceId);
-  runWebImportJob(workspaceId, pageHost(target), () =>
+  runWebImportJob(workspaceId, () =>
     fillFromWebPage(
       target,
       render,
@@ -182,9 +186,16 @@ export async function importWebPage(
 }
 
 /**
- * Captures the page and writes it into the created file as one undo step:
- * the page frame, named after the host, goes beside whatever the file holds,
- * with every further root (a definition beside the page) at its offset from it.
+ * The place a page holds while it is captured: the capture width
+ * (`createWebLayersCaptureRequest`) and the height of a typical long page,
+ * since its real height is known only once the capture is done.
+ */
+const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
+
+/**
+ * Holds the page's place in the created file with a frame at once, captures
+ * the page, and fills the frame, all as one undo step. The frame can be moved
+ * or deleted meanwhile; deleting it, or undoing the import, abandons it.
  */
 async function fillFromWebPage(
   target: string,
@@ -193,28 +204,45 @@ async function fillFromWebPage(
   ref: WorkspaceRef,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  const source = await render(target);
-  // Lower the captured tree into the shared source-IR (content-addressed
-  // image assets + a validated, parents-first node graph + warnings) in the
-  // background, then rebuild its text bodies here a slice at a time.
-  const converted = await convertCapturedPageInBackground(
-    { source },
-    { slices: MAIN_THREAD_WRITE_SLICES, signal },
-  );
-  if (!converted.ok) throw new InvalidCapturedPageError();
   const opened = await documents.open(ref, new AbortController().signal);
+  let converted: Extract<CapturedPageImport, { ok: true }>;
   try {
     const page = opened.doc.getPages()[0];
-    const ir = placeSourceImportAt(
-      converted.ir,
-      page ? placeRightOfContent(page.sceneGraph) : { x: 0, y: 0 },
-      pageHost(target),
-    );
-    await finalizeSourceImport(opened.doc, ir, {
-      label: 'Import web page',
-      renamePages: false,
-      slices: MAIN_THREAD_WRITE_SLICES,
-    });
+    // The file may already hold work: the frame goes beside it.
+    const place = page ? placeRightOfContent(page.sceneGraph) : null;
+    const held =
+      page && place
+        ? await holdImportPlace({
+            doc: opened.doc,
+            pageId: page.id,
+            label: 'Import web page',
+            frame: { ...place, ...HELD_PAGE_SIZE, name: pageHost(target) },
+          })
+        : null;
+    try {
+      const source = await render(target);
+      // Lower the captured tree into the shared source-IR (content-addressed
+      // image assets + a validated, parents-first node graph + warnings) in
+      // the background, then rebuild its text bodies here a slice at a time,
+      // so the canvas keeps its frames throughout.
+      const outcome = await convertCapturedPageInBackground(
+        { source },
+        { slices: LANDING_WRITE_SLICES, signal },
+      );
+      if (!outcome.ok) throw new InvalidCapturedPageError();
+      converted = outcome;
+    } catch (error) {
+      held?.cancel();
+      throw error;
+    }
+    const { ir } = converted;
+    if (held) await held.fill(ir);
+    else
+      await finalizeSourceImport(opened.doc, ir, {
+        label: 'Import web page',
+        renamePages: false,
+        slices: MAIN_THREAD_WRITE_SLICES,
+      });
   } finally {
     await opened.close();
   }

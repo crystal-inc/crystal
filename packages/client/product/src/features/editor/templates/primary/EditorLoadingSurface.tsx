@@ -71,11 +71,8 @@ export function EditorLoadingSurface({
   onBack,
   workspaceId,
   reference,
-  note,
 }: {
   readonly onBack: () => void;
-  /** What is happening before the file can open, said under the bar (`Importing e2e.com…`). */
-  readonly note?: string;
   /** The file being opened, when known: its last picture stands in for the canvas. */
   readonly workspaceId?: string;
   readonly reference?: WorkspaceRef;
@@ -94,11 +91,11 @@ export function EditorLoadingSurface({
     >
       <AppShell.Frame
         role='status'
-        aria-label={note ?? 'Opening file'}
+        aria-label='Opening file'
         aria-busy='true'
         className='bg-app-shell'
       >
-        <LoadingCanvas workspaceId={openingKey} note={note} />
+        <LoadingCanvas workspaceId={openingKey} />
         {chrome?.tools ? (
           <div
             ref={mountTools}
@@ -137,13 +134,7 @@ export function EditorLoadingSurface({
  * The canvas layer under the shell: the panes' tray and, in the one pane, the
  * canvas placeholder — where the editor's canvases will be.
  */
-function LoadingCanvas({
-  workspaceId,
-  note,
-}: {
-  readonly workspaceId?: string;
-  readonly note?: string;
-}) {
+function LoadingCanvas({ workspaceId }: { readonly workspaceId?: string }) {
   return (
     <div
       aria-hidden='true'
@@ -165,7 +156,7 @@ function LoadingCanvas({
           boxShadow: 'var(--app-split-pane-shadow)',
         }}
       >
-        <EditorCanvasPlaceholder workspaceId={workspaceId} note={note}>
+        <EditorCanvasPlaceholder workspaceId={workspaceId}>
           <SceneMirrorPreview workspaceId={workspaceId} />
         </EditorCanvasPlaceholder>
       </div>

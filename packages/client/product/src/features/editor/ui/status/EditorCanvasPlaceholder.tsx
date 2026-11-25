@@ -50,7 +50,6 @@ export function EditorCanvasPlaceholder({
   lifted = false,
   workspaceId,
   canvasColor,
-  note,
   className,
   style,
   children,
@@ -63,8 +62,6 @@ export function EditorCanvasPlaceholder({
   readonly canvasColor?: string;
   /** The file being opened: the loading bar shows how far its opening has come. */
   readonly workspaceId?: string;
-  /** A line under the bar saying what the wait is for, when it is more than opening. */
-  readonly note?: string;
   readonly className?: string;
   readonly style?: CSSProperties;
   /** Drawn over the pulse: a picture of the file, when one is known. */
@@ -107,15 +104,7 @@ export function EditorCanvasPlaceholder({
         className='absolute z-10 flex items-center justify-center'
         style={OPENING_BOX_STYLE}
       >
-        <div className='relative'>
-          <CanvasLoadingBar workspaceId={workspaceId} />
-          {/* Under the bar, not beside it: the bar stays where opening the file puts it. */}
-          {note ? (
-            <p className='absolute left-1/2 top-full mt-3 -translate-x-1/2 whitespace-nowrap text-[13px] leading-5 text-foreground-muted'>
-              {note}
-            </p>
-          ) : null}
-        </div>
+        <CanvasLoadingBar workspaceId={workspaceId} />
       </div>
     </div>
   );
