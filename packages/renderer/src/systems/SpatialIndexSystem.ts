@@ -87,6 +87,8 @@ export function reconcileSpatialIndex(
     getNodeRotatedVisualBounds(graph, id),
   shouldIndex: (id: string) => boolean = () => true,
   nodeTouches?: NodeTouches,
+  /** A subtree never in the index (a staged landing's): not walked. */
+  isUnindexedSubtree?: (id: string) => boolean,
 ): void {
   if (dirtyIds.has(ALL_SENTINEL)) {
     const allNodes = graph.getAllNodes();
@@ -102,7 +104,12 @@ export function reconcileSpatialIndex(
   // Cascade: a parent move shifts descendants' world AABBs with no per-child
   // dirty signal, so each descendant's bounds are re-derived from the current
   // graph — once, however many of its ancestors are dirty with it.
-  for (const id of staleSubtrees(graph, dirtyIds, nodeTouches)) {
+  for (const id of staleSubtrees(
+    graph,
+    dirtyIds,
+    nodeTouches,
+    isUnindexedSubtree,
+  )) {
     if (!graph.getNode(id)) index.remove(id);
     else if (shouldIndex(id)) index.update(id, nodeBounds(id));
     else index.remove(id);
@@ -132,6 +139,7 @@ function staleSubtrees(
   graph: SceneGraphLike,
   dirtyIds: Iterable<string>,
   nodeTouches?: NodeTouches,
+  isUnindexedSubtree?: (id: string) => boolean,
 ): ReadonlySet<string> {
   const stale = new Set<string>();
   const cascaded = new Set<string>();
@@ -140,6 +148,7 @@ function staleSubtrees(
     // Reached as a descendant of an earlier cascade: so is its subtree.
     if (cascaded.has(id) || !graph.getNode(id)) continue;
     if (nodeTouches && !movesDescendants(nodeTouches.get(id))) continue;
+    if (isUnindexedSubtree?.(id)) continue;
     cascaded.add(id);
     for (const desc of graph.getDescendants(id)) {
       stale.add(desc.id);
@@ -215,6 +224,7 @@ export function reconcileInsertionIndex(
   dirtyIds: ReadonlySet<string>,
   nodeTouches?: NodeTouches,
   shouldIndex: (id: string) => boolean = () => true,
+  isUnindexedSubtree?: (id: string) => boolean,
 ): void {
   reconcileSpatialIndex(
     graph,
@@ -223,6 +233,7 @@ export function reconcileInsertionIndex(
     (id) => insertionIndexBounds(graph, id),
     (id) => shouldIndex(id) && canBeInsertionTarget(graph, id),
     nodeTouches,
+    isUnindexedSubtree,
   );
 }
 
@@ -391,6 +402,9 @@ export class SpatialIndexSystem implements EngineSystem {
     // Runs after Scene Geometry, which refeeds the ids it derived this frame.
     const settled = settledSceneGraph(graph, this.context.localScene);
     const notStaged = this.notStaged();
+    // A staged landing is a whole subtree outside both indexes until its
+    // reveal indexes it: a change to one of its nodes moves no indexed box.
+    const staged = (id: string) => !notStaged(id);
     const resync = dirty.nodes.has(ALL_SENTINEL);
     const previous = this.fullBuild.current;
     // A whole-scene resync no edit preceded since the last full build. The
@@ -456,6 +470,7 @@ export class SpatialIndexSystem implements EngineSystem {
           bounds,
           notStaged,
           dirty.nodeTouches,
+          staged,
         );
         reconcileInsertionIndex(
           settled,
@@ -463,6 +478,7 @@ export class SpatialIndexSystem implements EngineSystem {
           dirty.nodes,
           dirty.nodeTouches,
           notStaged,
+          staged,
         );
         if (resync && isComponentIndexChangeSource(components))
           this.recordFullBuild(graph, pageId, components, this.overlayIds());
