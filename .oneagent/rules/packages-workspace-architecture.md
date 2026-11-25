@@ -44,6 +44,7 @@ src/
 │   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
 │   ├── applyOpToLocalScene.ts — isolated preview interpreter (Operation → LocalScene ghosts)
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
+│   ├── addNodesOutsideHistory.ts — addNodesOutsideHistory(doc, pageId, nodes): page roots that are real content but never in undo history (add, the user's own edits and deletion, removal) — a stand-in a background job owns, e.g. an import's placeholder frame
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
 │   ├── values/                — direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
 │   └── candidate/            — retained document compatibility helpers
@@ -285,14 +286,21 @@ from the steps the action recorded — one compensation transaction, newest firs
 wins — then the action's entries are dropped (each emits `stack-item-popped`, with
 `activeHistoryAction === 'rollback'`) and the detached redo branch is restored, unless
 another tracked writer's entries (typing) remain from the action's time, which invalidate
-it as a commit would. While an action is open, other writers' transactions — including an
-earlier action's continued in the background (`continueAction`) — are observed: a key a
-peer wrote during the
-action re-bases the action's step on the peer's value (rollback stops there, it never
+it as a commit would. While an action is open, other writers' transactions — including a held
+action's (below) — are observed: a key a peer wrote during the action re-bases the action's step on the peer's value (rollback stops there, it never
 writes past it), and an entity the action created is NOT removed while content a peer
 wrote into it during the action survives (a remote node on a page the action added, text
 typed into a body it created) — the action's own writes inside still go. This replaces
 the earlier `Y.UndoManager.deleteFilter` / remote-dependency / metadata-journal machinery.
+
+**Held actions and nodes outside history.** `doc.holdAction(label)` writes one action
+over time in the background (authored, outside the action queue) without touching
+either stack; `commit()` lands everything it wrote as one labelled entry on top, as if
+made at that moment (redo is dropped, as by any new action), and `discard()` leaves the
+writes outside history. `doc.keepNodesOutOfHistory(pageId, ids)` drops every step on
+those nodes, whoever writes them, so undo and redo can neither take them back nor bring
+them back; `doc.writeOutsideHistory(fn)` writes as the user without an entry.
+`addNodesOutsideHistory` (operations) composes the two.
 
 **Other tracked writers during an action.** A long action (sliced Duplicate page,
 imports, a sliced `applyPatch`) stays one entry holding only its own writes (its origin
@@ -377,6 +385,16 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 - **Canonical DB name** — `workspaceDbName(id)` derives the IndexedDB database name from the workspace id, so distinct workspaces get isolated stores.
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
+
+## Imports that hold their place
+
+`beginPlaceholderImport` (`@repo/workspace/operations`) adds an empty frame where the
+content will land, outside undo history, so undo while the import loads works on the
+user's own actions and never takes the frame away or brings one back (deleting it
+cancels the import). The content is a held action written hidden in slices; `reveal`
+puts each root in its frame's place as that action's one undo entry, and removes the
+frames outside history. One undo then takes the page back, one redo restores it, and
+neither ever shows a frame again.
 
 ## Captured web pages
 
