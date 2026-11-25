@@ -249,6 +249,37 @@ describe('HistoryManager (store-agnostic)', () => {
     expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([1, 1, 1]);
   });
 
+  it("keeps typing inside the capture window out of a long action's entry", () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, y: 1, t: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 't', 2));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'y', 2));
+    now.value += 100;
+    // Typing keeps coalescing with its own previous keystroke.
+    store.write(typing, () => store.set(node, 't', 3));
+    manager.commitScope(scope);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
+      undefined,
+      'Duplicate page',
+      undefined,
+    ]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 1]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([1, 1, 1]);
+    manager.redo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 1]);
+    manager.redo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 3]);
+  });
+
   it('coalesces writes inside the capture window unless capturing stopped', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node));
