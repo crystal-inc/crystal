@@ -94,6 +94,34 @@ function preparedOf(system: SpatialIndexSystem) {
     .preparedLandings;
 }
 
+interface PreparedView {
+  readonly reads: Map<string, unknown>;
+}
+
+/** Counts the boxes the system derives for prepared landings from now on. */
+function countDerivations(system: SpatialIndexSystem) {
+  const counter = { count: 0, walks: 0 };
+  const target = system as unknown as {
+    revealBounds: (graph: unknown) => {
+      settled: unknown;
+      bounds: (id: string) => unknown;
+    };
+  };
+  const original = target.revealBounds.bind(system);
+  target.revealBounds = (graph) => {
+    counter.walks += 1;
+    const result = original(graph);
+    return {
+      ...result,
+      bounds: (id: string) => {
+        counter.count += 1;
+        return result.bounds(id);
+      },
+    };
+  };
+  return counter;
+}
+
 function expectIndexed(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   spatialIndex: SpatialIndex,
@@ -160,7 +188,7 @@ describe('a landing prepared for the spatial index', () => {
     harness.dispose();
   });
 
-  it('drops the prepared boxes when a member moves, resizes or hides', async () => {
+  it('derives again only the boxes a member that moves, resizes or hides can move', async () => {
     for (const change of [
       (graph: ReturnType<typeof createStandaloneSceneGraph>, id: string) =>
         graph.updateComponent(id, 'transform', { x: 900 }),
@@ -170,19 +198,45 @@ describe('a landing prepared for the spatial index', () => {
         graph.updateComponent(id, 'appearance', { visible: false }),
     ]) {
       const { graph, harness, system, spatialIndex } = setup();
-      const { scope, inner } = await preparedLanding(graph, harness);
-      const before = [...preparedOf(system).values()][0];
+      const { scope, root, inner } = await preparedLanding(graph, harness);
+      const before = [...preparedOf(system).values()][0] as PreparedView;
+      const rootRead = before.reads.get(root.id);
+      const derived = countDerivations(system);
       change(graph, inner.id);
       harness.frame();
-      expect([...preparedOf(system).values()][0]).not.toBe(before);
+      // The same prepared work: the frame and the 30 rects under it derive
+      // again, the root above it stands.
+      expect([...preparedOf(system).values()][0]).toBe(before);
+      expect(derived.count).toBe(31);
+      expect(before.reads.get(root.id)).toBe(rootRead);
       scope.release();
       harness.settle();
       expectIndexed(graph, spatialIndex, graph.getChildIds(inner.id)[0]!);
       const box = getNodeRotatedVisualBounds(graph, inner.id);
       const hits = spatialIndex.search({ ...box, width: 0, height: 0 });
       expect(hits).toContain(inner.id);
+      expect(spatialIndex.size).toBe(graph.getAllNodes().size);
       system.destroy();
       harness.dispose();
     }
+  });
+
+  it('costs no derivation while a prepared landing holds still', async () => {
+    const { graph, harness, system } = setup();
+    const { scope } = await preparedLanding(graph, harness);
+    const derived = countDerivations(system);
+    // A change outside the landing, then quiet frames.
+    graph.addNode(
+      createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5 } }),
+      null,
+    );
+    for (let i = 0; i < 5; i += 1) harness.frame();
+    expect(derived.count).toBe(0);
+    expect(derived.walks).toBe(0);
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    system.destroy();
+    harness.dispose();
   });
 });
