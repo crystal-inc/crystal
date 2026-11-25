@@ -720,4 +720,87 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(retentions.every((r) => r.released === 1)).toBe(true);
     expect(manager.retainedCount).toBe(0);
   });
+  describe('held actions', () => {
+    const importing = { kind: 'local', label: 'Import' };
+    const held = (manager: HistoryManager, routes: Map<object, (batch: HistoryBatch) => void>) => {
+      const action = manager.holdAction(importing);
+      routes.set(importing, (batch) => action.record(batch));
+      return action;
+    };
+
+    it('lands as one new entry on top, after the entries made meanwhile', () => {
+      const { manager, store, routes } = setup();
+      const action = held(manager, routes);
+      store.transact(importing, () => store.create(['nodes', 'i'], { x: 0 }));
+      store.write(user, () => store.create(node, { k: 1 }));
+      store.transact(importing, () => store.set(['nodes', 'i'], 'x', 1));
+      expect(manager.undoDepth).toBe(1);
+      expect(action.commit()).toBe(true);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual([undefined, 'Import']);
+      manager.undo(store);
+      expect(store.get(['nodes', 'i'], 'x')).toBe(UNRESOLVED);
+      expect(store.get(node, 'k')).toBe(1);
+      manager.redo(store);
+      expect(store.get(['nodes', 'i'], 'x')).toBe(1);
+    });
+
+    it('leaves both stacks alone until it lands, then drops redo like any action', () => {
+      const { manager, store, routes } = setup();
+      store.write(user, () => store.create(node, { k: 1 }));
+      const action = held(manager, routes);
+      manager.undo(store);
+      store.transact(importing, () => store.create(['nodes', 'i']));
+      expect([manager.undoDepth, manager.redoDepth]).toEqual([0, 1]);
+      manager.redo(store);
+      manager.undo(store);
+      expect(action.commit()).toBe(true);
+      expect([manager.undoDepth, manager.redoDepth]).toEqual([1, 0]);
+    });
+
+    it('is not coalesced with a write right after it lands', () => {
+      const { manager, store, routes } = setup();
+      const action = held(manager, routes);
+      store.transact(importing, () => store.create(['nodes', 'i']));
+      action.commit();
+      store.write(user, () => store.create(node));
+      expect(manager.undoDepth).toBe(2);
+    });
+
+    it('adds no entry when nothing was written, and releases a discarded hold', () => {
+      const { manager, store, routes, retentions } = setup();
+      expect(held(manager, routes).commit()).toBe(false);
+      routes.clear();
+      const action = held(manager, routes);
+      store.transact(importing, () => store.create(['nodes', 'i']));
+      action.discard();
+      expect(manager.undoDepth).toBe(0);
+      expect(retentions.every((state) => state.released === 1)).toBe(true);
+      expect(action.commit()).toBe(false);
+    });
+
+    it("is another writer's work to an action open meanwhile, kept by its rollback", () => {
+      const { manager, store, routes } = setup();
+      const action = held(manager, routes);
+      const page = ['pages', 'p'];
+      const child = ['pages', 'p', 'c'];
+      const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
+      store.write(user, () => store.create(page, { name: 'Local' }));
+      store.transact(importing, () => {
+        for (let index = 0; index < 1000; index += 1)
+          store.create(['pages', 'import', `n${index}`], { x: index });
+        store.create(child, { x: 1 });
+      });
+      // Only the write under the page the action created is indexed.
+      const indexed = [...scope.foreign.byPrefix.values()].reduce((sum, list) => sum + list.length, 0);
+      expect(indexed).toBe(1);
+      expect(action.commit()).toBe(true);
+      manager.rollbackScope(scope, store);
+      expect(store.get(child, 'x')).toBe(1);
+      expect(store.get(page, 'name')).toBe('Local');
+      // It landed during the action: kept, and undone on its own.
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Import']);
+      manager.undo(store);
+      expect(store.get(['pages', 'import', 'n0'], 'x')).toBe(UNRESOLVED);
+    });
+  });
 });
