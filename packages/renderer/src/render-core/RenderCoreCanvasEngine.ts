@@ -179,6 +179,17 @@ export const LIVE_FRAME_BUDGET_MS = 10;
 export const MIN_RENDER_SLICE_MS = 2;
 
 /** What the timesliced render may spend after `elapsedMs` of this frame's work. */
+/** The node ids a flushed frame hands the serializer: no sentinel, no font-only ids. */
+function serializedNodeIds(dirty: DirtyFlags): ReadonlySet<string> {
+  return dirty.nodes.has(ALL_NODES_SENTINEL) || dirty.fontOnlyNodes?.size
+    ? new Set(
+        [...dirty.nodes].filter(
+          (id) => id !== ALL_NODES_SENTINEL && !dirty.fontOnlyNodes?.has(id),
+        ),
+      )
+    : dirty.nodes;
+}
+
 export function liveRenderBudgetMs(elapsedMs: number): number {
   return Math.max(MIN_RENDER_SLICE_MS, LIVE_FRAME_BUDGET_MS - elapsedMs);
 }
@@ -849,11 +860,7 @@ export class RenderCoreCanvasEngine {
     // so it never relies on this path.) A `markAll()` with no graph edit yields
     // an empty incremental, which is correct — nothing in the committed scene
     // changed, only LOD/derived state the systems already recomputed.
-    const changedNodeIds =
-      dirty.nodes.has(ALL_NODES_SENTINEL) || dirty.fontOnlyNodes?.size
-        ? new Set([...dirty.nodes].filter((id) =>
-            id !== ALL_NODES_SENTINEL && !dirty.fontOnlyNodes?.has(id)))
-        : dirty.nodes;
+    const changedNodeIds = serializedNodeIds(dirty);
 
     // Push delta → viewport → chrome → presence → background → render. Factored
     // into `pushAndRender` so the deterministic `settleToFull` capture affordance
@@ -1241,9 +1248,12 @@ export class RenderCoreCanvasEngine {
 
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {
-      // A settled frame shows the whole page: finish a page still streaming in.
+      // A settled frame shows the whole page: staged arrivals reach the systems
+      // before the wire, then a page still streaming in is finished.
+      this.graphBinding.completeLandings();
+      const pass = this.settleSystemsPass();
       this.graphBinding.completeSceneStream();
-      const { code } = this.pushAndRender(now);
+      const { code } = this.pushAndRender(now, pass?.changed, pass?.dirty);
       now += RENDER_BUDGET_MS;
       if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
         return true;
@@ -1251,6 +1261,23 @@ export class RenderCoreCanvasEngine {
       if (code < 0) return false;
     }
     return false;
+  }
+
+  /**
+   * A live frame's dirty pass for `settleToFull`: poll, flush and run the
+   * systems, so what is pushed carries projected geometry. Nothing is staged:
+   * a settle brings every arrival in now.
+   */
+  private settleSystemsPass(): {
+    changed: ReadonlySet<string>;
+    dirty: DirtyFlags;
+  } | null {
+    const tracker = this.dirtyTracker;
+    if (!tracker || !this.context) return null;
+    tracker.poll();
+    const dirty = tracker.flush();
+    if (!dirty.isEmpty) this.systems.update(dirty);
+    return { changed: serializedNodeIds(dirty), dirty };
   }
 
   /**

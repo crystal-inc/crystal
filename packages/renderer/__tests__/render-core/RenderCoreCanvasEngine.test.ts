@@ -4886,3 +4886,97 @@ describe('program pointer', () => {
     engine.destroy();
   });
 });
+
+describe('settling a landing', () => {
+  it('puts a staged landing on the wire with its geometry projected', () => {
+    const deltas: ArrayBuffer[] = [];
+    const core: RenderCoreHost = {
+      applyDeltas: (buffer) => {
+        deltas.push(buffer);
+        return 0;
+      },
+      setViewport: () => {},
+      setChrome: () => {},
+      setBackground: () => {},
+      setModifier: () => {},
+      setModifierBox: () => {},
+      setModifierCorner: () => {},
+      registerFont: () => {},
+      registerAnimationClip: () => {},
+      registerAsset: () => {},
+      cleanModifiers: () => {},
+      render: () => RENDER_FULL,
+      isContextLost: () => false,
+      layoutSnapshot: () => null,
+      samplePixel: () => null,
+      teardown: () => {},
+    };
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const stopGraph = graph.subscribeAll(sp.fire);
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(8);
+
+      const root = createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+        children: { clipContent: false },
+      });
+      const text = createNode('text', {
+        transform: { x: 0, y: 0, width: 190, height: 64, rotation: 0 },
+        text: {
+          autoResize: 'auto-height',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: buildTextDocFragment([
+            { runs: [{ text: 'Landing', marks: [] }] },
+          ]),
+        },
+      });
+      for (let revision = 0; revision < 4; revision += 1)
+        metrics.register(text.id, revision, {
+          revision,
+          logicalSize: { width: 120, height: 120 },
+          firstLine: { blockSize: 48, baselineFromTop: 38 },
+        });
+      graph.batchUpdate(() => {
+        graph.addNode(root);
+        graph.addNode(text, root.id);
+        for (let i = 0; i < 450; i += 1)
+          graph.addNode(
+            createNode('rect', {
+              transform: { x: i, y: 0, width: 4, height: 4, rotation: 0 },
+            }),
+            root.id,
+          );
+      });
+      flushFrames(1);
+      const textShape = () => {
+        const pool = decodeDeltas(deltas);
+        return pool
+          .sortedIds()
+          .map((id) => pool.get(id))
+          .find((shape) => shape?.kind === 'text');
+      };
+      expect(textShape()).toBeUndefined();
+
+      // What an export does: settle, then read the mirror.
+      expect(engine.settleToFull()).toBe(true);
+      expect(textShape()?.h).toBe(120);
+    } finally {
+      stopGraph();
+      engine.destroy();
+    }
+  });
+});
