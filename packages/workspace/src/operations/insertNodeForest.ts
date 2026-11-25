@@ -25,6 +25,7 @@
 import { shouldCleanupNode } from '@repo/engine/operations';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import { writeInSlices, type WriteSlices } from './writeInSlices';
 
 export function insertNodeForest(
   scene: SceneGraphLike,
@@ -38,14 +39,7 @@ export function insertNodeForest(
 }
 
 /** How a long forest write gives the thread back between its slices. */
-export interface ForestInsertSlices {
-  /** Time one slice may write before it yields, in ms. */
-  readonly budgetMs: number;
-  /** Resolves when the host has had its turn (a frame, a task). */
-  readonly yield: () => Promise<void>;
-  /** The transaction one slice is written in; the open one by default. */
-  readonly write?: (slice: () => void) => void;
-}
+export type ForestInsertSlices = WriteSlices;
 
 /**
  * The same forest written in slices, each under `budgetMs`, yielding between
@@ -60,38 +54,15 @@ export async function insertNodeForestInSlices(
 ): Promise<void> {
   const kept = keptNodes(nodes);
   let next = 0;
-  // A slice's nodes are published after its adds return (the batch's shadow
-  // rebuild, the transaction's observers): learnt per node from the slices
-  // before, and kept inside the budget with the adds. Before the first one
-  // is measured, publishing a node is taken to cost what adding it did
-  // (measured on a 3.6k-node web capture: within a factor of 1.5 of it).
-  let commitMsPerNode = -1;
-  while (next < kept.length) {
-    const started = performance.now();
-    let added = 0;
-    let addsEnded = started;
-    const known = commitMsPerNode >= 0;
-    const slice = () =>
-      scene.batchUpdate(() => {
-        // At least one node per slice, so a slow node never stalls the loop.
-        do {
-          addForestNode(scene, kept[next++]!, parentId);
-          added += 1;
-        } while (
-          next < kept.length &&
-          (known
-            ? performance.now() - started + added * commitMsPerNode
-            : 2 * (performance.now() - started)) < slices.budgetMs
-        );
-        addsEnded = performance.now();
-      });
-    if (slices.write) slices.write(slice);
-    else slice();
-    const sample = Math.max(0, performance.now() - addsEnded) / added;
-    commitMsPerNode =
-      commitMsPerNode < 0 ? sample : commitMsPerNode * 0.5 + sample * 0.5;
-    if (next < kept.length) await slices.yield();
-  }
+  if (kept.length === 0) return;
+  await writeInSlices(slices, (more) => {
+    scene.batchUpdate(() => {
+      // At least one node per slice, so a slow node never stalls the loop.
+      do addForestNode(scene, kept[next++]!, parentId);
+      while (more() && next < kept.length);
+    });
+    return next < kept.length;
+  });
 }
 
 /**

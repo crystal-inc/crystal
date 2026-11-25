@@ -61,6 +61,11 @@ export {
 } from './insertNodeForest';
 export { runStepsInSlices } from './runStepsInSlices';
 export {
+  writeInSlices,
+  type SliceWriter,
+  type WriteSlices,
+} from './writeInSlices';
+export {
   planResetInstanceTargets,
   resetInstanceTargets,
   type PlanResetInstanceTargetsInput,
