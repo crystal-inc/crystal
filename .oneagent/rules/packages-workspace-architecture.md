@@ -283,8 +283,11 @@ through it. Memory is therefore bounded by what the at most 100 + 100 entries re
 **Atomic rollback.** A failed atomic is rolled back by `HistoryManager.rollbackScope`
 from the steps the action recorded — one compensation transaction, newest first, theirs
 wins — then the action's entries are dropped (each emits `stack-item-popped`, with
-`activeHistoryAction === 'rollback'`) and the detached redo branch is restored. While an
-action is open, other writers' transactions are observed: a key a peer wrote during the
+`activeHistoryAction === 'rollback'`) and the detached redo branch is restored, unless
+another tracked writer's entries (typing) remain from the action's time, which invalidate
+it as a commit would. While an action is open, other writers' transactions — including an
+earlier action's continued in the background (`continueAction`) — are observed: a key a
+peer wrote during the
 action re-bases the action's step on the peer's value (rollback stops there, it never
 writes past it), and an entity the action created is NOT removed while content a peer
 wrote into it during the action survives (a remote node on a page the action added, text
