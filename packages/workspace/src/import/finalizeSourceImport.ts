@@ -51,6 +51,7 @@ import {
   bindImageNodeAssets,
   describeSourceIRProblem,
   validateSourceIR,
+  validateSourceIRSteps,
   type ImportWarning,
   type SourceImportIR,
   type SourceIRProblem,
@@ -60,6 +61,7 @@ import {
   insertNodeForestInSlices,
   type ForestInsertSlices,
 } from '../operations/insertNodeForest';
+import { runStepsInSlices } from '../operations/writeInSlices';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
@@ -124,7 +126,11 @@ export async function finalizeSourceImport(
 ): Promise<FinalizeSourceImportResult> {
   // 1. Validate the WHOLE IR off-document FIRST. A defect aborts before any
   //    write with a typed error — the document is never partially mutated.
-  const validation = validateSourceIR(ir);
+  //    Sliced, a large IR is validated in turns too: it takes longer than a
+  //    frame, and nothing is written before it passes.
+  const validation = options.slices
+    ? await runStepsInSlices(validateSourceIRSteps(ir), options.slices)
+    : validateSourceIR(ir);
   if (!validation.ok)
     throw new SourceImportValidationError(validation.problems);
   // Validation and the write each take a turn of their own when sliced.
