@@ -16,6 +16,7 @@ const WORKSPACE_CATALOG_ROOT = join(
 );
 const TANSTACK_TECHNICAL_EXCEPTIONS = new Set([
   join(SOURCE_ROOT, 'shared', 'api', 'ApiProvider.tsx'),
+  join(SOURCE_ROOT, 'shared', 'api', 'invalidateQueries.ts'),
   join(SOURCE_ROOT, 'shared', 'api', 'queryClient.ts'),
 ]);
 const BACKGROUND_TASK_REGISTRY = join(
