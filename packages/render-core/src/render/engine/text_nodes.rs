@@ -522,6 +522,43 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     crate::metrics::bump_text_laid_out(prepared);
 }
 
+/// Hidden text queued for layout ahead of its reveal, each id once: a hidden
+/// ancestor re-upserted every delta re-walks its text without growing the queue.
+#[derive(Default)]
+pub(super) struct StagedText {
+    order: std::collections::VecDeque<u32>,
+    queued: std::collections::HashSet<u32>,
+}
+
+impl StagedText {
+    pub(super) fn push_back(&mut self, id: u32) {
+        if self.queued.insert(id) {
+            self.order.push_back(id);
+        }
+    }
+    pub(super) fn push_front(&mut self, id: u32) {
+        if self.queued.insert(id) {
+            self.order.push_front(id);
+        }
+    }
+    pub(super) fn pop_front(&mut self) -> Option<u32> {
+        let id = self.order.pop_front()?;
+        self.queued.remove(&id);
+        Some(id)
+    }
+    pub(super) fn clear(&mut self) {
+        self.order.clear();
+        self.queued.clear();
+    }
+    pub(super) fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.order.len()
+    }
+}
+
 /// Hidden text laid out ahead of its reveal per frame, at most.
 pub(super) const MAX_STAGED_TEXT_LAYOUTS_PER_FRAME: u32 = 16;
 
@@ -540,8 +577,7 @@ pub(super) fn prelayout_staged_text(state: &mut RenderState, deadline_ms: f64, n
         let Some(id) = state.staged_text.pop_front() else { break };
         let owed = state.pool.get(id).is_some_and(|shape| shape.text.is_some())
             && !super::frame::shown_with_ancestors(&state.pool, id)
-            && state.valid_cached_text(id).is_none()
-            && !batch.contains(&id);
+            && state.valid_cached_text(id).is_none();
         if owed {
             batch.push(id);
         }
