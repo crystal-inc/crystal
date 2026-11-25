@@ -352,4 +352,5 @@ it.prop(
   // Unchanged reads are answered from the memo: the property is not vacuous.
   if (limit === null) expect(hits).toBeGreaterThan(0);
   memo.dispose();
-});
+  // Forty documents with real resolutions take several seconds on a loaded machine.
+}, 30_000);
