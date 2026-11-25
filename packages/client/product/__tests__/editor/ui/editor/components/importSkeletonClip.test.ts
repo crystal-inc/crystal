@@ -204,3 +204,26 @@ describe('import skeleton tiles in place', () => {
           expect(s.transform).toEqual([1, 0, 0, 1, 0, 0]);
   });
 });
+
+describe('import skeleton like the agent loader', () => {
+  it('never lights most of the frame at once', () => {
+    for (const clip of importSkeletonCatalog.clips) {
+      const loop = clip.durationMs;
+      for (let t = loop; t < 2 * loop; t += 10) {
+        const lit = clip.primitives.filter((p) => opacityAt(p, t) > 0.9).length;
+        expect(lit / clip.primitives.length).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
+  it('keeps every tile clear of the frame edges', () => {
+    for (const clip of importSkeletonCatalog.clips)
+      for (const tile of clip.primitives) {
+        const [x, y, w, h] = tile.bounds;
+        expect(x).toBeGreaterThan(0.5);
+        expect(y).toBeGreaterThan(0);
+        expect(x + w).toBeLessThan(99.5);
+        expect(y + h).toBeLessThan(100);
+      }
+  });
+});

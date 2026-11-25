@@ -716,15 +716,15 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
 - **Tiles.** The frame fills in a grid of nearly square tiles, the way the
   canvas bakes its own: 3–8 columns, up to 200 tiles, from one of 15 clips
   drawn for frame proportions from 1:5 to about 20:1, 1.4× apart (the nearest
-  plays, stretched over the frame, with the same 0.4 %-of-width gap both
-  ways). The tiles light in rings shaped like the frame, so the fill meets
-  all four edges together: the middle ring starts at once and the outermost
-  0.9 s later, and every other tile starts up to 0.32 s late by a fixed
-  amount of its own, so a ring scatters rather than flashing at once. Each
-  tile fades in over 200 ms in place (ease-out cubic, never resized), holds
-  until 0.8 s into its turn and fades over 0.65 s, so the middle fades as the
-  edges fill and fills again, on a 1.85 s loop, as they fade: the frame is
-  never held full.
+  plays, stretched over the frame). Tiles keep a 0.4 %-of-width gap between
+  them and one gap clear of the frame's edges, so none touches them. The
+  tiles light in rings shaped like the frame, so the fill meets all four
+  edges together: the middle ring first and the outermost 0.9 s later, each
+  tile in a ring starting up to a further 0.5 s late by a fixed amount of
+  its own (less in the inner rings), so a ring scatters. Each tile only
+  fades — in over 200 ms, held until 0.3 s, out over 0.5 s — and is never
+  resized; at most half the tiles are lit at once, like the agent's loader,
+  and the middle lights again, on a 1.7 s loop, as the edges fade.
 - **Colours.** The tiles' tint is translucent, so it sits on any canvas
   colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
   on a dark one white at 10 %. A change of theme or page background draws

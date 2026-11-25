@@ -11,17 +11,17 @@ const SIZE = 100;
  * One loop of the tiles: they fill in from the middle out, and the middle
  * fades as the edges fill, so the next fill starts as the last one ends.
  */
-export const IMPORT_SKELETON_LOOP_MS = 1850;
+export const IMPORT_SKELETON_LOOP_MS = 1700;
 /** A tile fades in this quickly, in place. */
 export const IMPORT_SKELETON_TILE_IN_MS = 200;
 /** A tile starts fading away this far into its own loop… */
-export const IMPORT_SKELETON_TILE_HOLD_MS = 800;
+export const IMPORT_SKELETON_TILE_HOLD_MS = 300;
 /** …and is gone this long after, dark until its next turn. */
-export const IMPORT_SKELETON_TILE_OUT_MS = 650;
+export const IMPORT_SKELETON_TILE_OUT_MS = 500;
 /** The outermost ring starts this much after the middle one. */
 export const IMPORT_SKELETON_SPREAD_MS = 900;
 /** Within its ring, each tile starts up to this much late, the same every loop. */
-export const IMPORT_SKELETON_SCATTER_MS = 320;
+export const IMPORT_SKELETON_SCATTER_MS = 500;
 /** The look fades out this long once the content shows in its place. */
 export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 /** Tiles a clip may draw, under render-core's 256 primitives per clip. */
@@ -144,8 +144,11 @@ function tileSamples(delay: number): CanvasAnimationSample[] {
  */
 function tiles(aspect: number, index: number): CanvasAnimationClip {
   const { cols, rows } = importSkeletonGrid(aspect);
-  const w = SIZE / cols;
-  const h = SIZE / rows;
+  // The grid keeps one gap clear of the frame's edges, so no tile touches them.
+  const mx = SIZE * GAP;
+  const my = mx / aspect;
+  const w = (SIZE - 2 * mx) / cols;
+  const h = (SIZE - 2 * my) / rows;
   // The clip is stretched over the frame: the same gap on the canvas both ways.
   const gx = (SIZE * GAP) / 2;
   const gy = gx / aspect;
@@ -157,16 +160,16 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
   for (let r = 0; r < rows; r += 1)
     for (let c = 0; c < cols; c += 1)
       cells.push({
-        x: c * w + gx,
-        y: r * h + gy,
+        x: mx + c * w + gx,
+        y: my + r * h + gy,
         w: w - 2 * gx,
         h: h - 2 * gy,
-        // The middle starts together, so each fill starts as the last ends.
+        // The scatter grows outwards: a small inner ring stays close behind
+        // the one inside it, so the wave never breaks.
         delay:
-          ringOf(c, r) * IMPORT_SKELETON_SPREAD_MS +
-          (ringOf(c, r) > 0
-            ? tileScatter(c, r) * IMPORT_SKELETON_SCATTER_MS
-            : 0),
+          ringOf(c, r) *
+          (IMPORT_SKELETON_SPREAD_MS +
+            tileScatter(c, r) * IMPORT_SKELETON_SCATTER_MS),
       });
   const tile = (
     cell: (typeof cells)[number],
