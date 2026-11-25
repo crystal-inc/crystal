@@ -1,7 +1,8 @@
 /**
- * How a long document write gives the thread back: one budget, one rule for
- * how much a slice may write, shared by every write that runs in slices (a
- * forest insert, a `.crystal` patch).
+ * How long work gives the thread back: one budget, one rule for how much a
+ * slice may do, shared by every write that runs in slices (a forest insert, a
+ * `.crystal` patch) and every stepwise computation (validating or reviving a
+ * source IR).
  */
 
 /** How a long write gives the thread back between its slices. */
@@ -33,8 +34,10 @@ export type SliceWriter = (more: () => boolean) => boolean;
 export async function writeInSlices(
   slices: WriteSlices,
   writeSlice: SliceWriter,
+  /** False when a slice publishes nothing after its units (a computation). */
+  publishes = true,
 ): Promise<void> {
-  let commitMsPerUnit = -1;
+  let commitMsPerUnit = publishes ? -1 : 0;
   for (;;) {
     const started = performance.now();
     const known = commitMsPerUnit >= 0;
@@ -62,4 +65,27 @@ export async function writeInSlices(
     if (!remains) return;
     await slices.yield();
   }
+}
+
+/**
+ * Drive a stepwise computation (a generator that suspends between units of
+ * work) in slices of at most `slices.budgetMs`, waiting for `turn` between
+ * them, and answer what it returns. At least one step runs per slice.
+ */
+export async function runStepsInSlices<T>(
+  steps: Generator<unknown, T, void>,
+  slices: Pick<WriteSlices, 'budgetMs' | 'yield'>,
+  turn: () => Promise<void> = slices.yield,
+): Promise<T> {
+  let next: IteratorResult<unknown, T> | undefined;
+  await writeInSlices(
+    { budgetMs: slices.budgetMs, yield: turn },
+    (more) => {
+      do next = steps.next();
+      while (!next.done && more());
+      return !next.done;
+    },
+    false,
+  );
+  return (next as IteratorReturnResult<T>).value;
 }
