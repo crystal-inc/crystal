@@ -11,7 +11,7 @@ const SIZE = 100;
  * One loop of the tiles: they fill in from the middle out, and the middle
  * fades as the edges fill, so the next fill starts as the last one ends.
  */
-export const IMPORT_SKELETON_LOOP_MS = 1700;
+export const IMPORT_SKELETON_LOOP_MS = 1850;
 /** A tile fades in this quickly, in place. */
 export const IMPORT_SKELETON_TILE_IN_MS = 200;
 /** A tile starts fading away this far into its own loop… */
@@ -21,7 +21,7 @@ export const IMPORT_SKELETON_TILE_OUT_MS = 500;
 /** The outermost ring starts this much after the middle one. */
 export const IMPORT_SKELETON_SPREAD_MS = 900;
 /** Within its ring, each tile starts up to this much late, the same every loop. */
-export const IMPORT_SKELETON_SCATTER_MS = 500;
+export const IMPORT_SKELETON_SCATTER_MS = 700;
 /** The look fades out this long once the content shows in its place. */
 export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 /** Tiles a clip may draw, under render-core's 256 primitives per clip. */
@@ -144,24 +144,37 @@ function tileSamples(delay: number): CanvasAnimationSample[] {
  */
 function tiles(aspect: number, index: number): CanvasAnimationClip {
   const { cols, rows } = importSkeletonGrid(aspect);
-  // The grid keeps one gap clear of the frame's edges, so no tile touches them.
-  const mx = SIZE * GAP;
-  const my = mx / aspect;
-  const w = (SIZE - 2 * mx) / cols;
-  const h = (SIZE - 2 * my) / rows;
+  const w = SIZE / cols;
+  const h = SIZE / rows;
   // The clip is stretched over the frame: the same gap on the canvas both ways.
   const gx = (SIZE * GAP) / 2;
   const gy = gx / aspect;
-  // Rings shaped like the frame, so the fill meets all four edges together;
-  // within a ring each tile starts a little late by its own fixed amount.
+  // Rings shaped like the frame, so the fill meets all four edges together.
+  // Within a ring the tiles start one after another, evenly spaced over the
+  // scatter in a fixed shuffled order, so no part of a ring lights at once.
   const ringOf = (c: number, r: number) => importSkeletonRing(c, r, cols, rows);
+  const rings = new Map<number, { c: number; r: number }[]>();
+  for (let r = 0; r < rows; r += 1)
+    for (let c = 0; c < cols; c += 1) {
+      const ring = ringOf(c, r);
+      const members = rings.get(ring) ?? [];
+      members.push({ c, r });
+      rings.set(ring, members);
+    }
+  const turn = new Map<string, number>();
+  for (const members of rings.values())
+    members
+      .sort((a, b) => tileScatter(a.c, a.r) - tileScatter(b.c, b.r))
+      .forEach(({ c, r }, rank) =>
+        turn.set(`${c}:${r}`, rank / members.length),
+      );
   const cells: { x: number; y: number; w: number; h: number; delay: number }[] =
     [];
   for (let r = 0; r < rows; r += 1)
     for (let c = 0; c < cols; c += 1)
       cells.push({
-        x: mx + c * w + gx,
-        y: my + r * h + gy,
+        x: c * w + gx,
+        y: r * h + gy,
         w: w - 2 * gx,
         h: h - 2 * gy,
         // The scatter grows outwards: a small inner ring stays close behind
@@ -169,7 +182,7 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
         delay:
           ringOf(c, r) *
           (IMPORT_SKELETON_SPREAD_MS +
-            tileScatter(c, r) * IMPORT_SKELETON_SCATTER_MS),
+            turn.get(`${c}:${r}`)! * IMPORT_SKELETON_SCATTER_MS),
       });
   const tile = (
     cell: (typeof cells)[number],

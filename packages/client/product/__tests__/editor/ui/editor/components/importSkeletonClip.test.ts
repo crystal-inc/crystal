@@ -216,14 +216,24 @@ describe('import skeleton like the agent loader', () => {
     }
   });
 
-  it('keeps every tile clear of the frame edges', () => {
-    for (const clip of importSkeletonCatalog.clips)
-      for (const tile of clip.primitives) {
-        const [x, y, w, h] = tile.bounds;
-        expect(x).toBeGreaterThan(0.5);
-        expect(y).toBeGreaterThan(0);
-        expect(x + w).toBeLessThan(99.5);
-        expect(y + h).toBeLessThan(100);
-      }
+  it('never lights most of the edge tiles at once', () => {
+    for (const [index, clip] of importSkeletonCatalog.clips.entries()) {
+      const { cols, rows } = importSkeletonGrid(
+        importSkeletonClipAspect(index),
+      );
+      const edge = clip.primitives.filter((_, i) => {
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        return c === 0 || r === 0 || c === cols - 1 || r === rows - 1;
+      });
+      const loop = clip.durationMs;
+      let most = 0;
+      for (let t = loop; t < 2 * loop; t += 10)
+        most = Math.max(
+          most,
+          edge.filter((p) => opacityAt(p, t) > 0.9).length / edge.length,
+        );
+      expect(most).toBeLessThanOrEqual(0.5);
+    }
   });
 });
