@@ -222,9 +222,12 @@ export class StagedGeometryRun {
   private status: StagedRunStatus = 'more';
   /** The current step's deadline, read wherever the run suspends. */
   private deadline = 0;
-  private checks = 0;
-  private readonly pause = (): boolean =>
-    (++this.checks & 7) === 0 && performance.now() >= this.deadline;
+  /**
+   * Read at every suspension point: one unit between them can be a whole
+   * container's Flex solve or an instance's resolution, so skipping reads let
+   * a step run several of them past its deadline.
+   */
+  private readonly pause = (): boolean => performance.now() >= this.deadline;
   /**
    * Members' node objects as the run read or published them last: one still
    * holding that object has not changed since (a re-mark is no edit).

@@ -12,7 +12,7 @@ import {
   getNodeConstraints,
   hasAutoLayout,
   resolveFlexLayout,
-  settleNestedFlexLayout,
+  settleNestedFlexLayoutSteps,
   type FlexBoxChange,
   resolveConstraints,
   type ConstraintChildInput,
@@ -537,9 +537,12 @@ export function* projectOrderedAutoLayoutSteps(
   const containers = bottomUpIds.filter(
     (id) => read.getNode(id)?.components.children?.flexLayout,
   );
-  return settleNestedFlexLayout(containers, solve).converged
-    ? plan
-    : firstSweep;
+  const settlement = yield* settleNestedFlexLayoutSteps(
+    containers,
+    solve,
+    pause,
+  );
+  return settlement.converged ? plan : firstSweep;
 }
 
 function* autoLayoutSteps(
