@@ -12,6 +12,11 @@
 //! Run:
 //!   cargo test --release --features metal --test reveal_stall_metal -- --ignored --nocapture
 //! `REVEAL_ENCODED=1` registers JPEG bytes instead of decoded RGBA.
+//! `REVEAL_TEXT=n` adds `n` text nodes to every card (a title and wrapped
+//! copy), so the page carries the text a web import does.
+//! `REVEAL_WEB=1` puts every row in a frame with a background image, and
+//! `REVEAL_ROOT_IMAGE=1` gives the page itself one, as web imports do.
+//! `REVEAL_ZOOM_ONLY=1` replaces the script with a continuous zoom in and out.
 //! `REVEAL_WARMUP=1` first runs the idle pipeline warm-up to completion on its
 //! own thread and context, as the native host does once the canvas is idle.
 //!
@@ -21,6 +26,9 @@
 //! bundle with a unique `CFBundleIdentifier` (an empty cache directory); the
 //! `first_frame_ms` / `first_frames_max_ms` line reports the spike.
 #![cfg(all(target_os = "macos", feature = "metal"))]
+
+#[path = "support/text_fixture.rs"]
+mod text_fixture;
 
 use std::time::Instant;
 
@@ -114,6 +122,16 @@ fn image_section(asset: u32) -> Vec<u8> {
     b
 }
 
+/// A FILLS section holding one image paint of `asset`.
+fn image_fill(asset: u32) -> Vec<u8> {
+    let mut fill = 1u16.to_le_bytes().to_vec();
+    fill.extend_from_slice(&[1, BLEND_NORMAL, 0, 0]);
+    fill.extend_from_slice(&1f32.to_le_bytes());
+    fill.push(PAINT_IMAGE);
+    fill.extend(image_section(asset));
+    fill
+}
+
 fn upsert(buf: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
     buf.push(OP_UPSERT);
     buf.extend_from_slice(&[0u8; 3]);
@@ -135,6 +153,13 @@ const COLS: u32 = 3;
 const CARD_W: f32 = 440.;
 const CARD_H: f32 = 360.;
 const GAP: f32 = 30.;
+
+fn text_per_card() -> u32 {
+    std::env::var("REVEAL_TEXT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
 
 fn rows() -> u32 {
     IMAGES.div_ceil(COLS)
@@ -158,7 +183,13 @@ fn root(visible: bool) -> (Vec<u8>, Vec<u8>) {
             SECTION_BIT_FILLS,
             flags,
         ),
-        fills(0xf4f4f6ff),
+        if std::env::var("REVEAL_ROOT_IMAGE").is_ok() {
+            // The page itself has a background image: one image-filled frame
+            // owns every node.
+            image_fill(1000)
+        } else {
+            fills(0xf4f4f6ff)
+        },
     )
 }
 
@@ -181,17 +212,48 @@ fn scene() -> Vec<u8> {
     upsert(&mut buf, &c, &s);
     count += 1;
     let mut id = 100;
+    let web = std::env::var("REVEAL_WEB").is_ok();
+    let mut band = ROOT;
+    let mut band_y = 0.;
     for i in 0..IMAGES {
         let (col, row) = (i % COLS, i / COLS);
         let x = 30. + col as f32 * (CARD_W + GAP);
-        let y = 120. + row as f32 * (CARD_H + GAP);
+        let mut y = 120. + row as f32 * (CARD_H + GAP);
+        if web {
+            // A web import: each row sits in a band frame painted with a
+            // background image, so image-filled frames own whole subtrees.
+            if col == 0 {
+                band = id;
+                band_y = y - 10.;
+                let fill = image_fill(1000 + (IMAGES - 1 - row));
+                upsert(
+                    &mut buf,
+                    &core(
+                        id,
+                        ROOT,
+                        KIND_FRAME,
+                        0.,
+                        band_y,
+                        1440.,
+                        CARD_H + 20.,
+                        SECTION_BIT_FILLS,
+                        CORE_FLAG_VISIBLE | CORE_FLAG_CLIP_CONTENT,
+                    ),
+                    &fill,
+                );
+                id += 1;
+                count += 1;
+            }
+            y -= band_y;
+        }
+        let parent = band;
         let mut s = fills(0xffffffff);
         s.extend(effect(EFFECT_DROP_SHADOW, 0x00000040, (0., 12.), 32.));
         upsert(
             &mut buf,
             &core(
                 id,
-                ROOT,
+                parent,
                 KIND_RECT,
                 x,
                 y,
@@ -207,7 +269,7 @@ fn scene() -> Vec<u8> {
             &mut buf,
             &core(
                 id,
-                ROOT,
+                parent,
                 KIND_IMAGE,
                 x + 20.,
                 y + 20.,
@@ -220,6 +282,31 @@ fn scene() -> Vec<u8> {
         );
         id += 1;
         count += 2;
+        for t in 0..text_per_card() {
+            let (size, copy) = if t == 0 {
+                (22., "Northwind field notes")
+            } else {
+                (14., "Hand-picked stays along the coast, with tide tables, ferry times and a short walk to every trailhead from the harbour.")
+            };
+            let ty = y + 290. + t as f32 * 4.;
+            upsert(
+                &mut buf,
+                &core(
+                    id,
+                    parent,
+                    KIND_TEXT,
+                    x + 20.,
+                    ty.min(y + CARD_H - 24.),
+                    CARD_W - 40.,
+                    60.,
+                    SECTION_BIT_TEXT,
+                    shown("text"),
+                ),
+                &text_fixture::solid_text_section(copy, 1, size, 0x202024ff, 1),
+            );
+            id += 1;
+            count += 1;
+        }
         if i % 9 == 4 {
             let mut s = fills(0x7c5bf5aa);
             s.extend(effect(EFFECT_BLUR, 0, (0., 0.), 90.));
@@ -230,7 +317,7 @@ fn scene() -> Vec<u8> {
                     ROOT,
                     KIND_ELLIPSE,
                     x - 120.,
-                    y - 60.,
+                    y + (if web { band_y } else { 0. }) - 60.,
                     520.,
                     420.,
                     SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
@@ -352,6 +439,7 @@ struct Rec {
     wall_ms: f64,
     full: bool,
     decode: f64,
+    text: f64,
     tile_paint: f64,
     upgrade: f64,
     compose: f64,
@@ -395,6 +483,23 @@ fn script(k: f32) -> Vec<(&'static str, Cam)> {
         out.push(("zoom-out", cam));
     }
     out.push(("settle", cam));
+    if std::env::var("REVEAL_ZOOM_ONLY").is_ok() {
+        out.clear();
+        cam = (0., 0., 0.5 * k);
+        for _ in 0..4 {
+            for i in 1..=60 {
+                let s = k * 0.5 * (4.0f32).powf((i as f32 / 60.).min(1.));
+                cam = zoom(cam, s);
+                out.push(("zoom-in", cam));
+            }
+            for i in 1..=60 {
+                let s = k * 2.0 * (1. / 4.0f32).powf(i as f32 / 60.);
+                cam = zoom(cam, s);
+                out.push(("zoom-out", cam));
+            }
+        }
+        out.push(("settle", cam));
+    }
     out
 }
 
@@ -495,6 +600,14 @@ fn measure(k: f32) {
             state.register_asset_rgba(1000 + i, rgba, ASSET_W, ASSET_H);
         }
     }
+    state.register_font(
+        1,
+        1,
+        include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+        400,
+        0,
+        0,
+    );
     let register_ms = register_start.elapsed().as_secs_f64() * 1000.;
     let (w, h) = (SURFACE_W as f32 / DPR, SURFACE_H as f32 / DPR);
     state.set_viewport(0., 0., 0.5 * k, w * DPR, h * DPR, DPR);
@@ -527,6 +640,7 @@ fn measure(k: f32) {
             wall_ms,
             full: ft == FrameType::Full,
             decode: ms(m.decode_us),
+            text: ms(m.text_layout_us + m.override_text_us),
             tile_paint: ms(m.tile_paint_us),
             upgrade: ms(m.asset_upgrade_us),
             compose: ms(m.blit_visible_us + m.blit_chrome_us + m.flush_submit_us),
@@ -555,8 +669,8 @@ fn measure(k: f32) {
     if std::env::var("REVEAL_FRAMES").is_ok() {
         for (n, r) in recs.iter().enumerate() {
             eprintln!(
-                "{n:4} {:9} wall={:7.1} full={} decode={:5.1} tile={:6.1} upgrade={:5.1} compose={:4.1} painted={:3} pending={:3} rebakes={:3} uploads={} decodes={} blank={}",
-                r.phase, r.wall_ms, r.full as u8, r.decode, r.tile_paint, r.upgrade, r.compose, r.painted, r.pending, r.rebakes, r.uploads, r.decodes, r.blank
+                "{n:4} {:9} wall={:7.1} full={} decode={:5.1} text={:5.1} tile={:6.1} upgrade={:5.1} compose={:4.1} painted={:3} pending={:3} rebakes={:3} uploads={} decodes={} blank={}",
+                r.phase, r.wall_ms, r.full as u8, r.decode, r.text, r.tile_paint, r.upgrade, r.compose, r.painted, r.pending, r.rebakes, r.uploads, r.decodes, r.blank
             );
         }
     }
