@@ -51,7 +51,7 @@ export interface PlaceholderImport {
   placeholderIds(): readonly string[];
   /** The content roots written so far; hidden until `reveal`. */
   contentRootIds(): readonly string[];
-  /** The user took the import away: deleted its page frame, or undid it. */
+  /** The import was taken away: its page frame deleted, undone, or cancelled. */
   abandoned(): boolean;
   /**
    * Fit the placeholders to the IR's first page: the page frame takes its
@@ -188,9 +188,13 @@ export async function beginPlaceholderImport(
   const placeholders = [first.id];
   const holdings: Holding[] = [];
   let ended = false;
+  // Cancelled imports count as abandoned, so every later step stops promptly.
+  let cancelled = false;
 
   const abandoned = () =>
-    !ended && (!continuation.isLive() || graph.getNode(first.id) === undefined);
+    cancelled ||
+    (!ended &&
+      (!continuation.isLive() || graph.getNode(first.id) === undefined));
 
   const removeAll = () => {
     for (const id of [...holdings.map((h) => h.rootId), ...placeholders])
@@ -199,6 +203,7 @@ export async function beginPlaceholderImport(
 
   const cancel = () => {
     if (ended) return;
+    cancelled = true;
     // Joined, the import's step undoes to nothing and is passed over; when it
     // can no longer join, the removal simply stands.
     end(removeAll);
@@ -212,6 +217,7 @@ export async function beginPlaceholderImport(
 
   let hidden = false;
   const place = async (ir: SourceImportIR, slices: ForestInsertSlices) => {
+    if (abandoned()) throw new PlaceholderImportAbandoned();
     // Validated in turns, like every other step of a landing: a large IR
     // takes longer than a frame. Nothing is written before it passes.
     const validation = await runStepsInSlices(
