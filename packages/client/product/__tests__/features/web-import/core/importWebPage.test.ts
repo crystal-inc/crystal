@@ -354,3 +354,148 @@ it('checks original pre-register admission before capturing, without starting me
   expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   expect(fake.catalog.getLocalIdentity).not.toHaveBeenCalled();
 });
+
+/** A capture held until `finish`, recording the signal it was given. */
+function heldCapture() {
+  const held: {
+    signal?: AbortSignal;
+    finish?: (capture: CapturedPageSource) => void;
+  } = {};
+  const render = (_url: string, signal?: AbortSignal) =>
+    new Promise<CapturedPageSource>((resolve) => {
+      held.signal = signal;
+      held.finish = resolve;
+    });
+  return { held, render };
+}
+
+async function rootCount(workspaceId: string) {
+  const doc = await WorkspaceDoc.open({ workspaceId });
+  try {
+    return doc.getPages()[0]!.sceneGraph.getRootIds().length;
+  } finally {
+    await doc.destroy();
+  }
+}
+
+describe('a background web import that is given up', () => {
+  it('stops the capture and gives the held place up when the import is abandoned', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const { held, render } = heldCapture();
+    const result = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      render,
+    });
+    await vi.waitFor(() => expect(held.signal).toBeDefined());
+    await vi.waitFor(async () =>
+      expect(await rootCount(result.workspaceId)).toBe(1),
+    );
+
+    result.dispose();
+    expect(held.signal!.aborted).toBe(true);
+    expect(webImportJob(result.workspaceId)).toBeUndefined();
+    held.finish!(captureResult(sampleTree));
+    await vi.waitFor(async () =>
+      expect(await rootCount(result.workspaceId)).toBe(0),
+    );
+    expect(webImportJob(result.workspaceId)).toBeUndefined();
+  });
+
+  it('is dropped, running or failed, when the account it ran for ends', async () => {
+    const lifetime = new AbortController();
+    const documents = Object.assign(Object.create(fakeDocuments), {
+      lifetime: lifetime.signal,
+    }) as typeof fakeDocuments;
+    const fake = createFakeWorkspaceCatalog();
+    const { held, render } = heldCapture();
+    const running = await importWebPage('https://example.com', {
+      ...fill,
+      documents,
+      catalog: fake.catalog,
+      location: importLocation,
+      render,
+    });
+    const failed = await importWebPage('https://example.org', {
+      ...fill,
+      documents,
+      catalog: fake.catalog,
+      location: importLocation,
+      render: async () => {
+        throw new Error('Page did not respond');
+      },
+    });
+    await settled(failed.workspaceId);
+    expect(webImportJob(failed.workspaceId)?.status).toBe('failed');
+    await vi.waitFor(() => expect(held.signal).toBeDefined());
+
+    lifetime.abort();
+    expect(held.signal!.aborted).toBe(true);
+    expect(webImportJob(running.workspaceId)).toBeUndefined();
+    expect(webImportJob(failed.workspaceId)).toBeUndefined();
+  });
+
+  it('is dropped when its file is deleted', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    let changed!: () => void;
+    fake.catalog.subscribe = (listener) => {
+      changed = listener;
+      return () => undefined;
+    };
+    const { workspaceId } = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      render: async () => {
+        throw new Error('Page did not respond');
+      },
+    });
+    await settled(workspaceId);
+    expect(webImportJob(workspaceId)?.status).toBe('failed');
+
+    const row = fake.workspaces.find((w) => w.id === workspaceId)!;
+    row.trashedAt = 2;
+    changed();
+    await vi.waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+  });
+});
+
+it('a held hosted capture writes nothing once its hosted authority retired', async () => {
+  const fake = createFakeWorkspaceCatalog();
+  const fixture = hostedCreatedWorkspaceFixture(
+    signedInProductAuth().session,
+    importLocation,
+  );
+  const id = 'hosted-web-' + crypto.randomUUID();
+  fixture.expectCreate(id);
+  const { held, render } = heldCapture();
+  try {
+    const result = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      hosted: {
+        runtime: fixture.runtime,
+        origin: fixture.runtime.links.capture({
+          kind: 'project',
+          id: fakeProjectId,
+        }),
+      },
+      generateId: () => id,
+      render,
+    });
+    await vi.waitFor(() => expect(held.finish).toBeDefined());
+    await vi.waitFor(async () => expect(await rootCount(id)).toBe(1));
+
+    // The permission gate retires the hosted owner while the page is captured.
+    fixture.runtime.scope.destroy();
+    held.finish!(captureResult(sampleTree));
+    await vi.waitFor(async () => expect(await rootCount(id)).toBe(0));
+    expect(webImportJob(id)).toBeUndefined();
+    result.dispose();
+  } finally {
+    fixture.destroy();
+    vi.unstubAllGlobals();
+  }
+});

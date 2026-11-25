@@ -16,10 +16,11 @@ export class NativeCaptureError extends Error {
  */
 export function nativeWebLayersRender(
   capturePage: NonNullable<BrowserHost['capturePage']>,
-): (url: string) => Promise<CapturedPageSource> {
-  return async (url) => {
+): (url: string, signal?: AbortSignal) => Promise<CapturedPageSource> {
+  return async (url, signal) => {
     const captured = await capturePage({
       url,
+      signal,
       viewport: {
         ...INSERT_PAGE_VIEWPORT,
         pixelRatio: capturePixelRatio(globalThis.devicePixelRatio ?? 1),
