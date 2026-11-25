@@ -72,6 +72,45 @@ describe('addNodesOutsideHistory', () => {
     await doc.destroy();
   });
 
+  it('removes only its own nodes: what the user put inside them stays', async () => {
+    const { doc, page, graph } = await open();
+    const outer = createNode('frame', {
+      transform: { x: 50, y: 60, width: 400, height: 400 },
+    });
+    await doc.atomic('Add', () => graph.addNode(outer, null));
+    const outside = addNodesOutsideHistory(doc, page.id, [frame(100)]);
+    const [id] = outside.ids();
+    const nested = frame(0);
+    outside.add([nested]);
+    const note = createNode('rect', {
+      transform: { x: 10, y: 20, width: 20, height: 20 },
+    });
+    const deep = createNode('rect', {
+      transform: { x: 5, y: 5, width: 10, height: 10 },
+    });
+    await doc.atomic('Arrange', () => {
+      graph.moveNode(id!, outer.id);
+      graph.moveNode(nested.id, id!);
+      graph.addNode(note, id!);
+      graph.addNode(deep, nested.id);
+    });
+    outside.remove();
+    expect(graph.getNode(id!)).toBeUndefined();
+    expect(graph.getNode(nested.id)).toBeUndefined();
+    // Lifted to where their frame sat, in the same place on the canvas.
+    expect(graph.getNode(note.id)!.parentId).toBe(outer.id);
+    expect(graph.getNode(deep.id)!.parentId).toBe(outer.id);
+    expect(graph.getNode(note.id)!.components.transform).toMatchObject({
+      x: 110,
+      y: 20,
+    });
+    expect(graph.getNode(deep.id)!.components.transform).toMatchObject({
+      x: 105,
+      y: 5,
+    });
+    await doc.destroy();
+  });
+
   it('writes as the user: authored geometry, not a derived change', async () => {
     const { doc, page, graph } = await open();
     const kinds: string[] = [];

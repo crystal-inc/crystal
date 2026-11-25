@@ -25,7 +25,6 @@ import {
   createNode,
   type BaseNode,
 } from '@repo/engine/nodes';
-import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { HeldAction, WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import { addNodesOutsideHistory } from '../operations/addNodesOutsideHistory';
@@ -33,6 +32,7 @@ import {
   insertNodeForestInSlices,
   type ForestInsertSlices,
 } from '../operations/insertNodeForest';
+import { removeOwnedNodes } from '../operations/removeOwnedNodes';
 import { runStepsInSlices } from '../operations/writeInSlices';
 import { SourceImportValidationError } from './finalizeSourceImport';
 
@@ -182,6 +182,7 @@ export async function beginPlaceholderImport(
     releaseOutbound = null;
   };
   const holdings: Holding[] = [];
+  let content: readonly BaseNode[] = [];
   let ended = false;
   // Cancelled imports count as abandoned, so every later step stops promptly.
   let cancelled = false;
@@ -195,10 +196,10 @@ export async function beginPlaceholderImport(
     let removed = false;
     runAll([
       () => {
-        frames.write(() => {
-          for (const { rootId } of holdings)
-            if (graph.getNode(rootId)) graph.removeNode(rootId);
-        });
+        // Only the import's own nodes: what the user put in them stays.
+        frames.write(() =>
+          removeOwnedNodes(graph, new Set(content.map((node) => node.id))),
+        );
         removed = true;
       },
       // Content that could not be taken back lands, for undo to take back.
@@ -212,8 +213,6 @@ export async function beginPlaceholderImport(
     await slices.yield();
     if (abandoned()) throw new PlaceholderImportAbandoned();
   };
-  let content: readonly BaseNode[] = [];
-
   let hidden = false;
   const place = async (ir: SourceImportIR, slices: ForestInsertSlices) => {
     if (abandoned()) throw new PlaceholderImportAbandoned();
@@ -369,16 +368,6 @@ export async function beginPlaceholderImport(
     }
   };
 
-  /** What the user put into a frame meanwhile stays where it is. */
-  const keepWhatUserDropped = () => {
-    for (const { placeholderId } of holdings) {
-      const placeholder = graph.getNode(placeholderId);
-      if (!placeholder) continue;
-      for (const childId of [...graph.getChildIds(placeholderId)])
-        moveNodePreservingWorldPosition(graph, childId, placeholder.parentId);
-    }
-  };
-
   const reveal = (): ReadonlyMap<string, string> | null => {
     if (ended) return null;
     if (abandoned()) {
@@ -388,11 +377,11 @@ export async function beginPlaceholderImport(
     ended = true;
     const shown = new Map<string, string>();
     // The content lands as one entry; the frames go outside history, so
-    // neither undo nor redo shows one again.
+    // neither undo nor redo shows one again. What the user put into a frame
+    // meanwhile stays where it is.
     runAll([
       () => action.write(() => showContent(shown)),
       action.commit,
-      () => frames.write(keepWhatUserDropped),
       frames.remove,
       releaseHold,
     ]);

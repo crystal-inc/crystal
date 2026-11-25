@@ -8,6 +8,7 @@
  */
 import type { BaseNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
+import { removeOwnedNodes } from './removeOwnedNodes';
 
 export interface NodesOutsideHistory {
   /** The nodes added so far, first to last. */
@@ -16,7 +17,10 @@ export interface NodesOutsideHistory {
   add(nodes: readonly BaseNode[]): void;
   /** Write as the user without an undo entry (to these nodes or around them). */
   write(fn: () => void): void;
-  /** Remove those still present, outside history, and stop keeping them out. */
+  /**
+   * Remove those still present, outside history, and stop keeping them out.
+   * Only these nodes go: anything else inside them moves out first.
+   */
   remove(): void;
 }
 
@@ -54,9 +58,7 @@ export function addNodesOutsideHistory(
     write: (fn) => doc.writeOutsideHistory(fn),
     remove: () => {
       try {
-        doc.writeOutsideHistory(() => {
-          for (const id of ids) if (graph.getNode(id)) graph.removeNode(id);
-        });
+        doc.writeOutsideHistory(() => removeOwnedNodes(graph, new Set(ids)));
       } finally {
         for (const release of releases.splice(0)) release();
       }
