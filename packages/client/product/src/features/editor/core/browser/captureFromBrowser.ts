@@ -9,6 +9,7 @@ import type {
 import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
 import { convertCapturedPageInBackground } from '@/features/web-import';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
+import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 
 export type BrowserCaptureOutcome =
   | {
@@ -18,9 +19,6 @@ export type BrowserCaptureOutcome =
       warnings: readonly string[];
     }
   | { ok: false; message: string };
-
-/** The viewport a whole page is loaded at for Insert page, whatever the pane's size. */
-export const INSERT_PAGE_VIEWPORT = { width: 1440, height: 900 } as const;
 
 type CaptureState = Pick<BrowserState, 'url' | 'title' | 'selection'>;
 

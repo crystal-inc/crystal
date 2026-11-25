@@ -1,6 +1,6 @@
-import { INSERT_PAGE_VIEWPORT } from '@/features/editor/core/browser/captureFromBrowser';
 import type { BrowserHost } from '@/platform';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
+import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 import type { CapturedPageSource } from '../background/convertCapturedPage';
 
 /** A capture this device refused or could not finish; its message is written for the user. */
