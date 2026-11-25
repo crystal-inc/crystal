@@ -311,6 +311,50 @@ describe('HistoryManager (store-agnostic)', () => {
     expect(retentions.every((state) => state.released === 1)).toBe(true);
   });
 
+  it('undoes an action that wrote over typing newer than its entry back past the typing', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 1, t: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => {
+      store.set(node, 'k', 5);
+      store.set(node, 't', 5);
+    });
+    now.value += 100;
+    // The action's write to k comes after the typing's, in an older entry.
+    store.write(user, () => store.set(node, 'k', 3));
+    manager.commitScope(scope);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([2, 3, 1]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([1, 1, 1]);
+    manager.redo(store);
+    manager.redo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([2, 3, 5]);
+  });
+
+  it('rolls an action that wrote over typing newer than its entry back to the typed value', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 5));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'k', 3));
+    manager.rollbackScope(scope, store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 5]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 1]);
+  });
+
   it('coalesces writes inside the capture window unless capturing stopped', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node));

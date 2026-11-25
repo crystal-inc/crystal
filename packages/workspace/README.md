@@ -284,6 +284,17 @@ wrote into it during the action survives (a remote node on a page the action add
 typed into a body it created) — the action's own writes inside still go. This replaces
 the earlier `Y.UndoManager.deleteFilter` / remote-dependency / metadata-journal machinery.
 
+**Other tracked writers during an action.** A long action (sliced Duplicate page,
+imports, a sliced `applyPatch`) stays one entry holding only its own writes (its origin
+and the document's). Another tracked writer — typing through the ProseMirror binding —
+keeps entries of its own, coalescing only with its own writes in the 500 ms window. A
+rollback takes only the action's entries: the typing entries stay, and the action's
+steps over keys the user typed roll back to the typed value. When the action writes a
+key after typing whose entry sits above the action's, undoing the typing finds its
+value gone, so undoing the action restores the key past the typing, to what it was
+before either. These rules cover properties; interleaved entity lifecycle and text-body
+steps keep plain stack order.
+
 Intended differences from `Y.UndoManager` (pinned by `__tests__/history/history-semantics.test.ts`,
 everything else by the differential property test in `__tests__/history/invariants/`,
 which keeps a test-only `Y.UndoManager` oracle, `_yjsUndoOracle.ts`, injected through
