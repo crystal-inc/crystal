@@ -8,42 +8,40 @@ import type {
 
 const SIZE = 100;
 /**
- * One loop of the tiles: they fill in from the middle out, and the middle
- * fades as the edges fill, so the next fill starts as the last one ends.
+ * A new wave leaves the middle this often. A wave takes longer than this to
+ * reach the edges, so the next one is already on its way out behind it.
  */
-export const IMPORT_SKELETON_LOOP_MS = 1850;
+export const IMPORT_SKELETON_LOOP_MS = 1300;
 /** A tile fades in this quickly, in place. */
 export const IMPORT_SKELETON_TILE_IN_MS = 200;
 /** A tile starts fading away this far into its own loop… */
 export const IMPORT_SKELETON_TILE_HOLD_MS = 300;
 /** …and is gone this long after, dark until its next turn. */
 export const IMPORT_SKELETON_TILE_OUT_MS = 500;
-/** The outermost ring starts this much after the middle one. */
-export const IMPORT_SKELETON_SPREAD_MS = 900;
+/** Each ring starts this much after the one inside it: the wave moves at
+ * the same pace over every frame, as its tiles are the same size. */
+export const IMPORT_SKELETON_RING_STEP_MS = 225;
 /** Within its ring, each tile starts up to this much late, the same every loop. */
 export const IMPORT_SKELETON_SCATTER_MS = 700;
 /** The look fades out this long once the content shows in its place. */
 export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 /** Tiles a clip may draw, under render-core's 256 primitives per clip. */
-const MAX_TILES = 200;
-/** Space between tiles, as a share of the frame's width. */
-const GAP = 0.004;
-/** Neighbouring clip proportions differ by this factor. */
-export const IMPORT_SKELETON_ASPECT_STEP = 1.4;
-/**
- * Frame proportions (height / width) a clip is drawn for, from one fifth to
- * about twenty times taller than wide; the nearest plays, so its tiles stay
- * nearly square, and its rings follow the frame's own shape either way.
- */
-const ASPECTS = Array.from(
-  { length: 15 },
-  (_, i) => 0.2 * IMPORT_SKELETON_ASPECT_STEP ** i,
-);
+const MAX_TILES = 240;
+/** A tile's side on the canvas, in world units, on every frame that can hold
+ * it within `MAX_TILES`; a larger frame gets proportionally larger tiles. */
+export const IMPORT_SKELETON_TILE_SIZE = 150;
+/** Space between tiles, as a share of a tile's side. */
+const GAP = 0.04;
 const bounds = [0, 0, SIZE, SIZE] as const;
 const still: CanvasAnimationSample['transform'] = [1, 0, 0, 1, 0, 0];
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 /** Poses per eased segment; render-core interpolates linearly between them. */
 const SEGMENT_STEPS = 4;
+
+/** How many rings out from the middle a `cols` × `rows` grid has. */
+export function importSkeletonRingSteps(cols: number, rows: number): number {
+  return Math.max(1, Math.ceil(Math.max(cols, rows) / 2) - 1);
+}
 
 /**
  * How far out a tile's ring is, from 0 (the middle) to 1 (the edge): rings
@@ -63,7 +61,7 @@ export function importSkeletonRing(
     );
   const inner = reach(Math.floor((cols - 1) / 2), Math.floor((rows - 1) / 2));
   const outer = reach(0, 0);
-  const steps = Math.max(1, Math.ceil(Math.max(cols, rows) / 2) - 1);
+  const steps = importSkeletonRingSteps(cols, rows);
   const share = outer > inner ? (reach(c, r) - inner) / (outer - inner) : 0;
   return Math.round(share * steps) / steps;
 }
@@ -75,20 +73,27 @@ export function tileScatter(c: number, r: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Columns and rows of roughly square tiles for frames `aspect` times taller than wide. */
-export function importSkeletonGrid(aspect: number): {
-  cols: number;
-  rows: number;
-} {
-  const cols = Math.min(
-    8,
-    Math.max(3, Math.floor(Math.sqrt(MAX_TILES / aspect))),
+/**
+ * Columns and rows for a `width` × `height` frame (world units): square-ish
+ * tiles of about `IMPORT_SKELETON_TILE_SIZE`, larger only where the frame
+ * would need more than `MAX_TILES`, so tiles look alike from frame to frame.
+ */
+export function importSkeletonGrid(
+  width: number,
+  height: number,
+): { cols: number; rows: number } {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  let side = Math.max(
+    IMPORT_SKELETON_TILE_SIZE,
+    Math.sqrt((w * h) / MAX_TILES),
   );
-  const rows = Math.min(
-    Math.floor(MAX_TILES / cols),
-    Math.max(2, Math.round(cols * aspect)),
-  );
-  return { cols, rows };
+  for (;;) {
+    const cols = Math.max(1, Math.round(w / side));
+    const rows = Math.max(1, Math.round(h / side));
+    if (cols * rows <= MAX_TILES) return { cols, rows };
+    side *= 1.05;
+  }
 }
 
 /** A tile's opacity `phase` ms into its own loop; tiles never change size. */
@@ -116,18 +121,20 @@ const TILE_PHASES = [
 ];
 
 /**
- * One tile's samples over the intro (the first loop, nothing before its
- * delay) and the loop after it, whose wrap meets the intro's end exactly.
+ * One tile's samples over the intro (`intro` ms, dark before its first turn)
+ * and the loop after it, whose wrap meets the intro's end exactly.
  */
-function tileSamples(delay: number): CanvasAnimationSample[] {
+function tileSamples(delay: number, intro: number): CanvasAnimationSample[] {
   const loop = IMPORT_SKELETON_LOOP_MS;
-  const times = new Set<number>([0, loop, 2 * loop, delay]);
-  for (const phase of TILE_PHASES) {
-    times.add(delay + phase);
-    times.add(loop + ((delay + phase) % loop));
-  }
-  return [...times]
-    .filter((t) => t >= 0 && t <= 2 * loop)
+  const end = intro + loop;
+  const times = new Set<number>([0, intro, end, delay]);
+  for (let start = delay; start < end + loop; start += loop)
+    for (const phase of TILE_PHASES) times.add(start + phase);
+  for (const phase of TILE_PHASES)
+    times.add(intro + ((((delay + phase - intro) % loop) + loop) % loop));
+  // Rounded, so two paths to the same moment give one sample.
+  return [...new Set([...times].map((t) => Math.round(t * 1000) / 1000))]
+    .filter((t) => t >= 0 && t <= end)
     .sort((a, b) => a - b)
     .map((timeMs) => ({
       timeMs,
@@ -137,22 +144,25 @@ function tileSamples(delay: number): CanvasAnimationSample[] {
 }
 
 /**
- * The look for frames `aspect` times taller than wide: the frame fills in
+ * The look for a frame `cols` × `rows` tiles large: the frame fills in
  * tiles, the middle first and the edges last, the way the canvas bakes its
  * own tiles; each holds briefly and fades as the fill reaches the edges, and
  * the middle fills again as the edges fade.
  */
-function tiles(aspect: number, index: number): CanvasAnimationClip {
-  const { cols, rows } = importSkeletonGrid(aspect);
+export function importSkeletonClip(
+  cols: number,
+  rows: number,
+): CanvasAnimationClip {
   const w = SIZE / cols;
   const h = SIZE / rows;
-  // The clip is stretched over the frame: the same gap on the canvas both ways.
-  const gx = (SIZE * GAP) / 2;
-  const gy = gx / aspect;
+  // Tiles are nearly square on the canvas, so the same share gaps them both ways.
+  const gx = (w * GAP) / 2;
+  const gy = (h * GAP) / 2;
   // Rings shaped like the frame, so the fill meets all four edges together.
   // Within a ring the tiles start one after another, evenly spaced over the
   // scatter in a fixed shuffled order, so no part of a ring lights at once.
   const ringOf = (c: number, r: number) => importSkeletonRing(c, r, cols, rows);
+  const steps = importSkeletonRingSteps(cols, rows);
   const rings = new Map<number, { c: number; r: number }[]>();
   for (let r = 0; r < rows; r += 1)
     for (let c = 0; c < cols; c += 1) {
@@ -181,9 +191,13 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
         // the one inside it, so the wave never breaks.
         delay:
           ringOf(c, r) *
-          (IMPORT_SKELETON_SPREAD_MS +
+          (steps * IMPORT_SKELETON_RING_STEP_MS +
             turn.get(`${c}:${r}`)! * IMPORT_SKELETON_SCATTER_MS),
       });
+  // The first pass runs until every tile has had its first turn.
+  const latest = Math.max(...cells.map((cell) => cell.delay));
+  const intro =
+    Math.ceil((latest + 1) / IMPORT_SKELETON_LOOP_MS) * IMPORT_SKELETON_LOOP_MS;
   const tile = (
     cell: (typeof cells)[number],
     samples: CanvasAnimationSample[],
@@ -195,15 +209,15 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
     samples,
   });
   return {
-    id: `import-skeleton-${index}`,
+    id: importSkeletonGridClipId(cols, rows),
     durationMs: IMPORT_SKELETON_LOOP_MS,
-    introDurationMs: IMPORT_SKELETON_LOOP_MS,
+    introDurationMs: intro,
     loop: true,
     fill: 'both',
     space: 'world',
     bounds,
     clip: bounds,
-    primitives: cells.map((cell) => tile(cell, tileSamples(cell.delay))),
+    primitives: cells.map((cell) => tile(cell, tileSamples(cell.delay, intro))),
     // Still: every tile in place, nothing moving.
     reducedMotion: {
       primitives: cells.map((cell) =>
@@ -213,37 +227,34 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
   };
 }
 
-/** The loading veil over a frame holding an import's place: tiles filling in. */
-export const importSkeletonCatalog: CanvasAnimationCatalog = {
-  formatVersion: 2,
-  sourceFingerprint: 'import-skeleton:v7-tiles',
-  sampleRateHz: 60,
-  images: [],
-  clips: ASPECTS.map(tiles),
-};
-
-/** The index of the clip drawn for a `width` × `height` frame. */
-export function importSkeletonClipIndex(width: number, height: number): number {
-  const aspect = width > 0 && height > 0 ? height / width : 1;
-  let best = 0;
-  ASPECTS.forEach((candidate, index) => {
-    if (
-      Math.abs(Math.log(candidate / aspect)) <
-      Math.abs(Math.log(ASPECTS[best]! / aspect))
-    )
-      best = index;
-  });
-  return best;
+function importSkeletonGridClipId(cols: number, rows: number): string {
+  return `import-skeleton-${cols}x${rows}`;
 }
 
-/** The proportion (height / width) clip `index` is drawn for. */
-export function importSkeletonClipAspect(index: number): number {
-  return ASPECTS[index]!;
-}
-
-/** The clip drawn for a `width` × `height` frame. */
+/** The clip drawn for a `width` × `height` frame (world units). */
 export function importSkeletonClipId(width: number, height: number): string {
-  return `import-skeleton-${importSkeletonClipIndex(width, height)}`;
+  const { cols, rows } = importSkeletonGrid(width, height);
+  return importSkeletonGridClipId(cols, rows);
+}
+
+/**
+ * The loading veil's clips for the given clip ids: built for the frames on
+ * screen, since each frame's grid follows its own size.
+ */
+export function importSkeletonCatalog(
+  clipIds: readonly string[],
+): CanvasAnimationCatalog {
+  const ids = [...new Set(clipIds)].sort();
+  return {
+    formatVersion: 2,
+    sourceFingerprint: `import-skeleton:v9:${ids.join(',')}`,
+    sampleRateHz: 60,
+    images: [],
+    clips: ids.map((id) => {
+      const [, cols, rows] = /^import-skeleton-(\d+)x(\d+)$/.exec(id) ?? [];
+      return importSkeletonClip(Number(cols), Number(rows));
+    }),
+  };
 }
 
 /**
