@@ -766,10 +766,10 @@ export class DeltaSerializerV2 {
 
   /**
    * The page roots a bulk emits now, or `null` for all of them (see
-   * `sceneStream.ts`): the roots whose subtrees meet the view, and every root
-   * holding a component set. Only a committed scene is streamed — with a
-   * preview overlay present the bulk stays whole — and only a page larger
-   * than one streamed frame.
+   * `sceneStream.ts`): the roots whose subtrees meet the view, and every
+   * component set with the way down to it. Only a committed scene is
+   * streamed — with a preview overlay present the bulk stays whole — and only
+   * a page larger than one streamed frame.
    */
   private planStreamedBulk(
     roots: readonly { readonly id: string }[],
@@ -798,7 +798,7 @@ export class DeltaSerializerV2 {
       .map((node) => node.id);
     for (const unit of this.deferredUnits.take(
       this.graph,
-      unitsOf(sets),
+      sets,
       () => unitsOf(near),
       false,
       this.sceneStreamNodesPerFrame,
@@ -844,7 +844,7 @@ export class DeltaSerializerV2 {
    * deferred root is dropped — the root arrives later as it then stands —
    * unless the node is already in the mirror (it moved into a deferred root)
    * or is a component set (instances may draw from it): then the stream
-   * finishes, or that root comes now.
+   * finishes, or that set and the way down to it come now.
    */
   private scopeToStreamedScene(
     changedIds: ReadonlySet<string>,
@@ -875,7 +875,7 @@ export class DeltaSerializerV2 {
         changed.add(id);
         continue;
       }
-      if (node!.components.componentSet !== undefined) required.add(unit);
+      if (node!.components.componentSet !== undefined) required.add(id);
     }
     const nearView = (): Iterable<string> => {
       if (all || !streamRoots) return [];

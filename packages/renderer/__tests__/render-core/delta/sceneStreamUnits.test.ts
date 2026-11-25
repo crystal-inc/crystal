@@ -46,3 +46,42 @@ it('streams a page drawn as one tree: the bulk holds what is near the view', () 
   expect(canonicalDump(pool, serializer, graph)).toEqual(fullBulkDump(graph));
   serializer.dispose();
 });
+
+it('sends a component set nested in a split root with the first bulk', () => {
+  const graph = webPage();
+  // Far from the view, under a root too large to go whole.
+  graph.batchUpdate(() => {
+    const set = createTestNode('frame');
+    graph.addNode(
+      {
+        ...set,
+        id: 'set',
+        components: {
+          ...set.components,
+          componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+        },
+      },
+      's39',
+    );
+    graph.addNode({ ...createTestNode('frame'), id: 'variant' }, 'set');
+    graph.addNode({ ...createTestNode('rect'), id: 'variant-0' }, 'variant');
+  });
+  const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+  serializer.setSceneStreamFocus(() => ['s0-3'], 500);
+  const pool = new DecodedPoolV2();
+  applyDeltaV2ToPool(pool, serializer.serializeBulk());
+  expect(serializer.hasDeferredScene()).toBe(true);
+  const inPool = (id: string) => {
+    const interned = serializer.internedId(id);
+    return interned !== undefined && pool.get(interned) !== undefined;
+  };
+  for (const id of ['page', 's39', 'set', 'variant', 'variant-0'])
+    expect(inPool(id), id).toBe(true);
+  // Neither near the view nor on the way to the set: still streams.
+  expect(inPool('s20')).toBe(false);
+
+  while (serializer.hasDeferredScene())
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set()));
+  expect(canonicalDump(pool, serializer, graph)).toEqual(fullBulkDump(graph));
+  serializer.dispose();
+});
