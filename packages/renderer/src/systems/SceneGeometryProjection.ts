@@ -2838,6 +2838,10 @@ export class SceneGeometrySystem implements EngineSystem {
       owns: (ids, required, answers) =>
         this.inputLedger.ownsPending(ids, required, graph, answers),
       publish: (plan) => {
+        // Only the landing's own subtree changes, and its echo is diverted:
+        // unrecorded, the next systems frame (a pan) took it for an unknown
+        // edit and projected the whole page, staged members included.
+        const accounted = this.version === graph.getVersion();
         this.publishing = true;
         try {
           this.context.state.commitEphemeral(() =>
@@ -2846,6 +2850,7 @@ export class SceneGeometrySystem implements EngineSystem {
         } finally {
           this.publishing = false;
         }
+        if (accounted) this.version = graph.getVersion();
       },
       keepPrivate: (plan) => {
         this.background ??=
