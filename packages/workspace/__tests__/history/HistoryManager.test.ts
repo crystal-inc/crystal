@@ -280,6 +280,37 @@ describe('HistoryManager (store-agnostic)', () => {
     expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 3]);
   });
 
+  it("rolls a failed action back without taking another writer's entries", () => {
+    const { manager, store, now, retentions } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 1, t: 1 }));
+    manager.stopCapturing();
+    const popped: unknown[] = [];
+    manager.on('popped', (event) => popped.push(event.entry.label));
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    store.write(user, () => store.set(node, 'k', 2));
+    now.value += 100;
+    store.write(typing, () => {
+      store.set(node, 't', 2);
+      store.set(node, 'k', 5);
+    });
+    now.value += 100;
+    // The action writes over the typed value afterwards.
+    store.write(user, () => store.set(node, 'k', 3));
+    manager.rollbackScope(scope, store);
+    // The action is gone; the typing and its value survive.
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([1, 5, 2]);
+    expect(popped).toEqual(['Duplicate page']);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([undefined, undefined]);
+    manager.undo(store);
+    expect([store.get(node, 'k'), store.get(node, 't')]).toEqual([1, 1]);
+    // Nothing the rollback dropped is still held.
+    manager.clear();
+    expect(retentions.every((state) => state.released === 1)).toBe(true);
+  });
+
   it('coalesces writes inside the capture window unless capturing stopped', () => {
     const { manager, store, now } = setup();
     store.write(user, () => store.create(node));

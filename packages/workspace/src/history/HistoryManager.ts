@@ -33,7 +33,8 @@
  * still goes. Foreign writes are observed only while an action is open
  * ({@link recordForeign}); they also re-base the action's steps, so a key a
  * peer wrote during the action is rolled back to the peer's value, never past
- * it.
+ * it. Another tracked writer's entries (typing) are left in place, and the
+ * action's steps roll back to that writer's values in the same way.
  *
  * Retention: a batch may carry store resources kept alive for a later undo
  * (removed content). They follow the action — an undone entry hands them to
@@ -91,6 +92,9 @@ interface MutableEntry extends HistoryEntry {
   localOnly: boolean;
   /** Store resources this entry's lineage keeps alive. */
   retained: HistoryRetention[];
+  /** Step index → the value a rollback restores instead of `before`: what
+   * another tracked writer stored under the action's write. */
+  rollbackBefore?: Map<number, unknown>;
 }
 
 type ForeignRecord =
@@ -131,6 +135,8 @@ export interface HistoryScope {
   readonly entries: Set<MutableEntry>;
   /** When another tracked writer last wrote during the action. */
   otherLastChange: number;
+  /** Another writer's entry → its step keys whose `before` the action wrote. */
+  overAction?: Map<MutableEntry, string[]>;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
   readonly foreign: ForeignWrites;
@@ -248,12 +254,14 @@ export class HistoryManager {
             ? top
             : null
         : null;
+    let dest: MutableEntry;
     if (target) {
+      dest = target;
       this.appendSteps(target, batch.steps);
       if (batch.retention) target.retained.push(batch.retention);
       target.localOnly = false;
     } else {
-      const entry = this.createEntry(batch.origin);
+      const entry = (dest = this.createEntry(batch.origin));
       this.appendSteps(entry, batch.steps);
       if (batch.retention) entry.retained.push(batch.retention);
       this.undoStack.push(entry);
@@ -265,7 +273,10 @@ export class HistoryManager {
       this.emit('added', { entry, origin: batch.origin, type: 'undo' });
     }
     this.lastChange = now;
-    if (scope && !member) scope.otherLastChange = now;
+    if (scope && !member) {
+      scope.otherLastChange = now;
+      this.noteOtherWriter(scope, dest, batch.steps);
+    }
     this.trim();
     return added;
   }
@@ -291,7 +302,6 @@ export class HistoryManager {
     batch.retention?.release();
     const scope = this.scope;
     if (!scope) return;
-    const { records, byPrefix } = scope.foreign;
     for (const step of batch.steps) {
       const key = stepKey(step);
       if (step.kind === 'property') {
@@ -306,36 +316,83 @@ export class HistoryManager {
           const local = entry.steps[at]!;
           if (local.kind === 'property')
             entry.steps[at] = { ...local, before: step.after };
+          entry.rollbackBefore?.delete(at);
         }
       }
-      const known = records.get(key);
-      if (known) {
-        if (known.kind === 'property' && step.kind === 'property')
-          known.after = step.after;
-        else if (known.kind === 'lifecycle' && step.kind === 'lifecycle')
-          known.after = step.after;
-        else if (step.kind === 'text')
-          this.indexForeign(byPrefix, {
-            kind: 'text',
-            entity: step.entity,
-            change: step.change,
-          });
-        continue;
-      }
-      const record: ForeignRecord =
-        step.kind === 'property'
-          ? {
-              kind: 'property',
-              entity: step.entity,
-              key: step.key,
-              after: step.after,
-            }
-          : step.kind === 'lifecycle'
-            ? { kind: 'lifecycle', entity: step.entity, after: step.after }
-            : { kind: 'text', entity: step.entity, change: step.change };
-      records.set(key, record);
-      this.indexForeign(byPrefix, record);
+      this.rememberForeign(scope, step);
     }
+  }
+
+  /**
+   * Another tracked writer (typing) wrote during the action. Its entry is
+   * its own, so undo takes it back on its own; a rollback of the action
+   * must still leave what it wrote: the action's steps over the same keys
+   * roll back to its value, and what it wrote keeps entities alive.
+   */
+  private noteOtherWriter(
+    scope: HistoryScope,
+    own: MutableEntry,
+    steps: readonly HistoryStep[],
+  ): void {
+    for (const step of steps) {
+      if (step.kind === 'property') {
+        const key = stepKey(step);
+        let overwritesAction = false;
+        for (const entry of scope.entries) {
+          const at = entry.index.get(key);
+          if (at === undefined) continue;
+          const action = entry.steps[at]!;
+          if (
+            action.kind === 'property' &&
+            historyValuesEqual(action.after, step.before)
+          )
+            overwritesAction = true;
+          (entry.rollbackBefore ??= new Map()).set(at, step.after);
+        }
+        // The writer's own first step over a value the action wrote: once
+        // the action is rolled back, undoing it restores what the action
+        // replaced, not the action's value.
+        const at = own.index.get(key)!;
+        if (overwritesAction && own.steps[at] === step)
+          (scope.overAction ??= new Map()).set(own, [
+            ...(scope.overAction.get(own) ?? []),
+            key,
+          ]);
+      }
+      this.rememberForeign(scope, step);
+    }
+  }
+
+  private rememberForeign(scope: HistoryScope, step: HistoryStep): void {
+    const { records, byPrefix } = scope.foreign;
+    const key = stepKey(step);
+    const known = records.get(key);
+    if (known) {
+      if (known.kind === 'property' && step.kind === 'property')
+        known.after = step.after;
+      else if (known.kind === 'lifecycle' && step.kind === 'lifecycle')
+        known.after = step.after;
+      else if (step.kind === 'text')
+        this.indexForeign(byPrefix, {
+          kind: 'text',
+          entity: step.entity,
+          change: step.change,
+        });
+      return;
+    }
+    const record: ForeignRecord =
+      step.kind === 'property'
+        ? {
+            kind: 'property',
+            entity: step.entity,
+            key: step.key,
+            after: step.after,
+          }
+        : step.kind === 'lifecycle'
+          ? { kind: 'lifecycle', entity: step.entity, after: step.after }
+          : { kind: 'text', entity: step.entity, change: step.change };
+    records.set(key, record);
+    this.indexForeign(byPrefix, record);
   }
 
   private indexForeign(
@@ -482,16 +539,27 @@ export class HistoryManager {
    * Roll a failed action back: invert the steps of every entry it wrote
    * (newest first, theirs wins, foreign content kept — see the module
    * comment), revert their effects, drop the entries and restore the
-   * detached redo branch. `popped` is emitted for each dropped entry, as for
-   * an undo. Throws the first effect failure after everything has run.
+   * detached redo branch. Entries other tracked writers opened meanwhile
+   * stay. `popped` is emitted for each dropped entry, as for an undo.
+   * Throws the first effect failure after everything has run.
    */
   rollbackScope(scope: HistoryScope, target: HistoryTarget | null): void {
     this.settle(scope);
-    const entries = this.undoStack.splice(scope.baselineUndoLength);
+    const above = this.undoStack.splice(scope.baselineUndoLength);
+    const entries = above.filter((entry) => scope.entries.has(entry));
+    this.undoStack.push(...above.filter((entry) => !scope.entries.has(entry)));
     let firstFailure: { error: unknown } | null = null;
     try {
       if (target && entries.length > 0) {
-        const steps = entries.flatMap((entry) => entry.steps);
+        const steps = entries.flatMap((entry) =>
+          entry.steps.map((step, at) => {
+            const rollbackBefore = entry.rollbackBefore;
+            return step.kind === 'property' && rollbackBefore?.has(at)
+              ? { ...step, before: rollbackBefore.get(at) }
+              : step;
+          }),
+        );
+        this.rebaseOverAction(scope, entries);
         this.invertSteps(steps, target, {
           keeps: (entity) => this.foreignContentLives(scope, entity, target),
         });
@@ -510,6 +578,25 @@ export class HistoryManager {
       this.trim();
     }
     if (firstFailure) throw firstFailure.error;
+  }
+
+  /** Another writer's steps over the action's values now stand over what
+   * the action replaced (its oldest step's `before`). */
+  private rebaseOverAction(
+    scope: HistoryScope,
+    entries: readonly MutableEntry[],
+  ): void {
+    for (const [own, keys] of scope.overAction ?? []) {
+      for (const key of keys) {
+        const action = entries.find((entry) => entry.index.has(key));
+        const at = own.index.get(key);
+        if (!action || at === undefined) continue;
+        const original = action.steps[action.index.get(key)!]!;
+        const step = own.steps[at]!;
+        if (original.kind === 'property' && step.kind === 'property')
+          own.steps[at] = { ...step, before: original.before };
+      }
+    }
   }
 
   get activeScope(): HistoryScope | null {
