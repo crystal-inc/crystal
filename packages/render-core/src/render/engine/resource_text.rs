@@ -121,6 +121,20 @@ impl EffectiveTextNeeds {
         self.paint_pending = false;
     }
 
+    /// A new generation over the same inputs that keeps what the `kept` roots
+    /// discovered: their required paragraphs, failures, and the queued layout
+    /// of those paragraphs. Everything else is discovered again.
+    pub(super) fn restart_keeping(&mut self, kept: &HashSet<u32>) {
+        self.required.retain(|root, _| kept.contains(root));
+        self.failed_roots.retain(|root, _| kept.contains(root));
+        self.seen = self.required.values().flatten().copied().collect();
+        let seen = &self.seen;
+        self.jobs.retain(|job| seen.contains(&(job.node, job.key)));
+        self.failed_keys.retain(|key| seen.contains(key));
+        self.published = false;
+        self.paint_pending = false;
+    }
+
     pub(super) fn fail(&mut self, root: u32, reason: TextFailure) {
         self.failed_roots.insert(root, reason);
     }
