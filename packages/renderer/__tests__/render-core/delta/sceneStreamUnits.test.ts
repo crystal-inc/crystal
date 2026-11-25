@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
+import { DeferredSceneUnits } from '../../../src/render-core/delta/sceneStream';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
 import { canonicalDump, fullBulkDump } from './_poolDump';
 
@@ -84,4 +85,23 @@ it('sends a component set nested in a split root with the first bulk', () => {
     applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set()));
   expect(canonicalDump(pool, serializer, graph)).toEqual(fullBulkDump(graph));
   serializer.dispose();
+});
+
+it('takes an outer required set whole when a set nested in it is walked first', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.batchUpdate(() => {
+    graph.addNode({ ...createTestNode('frame'), id: 'outer' });
+    for (let v = 0; v < 4; v += 1) {
+      graph.addNode({ ...createTestNode('frame'), id: `v${v}` }, 'outer');
+      for (let n = 0; n < 100; n += 1)
+        graph.addNode({ ...createTestNode('rect'), id: `v${v}-${n}` }, `v${v}`);
+    }
+    graph.addNode({ ...createTestNode('frame'), id: 'inner' }, 'v0');
+  });
+  const units = new DeferredSceneUnits();
+  units.reset(['outer']);
+  // The outer set is larger than one frame; the inner one comes first.
+  const taken = units.take(graph, ['inner', 'outer'], () => [], false, 200, true);
+  expect(taken).toEqual([{ id: 'outer', whole: true }]);
+  expect(units.size).toBe(0);
 });
