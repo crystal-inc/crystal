@@ -24,7 +24,9 @@ fn state() -> RenderState {
     );
     crate::testing::configure_test_background(&mut state);
     let clip = include_bytes!("../../../tests/fixtures/animations/clip.bin");
-    state.register_animation_clip(1, clip).expect("fixture clip");
+    state
+        .register_animation_clip(1, clip)
+        .expect("fixture clip");
     state
 }
 
@@ -46,7 +48,10 @@ fn chrome(elapsed_ms: f32) -> Vec<u8> {
     }
     r[ANIMATION_INSTANCE_OFFSET_ELAPSED_MS..ANIMATION_INSTANCE_OFFSET_ELAPSED_MS + 4]
         .copy_from_slice(&elapsed_ms.to_le_bytes());
-    for (i, n) in [0f32, 0., 10., 0., 10., 10., 0., 10.].into_iter().enumerate() {
+    for (i, n) in [0f32, 0., 10., 0., 10., 10., 0., 10.]
+        .into_iter()
+        .enumerate()
+    {
         let off = ANIMATION_INSTANCE_OFFSET_PLACEMENT0 + i * 4;
         r[off..off + 4].copy_from_slice(&n.to_le_bytes());
     }
