@@ -251,11 +251,21 @@ export interface BrowserHost {
     | BrowserCaptureFailure
   >;
   /**
+   * Whether `url`'s host name resolves on this device, asked of the system resolver without
+   * contacting the page: `unresolvable` only when the resolver says the name does not exist, so
+   * no capture of it can load. Never rejects; anything else, a slow answer included, is
+   * `unknown`. Present where the host can ask.
+   */
+  resolvePageHost?(url: string): Promise<PageHostLookup>;
+  /**
    * How many hidden capture sessions — page captures and prepared pages together — the host
    * runs at once; one more answers `busy`. Absent: the host makes no promise beyond one.
    */
   readonly maxCaptureSessions?: number;
 }
+
+/** What a device's resolver says of a page's host name (`BrowserHost.resolvePageHost`). */
+export type PageHostLookup = 'resolves' | 'unresolvable' | 'unknown';
 
 /** The shared address policy; native also independently enforces its trust boundary. */
 export function normalizeBrowserUrl(value: string): string {

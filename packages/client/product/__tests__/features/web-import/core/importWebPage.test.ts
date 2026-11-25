@@ -7,6 +7,7 @@ import {
   fileNameFromUrl,
   importWebPage,
   normalizeImportUrl,
+  UnresolvablePageError,
 } from '@/features/web-import/core/importWebPage';
 import { webImportJob } from '@/features/web-import/core/webImportJobs';
 import type { CapturedPageSource } from '@/features/web-import/background/convertCapturedPage';
@@ -220,6 +221,95 @@ describe('importWebPage', () => {
       expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeGreaterThan(
         1,
       );
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('makes no file for a page whose host name does not exist', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const render = vi.fn(async () => captureResult(sampleTree));
+    const lookupHost = vi.fn(async () => 'unresolvable' as const);
+    await expect(
+      importWebPage('missing.example', {
+        ...fill,
+        catalog: fake.catalog,
+        location: importLocation,
+        render,
+        lookupHost,
+      }),
+    ).rejects.toBeInstanceOf(UnresolvablePageError);
+    expect(lookupHost).toHaveBeenCalledWith('https://missing.example');
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it('goes ahead when the device resolves the name or cannot tell', async () => {
+    for (const answer of ['resolves', 'unknown'] as const) {
+      const fake = createFakeWorkspaceCatalog();
+      const result = await importWebPage('https://example.com', {
+        ...fill,
+        catalog: fake.catalog,
+        location: importLocation,
+        render: async () => captureResult(sampleTree),
+        lookupHost: async () => answer,
+      });
+      expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
+      await settled(result.workspaceId);
+      expect(webImportJob(result.workspaceId)).toBeUndefined();
+    }
+  });
+
+  it('a lookup that rejects tells nothing, and the import goes ahead', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const result = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      render: async () => captureResult(sampleTree),
+      lookupHost: () => Promise.reject(new Error('host gone')),
+    });
+    expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
+    await settled(result.workspaceId);
+  });
+
+  it('asks about the name while the file is being prepared, not after', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const order: string[] = [];
+    const result = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      render: async () => captureResult(sampleTree),
+      beforeRegister: async () => {
+        order.push('before-register');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      },
+      lookupHost: async () => {
+        order.push('lookup');
+        return 'resolves';
+      },
+    });
+    expect(order).toEqual(['lookup', 'before-register']);
+    await settled(result.workspaceId);
+  });
+
+  it('leaves no held frame behind when a capture fails after the file was made', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const { workspaceId } = await importWebPage('https://example.com', {
+      ...fill,
+      catalog: fake.catalog,
+      location: importLocation,
+      render: async () => {
+        throw new Error('Page did not respond');
+      },
+      lookupHost: async () => 'unknown',
+    });
+    await settled(workspaceId);
+    expect(webImportJob(workspaceId)?.status).toBe('failed');
+    const doc = await WorkspaceDoc.open({ workspaceId });
+    try {
+      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(0);
     } finally {
       await doc.destroy();
     }

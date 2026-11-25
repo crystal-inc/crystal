@@ -28,7 +28,8 @@ export function useImportWebPageMutation(
   onError?: (error: unknown) => void,
 ) {
   const server = useProductCapability('server-capture');
-  const capturePage = getClientHost().browser?.capturePage;
+  const browser = getClientHost().browser;
+  const capturePage = browser?.capturePage;
   const available = server || !!capturePage;
   const context = useWorkspaceCatalog();
   const documents = useOptionalWorkspaceDocumentService();
@@ -50,7 +51,8 @@ export function useImportWebPageMutation(
       return importWebPage(input, {
         ...options,
         ...fill,
-        render: nativeWebLayersRender(capturePage.bind(getClientHost().browser)),
+        render: nativeWebLayersRender(capturePage.bind(browser)),
+        lookupHost: browser?.resolvePageHost?.bind(browser),
       });
     },
   });

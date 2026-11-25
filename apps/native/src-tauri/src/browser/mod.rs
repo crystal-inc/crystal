@@ -14,6 +14,8 @@ mod capture;
 #[cfg(target_os = "macos")]
 mod capture_session;
 #[cfg(target_os = "macos")]
+mod host_lookup;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 mod snapshot;
@@ -224,6 +226,27 @@ pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Res
     {
         let _ = id;
         Err("Embedded browsing is available on macOS".into())
+    }
+}
+
+/// Whether `url`'s host name resolves on this device (`host_lookup.rs`):
+/// `"resolves"`, `"unresolvable"` (the resolver says the name does not exist)
+/// or `"unknown"` — which includes no answer within its bound. Contacts nothing
+/// but the system resolver, off the main thread.
+#[tauri::command]
+pub async fn browser_resolve_host(
+    webview: tauri::Webview,
+    url: String,
+) -> Result<&'static str, String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        return Ok(host_lookup::lookup(&url).await.wire());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = url;
+        Ok("unknown")
     }
 }
 

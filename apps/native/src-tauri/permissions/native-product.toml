@@ -20,6 +20,7 @@ commands.allow = [
   "browser_set_picking",
   "browser_clear_selection",
   "browser_set_picker_busy",
+  "browser_resolve_host",
   "capture_session_open",
   "capture_session_evaluate",
   "capture_session_snapshot",

@@ -21,6 +21,7 @@ import type {
   WorkspaceRef,
 } from '@repo/workspace';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
+import type { PageHostLookup } from '@/platform';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { runWebImportJob } from './webImportJobs';
 import { finalizeSourceImport } from '@repo/workspace/operations';
@@ -61,6 +62,12 @@ export interface ImportWebPageDeps {
   /** Capture a URL. Defaults to the oRPC capture client; a device that captures pages itself
    *  passes its own (`nativeWebLayersRender`), whose tree is checked in the background. */
   render?: (url: string, signal?: AbortSignal) => Promise<CapturedPageSource>;
+  /**
+   * Ask this device whether the page's host name exists, before the file is
+   * made (`BrowserHost.resolvePageHost`). Only for a capture this device makes
+   * itself: a name it cannot resolve can never load here.
+   */
+  lookupHost?: (url: string) => Promise<PageHostLookup>;
 }
 
 /** What an import needs from a capture: the layer tree and what the capture warns about. */
@@ -160,11 +167,15 @@ export async function importWebPage(
   // The capture's answer is large: it is taken undecoded (or, from a device,
   // unchecked) and parsed with the conversion, off this thread.
   const target = normalizeImportUrl(url);
+  // A page whose name does not exist fails here, before any file is made.
+  // The host bounds the lookup and answers `unknown` when it cannot tell.
+  const lookup = deps.lookupHost?.(target).catch(() => 'unknown' as const);
   // The worker loads while the page is captured.
   prepareBackgroundTasks();
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
   await deps.beforeRegister?.();
+  if ((await lookup) === 'unresolvable') throw new UnresolvablePageError();
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
   const { workspaceId, dispose, committed } = await registerImportedWorkspace({
@@ -352,6 +363,14 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
       .then(resolve, reject)
       .finally(() => signal.removeEventListener('abort', abort));
   });
+}
+
+/** A page whose host name does not exist, so no capture of it can load. */
+export class UnresolvablePageError extends Error {
+  override name = 'UnresolvablePageError';
+  constructor() {
+    super("The page's host name does not resolve");
+  }
 }
 
 /** A page this device captured that is not a layer tree the import reads. */
