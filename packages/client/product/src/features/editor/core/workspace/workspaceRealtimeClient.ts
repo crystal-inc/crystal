@@ -26,7 +26,13 @@ import {
   type RealtimeAuthor,
 } from '@repo/api-contracts';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
-import { bytesToBase64, devTrace, sha256, sha256Async } from '@repo/shared';
+import {
+  base64ToBytes as decodeBase64,
+  bytesToBase64,
+  devTrace,
+  sha256,
+  sha256Async,
+} from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
@@ -499,16 +505,15 @@ function base64ToBytes(
   value: string,
   maxBytes = MAX_DOCUMENT_FRAME_BYTES,
 ): Uint8Array {
-  let binary: string;
+  let bytes: Uint8Array;
   try {
-    binary = atob(value);
+    bytes = decodeBase64(value);
   } catch {
     throw new WorkspaceRealtimeProtocolError('INVALID_BASE64_UPDATE');
   }
-  if (binary.length > maxBytes) {
+  if (bytes.length > maxBytes) {
     throw new WorkspaceRealtimeProtocolError('BINARY_UPDATE_TOO_LARGE');
   }
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
   if (bytesToBase64(bytes).replace(/=+$/u, '') !== value.replace(/=+$/u, '')) {
     throw new WorkspaceRealtimeProtocolError('NON_CANONICAL_BASE64_UPDATE');
   }

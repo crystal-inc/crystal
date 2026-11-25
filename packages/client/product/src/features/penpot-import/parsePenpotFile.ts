@@ -209,7 +209,10 @@ function loadedCompressedEntry(entry: JSZipObject): LoadedCompressedEntry {
 function bytesOf(value: Uint8Array | ArrayBuffer | string): Uint8Array {
   if (value instanceof Uint8Array) return value;
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  return Uint8Array.from(value, (character) => character.charCodeAt(0) & 0xff);
+  const bytes = new Uint8Array(value.length);
+  for (let index = 0; index < value.length; index++)
+    bytes[index] = value.charCodeAt(index) & 0xff;
+  return bytes;
 }
 
 function concatBytes(
