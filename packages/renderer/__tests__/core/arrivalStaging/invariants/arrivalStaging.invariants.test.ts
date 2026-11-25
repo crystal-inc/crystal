@@ -6,12 +6,22 @@
  * is staged (moves, removals, reparenting into and out of the landing, its
  * roots removed as an undo would): every frame's mirror is wire-legal and
  * shows no staged node, and once every landing settled the mirror equals one
- * whole bulk of the final graph.
+ * whole bulk of the final graph, and the spatial index (whose boxes a landing
+ * prepares ahead of its reveal) equals one built from the final graph.
  */
 import { afterAll, describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
-import type { SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  type ComponentIndexReader,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
+import { SpatialIndex, getNodeRotatedVisualBounds } from '@repo/engine/geometry';
+import { createTestComponentIndex } from '@repo/engine/testing';
+import type { SharedEngineContext } from '../../../../src/core/EnginePlugin';
+import { SpatialIndexSystem } from '../../../../src/systems/SpatialIndexSystem';
+import type { DirtyFlags } from '../../../../src/types';
 import type { LandingHandle } from '../../../../src/core/arrivalStaging/types';
 import {
   addForestV2,
@@ -26,7 +36,9 @@ type Edit =
   | { kind: 'remove'; pick: number }
   | { kind: 'reparent'; pick: number; under: number }
   | { kind: 'undo-arrival' }
-  | { kind: 'add-root' };
+  | { kind: 'add-root' }
+  | { kind: 'add-child'; pick: number }
+  | { kind: 'rename'; pick: number };
 
 const editArb: fc.Arbitrary<Edit> = fc.oneof(
   fc.record({
@@ -42,6 +54,8 @@ const editArb: fc.Arbitrary<Edit> = fc.oneof(
   }),
   fc.record({ kind: fc.constant('undo-arrival' as const) }),
   fc.record({ kind: fc.constant('add-root' as const) }),
+  fc.record({ kind: fc.constant('add-child' as const), pick: fc.nat() }),
+  fc.record({ kind: fc.constant('rename' as const), pick: fc.nat() }),
 );
 
 const arrivalForestArb = fc
@@ -69,7 +83,18 @@ function applyEdit(graph: SceneGraph, edit: Edit, arrivals: string[]): void {
   const ids = [...graph.getAllNodes().keys()];
   if (ids.length === 0) return;
   const id = ids[edit.pick % ids.length]!;
-  if (edit.kind === 'move-x') {
+  if (edit.kind === 'add-child') {
+    const holders = ids.filter(
+      (candidate) => graph.getNode(candidate)?.components.children,
+    );
+    if (holders.length === 0) return;
+    graph.addNode(
+      createNode('rect', { transform: { x: 3, y: 4, width: 7, height: 5 } }),
+      holders[edit.pick % holders.length]!,
+    );
+  } else if (edit.kind === 'rename') {
+    graph.updateNode(id, { name: `Renamed ${edit.pick}` });
+  } else if (edit.kind === 'move-x') {
     graph.updateComponent(id, 'transform', { x: edit.x });
   } else if (edit.kind === 'remove') {
     graph.removeNode(id);
@@ -77,6 +102,63 @@ function applyEdit(graph: SceneGraph, edit: Edit, arrivals: string[]): void {
     const parentId = ids[edit.under % ids.length]!;
     if (canHold(graph, parentId, id)) graph.moveNode(id, parentId);
   }
+}
+
+/**
+ * A spatial index kept by the system. With a harness it follows the frames
+ * the harness runs (landings prepared and revealed); without one it is built
+ * once from the graph as it stands.
+ */
+function spatialConsumer(graph: SceneGraph) {
+  const spatialIndex = new SpatialIndex();
+  const context = {
+    state: {
+      getGraph: () => graph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () =>
+        createTestComponentIndex(
+          graph,
+          'page',
+        ) as unknown as ComponentIndexReader,
+    },
+    localScene: new LocalScene(graph),
+    spatialIndex,
+    insertionIndex: new SpatialIndex(),
+    insertionIndexGraph: null,
+    insertionIndexVersion: -1,
+    dirtyTracker: { markNode: () => {} },
+    requestRender: () => {},
+  } as unknown as SharedEngineContext;
+  const system = new SpatialIndexSystem();
+  return {
+    spatialIndex,
+    system,
+    onSystems: (flags: DirtyFlags) => system.update(flags),
+    init(harness?: StagingHarness) {
+      if (harness) context.staging = harness.staging;
+      system.init(context);
+    },
+  };
+}
+
+/** The live index answers every node's box as one built from `graph` does. */
+function expectSpatialIndexOf(graph: SceneGraph, live: SpatialIndex): void {
+  const reference = spatialConsumer(graph);
+  reference.init();
+  expect(live.size).toBe(reference.spatialIndex.size);
+  for (const id of graph.getAllNodes().keys()) {
+    expect(live.has(id)).toBe(reference.spatialIndex.has(id));
+    const box = getNodeRotatedVisualBounds(graph, id);
+    const probes = [
+      box,
+      { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 },
+    ];
+    for (const probe of probes)
+      expect(new Set(live.search(probe))).toEqual(
+        new Set(reference.spatialIndex.search(probe)),
+      );
+  }
+  reference.system.destroy();
 }
 
 /** Runs in which a staged root was on the wire, hidden: the property bites. */
@@ -132,7 +214,13 @@ describe('arrival staging', () => {
     'a landing converges on a one-shot insert, edits included',
     (scene, arrival, parentPick, explicit, endAfter, sliceNodes, editsPerFrame) => {
       const graph = buildGraphFromForestV2(scene);
-      const harness = createStagingHarness(graph, { threshold: 3, sliceNodes });
+      const spatial = spatialConsumer(graph);
+      const harness = createStagingHarness(graph, {
+        threshold: 3,
+        sliceNodes,
+        onSystems: spatial.onSystems,
+      });
+      spatial.init(harness);
       // On the page root, or inside an existing plain frame.
       const frames = [...graph.getAllNodes().values()].filter(
         (node) => node.type === 'frame',
@@ -162,6 +250,8 @@ describe('arrival staging', () => {
       expect(canonicalDump(harness.pool, harness.serializer, graph)).toEqual(
         fullBulkDump(graph),
       );
+      expectSpatialIndexOf(graph, spatial.spatialIndex);
+      spatial.system.destroy();
       harness.dispose();
     },
     30_000,
