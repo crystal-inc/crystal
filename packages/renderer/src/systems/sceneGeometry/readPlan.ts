@@ -133,8 +133,11 @@ export function resumeGeometryPlan(
 
 export function graphGeometryRead(graph: SceneGraphLike): GeometryReadView {
   // A resolved-instance view answers parents without resolving instances.
-  const parentOf = (graph as Partial<ResolvedInstanceGeometryGraph>)
-    .parentIdOf;
+  // Asked with `in`: a strict graph proxy refuses a read of what it lacks.
+  const parentOf =
+    'parentIdOf' in graph
+      ? (graph as ResolvedInstanceGeometryGraph).parentIdOf
+      : undefined;
   return {
     getNode: (id) => graph.getNode(id),
     getParentId: parentOf ?? ((id) => graph.getNode(id)?.parentId),
