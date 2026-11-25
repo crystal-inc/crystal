@@ -6,6 +6,7 @@ import {
 } from './resourceLinkContext';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
+import { takeRawResponseBody } from '@/shared/api/rawResponseBody';
 import {
   AGENT_ANALYTICS_HEADER,
   hostedCatalogBootstrapV2Schema,
@@ -172,7 +173,7 @@ export function createHostedCatalogApi(
         return headers;
       },
       url: new URL('/rpc', scope.endpoint).href,
-      fetch: async (request, init) => {
+      fetch: async (request, init, options) => {
         const response = await scope.fetch(request, init);
         if (
           new URL(request.url).pathname === '/rpc/catalog/bootstrap' &&
@@ -184,7 +185,7 @@ export function createHostedCatalogApi(
           scope.assertActive();
           return Response.json({ json: body });
         }
-        return response;
+        return takeRawResponseBody(response, options);
       },
     }),
   );
