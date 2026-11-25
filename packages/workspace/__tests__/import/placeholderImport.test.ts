@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import type { SourceImportIR } from '@repo/engine/import';
+import { computeImageHash } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   beginPlaceholderImport,
@@ -209,6 +210,32 @@ describe('placeholder import', () => {
     expect(graph.getAllNodes().size).toBe(0);
     await doc.undo.redoAsync();
     expect([...graph.getAllNodes().keys()]).toEqual([frame]);
+    await doc.destroy();
+  });
+
+  it('registers its images in slices, all before any content lands', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const assets = new Map(
+      Array.from({ length: 5 }, (_, i) => {
+        const bytes = new Uint8Array([i, i + 1, i + 2]);
+        return [computeImageHash(bytes), bytes] as const;
+      }),
+    );
+    const seen: number[] = [];
+    await job.place(
+      { ...ir(), assets },
+      slices(() => {
+        seen.push([...assets.keys()].filter((k) => doc.hasImage(k)).length);
+      }),
+    );
+    // Budget 0: after validation's turns, one image per slice.
+    expect(seen.filter((n) => n > 0).slice(0, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(job.contentRootIds()).toHaveLength(2);
+    expect(graph.getNode('page')).toBeUndefined();
+    for (const [key, bytes] of assets)
+      expect([...doc.getImage(key)!]).toEqual([...bytes]);
+    job.cancel();
     await doc.destroy();
   });
 
