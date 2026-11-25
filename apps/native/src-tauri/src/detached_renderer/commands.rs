@@ -452,6 +452,9 @@ fn frame_detached_raster_export(
     if !artifact.effects_omitted.is_empty() {
         return Err("detached-renderer: program-effects-omitted".to_owned());
     }
+    if !artifact.images_omitted.is_empty() {
+        return Err("detached-renderer: images-omitted".to_owned());
+    }
     let geometry = artifact.node_geometry
         .ok_or_else(|| "detached-renderer: missing-export-geometry".to_owned())?;
     let mut framed = Vec::with_capacity(16 + artifact.bytes.len());
@@ -478,7 +481,7 @@ mod tests {
         for with_warning in [false, true] {
             let response = frame_detached_raster_export(DetachedRasterExport {
                 artifact: render_core::render::engine::RasterExportArtifact {
-                    bytes: vec![137, 80, 78, 71], node_geometry: Some([-3, 7, 21, 9]), effects_omitted: Vec::new(),
+                    bytes: vec![137, 80, 78, 71], node_geometry: Some([-3, 7, 21, 9]), effects_omitted: Vec::new(), images_omitted: Vec::new(),
                 },
                 program_diagnostics: if with_warning { vec![super::super::registry::ProgramRenderMessage {
                     wire_id: 1, message: "content baked at a lower density".to_owned(),
@@ -494,9 +497,17 @@ mod tests {
     #[test]
     fn detached_raster_exports_refuse_pixels_with_omitted_program_effects() {
         let result = frame_detached_raster_export(DetachedRasterExport { artifact: render_core::render::engine::RasterExportArtifact {
-            bytes: vec![3, 1, 4], node_geometry: Some([0, 0, 1, 1]), effects_omitted: vec![7],
+            bytes: vec![3, 1, 4], node_geometry: Some([0, 0, 1, 1]), effects_omitted: vec![7], images_omitted: Vec::new(),
         }, program_diagnostics: Vec::new() });
         assert!(matches!(result, Err(detail) if detail == "detached-renderer: program-effects-omitted"));
+    }
+
+    #[test]
+    fn detached_raster_exports_refuse_pixels_with_omitted_images() {
+        let result = frame_detached_raster_export(DetachedRasterExport { artifact: render_core::render::engine::RasterExportArtifact {
+            bytes: vec![3, 1, 4], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: vec![9],
+        }, program_diagnostics: Vec::new() });
+        assert!(matches!(result, Err(detail) if detail == "detached-renderer: images-omitted"));
     }
 
 

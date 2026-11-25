@@ -90,7 +90,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     let first = queue.pop_queued().expect("first request");
     queue.activate(first.id, ());
     assert_eq!(queue.status(first_id), ExportStatus::Active);
-    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new() }));
+    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new(), images_omitted: Vec::new() }));
     assert_eq!(queue.status(first_id), ExportStatus::Completed);
 
     let second = queue.pop_queued().expect("second request");
@@ -104,7 +104,7 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     );
     assert_eq!(
         queue.take_outcome(first_id),
-        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new() })),
+        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new(), images_omitted: Vec::new() })),
     );
     assert_eq!(queue.take_outcome(first_id), None);
     assert_eq!(queue.take_outcome(second_id), None);

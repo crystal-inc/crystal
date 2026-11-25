@@ -70,6 +70,10 @@ pub(crate) struct AssetEntry {
     /// Frame index this asset's GPU texture was last referenced by a visible
     /// node (the cold-asset LRU key).
     pub(super) last_used: u64,
+    /// The source's native pixel size, set only on an EXPORT-local entry whose
+    /// `cpu_source` was downsampled to the size the export draws it at. `None`
+    /// means `cpu_source` is the native raster.
+    pub(super) export_native_px: Option<(u32, u32)>,
 }
 
 impl AssetEntry {
@@ -82,6 +86,7 @@ impl AssetEntry {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used: 0,
+            export_native_px: None,
         }
     }
 
@@ -772,6 +777,7 @@ mod rgba_asset_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used: 0,
+            export_native_px: None,
         };
         // cpu_source present → the `from_encoded` decode branch is unreachable.
         assert!(
@@ -884,6 +890,7 @@ mod cpu_budget_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used,
+            export_native_px: None,
         }
     }
 
@@ -897,6 +904,7 @@ mod cpu_budget_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used,
+            export_native_px: None,
         }
     }
 
@@ -1000,6 +1008,7 @@ mod cpu_budget_tests {
             upload_px: (0, 0),
             target_px: (0, 0),
             last_used: 1,
+            export_native_px: None,
         };
         // Materialize once (the "first decode"), then budget-drop it.
         assert!(ensure_cpu_source(&mut entry), "valid PNG decodes");

@@ -275,6 +275,12 @@ pub(crate) struct ExportJob {
     /// after that cursor completes and is not subject to frame-side eviction.
     pub asset_ids: Vec<u32>,
     pub asset_id_set: std::collections::HashSet<u32>,
+    /// The size each referenced image is drawn at and, for a region, which
+    /// images it can show at all: what snapshotting decodes, and at what size.
+    pub(super) image_plan: super::image_plan::ExportImagePlan,
+    /// Image nodes painted as a placeholder because their image could not be
+    /// prepared within the budget, reported with the bytes.
+    pub images_omitted: Vec<u32>,
     /// Referenced logical font family ids, sorted and unique like `asset_ids`.
     pub font_family_ids: Vec<u32>,
     pub font_family_id_set: std::collections::HashSet<u32>,

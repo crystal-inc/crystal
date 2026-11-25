@@ -105,6 +105,7 @@ fn every_raster_state_and_outcome_has_one_status() {
                 bytes: vec![1],
                 node_geometry: None,
                 effects_omitted: Vec::new(),
+                images_omitted: Vec::new(),
             }),
             RasterExportStatus::Completed,
         ),

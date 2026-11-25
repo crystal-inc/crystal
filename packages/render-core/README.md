@@ -131,6 +131,26 @@ hard scene/projection limits and the byte ceiling fail atomically instead of
 returning partial bytes. The public terminal status distinguishes the byte ceiling
 from scene-work exhaustion.
 
+## Images in raster exports
+
+A raster export (node, selection, region) retains each image at the size it
+DRAWS it, not at the source's resolution. The resource walk records, per
+asset, the largest device size any occurrence paints the whole source at
+(honouring fill/contain/cover, the cropped fraction and the tile period), and
+snapshotting decodes the source and brings it down to that size, never above
+native, by successive 2×2 halvings, so a photo drawn at 160 × 120 in a page
+preview costs 75 KiB rather than its full decode. A region export prepares only
+images whose painted reach, including ancestor effect support, meets the
+exported rect.
+
+Each preparation is admitted from the registration's metadata before any
+decode: its peak must fit what is left of the 128 MiB raster resource budget,
+and only the retained raster is charged. An image that cannot fit is painted as
+the placeholder and its node is listed in `RasterExportArtifact::images_omitted`
+(`image-budget-rejected` in the report), instead of failing the whole export.
+The detached renderer, whose wire carries no report, refuses such pixels.
+PDF export keeps its own full-resolution image budget.
+
 ## Programs in exports
 
 Agent-written program fills and effects (`render/programs`) render in raster and PDF
