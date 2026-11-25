@@ -169,9 +169,21 @@ export async function beginPlaceholderImport(
   // captured: edits made meanwhile reach them as usual.
   let releaseOutbound: (() => void) | null = null;
   const finish = () => {
-    continuation.commit();
-    releaseOutbound?.();
-    releaseOutbound = null;
+    try {
+      continuation.commit();
+    } finally {
+      releaseOutbound?.();
+      releaseOutbound = null;
+    }
+  };
+  /** The import's last write: whatever it throws, the import is settled. */
+  const end = (last: () => void) => {
+    ended = true;
+    try {
+      continuation.write(last);
+    } finally {
+      finish();
+    }
   };
   const placeholders = [first.id];
   const holdings: Holding[] = [];
@@ -187,11 +199,9 @@ export async function beginPlaceholderImport(
 
   const cancel = () => {
     if (ended) return;
-    ended = true;
-    continuation.write(removeAll);
     // Joined, the import's step undoes to nothing and is passed over; when it
     // can no longer join, the removal simply stands.
-    finish();
+    end(removeAll);
   };
 
   const turnOf = (slices: ForestInsertSlices) => async () => {
@@ -286,6 +296,8 @@ export async function beginPlaceholderImport(
     slices: ForestInsertSlices,
     options: PlaceholderWriteOptions = {},
   ) => {
+    // Ended, nothing would release a hold taken now.
+    if (ended) throw new PlaceholderImportAbandoned();
     hidden = options.hidden === true;
     releaseOutbound ??= doc.holdOutboundForAtomic();
     const roots = new Set(holdings.map((holding) => holding.rootId));
@@ -333,9 +345,8 @@ export async function beginPlaceholderImport(
       cancel();
       return null;
     }
-    ended = true;
     const shown = new Map<string, string>();
-    continuation.write(() => {
+    end(() => {
       for (const { placeholderId, rootId, visible } of holdings) {
         const root = graph.getNode(rootId);
         const placeholder = graph.getNode(placeholderId);
@@ -369,7 +380,6 @@ export async function beginPlaceholderImport(
         shown.set(placeholderId, rootId);
       }
     });
-    finish();
     return shown;
   };
 
