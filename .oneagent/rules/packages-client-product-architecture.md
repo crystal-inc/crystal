@@ -713,21 +713,24 @@ the revealed page becomes one undo step (deleting the frame cancels the import).
 `ImportSkeletonOverlay` draws a loading veil over every such frame through
 render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
 
-- **Tiles.** The frame fills in a grid of roughly square tiles, the way the
-  canvas bakes its own: 3–8 columns by up to 240 tiles, picked per frame
-  proportion (a clip per proportion, stretched over the frame, with the same
-  0.4 %-of-width gap both ways). The middle tile starts first and the edges
-  follow within 0.9 s, a little uneven so the ring reads as tiles. Each tile
-  fills in over 360 ms (ease-out cubic, settling from 92 % scale), holds,
-  fades away from 2.1 s and fills in again on the next 3 s loop.
-- **Colours.** The tiles' tint is translucent, so it sits on any canvas
-  colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
-  on a dark one white at 10 %. A change of theme or page background draws
-  the veil anew in the new tone.
+- **Wave.** Over a faint ground that fades in over 400 ms, a grid of
+  roughly square tiles (3–8 columns, up to 240 tiles, picked per frame
+  proportion, with the same 0.4 %-of-width gap both ways) pulses the way the
+  agent's loader cells do: each tile is dark most of the time, rises to 90 %,
+  dims to a 35 % afterglow and goes dark, all within 75 % of an 1.8 s loop.
+  The columns light one after another across the whole loop, the middle rows
+  leading and the top and bottom up to a fifth of a loop behind, so a wave
+  crosses the frame left to right and the next starts as it ends — the frame
+  is never held full.
+- **Colours.** Both tints are translucent, so they sit on any canvas colour:
+  on a light canvas (relative luminance above 0.18) the tiles are `#0F1320`
+  at 11 % and the ground at 4 %, on a dark one white at 12 % and 4 %. A
+  change of theme or page background draws the veil anew in the new tone.
 - **Hand-off.** Once a frame goes — its content revealed in its place, or the
   import given up — its veil fades out over 320 ms (ease-out cubic) where it
   was, over the content showing beneath it.
-- **Reduced motion.** Every tile in place, still, and no fade-out.
+- **Reduced motion.** The ground and every tile resting dim (40 %), still,
+  and no fade-out.
 
 ## Video export
 
