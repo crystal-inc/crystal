@@ -150,6 +150,29 @@ describe('background task runner', () => {
     instance.dispose();
   });
 
+  it('rejects only a run whose input cannot be posted, before the worker is ready', async () => {
+    const { instance, workers } = runner();
+    const bad = instance.run(sum, { bytes: () => {} } as never);
+    const good = instance.run(sum, { bytes: new Uint8Array([4]) });
+    await expect(bad).rejects.toMatchObject({ name: 'DataCloneError' });
+    expect((await good).total).toBe(4);
+    expect(workers[0]!.terminated).toBe(false);
+    instance.dispose();
+  });
+
+  it('rejects only a run whose input cannot be posted, keeping the others and the worker', async () => {
+    const { instance, workers } = runner();
+    await instance.run(sum, { bytes: new Uint8Array([1]) });
+    const kept = instance.run(slow, null);
+    const bad = instance.run(sum, { bytes: () => {} } as never);
+    await expect(bad).rejects.toMatchObject({ name: 'DataCloneError' });
+    expect(workers[0]!.terminated).toBe(false);
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    releaseAll();
+    expect(await kept).toBe('late');
+    instance.dispose();
+  });
+
   it('stops an idle worker after the idle time', async () => {
     const { instance, workers } = runner(20);
     await instance.run(sum, { bytes: new Uint8Array([1]) });
