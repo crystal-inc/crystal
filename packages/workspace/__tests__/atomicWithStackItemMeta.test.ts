@@ -39,6 +39,39 @@ describe('atomicWithStackItemMeta', () => {
     await doc.destroy();
   });
 
+  it("stamps the action's entry, not another writer's opened first inside it", async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'aw-meta-typing' });
+    const page = doc.getPages()[0]!;
+    const typing = { key: 'y-sync$' };
+    doc.undo.addTrackedOrigin(typing);
+    const rect = (id: string) => ({
+      id,
+      type: 'rect' as const,
+      name: id,
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' as const },
+      },
+    });
+
+    await atomicWithStackItemMeta(
+      doc,
+      'tagged',
+      (meta) => meta.set('custom-key', 'hello'),
+      async () => {
+        doc.ydoc.transact(() => page.sceneGraph.addNode(rect('t')), typing);
+        await Promise.resolve();
+        page.sceneGraph.addNode(rect('a'));
+      },
+    );
+
+    const stack = doc.undo.undoEntries();
+    expect(stack.map((item) => item.meta.get('custom-key'))).toEqual([undefined, 'hello']);
+    expect(stack[1]!.meta.get('label')).toBe('tagged');
+    await doc.destroy();
+  });
+
   it('patchMeta is NOT invoked when the atomic body produces no tracked writes', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'aw-meta-2' });
     let patchInvocations = 0;
