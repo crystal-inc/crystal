@@ -11,18 +11,18 @@ const SIZE = 100;
  * A new wave leaves the middle this often. A wave takes longer than this to
  * reach the edges, so the next one is already on its way out behind it.
  */
-export const IMPORT_SKELETON_LOOP_MS = 1300;
+export const IMPORT_SKELETON_LOOP_MS = 2600;
 /** A tile fades in this quickly, in place. */
 export const IMPORT_SKELETON_TILE_IN_MS = 400;
 /** A tile starts fading away this far into its own loop… */
-export const IMPORT_SKELETON_TILE_HOLD_MS = 400;
+export const IMPORT_SKELETON_TILE_HOLD_MS = 600;
 /** …and is gone this long after, dark until its next turn. */
 export const IMPORT_SKELETON_TILE_OUT_MS = 1000;
 /** Each ring starts this much after the one inside it: the wave moves at
  * the same pace over every frame, as its tiles are the same size. */
-export const IMPORT_SKELETON_RING_STEP_MS = 225;
+export const IMPORT_SKELETON_RING_STEP_MS = 450;
 /** Within its ring, each tile starts up to this much late, the same every loop. */
-export const IMPORT_SKELETON_SCATTER_MS = 700;
+export const IMPORT_SKELETON_SCATTER_MS = 1400;
 /** The look fades out this long once the content shows in its place. */
 export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 /** Tiles a clip may draw, under render-core's 256 primitives per clip. */
