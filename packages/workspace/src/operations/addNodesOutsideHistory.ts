@@ -36,10 +36,7 @@ export function addNodesOutsideHistory(
   const releases: (() => void)[] = [];
   const add = (more: readonly BaseNode[]) => {
     // Kept out before the write lands, so not even its creation is recorded.
-    const release = doc.keepNodesOutOfHistory(
-      pageId,
-      more.map((node) => node.id),
-    );
+    const release = doc.keepNodesOutOfHistory(more.map((node) => node.id));
     try {
       doc.writeOutsideHistory(() => {
         for (const node of more) graph.addNode(node, null);

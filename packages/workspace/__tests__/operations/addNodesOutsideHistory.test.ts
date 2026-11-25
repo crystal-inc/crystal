@@ -111,6 +111,26 @@ describe('addNodesOutsideHistory', () => {
     await doc.destroy();
   });
 
+  it('keeps them out on whichever page they move to', async () => {
+    const { doc, page, graph } = await open();
+    const otherPageId = doc.addPage('Other');
+    const other = doc.getPage(otherPageId)!.sceneGraph;
+    const depth = doc.undo.history.undoDepth;
+    addNodesOutsideHistory(doc, page.id, [frame()]);
+    const [id] = graph.getAllNodes().keys();
+    // A move to another page keeps the node's id.
+    await doc.atomic('Move to page', () => {
+      const node = graph.getNode(id!)!;
+      graph.removeNode(id!);
+      other.addNode({ ...node, parentId: null }, null);
+    });
+    await doc.atomic('Move', () =>
+      other.updateComponent(id!, 'transform', { x: 90 }),
+    );
+    expect(doc.undo.history.undoDepth).toBe(depth);
+    await doc.destroy();
+  });
+
   it('writes as the user: authored geometry, not a derived change', async () => {
     const { doc, page, graph } = await open();
     const kinds: string[] = [];

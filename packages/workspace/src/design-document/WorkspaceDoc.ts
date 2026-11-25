@@ -130,7 +130,6 @@ import {
   indexAfter,
   indexBetween,
   installLocalMutationGuard,
-  NODES,
   SYS_NAME,
   SYS_VERSION,
   transact,
@@ -598,18 +597,11 @@ export class WorkspaceDoc {
   private outsideHistoryGeometry: (() => void) | null = null;
 
   /**
-   * Keep these nodes of `pageId` out of history until the returned release:
-   * no write to them, by anyone, enters an undo entry.
+   * Keep these nodes out of history until the returned release: no write to
+   * them, by anyone, on any page, enters an undo entry.
    */
-  keepNodesOutOfHistory(
-    pageId: string,
-    nodeIds: readonly string[],
-  ): () => void {
-    return this.undo.keepOutOfHistory(
-      nodeIds.map((id) =>
-        this.compactDoc ? ['node', id] : [PAGES, pageId, NODES, id],
-      ),
-    );
+  keepNodesOutOfHistory(nodeIds: readonly string[]): () => void {
+    return this.undo.keepNodesOutOfHistory(nodeIds);
   }
 
   private writeAs(origin: LocalOrigin, fn: () => void): void {
