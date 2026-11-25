@@ -1291,7 +1291,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     });
   });
 
-  it('sizes every text of an opened document in its first, whole-scene projection', () => {
+  it('measures an opened document ahead, one budget a frame, and sizes it in one whole-scene projection', () => {
     const graph = createStandaloneSceneGraph();
     const provider = constantProvider({
       logicalSize: CANONICAL.logicalSize,
@@ -1299,21 +1299,41 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     });
     install(provider);
     // Opening a document: its texts exist before the first projection, which
-    // projects the whole scene anyway. Deferring text there turned one pass
-    // into a tail of whole-scene-sized frames (Glaze: ~25 frames of ~1.4 s).
+    // projects the whole scene. Measured inside it, the whole page's text took
+    // one frame; deferred as a tail, each slice re-projected the whole scene
+    // (Glaze: ~25 frames of ~1.4 s). Measured ahead, the projection runs once.
     const ids = addTextNodes(graph, 1200);
     const { frame, system } = frameLoop(graph);
+    const unsized = () =>
+      ids.filter((id) => {
+        const { width, height } =
+          geometryTestScene(graph).getEffectiveNode(id)!.components.transform;
+        return width !== 130 || height !== 122;
+      });
 
+    expect(provider.requests.length).toBeLessThan(1200);
+    expect(system.hasDeferredWork()).toBe(true);
+    expect(unsized()).toHaveLength(1200);
+    system.takeFrameStats();
+    let projections = 0;
+    let frames = 0;
+    // Each frame is still the whole-scene projection the page asked for.
+    while (system.hasDeferredWork() && frames++ < 200) {
+      const before = provider.requests.length;
+      system.update();
+      const measured = provider.requests
+        .slice(before)
+        .reduce((sum, request) => sum + request.document.byteLength, 0);
+      expect(measured).toBeLessThanOrEqual(4096);
+      if (system.takeFrameStats().passes > 0) projections += 1;
+    }
+    expect(settle(frame)).toBeLessThanOrEqual(1);
+
+    expect(projections).toBe(1);
     expect(provider.requests).toHaveLength(1200);
     expect(system.getDiagnostics()).toEqual([]);
-    const unsized = ids.filter((id) => {
-      const { width, height } =
-        geometryTestScene(graph).getEffectiveNode(id)!.components.transform;
-      return width !== 130 || height !== 122;
-    });
-    expect(unsized).toEqual([]);
-    expect(settle(frame)).toBeLessThanOrEqual(1);
-    expect(provider.requests).toHaveLength(1200);
+    expect(unsized()).toEqual([]);
+    expect(system.hasDeferredWork()).toBe(false);
   });
 
   it('keeps settling a long tail whose budget goes to owed siblings outside the slice', () => {
