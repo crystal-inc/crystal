@@ -721,7 +721,7 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
   all four edges together: the middle ring starts at once and the outermost
   0.9 s later, and every other tile starts up to 0.32 s late by a fixed
   amount of its own, so a ring scatters rather than flashing at once. Each
-  tile fills in over 360 ms (ease-out cubic, settling from 92 % scale), holds
+  tile fades in over 200 ms in place (ease-out cubic, never resized), holds
   until 0.8 s into its turn and fades over 0.65 s, so the middle fades as the
   edges fill and fills again, on a 1.85 s loop, as they fade: the frame is
   never held full.

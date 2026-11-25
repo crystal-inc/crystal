@@ -12,8 +12,8 @@ const SIZE = 100;
  * fades as the edges fill, so the next fill starts as the last one ends.
  */
 export const IMPORT_SKELETON_LOOP_MS = 1850;
-/** A tile fills in this long, settling from slightly smaller. */
-export const IMPORT_SKELETON_TILE_IN_MS = 360;
+/** A tile fades in this quickly, in place. */
+export const IMPORT_SKELETON_TILE_IN_MS = 200;
 /** A tile starts fading away this far into its own loop… */
 export const IMPORT_SKELETON_TILE_HOLD_MS = 800;
 /** …and is gone this long after, dark until its next turn. */
@@ -28,8 +28,6 @@ export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 const MAX_TILES = 200;
 /** Space between tiles, as a share of the frame's width. */
 const GAP = 0.004;
-/** A tile's scale when it starts filling in. */
-const START_SCALE = 0.92;
 /** Neighbouring clip proportions differ by this factor. */
 export const IMPORT_SKELETON_ASPECT_STEP = 1.4;
 /**
@@ -93,19 +91,14 @@ export function importSkeletonGrid(aspect: number): {
   return { cols, rows };
 }
 
-/** Opacity and scale `phase` ms into a tile's own loop. */
-function tilePose(phase: number): { opacity: number; scale: number } {
-  if (phase < IMPORT_SKELETON_TILE_IN_MS) {
-    const t = easeOutCubic(phase / IMPORT_SKELETON_TILE_IN_MS);
-    return { opacity: t, scale: START_SCALE + (1 - START_SCALE) * t };
-  }
-  if (phase < IMPORT_SKELETON_TILE_HOLD_MS) return { opacity: 1, scale: 1 };
+/** A tile's opacity `phase` ms into its own loop; tiles never change size. */
+function tileOpacity(phase: number): number {
+  if (phase < IMPORT_SKELETON_TILE_IN_MS)
+    return easeOutCubic(phase / IMPORT_SKELETON_TILE_IN_MS);
+  if (phase < IMPORT_SKELETON_TILE_HOLD_MS) return 1;
   const out = phase - IMPORT_SKELETON_TILE_HOLD_MS;
-  if (out >= IMPORT_SKELETON_TILE_OUT_MS) return { opacity: 0, scale: 1 };
-  return {
-    opacity: 1 - easeOutCubic(out / IMPORT_SKELETON_TILE_OUT_MS),
-    scale: 1,
-  };
+  if (out >= IMPORT_SKELETON_TILE_OUT_MS) return 0;
+  return 1 - easeOutCubic(out / IMPORT_SKELETON_TILE_OUT_MS);
 }
 
 /** Where in its loop a tile is, `delay` after the first: the phases a pose is taken at. */
@@ -126,32 +119,21 @@ const TILE_PHASES = [
  * One tile's samples over the intro (the first loop, nothing before its
  * delay) and the loop after it, whose wrap meets the intro's end exactly.
  */
-function tileSamples(
-  cell: { x: number; y: number; w: number; h: number },
-  delay: number,
-): CanvasAnimationSample[] {
+function tileSamples(delay: number): CanvasAnimationSample[] {
   const loop = IMPORT_SKELETON_LOOP_MS;
   const times = new Set<number>([0, loop, 2 * loop, delay]);
   for (const phase of TILE_PHASES) {
     times.add(delay + phase);
     times.add(loop + ((delay + phase) % loop));
   }
-  const cx = cell.x + cell.w / 2;
-  const cy = cell.y + cell.h / 2;
   return [...times]
     .filter((t) => t >= 0 && t <= 2 * loop)
     .sort((a, b) => a - b)
-    .map((timeMs) => {
-      const { opacity, scale } =
-        timeMs < delay
-          ? { opacity: 0, scale: START_SCALE }
-          : tilePose((timeMs - delay) % loop);
-      return {
-        timeMs,
-        transform: [scale, 0, 0, scale, cx * (1 - scale), cy * (1 - scale)],
-        opacity,
-      };
-    });
+    .map((timeMs) => ({
+      timeMs,
+      transform: still,
+      opacity: timeMs < delay ? 0 : tileOpacity((timeMs - delay) % loop),
+    }));
 }
 
 /**
@@ -205,7 +187,7 @@ function tiles(aspect: number, index: number): CanvasAnimationClip {
     space: 'world',
     bounds,
     clip: bounds,
-    primitives: cells.map((cell) => tile(cell, tileSamples(cell, cell.delay))),
+    primitives: cells.map((cell) => tile(cell, tileSamples(cell.delay))),
     // Still: every tile in place, nothing moving.
     reducedMotion: {
       primitives: cells.map((cell) =>
