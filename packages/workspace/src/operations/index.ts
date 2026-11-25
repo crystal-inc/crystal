@@ -86,6 +86,12 @@ export {
   type PlaceholderWriteOptions,
 } from '../import/placeholderImport';
 export {
+  IMPORTING_NAME_SUFFIX,
+  importedName,
+  importingName,
+  isImportingName,
+} from '../import/importingName';
+export {
   finalizeSourceImport,
   SourceImportValidationError,
   withTransientSourceImportScene,

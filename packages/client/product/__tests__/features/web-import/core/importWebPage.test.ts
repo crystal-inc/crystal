@@ -173,7 +173,8 @@ describe('importWebPage', () => {
       const graph = page.sceneGraph;
       await vi.waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
       const [frame] = graph.getRootIds();
-      expect(graph.getNode(frame!)!.name).toBe('example.com');
+      // Marked as importing for every reader, an agent included.
+      expect(graph.getNode(frame!)!.name).toBe('example.com (importing…)');
       // While the page is captured, the user moves the frame and works on.
       await doc.atomic('Move', () =>
         graph.updateComponent(frame!, 'transform', { x: 900, y: 40 }),
@@ -189,6 +190,7 @@ describe('importWebPage', () => {
         y: 40,
       });
       expect(graph.getNode(root!)!.components.appearance.visible).toBe(true);
+      expect(graph.getNode(root!)!.name).toBe('example.com');
       expect(doc.getPages()[0]!.name).toBe('Mine');
     } finally {
       await doc.destroy();
