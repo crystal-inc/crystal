@@ -401,7 +401,8 @@ none left; for what a capture still reports (an older capture, a track the
 browser could not shorten) the distance is taken out of the page before auto
 layout is inferred: at every level from the story up to the page, what starts
 below that band moves up, and the parent and plain frames spanning the band get
-shorter (a `min-height` that held the band open is lowered with them). It is
+shorter, the same rule applied to what each of those frames holds (a
+`min-height` that held the band open is lowered with them). It is
 all or nothing: content inside the band, a box that cannot be shortened (an
 image, an instance) or a turned level keeps the page as captured, with an
 `Interaction` warning.

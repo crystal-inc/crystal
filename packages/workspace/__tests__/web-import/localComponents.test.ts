@@ -232,7 +232,10 @@ it('lowers a pinned owner to one editable instance of its screens, beside the pa
 });
 
 /** The scene in a track inside a section, with siblings at every level. */
-function nestedScene(extra: Record<string, unknown>[] = []) {
+function nestedScene(
+  extra: Record<string, unknown>[] = [],
+  backgroundChildren: Record<string, unknown>[] = [],
+) {
   const captured = pinnedScene();
   if (captured.root.kind !== 'frame') throw new Error('fixture');
   const story = captured.root.children[0]!;
@@ -255,7 +258,7 @@ function nestedScene(extra: Record<string, unknown>[] = []) {
           kind: 'frame',
           name: 'section background',
           rect: { ...bounds, width: 900, y: 0, height: 2000 },
-          children: [],
+          children: backgroundChildren,
         },
       ],
     },
@@ -322,6 +325,61 @@ it('keeps the page as captured when content sits in the pinned distance', async 
     (node) => node.id === story.components.instance!.componentSetId,
   )!;
   expect(family.components.transform.y).toBe(780);
+});
+
+it('moves what a shortened frame spanning the distance holds below it', async () => {
+  const ir = await convertWebLayersToSourceIR(
+    nestedScene(
+      [],
+      [
+        { kind: 'rect', name: 'background top', rect: { ...bounds, y: 50 } },
+        { kind: 'rect', name: 'background note', rect: { ...bounds, y: 1950 } },
+        {
+          kind: 'frame',
+          name: 'background wrapper',
+          rect: { ...bounds, width: 900, y: 600, height: 1350 },
+          children: [
+            {
+              kind: 'rect',
+              name: 'wrapper note',
+              rect: { ...bounds, y: 1310, height: 40 },
+            },
+          ],
+        },
+      ],
+    ),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  const box = (name: string) => named(nodes, name).components.transform;
+  expect(box('section background').height).toBe(800);
+  expect(box('background top').y).toBe(50);
+  expect(box('background note').y).toBe(750);
+  // A frame nested in it spans the distance too, and is shortened in turn.
+  expect(box('background wrapper').height).toBe(150);
+  expect(box('wrapper note').y).toBe(110);
+  expect(
+    ir.warnings.filter((w) => w.reason.includes('Scroll distance')),
+  ).toEqual([]);
+});
+
+it('keeps the page as captured when a frame spanning the distance paints inside it', async () => {
+  const ir = await convertWebLayersToSourceIR(
+    nestedScene(
+      [],
+      [{ kind: 'rect', name: 'painted in band', rect: { ...bounds, y: 1000 } }],
+    ),
+    { inferAutoLayout: false },
+  );
+  const nodes = ir.pages[0]!.nodes;
+  const box = (name: string) => named(nodes, name).components.transform;
+  expect(box('track').height).toBe(1800);
+  expect(box('section background').height).toBe(2000);
+  expect(box('painted in band').y).toBe(1000);
+  expect(box('continuation').y).toBe(2600);
+  expect(
+    ir.warnings.some((w) => w.reason.includes('Scroll distance kept')),
+  ).toBe(true);
 });
 
 it('stacks the sets of scenes close together so they never overlap', async () => {
