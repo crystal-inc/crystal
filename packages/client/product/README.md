@@ -697,9 +697,8 @@ and rebuilt on the editor's side, so its user copy is unchanged.
 
 Import from web and Insert from the built-in browser open at once: a frame
 holds the page's place on the canvas (`core/operations/landing/holdImportPlace`,
-over the workspace's `beginPlaceholderImport`), named `<host> (importing…)` so
-an agent reading the document sees an import in progress, while the page is
-converted in the background, written hidden in slices, prepared off screen and
+over the workspace's `beginPlaceholderImport`), named after the page's host,
+while the page is converted in the background, written hidden in slices, prepared off screen and
 revealed in one frame where the frame then is.
 
 `ImportSkeletonOverlay` draws a loading veil over every such frame through

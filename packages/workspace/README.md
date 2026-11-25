@@ -357,24 +357,6 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
-## Imports that hold their place
-
-`beginPlaceholderImport` (`@repo/workspace/operations`) opens an import as one
-labelled action that adds an empty frame where the content will land, writes
-the content behind it in slices as a continuation of the same action, and on
-`reveal` puts each content root in its frame's place and removes the frames,
-so one undo takes the whole import back.
-
-The frame is a real node every reader sees — peers, the server, an agent
-reading the document as `.crystal` text — so its state rides on its name:
-while the import runs, every frame and every content root not yet revealed is
-named `<name> (importing…)` (`importingName`, `isImportingName`,
-`IMPORTING_NAME_SUFFIX`). The reveal names the content after its frame without
-the mark (`importedName`), keeping a name the user gave the frame meanwhile;
-`cancel` removes every marked node. `@repo/crystal-format`'s `applyPatch`
-refuses an agent's write into a marked node. An import interrupted by closing
-the app leaves its empty frame behind, still marked.
-
 ## Captured web pages
 
 Captured layout is verified against native geometry before being applied.
