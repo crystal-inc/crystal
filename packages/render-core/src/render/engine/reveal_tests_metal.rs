@@ -215,6 +215,10 @@ fn hidden_text_is_laid_out_ahead_of_its_reveal() {
     state.apply_edit_for_test(vec![frame(false), text], &[]);
     assert!(state.valid_cached_text(40).is_none());
     assert_eq!(state.staged_text.len(), 1);
+    let mut moved = frame(false);
+    moved.y = 1.;
+    state.apply_edit_for_test(vec![moved], &[]);
+    assert_eq!(state.staged_text.len(), 1, "a re-upserted hidden ancestor stages its text once");
     settle(&mut state);
     assert!(state.staged_text.is_empty());
     assert!(state.valid_cached_text(40).is_some(), "the layout waits in the retained cache");

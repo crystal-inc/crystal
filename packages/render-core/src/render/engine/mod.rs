@@ -462,7 +462,7 @@ pub struct RenderState {
     /// Hidden text nodes a scene delta added or changed, to lay out ahead of
     /// their reveal (`prelayout_staged_text`). Ids are checked when taken:
     /// one removed, revealed or already laid out is dropped.
-    staged_text: std::collections::VecDeque<u32>,
+    staged_text: text_nodes::StagedText,
     /// Authored content/geometry epoch, advanced by deltas and modifiers.
     /// Resource-driven grid changes and bake scale are separate hash inputs.
     content_epoch: u64,
@@ -785,7 +785,7 @@ impl RenderState {
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
             deferred_text_ids: std::collections::HashSet::new(),
-            staged_text: std::collections::VecDeque::new(),
+            staged_text: Default::default(),
             content_epoch: 0,
             content_hash_cache: staleness::ContentHashCache::default(),
             content_hash_recomputes_last: 0,
