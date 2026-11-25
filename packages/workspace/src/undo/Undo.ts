@@ -29,7 +29,6 @@ import {
   HISTORY_LIMIT,
   HistoryManager,
   type HeldHistoryAction,
-  type HistoryContinuation,
   type HistoryEntry,
   type HistoryEvent,
   type HistoryScope,
@@ -112,8 +111,6 @@ export type HistoryTransactionKind =
   | 'tracked'
   | 'history'
   | 'foreign'
-  /** A write continuing an action that already closed. */
-  | 'continuation'
   /** A write of an action held until it lands (see `holdAction`). */
   | 'held'
   | null;
@@ -142,7 +139,6 @@ export class Undo {
   readonly target: HistoryTarget;
   private readonly trackedOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
-  private readonly continuations = new Map<unknown, HistoryContinuation>();
   private readonly held = new Map<unknown, HeldHistoryAction>();
   /** Entity path key → how many holders keep it out of history. */
   private readonly excluded = new Map<string, number>();
@@ -211,36 +207,6 @@ export class Undo {
     });
     this.receipts.set(origin, receipt);
     return receipt;
-  }
-
-  /**
-   * Continue the action `actionOrigin` wrote, after it closed: transactions
-   * under `writeOrigin` are held for it and, on `commit`, joined to its undo
-   * entry. They never wait for or join another action.
-   */
-  continueAction(
-    actionOrigin: unknown,
-    writeOrigin: object,
-  ): HistoryContinuation {
-    if (this.continuations.has(writeOrigin))
-      throw new Error('This origin already continues an action');
-    const continuation = this.history.openContinuation(actionOrigin);
-    const release = () => this.continuations.delete(writeOrigin);
-    const owned: HistoryContinuation = {
-      record: (batch) => continuation.record(batch),
-      isLive: () => continuation.isLive(),
-      undone: () => continuation.undone(),
-      commit: () => {
-        release();
-        return continuation.commit();
-      },
-      discard: () => {
-        release();
-        continuation.discard();
-      },
-    };
-    this.continuations.set(writeOrigin, owned);
-    return owned;
   }
 
   /**
@@ -326,7 +292,6 @@ export class Undo {
   ): HistoryTransactionKind {
     const origin = transaction.origin;
     if (origin === this.history.origin) return 'history';
-    if (this.continuations.has(origin)) return 'continuation';
     if (this.held.has(origin)) return 'held';
     if (
       this.trackedOrigins.has(origin) ||
@@ -353,12 +318,6 @@ export class Undo {
     }
     if (kind === 'foreign') {
       this.history.recordForeign(batch);
-      return;
-    }
-    if (kind === 'continuation') {
-      const continuation = this.continuations.get(batch.origin);
-      if (continuation) continuation.record(batch);
-      else batch.retention?.release();
       return;
     }
     if (kind === 'held') {

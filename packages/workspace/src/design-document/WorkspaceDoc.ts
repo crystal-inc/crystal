@@ -432,27 +432,6 @@ export interface HeldAction {
   discard(): void;
 }
 
-/** See {@link WorkspaceDoc.continueAction}. */
-export interface ActionContinuation {
-  /** Write as the action, outside the action queue. */
-  write(fn: () => void): void;
-  /** Whether the action is still undoable, so a commit would join it. */
-  isLive(): boolean;
-  /**
-   * Whether the user undid the action. One that left history because newer
-   * entries trimmed it, or history was cleared, is not undone.
-   */
-  undone(): boolean;
-  /**
-   * Join what was written to the action's undo entry. False when the action
-   * is no longer undoable: the writes stand outside history, and after an
-   * undo taking them back is the caller's.
-   */
-  commit(): boolean;
-  /** End without joining: what was written stays, outside history. */
-  discard(): void;
-}
-
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
@@ -562,47 +541,6 @@ export class WorkspaceDoc {
       'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',
     );
   };
-
-  /**
-   * Carry on the action `actionOrigin` committed, in the background: writes
-   * through `write` are authored like the action's own, never wait behind
-   * other actions, and on `commit` join its undo entry, so one undo takes the
-   * action and everything continued back. Other actions landing meanwhile
-   * keep entries of their own.
-   */
-  continueAction(actionOrigin: LocalOrigin): ActionContinuation {
-    const writeOrigin: LocalOrigin = Object.freeze({
-      kind: 'local',
-      label: actionOrigin.label,
-      host: this,
-    });
-    const history = this.undo.continueAction(actionOrigin, writeOrigin);
-    const releaseGeometry = this.registerAuthoredGeometryOrigin(writeOrigin);
-    let open = true;
-    const close = () => {
-      if (!open) return;
-      open = false;
-      releaseGeometry();
-    };
-    return {
-      write: (fn) => {
-        if (!open) throw new Error('The continuation has ended');
-        if (this.compactDoc) this.compactDoc.transact(writeOrigin, fn);
-        else transact(this.ydoc, writeOrigin, fn);
-      },
-      isLive: () => open && history.isLive(),
-      undone: () => history.undone(),
-      commit: () => {
-        const joined = history.commit();
-        close();
-        return joined;
-      },
-      discard: () => {
-        history.discard();
-        close();
-      },
-    };
-  }
 
   /**
    * Write one action over time, in the background, that enters history only
@@ -2727,12 +2665,7 @@ export class WorkspaceDoc {
       // What undo may bring back stays collectable only once history lets go.
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
-        return (
-          kind === 'tracked' ||
-          kind === 'history' ||
-          kind === 'continuation' ||
-          kind === 'held'
-        );
+        return kind === 'tracked' || kind === 'history' || kind === 'held';
       },
       onError: (error) => undo.noteHistoryCaptureFailure(error),
     });
@@ -3047,12 +2980,7 @@ export class WorkspaceDoc {
         undo.recordHistoryBatch(batch, kindOf(transaction)),
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
-        return (
-          kind === 'tracked' ||
-          kind === 'history' ||
-          kind === 'continuation' ||
-          kind === 'held'
-        );
+        return kind === 'tracked' || kind === 'history' || kind === 'held';
       },
       onError: (error) => undo.noteHistoryCaptureFailure(error),
     });

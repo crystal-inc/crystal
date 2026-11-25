@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import type { SourceImportIR } from '@repo/engine/import';
 import { computeImageHash } from '@repo/shared';
@@ -122,11 +123,17 @@ describe('placeholder import', () => {
       y: 100,
     });
 
-    // One step takes the import back; the move before it has nothing left.
+    // The frame and its move were never undoable; the import is one step.
+    expect(doc.undo.history.undoDepth).toBe(1);
+    expect(doc.undo.peekUndoLabel()).toBe('Import web page');
     await doc.undo.undoAsync();
     expect(graph.getAllNodes().size).toBe(0);
     await doc.undo.redoAsync();
     expect(graph.getNode('page')!.components.appearance.visible).toBe(true);
+    expect(graph.getNode('page')!.components.transform).toMatchObject({
+      x: 700,
+      y: 40,
+    });
     expect(graph.getNode(frame!)).toBeUndefined();
     await doc.destroy();
   });
@@ -148,7 +155,6 @@ describe('placeholder import', () => {
     });
     job.reveal();
     expect(graph.getNode(frame!)).toBeUndefined();
-    await doc.undo.undoAsync();
     await doc.undo.undoAsync();
     expect(graph.getAllNodes().size).toBe(0);
     await doc.destroy();
@@ -186,9 +192,12 @@ describe('placeholder import', () => {
       // Ended: a later call neither writes nor throws.
       expect(job.reveal()).toBeNull();
       expect(() => job.cancel()).not.toThrow();
-      // What was written joined the import's one step.
+      // The content landed as the import's one step; the frames it could
+      // not remove stay as ordinary frames.
       await doc.undo.undoAsync();
-      expect(graph.getAllNodes().size).toBe(0);
+      expect([...graph.getAllNodes().keys()].sort()).toEqual(
+        [...job.placeholderIds()].sort(),
+      );
       await doc.destroy();
     },
   );
@@ -248,31 +257,87 @@ describe('placeholder import', () => {
     expect(job.abandoned()).toBe(true);
     job.cancel();
     expect(graph.getAllNodes().size).toBe(0);
-    // Undoing the delete brings back the empty frame, not a half import.
+    // Undo never brings the empty frame back: nothing of it is in history.
+    expect(doc.undo.history.undoDepth).toBe(0);
     await doc.undo.undoAsync();
-    expect([...graph.getAllNodes().keys()]).toEqual([frame]);
+    expect(graph.getAllNodes().size).toBe(0);
+    expect(doc.undo.history.redoDepth).toBe(0);
     await doc.destroy();
   });
 
-  it('is abandoned when undone mid-import; redo brings back only the frame', async () => {
+  it('keeps running through undo and redo of earlier actions while it loads', async () => {
     const { doc, page, graph } = await open();
+    const earlier = createNode('rect', {
+      transform: { x: -200, y: 0, width: 20, height: 20 },
+    });
+    await doc.atomic('Add', () => graph.addNode(earlier, null));
     const job = await begin(doc, page.id);
     const [frame] = job.placeholderIds();
-    let undone = false;
-    await expect(
-      place(
-        job,
-        slices(async () => {
-          if (undone) return;
-          undone = true;
+    expect(doc.undo.peekUndoLabel()).toBe('Add');
+    let turn = 0;
+    const stacks: string[] = [];
+    const note = () =>
+      stacks.push(
+        `${doc.undo.peekUndoLabel() ?? '-'}/${doc.undo.peekRedoLabel() ?? '-'}`,
+      );
+    await place(
+      job,
+      slices(async () => {
+        turn += 1;
+        if (turn === 3) {
+          // Cmd+Z undoes the user's own action, not the import.
           await doc.undo.undoAsync();
-        }),
-      ),
-    ).rejects.toBeInstanceOf(PlaceholderImportAbandoned);
-    job.cancel();
-    expect(graph.getAllNodes().size).toBe(0);
+          expect(graph.getNode(earlier.id)).toBeUndefined();
+          expect(graph.getNode(frame!)).toBeDefined();
+        }
+        if (turn >= 3) note();
+        if (turn === 40) {
+          await doc.undo.redoAsync();
+          note();
+        }
+      }),
+    );
+    // Nothing about the import reached either stack while it loaded.
+    expect(stacks.slice(0, 2)).toEqual(['-/Add', '-/Add']);
+    expect(stacks.at(-1)).toBe('Add/-');
+    expect(job.abandoned()).toBe(false);
+    job.reveal();
+    expect(graph.getNode(earlier.id)).toBeDefined();
+    expect(doc.undo.history.undoEntries().map((e) => e.label)).toEqual([
+      'Add',
+      'Import web page',
+    ]);
+    await doc.undo.undoAsync();
+    expect([...graph.getAllNodes().keys()]).toEqual([earlier.id]);
     await doc.undo.redoAsync();
-    expect([...graph.getAllNodes().keys()]).toEqual([frame]);
+    expect(graph.getNode('page')!.components.appearance.visible).toBe(true);
+    expect(graph.getNode(frame!)).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('shows a peer the frame at once, then the content in its place', async () => {
+    const { doc, page, graph } = await open();
+    // Peers follow Yjs updates; a compact document syncs through its server.
+    if (doc.backend !== 'yjs') return doc.destroy();
+    const peer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: crypto.randomUUID() },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    doc.ydoc.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin !== 'remote') Y.applyUpdate(peer.ydoc, update, 'remote');
+    });
+    const peerGraph = () => peer.getPage(page.id)!.sceneGraph;
+    const job = await begin(doc, page.id);
+    const [frame] = job.placeholderIds();
+    expect(peerGraph().getNode(frame!)).toBeDefined();
+    await place(job, slices());
+    job.reveal();
+    expect(peerGraph().getNode(frame!)).toBeUndefined();
+    expect(peerGraph().getNode('page')!.components.appearance.visible).toBe(
+      true,
+    );
+    expect(graph.getNode('page')).toBeDefined();
+    await peer.destroy();
     await doc.destroy();
   });
 

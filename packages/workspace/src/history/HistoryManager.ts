@@ -36,6 +36,10 @@
  * it. Another tracked writer's entries (typing) are left in place, and the
  * action's steps roll back to that writer's values in the same way.
  *
+ * A held action ({@link HistoryManager.holdAction}) is background work kept
+ * off both stacks until it lands as one new entry on top; an action open
+ * meanwhile sees its writes as another writer's.
+ *
  * Retention: a batch may carry store resources kept alive for a later undo
  * (removed content). They follow the action — an undone entry hands them to
  * its redo counterpart — and are released when it leaves history: trimmed
@@ -185,35 +189,6 @@ function releaseAll(retained: readonly HistoryRetention[]): void {
   for (const retention of retained) retention.release();
 }
 
-/** Where a continued action's entry went. */
-interface ContinuationState {
-  readonly origin: unknown;
-  /** `detached`: trimmed or cleared from history, never undone. */
-  fate: 'live' | 'undone' | 'detached';
-}
-
-/** See {@link HistoryManager.openContinuation}. */
-export interface HistoryContinuation {
-  /** Hold one transaction's steps for the action. */
-  record(batch: HistoryBatch): void;
-  /** Whether the action's entry is still undoable, so a commit would land. */
-  isLive(): boolean;
-  /**
-   * Whether the user undid the action (and has not redone it). An action
-   * that left history by trimming or clearing is not undone: it keeps
-   * running, and its continuation simply no longer joins an entry.
-   */
-  undone(): boolean;
-  /**
-   * Join the held steps to the action's entry. False when the entry is no
-   * longer undoable: nothing joined. Undone, what the continuation wrote is
-   * the caller's to take back; trimmed or cleared, it simply stands.
-   */
-  commit(): boolean;
-  /** Drop the held steps without joining them. */
-  discard(): void;
-}
-
 /** See {@link HistoryManager.holdAction}. */
 export interface HeldHistoryAction {
   /** Hold one transaction's steps for the action. */
@@ -231,7 +206,6 @@ export class HistoryManager {
   private redoStack: MutableEntry[] = [];
   private lastChange = 0;
   private scope: HistoryScope | null = null;
-  private readonly continuations = new Set<ContinuationState>();
   /** Collects the store's record of the writes an undo/redo is making. */
   private counterpart: MutableEntry | null = null;
   private readonly listeners = {
@@ -554,70 +528,6 @@ export class HistoryManager {
   }
 
   /**
-   * Writes an action makes after it closed, as work it carries on in the
-   * background. They are held aside and joined to the action's entry by
-   * `commit`, so one undo takes the action and its continuation back
-   * together; actions landing meanwhile keep entries of their own.
-   */
-  openContinuation(origin: unknown): HistoryContinuation {
-    const steps: HistoryStep[] = [];
-    const retained: HistoryRetention[] = [];
-    const ofOrigin = (stack: readonly MutableEntry[]) =>
-      stack.some((each) => each.origin === origin);
-    const state: ContinuationState = {
-      origin,
-      fate: ofOrigin(this.undoStack)
-        ? 'live'
-        : ofOrigin(this.redoStack)
-          ? 'undone'
-          : 'detached',
-    };
-    this.continuations.add(state);
-    let open = true;
-    const close = () => {
-      open = false;
-      this.continuations.delete(state);
-    };
-    const entry = () => {
-      if (state.fate !== 'live') return null;
-      const matches = this.undoStack.filter((each) => each.origin === origin);
-      return matches.length === 1 ? matches[0]! : null;
-    };
-    return {
-      record: (batch) => {
-        if (!open) {
-          batch.retention?.release();
-          return;
-        }
-        // An action open meanwhile sees these writes as another writer's.
-        this.observeForeign(batch.steps);
-        steps.push(...batch.steps);
-        if (batch.retention) retained.push(batch.retention);
-      },
-      isLive: () => open && entry() !== null,
-      undone: () => state.fate === 'undone',
-      commit: () => {
-        if (!open) return false;
-        close();
-        const target = entry();
-        if (!target) {
-          releaseAll(retained);
-          return false;
-        }
-        this.appendSteps(target, steps);
-        target.retained.push(...retained);
-        if (steps.length > 0) target.localOnly = false;
-        return true;
-      },
-      discard: () => {
-        if (!open) return;
-        close();
-        releaseAll(retained);
-      },
-    };
-  }
-
-  /**
    * An action written over time in the background that enters history only
    * when it lands: its writes are held aside (an action open meanwhile sees
    * them as another writer's), and `commit` pushes them as one entry on top
@@ -662,17 +572,6 @@ export class HistoryManager {
         releaseAll(retained);
       },
     };
-  }
-
-  /** An entry with `origin` left the undo stack: `undone` by an undo,
-   * `detached` by trimming or clearing; `live` when redo brings it back. */
-  private noteContinuationFate(
-    origin: unknown,
-    fate: ContinuationState['fate'],
-  ): void {
-    for (const state of this.continuations)
-      if (state.origin === origin && state.fate !== 'detached')
-        state.fate = fate;
   }
 
   // --- atomic actions ----------------------------------------------------
@@ -866,26 +765,18 @@ export class HistoryManager {
           // The entry is consumed either way; what it wrote stays recorded.
           counterpart.retained.unshift(...entry.retained);
           dead.push(counterpart);
-          if (kind === 'undo')
-            this.noteContinuationFate(entry.origin, 'detached');
           throw error;
         } finally {
           this.counterpart = null;
         }
         if (!entry.localOnly && !performed) {
           dead.push(entry, counterpart);
-          // Skipped, not undone: it left history like a trimmed entry.
-          if (kind === 'undo')
-            this.noteContinuationFate(entry.origin, 'detached');
           continue;
         }
         counterpart.localOnly = entry.localOnly;
         counterpart.retained.unshift(...entry.retained);
         to.push(counterpart);
-        if (kind === 'undo') {
-          this.lastChange = 0;
-          this.noteContinuationFate(entry.origin, 'undone');
-        } else this.noteContinuationFate(counterpart.origin, 'live');
+        if (kind === 'undo') this.lastChange = 0;
         this.emit('added', {
           entry: counterpart,
           origin: this,
@@ -1005,8 +896,6 @@ export class HistoryManager {
     this.undoStack = [];
     this.redoStack = [];
     for (const entry of entries) releaseAll(entry.retained.splice(0));
-    for (const state of this.continuations)
-      if (state.fate === 'live') state.fate = 'detached';
     if (this.scope) {
       for (const entry of this.scope.detachedRedo)
         releaseAll(entry.retained.splice(0));
@@ -1089,10 +978,7 @@ export class HistoryManager {
       0,
       this.undoStack.length - this.limit,
     );
-    for (const entry of removed) {
-      releaseAll(entry.retained.splice(0));
-      this.noteContinuationFate(entry.origin, 'detached');
-    }
+    for (const entry of removed) releaseAll(entry.retained.splice(0));
   }
 
   /** Whether a write is the open action's own (unlabelled writers of its). */

@@ -18,7 +18,8 @@ export const INSERT_FROM_BROWSER_LABEL = 'Insert from browser';
 
 /**
  * One captured page/element → the session's canvas page, at top level beside
- * the existing content, as one undo step. A frame holds its place at once
+ * the existing content, as one undo step once it shows. A frame, outside
+ * undo history, holds its place at once
  * (shown and zoomed to), the content lands hidden behind it and appears at
  * once wherever the frame is by then; then it is selected, if its page is
  * still the one shown. Validation runs before any write. Resolves to the

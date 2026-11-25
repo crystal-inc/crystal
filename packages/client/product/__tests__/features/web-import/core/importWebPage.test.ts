@@ -413,11 +413,11 @@ describe('a background web import that is given up', () => {
           new AbortController().signal,
         );
         const hold = opened.doc.holdOutboundForAtomic.bind(opened.doc);
-        // The first hold places the frame; the second opens the content
-        // write, and the account ends right after it starts.
+        // The frame is placed outside history, without a hold; the first
+        // hold opens the content write, and the account ends right after.
         opened.doc.holdOutboundForAtomic = () => {
           const release = hold();
-          if (++holds === 2) {
+          if (++holds === 1) {
             landing = true;
             queueMicrotask(() => lifetime.abort());
           }
