@@ -615,10 +615,13 @@ served module in dev; `startPagePreviewWorker.tauri.ts`), and WebKit drops what
 is posted to a module worker before its module has run, so the editor waits for
 its `started` before sending anything. A host whose workers cannot render (no
 WebGL2 `OffscreenCanvas`) stops forwarding updates and bakes the same pages
-on the editor's thread instead, one page per idle slice, from one snapshot per
-pass while the document holds still. A compact-backed document bakes that way
-from the start: its changes are batches a worker replica of Yjs updates could
-not follow. In the browser the worker is the module
+on the editor's thread instead — only while the editor is hidden, the rule the
+file card follows: rebuilding one copy of a 12k-node document blocks the thread
+for about a second, which no idle slice bounds. A pass renders every queued
+page from one copy and ends when the editor is shown again or the document
+moves; pages queued while it is on screen wait. A compact-backed document bakes
+that way from the start: its changes are batches a worker replica of Yjs
+updates could not follow. In the browser the worker is the module
 the build emits beside the app. `apps/native/__tests__/host/pagePreviewWorker.webkit.test.ts`
 runs the app's worker in WebKit, built and served, from a page on another
 origin, and `apps/web/__tests__/host/pagePreviewWorker.chromium.test.ts` the
