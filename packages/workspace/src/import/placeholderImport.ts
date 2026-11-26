@@ -25,6 +25,7 @@ import {
   createNode,
   type BaseNode,
 } from '@repo/engine/nodes';
+import { getWorldTransform } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { HeldAction, WorkspaceDoc } from '../design-document/WorkspaceDoc';
 import { addNodesOutsideHistory } from '../operations/addNodesOutsideHistory';
@@ -376,9 +377,16 @@ export async function beginPlaceholderImport(
 
   /** Place a root where its frame is, writing only what changed. */
   const moveToFrame = (rootId: string, placeholderId: string) => {
-    const root = graph.getNode(rootId)?.components.transform;
-    const frame = graph.getNode(placeholderId)?.components.transform;
-    if (!root || !frame || (root.x === frame.x && root.y === frame.y)) return;
+    const rootNode = graph.getNode(rootId);
+    const frameNode = graph.getNode(placeholderId);
+    if (!rootNode || !frameNode) return;
+    const root = rootNode.components.transform;
+    // A root outside its frame's container sits on the page: the world place.
+    const frame =
+      rootNode.parentId === frameNode.parentId
+        ? frameNode.components.transform
+        : getWorldTransform(graph, placeholderId);
+    if (root.x === frame.x && root.y === frame.y) return;
     graph.updateComponent(rootId, 'transform', { x: frame.x, y: frame.y });
   };
 
