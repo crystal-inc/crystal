@@ -4,7 +4,9 @@
  * to it at once, while a job (`importJobs`) reads the input in the background
  * and writes it in. Once the job has opened the file, its route shows its
  * loading surface until the content is in; a failure keeps the file and offers a retry with the same
- * input. Warnings are never shown, only counted (`import.warning`).
+ * input. Warnings are never shown, only counted (`import.warning`). A file the
+ * server created whose setup then failed (`CommittedWorkspaceError`) is
+ * opened and filled the same way, rather than left empty.
  */
 import type { ImportSource } from '@repo/api-contracts';
 import type { ImportWarning } from '@repo/engine/import';
@@ -18,6 +20,7 @@ import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import {
+  CommittedWorkspaceError,
   registerImportedWorkspace,
   type CommittedWorkspace,
   type RegisterImportedWorkspaceOptions,
@@ -97,6 +100,15 @@ export async function importIntoNewFile<Prepared>(
     now: deps.now,
     workspaceName: spec.workspaceName,
     populate: async () => {},
+  }).catch((error: unknown) => {
+    if (!(error instanceof CommittedWorkspaceError)) throw error;
+    // The job opens the file itself and reports what still fails there.
+    console.error('Import setup failed:', error);
+    return {
+      workspaceId: error.committed.origin.resource.id,
+      dispose: () => {},
+      committed: error.committed,
+    };
   });
   const ref = deps.reference(workspaceId);
   const hostedScope = deps.hosted?.runtime.scope;
