@@ -566,7 +566,8 @@ pub(super) const MAX_STAGED_TEXT_LAYOUTS_PER_FRAME: u32 = 16;
 /// retained cache, so the frames that reveal it find its paragraphs ready and
 /// index its painted extent exactly. Background work: only while no visible text
 /// is owed, only before the frame deadline, and at most
-/// `MAX_STAGED_TEXT_LAYOUTS_PER_FRAME`. Paint is prepared on reveal, as for any
+/// `MAX_STAGED_TEXT_LAYOUTS_PER_FRAME`, on frames rendered for other work: it never
+/// keeps the loop awake. Paint is prepared on reveal, as for any
 /// paragraph restored from the retained cache.
 pub(super) fn prelayout_staged_text(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
     if state.staged_text.is_empty() || !state.deferred_text_ids.is_empty() || now_ms() >= deadline_ms {
