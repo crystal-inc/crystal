@@ -1959,6 +1959,14 @@ fn drain_until_full(
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
         }
+        // A frame presented before the pool answers finds its images still pending.
+        while frames < max_frames && !control_state(control).cancel_requested {
+            let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
+            let slice = Duration::from_secs_f64(left_ms.clamp(0.0, 50.0) / 1000.0);
+            if slice.is_zero() || state.wait_for_image_preparation(slice) {
+                break;
+            }
+        }
     }
 }
 
