@@ -75,6 +75,26 @@ describe('insertNodeForestInSlices', () => {
     await sliced.doc.destroy();
   });
 
+  it('leaves out what lies under a node removed between slices', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    let yields = 0;
+    await insertNodeForestInSlices(graph, forest(), {
+      budgetMs: 0,
+      yield: async () => {
+        yields += 1;
+        // The user deletes a row, then the whole frame, while it lands.
+        if (yields === 30) graph.removeNode('row-0');
+        if (yields === 100) graph.removeNode('root');
+      },
+    });
+    expect(yields).toBeGreaterThan(100);
+    expect(graph.getAllNodes().size).toBe(0);
+    await doc.destroy();
+  });
+
   it('keeps a slice inside its budget with the commit that follows its adds', async () => {
     // A scene whose adds cost 1 ms each and whose batch then costs 0.5 ms per
     // node it added (the shadow rebuild, the transaction's observers).
@@ -83,6 +103,7 @@ describe('insertNodeForestInSlices', () => {
     const added: string[] = [];
     let inBatch = 0;
     const scene = {
+      getNode: (id: string) => (added.includes(id) ? {} : undefined),
       addNode: (node: BaseNode) => {
         added.push(node.id);
         inBatch += 1;
