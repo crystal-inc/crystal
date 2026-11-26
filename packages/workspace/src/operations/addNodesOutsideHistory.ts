@@ -18,7 +18,8 @@ export interface NodesOutsideHistory {
   /** Write as the user without an undo entry (to these nodes or around them). */
   write(fn: () => void): void;
   /**
-   * Remove those still present, outside history, and stop keeping them out.
+   * Remove those still present on any page, outside history, and stop
+   * keeping them out.
    * Only these nodes go: anything else inside them moves out first.
    */
   remove(): void;
@@ -55,7 +56,13 @@ export function addNodesOutsideHistory(
     write: (fn) => doc.writeOutsideHistory(fn),
     remove: () => {
       try {
-        doc.writeOutsideHistory(() => removeOwnedNodes(graph, new Set(ids)));
+        // Wherever they are now: a node can move to another page meanwhile.
+        const owned = new Set(ids);
+        doc.writeOutsideHistory(() => {
+          for (const { sceneGraph } of doc.getPages())
+            if (ids.some((id) => sceneGraph.getNode(id)))
+              removeOwnedNodes(sceneGraph, owned);
+        });
       } finally {
         for (const release of releases.splice(0)) release();
       }
