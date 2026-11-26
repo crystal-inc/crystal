@@ -291,7 +291,7 @@ async function captureContent(
       );
     pageHeight = clampToCap(
       collapsed?.total
-        ? Math.max(viewport.height, fullHeight - collapsed.total)
+        ? Math.max(viewport.height, Math.min(fullHeight, collapsed.height))
         : fullHeight,
     );
     let extraction = await extractPageLayers(host, {
