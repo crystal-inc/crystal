@@ -404,12 +404,12 @@ export class RenderCoreGraphBinding {
    * Partition one flushed frame for staged arrivals, before the systems run.
    * Returns the flags the systems and the serializer see.
    */
-  admitArrivals(dirty: DirtyFlags): DirtyFlags {
+  admitArrivals(dirty: DirtyFlags, stageNew = true): DirtyFlags {
     if (this.serializer === null) return dirty;
-    return this.staging.admit(dirty);
+    return this.staging.admit(dirty, stageNew);
   }
 
-  /** Show every staged arrival with the next push (an export, a capture). */
+  /** Show every finished landing with the next push (an export, a capture). */
   completeLandings(): void {
     this.staging.completeAll();
   }

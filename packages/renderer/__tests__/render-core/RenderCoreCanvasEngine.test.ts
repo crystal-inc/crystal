@@ -3473,10 +3473,7 @@ describe('RenderCoreCanvasEngine', () => {
       engine.systems.register(observe);
       engine.init(document.createElement('div'), sp.provider, makePresence());
       flushFrames(1);
-      const scope = engine.landings.beginLanding({
-        pageId: 'p1',
-        holdReveal: true,
-      });
+      const scope = engine.landings.beginLanding({ pageId: 'p1' });
       scope.claim([root.id]);
       graph.addNode(root, null);
       for (let i = 0; i < 3; i += 1)
@@ -3490,6 +3487,7 @@ describe('RenderCoreCanvasEngine', () => {
       flushFrames(1);
       expect(engine.landings.isStaged(root.id)).toBe(true);
       events.length = 0;
+      scope.end();
 
       void engine
         .getExportChannel()!
@@ -3498,7 +3496,54 @@ describe('RenderCoreCanvasEngine', () => {
       expect(engine.landings.isStaged(root.id)).toBe(false);
       expect(events.indexOf('systems')).toBeGreaterThanOrEqual(0);
       expect(events.indexOf('systems')).toBeLessThan(events.indexOf('delta'));
+      engine.destroy();
+    });
+
+    it('keeps a held landing off the canvas through an export', async () => {
+      const { core } = exportRecordingCore(FAKE_PNG);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const scope = engine.landings.beginLanding({
+        pageId: 'p1',
+        holdReveal: true,
+      });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      for (let i = 0; i < 3; i += 1)
+        graph.addNode(
+          createNode('rect', {
+            transform: { x: i, y: 0, width: 4, height: 4, rotation: 0 },
+          }),
+          root.id,
+        );
+      sp.fire();
+      flushFrames(1);
       scope.end();
+      let ready: boolean | null = null;
+      scope.ready.then((value) => (ready = value));
+      for (let i = 0; i < 20 && ready === null; i += 1) {
+        flushFrames(1);
+        await Promise.resolve();
+      }
+      expect(ready).toBe(true);
+
+      void engine
+        .getExportChannel()!
+        .exportNode(graph.getRootIds()[0]!, { format: 'png', scale: 1 });
+
+      // The writer reveals it with changes of its own; an export never does.
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      scope.release();
+      for (let i = 0; i < 5; i += 1) flushFrames(1);
+      expect(engine.landings.isStaged(root.id)).toBe(false);
+      expect(await scope.settled).toBe('revealed');
       engine.destroy();
     });
 
