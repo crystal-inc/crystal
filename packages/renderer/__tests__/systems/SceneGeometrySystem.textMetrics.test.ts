@@ -1087,7 +1087,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
       });
       return true;
     };
-    return { system, frame };
+    return { system, frame, state };
   }
 
   function addTextNodes(
@@ -1334,6 +1334,33 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     expect(system.getDiagnostics()).toEqual([]);
     expect(unsized()).toEqual([]);
     expect(system.hasDeferredWork()).toBe(false);
+  });
+
+  it('owes deferred text only to the nodes it was deferred for, and none while view-only', () => {
+    const graph = createStandaloneSceneGraph();
+    install(
+      constantProvider({
+        logicalSize: CANONICAL.logicalSize,
+        firstLine: CANONICAL.firstLine,
+      }),
+    );
+    const ids = addTextNodes(graph, 1200);
+    const { system, state } = frameLoop(graph);
+
+    expect(system.hasDeferredWork()).toBe(true);
+    expect(system.hasDeferredWorkFor(new Set(['unrelated']))).toBe(false);
+    expect(system.hasDeferredWorkFor(new Set(ids))).toBe(true);
+    Object.assign(state, { canProjectDerivedGeometry: () => false });
+    expect(system.hasDeferredWorkFor(new Set(ids))).toBe(false);
+
+    // The same for a tail deferred by an incremental projection.
+    const tailGraph = createStandaloneSceneGraph();
+    const tail = frameLoop(tailGraph);
+    const tailIds = addTextNodes(tailGraph, 200);
+    tail.frame();
+    expect(tail.system.hasDeferredWork()).toBe(true);
+    expect(tail.system.hasDeferredWorkFor(new Set(['unrelated']))).toBe(false);
+    expect(tail.system.hasDeferredWorkFor(new Set(tailIds))).toBe(true);
   });
 
   it('keeps settling a long tail whose budget goes to owed siblings outside the slice', () => {

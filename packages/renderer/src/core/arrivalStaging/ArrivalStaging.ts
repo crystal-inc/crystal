@@ -54,8 +54,8 @@ export interface ArrivalStagingHost {
   canAdmit(): boolean;
   getEditingNodeId(): string | null;
   isGestureActive(): boolean;
-  /** Whether scene geometry owes no deferred work (text measured over frames). */
-  isGeometrySettled(): boolean;
+  /** Whether scene geometry owes these nodes no deferred work (text measured over frames). */
+  isGeometrySettled(ids: ReadonlySet<string>): boolean;
   requestFrame(): void;
   /** Ids the systems must see as full updates on the next live frame. */
   markNodesDirty(ids: readonly string[]): void;
@@ -522,7 +522,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (this.frame <= landing.geometryFrame) return false;
     if (landing.pending.length > 0 || !this.emittedAll(landing)) return false;
     if (this.preparers.size > 0 && !landing.prepared) return false;
-    if (!this.host.isGeometrySettled()) {
+    if (!this.host.isGeometrySettled(landing.members)) {
       landing.waitFrames += 1;
       if (landing.waitFrames < LANDING_MAX_GEOMETRY_WAIT_FRAMES) return false;
     }

@@ -78,6 +78,25 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('waits only for deferred geometry owed to its own members', () => {
+    const graph = createStandaloneSceneGraph();
+    const owed = new Set(['unrelated-text']);
+    const harness = createStagingHarness(graph, {
+      threshold: 10,
+      host: {
+        isGeometrySettled: (ids?: ReadonlySet<string>) =>
+          ids !== undefined && ![...owed].some((id) => ids.has(id)),
+      },
+    });
+    const root = addSite(graph, 50);
+    harness.frame();
+    expect(harness.staging.isStaged(root)).toBe(true);
+
+    expect(harness.settle(40)).toBeLessThan(40);
+    expect(wireVisible(harness, root)).toBe(true);
+    harness.dispose();
+  });
+
   it('charges a slice only its share of the records a push encoded', () => {
     const msPerNode = (records: (sent: number) => number): number => {
       const graph = createStandaloneSceneGraph();
