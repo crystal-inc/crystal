@@ -422,7 +422,20 @@ impl RenderState {
         if let Some(screen) = screen {
             let reached = self.reveal_tiles(&revealed, &screen);
             if !reached.is_empty() {
-                let tiles = screen.tiles.into_iter().filter(|(tile, _)| reached.contains(tile));
+                let tiles: Vec<_> = screen
+                    .tiles
+                    .into_iter()
+                    .filter(|(tile, _)| reached.contains(tile))
+                    .map(|(tile, shown)| {
+                        let held = match shown {
+                            ShownPixels::Held(held) => held,
+                            ShownPixels::Older(sources) => self
+                                .compose_stand_in(&sources)
+                                .map_or(HeldPixels::Empty, HeldPixels::StandIn),
+                        };
+                        (tile, held)
+                    })
+                    .collect();
                 self.reveal_hold.hold(screen.factor, tiles);
             }
         }
@@ -498,15 +511,22 @@ fn revealed_roots(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
 struct ScreenSnapshot {
     factor: f32,
     range: crate::tiles::grid::TileRange,
-    tiles: Vec<(crate::tiles::grid::Tile, HeldPixels)>,
+    tiles: Vec<(crate::tiles::grid::Tile, ShownPixels)>,
+}
+
+/// What a tile on screen shows: held as is, or older tiles composed into a
+/// stand-in only once the reveal is known to reach it.
+enum ShownPixels {
+    Held(HeldPixels),
+    Older(Vec<(skia_safe::Rect, Option<skia_safe::Image>)>),
 }
 
 impl RenderState {
     /// The pixels every tile on screen shows now (`reveal_hold`): a tile baked
     /// at the current factor its texture, one still drawn from older factors
-    /// (a zoom settle) those stretched into one image, and an empty one
-    /// nothing. Snapshots are copy-on-write: only a tile that re-bakes before
-    /// release pays for a second texture.
+    /// (a zoom settle) those older tiles, and an empty one nothing. Snapshots
+    /// are copy-on-write: only a tile that re-bakes before release pays for a
+    /// second texture.
     fn screen_for_reveal(&mut self) -> ScreenSnapshot {
         let vp = self.bake_viewport();
         let factor = vp.factor();
@@ -524,15 +544,16 @@ impl RenderState {
                     .bake_factors
                     .get(&tile)
                     .is_some_and(|&baked| (baked - factor).abs() <= 1e-3);
-                let held = if current {
-                    self.textures
-                        .get_mut(tile)
-                        .map_or(HeldPixels::Empty, |surface| HeldPixels::Tile(surface.image_snapshot()))
+                let shown = if current {
+                    ShownPixels::Held(
+                        self.textures
+                            .get_mut(tile)
+                            .map_or(HeldPixels::Empty, |surface| HeldPixels::Tile(surface.image_snapshot())),
+                    )
                 } else {
-                    self.stretched_older_tiles(tile, factor, &older)
-                        .map_or(HeldPixels::Empty, HeldPixels::StandIn)
+                    ShownPixels::Older(self.older_tiles_under(tile, factor, &older))
                 };
-                (tile, held)
+                (tile, shown)
             })
             .collect();
         ScreenSnapshot { factor, range: visible, tiles }
@@ -540,9 +561,14 @@ impl RenderState {
 
     /// What `blit_visible` draws over `tile` at `factor` from older bake
     /// factors (live textures, then retained generations), one source per
-    /// region, composed at the tile's own resolution; `None` when none reaches it.
-    fn stretched_older_tiles(&mut self, tile: crate::tiles::grid::Tile, factor: f32, older: &[f32]) -> Option<skia_safe::Image> {
-        use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles, TILE_SIZE};
+    /// region in the tile's own space, newest first.
+    fn older_tiles_under(
+        &mut self,
+        tile: crate::tiles::grid::Tile,
+        factor: f32,
+        older: &[f32],
+    ) -> Vec<(skia_safe::Rect, Option<skia_safe::Image>)> {
+        use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles};
         let world = tile_baked_world_rect(tile, factor);
         let local = |source: crate::tiles::grid::Tile, source_factor: f32| {
             let rect = tile_baked_world_rect(source, source_factor);
@@ -570,10 +596,19 @@ impl RenderState {
                 }
             }
         }
+        sources
+    }
+
+    /// `sources` stretched into one image at the tile's own resolution; `None`
+    /// when none reaches it.
+    fn compose_stand_in(
+        &mut self,
+        sources: &[(skia_safe::Rect, Option<skia_safe::Image>)],
+    ) -> Option<skia_safe::Image> {
         if !sources.iter().any(|(_, image)| image.is_some()) {
             return None;
         }
-        let size = TILE_SIZE as i32;
+        let size = crate::tiles::grid::TILE_SIZE as i32;
         let mut surface = super::alloc_render_target(&mut self.ctx, size, size)?;
         let canvas = surface.canvas();
         canvas.clear(skia_safe::Color::TRANSPARENT);
