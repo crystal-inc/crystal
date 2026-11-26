@@ -81,7 +81,6 @@ export function useMainCanvasSession() {
       });
     } else {
       // Compatibility Main ports may still hold another document's camera/selection.
-      // A canvas with no remembered camera opens on the world origin.
       releaseCenter = centerOriginInView(session.binding.state);
       session.binding.state.selection.getState().clearSelection();
     }

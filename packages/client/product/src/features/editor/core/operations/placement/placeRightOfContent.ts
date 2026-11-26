@@ -3,11 +3,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 
 export const PLACE_RIGHT_GAP = 100;
 
-/**
- * Where new top-level content goes so it never covers what is already on the
- * page. On an empty page content of a known `size` is centred on the origin,
- * where a new canvas looks first; without a size it starts at the origin.
- */
+/** Beside existing content; on an empty page, centred on the origin. */
 export function placeRightOfContent(
   graph: SceneGraphLike,
   size?: { width: number; height: number },
