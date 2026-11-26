@@ -10,6 +10,7 @@ import type {
 } from '../../../src/core/arrivalStaging/types';
 import { LANDING_BUDGET_MS } from '../../../src/core/arrivalStaging/ArrivalStaging';
 import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
+import { applyDeltaV2ToPool } from '../../render-core/delta/_deltaDecodeV2';
 import { createStagingHarness, type StagingHarness } from './_stagingHarness';
 
 function frame(x = 0, width = 400, height = 300): BaseNode {
@@ -557,6 +558,26 @@ describe('ArrivalStaging', () => {
       expect(harness.staging.isStaged(root)).toBe(true);
       harness.settle();
       expect(wireVisible(harness, root)).toBe(true);
+      harness.dispose();
+    });
+
+    it('reveals members a bulk sent before their geometry with that geometry', () => {
+      const graph = createStandaloneSceneGraph();
+      const owner = geometryOwner(graph, 3);
+      const harness = createStagingHarness(graph, {
+        threshold: 10,
+        host: { getGeometry: () => owner.port },
+      });
+      const root = addSite(graph, 50);
+      harness.frame();
+      // A re-seed (a restored context) mid-landing: members go out as they are.
+      applyDeltaV2ToPool(harness.pool, harness.serializer.serializeBulk());
+      harness.settle();
+      expect(wireVisible(harness, root)).toBe(true);
+      for (const id of graph.getChildIds(root)) {
+        const shape = harness.pool.get(harness.serializer.internedId(id)!)!;
+        expect(shape.x).toBe(graph.getNode(id)!.components.transform.x);
+      }
       harness.dispose();
     });
 
