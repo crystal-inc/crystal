@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '../../src/testing';
 import { OutboundHold } from '../../src/atomic/OutboundHold';
+import { createDurabilityRig } from '../persistence/_durabilityRig';
 
 describe('Yjs outbound hold of an atomic action', () => {
   it('is held for the whole action and released once on commit', async () => {
@@ -46,6 +47,36 @@ describe('Yjs outbound hold of an atomic action', () => {
     expect(doc.outboundHeld).toBe(false);
     expect(releases).toBe(1);
     await doc.destroy();
+  });
+
+  it('is released when the action fails after an await', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'outbound-hold-async-throw',
+    });
+    await expect(
+      doc.atomic('Action', async () => {
+        doc.renamePage(doc.getPages()[0]!.id, 'Renamed');
+        await Promise.resolve();
+        throw new Error('fail');
+      }),
+    ).rejects.toThrow();
+    expect(doc.outboundHeld).toBe(false);
+    await doc.destroy();
+  });
+
+  it('is released on disk when finishing the committed action throws', async () => {
+    const rig = createDurabilityRig();
+    const doc = await rig.open();
+    doc.undo.commitAtomicScope = () => {
+      throw new Error('history failed');
+    };
+    await expect(
+      doc.atomic('Action', () =>
+        doc.renamePage(doc.getPages()[0]!.id, 'Renamed'),
+      ),
+    ).rejects.toThrow();
+    expect(doc.outboundHeld).toBe(false);
+    await rig.destroy();
   });
 
   it('nests, releases idempotently and runs every listener despite a throw', () => {
