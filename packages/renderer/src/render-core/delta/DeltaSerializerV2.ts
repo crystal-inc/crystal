@@ -181,6 +181,7 @@ export class DeltaSerializerV2 {
       node.components.children?.flexLayout === undefined &&
       this.registry.isEmitted(node.id) &&
       this.registry.parentOf.get(node.id) === null &&
+      !this.revealing.has(node.id) &&
       !this.overlayWasActive &&
       !overlayActive(this.localScene)
     );
@@ -282,6 +283,8 @@ export class DeltaSerializerV2 {
   private stagedArrivals: StagedArrivalWire | null = null;
   /** Ids this push shows only because their landing revealed. */
   private revealOnly: ReadonlySet<string> = EMPTY_REVEAL;
+  /** Everything this push reveals: sent as UPSERT, since POSITION keeps the staged VISIBLE=false. */
+  private revealing: ReadonlySet<string> = EMPTY_REVEAL;
 
   /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
   private readonly unsubscribeOverlay: () => void;
@@ -1378,6 +1381,7 @@ export class DeltaSerializerV2 {
       changedIds = this.withoutWithheld(incoming);
       // Shown as they are on the wire: nothing that depends on them changed.
       this.revealOnly = new Set(revealed.filter((id) => !incoming.has(id)));
+      this.revealing = revealed.length === 0 ? EMPTY_REVEAL : new Set(revealed);
     }
     const owed = this.pendingInstanceTextIds();
     let changed = changedIds;
@@ -1413,6 +1417,7 @@ export class DeltaSerializerV2 {
       throw error;
     } finally {
       this.positionWitness = undefined;
+      this.revealing = EMPTY_REVEAL;
       this.collectingDeferred = null;
     }
   }
@@ -1464,6 +1469,7 @@ export class DeltaSerializerV2 {
       const allowRootPositions =
         this.positionWitness !== undefined &&
         !this.positionWitness.tokens &&
+        this.revealing.size === 0 &&
         this.overlayPrevCarriable &&
         this.overlaySourceVersion === sourceVersion &&
         structure.ghosts === 0 &&
