@@ -3,7 +3,13 @@
 //! a capture session, so the import can fail at once instead of after a file
 //! and its placeholder were made. Nothing is sent to the page's server; the
 //! only traffic is the DNS query the capture would make anyway.
-use std::{ffi::CString, time::Duration};
+use std::{
+    ffi::{CString, c_void},
+    time::Duration,
+};
+
+use objc2::rc::Retained;
+use objc2_foundation::{NSArray, NSDictionary, NSString, NSURL};
 
 /// The longest a lookup may hold the import back. A slower answer is
 /// `Unknown`, and the import goes ahead as if nothing had been asked.
@@ -67,6 +73,54 @@ fn classify(code: libc::c_int) -> HostLookup {
     }
 }
 
+/// A proxy may resolve names this device cannot, so a denied name only counts
+/// when `url` reaches the network directly; the capture decides otherwise.
+fn behind_proxy(answer: HostLookup, proxied: impl FnOnce() -> bool) -> HostLookup {
+    match answer {
+        HostLookup::Unresolvable if proxied() => HostLookup::Unknown,
+        answer => answer,
+    }
+}
+
+#[link(name = "CFNetwork", kind = "framework")]
+unsafe extern "C" {
+    fn CFNetworkCopySystemProxySettings() -> *mut c_void;
+    fn CFNetworkCopyProxiesForURL(url: *const c_void, settings: *const c_void) -> *mut c_void;
+    static kCFProxyTypeKey: *const c_void;
+    static kCFProxyTypeNone: *const c_void;
+}
+
+/// Whether the system proxy settings (manual, PAC or auto-discovery) send
+/// `url` anywhere but straight to its host. Unreadable settings count as none.
+fn system_proxy_for(url: &str) -> bool {
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+        return false;
+    };
+    // SAFETY: both Copy functions return +1 CF objects (or null), toll-free
+    // bridged to the Foundation types they are adopted as; the keys are constants.
+    unsafe {
+        let Some(settings) =
+            Retained::from_raw(CFNetworkCopySystemProxySettings() as *mut NSDictionary)
+        else {
+            return false;
+        };
+        let Some(proxies) = Retained::from_raw(CFNetworkCopyProxiesForURL(
+            Retained::as_ptr(&url).cast(),
+            Retained::as_ptr(&settings).cast(),
+        ) as *mut NSArray<NSDictionary>) else {
+            return false;
+        };
+        let type_key = &*(kCFProxyTypeKey as *const NSString);
+        let none = &*(kCFProxyTypeNone as *const NSString);
+        proxies.iter().any(|proxy| {
+            proxy
+                .objectForKey(type_key)
+                .and_then(|kind| kind.downcast::<NSString>().ok())
+                .is_some_and(|kind| !kind.isEqualToString(none))
+        })
+    }
+}
+
 /// `url`'s host, looked up within [`LOOKUP_BOUND`].
 pub(super) async fn lookup(url: &str) -> HostLookup {
     let name = match lookup_name(url) {
@@ -74,7 +128,10 @@ pub(super) async fn lookup(url: &str) -> HostLookup {
         Ok(None) => return HostLookup::Resolves,
         Err(()) => return HostLookup::Unknown,
     };
-    let task = tokio::task::spawn_blocking(move || resolve(&name));
+    let url = url.to_owned();
+    let task = tokio::task::spawn_blocking(move || {
+        behind_proxy(resolve(&name), || system_proxy_for(&url))
+    });
     match tokio::time::timeout(LOOKUP_BOUND, task).await {
         Ok(Ok(answer)) => answer,
         // The blocking lookup ends on its own, bounded by the resolver.
@@ -93,6 +150,33 @@ mod tests {
         assert_eq!(classify(libc::EAI_NODATA), HostLookup::Unresolvable);
         assert_eq!(classify(libc::EAI_AGAIN), HostLookup::Unknown);
         assert_eq!(classify(libc::EAI_FAIL), HostLookup::Unknown);
+    }
+
+    #[test]
+    fn a_proxied_url_leaves_a_denied_name_to_the_capture() {
+        assert_eq!(
+            behind_proxy(HostLookup::Unresolvable, || true),
+            HostLookup::Unknown
+        );
+        assert_eq!(
+            behind_proxy(HostLookup::Unresolvable, || false),
+            HostLookup::Unresolvable
+        );
+        assert_eq!(
+            behind_proxy(HostLookup::Resolves, || unreachable!()),
+            HostLookup::Resolves
+        );
+        assert_eq!(
+            behind_proxy(HostLookup::Unknown, || unreachable!()),
+            HostLookup::Unknown
+        );
+    }
+
+    #[test]
+    fn the_system_proxy_check_reads_this_machine_without_failing() {
+        assert!(!system_proxy_for("not a url"));
+        // The answer depends on this Mac's settings; reading them must not crash.
+        let _ = system_proxy_for("https://crystal-probe.invalid/");
     }
 
     #[test]
