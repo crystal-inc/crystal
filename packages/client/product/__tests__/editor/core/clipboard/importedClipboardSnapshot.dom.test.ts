@@ -255,50 +255,31 @@ it.each([false, true])(
     expect(instance.components.instance).toMatchObject({
       componentSetId: family.id,
       variantId: variants[0]!.id,
-      interactiveVariants: true,
     });
+    // An import creates no behavior, so the scene does not switch variants.
+    expect(instance.components.instance!.interactiveVariants).toBeUndefined();
     expect(family.components.componentSet!.defaultVariantId).toBe(
       variants[0]!.id,
     );
     expect(variants).toHaveLength(2);
     expect(website.components.transform).toMatchObject({
       width: 900,
-      height: 3000,
+      // The scene's pinned scroll distance (1200) is taken out of the page.
+      height: 1800,
     });
-    // Component-set chrome derives an outer inset during placement. The first
-    // editable scene keeps its captured world offset beside the website.
+    // The set stands 160 beside the website; its first scene sits inside its inset.
     expect(
       family.components.transform.x +
         variants[0]!.components.transform.x -
         website.components.transform.x,
-    ).toBe(1060);
+    ).toBe(1080);
     const sourceIds = new Set(ir.pages[0]!.nodes.map((node) => node.id));
     const pastedNodes = roots.flatMap((root) => [
       root,
       ...target.graph.getDescendants(root.id),
     ]);
     expect(pastedNodes.every((node) => !sourceIds.has(node.id))).toBe(true);
-    const sceneBehavior = instance.components.behavior!.entries.find(
-      (entry) => entry.title === 'Imported scroll scene',
-    )!;
-    const originalBehavior = ir.pages[0]!.nodes.find(
-      (node) => node.components.instance,
-    )!.components.behavior!.entries.find(
-      (entry) => entry.title === 'Imported scroll scene',
-    )!;
-    expect(sceneBehavior.js).toBe(originalBehavior.js);
-    expect(sceneBehavior.nodeRefs).toMatchObject({
-      variant0: variants[0]!.id,
-      variant1: variants[1]!.id,
-      control0: target.graph.getChildren(variants[0]!.id)[1]!.id,
-      control1: target.graph.getChildren(variants[1]!.id)[1]!.id,
-    });
-    for (const node of pastedNodes)
-      for (const behavior of node.components.behavior?.entries ?? [])
-        for (const referencedId of Object.values(behavior.nodeRefs ?? {})) {
-          expect(target.graph.getNode(referencedId)).toBeDefined();
-          expect(sourceIds.has(referencedId)).toBe(false);
-        }
+    expect(pastedNodes.every((node) => !node.components.behavior)).toBe(true);
     expect(() =>
       parseNativeSceneSnapshot(
         encodeNativeSceneSnapshot(target.graph, target.graph.getRootIds()),
@@ -316,7 +297,8 @@ it.each([false, true])(
     expect(exported.ok).toBe(true);
     if (!exported.ok) throw new Error(exported.error.kind);
     expect(exported.html).toContain('Editable scene content 1');
-    expect(exported.html).toContain('Edited second scene');
+    // Only the instance's own variant is exported: an import makes no variant switch.
+    expect(exported.html).not.toContain('Edited second scene');
     expect([...target.state.getSelection().targets.values()]).toEqual([
       nodeSceneTarget(website.id),
     ]);
