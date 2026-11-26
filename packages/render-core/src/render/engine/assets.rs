@@ -621,7 +621,6 @@ impl RenderState {
     }
 
     /// Block until no image preparation is running (bounded by `timeout`).
-    /// For tests that assert what a frame shows once its images are prepared.
     pub(crate) fn wait_for_image_preparation(&mut self, timeout: std::time::Duration) -> bool {
         self.raster_prep.wait_idle(timeout)
     }

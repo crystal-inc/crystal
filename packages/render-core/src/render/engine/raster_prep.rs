@@ -296,6 +296,10 @@ impl RasterPrep {
 
     fn collect(&mut self) {
         let finished = self.pool.finished();
+        self.take(finished);
+    }
+
+    fn take(&mut self, finished: Vec<(u32, Done)>) {
         if finished.is_empty() {
             return;
         }
@@ -342,18 +346,20 @@ impl RasterPrep {
         self.failed.get(&asset).is_some_and(|reg| Arc::ptr_eq(reg, registration))
     }
 
-    /// Wait until nothing is in flight, or `timeout` passes.
+    /// Block on the pool until nothing is in flight, or `timeout` passes.
     pub(crate) fn wait_idle(&mut self, timeout: std::time::Duration) -> bool {
-        let start = std::time::Instant::now();
+        let deadline = std::time::Instant::now() + timeout;
         loop {
             self.collect();
             if self.in_flight.is_empty() {
                 return true;
             }
-            if start.elapsed() >= timeout {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
                 return false;
             }
-            std::thread::sleep(std::time::Duration::from_micros(200));
+            let arrived = self.pool.wait(left);
+            self.take(arrived);
         }
     }
 
@@ -500,6 +506,14 @@ mod pool {
         pub(super) fn finished(&mut self) -> Vec<(u32, Done)> {
             self.results.try_iter().collect()
         }
+
+        /// Block until a result arrives (or `timeout`), then take every one waiting.
+        pub(super) fn wait(&mut self, timeout: std::time::Duration) -> Vec<(u32, Done)> {
+            match self.results.recv_timeout(timeout) {
+                Ok(first) => std::iter::once(first).chain(self.results.try_iter()).collect(),
+                Err(_) => Vec::new(),
+            }
+        }
     }
 }
 
@@ -517,6 +531,9 @@ mod pool {
             Err(job)
         }
         pub(super) fn finished(&mut self) -> Vec<(u32, Done)> {
+            Vec::new()
+        }
+        pub(super) fn wait(&mut self, _: std::time::Duration) -> Vec<(u32, Done)> {
             Vec::new()
         }
     }
