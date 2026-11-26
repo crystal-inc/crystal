@@ -80,6 +80,8 @@ export interface LandingPort {
   subscribe(listener: (progress: LandingProgress) => void): () => void;
   /** The landings in flight now. */
   current(): readonly LandingProgress[];
+  /** Changes whenever the staged set gains or loses a landing. */
+  revision(): number;
 }
 
 /** What systems, interactions and chrome read: one predicate, one answer. */
