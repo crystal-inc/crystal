@@ -468,6 +468,27 @@ it.each([
   expect(scene && scene.activeEnd - scene.start).toBe(1200);
 });
 
+it('keeps the distance of a story left without states by the state bound', async () => {
+  // Each story takes two states; the thirteenth finds the 24-state bound spent.
+  const stories = Array.from(
+    { length: 13 },
+    (_, index) =>
+      `<section class="story"><div class="stage"><h1>Story ${index}</h1></div></section>`,
+  ).join('');
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1200px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style>${stories}<footer>Normal continuation</footer>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(
+    nodes(result.layerTree.root).filter(
+      (node) => node.interaction?.scrollScene,
+    ),
+  ).toHaveLength(12);
+  expect(result.layerTree.root.rect.height).toBe(12 * 600 + 1200 + 600);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+}, 60_000);
+
 it('gives a story its track back when collapsing it outlives its step', async () => {
   const page = await openPage(storyAfter(0));
   pages.push(page);
