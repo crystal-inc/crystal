@@ -498,3 +498,14 @@ it('truncates a collapsed page at the cap rather than below it', async () => {
   expect(result.layerTree.root.rect.height).toBe(4000);
   expect(truncated(result.warnings)).toBe(true);
 });
+
+it('keeps what follows a collapsed story whose ancestor holds the page tall', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.wrap{height:3000px}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><div class="wrap"><main class="story"><div class="stage"><h1>Initial view</h1></div></main></div><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(3600);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(truncated(result.warnings)).toBe(false);
+});

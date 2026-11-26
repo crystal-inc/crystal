@@ -6,6 +6,8 @@ export interface CollapsedScrollTracks {
   /** Removed px per story owner's source key. */
   readonly removed: ReadonlyMap<number, number>;
   readonly total: number;
+  /** The document's height once collapsed; 0 when nothing was. */
+  readonly height: number;
 }
 
 /**
@@ -21,11 +23,12 @@ export interface CollapsedScrollTracks {
 export function collapseScrollTracksInPage(input: {
   stateKey: string;
   ranges: { rootKey: string; travel: number }[];
-}): { rootKey: string; removed: number }[] {
+}): { tracks: { rootKey: string; removed: number }[]; height: number } {
   const state = globalThis as unknown as Record<string, unknown>;
   const restores: (() => void)[] = [];
   state[`${input.stateKey}_collapsedTracks`] = restores;
   const out: { rootKey: string; removed: number }[] = [];
+  const collapsedTracks: HTMLElement[] = [];
   const visible = (color: string) =>
     color !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(color);
   const paints = (el: Element): boolean => {
@@ -117,9 +120,32 @@ export function collapseScrollTracksInPage(input: {
       continue;
     }
     restores.push(restore);
+    collapsedTracks.push(track);
     out.push({ rootKey, removed });
   }
-  return out;
+  // An ancestor can keep the document tall: measure it, without the empty
+  // overflow a shortened track leaves in its band.
+  let height = 0;
+  if (out.length) {
+    const clipped = collapsedTracks.map((track) => {
+      const saved = [
+        track.style.getPropertyValue('overflow-y'),
+        track.style.getPropertyPriority('overflow-y'),
+      ] as const;
+      track.style.setProperty('overflow-y', 'clip', 'important');
+      return () =>
+        saved[0]
+          ? track.style.setProperty('overflow-y', saved[0], saved[1])
+          : track.style.removeProperty('overflow-y');
+    });
+    height = Math.max(
+      innerHeight,
+      document.documentElement.scrollHeight,
+      document.body?.scrollHeight ?? 0,
+    );
+    for (const unclip of clipped) unclip();
+  }
+  return { tracks: out, height };
 }
 
 /** Undo `collapseScrollTracksInPage`; idempotent. Self-contained. */
@@ -145,7 +171,7 @@ export async function collapseScrollTracks(
         : [],
     ),
   );
-  if (!byRoot.size) return { removed: new Map(), total: 0 };
+  if (!byRoot.size) return { removed: new Map(), total: 0, height: 0 };
   started?.();
   const collapsed = await host.evaluate(collapseScrollTracksInPage, {
     stateKey,
@@ -156,9 +182,9 @@ export async function collapseScrollTracks(
   });
   const removed = new Map<number, number>();
   let total = 0;
-  for (const { rootKey, removed: px } of collapsed) {
+  for (const { rootKey, removed: px } of collapsed.tracks) {
     removed.set(byRoot.get(rootKey)!.ownerSourceKey!, px);
     total += px;
   }
-  return { removed, total };
+  return { removed, total, height: collapsed.height };
 }
