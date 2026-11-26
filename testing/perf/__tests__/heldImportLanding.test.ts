@@ -87,6 +87,7 @@ describe('held import landing', () => {
       holdReveal: true,
     });
     expect(landing.inert).toBe(false);
+    landing.claim(job.contentRootIds());
     await job.write(slices);
     job.align();
     landing.end();
