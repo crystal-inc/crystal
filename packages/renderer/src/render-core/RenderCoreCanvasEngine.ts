@@ -202,6 +202,9 @@ export function liveRenderBudgetMs(elapsedMs: number): number {
  */
 const SETTLE_MAX_FRAMES = 240;
 
+/** A drive that hands the serializer no graph changes of its own. */
+const EMPTY_IDS: ReadonlySet<string> = new Set();
+
 /**
  * Render-on-demand engine shell that drives `@repo/render-core` (Skia/Rust/WASM)
  * as the live renderer.
@@ -342,9 +345,10 @@ export class RenderCoreCanvasEngine {
       page === this.context?.state.getActivePageId();
     try {
       if (!core?.awaitPresentedScene || !current()) return false;
-      if (!(await this.settleToFullApplied()) || !current()) return false;
+      const present = () => this.settlePresented(SETTLE_MAX_FRAMES);
+      if (!(await this.settleApplied(present)) || !current()) return false;
       await this.graphBinding.awaitPendingResourcePushes();
-      if (!(await this.settleToFullApplied()) || !current()) return false;
+      if (!(await this.settleApplied(present)) || !current()) return false;
       const receipt = await core.awaitPresentedScene(signal);
       return receipt !== null && current();
     } finally {
@@ -1272,6 +1276,26 @@ export class RenderCoreCanvasEngine {
     return false;
   }
 
+  /**
+   * Drain what the live loop has pushed, for a presentation receipt: it
+   * projects, admits, lands and measures nothing of its own.
+   */
+  private settlePresented(maxFrames: number): boolean {
+    if (!this.core || !this.graphBinding.isReady() || !this.context)
+      return false;
+    if (this.core.isContextLost()) return false;
+    let now = performance.now();
+    for (let i = 0; i < maxFrames; i++) {
+      this.graphBinding.completeSceneStream();
+      const { code } = this.pushAndRender(now, EMPTY_IDS);
+      now += RENDER_BUDGET_MS;
+      if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
+        return true;
+      if (code < 0) return false;
+    }
+    return false;
+  }
+
   /** Whether projection still owes text it will measure on later frames. */
   private owesGeometry(): boolean {
     if (this.context?.state.canProjectDerivedGeometry?.() === false)
@@ -1311,11 +1335,16 @@ export class RenderCoreCanvasEngine {
    * drive once more so success means the acknowledged host state matches the
    * current scene rather than merely accepting the optimistic TS frame.
    */
-  public async settleToFullApplied(
+  public settleToFullApplied(
     maxFrames: number = SETTLE_MAX_FRAMES,
   ): Promise<boolean> {
+    return this.settleApplied(() => this.settleToFull(maxFrames));
+  }
+
+  /** Run `drive`, then wait for the native acknowledgement of what it pushed. */
+  private async settleApplied(drive: () => boolean): Promise<boolean> {
     for (let pass = 0; pass < 3; pass += 1) {
-      const drained = this.settleToFull(maxFrames);
+      const drained = drive();
       await this.graphBinding.awaitPendingDeltaApplications();
       if (this.destroyed || this.reloadRequired) return false;
       if (this.graphBinding.hasPendingBulk()) continue;

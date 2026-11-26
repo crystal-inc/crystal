@@ -5298,6 +5298,64 @@ describe('settling a text-heavy page', () => {
       engine.destroy();
     }
   });
+
+  it('presents a page without measuring its owed text in one task', async () => {
+    let measured = 0;
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.measureText = (request) => {
+      measured += 1;
+      return {
+        revision: request.revision,
+        logicalSize: { width: 120, height: 120 },
+        firstLine: { blockSize: 48, baselineFromTop: 38 },
+      };
+    };
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 40; i += 1)
+      graph.addNode(
+        createNode('text', {
+          transform: { x: 0, y: i * 70, width: 190, height: 64, rotation: 0 },
+          text: {
+            autoResize: 'auto-height',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: buildTextDocFragment([
+              { runs: [{ text: `Paragraph ${i} `.repeat(30), marks: [] }] },
+            ]),
+          },
+        }),
+        null,
+      );
+    const { core } = recordingCore();
+    core.awaitPresentedScene = async () => ({
+      hostInstance: 'native-1',
+      sceneGeneration: '1',
+    });
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const before = measured;
+      const version = graph.getVersion();
+      expect(
+        await engine.awaitPresentedScene(new AbortController().signal),
+      ).toBe(true);
+      expect(measured).toBe(before);
+      expect(graph.getVersion()).toBe(version);
+    } finally {
+      engine.destroy();
+    }
+  });
 });
 
 describe('a followed animation', () => {
