@@ -9,18 +9,16 @@ import {
   getCurrentCanvasEngine,
   subscribeCurrentCanvasEngine,
 } from '@/features/editor/core/engine/currentCanvasEngine';
-import { INSERT_FROM_BROWSER_LABEL } from '@/features/editor/core/operations/insertCapturedLayers';
 
 /** What the user waits for after their own action, by the landing's label. */
 const MESSAGES: Readonly<Record<string, string>> = {
   [PASTE_LANDING_LABEL]: 'Pasting…',
-  [INSERT_FROM_BROWSER_LABEL]: 'Inserting page…',
 };
 /** A landing that finishes sooner shows nothing. */
 const SHOW_AFTER_MS = 250;
 const TERMINAL = new Set(['revealed', 'cancelled', 'superseded']);
 
-/** Tells the user a large paste or insert is on its way to the canvas. */
+/** Tells the user a large paste is on its way to the canvas. */
 export function LandingNotice() {
   useMountEffect(() => {
     const pending = new Map<
