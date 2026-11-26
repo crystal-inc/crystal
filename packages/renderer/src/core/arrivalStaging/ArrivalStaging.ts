@@ -102,6 +102,8 @@ interface Landing {
    * new parents of a member already on the wire that moved within its landing.
    */
   readonly urgent: string[];
+  /** Members a slice sent after the geometry was ready; others re-encode at reveal. */
+  readonly sentPrepared: Set<string>;
   ended: boolean;
   /** `end()` asked; the scope still takes this frame's arrivals, then ends. */
   closing: boolean;
@@ -350,7 +352,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const inSlice = this.inFlight;
     const budget = this.sliceBudget();
     /** Send one member if its parent is on the wire; its children follow. */
-    const send = (landing: Landing, id: string): void => {
+    const send = (landing: Landing, id: string, ready: boolean): void => {
       if (this.memberOf.get(id) !== landing) return;
       if (inSlice.has(id) || this.host.isEmitted(id)) return;
       const node = graph.getNode(id);
@@ -365,6 +367,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         return;
       slice.push(id);
       inSlice.add(id);
+      if (ready) landing.sentPrepared.add(id);
       landing.done += 1;
       const children = graph.getChildIds(id);
       for (let i = children.length - 1; i >= 0; i -= 1) {
@@ -374,12 +377,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     };
     for (const landing of this.landings) {
       const before = slice.length;
-      // Owed by a member already on the wire: not held to readiness or budget.
-      for (const id of landing.urgent.splice(0)) send(landing, id);
       const ready =
         landing.geometryFrame !== null && this.frame > landing.geometryFrame;
+      // Owed by a member already on the wire: not held to readiness or budget.
+      for (const id of landing.urgent.splice(0)) send(landing, id, ready);
       while (ready && landing.pending.length > 0 && slice.length < budget)
-        send(landing, landing.pending.pop()!);
+        send(landing, landing.pending.pop()!, true);
       if (slice.length > before) this.notify(landing);
     }
     this.lastSliceSize = slice.length;
@@ -402,12 +405,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     for (const landing of [...this.landings]) {
       if (graph === null || !this.readyToReveal(landing)) continue;
       const roots = [...landing.roots];
-      // Whatever the walk could not send (should be nothing) goes now.
+      // Members a slice did not send prepared (a bulk re-seed sent them early) go now.
       const missing = subtreeOrder(graph, roots, landing).filter(
-        (id) =>
-          !landing.roots.has(id) &&
-          !this.inFlight.has(id) &&
-          !this.host.isEmitted(id),
+        (id) => !landing.roots.has(id) && !landing.sentPrepared.has(id),
       );
       this.unstage(landing);
       landing.phase = 'revealing';
@@ -962,6 +962,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       claimed: new Set(),
       pending: [],
       urgent: [],
+      sentPrepared: new Set(),
       ended: false,
       closing: false,
       cancelRequested: false,
