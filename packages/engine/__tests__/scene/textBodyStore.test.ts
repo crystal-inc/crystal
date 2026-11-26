@@ -10,6 +10,7 @@ import {
 import {
   copyTextBodyCarrier,
   isTextBodyCarrier,
+  MAX_SEEDED_BODY_BYTES,
   textBodyStoreFor,
   type TextBodyCarrier,
 } from '../../src/scene/textBodyStore';
@@ -21,7 +22,10 @@ import {
   hydrateTextFragment,
   textFragmentToPmJson,
 } from '../../src/nodes/text/textDocFragment';
-import { readPlainText } from '../../src/nodes/text/plainText';
+import {
+  readPlainText,
+  setPlainTextOnYFragment,
+} from '../../src/nodes/text/plainText';
 import type { TextStep } from '../../src/history/types';
 import {
   captureYjsTransaction,
@@ -106,6 +110,25 @@ describe('text body documents', () => {
     sync(a.doc, b.doc);
     expect(textOf(b.graph, node.id)).toBe('hello');
     expect(b.graph.textBodyFragment(node.id)!.doc!.guid).not.toMatch(/seed/);
+  });
+
+  it('keeps seed documents only up to a byte budget, the oldest going first', () => {
+    const a = peer();
+    // Each body's entry is a little over a quarter of the budget.
+    const text = 'x'.repeat(Math.ceil(MAX_SEEDED_BODY_BYTES / 4));
+    const nodes = Array.from({ length: 5 }, () => {
+      const node = createTestNode('text');
+      setPlainTextOnYFragment(node.components.text!.doc, text);
+      a.graph.addNode(node);
+      return node;
+    });
+    const seeded = nodes.map((node) =>
+      a.graph
+        .textBodyFragment(node.id)!
+        .doc!.guid.startsWith('text-body-seed-'),
+    );
+    expect(seeded).toEqual([false, false, true, true, true]);
+    for (const node of nodes) expect(textOf(a.graph, node.id)).toBe(text);
   });
 
   it('merges concurrent edits of one body through the workspace updates', () => {
