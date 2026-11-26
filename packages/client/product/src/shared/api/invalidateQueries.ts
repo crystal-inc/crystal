@@ -31,7 +31,8 @@ export async function invalidateQueriesIncludingInFlight(
       inFlight.delete(event.query);
       if (!inFlight.size) unsubscribe();
       if (removed) return;
-      void client.invalidateQueries({
+      // Resolves even when the refetch fails: no throwOnError.
+      client.invalidateQueries({
         queryKey: event.query.queryKey,
         exact: true,
       });
