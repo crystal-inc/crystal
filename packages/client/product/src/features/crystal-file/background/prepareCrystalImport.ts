@@ -24,7 +24,11 @@ import {
   type ParseDiagnostic,
 } from '@repo/crystal-format';
 import { defineBackgroundTask } from '@/shared/background/backgroundTask';
-import { countRoundedGeometry, parseErrorMessage } from '../crystalImportReport';
+import {
+  countRoundedGeometry,
+  parseErrorMessage,
+  type CrystalImportError,
+} from '../crystalImportReport';
 
 export type PreparedCrystalImport =
   | {
@@ -37,7 +41,7 @@ export type PreparedCrystalImport =
     }
   | {
       readonly ok: false;
-      readonly code: 'container' | 'parse';
+      readonly code: CrystalImportError['code'];
       readonly message: string;
       readonly diagnostics: readonly ParseDiagnostic[];
     };
@@ -59,7 +63,10 @@ export const prepareCrystalImportTask = defineBackgroundTask<
   run(bytes, { emit }) {
     const unpacked = unpack(new Uint8Array(bytes));
     if (!unpacked.ok)
-      return refused('container', `Not a valid .crystal file: ${unpacked.error}`);
+      return refused(
+        unpacked.reason === 'too-large' ? 'too-large' : 'container',
+        `Not a valid .crystal file: ${unpacked.error}`,
+      );
     const parsed = parse(unpacked.bundle.text, { mode: 'strict' });
     if (!parsed.ok)
       return refused(
@@ -93,7 +100,7 @@ export const prepareCrystalImportTask = defineBackgroundTask<
 });
 
 function refused(
-  code: 'container' | 'parse',
+  code: CrystalImportError['code'],
   message: string,
   diagnostics: readonly ParseDiagnostic[] = [],
 ) {

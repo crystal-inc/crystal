@@ -70,7 +70,7 @@ function crystalFileImport(
     admit: () => {
       if (file.size > MAX_CONTAINER_BYTES)
         throw new CrystalImportError(
-          'container',
+          'too-large',
           `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`,
         );
     },
@@ -80,7 +80,9 @@ function crystalFileImport(
       prepareCrystalImportInBackground(await file.arrayBuffer(), { signal }),
     prepareFailure: (error) =>
       error instanceof CrystalImportError
-        ? 'invalid-page'
+        ? error.code === 'too-large'
+          ? 'too-large'
+          : 'invalid-page'
         : 'conversion-failed',
     write: async (doc, prepared, signal, { fresh }) => {
       const warnings: ImportWarning[] = [];

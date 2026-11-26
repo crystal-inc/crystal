@@ -4,6 +4,7 @@ import { createTestNode } from '@repo/engine/testing';
 import {
   emptyDocument,
   MAX_CONTAINER_BYTES,
+  MAX_ENTRY_BYTES,
   pack,
   print,
 } from '@repo/crystal-format';
@@ -20,7 +21,18 @@ import {
 } from '@/features/crystal-file';
 import { importJob } from '@/features/import-jobs/core/importJobs';
 import { fakeDocuments } from '../import-jobs/_fakeDocuments';
-import { fileOf, removeZipEntry, seededBundleBytes } from './_crystalFixtures';
+import {
+  claimZipEntrySize,
+  fileOf,
+  removeZipEntry,
+  seededBundleBytes,
+} from './_crystalFixtures';
+
+const tracked = vi.hoisted(() => [] as { type?: string; code?: string }[]);
+vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
+  canCollectProduct: () => true,
+  trackProduct: (data: { type?: string }) => tracked.push(data),
+}));
 
 const location = {
   kind: 'project' as const,
@@ -166,7 +178,10 @@ describe('createWorkspaceFromCrystalFile', () => {
     const read = vi.spyOn(file, 'arrayBuffer');
     await expect(
       createWorkspaceFromCrystalFile(file, { catalog: fake.catalog, location }),
-    ).rejects.toMatchObject({ code: 'container' });
+    ).rejects.toMatchObject({
+      code: 'too-large',
+      userMessage: 'This is not a valid .crystal file. Try exporting it again.',
+    });
     expect(read).not.toHaveBeenCalled();
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
@@ -540,9 +555,32 @@ describe('importCrystalFile', () => {
     const file = fileOf(await seededBundleBytes(), 'huge.crystal');
     Object.defineProperty(file, 'size', { value: MAX_CONTAINER_BYTES + 1 });
     await expect(importCrystalFile(file, deps(fake))).rejects.toMatchObject({
-      code: 'container',
+      code: 'too-large',
     });
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('reports a container entry over the size limit as too large', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    tracked.length = 0;
+    const bytes = claimZipEntrySize(
+      await seededBundleBytes(),
+      'design.crystal',
+      MAX_ENTRY_BYTES + 1,
+    );
+    const result = await importCrystalFile(fileOf(bytes, 'big.crystal'), {
+      ...deps(),
+      generateId: () => 'job-big',
+    });
+    created.add(result.workspaceId);
+    await vi.waitFor(() => expect(importJob('job-big')?.status).toBe('failed'));
+    expect(tracked).toContainEqual({
+      type: 'import.failed',
+      source: 'crystal',
+      code: 'too-large',
+    });
+    result.dispose();
+    errors.mockRestore();
   });
 
   it('keeps the file with a retry when the container cannot be read', async () => {
