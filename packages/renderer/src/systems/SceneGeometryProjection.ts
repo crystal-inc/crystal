@@ -3038,6 +3038,14 @@ export class SceneGeometrySystem implements EngineSystem {
     return this.deferredTextIds.size > 0 || this.sceneTextAhead !== null;
   }
 
+  /** Whether text owed to later frames includes any of `ids`; none while view-only. */
+  hasDeferredWorkFor(ids: ReadonlySet<string>): boolean {
+    if (this.context.state.canProjectDerivedGeometry?.() === false)
+      return false;
+    for (const id of this.deferredTextIds) if (ids.has(id)) return true;
+    return this.sceneTextAhead?.ids.some((id) => ids.has(id)) === true;
+  }
+
   /**
    * Drain what the fixpoint did since the last call. DRAINING, not peeking: the
    * caller is the per-frame profiler sample, and a frame the systems pass sat

@@ -443,7 +443,8 @@ export class RenderCoreCanvasEngine {
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
     resolveAssetBytes: (key) => this.assetByteResolver?.(key) ?? null,
-    isGeometrySettled: () => this.geometrySystem()?.hasDeferredWork() !== true,
+    isGeometrySettled: (ids) =>
+      this.geometrySystem()?.hasDeferredWorkFor(ids) !== true,
     stagedGeometry: () => this.geometrySystem()?.stagedGeometry ?? null,
   });
   private readonly frameDriver = new RenderCoreFrameDriver({

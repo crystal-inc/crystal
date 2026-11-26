@@ -66,8 +66,8 @@ export interface RenderCoreGraphBindingHost {
   resolveAssetBytes(
     key: string,
   ): Uint8Array | null | Promise<Uint8Array | null>;
-  /** Whether scene geometry owes no deferred work; absent = settled. */
-  isGeometrySettled?(): boolean;
+  /** Whether scene geometry owes these nodes no deferred work; absent = settled. */
+  isGeometrySettled?(ids: ReadonlySet<string>): boolean;
   /** The geometry owner that prepares a landing off-screen, when registered. */
   stagedGeometry?(): StagedGeometryPort | null;
 }
@@ -334,7 +334,7 @@ export class RenderCoreGraphBinding {
         this.context?.state.getEditingState().nodeId ?? null,
       isGestureActive: () =>
         this.context?.presence.getLocalPresence() != null,
-      isGeometrySettled: () => this.host.isGeometrySettled?.() ?? true,
+      isGeometrySettled: (ids) => this.host.isGeometrySettled?.(ids) ?? true,
       getGeometry: () => this.host.stagedGeometry?.() ?? null,
       getComponentConsumers: (setIds) => {
         const graph = this.graph;
