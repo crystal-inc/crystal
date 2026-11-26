@@ -363,6 +363,32 @@ impl RasterPrep {
         }
     }
 
+    /// Hold a claimed raster the upload budget turned away until a frame asks for `upload` again.
+    pub(super) fn keep(
+        &mut self,
+        asset: u32,
+        registration: &Arc<AssetRegistration>,
+        raster: Image,
+        upload: Upload,
+    ) {
+        self.sequence += 1;
+        let done = Done {
+            registration: registration.clone(),
+            decoded: None,
+            resized: Some(raster),
+            upload: Some(upload),
+            failed: false,
+        };
+        let waiting = Waiting {
+            sequence: self.sequence,
+            batch: self.batch,
+            since: std::time::Instant::now(),
+            wanted: self.epoch,
+            done,
+        };
+        self.done.insert(asset, waiting);
+    }
+
     /// The raster to upload for `asset` at `target`, from `source` (decoded
     /// first when `None`). Submits the work when nothing for it is running.
     pub(super) fn request(
