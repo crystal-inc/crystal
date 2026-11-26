@@ -666,4 +666,28 @@ describe('placeholder import', () => {
     expect(landed.components.transform).toMatchObject({ x: 310, y: 220 });
     await doc.destroy();
   });
+
+  it("lands at its frame's place in the page's stacking order", async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [frame] = job.placeholderIds();
+    const over = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50 },
+    });
+    const under = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50 },
+    });
+    // The user draws one shape over the frame and sends the frame above another.
+    await doc.atomic('Draw', () => {
+      graph.addNode(under, null, 0);
+      graph.addNode(over, null);
+    });
+    await place(job, slices());
+    await doc.atomic('Bring forward', () => graph.moveNode(frame!, null, 1));
+    job.reveal();
+    const order = graph.getChildIds(null);
+    expect(order.indexOf(under.id)).toBeLessThan(order.indexOf('page'));
+    expect(order.indexOf('page')).toBeLessThan(order.indexOf(over.id));
+    await doc.destroy();
+  });
 });

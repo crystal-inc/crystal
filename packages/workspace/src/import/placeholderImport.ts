@@ -419,6 +419,8 @@ export async function beginPlaceholderImport(
     });
   };
 
+  const holdingRoots = () => holdings.map((holding) => holding.rootId);
+
   /** The content in its frames' places: the import's one undo step. */
   const showContent = (shown: Map<string, string>) => {
     for (const { placeholderId, rootId, visible } of holdings) {
@@ -431,13 +433,24 @@ export async function beginPlaceholderImport(
       }
       if (!root) continue;
       // Into the container the user moved its frame to, at the frame's
-      // place. On the page itself it already sits just above the frame:
+      // place. On the page itself it moves only past someone else's node:
       // moving it again would lay the whole page out anew.
       const parentId = placeholder.parentId;
       const parent = parentId ? graph.getNode(parentId) : undefined;
       if (parent && canAcceptChildInGraph(graph, parent, root)) {
         const index = graph.getChildIds(parentId!).indexOf(placeholderId);
         graph.moveNode(rootId, parentId, index);
+      } else if (parentId === null && root.parentId === null) {
+        const siblings = graph.getChildIds(null);
+        const from = siblings.indexOf(placeholderId);
+        const to = siblings.indexOf(rootId);
+        const own = new Set([...frames.ids(), ...holdingRoots()]);
+        const between = siblings.slice(
+          Math.min(from, to) + 1,
+          Math.max(from, to),
+        );
+        if (between.some((id) => !own.has(id)))
+          graph.moveNode(rootId, null, from);
       }
       moveToFrame(rootId, placeholderId);
       // The content keeps the name its frame showed (or the user gave it).
