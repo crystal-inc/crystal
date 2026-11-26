@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
-import { BrowserInputSchema } from '../src/browser';
+import {
+  BROWSER_TOOL,
+  BrowserExecutionSchema,
+  BrowserInputSchema,
+  BrowserWorkspaceInputSchema,
+} from '../src/browser';
 
 it.each(['screenshot', 'reload'])(
   'requires an explicit viewId for %s',
@@ -89,4 +94,51 @@ it('accepts screenshot viewport and target options without relaxing other action
       target: { selector: '' },
     }).success,
   ).toBe(false);
+});
+
+it('places a page or one element from exactly one of a tab or an address', () => {
+  const tab = { action: 'place_on_canvas', viewId: 'view-1' };
+  const url = { action: 'place_on_canvas', url: 'https://example.com/' };
+  const selector = { ...url, element: { selector: 'section#pricing' } };
+  const point = { ...tab, element: { point: { x: 120, y: 340 } } };
+  for (const input of [tab, url, selector, point, { ...tab, element: { selector: 'footer' } }])
+    expect(BrowserInputSchema.parse(input)).toEqual(input);
+  for (const input of [
+    { ...tab, url: url.url },
+    { action: 'place_on_canvas' },
+    { ...url, element: { point: { x: 1, y: 1 } } },
+    { ...tab, element: { selector: '' } },
+    { ...tab, element: { selector: 'a'.repeat(1025) } },
+    { ...tab, element: { point: { x: -1, y: 0 } } },
+    { ...tab, element: { selector: 'a', point: { x: 0, y: 0 } } },
+    { ...tab, scope: 'page' },
+    { ...tab, placement: 'right' },
+  ])
+    expect(BrowserInputSchema.safeParse(input).success).toBe(false);
+  expect(BrowserWorkspaceInputSchema.parse(url)).toEqual(url);
+});
+
+it('returns a placement strictly, with at least one root and no image', () => {
+  const placed = {
+    url: 'https://example.com/',
+    name: 'Example',
+    pageId: 'page-1',
+    rootIds: ['root-1'],
+  };
+  expect(BrowserExecutionSchema.parse({ result: { placed } })).toEqual({
+    result: { placed },
+  });
+  for (const result of [
+    { placed: { ...placed, rootIds: [] } },
+    { placed: { ...placed, extra: true } },
+    { placed, viewId: 'view-1' },
+  ])
+    expect(BrowserExecutionSchema.safeParse({ result }).success).toBe(false);
+});
+
+it('describes place_on_canvas in the agent tool schema', () => {
+  expect(JSON.stringify(BROWSER_TOOL.inputJsonSchema)).toContain(
+    'place_on_canvas',
+  );
+  expect(BROWSER_TOOL.description).toContain('place_on_canvas');
 });
