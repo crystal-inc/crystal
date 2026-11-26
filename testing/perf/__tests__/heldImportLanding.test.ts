@@ -91,7 +91,7 @@ describe('held import landing', () => {
     job.align();
     landing.end();
     let ready: boolean | null = null;
-    void landing.ready.then((value) => (ready = value));
+    landing.ready.then((value) => (ready = value));
     for (let i = 0; i < 2000 && ready === null; i += 1) {
       editor.flushFrames(1);
       await Promise.resolve();

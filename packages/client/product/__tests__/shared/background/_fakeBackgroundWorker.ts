@@ -43,7 +43,7 @@ export function startFakeBackgroundWorker(
       setTimeout(() => {
         if (worker.terminated) return;
         worker.received.push(cloned);
-        void runtime.receive(cloned);
+        runtime.receive(cloned);
       });
     },
     terminate() {

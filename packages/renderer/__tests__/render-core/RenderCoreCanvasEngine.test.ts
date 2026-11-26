@@ -3489,7 +3489,7 @@ describe('RenderCoreCanvasEngine', () => {
       events.length = 0;
       scope.end();
 
-      void engine
+      engine
         .getExportChannel()!
         .exportNode(root.id, { format: 'png', scale: 1 });
 
