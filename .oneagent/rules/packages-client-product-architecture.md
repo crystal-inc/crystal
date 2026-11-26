@@ -664,7 +664,9 @@ hosted scope or the file's deletion (`importIntoNewFile`).
 refuses a design with no pages, plans the absent images (`planAssetRestore`)
 and diffs the design from an empty document; the job writes it with
 `applyAssetRestore` and one
-`applyPatch(rebaseOntoFreshDocument(patch, fromWorkspace(doc)))`. What the
+`applyPatch(rebaseOntoFreshDocument(patch, fromWorkspace(doc)))`. A retry
+writes `rebaseAlongside` instead, keeping whatever the file holds by then, and
+a write that landed is never repeated. What the
 workspace could not take is counted, not thrown: each `ApplyRejection` is an
 `Import` warning, and the fractional `x y w h` values the engine will round to
 whole pixels on write (types where `shouldWriteExactTransformByType` holds are

@@ -209,6 +209,38 @@ describe('importIntoNewFile', () => {
     result.dispose();
   });
 
+  it('never writes the content twice when an attempt failed after its write', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const spec = frameImport(async () => 'Hero');
+    const write = vi.fn(spec.write);
+    let closes = 0;
+    const result = await start({ ...spec, write }, {
+      ...fakeDocuments,
+      open: async (ref: { workspaceId: string }, signal: AbortSignal) => {
+        const opened = await fakeDocuments.open(ref as never, signal);
+        return {
+          ...opened,
+          close: async () => {
+            await opened.close();
+            if (++closes === 1) throw new Error('close failed');
+          },
+        };
+      },
+    } as WorkspaceDocumentService);
+    await vi.waitFor(() =>
+      expect(importJob(result.workspaceId)?.status).toBe('failed'),
+    );
+    const failed = importJob(result.workspaceId);
+    if (failed?.status === 'failed') failed.retry();
+    await vi.waitFor(() =>
+      expect(importJob(result.workspaceId)).toBeUndefined(),
+    );
+    expect(write).toHaveBeenCalledOnce();
+    expect(await frameName(result.workspaceId)).toBe('Hero');
+    errors.mockRestore();
+    result.dispose();
+  });
+
   it('reports a file it could not open', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = await start(

@@ -53,11 +53,16 @@ export interface NewFileImport<Prepared> {
   prepare(signal: AbortSignal): Promise<Prepared>;
   /** What a failure while preparing means. */
   readonly prepareFailure: FailureAt;
-  /** Writes the prepared content into the new file; answers its warnings. */
+  /**
+   * Writes the prepared content into the new file; answers its warnings.
+   * `fresh` is false on a retry: the file may hold the user's work, which
+   * the write must keep.
+   */
   write(
     doc: WorkspaceDoc,
     prepared: Prepared,
     signal: AbortSignal,
+    into: { readonly fresh: boolean },
   ): Promise<readonly ImportWarning[]>;
 }
 
@@ -98,14 +103,27 @@ export async function importIntoNewFile<Prepared>(
   const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
     (signal): signal is AbortSignal => signal !== undefined,
   );
+  let attempted = false;
+  // A write that landed is never repeated: a retry after it only finishes.
+  let written = false;
   runImportJob(
     workspaceId,
-    (signal, hold) =>
-      reportImportFailure(signal, { source: spec.source }, (reached) =>
-        fill(spec, deps.documents, ref, signal, reached, hold, () =>
-          hostedScope?.assertActive(),
-        ),
-      ),
+    (signal, hold) => {
+      const fresh = !attempted;
+      attempted = true;
+      if (written) return Promise.resolve();
+      return reportImportFailure(signal, { source: spec.source }, (reached) =>
+        fill(spec, deps.documents, ref, signal, {
+          fresh,
+          reached,
+          hold,
+          wrote: () => {
+            written = true;
+          },
+          assertAuthority: () => hostedScope?.assertActive(),
+        }),
+      );
+    },
     {
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
       catalog: deps.catalog,
@@ -119,10 +137,15 @@ async function fill<Prepared>(
   documents: WorkspaceDocumentService,
   ref: WorkspaceRef,
   signal: AbortSignal,
-  reached: (failure: FailureAt) => void,
-  hold: () => void,
-  assertAuthority: () => void,
+  attempt: {
+    readonly fresh: boolean;
+    reached(failure: FailureAt): void;
+    hold(): void;
+    wrote(): void;
+    assertAuthority(): void;
+  },
 ): Promise<void> {
+  const { reached, hold, assertAuthority } = attempt;
   reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);
   let warnings: readonly ImportWarning[];
@@ -135,7 +158,10 @@ async function fill<Prepared>(
     reached(() => 'write-failed');
     // Write only for an owner still allowed to.
     assertAuthority();
-    warnings = await spec.write(opened.doc, prepared, signal);
+    warnings = await spec.write(opened.doc, prepared, signal, {
+      fresh: attempt.fresh,
+    });
+    attempt.wrote();
     signal.throwIfAborted();
   } finally {
     await opened.close();
@@ -180,7 +206,7 @@ export async function createFileWithImport<Prepared>(
     now: deps.now,
     workspaceName: spec.workspaceName,
     populate: async (doc) => {
-      warnings = await spec.write(doc, prepared, never);
+      warnings = await spec.write(doc, prepared, never, { fresh: true });
     },
   });
   observeWarnings(spec.source, warnings);
