@@ -17,8 +17,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   height less that distance, whatever the page made it of (a tall height, a
   min-height, an empty spacer or pseudo-element), and the browser lays out what
   follows again. A track with something painted in the band (content scrolling
-  past the story), a fixed owner, a track that does not give up exactly the
-  distance, or one that would resize the story's stage keeps it. The story then says how much of its distance is left
+  past the story, generated content, a control or frame, or the track's own
+  background image; a plain background colour is room), a fixed owner, a track
+  that does not give up exactly the distance, or one that would resize the
+  story's stage keeps it. The story then says how much of its distance is left
   (`activeEnd − start`, 0 when all of it went); its states are captured with the
   track restored, and the source page gets every style back.
   Launching, navigating, screenshots and network policy stay with the host.
