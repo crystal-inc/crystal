@@ -427,8 +427,11 @@ function markCollapsedStories(
     const scene = node.interaction?.scrollScene;
     const key = node.interaction?.sourceKey;
     const removed = key === undefined ? undefined : collapsed.removed.get(key);
-    if (scene && removed !== undefined)
-      scene.activeEnd = Math.max(scene.start, scene.activeEnd - removed);
+    if (scene && removed !== undefined) {
+      const left = scene.activeEnd - removed - scene.start;
+      // Within the collapse's own 2px tolerance, nothing is left.
+      scene.activeEnd = left < 2 ? scene.start : scene.start + left;
+    }
     if (node.kind === 'frame') node.children.forEach(visit);
   };
   visit(extraction.layerTree.root);
