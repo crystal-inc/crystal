@@ -5,9 +5,11 @@
  * real frame the user can move, resize or delete while the import runs, but
  * never part of undo history (`addNodesOutsideHistory`), so undo during the
  * import neither removes it nor brings it back. The content is written as a
- * held action (`WorkspaceDoc.holdAction`) that never holds other edits back
- * and enters history only at the reveal, as one undo step; the frames leave
- * outside history, so neither undo nor redo ever shows one again.
+ * held action (`WorkspaceDoc.holdAction`) that never queues other edits
+ * behind it and enters history only at the reveal, as one undo step; the
+ * frames leave outside history, so neither undo nor redo ever shows one again.
+ * From the first content write to the reveal the document's outbound updates
+ * are held, so peers never see the content (hidden or not) before it shows.
  *
  * `write` lands the IR's first page with every root hidden; `reveal` puts each
  * root in its placeholder's place (parent, index, position) and removes the
@@ -177,9 +179,9 @@ export async function beginPlaceholderImport(
   ]);
   const first = frames.ids()[0]!;
   const action = doc.holdAction(options.label);
-  // From the first content write until the reveal, peers' updates wait, so
-  // they get the content and its reveal as one. Not while the page is
-  // captured: edits made meanwhile reach them as usual.
+  // From the first content write until the reveal, updates to peers wait
+  // (this device's other edits too), so they get the content and its reveal
+  // as one. Not while the page is captured: edits then reach them as usual.
   let releaseOutbound: (() => void) | null = null;
   const releaseHold = () => {
     releaseOutbound?.();

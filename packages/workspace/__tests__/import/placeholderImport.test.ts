@@ -177,6 +177,39 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it.each([true, false])(
+    'shows a peer none of the content before the reveal (hidden: %s)',
+    async (hidden) => {
+      const { doc, page } = await open();
+      // The Yjs sender's hold; a compact document batches on its own.
+      if (doc.backend !== 'yjs') return doc.destroy();
+      const peer = await WorkspaceTesting.open({
+        workspaceId: crypto.randomUUID(),
+      });
+      Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(doc.ydoc));
+      // Sent as the realtime client sends: held updates leave on release.
+      let held: Uint8Array[] = [];
+      doc.ydoc.on('update', (update: Uint8Array) => {
+        if (doc.outboundHeld) held.push(update);
+        else Y.applyUpdate(peer.ydoc, update);
+      });
+      doc.onOutboundRelease(() => {
+        for (const update of held) Y.applyUpdate(peer.ydoc, update);
+        held = [];
+      });
+      const peerGraph = () => peer.getPage(page.id)!.sceneGraph;
+      const job = await begin(doc, page.id);
+      await job.place(ir(), slices());
+      await job.write(slices(), { hidden });
+      expect(peerGraph().getNode('page')).toBeUndefined();
+      expect(peerGraph().getNode('rect-0-0')).toBeUndefined();
+      job.reveal();
+      expect(peerGraph().getNode('rect-0-0')).toBeDefined();
+      await peer.destroy();
+      await doc.destroy();
+    },
+  );
+
   it.each(['cancel', 'reveal'] as const)(
     'releases its hold and settles its step when %s cannot write',
     async (end) => {
@@ -464,7 +497,8 @@ describe('placeholder import', () => {
       const note = createNode('rect', {
         transform: { x: 150, y: 160, width: 20, height: 20 },
       });
-      if (how === 'drop') await doc.atomic('Add', () => graph.addNode(note, null));
+      if (how === 'drop')
+        await doc.atomic('Add', () => graph.addNode(note, null));
       const other = createNode('rect', {
         transform: { x: -400, y: 0, width: 20, height: 20 },
       });
