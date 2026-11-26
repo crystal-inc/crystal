@@ -249,6 +249,27 @@ fn hidden_text_laid_out_ahead_never_keeps_an_idle_loop_awake() {
 }
 
 #[test]
+fn discarding_derived_resources_releases_a_held_reveal_and_staged_text() {
+    let mut state = fixture();
+    state.apply_edit_for_test(subtree(false), &[]);
+    settle(&mut state);
+    state.apply_edit_for_test(vec![frame(true)], &[]);
+    let mut text = super::text_nodes::testing::text_shape(40);
+    text.parent = 1;
+    text.visible = false;
+    state.apply_edit_for_test(vec![text], &[]);
+    assert!(state.reveal_hold.is_active());
+    assert!(!state.staged_text.is_empty());
+    state
+        .discard_derived_resources(state.resource_owner_generation)
+        .expect("current owner");
+    assert!(!state.reveal_hold.is_active(), "held pixels are derived resources");
+    assert!(state.staged_text.is_empty());
+    settle(&mut state);
+    assert_eq!(squares_shown(&mut state), 8);
+}
+
+#[test]
 fn a_reveal_holds_only_the_tiles_its_content_reaches() {
     let mut state = fixture();
     // The frame reveals seven squares; the eighth tile holds an unrelated square.
