@@ -361,17 +361,31 @@ export class PreparedDuplicateForest {
     assignNumberedNodeNames(graph, placed);
     this.materialized = true;
     let next = 0;
+    const gone = new Set<string>();
     return {
       ok: true,
       writer: {
         rootIds: this.resultIds(),
         writeSlice: (more) => {
           if (next >= placed.length) return false;
+          // A parent removed between slices takes its copies with it, not orphans.
+          const present = new Set<string>();
+          const lands = (parentId: string | null): boolean => {
+            if (parentId === null || present.has(parentId)) return true;
+            if (gone.has(parentId) || !graph.getNode(parentId)) return false;
+            present.add(parentId);
+            return true;
+          };
           graph.batchUpdate(() => {
             // At least one node per slice, so a slow node never stalls.
             do {
               const node = placed[next++]!;
+              if (!lands(node.parentId)) {
+                gone.add(node.id);
+                continue;
+              }
               graph.addNode(node, node.parentId, placement.get(node.id)?.index);
+              present.add(node.id);
             } while (more() && next < placed.length);
           });
           return next < placed.length;

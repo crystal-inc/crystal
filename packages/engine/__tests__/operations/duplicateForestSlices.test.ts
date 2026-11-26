@@ -101,6 +101,30 @@ describe('duplicate forest written in slices', () => {
     expect(started.writer.writeSlice(() => true)).toBe(false);
   });
 
+  it('leaves out copies whose parent was removed between slices', () => {
+    const graph = seed();
+    const forest = prepared(graph, ['f0r0', 'f0r1', 'f1']);
+    const started = forest.beginMaterialize(graph, new Map());
+    if (!started.ok) throw new Error(started.error.kind);
+    started.writer.writeSlice(() => false);
+    // A peer deletes the copies' destination, then the copied frame.
+    graph.removeNode('f0');
+    while (started.writer.writeSlice(() => false)) {
+      const frameCopy = forest.roots.find((root) => root.sourceId === 'f1');
+      if (graph.getNode(frameCopy!.resultId))
+        graph.removeNode(frameCopy!.resultId);
+    }
+    const copies = forest.nodeIds.filter((id) => graph.getNode(id));
+    expect(copies).toEqual([]);
+    expect(graph.getRootIds()).toEqual([
+      'f1',
+      'loose0',
+      'loose1',
+      'loose2',
+      'loose3',
+    ]);
+  });
+
   it('is consumed by beginning: a second write is refused', () => {
     const graph = seed();
     const forest = prepared(graph, ['f0']);
