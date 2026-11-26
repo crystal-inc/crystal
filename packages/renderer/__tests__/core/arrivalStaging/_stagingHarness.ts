@@ -2,6 +2,7 @@ import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
 import {
   ArrivalStaging,
+  type ArrivalAdmission,
   type ArrivalStagingHost,
 } from '../../../src/core/arrivalStaging/ArrivalStaging';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
@@ -19,7 +20,7 @@ export interface StagingHarness {
   /** Ids each frame handed to the systems (what they would project/index). */
   readonly systemsSaw: Set<string>[];
   /** One live frame: flush, admit, serialize, apply to the mirror. */
-  frame(): void;
+  frame(admission?: ArrivalAdmission): void;
   /** Frames until no landing is in flight (or the cap). */
   settle(maxFrames?: number): number;
   dispose(): void;
@@ -70,7 +71,7 @@ export function createStagingHarness(
   applyDeltaV2ToPool(pool, serializer.serializeBulk());
   reader.read();
   const systemsSaw: Set<string>[] = [];
-  const frame = (): void => {
+  const frame = (admission: ArrivalAdmission = 'all'): void => {
     const nodes = new Set<string>();
     const nodeTouches = new Map<string, Set<keyof NodeComponents>>();
     const transformPositionOnly = new Map<string, boolean>();
@@ -98,7 +99,7 @@ export function createStagingHarness(
       tokens: false,
       presence: false,
     };
-    const admitted = staging.admit(flags);
+    const admitted = staging.admit(flags, admission);
     systemsSaw.push(new Set(admitted.nodes));
     if (!admitted.isEmpty) options.onSystems?.(admitted);
     applyDeltaV2ToPool(

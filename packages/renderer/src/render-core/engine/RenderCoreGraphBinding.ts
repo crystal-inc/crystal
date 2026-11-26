@@ -38,7 +38,10 @@ import {
 import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/textIntrinsicSize';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import type { WakeSource } from '../readback/renderCoreFrameMetrics';
-import { ArrivalStaging } from '../../core/arrivalStaging/ArrivalStaging';
+import {
+  ArrivalStaging,
+  type ArrivalAdmission,
+} from '../../core/arrivalStaging/ArrivalStaging';
 import { componentSourceConsumers } from '../../systems/sceneGeometry/componentSourceConsumers';
 import type {
   LandingPort,
@@ -411,9 +414,12 @@ export class RenderCoreGraphBinding {
    * Partition one flushed frame for staged arrivals, before the systems run.
    * Returns the flags the systems and the serializer see.
    */
-  admitArrivals(dirty: DirtyFlags, stageNew = true): DirtyFlags {
+  admitArrivals(
+    dirty: DirtyFlags,
+    admission: ArrivalAdmission = 'all',
+  ): DirtyFlags {
     if (this.serializer === null) return dirty;
-    return this.staging.admit(dirty, stageNew);
+    return this.staging.admit(dirty, admission);
   }
 
   /** Show every finished landing with the next push (an export, a capture). */

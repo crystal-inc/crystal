@@ -15,6 +15,9 @@ import type {
 } from './types';
 
 const ALL_SENTINEL = '__all__';
+
+/** What a frame stages: everything large, or (a settle) only scope claims. */
+export type ArrivalAdmission = 'all' | 'claimed';
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 
 /**
@@ -242,8 +245,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
    */
   admit(
     flags: DirtyFlags,
-    /** False on a settle: new arrivals go in now, staged ones stay apart. */
-    stageNew = true,
+    /** `claimed` on a settle: other new arrivals go in now. */
+    admission: ArrivalAdmission = 'all',
   ): DirtyFlags {
     this.frame += 1;
     const graph = this.host.getGraph();
@@ -252,7 +255,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     let touched = false;
     if (this.memberOf.size > 0)
       touched = this.maintain(graph, dirty) || touched;
-    if (stageNew) touched = this.detect(graph, dirty) || touched;
+    touched = this.detect(graph, dirty, admission) || touched;
     this.closeEndedScopes();
     const cancelled = this.landings.filter(
       (landing) => landing.cancelRequested,
@@ -676,9 +679,14 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
    * Admit this frame's new arrivals: the roots an open scope's writer claimed,
    * and large arrivals of anyone else. True when a landing grew.
    */
-  private detect(graph: StagingGraph, dirty: MutableDirty): boolean {
+  private detect(
+    graph: StagingGraph,
+    dirty: MutableDirty,
+    admission: ArrivalAdmission,
+  ): boolean {
     const scope = this.openScope();
     const claims = scope !== null && scope.claimed.size > 0;
+    if (admission === 'claimed' && !claims) return false;
     if (dirty.nodes.size < (claims ? 1 : this.threshold)) return false;
     if (!this.host.canAdmit()) return false;
     const candidates = new Set<string>();
@@ -718,6 +726,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       });
     }
     let grew = scope !== null && this.stage(scope, claimed, scope);
+    if (admission === 'claimed') return grew;
     const detected = this.withShownConsumersOut(others, null);
     const total = detected.reduce(
       (sum, { members }) => sum + members.length,

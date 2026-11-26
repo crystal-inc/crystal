@@ -218,6 +218,22 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('a settle still stages what an open scope claimed, and only that', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 10 });
+    const scope = harness.staging.beginLanding({ pageId: 'page' });
+    const imported = frame(500);
+    scope.claim([imported.id]);
+    addSite(graph, 3, null, imported);
+    const pasted = addSite(graph, 40);
+    harness.frame('claimed');
+    expect(harness.staging.isStaged(imported.id)).toBe(true);
+    expect(onWire(harness, imported.id)).toBe(false);
+    expect(harness.staging.isStaged(pasted)).toBe(false);
+    expect(wireVisible(harness, pasted)).toBe(true);
+    harness.dispose();
+  });
+
   it('leaves new nodes its writer did not claim on the ordinary path', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });
