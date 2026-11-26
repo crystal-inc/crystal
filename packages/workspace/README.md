@@ -404,7 +404,8 @@ puts each root in its frame's place as that action's one undo entry, and removes
 frames outside history. From the first content write to the reveal or cancel the
 document's outbound updates are held (this device's other edits too), so peers never
 see the content, hidden or staged, before it shows. One undo then takes the page back, one redo restores it, and
-neither ever shows a frame again.
+neither ever shows a frame again. A reveal that cannot show the content takes
+it back as a cancel does, so hidden content never lands in history.
 
 ## Captured web pages
 

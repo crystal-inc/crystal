@@ -77,7 +77,8 @@ export interface PlaceholderImport {
    * Show the content in its placeholders' places and remove them; the
    * content enters history as the import's one undo step. Answers
    * placeholder id → content root id, or `null` when the import was taken
-   * away (and has been cleaned up).
+   * away (and has been cleaned up). Throws, with the content taken back
+   * like `cancel`, when it cannot be shown.
    */
   reveal(): ReadonlyMap<string, string> | null;
   /** Take back the content and the placeholders, outside history. */
@@ -238,9 +239,8 @@ export async function beginPlaceholderImport(
   const abandoned = () =>
     cancelled || (!ended && graph.getNode(first) === undefined);
 
-  const cancel = () => {
-    if (ended) return;
-    ended = cancelled = true;
+  const takeBack = () => {
+    cancelled = true;
     unwatch();
     let removed = false;
     runAll([
@@ -257,6 +257,11 @@ export async function beginPlaceholderImport(
       frames.remove,
       releaseHold,
     ]);
+  };
+  const cancel = () => {
+    if (ended) return;
+    ended = true;
+    takeBack();
   };
 
   const turnOf = (slices: ForestInsertSlices) => async () => {
@@ -473,8 +478,18 @@ export async function beginPlaceholderImport(
     // The content lands as one entry; the frames go outside history, so
     // neither undo nor redo shows one again. What the user put into a frame
     // meanwhile stays where it is.
+    try {
+      action.write(() => showContent(shown));
+    } catch (error) {
+      // Content that cannot show never lands hidden: it is taken back.
+      try {
+        takeBack();
+      } catch {
+        // The failure to show is the one reported.
+      }
+      throw error;
+    }
     runAll([
-      () => action.write(() => showContent(shown)),
       action.commit,
       releaseContentHistory,
       frames.remove,
