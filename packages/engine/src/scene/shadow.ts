@@ -578,18 +578,30 @@ function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
 }
 
 /** Lazy `doc` of a text component → its body once somebody read it. */
-const lazyTextBodies = new WeakMap<object, () => Y.XmlFragment | undefined>();
+interface LazyTextBody {
+  /** What the body is built from: one source, one body. */
+  readonly source: object;
+  readonly built: () => Y.XmlFragment | undefined;
+}
+
+const lazyTextBodies = new WeakMap<object, LazyTextBody>();
 
 /** A lazy text component's body if read yet (`undefined`), `null` if not lazy. */
 export function builtTextBody(
   component: object,
 ): Y.XmlFragment | undefined | null {
-  const built = lazyTextBodies.get(component);
-  return built === undefined ? null : built();
+  const lazy = lazyTextBodies.get(component);
+  return lazy === undefined ? null : lazy.built();
+}
+
+/** What a lazy text component builds its body from, `null` if not lazy. */
+export function lazyTextBodySource(component: object): object | null {
+  return lazyTextBodies.get(component)?.source ?? null;
 }
 
 function lazyTextComponent(
   fields: Omit<TextComponent, 'doc'>,
+  source: object,
   build: () => Y.XmlFragment,
 ): TextComponent {
   const component = { ...fields } as TextComponent;
@@ -603,7 +615,7 @@ function lazyTextComponent(
       fragment = value;
     },
   });
-  lazyTextBodies.set(component, () => fragment);
+  lazyTextBodies.set(component, { source, built: () => fragment });
   return component;
 }
 
@@ -642,10 +654,10 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
   // A body kept outside the node's storage (the compact store), or behind a
   // carrier: either way built the first time anybody reads `doc`.
   if (isExternalTextBody(carrier))
-    return lazyTextComponent(fields, () => carrier.fragment());
+    return lazyTextComponent(fields, carrier, () => carrier.fragment());
   if (isTextBodyCarrier(carrier) && carrier.doc) {
     const store = textBodyStoreFor(carrier.doc);
-    return lazyTextComponent(fields, () => store.fragment(carrier));
+    return lazyTextComponent(fields, carrier, () => store.fragment(carrier));
   }
   const doc = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
   if (!doc) {
