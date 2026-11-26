@@ -20,12 +20,12 @@ import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import {
-  CommittedWorkspaceError,
   registerImportedWorkspace,
   type CommittedWorkspace,
   type RegisterImportedWorkspaceOptions,
 } from '@/features/workspace-catalog';
 import { runImportJob } from './importJobs';
+import { registerFileForJob } from './registerFileForJob';
 import { handOffToEditor } from '@/features/workspace-runtime/documentHandoff';
 import { watchFileRemoval } from './watchFileRemoval';
 import { reportImportFailure, type FailureAt } from './reportImportFailure';
@@ -96,7 +96,7 @@ export async function importIntoNewFile<Prepared>(
   deps.hosted?.runtime.scope.assertActive();
   // Unknown when setup failed before it: then no page counts as untouched.
   let created: readonly CreatedPage[] = [];
-  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
+  const { workspaceId, dispose, committed } = await registerFileForJob({
     hosted: deps.hosted,
     assertCurrent: deps.assertCurrent,
     catalog: deps.catalog,
@@ -107,15 +107,6 @@ export async function importIntoNewFile<Prepared>(
     populate: async (doc) => {
       created = createdPages(doc);
     },
-  }).catch((error: unknown) => {
-    if (!(error instanceof CommittedWorkspaceError)) throw error;
-    // The job opens the file itself and reports what still fails there.
-    console.error('Import setup failed:', error);
-    return {
-      workspaceId: error.committed.origin.resource.id,
-      dispose: () => {},
-      committed: error.committed,
-    };
   });
   const ref = deps.reference(workspaceId);
   const hostedScope = deps.hosted?.runtime.scope;

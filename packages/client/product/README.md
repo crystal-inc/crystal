@@ -657,7 +657,9 @@ held in memory; the reason goes to `import.failed` as a closed code with the
 format as its source. A refused design (unreadable, no pages) is such a
 failure: like a page the capture could not load, it is known only once the
 input is read, after the file exists. The job ends with the account, the
-hosted scope or the file's deletion (`importIntoNewFile`).
+hosted scope or the file's deletion (`importIntoNewFile`). A file the server
+created whose setup then failed is opened and filled the same way, a web page's
+too (`registerFileForJob`).
 
 `.crystal` reading runs `unpack` and a strict `parse` in the background,
 refuses a design with no pages, plans the absent images (`planAssetRestore`)
