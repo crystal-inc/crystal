@@ -620,3 +620,40 @@ fn a_malformed_image_settles_on_its_placeholder() {
         assert!(state.raster_prep.wait_idle(std::time::Duration::from_secs(5)));
     }
 }
+
+#[test]
+fn a_prepared_raster_the_upload_budget_defers_is_kept_for_the_next_frame() {
+    use super::raster::{ensure_asset_uploaded, UploadOutcome};
+    let (mut ctx, _) = crate::platform::metal::offscreen_pair(64, 64).expect("actual Metal required");
+    let mut surface = skia_safe::surfaces::raster_n32_premul((512, 512)).expect("surface");
+    surface.canvas().clear(Color::from_rgb(30, 160, 90));
+    let png = surface
+        .image_snapshot()
+        .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+        .expect("png")
+        .as_bytes()
+        .to_vec();
+    let registration = std::sync::Arc::new(super::resources::pinned_assets::AssetRegistration::encoded(png));
+    let mut entry = super::assets::AssetEntry::new(registration, None);
+    let mut prep = super::raster_prep::RasterPrep::new();
+    let mut footprint = crate::render::images::AssetFootprint::new();
+    footprint.accumulate(64., 64.);
+    assert!(matches!(
+        ensure_asset_uploaded(&mut entry, &mut ctx, &mut prep, 1, footprint, |_| 0),
+        UploadOutcome::Deferred
+    ));
+    assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
+    // The decode lands, but this frame's upload budget is spent.
+    assert!(matches!(
+        ensure_asset_uploaded(&mut entry, &mut ctx, &mut prep, 1, footprint, |_| 0),
+        UploadOutcome::Deferred
+    ));
+    assert!(entry.cpu_source.is_some());
+    assert!(
+        matches!(
+            ensure_asset_uploaded(&mut entry, &mut ctx, &mut prep, 1, footprint, |_| 1),
+            UploadOutcome::Uploaded
+        ),
+        "the next frame uploads the raster already prepared, without resampling again"
+    );
+}

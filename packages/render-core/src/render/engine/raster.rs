@@ -378,6 +378,9 @@ pub(super) fn ensure_asset_uploaded(
     // budget is asked only now, with the bytes this upload copies, so the
     // caller can predict what it costs (`frame_admission`).
     if budget_remaining(texture_bytes((target_w, target_h), want_mip)) == 0 {
+        if let Some(Some(raster)) = prepared {
+            prep.keep(asset_id, &entry.registration, raster, ((target_w, target_h), want_mip));
+        }
         return UploadOutcome::Deferred;
     }
 
