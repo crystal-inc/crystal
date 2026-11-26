@@ -9,18 +9,18 @@ export type FailureAt = (error: unknown) => ImportFailureCode;
  * code: never the address, the file or the error's text. Giving up is not a
  * failure.
  */
-export async function reportImportFailure(
+export async function reportImportFailure<T>(
   signal: AbortSignal,
   report: {
     readonly source: ImportSource;
     /** Who captured a web page: Crystal's service, or this device. */
     readonly engine?: 'crystal' | 'device';
   },
-  attempt: (reached: (failure: FailureAt) => void) => Promise<void>,
-): Promise<void> {
+  attempt: (reached: (failure: FailureAt) => void) => Promise<T>,
+): Promise<T> {
   let failure: FailureAt = () => 'unknown';
   try {
-    await attempt((next) => {
+    return await attempt((next) => {
       failure = next;
     });
   } catch (error) {
