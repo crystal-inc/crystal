@@ -481,6 +481,51 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     expect(touchFontMock).not.toHaveBeenCalled();
   });
 
+  it('fetches an uncached face without waiting for a cached face to register', async () => {
+    vi.resetModules();
+    loadCachedFontsMock.mockResolvedValueOnce([
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        ttf: new ArrayBuffer(2),
+        lastUsed: 1,
+        source: 'google',
+      },
+    ]);
+    let registered!: () => void;
+    registerFontMock.mockReturnValueOnce(
+      new Promise<void>((resolve) => (registered = resolve)),
+    );
+    const ensureFontLoadedMock = vi.fn().mockResolvedValue(undefined);
+    createFontLoaderMock.mockReturnValueOnce({
+      ensureFontLoaded: ensureFontLoadedMock,
+      destroy: vi.fn(),
+    });
+    const { startDocumentFontLoad } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const page = makePageWithScannedFonts([
+      { family: 'Roboto', weight: 400, italic: false },
+      { family: 'Montserrat', weight: 700, italic: false },
+    ]);
+    const load = startDocumentFontLoad(page);
+    let local = false;
+    load.local.then(() => (local = true));
+
+    await vi.waitFor(() =>
+      expect(ensureFontLoadedMock).toHaveBeenCalledWith(
+        'Montserrat',
+        700,
+        false,
+      ),
+    );
+    expect(local).toBe(false);
+    registered();
+    await load.local;
+    expect((await load.done).failed).toEqual([]);
+    expect(ensureFontLoadedMock).toHaveBeenCalledTimes(1);
+  });
+
   it('multi-subset cached font → registers ONCE with the canonical latin payload', async () => {
     // Task 7 persists every fetched subset as its own IDB entry keyed by
     // subsetTag. The warm-cache loop must pick the canonical (`'latin'`)
