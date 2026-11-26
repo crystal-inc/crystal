@@ -5,6 +5,7 @@ import type { LandingHandle, LandingPort } from '@repo/renderer';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { CanvasEngineResetPort } from '@/features/editor/core/engine/currentCanvasEngine';
 import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
+import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
 
 function ir(): SourceImportIR {
   const node = createNode('frame', {
@@ -133,5 +134,18 @@ describe('holdImportPlace', () => {
     page.show();
     expect(doc.outboundHeld).toBe(false);
     expect(calls).toEqual(['end', 'release']);
+  });
+
+  it('stops listing a frame the user deleted while the page is captured', async () => {
+    const { doc, pageId, place } = await hold(frozenCanvas().engine);
+    const [frame] = place.placeholderIds();
+    expect(pendingImports.isPlaceholder(frame!)).toBe(true);
+    const graph = doc.getPage(pageId)!.sceneGraph;
+    await doc.atomic('Delete', () => graph.removeNode(frame!));
+    await vi.waitFor(() =>
+      expect(pendingImports.isPlaceholder(frame!)).toBe(false),
+    );
+    expect(await place.fill(ir())).toBeNull();
+    expect(graph.getRootIds()).toEqual([]);
   });
 });
