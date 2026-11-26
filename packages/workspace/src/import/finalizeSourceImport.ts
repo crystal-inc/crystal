@@ -29,9 +29,9 @@
  *
  * ## Pages
  *
- * Each IR page maps to a doc page positionally: existing pages are reused (the
- * fresh-import workspace already carries a seeded default page), and any surplus
- * IR pages are allocated with `doc.addPage`. Page allocation happens BEFORE the
+ * Each IR page maps to a doc page positionally: existing pages (or the
+ * `intoPages` given) are reused (the fresh-import workspace already carries a
+ * seeded default page), and any surplus IR pages are allocated with `doc.addPage`. Page allocation happens BEFORE the
  * atomic on purpose — Yjs delivers the page-registry observer (which registers a
  * new page so `doc.getPage(id)` can see it) only AFTER the outermost transaction
  * commits, so a page created inside the atomic would be invisible to the very
@@ -105,6 +105,8 @@ export interface FinalizeSourceImportOptions {
    * pages it imports into, for an import into a file someone already works in.
    */
   readonly renamePages?: boolean;
+  /** The existing pages it may write into, in order (default all); it adds pages for the rest. */
+  readonly intoPages?: readonly string[];
   /**
    * Write the nodes in slices that yield between them, so a large import
    * never holds the thread. Still one action: one undo step, one update out.
@@ -139,11 +141,12 @@ export async function finalizeSourceImport(
   // Map IR pages to doc pages positionally. Allocation is OUTSIDE the atomic (see
   // the "Pages" note above — the page-registry observer only registers a new page
   // after the outermost transaction commits).
-  const existingPages = doc.getPages();
+  const existingPages =
+    options.intoPages ?? doc.getPages().map((page) => page.id);
   const pageIds: string[] = [];
   for (let i = 0; i < ir.pages.length; i += 1) {
     const existing = existingPages[i];
-    pageIds.push(existing ? existing.id : doc.addPage(ir.pages[i]!.meta.name));
+    pageIds.push(existing ?? doc.addPage(ir.pages[i]!.meta.name));
   }
 
   const rootIdsByPage = new Map<string, readonly string[]>();
