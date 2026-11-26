@@ -665,8 +665,10 @@ export class RenderCoreGraphBinding {
           )
             ? instances.map((item) => {
                 const followWireId =
-                  follows && item.followNodeId
-                    ? this.serializer?.internedId(item.followNodeId)
+                  follows &&
+                  item.followNodeId &&
+                  this.serializer?.isEmitted(item.followNodeId)
+                    ? this.serializer.internedId(item.followNodeId)
                     : undefined;
                 return {
                   ...item,

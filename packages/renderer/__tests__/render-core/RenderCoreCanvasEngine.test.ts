@@ -30,6 +30,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
+import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
 import { InputLatencyProbe, installInputLatencyProbe } from '../../src/render-core/latency';
 import { clip as animationClip } from './animations/_fixture';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
@@ -5246,6 +5247,75 @@ describe('settling a text-heavy page', () => {
       expect(heights).toHaveLength(40);
       expect(heights.every((h) => h === 120)).toBe(true);
     } finally {
+      engine.destroy();
+    }
+  });
+});
+
+describe('a followed animation', () => {
+  it('draws at its sent quad while the followed node is only referenced', async () => {
+    const { core } = recordingCore();
+    (core as { supportsAnimationFollow?: boolean }).supportsAnimationFollow =
+      true;
+    const sizes: number[] = [];
+    core.setChrome = (bytes) => sizes.push(bytes.byteLength);
+    const original = DeltaSerializerV2.prototype.internedId;
+    // Interned by a reference (an instance's variant), never placed by an UPSERT.
+    const interned = vi
+      .spyOn(DeltaSerializerV2.prototype, 'internedId')
+      .mockImplementation(function (this: DeltaSerializerV2, id: string) {
+        return id === 'referenced' ? 7 : original.call(this, id);
+      });
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const sp = makeStateProvider(seedGraph());
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    const lease = engine.canvasAnimations.acquire({
+      formatVersion: 2,
+      sourceFingerprint: 'follow-referenced',
+      sampleRateHz: 120,
+      images: [],
+      clips: [
+        {
+          id: 'static',
+          durationMs: 100,
+          introDurationMs: 0,
+          loop: false,
+          fill: 'both',
+          space: 'screen',
+          bounds: [0, 0, 8, 8],
+          clip: null,
+          primitives: [],
+          reducedMotion: { primitives: [] },
+        },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    flushFrames(4);
+    const show = (followNodeId?: string) => {
+      lease.set([
+        {
+          id: 'marker',
+          generation: 1,
+          clipId: 'static',
+          elapsedMs: 0,
+          placement: { kind: 'world', quad: [0, 0, 8, 0, 8, 8, 0, 8] },
+          tints: [],
+          reducedMotion: true,
+          ...(followNodeId !== undefined && { followNodeId }),
+        },
+      ]);
+      flushFrames(2);
+      return sizes.at(-1);
+    };
+    try {
+      const unfollowed = show();
+      expect(unfollowed).toBeDefined();
+      expect(show('referenced')).toBe(unfollowed);
+    } finally {
+      interned.mockRestore();
+      lease.dispose();
       engine.destroy();
     }
   });
