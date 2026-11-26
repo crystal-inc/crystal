@@ -47,10 +47,12 @@ export function importFigFile(
             ? 'too-large'
             : 'invalid-page'
           : 'conversion-failed',
-      write: async (doc, ir, signal) => {
+      write: async (doc, ir, signal, { untouchedPages }) => {
         try {
           await finalizeSourceImport(doc, ir, {
             label: 'Import Figma file',
+            // Pages the user touched are kept as they are; the rest are added.
+            intoPages: untouchedPages,
             slices: abortableWriteSlices(signal),
           });
         } catch (error) {
