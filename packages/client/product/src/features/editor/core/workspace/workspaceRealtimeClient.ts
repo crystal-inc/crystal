@@ -797,6 +797,8 @@ export function createWorkspaceRealtimeClient(
   /** Local updates written while an atomic action holds the document. */
   let heldUpdates: HeldUpdate[] = [];
   let heldFreezeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A bootstrap's catch-up an open hold defers: it would publish held writes. */
+  let heldBootstrap: [Uint8Array, number, Uint8Array] | null = null;
   let disposed = false;
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
@@ -1118,6 +1120,11 @@ export function createWorkspaceRealtimeClient(
       bootstrapWhileWaiting = true;
       return;
     }
+    if (options.document.outboundHeld) {
+      heldBootstrap = [serverStateVector, generation, serverUpdate];
+      return;
+    }
+    heldBootstrap = null;
     if (catchUpOwed) {
       queueCatchUp(serverStateVector, generation, serverUpdate);
       return;
@@ -2320,6 +2327,7 @@ export function createWorkspaceRealtimeClient(
       generation,
       updateId: createUpdateId(),
       bytes: update.slice(),
+      held: true,
     };
     options.freezeRealtimeUpdate(input).catch((error: unknown) => {
       if (disposed) return;
@@ -2368,7 +2376,21 @@ export function createWorkspaceRealtimeClient(
     const held = heldUpdates;
     heldUpdates = [];
     cancelHeldFreeze();
-    if (disposed || held.length === 0) return;
+    const bootstrap = heldBootstrap;
+    heldBootstrap = null;
+    if (disposed) return;
+    if (bootstrap) {
+      try {
+        queueCachedStateMissingFromServer(...bootstrap);
+      } catch (error) {
+        catchUpOwed = true;
+        failProtocol(error);
+      }
+    }
+    if (held.length === 0) {
+      if (bootstrap) pump();
+      return;
+    }
     const maxBytes = options.enqueueLargeUpdate
       ? MAX_HELD_UPDATE_BYTES
       : MAX_INLINE_UPDATE_BYTES;
@@ -2451,6 +2473,7 @@ export function createWorkspaceRealtimeClient(
     // The live document and its local persistence hold these writes; the
     // next attach's catch-up publishes what the server lacks.
     cancelHeldFreeze();
+    heldBootstrap = null;
     // The hold outlives this client, so its writes keep a durable copy.
     for (const entry of heldUpdates)
       entry.frozen ??= freezeHeldUpdate(entry.update, entry.generation);
