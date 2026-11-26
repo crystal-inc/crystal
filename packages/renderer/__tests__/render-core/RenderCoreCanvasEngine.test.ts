@@ -3619,6 +3619,54 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('leaves a landing that does not hold the exported node to the frame loop', async () => {
+      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      core.rasterExport = undefined;
+      let finish!: () => void;
+      core.exportTransport = {
+        submit: () => ({
+          id: 1,
+          result: new Promise((resolve) => {
+            finish = () =>
+              resolve({ kind: 'completed', bytes: new Uint8Array(FAKE_PNG) });
+          }),
+          cancel() {},
+        }),
+        dispose() {},
+      };
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const exported = graph.getRootIds()[0]!;
+      const pending = engine
+        .getExportChannel()!
+        .exportNode(exported, { format: 'png', scale: 1 });
+      for (let i = 0; i < 20 && finish === undefined; i += 1)
+        await Promise.resolve();
+      expect(finish).toBeDefined();
+      // A landing its writer finishes while the export is in flight.
+      const scope = engine.landings.beginLanding({ pageId: 'p1' });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      sp.fire();
+      flushFrames(1);
+      scope.end();
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      const renders = counts.renders;
+
+      finish();
+      expect(await pending).toMatchObject({ ok: true });
+
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      expect(counts.renders).toBe(renders);
+      engine.destroy();
+    });
+
     it('prepares a deferred image root before pinning its streamed scene and resources', async () => {
       let release!: (bytes: Uint8Array | null) => void;
       const bytes = new Promise<Uint8Array | null>((resolve) => {
