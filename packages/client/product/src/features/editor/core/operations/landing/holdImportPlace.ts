@@ -9,6 +9,8 @@ import {
   getCurrentCanvasEngine,
   type CanvasEngineResetPort,
 } from '../../engine/currentCanvasEngine';
+import type { LandingHandle } from '@repo/renderer';
+import { isDocumentHidden, onDocumentHidden } from './documentVisibility';
 import { LANDING_WRITE_SLICES } from './landingWriteSlices';
 import { trackPendingImport } from './pendingImports';
 
@@ -87,7 +89,7 @@ export async function holdImportPlace(target: {
         landing?.end();
         let shown: ReadonlyMap<string, string> | null;
         try {
-          await landing?.ready;
+          if (landing) await preparedOrHidden(landing);
           // The frames go and the content shows in the same frame. Only once
           // it did is the import done: a failed reveal is given up below.
           shown = job.reveal();
@@ -105,4 +107,19 @@ export async function holdImportPlace(target: {
       }
     },
   };
+}
+
+/** Wait for the canvas to prepare the landing, or cancel it once hidden pages render no frames. */
+async function preparedOrHidden(landing: LandingHandle): Promise<void> {
+  let stop = () => {};
+  const hidden = new Promise<void>((resolve) => {
+    if (isDocumentHidden()) resolve();
+    else stop = onDocumentHidden(resolve);
+  });
+  const prepared = await Promise.race([
+    landing.ready.then(() => true),
+    hidden.then(() => false),
+  ]);
+  stop();
+  if (!prepared) landing.cancel();
 }
