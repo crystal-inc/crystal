@@ -311,6 +311,27 @@ describe('realtime publication of a held atomic action', () => {
     );
   });
 
+  it('writes an ordinary atomic action to the outbox exactly once', async () => {
+    const doc = await openDoc();
+    const outbox = durableOutbox();
+    const freeze = vi.fn(outbox.freezeRealtimeUpdate);
+    const discard = vi.fn(outbox.discardRealtimeUpdate);
+    const { socket } = await connect(doc, {
+      freezeRealtimeUpdate: freeze,
+      discardRealtimeUpdate: discard,
+    });
+
+    await doc.atomic('Add rect', () => addRect(doc, 'rect-1'));
+    await vi.waitFor(() => expect(socket.updateFrames()).toHaveLength(1));
+    await nextFrame();
+
+    expect(freeze).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+    expect([...outbox.records.keys()]).toEqual([
+      socket.updateFrames()[0]!.updateId,
+    ]);
+  });
+
   it('leaves held updates durable when the client is disposed mid-action', async () => {
     const doc = await openDoc();
     const outbox = durableOutbox();
