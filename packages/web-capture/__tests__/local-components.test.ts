@@ -351,7 +351,8 @@ it('gives a collapsed story its distance back when its states cannot be kept', a
   const scene = nodes(result.layerTree.root).find(
     (node) => node.interaction?.scrollScene,
   )?.interaction?.scrollScene;
-  if (scene) expect(scene.activeEnd - scene.start).toBe(1800);
+  expect(scene).toBeDefined();
+  expect(scene!.activeEnd - scene!.start).toBe(1800);
   expect(
     await page.evaluate(() => ({
       y: scrollY,
