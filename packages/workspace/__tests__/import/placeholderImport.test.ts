@@ -499,4 +499,44 @@ describe('placeholder import', () => {
     });
     await doc.destroy();
   });
+
+  it("lands at its frame's place on the canvas when the frame's container refuses it", async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [frame] = job.placeholderIds();
+    const section = createNode('section', {
+      transform: { x: 0, y: 0, width: 400, height: 300 },
+    });
+    section.id = 'section';
+    await job.place(
+      {
+        pages: [
+          {
+            meta: { name: 'Imported' },
+            nodes: [section],
+            rootIds: ['section'],
+            imageNodeAssets: new Map(),
+          },
+        ],
+        assets: new Map(),
+        warnings: [],
+      },
+      slices(),
+    );
+    await job.write(slices(), { hidden: true });
+    const box = createNode('frame', {
+      transform: { x: 300, y: 200, width: 800, height: 600 },
+    });
+    await doc.atomic('Move into box', () => {
+      graph.addNode(box, null);
+      graph.moveNode(frame!, box.id);
+      graph.updateComponent(frame!, 'transform', { x: 10, y: 20 });
+    });
+    job.reveal();
+    // A frame refuses a section, so it stays on the page, where its frame was.
+    const landed = graph.getNode('section')!;
+    expect(landed.parentId).toBeNull();
+    expect(landed.components.transform).toMatchObject({ x: 310, y: 220 });
+    await doc.destroy();
+  });
 });
