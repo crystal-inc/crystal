@@ -8,6 +8,7 @@ import {
   type NewFileImport,
 } from '@/features/import-jobs/core/importIntoNewFile';
 import { importJob } from '@/features/import-jobs/core/importJobs';
+import { claimDocumentHandoff } from '@/features/workspace-runtime/documentHandoff';
 import { fakeDocuments } from '../_fakeDocuments';
 import {
   createFakeWorkspaceCatalog,
@@ -223,27 +224,44 @@ describe('importIntoNewFile', () => {
     const spec = frameImport(async () => 'Hero');
     const write = vi.fn(spec.write);
     let flushes = 0;
+    const closes: ReturnType<typeof vi.fn>[] = [];
+    const docs: WorkspaceDoc[] = [];
     const result = await start({ ...spec, write }, {
       ...fakeDocuments,
       open: async (ref: { workspaceId: string }, signal: AbortSignal) => {
         const opened = await fakeDocuments.open(ref as never, signal);
         const flush = opened.doc.flushPersistence.bind(opened.doc);
-        vi.spyOn(opened.doc, 'flushPersistence').mockImplementation(async () => {
-          await flush();
-          if (++flushes === 1) throw new Error('flush failed');
-        });
-        return opened;
+        vi.spyOn(opened.doc, 'flushPersistence').mockImplementation(
+          async () => {
+            await flush();
+            if (++flushes === 1) throw new Error('flush failed');
+          },
+        );
+        const close = vi.fn(opened.close);
+        closes.push(close);
+        docs.push(opened.doc);
+        return { ...opened, close };
       },
     } as WorkspaceDocumentService);
     await vi.waitFor(() =>
       expect(importJob(result.workspaceId)?.status).toBe('failed'),
     );
+    // Saving what landed failed, not the import.
+    expect(tracked.filter((data) => data.type === 'import.failed')).toEqual([]);
+    const flushesBeforeRetry = flushes;
     const failed = importJob(result.workspaceId);
     if (failed?.status === 'failed') failed.retry();
     await vi.waitFor(() =>
       expect(importJob(result.workspaceId)).toBeUndefined(),
     );
     expect(write).toHaveBeenCalledOnce();
+    // The retry saved the file again and handed it to the editor.
+    expect(flushes).toBeGreaterThan(flushesBeforeRetry);
+    expect(closes).toHaveLength(2);
+    expect(closes[1]).not.toHaveBeenCalled();
+    expect(succeeded()).toHaveLength(1);
+    claimDocumentHandoff(docs[1]!);
+    expect(closes[1]).toHaveBeenCalledOnce();
     expect(await frameName(result.workspaceId)).toBe('Hero');
     errors.mockRestore();
     result.dispose();

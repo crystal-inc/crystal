@@ -56,3 +56,28 @@ it('counts a retried job that lands as succeeded only', async () => {
   expect(importJob('retried')).toBeUndefined();
   expect(observed).toEqual([outcome('succeeded')]);
 });
+
+it('finishes a retry after the content landed through the run, before succeeding', async () => {
+  const calls: boolean[] = [];
+  let finishing!: () => void;
+  runImportJob('landed-then-failed', (_signal, landed, hasLanded) => {
+    calls.push(hasLanded);
+    if (hasLanded)
+      return new Promise<void>((resolve) => {
+        finishing = resolve;
+      });
+    landed();
+    return Promise.reject(new Error('flush failed'));
+  });
+  await settle();
+  const failed = importJob('landed-then-failed');
+  if (failed?.status === 'failed') failed.retry();
+  await settle();
+  expect(calls).toEqual([false, true]);
+  expect(importJob('landed-then-failed')?.status).toBe('importing');
+  expect(observed).toEqual([]);
+  finishing();
+  await settle();
+  expect(importJob('landed-then-failed')).toBeUndefined();
+  expect(observed).toEqual([outcome('succeeded')]);
+});

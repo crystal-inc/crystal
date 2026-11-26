@@ -204,19 +204,22 @@ export async function importWebPage(
   );
   runImportJob(
     workspaceId,
-    (signal, landed) =>
-      reportImportFailure(signal, { source: 'web', engine }, (reached) =>
-        fillFromWebPage(
-          target,
-          render,
-          deps.documents,
-          ref,
-          signal,
-          () => hostedScope?.assertActive(),
-          reached,
-          landed,
-        ),
-      ),
+    (signal, landed, hasLanded) =>
+      // Closing the file was all that followed the content landing.
+      hasLanded
+        ? Promise.resolve()
+        : reportImportFailure(signal, { source: 'web', engine }, (reached) =>
+            fillFromWebPage(
+              target,
+              render,
+              deps.documents,
+              ref,
+              signal,
+              () => hostedScope?.assertActive(),
+              reached,
+              landed,
+            ),
+          ),
     {
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
       watchRemoval: watchFileRemoval({
