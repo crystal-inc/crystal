@@ -30,8 +30,9 @@ export interface HeldImportPlace {
 /**
  * Hold an import's place with a real frame on the canvas, at once, and fill
  * it when the content is ready. The frame can be moved, resized or deleted
- * meanwhile, and other edits are never held back. The frame is never in undo
- * history; the content enters it as one step once it shows.
+ * meanwhile, and other edits are never queued behind the import (peers get
+ * them with its reveal). The frame is never in undo history; the content
+ * enters it as one step once it shows.
  */
 export async function holdImportPlace(target: {
   readonly doc: WorkspaceDoc;
