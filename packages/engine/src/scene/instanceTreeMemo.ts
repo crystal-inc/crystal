@@ -1,4 +1,6 @@
 import { createCacheScope } from '@repo/shared';
+import * as Y from 'yjs';
+import { textBodyRevision } from '../nodes/text/textBody';
 import type { BaseNode } from '../nodes/types';
 import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { SceneGraphLike } from './SceneGraphLike';
@@ -15,6 +17,8 @@ import type { SceneGraphLike } from './SceneGraphLike';
 export interface InstanceTreeMemoEntry<Result> {
   readonly pageId: string;
   readonly reads: readonly RecordedRead[];
+  /** Every text body the reads returned, at the revision the walk read. */
+  readonly bodies: ReadonlyMap<Y.XmlFragment, number>;
   readonly result: Result;
   /** Work units the walk charged, and the most it needed admitted at once. */
   readonly charged: number;
@@ -135,7 +139,29 @@ function sameRead(a: unknown, b: unknown, depth = READ_DEPTH): boolean {
 
 interface Recording {
   readonly reads: RecordedRead[];
+  readonly bodies: Map<Y.XmlFragment, number>;
   overflow: boolean;
+}
+
+/** Notes the text bodies a read answered with: an in-place edit keeps the
+ * fragment, so only its revision tells the tree is stale. */
+function noteBodies(
+  bodies: Map<Y.XmlFragment, number>,
+  value: unknown,
+  depth = READ_DEPTH + 1,
+): void {
+  if (value instanceof Y.XmlFragment) {
+    if (!bodies.has(value)) bodies.set(value, textBodyRevision(value));
+    return;
+  }
+  if (depth === 0 || typeof value !== 'object' || value === null) return;
+  if (Array.isArray(value)) {
+    for (const item of value) noteBodies(bodies, item, depth - 1);
+    return;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return;
+  for (const item of Object.values(value)) noteBodies(bodies, item, depth - 1);
 }
 
 function push(recording: Recording, read: RecordedRead): void {
@@ -143,9 +169,17 @@ function push(recording: Recording, read: RecordedRead): void {
   if (recording.reads.length >= MAX_RECORDED_READS) {
     recording.overflow = true;
     recording.reads.length = 0;
+    recording.bodies.clear();
     return;
   }
   recording.reads.push(read);
+  noteBodies(recording.bodies, read.result);
+}
+
+function bodiesStand(bodies: ReadonlyMap<Y.XmlFragment, number>): boolean {
+  for (const [body, revision] of bodies)
+    if (textBodyRevision(body) !== revision) return false;
+  return true;
 }
 
 /** `args` of a read that was a property, not a call (an absent optional
@@ -195,7 +229,11 @@ export function recordInstanceTreeReads<
   /** Read `derive(graph, arg)` from the recorded graph, as one read. */
   derive<T>(arg: string, derive: (graph: SceneGraphLike, arg: string) => T): T;
 } {
-  const recording: Recording = { reads: [], overflow: false };
+  const recording: Recording = {
+    reads: [],
+    bodies: new Map(),
+    overflow: false,
+  };
   let scenes = 0;
   let factories = 0;
   const graph = recordingProxy(input.graph, (method, args, result) => {
@@ -393,7 +431,11 @@ export class InstanceTreeMemo<Result = unknown> {
     },
   ): InstanceTreeMemoEntry<Result> | undefined {
     for (const entry of this.entries.get(instanceId) ?? []) {
-      if (entry.pageId === input.pageId && readsStand(entry.reads, input))
+      if (
+        entry.pageId === input.pageId &&
+        bodiesStand(entry.bodies) &&
+        readsStand(entry.reads, input)
+      )
         return entry;
     }
     return undefined;
@@ -402,14 +444,14 @@ export class InstanceTreeMemo<Result = unknown> {
   /** Remember a resolution; the instance's older one stays for another view. */
   store(
     instanceId: string,
-    entry: Omit<InstanceTreeMemoEntry<Result>, 'reads'>,
+    entry: Omit<InstanceTreeMemoEntry<Result>, 'reads' | 'bodies'>,
     recording: Recording,
   ): void {
     if (this.cacheScope.disposed || recording.overflow) return;
     const kept = this.entries.get(instanceId) ?? [];
     this.entries.delete(instanceId);
     this.entries.set(instanceId, [
-      { ...entry, reads: recording.reads },
+      { ...entry, reads: recording.reads, bodies: recording.bodies },
       ...kept.slice(0, VIEWS_PER_INSTANCE - 1),
     ]);
   }

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
-import type { BaseNode } from '../../src/nodes';
+import {
+  readPlainText,
+  setPlainTextOnYFragment,
+  type BaseNode,
+} from '../../src/nodes';
 import {
   componentLayerId,
   createInstanceTreeWorkBudget,
@@ -43,11 +47,25 @@ function fixture() {
     'body',
     'variant',
   );
+  const label = createTestNode('text', {
+    transform: { x: 60, y: 10, width: 40, height: 20, rotation: 0 },
+    componentLayer: { id: componentLayerId('label') },
+  });
+  setPlainTextOnYFragment(label.components.text!.doc, 'Base');
+  add(label, 'label', 'variant');
   add(
     createTestNode('frame', {
       transform: { x: 0, y: 200, width: 120, height: 60, rotation: 0 },
       instance: { componentSetId: 'set', variantId: 'variant' },
-      instanceOverrides: { properties: [] },
+      instanceOverrides: {
+        properties: [
+          {
+            layerPath: [componentLayerId('label')],
+            property: { kind: 'text-field', field: 'fontSize' },
+            value: { kind: 'value', value: 24 },
+          },
+        ],
+      },
     }),
     'instance',
   );
@@ -60,7 +78,10 @@ function fixture() {
     },
     getComponentSet: ({ nodeId }) => scene.getNode(nodeId),
     getVariant: ({ variantId }) => scene.getNode(variantId),
-    getVariantLayer: () => scene.getNode('body'),
+    getVariantLayer: ({ layerPath }) =>
+      scene.getNode(
+        layerPath[0] === componentLayerId('label') ? 'label' : 'body',
+      ),
     getInstances: () => [{ pageId: PAGE, nodeId: 'instance' }],
   });
   return { graph, components };
@@ -133,6 +154,25 @@ describe('InstanceTreeMemo', () => {
     const next = resolve(graph, components(graph), memo).result;
     expect(next).not.toBe(first);
     expect(next).toEqual(resolve(graph, components(graph)).result);
+  });
+
+  it('walks again when a source text body was edited in place', () => {
+    const { graph, components } = fixture();
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const labelText = (result: ResolveInstanceTreeResult) => {
+      if (result.status !== 'resolved') throw new Error('unresolved');
+      const layer = result.tree.layers.find(
+        ({ layerPath }) => layerPath[0] === componentLayerId('label'),
+      );
+      return readPlainText(layer!.node.components.text!.doc);
+    };
+    expect(labelText(resolve(graph, components(graph), memo).result)).toBe(
+      'Base',
+    );
+    graph.editTextBody('label', (body) => body.setPlainText('Edited'));
+    expect(labelText(resolve(graph, components(graph), memo).result)).toBe(
+      'Edited',
+    );
   });
 
   it('walks again when the instance moved: its world placement changed', () => {
