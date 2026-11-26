@@ -314,6 +314,32 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('lets the loop sleep while prepared content waits for its release', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const scope = harness.staging.beginLanding({
+      pageId: 'page',
+      holdReveal: true,
+    });
+    const root = addSite(graph, 3);
+    scope.claim([root]);
+    harness.frame();
+    scope.end();
+    let ready: boolean | null = null;
+    scope.ready.then((value) => (ready = value));
+    for (let i = 0; i < 20 && ready === null; i += 1) {
+      harness.frame();
+      await Promise.resolve();
+    }
+    expect(ready).toBe(true);
+    expect(harness.staging.needsFrames()).toBe(false);
+    scope.release();
+    expect(harness.staging.needsFrames()).toBe(true);
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    harness.dispose();
+  });
+
   it('shows a root nudged on the frame its landing reveals', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, {

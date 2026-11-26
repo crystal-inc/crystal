@@ -128,6 +128,8 @@ interface Landing {
   phase: LandingPhase;
   /** Prepared content waits for the writer's `release()`. */
   held: boolean;
+  /** Held and ready on the last check: only `release()` moves it on. */
+  awaitingRelease: boolean;
   resolveReady: (ready: boolean) => void;
   readonly ready: Promise<boolean>;
   readonly listeners: Set<(progress: LandingProgress) => void>;
@@ -233,7 +235,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       (landing) =>
         landing.cancelRequested ||
         landing.closing ||
-        (landing.ended && landing.roots.size > 0),
+        (landing.ended &&
+          landing.roots.size > 0 &&
+          !(landing.held && landing.awaitingRelease)),
     );
   }
 
@@ -528,6 +532,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   }
 
   private readyToReveal(landing: Landing): boolean {
+    landing.awaitingRelease = false;
     if (landing.roots.size === 0) return false;
     if (!landing.ended || landing.geometryFrame === null) return false;
     if (this.frame <= landing.geometryFrame) return false;
@@ -538,6 +543,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (landing.waitFrames < LANDING_MAX_GEOMETRY_WAIT_FRAMES) return false;
     }
     if (landing.held) {
+      landing.awaitingRelease = true;
       landing.resolveReady(true);
       return false;
     }
@@ -969,6 +975,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const ready = new Promise<boolean>((r) => (resolveReady = r));
     return {
       held: false,
+      awaitingRelease: false,
       resolveReady,
       ready,
       id: this.nextId++,
