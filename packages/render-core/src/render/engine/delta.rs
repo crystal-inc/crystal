@@ -419,8 +419,10 @@ impl RenderState {
         // repeating the hierarchy and text/effect extent derivation.
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
         if let Some(screen) = screen {
-            if self.reveal_reaches(&revealed, &screen) {
-                self.reveal_hold.hold(screen.factor, screen.tiles);
+            let reached = self.reveal_tiles(&revealed, &screen);
+            if !reached.is_empty() {
+                let tiles = screen.tiles.into_iter().filter(|(tile, _)| reached.contains(tile));
+                self.reveal_hold.hold(screen.factor, tiles);
             }
         }
         // A node that moved out of, or was removed from, under a program
@@ -523,22 +525,26 @@ impl RenderState {
         ScreenSnapshot { factor, range: visible, tiles }
     }
 
-    /// Whether any indexed node under `roots` touches the held screen. Stops
-    /// at the first hit; a reveal off screen has nothing to hold.
-    fn reveal_reaches(&self, roots: &[u32], screen: &ScreenSnapshot) -> bool {
+    /// The screen tiles the indexed paint of the subtrees under `roots`
+    /// reaches; a reveal off screen has nothing to hold.
+    fn reveal_tiles(
+        &self,
+        roots: &[u32],
+        screen: &ScreenSnapshot,
+    ) -> std::collections::HashSet<crate::tiles::grid::Tile> {
         use super::resource_needs::range_world;
-        use crate::tiles::grid::{bounds_overlap, CANONICAL_INDEX_FACTOR};
-        let held = range_world(screen.range, screen.factor);
+        use crate::tiles::grid::{world_to_tiles, CANONICAL_INDEX_FACTOR};
+        let mut reached = std::collections::HashSet::new();
         let mut stack = roots.to_vec();
         while let Some(id) = stack.pop() {
             if let Some(range) = self.grid.tiles_of(id) {
-                if bounds_overlap(&range_world(range, CANONICAL_INDEX_FACTOR), &held) {
-                    return true;
-                }
+                let world = range_world(range, CANONICAL_INDEX_FACTOR);
+                let tiles = world_to_tiles(&world, screen.factor, 1.0).intersection(&screen.range);
+                reached.extend(tiles.tiles());
             }
             stack.extend_from_slice(self.pool.children_of(id));
         }
-        false
+        reached
     }
 }
 
