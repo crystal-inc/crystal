@@ -13,7 +13,7 @@ import type { WorkspaceCatalog, WorkspaceId } from '@repo/workspace';
 export type ImportJob =
   | {
       readonly status: 'importing';
-      /** The file's route shows its loading surface until the content is in. */
+      /** The file's route shows its loading surface (from `hold` until the content is in). */
       readonly holdsFile: boolean;
     }
   | { readonly status: 'failed'; retry(): void };
@@ -23,8 +23,6 @@ export interface ImportJobOwner {
   readonly signal?: AbortSignal;
   /** Where the file is listed; the job goes once the file is deleted. */
   readonly catalog?: Pick<WorkspaceCatalog, 'getWorkspace' | 'subscribe'>;
-  /** Whether the file waits on its loading surface while an attempt runs. */
-  readonly holdsFile?: boolean;
 }
 
 export interface ImportJobHandle {
@@ -42,7 +40,8 @@ const publish = (workspaceId: string, job: ImportJob | null) => {
 
 export function runImportJob(
   workspaceId: string,
-  run: (signal: AbortSignal) => Promise<void>,
+  /** `hold` keeps the file on its loading surface for the rest of the attempt. */
+  run: (signal: AbortSignal, hold: () => void) => Promise<void>,
   owner: ImportJobOwner = {},
 ): ImportJobHandle {
   let controller: AbortController | null = null;
@@ -59,11 +58,12 @@ export function runImportJob(
     if (ended) return;
     const current = new AbortController();
     controller = current;
-    publish(workspaceId, {
-      status: 'importing',
-      holdsFile: owner.holdsFile ?? false,
-    });
-    run(current.signal).then(
+    publish(workspaceId, { status: 'importing', holdsFile: false });
+    const hold = () => {
+      if (!ended && controller === current && !current.signal.aborted)
+        publish(workspaceId, { status: 'importing', holdsFile: true });
+    };
+    run(current.signal, hold).then(
       () => {
         if (ended || current.signal.aborted) return;
         end();

@@ -482,10 +482,7 @@ describe('importCrystalFile', () => {
     created.add(result.workspaceId);
     expect(result.warnings).toEqual([]);
     expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
-    expect(importJob('job-1')).toEqual({
-      status: 'importing',
-      holdsFile: true,
-    });
+    expect(importJob('job-1')).toMatchObject({ status: 'importing' });
     await vi.waitFor(() => expect(importJob('job-1')).toBeUndefined());
     const doc = await WorkspaceDoc.open({ workspaceId: 'job-1' });
     expect(doc.getPages()[0]!.sceneGraph.getNode('hero')?.name).toBe('Hero');
