@@ -18,7 +18,7 @@ export type BrowserCaptureOutcome =
       name: string;
       warnings: readonly string[];
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; notFound?: true };
 
 type CaptureState = Pick<BrowserState, 'url' | 'title' | 'selection'>;
 
@@ -33,23 +33,52 @@ const FALLBACK_NAME = 'Web page';
  * `INSERT_PAGE_VIEWPORT`, or the picked element at the pane's own size, so the
  * element lays out as the user saw it — then normalize it into the shared
  * source-import IR in the background, its text bodies rebuilt here in
- * frame-sized slices. The visible session is never touched.
+ * frame-sized slices. The visible session is never touched. `signal` ends it
+ * early, rejecting with its reason.
  */
 export async function captureFromBrowser(
   host: Pick<BrowserHost, 'capturePage'>,
   state: CaptureState,
   target: CaptureTarget,
   pane: { width: number; height: number; pixelRatio: number },
+  options: {
+    readonly signal?: AbortSignal;
+    /** The first element this CSS selector matches, laid out at the pane's size. */
+    readonly selector?: string;
+  } = {},
 ): Promise<BrowserCaptureOutcome> {
+  const { signal, selector } = options;
   // The worker loads while the page is captured.
   prepareBackgroundTasks();
   if (!host.capturePage) return { ok: false, message: UNAVAILABLE };
-  const request = browserCaptureRequest(state, target, pane);
+  const request =
+    selector === undefined
+      ? browserCaptureRequest(state, target, pane)
+      : state.url
+        ? {
+            ok: true as const,
+            request: {
+              url: state.url,
+              viewport: browserCaptureViewport('selection', pane),
+              rootSelector: selector,
+            },
+          }
+        : { ok: false as const, message: NO_PAGE };
   if (!request.ok) return request;
-  const result = await host.capturePage(request.request);
+  const result = await host.capturePage(
+    signal ? { ...request.request, signal } : request.request,
+  );
+  signal?.throwIfAborted();
   // The selection stays even when a fresh load lacks the element: it is still
   // on the live page, so clearing it would discard what the user picked.
-  if (!result.ok) return { ok: false, message: result.message };
+  if (!result.ok)
+    return {
+      ok: false,
+      message: result.message,
+      ...(selector !== undefined && result.error === 'root-not-found'
+        ? { notFound: true as const }
+        : {}),
+    };
   const name = captureName(state, target);
   const converted = await convertCapturedPageInBackground(
     {
@@ -61,8 +90,9 @@ export async function captureFromBrowser(
       rootName: name,
       validate: true,
     },
-    { slices: LANDING_WRITE_SLICES },
+    { slices: LANDING_WRITE_SLICES, ...(signal ? { signal } : {}) },
   );
+  signal?.throwIfAborted();
   if (!converted.ok) return { ok: false, message: FAILED };
   const { ir } = converted;
   return {

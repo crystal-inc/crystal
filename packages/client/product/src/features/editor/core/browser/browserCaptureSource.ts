@@ -111,7 +111,7 @@ export function createBrowserCaptureSource(
   return {
     capturePage(request): Promise<BrowserCaptureResult> {
       const { documentId } = session.getSnapshot();
-      if (request.rootPath === undefined)
+      if (request.rootPath === undefined && request.rootSelector === undefined)
         return pages.capture({ key: pageKey(documentId, request), request });
       return elements.capture(
         {

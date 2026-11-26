@@ -4,6 +4,7 @@ import { createBrowserToolExecution } from '@/features/editor/core/browser/brows
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { withBrowserMcpExecution } from '@/features/mcp-host/application/browserMcpExecution';
 import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
+import type { PickedElement } from '@repo/web-capture/bridge/protocol';
 import type {
   EditorPane,
   EditorPaneContent,
@@ -16,7 +17,17 @@ function fixture({
   workspaceKey = managed
     ? '["workspace","local","account","library","workspace"]'
     : 'workspace',
-}: { managed?: boolean; splitOnOpen?: boolean; workspaceKey?: string } = {}) {
+  placeOnCanvas,
+  elementAt,
+}: {
+  managed?: boolean;
+  splitOnOpen?: boolean;
+  workspaceKey?: string;
+  placeOnCanvas?: Parameters<
+    typeof createBrowserToolExecution
+  >[0]['placeOnCanvas'];
+  elementAt?: (x: number, y: number) => Promise<PickedElement | null>;
+} = {}) {
   let anchor = `page:${workspaceKey}:main`;
   let mainAnchor: string | undefined;
   let currentWorkspaceKey = workspaceKey;
@@ -98,6 +109,7 @@ function fixture({
             guest.emit();
           };
         },
+        ...(elementAt ? { elementAt } : {}),
         async screenshot(options) {
           screenshots.push(options);
           return image;
@@ -183,6 +195,7 @@ function fixture({
   };
   const execute = createBrowserToolExecution({
     ...dependencies,
+    ...(placeOnCanvas ? { placeOnCanvas } : {}),
     create: (url, id) => create(url, id),
   });
   return {
@@ -737,4 +750,75 @@ it('local native browser list, open and screenshot reuse the registered executor
   expect(shot.image).toEqual(image);
   expect(f.screenshots).toHaveLength(3);
   expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+const placement = { name: 'Example', pageId: 'page-1', rootIds: ['root-1'] };
+
+it('places a page from an address it loads hidden, returning only ids', async () => {
+  const placeOnCanvas = vi.fn(async () => placement);
+  const { execute } = fixture({ placeOnCanvas });
+  const { result, image } = await execute(
+    { action: 'place_on_canvas', url: 'https://example.com/' },
+    'op-1',
+  );
+  expect(image).toBeUndefined();
+  expect(result).toEqual({
+    placed: { url: 'https://example.com/', ...placement },
+  });
+  expect(placeOnCanvas).toHaveBeenCalledWith(
+    expect.objectContaining({ capturer: null, element: null }),
+    expect.any(AbortSignal),
+  );
+});
+
+it('places the element a selector names, or the one under a point of a tab', async () => {
+  const picked: PickedElement = {
+    name: 'Pricing',
+    tag: 'section',
+    path: 'main > section:nth-of-type(2)',
+    rect: { x: 0, y: 300, width: 1200, height: 600 },
+  };
+  const elementAt = vi.fn(async () => picked);
+  const placeOnCanvas = vi.fn(async () => placement);
+  const { execute, create, open } = fixture({ placeOnCanvas, elementAt });
+  open(create('https://example.com/', 'view-1'));
+  await execute(
+    { action: 'place_on_canvas', viewId: 'view-1', element: { selector: '#pricing' } },
+    'op-1',
+  );
+  expect(placeOnCanvas).toHaveBeenLastCalledWith(
+    expect.objectContaining({ element: { kind: 'selector', selector: '#pricing' } }),
+    expect.any(AbortSignal),
+  );
+  await execute(
+    { action: 'place_on_canvas', viewId: 'view-1', element: { point: { x: 40, y: 320 } } },
+    'op-2',
+  );
+  expect(elementAt).toHaveBeenCalledWith(40, 320);
+  expect(placeOnCanvas).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      element: { kind: 'selection' },
+      state: expect.objectContaining({ selection: picked }),
+    }),
+    expect.any(AbortSignal),
+  );
+});
+
+it('refuses a point with nothing under it and an unknown tab, placing nothing', async () => {
+  const placeOnCanvas = vi.fn(async () => placement);
+  const { execute, create, open } = fixture({
+    placeOnCanvas,
+    elementAt: async () => null,
+  });
+  open(create('https://example.com/', 'view-1'));
+  await expect(
+    execute(
+      { action: 'place_on_canvas', viewId: 'view-1', element: { point: { x: 1, y: 1 } } },
+      'op-1',
+    ),
+  ).rejects.toThrow(/^element-not-found/);
+  await expect(
+    execute({ action: 'place_on_canvas', viewId: 'missing' }, 'op-2'),
+  ).rejects.toThrow(/^unknown-view/);
+  expect(placeOnCanvas).not.toHaveBeenCalled();
 });

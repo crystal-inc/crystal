@@ -61,8 +61,10 @@ export interface BrowserCaptureRequest {
     readonly height: number;
     readonly pixelRatio: number;
   };
-  /** The picker's structural path; absent captures the whole page. */
+  /** The picker's structural path; absent (with no `rootSelector`) captures the whole page. */
   readonly rootPath?: string;
+  /** A CSS selector whose first match is captured, instead of `rootPath`. */
+  readonly rootSelector?: string;
   /**
    * The picked element's tag, as the picker reported it. An element at `rootPath` of another
    * tag means the page changed shape since the pick, and is refused rather than captured.
@@ -181,6 +183,8 @@ export interface BrowserSession {
   /** Present when the host can pick elements; failures land in the snapshot. */
   setPicking?(on: boolean): Promise<void>;
   clearSelection?(): Promise<void>;
+  /** What the picker would pick at viewport CSS px `(x, y)` of the current document, or `null`. */
+  elementAt?(x: number, y: number): Promise<PickedElement | null>;
   /**
    * Insert or Copy pressed on the picker's pill inside the page, for the
    * current document only. Present when the host draws that pill. On Copy the

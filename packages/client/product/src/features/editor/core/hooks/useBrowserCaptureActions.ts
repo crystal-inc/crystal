@@ -9,6 +9,7 @@ import type {
   BrowserState,
 } from '@/platform/BrowserHost';
 import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBrowser';
+import type { BrowserTabCapturer } from '@/features/editor/core/editor-space/editorSpace';
 import {
   createBrowserCaptureSource,
   type BrowserCaptureSource,
@@ -62,6 +63,8 @@ export function useBrowserCaptureActions(
   readPane: () => Omit<BrowserPaneView, 'shown'>,
   /** Hears the pane as the browser surface measures it, from the current view on. */
   subscribeView?: (listener: (view: BrowserPaneView) => void) => () => void,
+  /** Hands the tab's capture source to the browser tool, and `null` once it is gone. */
+  publishSource?: (source: BrowserTabCapturer | null) => void,
 ) {
   const [busy, setBusy] = useState<BrowserCaptureBusy>(null);
   const [choice, setChoice] = useState<
@@ -95,8 +98,14 @@ export function useBrowserCaptureActions(
     const unsubscribe = created
       ? subscribeView?.((view) => created.setView(view))
       : undefined;
+    publishSource?.(
+      created
+        ? { capturePage: (request) => created.capturePage(request), pane: readPane }
+        : null,
+    );
     return () => {
       gone.current = true;
+      publishSource?.(null);
       unsubscribe?.();
       created?.dispose();
       if (source.current === created) source.current = null;
