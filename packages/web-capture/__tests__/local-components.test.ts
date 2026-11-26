@@ -568,6 +568,27 @@ it('spends the state bound only on the states a story keeps', async () => {
   expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
 }, 60_000);
 
+it('gives the states a dropped story was planned with to the stories after it', async () => {
+  // The canvas stage is planned with 21 states but captured as an image, so it keeps none.
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.first{height:12600px}.second{height:5400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><section class="first"><canvas class="stage" width="800" height="600"></canvas></section><section class="second"><div class="stage"><h1>Second 0</h1></div></section><footer>Normal continuation</footer><script>const canvas=document.querySelector('canvas'),label=document.querySelector('h1');addEventListener('scroll',()=>{canvas.style.backgroundColor='rgb('+Math.floor(scrollY/600)+',0,0)';label.textContent='Second '+Math.max(0,Math.floor((scrollY-12600)/600));});</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const scenes = nodes(result.layerTree.root).filter(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(scenes).toHaveLength(1);
+  expect(scenes[0]!.interaction!.scrollScene!.states.length).toBeGreaterThan(
+    3,
+  );
+  expect(
+    result.warnings.some((warning) =>
+      warning.message.startsWith('Local scene coverage was truncated'),
+    ),
+  ).toBe(false);
+}, 60_000);
+
 it('gives a story its track back when collapsing it outlives its step', async () => {
   const page = await openPage(storyAfter(0));
   pages.push(page);

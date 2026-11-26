@@ -145,6 +145,8 @@ export interface PlannedLocalScene {
   }[];
   readonly continuous: boolean;
   readonly limited: boolean;
+  /** The state allowance that truncated it, when that, not the sample cap, did. */
+  readonly bound?: number;
 }
 
 export interface PlannedLocalScenes {
@@ -242,7 +244,8 @@ async function planLocalScene(
     previousTop = range.start;
   const states: PlannedLocalScene['states'][number][] = [];
   let continuous = false,
-    limited = false;
+    limited = false,
+    bounded = false;
   const samples = [range.start + 1];
   for (
     let top = range.start + plan.initial.height / 2;
@@ -260,7 +263,7 @@ async function planLocalScene(
     const outgoing = sampleIndex === samples.length - 1;
     // Preserve the leave pose even when bounded active sampling is incomplete.
     if (!outgoing && states.length + 1 >= availableStates - 1) {
-      limited = true;
+      limited = bounded = true;
       continue;
     }
     const observation = await observeAt(sample);
@@ -291,7 +294,14 @@ async function planLocalScene(
     previous = observation;
     previousTop = sample;
   }
-  return { range, initial, states, continuous, limited };
+  return {
+    range,
+    initial,
+    states,
+    continuous,
+    limited,
+    ...(bounded ? { bound: availableStates } : {}),
+  };
 }
 
 /** Keep one sticky owner; alternatives become native-editable local variants during conversion. */
@@ -329,8 +339,10 @@ export async function captureLocalScrollScenes(
         bounded = true;
         continue;
       }
+      // A story planned short of states gets those a dropped story left.
       const scene =
-        'range' in item
+        'range' in item &&
+        (item.bound === undefined || item.bound >= availableStates)
           ? item
           : await planLocalScene(host, plan, deps, range, availableStates);
       const rootKey = range.rootKey!,
