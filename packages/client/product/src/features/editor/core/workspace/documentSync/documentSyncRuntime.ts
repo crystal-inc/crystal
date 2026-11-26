@@ -69,6 +69,11 @@ export interface DocumentSyncRuntime {
     input: LargeUpdateInput,
     receipt: LargeUpdateReceipt,
   ): Promise<void>;
+  /** Remove a frozen update a durable replacement of the same document carries. */
+  discardRealtimeUpdate?(
+    document: WorkspaceDoc,
+    input: LargeUpdateInput,
+  ): Promise<void>;
   enqueueDocumentUpdate?(
     document: WorkspaceDoc,
     input: LargeUpdateInput,
@@ -143,6 +148,7 @@ export function createDocumentSyncRuntime(input: {
         | 'retryDocument'
         | 'freezeRealtimeUpdate'
         | 'acknowledgeRealtimeUpdate'
+        | 'discardRealtimeUpdate'
         | 'releaseRealtimeUpdate'
         | 'hasPendingRecovery'
         | 'enqueueImage'
@@ -680,6 +686,11 @@ export function createDocumentSyncRuntime(input: {
       );
       documentUpdates.get(document)?.delete(updateKey(update));
       if (recovered) laneRecovered(update.workspaceId);
+    },
+    async discardRealtimeUpdate(document, { catchUp: _catchUp, ...update }) {
+      if (!coordinator.discardRealtimeUpdate) return;
+      await coordinator.discardRealtimeUpdate(boundInput(document, update));
+      documentUpdates.get(document)?.delete(updateKey(update));
     },
     enqueueDocumentUpdate(document, update) {
       return enqueueUpdate(update, boundInput(document, update).origin);

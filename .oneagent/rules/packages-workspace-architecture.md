@@ -194,7 +194,10 @@ wrappers stamp the right origin:
     client sends every local update written meanwhile — chunks across `await`s
     and the rollback compensation included — as one `Y.mergeUpdates` record on
     release (a lone update unchanged; split at 64 MiB, or the inline frame size
-    without a staged transport). Local persistence still writes per transaction.
+    without a staged transport). Local persistence still writes per transaction,
+    and a hosted document's durable outbox keeps each held update until its
+    merged record is durable, so a closed tab loses nothing. The hold ends with
+    the action on every path (commit, rollback, a failed commit step).
   - one IndexedDB flush
   - one selection sidecar snapshot
 
@@ -403,7 +406,9 @@ cancels the import). While it loads, a frame holds nobody else's content (whatev
 put in it moves out at once, in place, as part of the edit that put it there) and the content stays out of the user's history.
 The content is a held action written hidden in slices; `reveal`
 puts each root in its frame's place as that action's one undo entry, and removes the
-frames outside history. One undo then takes the page back, one redo restores it, and
+frames outside history. From the first content write to the reveal or cancel the
+document's outbound updates are held (this device's other edits too), so peers never
+see the content, hidden or staged, before it shows. One undo then takes the page back, one redo restores it, and
 neither ever shows a frame again.
 
 ## Captured web pages
