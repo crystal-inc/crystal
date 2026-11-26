@@ -248,6 +248,32 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('still prepares a landing its writer released before any frame', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const placeholder = frame(500);
+    graph.addNode(placeholder, null);
+    harness.frame();
+    const scope = harness.staging.beginLanding({
+      pageId: 'page',
+      holdReveal: true,
+    });
+    const root = addSite(graph, 3);
+    harness.frame();
+    // A hidden page renders nothing: the writer ends, shows its own changes and releases.
+    scope.end();
+    graph.removeNode(placeholder.id);
+    graph.updateNode(root, { name: 'example.com' });
+    scope.release();
+    harness.frame();
+    expect(harness.staging.isStaged(root)).toBe(true);
+    expect(wireVisible(harness, root)).not.toBe(true);
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    expect(wireVisible(harness, root)).toBe(true);
+    harness.dispose();
+  });
+
   it('shows what arrived at once when a scope is cancelled', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });

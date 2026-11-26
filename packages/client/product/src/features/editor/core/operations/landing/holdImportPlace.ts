@@ -109,17 +109,13 @@ export async function holdImportPlace(target: {
   };
 }
 
-/** Wait for the canvas to prepare the landing, or cancel it once hidden pages render no frames. */
+/** Wait for the canvas to prepare the landing, or until the page hides; the released landing still reveals prepared. */
 async function preparedOrHidden(landing: LandingHandle): Promise<void> {
   let stop = () => {};
   const hidden = new Promise<void>((resolve) => {
     if (isDocumentHidden()) resolve();
     else stop = onDocumentHidden(resolve);
   });
-  const prepared = await Promise.race([
-    landing.ready.then(() => true),
-    hidden.then(() => false),
-  ]);
+  await Promise.race([landing.ready, hidden]);
   stop();
-  if (!prepared) landing.cancel();
 }
