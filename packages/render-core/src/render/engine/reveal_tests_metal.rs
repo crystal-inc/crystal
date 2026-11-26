@@ -368,6 +368,45 @@ fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
 }
 
 #[test]
+fn a_reveal_during_a_zoom_settle_composes_stand_ins_only_for_the_tiles_it_reaches() {
+    let mut state = fixture();
+    state.pool.upsert(Shape { w: 4000., h: 2000., x: -100., y: -100., ..rect(2, 0, 0., 0., 0x0000FFFF) });
+    tiles::reindex_grid(&mut state);
+    let mut shapes = subtree(false);
+    shapes.truncate(2);
+    shapes[0].w = 400.;
+    shapes[0].h = 400.;
+    state.apply_edit_for_test(shapes, &[]);
+    settle(&mut state);
+    let clock = StarvedClock(std::cell::Cell::new(0.));
+    let outgoing = state.bake_scale;
+    for _ in 0..16 {
+        state.set_viewport(0., 0., 0.8, SIZE.0 as f32, SIZE.1 as f32, 1.);
+        state.render(16., &clock);
+        if state.bake_scale != outgoing {
+            break;
+        }
+    }
+    assert_ne!(state.bake_scale, outgoing, "the zoom must settle");
+    let factor = state.bake_viewport().factor();
+    let (visible, _) = super::tile_space::visible_interest_rects(&state.bake_viewport());
+    let unbaked = visible.tiles().filter(|tile| state.bake_factors.get(tile) != Some(&factor)).count();
+    assert!(unbaked > 2, "the settle must still be re-baking most tiles ({unbaked})");
+
+    let mut shown = frame(true);
+    shown.w = 400.;
+    shown.h = 400.;
+    super::reset_render_target_allocation_count();
+    state.apply_edit_for_test(vec![shown], &[]);
+    assert!(state.reveal_hold.is_active());
+    assert!(
+        super::render_target_allocation_count() <= 1,
+        "one reached tile, one stand-in ({} composed)",
+        super::render_target_allocation_count()
+    );
+}
+
+#[test]
 fn a_stand_in_over_its_baked_tile_composites_a_translucent_fill_once() {
     let mut state = fixture();
     state.pool.upsert(Shape { w: 4000., h: 2000., x: -100., y: -100., ..rect(2, 0, 0., 0., 0x0000FF80) });
