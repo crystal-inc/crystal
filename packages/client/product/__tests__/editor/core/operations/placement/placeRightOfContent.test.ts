@@ -14,6 +14,15 @@ describe('placeRightOfContent', () => {
     });
   });
 
+  it('centres content of a known size on the origin of an empty page', () => {
+    expect(
+      placeRightOfContent(createStandaloneSceneGraph(), {
+        width: 1440,
+        height: 3600,
+      }),
+    ).toEqual({ x: -720, y: -1800 });
+  });
+
   it('lands right of the rightmost root, aligned with the topmost root', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(

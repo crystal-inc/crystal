@@ -50,7 +50,7 @@ export async function insertCapturedLayers(
     label: INSERT_FROM_BROWSER_LABEL,
     engine: session.getEngine(),
     frame: {
-      ...placeRightOfContent(graph),
+      ...placeRightOfContent(graph, size),
       width: size.width,
       height: size.height,
       name: root?.name ?? 'Page',

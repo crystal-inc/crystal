@@ -151,9 +151,14 @@ describe('insertCapturedLayers', () => {
     };
     const roots = await insertCapturedLayers(session, withLibrary);
     expect(roots).toEqual(page.rootIds);
+    // The definitions keep their offset from the page, which is centred on
+    // the origin of the empty page it lands on.
+    const site = graph.getNode(page.rootIds[0]!)!.components.transform;
+    expect(site.x + site.width / 2).toBeCloseTo(0);
+    expect(site.y + site.height / 2).toBeCloseTo(0);
     expect(graph.getNode(library.id)?.components.transform).toMatchObject({
-      x: 300,
-      y: 0,
+      x: site.x + 300,
+      y: site.y,
     });
     expect([
       ...session.binding.state.selection.getState().selection.targets.values(),
