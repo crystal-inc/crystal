@@ -138,3 +138,19 @@ it('lets a started import register after the page that started it is gone', asyn
   expect(onImported).not.toHaveBeenCalled();
   expect(disposed).toEqual(['a.fig']);
 });
+
+it('leaves the outcome to the job once the file exists', async () => {
+  const { importer, release } = gatedImporter();
+  const { result, onImported } = renderImporter(importer);
+  onImported.mockImplementation(() => {
+    throw new Error('navigation failed');
+  });
+  let started!: Promise<void>;
+  act(() => {
+    started = result.current.importFile(new File([], 'a.fig'));
+  });
+  await release('a.fig');
+  await act(async () => started);
+
+  expect(mocks.tracked.filter((data) => data.type === 'output')).toEqual([]);
+});
