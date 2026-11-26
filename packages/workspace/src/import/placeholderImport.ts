@@ -291,7 +291,8 @@ export async function beginPlaceholderImport(
       ...nodes.filter((node) => node.parentId === null && node !== lead),
     ];
     const anchor = roots[0]?.components.transform;
-    const held = graph.getNode(first)!.components.transform;
+    // Roots and further frames land on the page: the frame's world place.
+    const held = getWorldTransform(graph, first);
     const landed = new Map<string, BaseNode>();
     const more: BaseNode[] = [];
     roots.forEach((root, index) => {
