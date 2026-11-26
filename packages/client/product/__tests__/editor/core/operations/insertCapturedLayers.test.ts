@@ -11,6 +11,7 @@ import {
   INSERT_FROM_BROWSER_LABEL,
   insertCapturedLayers,
 } from '@/features/editor/core/operations/insertCapturedLayers';
+import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
 
 const TREE = {
   root: {
@@ -112,6 +113,25 @@ describe('insertCapturedLayers', () => {
     ).rejects.toThrow();
     expect(graph.getRootIds().length).toBe(before);
     expect(doc.undo.peekUndoLabel()).toBe(label);
+  });
+
+  it('gives the held place up when anything before filling it throws', async () => {
+    const { session, doc, graph } = await openCanvasSession();
+    const ports = session.binding.state;
+    ports.viewportSize.getState().setSize(1000, 800);
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    ports.viewportSize.getState().setVisible(visible, visible);
+    const failure = new Error('cannot zoom');
+    vi.spyOn(ports.viewport.getState(), 'animateTo').mockImplementation(() => {
+      throw failure;
+    });
+    const ir = await captureIrFixture();
+
+    await expect(insertCapturedLayers(session, ir)).rejects.toBe(failure);
+
+    expect(graph.getAllNodes().size).toBe(0);
+    expect(pendingImports.placeholderIds()).toEqual([]);
+    expect(doc.undo.history.undoDepth).toBe(0);
   });
 
   it('lands but selects nothing when the user went to another page meanwhile', async () => {
