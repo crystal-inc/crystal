@@ -520,6 +520,30 @@ it('keeps the distance of a story left without states by the state bound', async
   expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
 }, 60_000);
 
+it('spends the state bound only on the states a story keeps', async () => {
+  // The first story's stage is a canvas, not a frame, so it keeps no states.
+  const stories = Array.from({ length: 13 }, (_, index) =>
+    index === 0
+      ? `<section class="story"><canvas class="stage" width="800" height="600"></canvas></section>`
+      : `<section class="story"><div class="stage"><h1>Story ${index}</h1></div></section>`,
+  ).join('');
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1200px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style>${stories}<footer>Normal continuation</footer>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const scenes = nodes(result.layerTree.root).filter(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(scenes).toHaveLength(12);
+  expect(
+    nodes(scenes.at(-1)!).some(
+      (node) => node.kind === 'text' && node.text.characters === 'Story 12',
+    ),
+  ).toBe(true);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+}, 60_000);
+
 it('gives a story its track back when collapsing it outlives its step', async () => {
   const page = await openPage(storyAfter(0));
   pages.push(page);
