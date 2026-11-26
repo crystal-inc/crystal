@@ -107,4 +107,50 @@ describe('duplicateNodes in slices', () => {
     await sliced.doc.undo.undoAsync();
     expect(sliced.graph.getAllNodes().size).toBe(21);
   });
+
+  it('copies the sources as they stand when one changed while it was prepared', async () => {
+    const { doc, graph } = await seeded();
+    await doc.atomic('set', () => {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 0, y: 400, width: 200, height: 100 },
+        }),
+        id: 'set',
+      });
+      graph.updateComponent('set', 'componentSet', { defaultVariantId: 'v' });
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 10, y: 10, width: 50, height: 50 },
+          }),
+          id: 'v',
+        },
+        'set',
+      );
+      graph.updateComponent('v', 'componentVariant', { coordinates: {} });
+    });
+    let edited = false;
+    const result = await duplicateNodes(
+      { nodeIds: ['v', 'f0'] },
+      undefined,
+      undefined,
+      {
+        budgetMs: 0,
+        yield: async () => {
+          if (edited) return;
+          edited = true;
+          // The user drags the prepared variant out of its set.
+          await doc.atomic('Move', () => graph.moveNode('v', null));
+        },
+      },
+    );
+
+    expect(edited).toBe(true);
+    expect(result.ok).toBe(true);
+    const copies = result.ok ? result.data!.rootIds : [];
+    expect(copies).toHaveLength(2);
+    // No longer a variant: copied as a layer, not as an instance of the set.
+    const copy = copies.map((id) => graph.getNode(id)!);
+    expect(copy.some((node) => node.components.instance)).toBe(false);
+  });
 });
