@@ -77,6 +77,13 @@ function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
   return new DataView(buffer).getUint16(10, true) === 0;
 }
 
+/** Records a delta carries (the header's count). */
+function deltaRecordCount(buffer: ArrayBuffer): number {
+  return buffer.byteLength < HEADER_SIZE
+    ? 0
+    : new DataView(buffer).getUint32(6, true);
+}
+
 /** Owns the graph-bound render-core serializers, overlays, and resource pushes. */
 export class RenderCoreGraphBinding {
   private readonly host: RenderCoreGraphBindingHost;
@@ -572,10 +579,18 @@ export class RenderCoreGraphBinding {
     if (!core || !serializer || this.host.isReloadRequired()) return;
     const timed = this.staging.hasLandings();
     const started = timed ? performance.now() : 0;
+    let records = 0;
     try {
-      this.pushDeltaOnce(core, serializer, changedNodeIds, dirty, streamRoots);
+      records = this.pushDeltaOnce(
+        core,
+        serializer,
+        changedNodeIds,
+        dirty,
+        streamRoots,
+      );
     } finally {
-      if (timed) this.staging.noteSliceCost(performance.now() - started);
+      if (timed)
+        this.staging.noteSliceCost(performance.now() - started, records);
       if (this.staging.needsFrames()) this.host.requestSceneStreamFrame();
       // Instance occurrence text past one batch's measurement budget went out
       // with source boxes. Marking those instances dirty wakes the next frame
@@ -594,16 +609,17 @@ export class RenderCoreGraphBinding {
     changedNodeIds: ReadonlySet<string> | undefined,
     dirty: DirtyFlags | undefined,
     streamRoots: boolean | 'all',
-  ): void {
+  ): number {
     if (this.needsBulk) {
+      const bulk = serializer.serializeBulk();
       const status = applyDeltaWithRecovery(
         this.recoveryHost,
         core,
         serializer,
-        serializer.serializeBulk(),
+        bulk,
       );
       this.needsBulk = status !== DELTA_APPLY_OK;
-      return;
+      return deltaRecordCount(bulk);
     }
 
     const precision = this.canUsePositionDelta() ? dirty : undefined;
@@ -612,7 +628,7 @@ export class RenderCoreGraphBinding {
       precision,
       streamRoots,
     );
-    if (isEmptyIncrementalDelta(buffer)) return;
+    if (isEmptyIncrementalDelta(buffer)) return 0;
     const status = applyDeltaWithRecovery(
       this.recoveryHost,
       core,
@@ -622,6 +638,7 @@ export class RenderCoreGraphBinding {
     if (status !== DELTA_APPLY_OK && !this.host.isReloadRequired()) {
       this.needsBulk = true;
     }
+    return deltaRecordCount(buffer);
   }
 
   hasChromeAnimations(): boolean {
