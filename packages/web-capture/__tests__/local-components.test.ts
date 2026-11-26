@@ -379,6 +379,7 @@ it.each([
     'a padded content-box height',
     `.story{box-sizing:content-box;height:1700px;padding:50px 0}`,
   ],
+  ['a plain-coloured track', `.story{height:1800px;background:#111}`],
 ])('takes a story distance made of %s out of the page', async (_name, css) => {
   const page = await openPage(
     `<!doctype html><style>body{margin:0}h1{margin:0}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
@@ -414,6 +415,56 @@ it('keeps the distance where content scrolls past the story', async () => {
     (node) => node.interaction?.scrollScene,
   );
   const scene = owner?.interaction?.scrollScene;
+  expect(scene && scene.activeEnd - scene.start).toBe(1200);
+});
+
+it.each([
+  [
+    'generated text',
+    `.over::before{content:'Scrolls past'}`,
+    `<p class="over"></p>`,
+  ],
+  [
+    'a box shadow',
+    `.over{width:100px;height:10px;box-shadow:0 0 0 4px red}`,
+    `<div class="over"></div>`,
+  ],
+  [
+    'an outline',
+    `.over{width:100px;height:10px;outline:4px solid red}`,
+    `<div class="over"></div>`,
+  ],
+  [
+    'an iframe',
+    `.over{border:0}`,
+    `<iframe class="over" srcdoc="<p>Frame</p>"></iframe>`,
+  ],
+  [
+    'a transparent form control',
+    `.over{border:0;background:transparent}`,
+    `<input class="over" value="Typed">`,
+  ],
+  [
+    'the track’s own background image',
+    `.story{background-image:linear-gradient(red,blue)}`,
+    '',
+  ],
+  ['the track’s own text', '', 'Loose words below the stage'],
+  [
+    'the track’s own generated box',
+    `.story::after{content:'';position:absolute;top:1000px;width:100px;height:10px;background:red}`,
+    '',
+  ],
+])('keeps the distance where %s paints in it', async (_name, css, html) => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1,p{margin:0}.story{height:1800px;position:relative}.stage{position:sticky;top:0;height:600px;width:800px}.over{position:absolute;top:1000px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div>${html}</main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(2400);
+  const scene = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  )?.interaction?.scrollScene;
   expect(scene && scene.activeEnd - scene.start).toBe(1200);
 });
 

@@ -31,25 +31,52 @@ export function collapseScrollTracksInPage(input: {
   const collapsedTracks: HTMLElement[] = [];
   const visible = (color: string) =>
     color !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(color);
+  const shown = (cs: CSSStyleDeclaration) =>
+    cs.display !== 'none' &&
+    cs.visibility === 'visible' &&
+    Number(cs.opacity) !== 0;
+  const boxPaints = (cs: CSSStyleDeclaration): boolean =>
+    visible(cs.backgroundColor) ||
+    cs.backgroundImage !== 'none' ||
+    cs.boxShadow !== 'none' ||
+    (cs.outlineStyle !== 'none' &&
+      parseFloat(cs.outlineWidth) > 0 &&
+      visible(cs.outlineColor)) ||
+    ['top', 'right', 'bottom', 'left'].some(
+      (side) =>
+        parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0 &&
+        visible(cs.getPropertyValue(`border-${side}-color`)),
+    );
+  const generatedPaints = (el: Element): boolean =>
+    (['::before', '::after'] as const).some((pseudo) => {
+      const cs = getComputedStyle(el, pseudo);
+      if (['none', 'normal'].includes(cs.content) || !shown(cs)) return false;
+      const text = !/^(["'])\1$/.test(cs.content);
+      return (text && visible(cs.color)) || boxPaints(cs);
+    });
   const paints = (el: Element): boolean => {
     const cs = getComputedStyle(el);
+    if (generatedPaints(el)) return true;
     if (cs.visibility !== 'visible' || Number(cs.opacity) === 0) return false;
     if (
-      ['IMG', 'SVG', 'CANVAS', 'VIDEO', 'svg', 'PICTURE'].includes(el.tagName)
+      [
+        'IMG',
+        'SVG',
+        'CANVAS',
+        'VIDEO',
+        'svg',
+        'PICTURE',
+        'IFRAME',
+        'EMBED',
+        'OBJECT',
+        'INPUT',
+        'TEXTAREA',
+        'SELECT',
+        'BUTTON',
+      ].includes(el.tagName)
     )
       return true;
-    if (visible(cs.backgroundColor) || cs.backgroundImage !== 'none')
-      return true;
-    if (
-      ['Top', 'Right', 'Bottom', 'Left'].some(
-        (side) =>
-          parseFloat(
-            cs.getPropertyValue(`border-${side.toLowerCase()}-width`),
-          ) > 0 &&
-          visible(cs.getPropertyValue(`border-${side.toLowerCase()}-color`)),
-      )
-    )
-      return true;
+    if (boxPaints(cs)) return true;
     return [...el.childNodes].some(
       (child) =>
         child.nodeType === Node.TEXT_NODE &&
@@ -68,12 +95,22 @@ export function collapseScrollTracksInPage(input: {
     if (!track || track === document.body) continue;
     const bandTop = owner.getBoundingClientRect().bottom;
     const bandBottom = bandTop + travel;
-    let occupied = false;
-    for (const el of track.querySelectorAll('*')) {
+    // The track's own image or generated boxes may paint anywhere in the band.
+    const inBand = (rect: DOMRect) =>
+      rect.bottom > bandTop + 0.5 && rect.top < bandBottom - 0.5;
+    let occupied =
+      getComputedStyle(track).backgroundImage !== 'none' ||
+      generatedPaints(track) ||
+      [...track.childNodes].some((child) => {
+        if (child.nodeType !== Node.TEXT_NODE || !child.textContent?.trim())
+          return false;
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        return inBand(range.getBoundingClientRect());
+      });
+    for (const el of occupied ? [] : track.querySelectorAll('*')) {
       if (owner.contains(el)) continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.bottom <= bandTop + 0.5 || rect.top >= bandBottom - 0.5)
-        continue;
+      if (!inBand(el.getBoundingClientRect())) continue;
       if (paints(el)) {
         occupied = true;
         break;
