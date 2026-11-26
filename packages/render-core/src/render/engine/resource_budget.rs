@@ -90,6 +90,8 @@ impl RenderState {
         self.phantom_temp = None;
         self.discard_direct_paint();
         self.scene_reveal_region.clear();
+        self.reveal_hold.release();
+        self.staged_text.clear();
         self.snapshot_pool.clear();
         self.retained_text_layout.clear();
         *self.variant_bounds.get_mut() = Default::default();
