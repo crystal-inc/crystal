@@ -713,14 +713,16 @@ render-core's animation layer, so it repaints no tile (`importSkeletonClip`):
   clip). Each frame's grid follows its own size, so the overlay builds the
   clips of the frames shown and acquires them only once a frame needs one.
   The tiles light in rings shaped like the frame, so the fill meets all four
-  edges together; each ring starts 337.5 ms after the one inside it, so the
+  edges together; each ring starts 390 ms after the one inside it, so the
   wave moves at the same pace on every frame. Within a ring the tiles start
-  one after another, evenly spaced over up to a further 1.05 s (less in the
+  one after another, evenly spaced over up to a further 1.21 s (less in the
   inner rings) in a fixed shuffled order. Each tile only fades — in over
-  300 ms, held until 0.45 s, out over 0.75 s — and is never resized. A new wave
-  leaves the middle every 1.95 s, before the last one reaches the edges, so
+  350 ms, held until 0.52 s, out over 0.86 s — and is never resized. A new wave
+  leaves the middle every 2.25 s, before the last one reaches the edges, so
   the middle never sits empty for long; at most half of all tiles, and of the
-  edge tiles, are lit at once, like the agent's loader.
+  edge tiles, are lit at once, like the agent's loader. There is no first
+  pass: from its first frame the veil shows this steady pattern over the whole
+  frame, rather than an empty frame filling in ring by ring.
 - **Colours.** The tiles' tint is translucent, so it sits on any canvas
   colour: on a light canvas (relative luminance above 0.18) `#0F1320` at 9 %,
   on a dark one white at 10 %. A change of theme or page background draws
