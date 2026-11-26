@@ -351,9 +351,11 @@ function startFontsResident(
   // Each face's local step answers with the face when it still needs the
   // network (no copy here, or a cached copy that would not register).
   const localSteps = registerLocalFonts(scanned, embedded, failed);
-  const remote = localSteps.then((fonts) =>
+  // A face goes to the network as soon as its own local step answers.
+  const remote = localSteps.then((steps) =>
     Promise.all(
-      fonts.map(async (font) => {
+      steps.map(async (step) => {
+        const font = await step;
         if (font === null) return;
         try {
           await loader.ensureFontLoaded(font.family, font.weight, font.italic);
@@ -369,7 +371,7 @@ function startFontsResident(
   );
   return {
     local: localSteps.then(
-      () => undefined,
+      (steps) => Promise.all(steps).then(() => undefined),
       () => undefined,
     ),
     done: remote.then(() => ({ scanned, failed })),
@@ -380,7 +382,7 @@ async function registerLocalFonts(
   scanned: readonly UsedFont[],
   embedded: readonly WorkspaceFontResource[],
   failed: UsedFont[],
-): Promise<readonly (UsedFont | null)[]> {
+): Promise<readonly Promise<UsedFont | null>[]> {
   const required = documentFontRequirements(scanned, embedded);
   if (required.length === 0) return [];
 
@@ -389,9 +391,12 @@ async function registerLocalFonts(
   // unrelated families and deferred subsets stay on disk.
   const cacheRequired = required.filter(
     (font) =>
-      !findDocumentFonts(embedded, font.family, font.weight, font.italic).length,
+      !findDocumentFonts(embedded, font.family, font.weight, font.italic)
+        .length,
   );
-  const cached = cacheRequired.length ? await loadCachedFonts(cacheRequired) : [];
+  const cached = cacheRequired.length
+    ? await loadCachedFonts(cacheRequired)
+    : [];
   const cachedByTuple = new Map<string, CachedFontEntry>();
   // Two-pass deterministic preference, independent of IDB enumeration order:
   //   pass 1 — accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).
@@ -419,68 +424,66 @@ async function registerLocalFonts(
     cachedByTuple.set(k, entry);
   }
 
-  return Promise.all(
-    required.map(async (font): Promise<UsedFont | null> => {
-      const exact = findDocumentFonts(
-        embedded,
-        font.family,
-        font.weight,
-        font.italic,
-      );
-      if (exact.length) {
-        try {
-          await registerDocumentFonts(
-            exact,
-            font.family,
-            font.weight,
-            font.italic,
-          );
-        } catch (error) {
-          failed.push(font);
-          console.warn(
-            `[loadDocumentFonts] exact document font failed for ${font.family}`,
-            error,
-          );
-        }
+  return required.map(async (font): Promise<UsedFont | null> => {
+    const exact = findDocumentFonts(
+      embedded,
+      font.family,
+      font.weight,
+      font.italic,
+    );
+    if (exact.length) {
+      try {
+        await registerDocumentFonts(
+          exact,
+          font.family,
+          font.weight,
+          font.italic,
+        );
+      } catch (error) {
+        failed.push(font);
+        console.warn(
+          `[loadDocumentFonts] exact document font failed for ${font.family}`,
+          error,
+        );
+      }
+      return null;
+    }
+    const hit = cachedByTuple.get(
+      fontTupleKey(font.family, font.weight, font.italic),
+    );
+    if (hit) {
+      // Cache hit: register the cached TTF directly and bump LRU
+      // position. Skips both the manifest CSS fetch and the binary
+      // fetch entirely. Failures here drop through to the network path
+      // below — a corrupt cached binary shouldn't black-hole the font.
+      try {
+        // Preserve persisted axes when available (variable font with
+        // explicit `wght` stamp); otherwise default to `{ wght: weight }`.
+        // Static single-weight binaries don't carry axes — the hint is
+        // ignored when the binary lacks a wght axis, and used to pin the
+        // right weight when it has one.
+        const axes = hit.axes ?? { wght: font.weight };
+        await registerFont(font.family, hit.ttf, {
+          weight: font.weight,
+          italic: font.italic,
+          axes,
+        });
+        touchFont(
+          font.family,
+          font.weight,
+          font.italic,
+          hit.source,
+          hit.subsetTag,
+        );
         return null;
+      } catch (err) {
+        console.warn(
+          `[loadDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
+          err,
+        );
+        // Falls through to the loader.
       }
-      const hit = cachedByTuple.get(
-        fontTupleKey(font.family, font.weight, font.italic),
-      );
-      if (hit) {
-        // Cache hit: register the cached TTF directly and bump LRU
-        // position. Skips both the manifest CSS fetch and the binary
-        // fetch entirely. Failures here drop through to the network path
-        // below — a corrupt cached binary shouldn't black-hole the font.
-        try {
-          // Preserve persisted axes when available (variable font with
-          // explicit `wght` stamp); otherwise default to `{ wght: weight }`.
-          // Static single-weight binaries don't carry axes — the hint is
-          // ignored when the binary lacks a wght axis, and used to pin the
-          // right weight when it has one.
-          const axes = hit.axes ?? { wght: font.weight };
-          await registerFont(font.family, hit.ttf, {
-            weight: font.weight,
-            italic: font.italic,
-            axes,
-          });
-          touchFont(
-            font.family,
-            font.weight,
-            font.italic,
-            hit.source,
-            hit.subsetTag,
-          );
-          return null;
-        } catch (err) {
-          console.warn(
-            `[loadDocumentFonts] cached binary for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} failed to register — refetching`,
-            err,
-          );
-          // Falls through to the loader.
-        }
-      }
-      return font;
-    }),
-  );
+    }
+    return font;
+  });
 }
