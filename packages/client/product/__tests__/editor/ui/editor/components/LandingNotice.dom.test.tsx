@@ -9,6 +9,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { LandingNotice } from '@/features/editor/ui/editor/components/LandingNotice';
+import { INSERT_FROM_BROWSER_LABEL } from '@/features/editor/core/operations/insertCapturedLayers';
 
 afterEach(() => {
   act(() => publishCurrentCanvasEngine(null));
@@ -80,4 +81,18 @@ it('shows nothing for a landing that finishes at once or that no one waits on', 
   await act(() => vi.advanceTimersByTimeAsync(500));
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.queryByText('Pasting…')).toBeNull();
+});
+
+it('shows nothing for an insert from the browser, which holds its own place', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(
+    <>
+      <Toaster />
+      <LandingNotice />
+    </>,
+  );
+  const { emit } = engineWithLandings();
+  emit({ label: INSERT_FROM_BROWSER_LABEL, phase: 'processing' });
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(screen.queryByText('Inserting page…')).toBeNull();
 });
