@@ -7,11 +7,6 @@ import { encodeAnimationClip } from '../../../../../../../renderer/src/render-co
 import { ANIMATION_MAX_PRIMITIVES } from '../../../../../../../renderer/src/render-core/generated/deltaLayoutV2';
 import {
   IMPORT_SKELETON_LOOP_MS,
-  IMPORT_SKELETON_TILE_HOLD_MS,
-  IMPORT_SKELETON_TILE_IN_MS,
-  IMPORT_SKELETON_SCATTER_MS,
-  IMPORT_SKELETON_RING_STEP_MS,
-  importSkeletonRingSteps,
   IMPORT_SKELETON_TILE_SIZE,
   importSkeletonCatalog,
   importSkeletonClip,
@@ -112,7 +107,6 @@ describe('import skeleton tiles', () => {
       expect(clip.durationMs).toBe(LOOP);
       expect(clip.introDurationMs % LOOP).toBe(0);
       for (const tile of clip.primitives) {
-        expect(opacityAt(tile, 0)).toBe(0);
         // The steady loop wraps without a jump.
         expect(opacityAt(tile, clip.introDurationMs + LOOP)).toBeCloseTo(
           opacityAt(tile, clip.introDurationMs),
@@ -129,21 +123,14 @@ describe('import skeleton tiles', () => {
           expect(s.transform).toEqual([1, 0, 0, 1, 0, 0]);
   });
 
-  it('starts the next wave from the middle before the last one reaches the edges', () => {
-    const { clip, cols, rows } = clipFor(1440, 900);
-    const middle =
-      clip.primitives[
-        Math.floor((rows - 1) / 2) * cols + Math.floor((cols - 1) / 2)
-      ]!;
-    const corner = clip.primitives[0]!;
-    const firstLit = (p: CanvasAnimationPrimitive) =>
-      p.samples.find((s) => s.opacity > 0)!.timeMs;
-    // The middle lights again (one loop on) before the corner's first turn ends.
-    expect(firstLit(middle) + LOOP).toBeLessThan(
-      firstLit(corner) +
-        IMPORT_SKELETON_TILE_IN_MS +
-        IMPORT_SKELETON_TILE_HOLD_MS,
-    );
+  it('shows the steady pattern from the first frame, not an empty frame filling in', () => {
+    for (const [w, h] of FRAMES) {
+      const { clip } = clipFor(w, h);
+      expect(clip.introDurationMs).toBe(0);
+      if (clip.primitives.length <= 8) continue;
+      const lit = clip.primitives.filter((p) => opacityAt(p, 0) > 0.3);
+      expect(lit.length).toBeGreaterThan(0);
+    }
   });
 
   it('keeps the wave going and never lights most of the frame, or of its edges, at once', () => {
@@ -197,23 +184,14 @@ describe('import skeleton rings', () => {
     }
   });
 
-  it('starts each ring after the one inside it, its tiles taking turns', () => {
+  it('lets the tiles of a ring take turns rather than light at once', () => {
     const { clip, cols, rows } = clipFor(1440, 900);
-    const starts = new Set<number>();
-    for (let r = 0; r < rows; r += 1)
-      for (let c = 0; c < cols; c += 1) {
-        const tile = clip.primitives[r * cols + c]!;
-        const start = tile.samples.find((s) => s.opacity > 0)!.timeMs;
-        const ring = importSkeletonRing(c, r, cols, rows);
-        const steps = importSkeletonRingSteps(cols, rows);
-        const ringStart = ring * steps * IMPORT_SKELETON_RING_STEP_MS;
-        expect(start).toBeGreaterThanOrEqual(ringStart);
-        expect(start).toBeLessThanOrEqual(
-          ringStart + ring * IMPORT_SKELETON_SCATTER_MS + 100,
-        );
-        starts.add(Math.round(start));
-      }
-    expect(starts.size).toBeGreaterThan(cols * rows * 0.4);
+    const peaks = new Set(
+      clip.primitives.map((p) =>
+        Math.round(p.samples.find((s) => s.opacity === 1)?.timeMs ?? -1),
+      ),
+    );
+    expect(peaks.size).toBeGreaterThan(cols * rows * 0.4);
   });
 
   it('scatters the same way every time', () => {

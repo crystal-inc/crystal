@@ -11,18 +11,18 @@ const SIZE = 100;
  * A new wave leaves the middle this often. A wave takes longer than this to
  * reach the edges, so the next one is already on its way out behind it.
  */
-export const IMPORT_SKELETON_LOOP_MS = 1950;
+export const IMPORT_SKELETON_LOOP_MS = 2250;
 /** A tile fades in this quickly, in place. */
-export const IMPORT_SKELETON_TILE_IN_MS = 300;
+export const IMPORT_SKELETON_TILE_IN_MS = 350;
 /** A tile starts fading away this far into its own loop… */
-export const IMPORT_SKELETON_TILE_HOLD_MS = 450;
+export const IMPORT_SKELETON_TILE_HOLD_MS = 520;
 /** …and is gone this long after, dark until its next turn. */
-export const IMPORT_SKELETON_TILE_OUT_MS = 750;
+export const IMPORT_SKELETON_TILE_OUT_MS = 860;
 /** Each ring starts this much after the one inside it: the wave moves at
  * the same pace over every frame, as its tiles are the same size. */
-export const IMPORT_SKELETON_RING_STEP_MS = 337.5;
+export const IMPORT_SKELETON_RING_STEP_MS = 390;
 /** Within its ring, each tile starts up to this much late, the same every loop. */
-export const IMPORT_SKELETON_SCATTER_MS = 1050;
+export const IMPORT_SKELETON_SCATTER_MS = 1210;
 /** The look fades out this long once the content shows in its place. */
 export const IMPORT_SKELETON_FADE_OUT_MS = 320;
 /** Tiles a clip may draw, under render-core's 256 primitives per clip. */
@@ -121,25 +121,23 @@ const TILE_PHASES = [
 ];
 
 /**
- * One tile's samples over the intro (`intro` ms, dark before its first turn)
- * and the loop after it, whose wrap meets the intro's end exactly.
+ * One tile's samples over one loop: the pattern is the steady one from the
+ * first frame, each tile already where its turn puts it, with no first pass
+ * filling an empty frame.
  */
-function tileSamples(delay: number, intro: number): CanvasAnimationSample[] {
+function tileSamples(delay: number): CanvasAnimationSample[] {
   const loop = IMPORT_SKELETON_LOOP_MS;
-  const end = intro + loop;
-  const times = new Set<number>([0, intro, end, delay]);
-  for (let start = delay; start < end + loop; start += loop)
-    for (const phase of TILE_PHASES) times.add(start + phase);
-  for (const phase of TILE_PHASES)
-    times.add(intro + ((((delay + phase - intro) % loop) + loop) % loop));
+  const offset = ((delay % loop) + loop) % loop;
+  const times = new Set<number>([0, loop]);
+  for (const phase of TILE_PHASES) times.add((offset + phase) % loop);
   // Rounded, so two paths to the same moment give one sample.
   return [...new Set([...times].map((t) => Math.round(t * 1000) / 1000))]
-    .filter((t) => t >= 0 && t <= end)
+    .filter((t) => t >= 0 && t <= loop)
     .sort((a, b) => a - b)
     .map((timeMs) => ({
       timeMs,
       transform: still,
-      opacity: timeMs < delay ? 0 : tileOpacity((timeMs - delay) % loop),
+      opacity: tileOpacity((((timeMs - offset) % loop) + loop) % loop),
     }));
 }
 
@@ -194,10 +192,6 @@ export function importSkeletonClip(
           (steps * IMPORT_SKELETON_RING_STEP_MS +
             turn.get(`${c}:${r}`)! * IMPORT_SKELETON_SCATTER_MS),
       });
-  // The first pass runs until every tile has had its first turn.
-  const latest = Math.max(...cells.map((cell) => cell.delay));
-  const intro =
-    Math.ceil((latest + 1) / IMPORT_SKELETON_LOOP_MS) * IMPORT_SKELETON_LOOP_MS;
   const tile = (
     cell: (typeof cells)[number],
     samples: CanvasAnimationSample[],
@@ -211,13 +205,13 @@ export function importSkeletonClip(
   return {
     id: importSkeletonGridClipId(cols, rows),
     durationMs: IMPORT_SKELETON_LOOP_MS,
-    introDurationMs: intro,
+    introDurationMs: 0,
     loop: true,
     fill: 'both',
     space: 'world',
     bounds,
     clip: bounds,
-    primitives: cells.map((cell) => tile(cell, tileSamples(cell.delay, intro))),
+    primitives: cells.map((cell) => tile(cell, tileSamples(cell.delay))),
     // Still: every tile in place, nothing moving.
     reducedMotion: {
       primitives: cells.map((cell) =>
