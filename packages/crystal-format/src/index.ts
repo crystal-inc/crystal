@@ -78,6 +78,7 @@ export {
   type CrystalBundle,
   type CrystalFontAsset,
   type CrystalManifest,
+  type UnpackFailure,
   type UnpackOptions,
 } from './container/container';
 export {
