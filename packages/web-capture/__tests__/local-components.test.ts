@@ -330,6 +330,36 @@ it('retains already captured local scenes when a later extraction reaches the ag
   ).toEqual({ y: 0, keys: [] });
 });
 
+it('gives a collapsed story its distance back when its states cannot be kept', async () => {
+  const page = await openPage(storyAfter(0));
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let extractions = 0;
+  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+    // The story's first state extraction meets the budget.
+    if (
+      fn.toString().includes('function captureDomSnapshot') &&
+      ++extractions === 2
+    )
+      return Promise.reject(new CaptureLimitError('intentional state budget'));
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
+  expect(result.layerTree.root.rect.height).toBe(3000);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  const scene = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  )?.interaction?.scrollScene;
+  if (scene) expect(scene.activeEnd - scene.start).toBe(1800);
+  expect(
+    await page.evaluate(() => ({
+      y: scrollY,
+      style: document.querySelector('.story')!.getAttribute('style') ?? '',
+    })),
+  ).toEqual({ y: 0, style: '' });
+});
+
 it('retains a negative sticky inset as valid local scene metadata', async () => {
   const page = await openPage(
     `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1800px}.stage{position:sticky;top:-10px;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
