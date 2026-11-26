@@ -211,6 +211,8 @@ pub(crate) struct RasterPrep {
     /// The registration each asset's in-flight job prepares.
     in_flight: HashMap<u32, Arc<AssetRegistration>>,
     done: HashMap<u32, Waiting>,
+    /// Registrations whose preparation failed: answered `Failed` until re-registered.
+    failed: HashMap<u32, Arc<AssetRegistration>>,
     sequence: u64,
     batch: u64,
     /// Advances at every trim; results wanted since the last one are kept.
@@ -232,6 +234,7 @@ impl RasterPrep {
             pool: pool::Pool::new(),
             in_flight: HashMap::new(),
             done: HashMap::new(),
+            failed: HashMap::new(),
             sequence: 0,
             batch: 0,
             epoch: 0,
@@ -250,6 +253,7 @@ impl RasterPrep {
     pub(super) fn forget(&mut self, asset: u32) {
         self.collect();
         self.done.remove(&asset);
+        self.failed.remove(&asset);
     }
 
     /// Drop every finished result nobody has claimed yet.
@@ -321,6 +325,9 @@ impl RasterPrep {
     /// waits. A result asked for is kept until the next trim's claim chance.
     pub(super) fn finished(&mut self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
         self.collect();
+        if self.has_failed(asset, registration) {
+            return true;
+        }
         let (epoch, now) = (self.epoch, std::time::Instant::now());
         self.done.get_mut(&asset).is_some_and(|w| {
             let current = Arc::ptr_eq(&w.done.registration, registration);
@@ -329,6 +336,10 @@ impl RasterPrep {
             }
             current
         })
+    }
+
+    fn has_failed(&self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
+        self.failed.get(&asset).is_some_and(|reg| Arc::ptr_eq(reg, registration))
     }
 
     /// Wait until nothing is in flight, or `timeout` passes.
@@ -356,9 +367,13 @@ impl RasterPrep {
         target: Target,
     ) -> Prepared {
         self.collect();
+        if self.has_failed(asset, registration) {
+            return Prepared::Failed;
+        }
         if let Some(Waiting { done, .. }) = self.done.remove(&asset) {
             if Arc::ptr_eq(&done.registration, registration) {
                 if done.failed {
+                    self.failed.insert(asset, done.registration);
                     return Prepared::Failed;
                 }
                 let native = source
@@ -403,6 +418,7 @@ impl RasterPrep {
             Err(job) => {
                 let (_, done) = run_guarded(job);
                 if done.failed {
+                    self.failed.insert(asset, done.registration);
                     Prepared::Failed
                 } else {
                     Prepared::Ready {
@@ -630,6 +646,21 @@ mod tests {
             ),
             Prepared::Failed
         ));
+    }
+
+    #[test]
+    fn a_failed_registration_is_not_prepared_again_until_it_is_replaced() {
+        let reg = Arc::new(AssetRegistration::encoded(vec![1, 2, 3, 4]));
+        let target = Target::Footprint(footprint(10.0, 10.0));
+        let mut prep = RasterPrep::new();
+        assert!(matches!(settle(&mut prep, 1, &reg, None, target), Prepared::Failed));
+        assert!(prep.finished(1, &reg), "the failure stays answered");
+        assert!(matches!(prep.request(1, &reg, None, target), Prepared::Failed));
+        assert!(prep.in_flight.is_empty(), "nothing is resubmitted");
+        let replaced = Arc::new(AssetRegistration::encoded(vec![5, 6, 7, 8]));
+        assert!(!prep.finished(1, &replaced));
+        prep.forget(1);
+        assert!(!prep.finished(1, &reg), "a re-registration forgets the failure");
     }
 
     #[test]
