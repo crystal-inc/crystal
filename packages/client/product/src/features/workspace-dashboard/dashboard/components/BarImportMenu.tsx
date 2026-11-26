@@ -39,12 +39,8 @@ export interface ImportTarget {
 export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  // Closing HIDES the menu rather than unmounting it: each importer owns its
-  // run — the picker, the web dialog, the warnings, a committed file's
-  // recovery — and those outlive the menu, which a press in any of their
-  // dialogs closes.
-  // An importer's outcome — warnings to accept, a created file to recover —
-  // lives inline in the menu, so the menu stays open while one is showing.
+  // Closing hides the menu, never unmounts it: an importer's picker or dialog outlives it.
+  // Penpot warnings and a web/Penpot file to recover show inline and keep it open; .fig and .crystal show nothing.
   const holdsOutcome = () =>
     root.current?.querySelector('[data-import-outcome]') != null;
   useWindowEvent(
