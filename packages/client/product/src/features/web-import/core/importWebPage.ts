@@ -4,7 +4,8 @@
  * The file is created empty (named after the URL host) and opened at once;
  * capturing the page takes the longest, so it runs as a background job that
  * fills the file when ready (`importJobs`). The caller navigates to the
- * returned `workspaceId`.
+ * returned `workspaceId`, also when the server created the file but its setup
+ * failed (`registerFileForJob`).
  *
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
@@ -24,6 +25,7 @@ import type { PageHostLookup } from '@/platform';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { runImportJob } from '@/features/import-jobs/core/importJobs';
 import { watchFileRemoval } from '@/features/import-jobs/core/watchFileRemoval';
+import { registerFileForJob } from '@/features/import-jobs/core/registerFileForJob';
 import {
   reportImportFailure,
   type FailureAt,
@@ -45,7 +47,6 @@ import {
   renderWebLayers,
 } from '@/features/web-import/api/captureClient';
 import {
-  registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
   createHostedCatalogApi,
@@ -184,7 +185,7 @@ export async function importWebPage(
   if ((await lookup) === 'unresolvable') throw new UnresolvablePageError();
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
-  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
+  const { workspaceId, dispose, committed } = await registerFileForJob({
     hosted: deps.hosted,
     assertCurrent: deps.assertCurrent,
     catalog: deps.catalog,

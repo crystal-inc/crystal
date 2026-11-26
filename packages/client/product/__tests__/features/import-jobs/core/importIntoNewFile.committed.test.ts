@@ -22,16 +22,17 @@ vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
   canCollectProduct: () => true,
   trackProduct: () => {},
 }));
-vi.mock('@/features/workspace-catalog', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@/features/workspace-catalog')>();
-  return {
-    ...actual,
+vi.mock(
+  '@/features/workspace-catalog/application/registerImportedWorkspace',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/workspace-catalog/application/registerImportedWorkspace')
+    >()),
     registerImportedWorkspace: async () => {
       throw register.fails;
     },
-  };
-});
+  }),
+);
 
 const workspaceId = 'created-on-server';
 afterEach(
