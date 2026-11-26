@@ -158,6 +158,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly threshold: number;
   private readonly fixedSliceNodes: number | null;
   private readonly landings: Landing[] = [];
+  /** Members this frame's release showed, which detection must not stage again. */
+  private readonly releasedThisFrame = new Set<string>();
   private readonly memberOf = new Map<string, Landing>();
   private readonly progressListeners = new Set<
     (progress: LandingProgress) => void
@@ -253,6 +255,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     admission: ArrivalAdmission = 'all',
   ): DirtyFlags {
     this.frame += 1;
+    this.releasedThisFrame.clear();
     const graph = this.host.getGraph();
     if (graph === null) return flags;
     const dirty = flags as MutableDirty;
@@ -700,6 +703,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (
         id === ALL_SENTINEL ||
         this.memberOf.has(id) ||
+        this.releasedThisFrame.has(id) ||
         dirty.nodeTouches.has(id) ||
         this.host.isEmitted(id)
       )
@@ -903,6 +907,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     }
     if (dirty !== null) {
       for (const id of ids) {
+        this.releasedThisFrame.add(id);
         dirty.nodes.delete(id);
         dirty.nodes.add(id);
         dirty.nodeTouches.delete(id);

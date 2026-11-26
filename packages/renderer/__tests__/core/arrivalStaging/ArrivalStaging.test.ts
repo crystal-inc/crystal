@@ -450,6 +450,27 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('does not stage again the members an escalation just showed', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 10 });
+    const outsider = rect(500);
+    graph.addNode(outsider, null);
+    harness.frame();
+    const roots: string[] = [];
+    graph.batchUpdate(() => {
+      for (let i = 0; i < 20; i += 1)
+        roots.push(addSite(graph, 2, null, frame(i * 500)));
+    });
+    harness.frame();
+    expect(harness.staging.isStaged(roots[0]!)).toBe(true);
+    graph.moveNode(outsider.id, roots[0]!);
+    harness.frame();
+    expect(harness.staging.hasLandings()).toBe(false);
+    expect(roots.every((id) => !harness.staging.isStaged(id))).toBe(true);
+    expect(roots.every((id) => wireVisible(harness, id) === true)).toBe(true);
+    harness.dispose();
+  });
+
   it('places the new parents of a sent member moved within its landing, hidden', () => {
     // Shrunk from the landing property (seed 393476106): a member already on
     // the wire moved under a member not sent yet referenced a parent the
