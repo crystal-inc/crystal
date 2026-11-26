@@ -91,7 +91,7 @@ const pageCaptureArgs = (target: 'page' | 'selection') => [
 beforeEach(() => {
   vi.clearAllMocks();
   begin.mockResolvedValue(undefined);
-  insert.mockResolvedValue([]);
+  insert.mockResolvedValue(['root']);
   Object.assign(getClientHost(), { browser: browserHost });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
     new DOMRect(0, 0, PANE.width, PANE.height),
@@ -437,6 +437,23 @@ it('inserts the selection at the pane size when the page pill asks', async () =>
   expect(capture).toHaveBeenCalledWith(...pageCaptureArgs('selection'));
   expect(capture.mock.calls[0]![1].selection).toEqual(PICKED);
   expect(insert).toHaveBeenCalledWith(main, IR);
+});
+
+it('says nothing was inserted when the held frame was deleted meanwhile', async () => {
+  capture.mockResolvedValue({
+    ok: true,
+    ir: IR,
+    name: 'Example',
+    warnings: [],
+  });
+  insert.mockResolvedValue([]);
+  const { session, user } = await renderBrowser({ url: 'https://ex.com' });
+  await user.click(screen.getByRole('button', { name: 'Insert page' }));
+  await waitFor(() =>
+    expect(session.setPickerBusy).toHaveBeenLastCalledWith(false),
+  );
+  expect(insert).toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalled();
 });
 
 it('keeps the pill busy for the whole insert, from capture through the editor insert', async () => {

@@ -171,7 +171,9 @@ export function useBrowserCaptureActions(
         notify(DESTINATION_CHANGED, { severity: 'error' });
         return;
       }
-      await insertCapturedLayers(destination.canvas, out.ir);
+      const inserted = await insertCapturedLayers(destination.canvas, out.ir);
+      // The user deleted the held frame meanwhile: nothing was placed.
+      if (inserted.length === 0) return;
       notify(`Inserted “${out.name}”`, {});
     });
   };
