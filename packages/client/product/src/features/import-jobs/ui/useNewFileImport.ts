@@ -115,12 +115,15 @@ export function useNewFileImport({
         : {}),
     };
   };
-  const failed = (error: unknown) => {
+  // Once the file exists its job reports how the import ended.
+  const failed = (error: unknown, jobStarted: boolean) => {
     if (!live()) {
-      observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
+      if (!jobStarted)
+        observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
       return;
     }
-    observeProduct({ type: 'output', kind: 'import', status: 'failed' });
+    if (!jobStarted)
+      observeProduct({ type: 'output', kind: 'import', status: 'failed' });
     console.error('Import failed:', error);
     notifyFailure(error, 'Import failed');
   };
@@ -129,12 +132,13 @@ export function useNewFileImport({
     file: File,
     options: ImportIntoNewFileDeps,
     navigate: ReturnType<typeof captureNavigation> | null,
+    started: () => void,
   ) => {
     assertLive();
     const result = await mutation.mutateAsync({ file, options });
+    started();
     if (!live()) {
       result.dispose();
-      observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
       return;
     }
     // A later file is opened instead; this one stays listed and keeps importing.
@@ -161,15 +165,18 @@ export function useNewFileImport({
   const start = async (choose: () => Promise<File | null>) => {
     const attempt = begin();
     if (attempt === null) return;
+    let jobStarted = false;
     try {
       const navigate = hosted?.version === 2 ? captureNavigation() : null;
       const options = capture();
       const file = await choose();
       // A later gesture supersedes a pick still choosing its file, not one already importing.
       if (!file || !live() || !shown(attempt)) return;
-      await run(attempt, file, options, navigate);
+      await run(attempt, file, options, navigate, () => {
+        jobStarted = true;
+      });
     } catch (error) {
-      failed(error);
+      failed(error, jobStarted);
     }
   };
   return {
