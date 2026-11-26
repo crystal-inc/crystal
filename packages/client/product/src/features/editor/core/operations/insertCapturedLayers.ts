@@ -67,6 +67,10 @@ export async function insertCapturedLayers(
   try {
     zoomToNodes(doc, held.placeholderIds(), session.binding.state);
     shown = await held.fill(ir);
+  } catch (error) {
+    // A throw before filling would otherwise leave the held frame behind.
+    held.cancel();
+    throw error;
   } finally {
     signal?.removeEventListener('abort', giveUp);
   }
