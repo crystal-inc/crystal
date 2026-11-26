@@ -2,6 +2,7 @@
 //! runs at the scheduler's highest class: under CPU contention macOS keeps
 //! giving it time, and a looping animation does not drop frames because other
 //! work woke up. Apple's guidance for threads driving on-screen rendering.
+//! A detached host (agent look, compile checks) presents nothing and keeps its default.
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod apple {
