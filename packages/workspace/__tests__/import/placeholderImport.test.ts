@@ -707,4 +707,20 @@ describe('placeholder import', () => {
     expect(graph.getAllNodes().size).toBe(0);
     await doc.destroy();
   });
+
+  it('takes the content back when showing it fails, never landing it hidden', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await place(job, slices());
+    const failure = new Error('cannot show');
+    graph.updateNode = () => {
+      throw failure;
+    };
+    expect(() => job.reveal()).toThrow(failure);
+    expect(job.abandoned()).toBe(true);
+    expect(graph.getAllNodes().size).toBe(0);
+    expect(doc.undo.history.undoDepth).toBe(0);
+    expect(doc.outboundHeld).toBe(false);
+    await doc.destroy();
+  });
 });
