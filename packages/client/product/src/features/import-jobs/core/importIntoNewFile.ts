@@ -26,6 +26,7 @@ import {
   type RegisterImportedWorkspaceOptions,
 } from '@/features/workspace-catalog';
 import { runImportJob } from './importJobs';
+import { handOffToEditor } from '@/features/workspace-runtime/documentHandoff';
 import { watchFileRemoval } from './watchFileRemoval';
 import { reportImportFailure, type FailureAt } from './reportImportFailure';
 
@@ -163,6 +164,7 @@ async function fill<Prepared>(
   reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);
   let warnings: readonly ImportWarning[];
+  let handedOff = false;
   try {
     // Until the file opens, its route shows the editor's own open and connection states.
     hold();
@@ -177,8 +179,12 @@ async function fill<Prepared>(
     });
     attempt.wrote();
     signal.throwIfAborted();
+    await opened.doc.flushPersistence();
+    // The editor opens on the file next: keep it loaded until the editor holds it.
+    handOffToEditor(opened, documents.lifetime);
+    handedOff = true;
   } finally {
-    await opened.close();
+    if (!handedOff) await opened.close();
   }
   observeWarnings(spec.source, warnings);
 }

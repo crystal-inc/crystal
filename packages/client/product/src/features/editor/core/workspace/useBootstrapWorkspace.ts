@@ -35,6 +35,7 @@ import { useOptionalWorkspaceDocumentBinding } from './WorkspaceDocContext';
 import { useState } from 'react';
 import { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
+import { claimDocumentHandoff } from '@/features/workspace-runtime/documentHandoff';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { publishCurrentDoc, isCurrentDocScope } from '../engine/currentDoc';
@@ -155,6 +156,7 @@ export function useBootstrapWorkspace(
         // its own held handle (refcount stays >= 1 → the warm imported doc is
         // never torn down between import and editor). No-op for a normal open.
         claimImportHandoff(workspaceId, boot.doc.cacheKey, binding?.storage);
+        claimDocumentHandoff(boot.doc);
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.
