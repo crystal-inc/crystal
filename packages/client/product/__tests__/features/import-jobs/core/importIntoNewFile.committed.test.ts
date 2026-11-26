@@ -46,6 +46,7 @@ afterEach(
 it('fills a file the server created even when its setup did not finish', async () => {
   register.fails = new CommittedWorkspaceError(
     {
+      runtime: { subscribeEvents: () => () => {} },
       origin: { resource: { kind: 'workspace', id: workspaceId } },
       phase: 'metadata',
     } as unknown as CommittedWorkspace,

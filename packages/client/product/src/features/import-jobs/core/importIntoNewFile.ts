@@ -26,6 +26,7 @@ import {
   type RegisterImportedWorkspaceOptions,
 } from '@/features/workspace-catalog';
 import { runImportJob } from './importJobs';
+import { watchFileRemoval } from './watchFileRemoval';
 import { reportImportFailure, type FailureAt } from './reportImportFailure';
 
 export type CreateFileDeps = Omit<
@@ -140,7 +141,12 @@ export async function importIntoNewFile<Prepared>(
     },
     {
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
-      catalog: deps.catalog,
+      watchRemoval: watchFileRemoval({
+        workspaceId,
+        catalog: deps.catalog,
+        location: deps.location,
+        committed,
+      }),
     },
   );
   return { workspaceId, warnings: [], dispose, committed };
