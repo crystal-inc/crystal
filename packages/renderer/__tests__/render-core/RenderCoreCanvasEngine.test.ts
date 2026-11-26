@@ -3547,6 +3547,77 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('renders no frame per exported id while a landing is held', async () => {
+      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const shown = [...graph.getRootIds()];
+      const scope = engine.landings.beginLanding({
+        pageId: 'p1',
+        holdReveal: true,
+      });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      sp.fire();
+      flushFrames(1);
+      scope.end();
+      for (let i = 0; i < 5; i += 1) flushFrames(1);
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      const rendersFor = async (ids: string[]): Promise<number> => {
+        const before = counts.renders;
+        await engine
+          .getExportChannel()!
+          .exportSelection(ids, { format: 'png', scale: 1 });
+        return counts.renders - before;
+      };
+
+      expect(shown.length).toBeGreaterThan(1);
+      expect(await rendersFor(shown)).toBe(await rendersFor(shown.slice(0, 1)));
+      engine.destroy();
+    });
+
+    it('answers a node a held landing keeps off the canvas as unavailable', async () => {
+      const { core, calls } = exportRecordingCore(FAKE_PNG);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const scope = engine.landings.beginLanding({
+        pageId: 'p1',
+        holdReveal: true,
+      });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      sp.fire();
+      flushFrames(1);
+      scope.end();
+      for (let i = 0; i < 5; i += 1) flushFrames(1);
+
+      let result: { ok: boolean } | null = null;
+      engine
+        .getExportChannel()!
+        .exportNode(root.id, { format: 'png', scale: 1 })
+        .then((value) => (result = value));
+      for (let i = 0; i < 20; i += 1) {
+        flushFrames(1);
+        await Promise.resolve();
+      }
+
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).toHaveLength(0);
+      engine.destroy();
+    });
+
     it('prepares a deferred image root before pinning its streamed scene and resources', async () => {
       let release!: (bytes: Uint8Array | null) => void;
       const bytes = new Promise<Uint8Array | null>((resolve) => {

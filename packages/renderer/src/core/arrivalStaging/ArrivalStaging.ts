@@ -423,10 +423,13 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
    * capture); one the writer holds or still writes shows when it says so.
    */
   completeAll(): void {
-    const done = this.landings.filter(
-      (landing) => (landing.ended || landing.closing) && !landing.held,
-    );
+    const done = this.landings.filter(isCompletable);
     if (done.length > 0) this.release(new Set(done), null, 'revealed');
+  }
+
+  /** Whether `completeAll` would bring a landing in now. */
+  hasCompletable(): boolean {
+    return this.landings.some(isCompletable);
   }
 
   /** The bound graph changed: whatever was staged belongs to another view. */
@@ -1016,6 +1019,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     for (const listener of [...this.progressListeners])
       safeCall(listener, progress);
   }
+}
+
+function isCompletable(landing: Landing): boolean {
+  return (landing.ended || landing.closing) && !landing.held;
 }
 
 function safeCall<T>(listener: (value: T) => void, value: T): void {
