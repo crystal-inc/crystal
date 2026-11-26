@@ -55,6 +55,10 @@ function stubPage(visibilityState: 'visible' | 'hidden') {
       page.visibilityState = 'hidden';
       target.dispatchEvent(new Event('visibilitychange'));
     },
+    show() {
+      page.visibilityState = 'visible';
+      target.dispatchEvent(new Event('visibilitychange'));
+    },
   };
 }
 
@@ -90,7 +94,9 @@ describe('holdImportPlace', () => {
     expect(roots).toHaveLength(1);
     const graph = doc.getPage(pageId)!.sceneGraph;
     expect(graph.getNode(roots[0]!)?.components.appearance.visible).toBe(true);
-    expect(calls).toContain('cancel');
+    expect(doc.outboundHeld).toBe(false);
+    // The canvas keeps staging: it reveals the prepared content once it renders again.
+    expect(calls).not.toContain('cancel');
     expect(calls).toContain('release');
   });
 
@@ -102,5 +108,18 @@ describe('holdImportPlace', () => {
     expect(await settles(shown)).toBe(false);
     page.hide();
     expect(await settles(shown)).toBe(true);
+  });
+
+  it('keeps the canvas landing through a brief hide', async () => {
+    const page = stubPage('visible');
+    const { engine, calls } = frozenCanvas();
+    const { doc, place } = await hold(engine);
+    const shown = place.fill(ir());
+    expect(await settles(shown)).toBe(false);
+    page.hide();
+    expect(await settles(shown)).toBe(true);
+    page.show();
+    expect(doc.outboundHeld).toBe(false);
+    expect(calls).toEqual(['end', 'release']);
   });
 });
