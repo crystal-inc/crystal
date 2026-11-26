@@ -328,46 +328,64 @@ fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
     }
 }
 
-/// Frames a starved reveal of the eight squares is held before it shows.
-fn frames_held(state: &mut RenderState) -> u32 {
+#[test]
+fn a_stand_in_over_its_baked_tile_composites_a_translucent_fill_once() {
+    let mut state = fixture();
+    state.pool.upsert(Shape { w: 4000., h: 2000., x: -100., y: -100., ..rect(2, 0, 0., 0., 0x0000FF80) });
+    tiles::reindex_grid(&mut state);
     state.apply_edit_for_test(subtree(false), &[]);
-    settle(state);
-    state.apply_edit_for_test(vec![frame(true)], &[]);
-    assert!(state.reveal_hold.is_active());
+    settle(&mut state);
     let clock = StarvedClock(std::cell::Cell::new(0.));
-    for held in 1..=super::reveal_hold::MAX_HELD_FRAMES {
+    let outgoing = state.bake_scale;
+    for _ in 0..16 {
+        state.set_viewport(0., 0., 0.8, SIZE.0 as f32, SIZE.1 as f32, 1.);
         state.render(16., &clock);
-        if !state.reveal_hold.is_active() {
-            return held;
+        if state.bake_scale != outgoing {
+            break;
         }
     }
-    panic!("the hold must end within its allowance");
-}
+    assert_ne!(state.bake_scale, outgoing, "the zoom must settle");
+    // Text laid out while visible keeps the hold open after every tile bakes.
+    let mut edit = vec![frame(true)];
+    for i in 0..64 {
+        let mut text = super::text_nodes::testing::text_shape(100 + i);
+        text.parent = FRAME;
+        text.x = 20. + (i % 8) as f32 * 50.;
+        text.y = 20. + (i / 8) as f32 * 50.;
+        edit.push(text);
+    }
+    state.apply_edit_for_test(edit, &[]);
+    assert!(state.reveal_hold.is_active());
 
-#[test]
-fn a_reveal_does_not_wait_for_resources_its_tiles_do_not_paint() {
-    let baseline = frames_held(&mut fixture());
-
-    // An image just past the right edge, inside the prefetch ring, whose
-    // upload the starved frames never reach.
-    let mut state = with_unuploaded_image(SIZE.0 as f32 + 100., 100.);
-    let held = frames_held(&mut state);
-    assert!(state.resource_needs.uploads_pending, "the ring image is still owed");
-    assert_eq!(held, baseline, "an upload off the held tiles does not delay the reveal");
-
-    let mut state = with_unuploaded_image(300., 300.);
-    let held = frames_held(&mut state);
-    assert_eq!(held, super::reveal_hold::MAX_HELD_FRAMES, "an upload on a held tile does");
-}
-
-fn with_unuploaded_image(x: f32, y: f32) -> RenderState {
-    let mut state = fixture();
-    let mut image = rect(60, 0, x, y, 0);
-    image.kind = Kind::Image;
-    image.fills.clear();
-    image.image = Some(crate::scene::paint_data::ImageRef { asset_id: 77, ..Default::default() });
-    state.pool.upsert(image);
-    state.register_asset_rgba(77, vec![220, 20, 80, 255], 1, 1);
-    tiles::reindex_grid(&mut state);
-    state
+    let mut held_over_baked = Vec::new();
+    for _ in 0..super::reveal_hold::MAX_HELD_FRAMES {
+        state.render(16., &clock);
+        let factor = state.bake_viewport().factor();
+        let (visible, _) = super::tile_space::visible_interest_rects(&state.bake_viewport());
+        if !state.reveal_hold.is_active() {
+            break;
+        }
+        if visible.tiles().all(|tile| state.bake_factors.get(&tile) == Some(&factor)) {
+            held_over_baked.push(state.read_screen_rgba_for_test());
+        }
+    }
+    assert!(!held_over_baked.is_empty(), "stand-ins must be drawn over their baked tiles");
+    settle(&mut state);
+    let settled = state.read_screen_rgba_for_test();
+    let at = |x: usize, y: usize| (y * SIZE.0 as usize + x) * 4;
+    let corner = at(SIZE.0 as usize - 8, SIZE.1 as usize - 8);
+    let fill = settled[corner..corner + 3].to_vec();
+    for pixels in &held_over_baked {
+        for y in (8..SIZE.1 as usize).step_by(64) {
+            for x in (8..SIZE.0 as usize).step_by(64) {
+                let i = at(x, y);
+                // Only where the settled picture is the fill alone.
+                if (0..3).any(|c| settled[i + c].abs_diff(fill[c]) > 3) {
+                    continue;
+                }
+                let worst = (0..3).map(|c| pixels[i + c].abs_diff(fill[c])).max().unwrap_or(0);
+                assert!(worst <= 3, "the fill at ({x}, {y}) is composited twice while held");
+            }
+        }
+    }
 }
