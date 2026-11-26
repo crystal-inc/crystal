@@ -380,6 +380,7 @@ it.each([
     `.story{box-sizing:content-box;height:1700px;padding:50px 0}`,
   ],
   ['a plain-coloured track', `.story{height:1800px;background:#111}`],
+  ['a slightly zoomed track', `.story{height:1800px;zoom:1.001}`],
 ])('takes a story distance made of %s out of the page', async (_name, css) => {
   const page = await openPage(
     `<!doctype html><style>body{margin:0}h1{margin:0}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
