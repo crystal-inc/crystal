@@ -39,8 +39,7 @@ function ImportSkeletonVeil({ tints }: { tints: readonly number[] }) {
   const session = useCanvasSession();
   useMountEffect(() => {
     const geometry = createAgentCanvasGeometrySource(session);
-    // Each frame's grid follows its own size, so the catalog holds the clips
-    // of the frames shown; nothing is acquired until a frame needs one.
+    // Clips for the frames shown; nothing is acquired until one is needed.
     let clipIds = new Set<string>();
     let animations: ReturnType<typeof createAgentCanvasAnimations> | undefined;
     function publish(instances: readonly CanvasAnimationInstance[]) {
