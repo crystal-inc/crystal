@@ -1273,8 +1273,8 @@ export class RenderCoreCanvasEngine {
 
   /**
    * A live frame's dirty pass for `settleToFull`: poll, flush and run the
-   * systems, so what is pushed carries projected geometry. Nothing is staged:
-   * a settle brings every arrival in now.
+   * systems, so what is pushed carries projected geometry. Nothing new is
+   * staged; a landing its writer still holds stays apart from the systems.
    */
   private settleSystemsPass(): {
     changed: ReadonlySet<string>;
@@ -1283,7 +1283,7 @@ export class RenderCoreCanvasEngine {
     const tracker = this.dirtyTracker;
     if (!tracker || !this.context) return null;
     tracker.poll();
-    const dirty = tracker.flush();
+    const dirty = this.graphBinding.admitArrivals(tracker.flush(), false);
     if (!dirty.isEmpty) this.systems.update(dirty);
     return { changed: serializedNodeIds(dirty), dirty };
   }

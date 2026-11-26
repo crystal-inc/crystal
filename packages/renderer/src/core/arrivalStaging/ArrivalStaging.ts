@@ -237,7 +237,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
    * their geometry turn, and hand a landing's members to them once. Returns
    * the flags the systems and the serializer should see.
    */
-  admit(flags: DirtyFlags): DirtyFlags {
+  admit(
+    flags: DirtyFlags,
+    /** False on a settle: new arrivals go in now, staged ones stay apart. */
+    stageNew = true,
+  ): DirtyFlags {
     this.frame += 1;
     const graph = this.host.getGraph();
     if (graph === null) return flags;
@@ -245,7 +249,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     let touched = false;
     if (this.memberOf.size > 0)
       touched = this.maintain(graph, dirty) || touched;
-    touched = this.detect(graph, dirty) || touched;
+    if (stageNew) touched = this.detect(graph, dirty) || touched;
     this.closeEndedScopes();
     const cancelled = this.landings.filter(
       (landing) => landing.cancelRequested,
@@ -414,10 +418,15 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return shown;
   }
 
-  /** Bring every landing in now (an export, a settled capture). */
+  /**
+   * Bring in now every landing whose writer is done (an export, a settled
+   * capture); one the writer holds or still writes shows when it says so.
+   */
   completeAll(): void {
-    if (this.landings.length > 0)
-      this.release(new Set(this.landings), null, 'revealed');
+    const done = this.landings.filter(
+      (landing) => (landing.ended || landing.closing) && !landing.held,
+    );
+    if (done.length > 0) this.release(new Set(done), null, 'revealed');
   }
 
   /** The bound graph changed: whatever was staged belongs to another view. */
