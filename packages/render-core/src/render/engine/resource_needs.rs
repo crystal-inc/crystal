@@ -186,6 +186,8 @@ pub(super) struct ResourceNeeds {
     pub images: Vec<ImageNeed>,
     pub variants: HashSet<u32>,
     pub uploads_pending: bool,
+    /// The scene assets behind `uploads_pending`.
+    pub pending_uploads: HashSet<u32>,
     pub animation_uploads_pending: bool,
     pub animation_images: HashMap<u32, (u32, u32)>,
     /// Last observed dependencies per indexed root, including roots that have
@@ -223,6 +225,32 @@ impl ResourceNeeds {
                 self.discovered.insert(done);
             }
         }
+    }
+
+    /// Whether everything the roots `relevant` accepts need has arrived:
+    /// discovery finished, no image among `owed_assets`, text laid out, and no
+    /// variant they draw in `deferred_variants`. A snapshot representative
+    /// (a root outside `candidates`) is always relevant.
+    pub(super) fn ready_for(
+        &self,
+        relevant: impl Fn(u32) -> bool,
+        owed_assets: &HashSet<u32>,
+        deferred_variants: &HashSet<u32>,
+        layouts: &super::OverrideTextLayoutCache,
+    ) -> bool {
+        let relevant = |root: u32| !self.candidates.contains(&root) || relevant(root);
+        let finished = self.complete || self.failed;
+        self.roots.iter().copied().filter(|&root| relevant(root)).all(|root| {
+            (finished || self.discovered.contains(&root))
+                && self.text.root_settled(root, layouts)
+                && self
+                    .root_variants
+                    .get(&root)
+                    .is_none_or(|variants| variants.is_disjoint(deferred_variants))
+        }) && !self
+            .images
+            .iter()
+            .any(|need| owed_assets.contains(&need.asset) && relevant(need.root))
     }
 
     /// Positively observed image identities of current selected roots. Supported

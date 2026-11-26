@@ -253,6 +253,17 @@ impl EffectiveTextNeeds {
             })
     }
 
+    /// Whether no paragraph `root` needs is still to come: each is laid out
+    /// with its paints, or failed and will not arrive.
+    pub(super) fn root_settled(&self, root: u32, layouts: &OverrideTextLayoutCache) -> bool {
+        self.required.get(&root).is_none_or(|keys| {
+            keys.iter().all(|key| {
+                self.failed_keys.contains(key)
+                    || layouts.get(key).is_some_and(crate::render::text::text_paints_ready)
+            })
+        })
+    }
+
     pub(super) fn pending(&self) -> bool {
         !self.jobs.is_empty() || self.paint_pending
     }

@@ -196,9 +196,9 @@ pub(super) fn enforce_cpu_asset_budget(
 /// footprint aggregate captured this frame so the post-paint decode can apply
 /// the sizing + mipmap gate against the just-learned native size.
 pub(super) struct DeferredDecode {
-    asset_id: u32,
+    pub(super) asset_id: u32,
     footprint: AssetFootprint,
-    animation_only: bool,
+    pub(super) animation_only: bool,
 }
 
 /// DECODE/UPLOAD PRE-PASS (C.5 + 8e.1). Walk the pool for VISIBLE `Kind::Image`
@@ -233,6 +233,7 @@ pub(super) fn decode_referenced_assets(
         frame_start_ms + decode_deadline_ms,
     );
     state.resource_needs.uploads_pending = false;
+    state.resource_needs.pending_uploads.clear();
     state.resource_needs.animation_uploads_pending = false;
     state.resource_needs.animation_images = state.animation_player.image_needs(
         &state.animation_clips,
@@ -340,6 +341,7 @@ pub(super) fn decode_referenced_assets(
                     state.resource_needs.animation_uploads_pending = true;
                 } else {
                     state.resource_needs.uploads_pending = true;
+                    state.resource_needs.pending_uploads.insert(asset_id);
                 }
                 continue;
             }
@@ -378,6 +380,7 @@ pub(super) fn decode_referenced_assets(
                             state.resource_needs.animation_uploads_pending = true;
                         } else {
                             state.resource_needs.uploads_pending = true;
+                            state.resource_needs.pending_uploads.insert(asset_id);
                         }
                     }
                     UploadOutcome::Skipped => {}
