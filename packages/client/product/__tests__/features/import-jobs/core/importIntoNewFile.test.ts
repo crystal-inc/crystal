@@ -222,18 +222,17 @@ describe('importIntoNewFile', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const spec = frameImport(async () => 'Hero');
     const write = vi.fn(spec.write);
-    let closes = 0;
+    let flushes = 0;
     const result = await start({ ...spec, write }, {
       ...fakeDocuments,
       open: async (ref: { workspaceId: string }, signal: AbortSignal) => {
         const opened = await fakeDocuments.open(ref as never, signal);
-        return {
-          ...opened,
-          close: async () => {
-            await opened.close();
-            if (++closes === 1) throw new Error('close failed');
-          },
-        };
+        const flush = opened.doc.flushPersistence.bind(opened.doc);
+        vi.spyOn(opened.doc, 'flushPersistence').mockImplementation(async () => {
+          await flush();
+          if (++flushes === 1) throw new Error('flush failed');
+        });
+        return opened;
       },
     } as WorkspaceDocumentService);
     await vi.waitFor(() =>
