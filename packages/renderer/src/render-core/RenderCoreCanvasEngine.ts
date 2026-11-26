@@ -1314,8 +1314,8 @@ export class RenderCoreCanvasEngine {
 
   /**
    * A live frame's dirty pass for `settleToFull`: poll, flush and run the
-   * systems, so what is pushed carries projected geometry. Nothing new is
-   * staged; a landing its writer still holds stays apart from the systems.
+   * systems, so what is pushed carries projected geometry. Only an open
+   * scope's claims are staged; a landing its writer holds stays apart.
    */
   private settleSystemsPass(): {
     changed: ReadonlySet<string>;
@@ -1324,7 +1324,7 @@ export class RenderCoreCanvasEngine {
     const tracker = this.dirtyTracker;
     if (!tracker || !this.context) return null;
     tracker.poll();
-    const dirty = this.graphBinding.admitArrivals(tracker.flush(), false);
+    const dirty = this.graphBinding.admitArrivals(tracker.flush(), 'claimed');
     if (!dirty.isEmpty) this.systems.update(dirty);
     return { changed: serializedNodeIds(dirty), dirty };
   }
