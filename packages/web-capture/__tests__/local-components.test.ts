@@ -360,6 +360,29 @@ it('gives a collapsed story its distance back when its states cannot be kept', a
   ).toEqual({ y: 0, style: '' });
 });
 
+it('observes each story state once more for extraction, reusing what planning saw', async () => {
+  const page = await openPage(storyAfter(0));
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let extracted = false,
+    observedAfter = 0;
+  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+    const source = fn.toString();
+    if (source.includes('function captureDomSnapshot')) extracted = true;
+    else if (extracted && source.includes('function observeScene'))
+      observedAfter += 1;
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
+  const scene = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  )?.interaction?.scrollScene;
+  expect(scene?.states.length).toBeGreaterThanOrEqual(2);
+  // Only the observation scoped to the state's nested scrollers is new.
+  expect(observedAfter).toBe(scene!.states.length - 1);
+});
+
 it('retains a negative sticky inset as valid local scene metadata', async () => {
   const page = await openPage(
     `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1800px}.stage{position:sticky;top:-10px;height:600px;width:800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
