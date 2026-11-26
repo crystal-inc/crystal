@@ -3,6 +3,18 @@ import { documentPrograms, emptyDocument } from '../model/document';
 import type { CrystalDocument } from '../model/types';
 import type { CrystalPatch, CrystalPatchOp } from './patch';
 
+/** Whether `document` is empty but for its pages, as `rebaseOntoFreshDocument` requires. */
+export function holdsOnlyPages(document: CrystalDocument): boolean {
+  const empty = emptyDocument();
+  return (
+    document.nodes.size === 0 &&
+    document.baseFontSize === empty.baseFontSize &&
+    same(document.tokenSets, empty.tokenSets) &&
+    same(document.themeGroups, empty.themeGroups) &&
+    documentPrograms(document).size === 0
+  );
+}
+
 /**
  * `diff(emptyDocument(), target)` restated as `diff(fresh, target)`, for a
  * `fresh` document that is empty but for its pages (a newly created
@@ -16,14 +28,7 @@ export function rebaseOntoFreshDocument(
   patch: CrystalPatch,
   fresh: CrystalDocument,
 ): CrystalPatch {
-  const empty = emptyDocument();
-  if (
-    fresh.nodes.size > 0 ||
-    fresh.baseFontSize !== empty.baseFontSize ||
-    !same(fresh.tokenSets, empty.tokenSets) ||
-    !same(fresh.themeGroups, empty.themeGroups) ||
-    documentPrograms(fresh).size > 0
-  )
+  if (!holdsOnlyPages(fresh))
     throw new Error('rebaseOntoFreshDocument: the document holds more than pages');
   const freshPages = new Map(fresh.pages.map((page) => [page.id, page]));
   const targetPages = new Set<string>();
