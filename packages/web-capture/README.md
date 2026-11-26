@@ -19,7 +19,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   min-height, an empty spacer or pseudo-element), and the browser lays out what
   follows again. A track with something painted in the band (content scrolling
   past the story, generated content, a control or frame, or the track's own
-  background image; a plain background colour is room), a fixed owner, one
+  background image; a plain background colour is room), a band anything
+  outside the track paints into (a later sibling pulled up by a negative
+  margin), an `absolute` box below the band that would not move up by exactly
+  the distance (laid out against an ancestor or the page), a fixed owner, one
   pinned by its bottom edge (`top: auto`, so it sits below its band), a track
   that does not give up exactly the distance, or one that would resize the
   story's stage keeps it. The story then says how much of its distance is left

@@ -724,3 +724,40 @@ it('keeps the distance of a flex track whose collapse would shrink its stage', a
   expect(scene && scene.activeEnd - scene.start).toBe(1800);
   expect(result.layerTree.root.rect.height).toBe(3000);
 });
+
+const storyScript = `<script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`;
+const storyDistance = (root: WebImportLayerNode) => {
+  const scene = nodes(root).find((node) => node.interaction?.scrollScene)
+    ?.interaction?.scrollScene;
+  return scene && scene.activeEnd - scene.start;
+};
+
+it('keeps the distance of a story whose band a later sibling paints into', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{margin-top:-300px;height:600px;background:#345}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer>${storyScript}`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(storyDistance(result.layerTree.root)).toBe(1800);
+  expect(result.layerTree.root.rect.height).toBe(2700);
+});
+
+it('keeps the distance of a story when an element below it would not move with it', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}.badge{position:absolute;top:2600px;left:0;width:100px;height:40px;background:#c00}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><div class="badge">Badge</div>${storyScript}`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(storyDistance(result.layerTree.root)).toBe(1800);
+  expect(result.layerTree.root.rect.height).toBe(3000);
+});
+
+it('collapses a story when an element below it moves with what follows', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{position:relative;height:600px}.badge{position:absolute;top:200px;left:0;width:100px;height:40px;background:#c00}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation<div class="badge">Badge</div></footer>${storyScript}`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(storyDistance(result.layerTree.root)).toBe(0);
+  expect(result.layerTree.root.rect.height).toBe(1200);
+});
