@@ -1,9 +1,10 @@
-import { afterAll, afterEach, expect, it } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import {
   WebImportLayerTreeSchema,
   type WebImportLayerNode,
 } from '@repo/api-contracts';
 import { capturePage, CaptureLimitError } from '../src';
+import { collapseScrollTracksInPage } from '../src/pipeline/collapse-scroll-tracks';
 import { closeBrowser, openPage } from './_chromium';
 import { playwrightTestHost } from './_playwrightHost';
 import type { Page } from 'playwright';
@@ -593,9 +594,7 @@ it('gives the states a dropped story was planned with to the stories after it', 
     (node) => node.interaction?.scrollScene,
   );
   expect(scenes).toHaveLength(1);
-  expect(scenes[0]!.interaction!.scrollScene!.states.length).toBeGreaterThan(
-    3,
-  );
+  expect(scenes[0]!.interaction!.scrollScene!.states.length).toBeGreaterThan(3);
   expect(
     result.warnings.some((warning) =>
       warning.message.startsWith('Local scene coverage was truncated'),
@@ -612,15 +611,21 @@ it('gives a story its track back when collapsing it outlives its step', async ()
     fn: (arg: A) => R,
     arg: A,
   ): Promise<Awaited<R>> => {
-    const answer = await evaluate(fn, arg);
-    // The page has collapsed the track; its answer arrives too late.
-    if (fn.toString().includes('function collapseScrollTracksInPage'))
-      await new Promise((resolve) => setTimeout(resolve, 3_500));
-    return answer;
+    if ((fn as unknown) !== collapseScrollTracksInPage)
+      return evaluate(fn, arg);
+    // The step's deadline is faked and passes once the page has collapsed the track.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const answer = await evaluate(fn, arg);
+      vi.advanceTimersByTime(3_000);
+      return answer;
+    } finally {
+      vi.useRealTimers();
+    }
   };
   await expect(
     capturePage(host, { viewport, limits: { maxEvaluateMs: 3_000 } }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/collapse scroll tracks/);
   expect(
     await page.evaluate(
       () => document.querySelector('.story')!.getAttribute('style') ?? '',
