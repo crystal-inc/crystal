@@ -15,7 +15,7 @@ import { observeProduct } from '@/features/product-analytics/core/observe';
 export type ImportJob =
   | {
       readonly status: 'importing';
-      /** The file's route shows its loading surface (from `hold` until the content is in). */
+      /** The file's route shows its loading surface until the content is in. */
       readonly holdsFile: boolean;
     }
   | { readonly status: 'failed'; retry(): void };
@@ -25,6 +25,8 @@ export interface ImportJobOwner {
   readonly signal?: AbortSignal;
   /** Calls `removed` once the file is deleted (`watchFileRemoval`); the job then goes. */
   readonly watchRemoval?: (removed: () => void) => () => void;
+  /** The file's route shows its loading surface while an attempt runs. */
+  readonly holdsFile?: boolean;
 }
 
 export interface ImportJobHandle {
@@ -42,12 +44,8 @@ const publish = (workspaceId: string, job: ImportJob | null) => {
 
 export function runImportJob(
   workspaceId: string,
-  /** `hold` keeps the file on its loading surface; `landed` marks the content in, so a retry only finishes. */
-  run: (
-    signal: AbortSignal,
-    hold: () => void,
-    landed: () => void,
-  ) => Promise<void | 'abandoned'>,
+  /** `landed` marks the content in, so a retry only finishes. */
+  run: (signal: AbortSignal, landed: () => void) => Promise<void | 'abandoned'>,
   owner: ImportJobOwner = {},
 ): ImportJobHandle {
   let controller: AbortController | null = null;
@@ -70,17 +68,16 @@ export function runImportJob(
     const current = new AbortController();
     controller = current;
     lastFailed = false;
-    publish(workspaceId, { status: 'importing', holdsFile: false });
-    const hold = () => {
-      if (!ended && controller === current && !current.signal.aborted)
-        publish(workspaceId, { status: 'importing', holdsFile: true });
-    };
+    publish(workspaceId, {
+      status: 'importing',
+      holdsFile: owner.holdsFile === true,
+    });
     const landed = () => {
       contentLanded = true;
     };
     (contentLanded
       ? Promise.resolve()
-      : run(current.signal, hold, landed)
+      : run(current.signal, landed)
     ).then(
       (outcome) => {
         if (ended || current.signal.aborted) return;

@@ -132,7 +132,7 @@ describe('importIntoNewFile', () => {
     result.dispose();
   });
 
-  it('holds the file only once its own open succeeded, so the editor shows its own connection states', async () => {
+  it('holds the file from the start, before its own open answers', async () => {
     let opened!: () => void;
     const result = await start(
       frameImport(async () => 'Hero'),
@@ -149,7 +149,7 @@ describe('importIntoNewFile', () => {
     await vi.waitFor(() => expect(opened).toBeTypeOf('function'));
     expect(importJob(result.workspaceId)).toEqual({
       status: 'importing',
-      holdsFile: false,
+      holdsFile: true,
     });
     opened();
     await vi.waitFor(() =>
