@@ -157,3 +157,38 @@ it('a web import that lands reports no failure', async () => {
   await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
   expect(failures()).toEqual([]);
 });
+
+it('a retry after the page landed finishes without capturing it again', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const render = vi.fn(async () => ({
+    kind: 'capture' as const,
+    capture: { layerTree: sampleTree, warnings: [] },
+  }));
+  let closes = 0;
+  const { workspaceId } = await importWebPage(URL, {
+    documents: {
+      ...fakeDocuments,
+      open: async (ref: { workspaceId: string }, signal: AbortSignal) => {
+        const opened = await fakeDocuments.open(ref as never, signal);
+        return {
+          ...opened,
+          close: async () => {
+            await opened.close();
+            if (++closes === 1) throw new Error('close failed');
+          },
+        };
+      },
+    } as WorkspaceDocumentService,
+    reference: (id) => fakeDocuments.reference(id),
+    catalog: createFakeWorkspaceCatalog().catalog,
+    location,
+    render,
+  });
+  await vi.waitFor(() => expect(importJob(workspaceId)?.status).toBe('failed'));
+  const failed = importJob(workspaceId);
+  if (failed?.status === 'failed') failed.retry();
+  await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
+  expect(render).toHaveBeenCalledOnce();
+  errors.mockRestore();
+});
+

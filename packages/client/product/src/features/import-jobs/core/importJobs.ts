@@ -41,12 +41,17 @@ const publish = (workspaceId: string, job: ImportJob | null) => {
 
 export function runImportJob(
   workspaceId: string,
-  /** `hold` keeps the file on its loading surface for the rest of the attempt. */
-  run: (signal: AbortSignal, hold: () => void) => Promise<void>,
+  /** `hold` keeps the file on its loading surface; `landed` marks the content in, so a retry only finishes. */
+  run: (
+    signal: AbortSignal,
+    hold: () => void,
+    landed: () => void,
+  ) => Promise<void>,
   owner: ImportJobOwner = {},
 ): ImportJobHandle {
   let controller: AbortController | null = null;
   let ended = false;
+  let contentLanded = false;
   const end = () => {
     if (ended) return;
     ended = true;
@@ -64,7 +69,13 @@ export function runImportJob(
       if (!ended && controller === current && !current.signal.aborted)
         publish(workspaceId, { status: 'importing', holdsFile: true });
     };
-    run(current.signal, hold).then(
+    const landed = () => {
+      contentLanded = true;
+    };
+    (contentLanded
+      ? Promise.resolve()
+      : run(current.signal, hold, landed)
+    ).then(
       () => {
         if (ended || current.signal.aborted) return;
         observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });

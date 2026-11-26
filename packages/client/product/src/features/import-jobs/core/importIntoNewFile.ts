@@ -121,24 +121,18 @@ export async function importIntoNewFile<Prepared>(
   const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
     (signal): signal is AbortSignal => signal !== undefined,
   );
-  // A write that landed is never repeated: a retry after it only finishes.
-  let written = false;
   runImportJob(
     workspaceId,
-    (signal, hold) => {
-      if (written) return Promise.resolve();
-      return reportImportFailure(signal, { source: spec.source }, (reached) =>
+    (signal, hold, landed) =>
+      reportImportFailure(signal, { source: spec.source }, (reached) =>
         fill(spec, deps.documents, ref, signal, {
           created,
           reached,
           hold,
-          wrote: () => {
-            written = true;
-          },
+          wrote: landed,
           assertAuthority: () => hostedScope?.assertActive(),
         }),
-      );
-    },
+      ),
     {
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
       watchRemoval: watchFileRemoval({

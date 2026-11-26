@@ -203,7 +203,7 @@ export async function importWebPage(
   );
   runImportJob(
     workspaceId,
-    (signal) =>
+    (signal, _hold, landed) =>
       reportImportFailure(signal, { source: 'web', engine }, (reached) =>
         fillFromWebPage(
           target,
@@ -213,6 +213,7 @@ export async function importWebPage(
           signal,
           () => hostedScope?.assertActive(),
           reached,
+          landed,
         ),
       ),
     {
@@ -258,6 +259,7 @@ async function fillFromWebPage(
   signal: AbortSignal,
   assertAuthority: () => void,
   reached: (failure: FailureAt) => void,
+  landed: () => void,
 ): Promise<void> {
   reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);
@@ -313,13 +315,14 @@ async function fillFromWebPage(
       const { ir } = converted;
       if (held) {
         await held.fill(ir);
-        signal.throwIfAborted();
       } else
         await finalizeSourceImport(opened.doc, ir, {
           label: 'Import web page',
           renamePages: false,
           slices: abortableWriteSlices(signal),
         });
+      landed();
+      signal.throwIfAborted();
     } finally {
       signal.removeEventListener('abort', giveUp);
     }
