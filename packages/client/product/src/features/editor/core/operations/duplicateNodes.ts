@@ -7,6 +7,7 @@ import {
 } from '@repo/workspace/operations';
 import {
   insertionPointsAfter,
+  prepareDuplicateForest,
   prepareDuplicateForestSteps,
   type DuplicateForestFailure,
   type DuplicateForestPlacement,
@@ -176,10 +177,21 @@ async function runDuplicate(
       'Duplicate',
       async (): Promise<OperationResult<DuplicateNodesData>> => {
         // Planned inside the action, against the order the write will see.
-        const started = prepared.prepared.beginMaterialize(
+        let forest = prepared.prepared;
+        let started = forest.beginMaterialize(
           graph,
-          placeCopiesAfterOriginals(graph, prepared.prepared),
+          placeCopiesAfterOriginals(graph, forest),
         );
+        if (!started.ok && started.error.kind === 'stale-source') {
+          // Edited between slices: copy the sources as they stand now.
+          const fresh = prepareDuplicateForest(graph, input.nodeIds);
+          if (!fresh.ok) return duplicateFailure(fresh.error);
+          forest = fresh.prepared;
+          started = forest.beginMaterialize(
+            graph,
+            placeCopiesAfterOriginals(graph, forest),
+          );
+        }
         if (!started.ok) return duplicateFailure(started.error);
         const { writer } = started;
         await writeInSlices(slices, (more) => writer.writeSlice(more));
