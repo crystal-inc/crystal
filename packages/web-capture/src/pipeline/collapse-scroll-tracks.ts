@@ -16,7 +16,9 @@ export interface CollapsedScrollTracks {
  * empty spacer or pseudo-element): the track is given its height less that
  * distance, and the browser lays everything after it out again. A track with
  * something painted in that band (it is content scrolling past the story, not
- * room) is left as it was. `restoreScrollTracksInPage` puts every style back.
+ * room) is left as it was, as is one whose band anything outside it paints into, or
+ * below which an `absolute` box would not move up with the rest of the page.
+ * `restoreScrollTracksInPage` puts every style back.
  *
  * Self-contained: hosts serialize it.
  */
@@ -108,10 +110,24 @@ export function collapseScrollTracksInPage(input: {
         range.selectNodeContents(child);
         return inBand(range.getBoundingClientRect());
       });
-    for (const el of occupied ? [] : track.querySelectorAll('*')) {
-      if (owner.contains(el)) continue;
-      if (!inBand(el.getBoundingClientRect())) continue;
-      if (paints(el)) {
+    // Fixed boxes stay with the viewport, not the page.
+    const inFixed = (el: Element): boolean => {
+      for (let at: Element | null = el; at; at = at.parentElement)
+        if (getComputedStyle(at).position === 'fixed') return true;
+      return false;
+    };
+    // Out-of-flow boxes below the band, which must move up with what follows.
+    const below: [Element, DOMRect][] = [];
+    for (const el of occupied ? [] : document.querySelectorAll('*')) {
+      if (owner.contains(el) || el.contains(track)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.top >= bandBottom - 0.5) {
+        if (getComputedStyle(el).position === 'absolute' && !inFixed(el))
+          below.push([el, rect]);
+        continue;
+      }
+      if (!inBand(rect) || !paints(el)) continue;
+      if (track.contains(el) || !inFixed(el)) {
         occupied = true;
         break;
       }
@@ -158,7 +174,15 @@ export function collapseScrollTracksInPage(input: {
     if (
       Math.abs(removed - travel) > 2 ||
       Math.abs(kept.width - stage.width) > 0.5 ||
-      Math.abs(kept.height - stage.height) > 0.5
+      Math.abs(kept.height - stage.height) > 0.5 ||
+      below.some(([el, rect]) => {
+        const now = el.getBoundingClientRect();
+        return (
+          Math.abs(now.top - (rect.top - removed)) > 0.5 ||
+          Math.abs(now.left - rect.left) > 0.5 ||
+          Math.abs(now.height - rect.height) > 0.5
+        );
+      })
     ) {
       restore();
       continue;
