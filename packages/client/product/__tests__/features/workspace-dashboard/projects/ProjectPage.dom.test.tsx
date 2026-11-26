@@ -1,5 +1,4 @@
 import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
-import { IMPORT_DIFFERENCES_NOTE } from '@/shared/components/ImportWarningsSummary';
 import {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
@@ -372,7 +371,7 @@ describe('Project page', () => {
     expect(screen.getByRole('button', { name: 'New file' })).toBeTruthy();
   });
 
-  it('passes the exact Project placement to .fig and web imports, and opens a web import at once', async () => {
+  it('passes the exact Project placement to .fig and web imports, and opens each at once', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
@@ -380,12 +379,7 @@ describe('Project page', () => {
     const webDispose = vi.fn();
     mocks.importFigFile.mockResolvedValue({
       workspaceId: 'fig-workspace',
-      warnings: [
-        {
-          feature: 'Blend mode',
-          reason: 'Unsupported blend mode was replaced.',
-        },
-      ],
+      warnings: [],
       dispose: figDispose,
     });
     mocks.importWebPage.mockResolvedValue({
@@ -411,14 +405,18 @@ describe('Project page', () => {
         }),
       ),
     );
-    expect((await screen.findByRole('status')).textContent).toContain(
-      IMPORT_DIFFERENCES_NOTE,
+    // No warnings step: the file opens while its content is written in.
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/editor/fig-workspace'),
     );
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(figDispose).toHaveBeenCalledOnce();
-    expect(editorScreen).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    expect(figDispose).not.toHaveBeenCalled();
 
-    await user.click(getImporter('Import from web'));
+    window.history.back();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/projects/project-1'),
+    );
+    await user.click(await findImporter('Import from web'));
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
       'crystal.dev',
@@ -440,20 +438,14 @@ describe('Project page', () => {
     expect(webDispose).not.toHaveBeenCalled();
   });
 
-  it('imports a .crystal from the button and from a drop, with warnings owned by the page', async () => {
+  it('imports a .crystal from the button and from a drop, opening the file at once', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
     fake.catalog.listProjects = vi.fn(async () => [project()]);
     const dispose = vi.fn();
     mocks.importCrystalFile.mockResolvedValue({
       workspaceId: 'crystal-workspace',
-      warnings: [
-        {
-          feature: 'Geometry',
-          reason:
-            '2 fractional position/size values were rounded to whole pixels.',
-        },
-      ],
+      warnings: [],
       dispose,
     });
     renderProject(fake.catalog);
@@ -488,13 +480,10 @@ describe('Project page', () => {
         }),
       ),
     );
-    expect((await screen.findByRole('status')).textContent).toContain(
-      IMPORT_DIFFERENCES_NOTE,
-    );
-    await user.click(screen.getByRole('button', { name: 'Open file' }));
     await waitFor(() =>
       expect(window.location.pathname).toBe('/editor/crystal-workspace'),
     );
+    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
     expect(dispose).not.toHaveBeenCalled();
 
     // drop: a png and a crystal together import only the crystal, and never
@@ -522,8 +511,8 @@ describe('Project page', () => {
     );
     expect(mocks.importCrystalFile.mock.calls[0]![0].name).toBe('Drop.crystal');
     expect(hostPickFiles).not.toHaveBeenCalled();
-    expect((await screen.findByRole('status')).textContent).toContain(
-      IMPORT_DIFFERENCES_NOTE,
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/editor/crystal-workspace'),
     );
   });
 
@@ -837,81 +826,6 @@ it('all hosted project import triggers pause while actual parent authority refet
     );
     expect(getImporter('Import .crystal').hasAttribute('disabled')).toBe(true);
     expect(getImporter('Import from web').hasAttribute('disabled')).toBe(true);
-  } finally {
-    held.resolve();
-    view.unmount();
-    fixture.destroy();
-    vi.unstubAllGlobals();
-  }
-});
-
-it('hosted Crystal warning Open pauses for parent refetch while Dismiss still releases its owned result', async () => {
-  const auth = signedInProductAuth();
-  const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
-  const fake = createFakeWorkspaceCatalog();
-  const local = createTestProductServices();
-  const held = deferred<void>();
-  const created = await fixture.create(
-    'warning-child-' + crypto.randomUUID(),
-    fake.catalog,
-  );
-  const dispose = vi.fn();
-  mocks.importCrystalFile.mockResolvedValueOnce({
-    workspaceId: created.id,
-    warnings: [{ feature: 'Geometry', reason: 'Controlled warning' }],
-    dispose,
-  });
-  window.history.replaceState(null, '', `/projects/${projectId}`);
-  const view = render(
-    <ProductApp
-      composition={createTestProductComposition({
-        screens: { editor: editorScreen },
-        services: {
-          ...local,
-          auth,
-          workspaceCatalog: {
-            ...local.workspaceCatalog,
-            createWorkspaceCatalog: async () => fake.catalog,
-            getHostedRuntime: () => fixture.runtime,
-          },
-        },
-      })}
-    />,
-  );
-  try {
-    const file = new File([], 'Warnings.crystal');
-    hostPickFiles.mockResolvedValueOnce({
-      status: 'selected',
-      files: [
-        {
-          name: file.name,
-          size: file.size,
-          mediaType: file.type,
-          toFile: async () => file,
-        },
-      ],
-    });
-    await userEvent.click(await findImporter('Import .crystal'));
-    await screen.findByRole('button', { name: 'Open file' });
-    fixture.waitForParentRead(() => held.promise);
-    const notify = vi.mocked(fake.catalog.subscribe).mock.calls[0]?.[0];
-    if (!notify)
-      throw new Error('Actual catalog invalidation subscription must exist');
-    notify();
-    await waitFor(() =>
-      expect(
-        screen
-          .getByRole('button', { name: 'Open file' })
-          .hasAttribute('disabled'),
-      ).toBe(true),
-    );
-    expect(
-      screen.getByRole('button', { name: 'Dismiss' }).hasAttribute('disabled'),
-    ).toBe(false);
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(dispose).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
-    expect(window.location.pathname).toBe(`/projects/${projectId}`);
   } finally {
     held.resolve();
     view.unmount();

@@ -5,6 +5,7 @@ import type { SourceImportIR } from '@repo/engine/import';
 import type { ProjectId } from '@repo/workspace';
 import { workspaceDbName } from '@repo/workspace';
 import { importFigFile } from '@/features/figma-import/importFigFile';
+import { fakeDocuments } from '../import-jobs/_fakeDocuments';
 import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
@@ -71,6 +72,8 @@ describe('importFigFile catalog registration', () => {
 
     const result = await importFigFile(new File([], 'Landing.fig'), {
       catalog: fake.catalog,
+      documents: fakeDocuments,
+      reference: fakeDocuments.reference,
       location: { kind: 'project', teamId: fakeTeamId, projectId },
       generateId: () => 'figma-canonical-id',
       now: () => 50,
@@ -105,6 +108,8 @@ it('preserves the actual captured V2 parent and committed scoped child for fig',
   try {
     const result = await importFigFile(new File([], 'Hosted.fig'), {
       catalog: fake.catalog,
+      documents: fakeDocuments,
+      reference: fakeDocuments.reference,
       location,
       hosted: {
         runtime: fixture.runtime,
@@ -130,7 +135,7 @@ it('preserves the actual captured V2 parent and committed scoped child for fig',
   }
 });
 
-it('runs the original pre-register admission after fig conversion and before any metadata or local producer exists', async () => {
+it('runs the original pre-register admission before any metadata or local producer exists', async () => {
   const fake = createFakeWorkspaceCatalog();
   const pause = new Error('Paused before metadata');
   const beforeRegister = vi.fn(async () => {
@@ -139,6 +144,8 @@ it('runs the original pre-register admission after fig conversion and before any
   await expect(
     importFigFile(new File([], 'Paused.fig'), {
       catalog: fake.catalog,
+      documents: fakeDocuments,
+      reference: fakeDocuments.reference,
       location: {
         kind: 'project',
         teamId: fakeTeamId,

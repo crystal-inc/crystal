@@ -1,116 +1,68 @@
-import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
-import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
-import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
-import { FigImportError } from './FigImportError';
 /**
- * Parse a `.fig` archive into a brand-new workspace and return its `workspaceId`.
+ * Import a `.fig` archive into a brand-new workspace, as a web page is
+ * imported (`importIntoNewFile`): the file is created and opened at once, and
+ * the archive is converted in the background and written in while the file
+ * shows its loading surface. A file over the size limit is refused before
+ * any file exists; anything else that fails keeps the file, with a retry.
  *
- * The forest is persisted before this resolves. The result owns a warm handoff:
- * navigation transfers it to the editor, while abandoning the import must call
- * `dispose`. Import is wrapped in a single labeled transaction so undo reverts
- * the whole operation as one step — though in practice undo is rarely used on a
- * freshly-imported workspace.
+ * Document fonts are not loaded here: opening the file scans its text and
+ * loads them, as for any file.
  */
-
-import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
+import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import {
   SourceImportValidationError,
   finalizeSourceImport,
 } from '@repo/workspace/operations';
 import {
-  registerImportedWorkspace,
-  type RegisterImportedWorkspaceOptions,
-  type CommittedWorkspace,
-} from '@/features/workspace-catalog';
+  importIntoNewFile,
+  type ImportIntoNewFileDeps,
+  type NewFileImportResult,
+} from '@/features/import-jobs/core/importIntoNewFile';
 import { convertFigFileInBackground } from './background/convertFigFileInBackground';
-import type { ImportWarning } from './importWarnings';
+import { FigImportError } from './FigImportError';
+import { assertFigInputSize } from './parseFigFile';
 
-// Document fonts (Roboto, Pacifico, …) are NOT loaded at import time —
-// the parse step only produces a workspace doc on disk. When the user
-// later opens that workspace (`PrimaryLayout` → `useBootstrapWorkspace`
-// → `bootstrapDocumentFonts`), the boot scans the doc's text nodes and
-// fans out parallel `ensureFontLoaded` calls. Same flow as any other
-// workspace open.
+export type FigmaImportResult = NewFileImportResult;
+export type ImportFigFileOptions = ImportIntoNewFileDeps;
 
-export interface FigmaImportResult {
-  committed?: CommittedWorkspace;
-  /** The new workspace to navigate to. */
-  workspaceId: string;
-  /** Client-side fidelity losses recorded during conversion (unsupported layer
-   *  types, blend modes, effects, emoji paints, substituted fonts, …). Empty when
-   *  the import was clean. Collection import controls surface these in an amber
-   *  summary and gate navigation behind an explicit "Open file" click. */
-  warnings: ImportWarning[];
-  /** Release the warm import handoff when the caller abandons this workspace.
-   *  Navigation transfers ownership to the editor, so callers must not dispose
-   *  before the editor has a chance to claim it. */
-  dispose: () => void;
-}
-
-export interface ImportFigFileOptions {
-  beforeRegister?: () => void | Promise<void>;
-  hosted?: RegisterImportedWorkspaceOptions['hosted'];
-  assertCurrent?: () => void;
-  catalog: WorkspaceCatalog;
-  /** The project the import lands in — every workspace belongs to one. */
-  location: WorkspaceLocation;
-  generateId?: () => string;
-  now?: () => number;
-}
-
-export async function importFigFile(
+export function importFigFile(
   file: File,
   options: ImportFigFileOptions,
 ): Promise<FigmaImportResult> {
-  // The worker loads while the input is read or captured.
-  prepareBackgroundTasks();
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  // Parse, tree, library and conversion are pure up to the IR: they run in
-  // the background (one page per canvas, content-addressed image assets,
-  // parents-first node graphs, the unified warnings — the same normalization
-  // web import produces), and the text bodies are rebuilt here in slices.
-  const ir = await convertFigFileInBackground(file, {
-    slices: MAIN_THREAD_WRITE_SLICES,
-  });
-
-  const workspaceName = file.name.replace(/\.fig$/i, '');
-
-  // Open a fresh workspace and let the shared helper create its warm handoff.
-  // `finalizeSourceImport` validates the IR
-  // off-document, stages every asset once, and inserts all pages as ONE atomic
-  // (it maps IR pages to doc pages positionally, allocating surplus outside the
-  // atomic so the page-registry observer can see them before the insert),
-  // written in slices so the thread stays responsive.
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  await options.beforeRegister?.();
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
-    ...options,
-    workspaceName,
-    populate: async (doc) => {
-      try {
-        await finalizeSourceImport(doc, ir, {
-          label: 'Import Figma file',
-          slices: MAIN_THREAD_WRITE_SLICES,
-        });
-      } catch (error) {
-        if (error instanceof SourceImportValidationError)
-          throw new FigImportError('invalid-design', error.message, {
-            cause: error,
+  return importIntoNewFile(
+    {
+      source: 'figma',
+      workspaceName: file.name.replace(/\.fig$/i, ''),
+      admit: () => assertFigInputSize(file.size),
+      // Parse, tree, library and conversion run in the background; the text
+      // bodies are rebuilt here in slices. Each attempt reads the file again.
+      prepare: (signal) =>
+        convertFigFileInBackground(file, {
+          slices: abortableWriteSlices(signal),
+          signal,
+        }),
+      prepareFailure: (error) =>
+        error instanceof FigImportError
+          ? error.code === 'limit-exceeded'
+            ? 'too-large'
+            : 'invalid-page'
+          : 'conversion-failed',
+      write: async (doc, ir, signal) => {
+        try {
+          await finalizeSourceImport(doc, ir, {
+            label: 'Import Figma file',
+            slices: abortableWriteSlices(signal),
           });
-        throw error;
-      }
+        } catch (error) {
+          if (error instanceof SourceImportValidationError)
+            throw new FigImportError('invalid-design', error.message, {
+              cause: error,
+            });
+          throw error;
+        }
+        return ir.warnings;
+      },
     },
-  });
-
-  // The `.fig` importer's `ImportWarning` is already the unified IR shape; copy
-  // into a mutable array to match the (mutable) public result type.
-  observeImportWarnings(
-    'figma',
-    ir.warnings.map((w) => ({ kind: w.feature })),
+    options,
   );
-  return { workspaceId, warnings: [...ir.warnings], dispose, committed };
 }

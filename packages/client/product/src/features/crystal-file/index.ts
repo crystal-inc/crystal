@@ -5,8 +5,10 @@ export {
   exportCrystalWorkspace,
 } from './exportCrystal';
 export {
+  createWorkspaceFromCrystalFile,
   crystalWorkspaceName,
   importCrystalFile,
+  type CreateCrystalWorkspaceOptions,
   type CrystalImportResult,
   type ImportCrystalFileOptions,
 } from './importCrystalFile';

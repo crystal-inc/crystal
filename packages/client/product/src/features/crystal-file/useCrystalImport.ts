@@ -10,17 +10,14 @@ import { useMountEffect } from '@repo/shared/react';
 import { type WorkspaceLocation } from '@repo/workspace';
 import { pickFiles } from '@/platform';
 import { notifyFailure } from '@/shared/notifyFailure';
-import { type CrystalImportResult } from './importCrystalFile';
 import { useImportCrystalFileMutation } from './mutations/useImportCrystalFileMutation';
 
 export interface CrystalImporter {
-  readonly pending: CrystalImportResult | null;
   readonly incomplete?: CommittedWorkspaceError | null;
   readonly isImporting: boolean;
   pick(): Promise<void>;
   importFile(file: File): Promise<void>;
   discard(): void;
-  open(): void;
 }
 
 /** Latest gesture owns picker, conversion, parsing, registration and completion. */
@@ -31,14 +28,11 @@ export function useCrystalImport(
 ): CrystalImporter {
   const { hosted } = useWorkspaceCatalog();
   const { captureNavigation } = useNavigation();
-  const pendingOpen = useRef<(() => void) | null>(null);
-  const [pending, setPending] = useState<CrystalImportResult | null>(null);
   const [incomplete, setIncomplete] = useState<CommittedWorkspaceError | null>(
     null,
   );
   const incompleteRef = useRef<CommittedWorkspaceError | null>(null);
   const [busy, setBusy] = useState(false);
-  const pendingRef = useRef<CrystalImportResult | null>(null);
   const mountedRef = useRef(true);
   const generationRef = useRef(0);
   const mutation = useImportCrystalFileMutation(location, origin);
@@ -48,19 +42,10 @@ export function useCrystalImport(
     return () => {
       mountedRef.current = false;
       generationRef.current += 1;
-      pendingRef.current?.dispose();
-      pendingRef.current = null;
     };
   });
-  const clearPending = () => {
-    pendingRef.current?.dispose();
-    pendingRef.current = null;
-    pendingOpen.current = null;
-    setPending(null);
-  };
   const discard = () => {
     generationRef.current += 1;
-    clearPending();
     incompleteRef.current = null;
     setIncomplete(null);
     setBusy(false);
@@ -86,7 +71,6 @@ export function useCrystalImport(
     // A drop zone or another caller must also honor the explicit another-file choice.
     if (incompleteRef.current) return null;
     const generation = ++generationRef.current;
-    clearPending();
     mutation.reset();
     setBusy(true);
     return generation;
@@ -114,40 +98,30 @@ export function useCrystalImport(
       result.dispose();
       return;
     }
-    const openResult = () => {
-      if (!current(generation)) {
-        result.dispose();
-        return;
-      }
-      try {
-        if (captured.hosted) {
-          captured.hosted.runtime.scope.assertActive();
-          navigate?.({
-            screen: 'editor',
-            workspaceId: result.workspaceId,
-            ...(captured.hosted.origin?.linkId
-              ? { linkId: captured.hosted.origin.linkId }
-              : {}),
-          });
-        } else onImported(result.workspaceId);
-      } catch (error) {
-        result.dispose();
-        failed(
-          generation,
-          result.committed
-            ? new CommittedWorkspaceError(
-                { ...result.committed, phase: 'completion' },
-                error,
-              )
-            : error,
-        );
-      }
-    };
-    if (result.warnings.length) {
-      pendingOpen.current = openResult;
-      pendingRef.current = result;
-      setPending(result);
-    } else openResult();
+    // The file opens at once: its content is written in while it loads.
+    try {
+      if (captured.hosted) {
+        captured.hosted.runtime.scope.assertActive();
+        navigate?.({
+          screen: 'editor',
+          workspaceId: result.workspaceId,
+          ...(captured.hosted.origin?.linkId
+            ? { linkId: captured.hosted.origin.linkId }
+            : {}),
+        });
+      } else onImported(result.workspaceId);
+    } catch (error) {
+      result.dispose();
+      failed(
+        generation,
+        result.committed
+          ? new CommittedWorkspaceError(
+              { ...result.committed, phase: 'completion' },
+              error,
+            )
+          : error,
+      );
+    }
   };
   const importFile = async (file: File) => {
     const generation = begin();
@@ -190,18 +164,10 @@ export function useCrystalImport(
     }
   };
   return {
-    pending,
     incomplete,
     isImporting: busy,
     pick,
     importFile,
     discard,
-    open: () => {
-      const openResult = pendingOpen.current;
-      pendingRef.current = null;
-      pendingOpen.current = null;
-      setPending(null);
-      openResult?.();
-    },
   };
 }

@@ -11,6 +11,8 @@ import {
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { fakeUserId } from '../workspace-catalog/_fakeCatalog';
 import { seededBundleBytes } from '../crystal-file/_crystalFixtures';
+import { fakeDocuments } from '../import-jobs/_fakeDocuments';
+import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog/resourceLinkContext';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { webcrypto } from 'node:crypto';
@@ -153,7 +155,9 @@ function fixture(
   const view = render(
     <QueryClientProvider client={client}>
       <WorkspaceCatalogContext value={{ status: 'ready', value }}>
-        {children}
+        <WorkspaceDocumentsProvider service={fakeDocuments}>
+          {children}
+        </WorkspaceDocumentsProvider>
       </WorkspaceCatalogContext>
     </QueryClientProvider>,
   );
@@ -1271,7 +1275,7 @@ it('I1 duplicate reports the committed child after local open fails and recovery
 });
 
 it.each(['supersede', 'discard'] as const)(
-  'I2 %s retires an older file conversion before it can register or replace warnings',
+  'I2 %s retires an older file pick before it can register or open',
   async (action) => {
     vi.stubGlobal('File', NodeFile);
     const { useCrystalImport } =
@@ -1335,9 +1339,6 @@ it.each(['supersede', 'discard'] as const)(
             Current pick
           </button>
           <button onClick={importer.discard}>Discard attempt</button>
-          <output>
-            {importer.pending?.workspaceId ?? 'No pending import'}
-          </output>
           <span>{importer.isImporting ? 'Busy' : 'Idle'}</span>
         </>
       );
@@ -1371,12 +1372,13 @@ it.each(['supersede', 'discard'] as const)(
     await f.user.click(screen.getByRole('button', { name: 'Older pick' }));
     await waitFor(() => expect(release).toBeTypeOf('function'));
     expect(screen.getByText('Busy')).toBeVisible();
-    // The older conversion stays pending while the current gesture finishes with warnings.
+    // The older pick stays pending while the current gesture opens its file.
     await f.user.click(screen.getByRole('button', { name: 'Current pick' }));
     await act(async () => {
       await newer;
     });
-    expect(await screen.findByText(`attempt-${action}-child-1`)).toBeVisible();
+    const opened = `/editor/attempt-${action}-child-1`;
+    expect(window.location.pathname).toBe(opened);
     if (action === 'discard')
       await f.user.click(
         screen.getByRole('button', { name: 'Discard attempt' }),
@@ -1388,15 +1390,7 @@ it.each(['supersede', 'discard'] as const)(
     expect(
       f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
     ).toHaveLength(1);
-    expect(
-      screen.getByText(
-        action === 'discard'
-          ? 'No pending import'
-          : `attempt-${action}-child-1`,
-      ),
-    ).toBeVisible();
-    expect(window.location.pathname).toBe('/');
-    await f.user.click(screen.getByRole('button', { name: 'Discard attempt' }));
+    expect(window.location.pathname).toBe(opened);
   },
 );
 
@@ -1570,7 +1564,7 @@ it.each(['retire', 'another', 'wrong-child'] as const)(
   },
 );
 
-it.each(['picker', 'conversion', 'parse'] as const)(
+it.each(['picker', 'conversion'] as const)(
   'I2 actual import cancellation while waiting for %s cannot register or navigate',
   async (stage) => {
     vi.stubGlobal('File', NodeFile);
@@ -1583,13 +1577,6 @@ it.each(['picker', 'conversion', 'parse'] as const)(
     const file = new File([bytes], 'Cancelled.crystal');
     let release!: () => void;
     let finished!: Promise<void>;
-    if (stage === 'parse')
-      vi.spyOn(file, 'arrayBuffer').mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            release = () => resolve(bytes.buffer);
-          }),
-      );
     const selected = {
       status: 'selected' as const,
       files: [
@@ -1791,9 +1778,6 @@ it.each([
           >
             Import current selection
           </button>
-          <output>
-            {importer.pending?.workspaceId ?? 'No pending import'}
-          </output>
         </>
       );
     }
@@ -1842,7 +1826,6 @@ it.each([
           await currentFinished;
         });
         expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
-        expect(screen.getByText(f.fake.workspaces[0]!.id)).toBeVisible();
       }
       await act(async () => {
         release();
@@ -1854,12 +1837,10 @@ it.each([
       expect(f.fake.catalog.createWorkspace).toHaveBeenCalledTimes(
         ending === 'cancel' ? 0 : 1,
       );
-      expect(navigate).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledTimes(ending === 'cancel' ? 0 : 1);
       expect(f.calls).toHaveLength(0);
       expect(window.location.pathname).toBe('/');
       if (ending === 'cancel') {
-        expect(screen.getByText('No pending import')).toBeVisible();
-        expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
         // Cancellation leaves the same flow usable for a fresh current import.
         await f.user.click(
           screen.getByRole('button', { name: 'Import current selection' }),
@@ -1869,14 +1850,14 @@ it.each([
         });
         expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
       }
-      expect(screen.getByText(f.fake.workspaces[0]!.id)).toBeVisible();
       if (obsoleteDatabase)
         expect(
           (await indexedDB.databases()).some(
             (db) => db.name === obsoleteDatabase,
           ),
         ).toBe(false);
-      await f.user.click(screen.getByRole('button', { name: 'Open file' }));
+      // The current file opens at once: no step to accept it.
+      expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
       expect(navigate).toHaveBeenCalledExactlyOnceWith(
         f.fake.workspaces[0]!.id,
       );
@@ -2509,11 +2490,7 @@ it('Drafts imports a file as a personal draft and other personal collections kee
   await screen.findByRole('region', { name: 'Drafts file collection' });
   await f.user.click(screen.getByRole('button', { name: 'Import' }));
   const menu = await screen.findByRole('dialog', { name: 'Import a file' });
-  for (const name of [
-    'Import .fig',
-    'Import .crystal',
-    'Import from web',
-  ])
+  for (const name of ['Import .fig', 'Import .crystal', 'Import from web'])
     expect(within(menu).getByRole('button', { name })).toBeTruthy();
   const file = new NodeFile(
     [new Uint8Array(await seededBundleBytes())],
