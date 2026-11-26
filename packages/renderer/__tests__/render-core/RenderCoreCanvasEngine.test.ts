@@ -5175,3 +5175,78 @@ describe('settling a landing', () => {
     }
   });
 });
+
+describe('settling a text-heavy page', () => {
+  it('measures the text owed to later frames before reporting drained', () => {
+    const deltas: ArrayBuffer[] = [];
+    const core: RenderCoreHost = {
+      applyDeltas: (buffer) => {
+        deltas.push(buffer);
+        return 0;
+      },
+      setViewport: () => {},
+      setChrome: () => {},
+      setBackground: () => {},
+      setModifier: () => {},
+      setModifierBox: () => {},
+      setModifierCorner: () => {},
+      registerFont: () => {},
+      registerAnimationClip: () => {},
+      registerAsset: () => {},
+      cleanModifiers: () => {},
+      render: () => RENDER_FULL,
+      isContextLost: () => false,
+      layoutSnapshot: () => null,
+      samplePixel: () => null,
+      teardown: () => {},
+    };
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.measureText = (request) => ({
+      revision: request.revision,
+      logicalSize: { width: 120, height: 120 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    // Well over one frame's measurement budget, so the page measures ahead.
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 40; i += 1)
+      graph.addNode(
+        createNode('text', {
+          transform: { x: 0, y: i * 70, width: 190, height: 64, rotation: 0 },
+          text: {
+            autoResize: 'auto-height',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: buildTextDocFragment([
+              { runs: [{ text: `Paragraph ${i} `.repeat(30), marks: [] }] },
+            ]),
+          },
+        }),
+        null,
+      );
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      expect(engine.settleToFull()).toBe(true);
+      const pool = decodeDeltas(deltas);
+      const heights = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .filter((shape) => shape?.kind === 'text')
+        .map((shape) => shape!.h);
+      expect(heights).toHaveLength(40);
+      expect(heights.every((h) => h === 120)).toBe(true);
+    } finally {
+      engine.destroy();
+    }
+  });
+});
