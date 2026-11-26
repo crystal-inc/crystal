@@ -36,7 +36,9 @@ export function watchFileRemoval({
     return watch(
       (check) => catalog.subscribe(check),
       async () => {
-        const workspace = await catalog.getWorkspace(workspaceId as WorkspaceId);
+        const workspace = await catalog.getWorkspace(
+          workspaceId as WorkspaceId,
+        );
         return !workspace || workspace.trashedAt !== null;
       },
     );

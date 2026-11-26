@@ -260,7 +260,7 @@ async function fillFromWebPage(
   assertAuthority: () => void,
   reached: (failure: FailureAt) => void,
   landed: () => void,
-): Promise<void> {
+): Promise<void | 'abandoned'> {
   reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);
   reached(() => 'write-failed');
@@ -314,7 +314,8 @@ async function fillFromWebPage(
       }
       const { ir } = converted;
       if (held) {
-        await held.fill(ir);
+        // Deleting the held frame abandons the import.
+        if ((await held.fill(ir)) === null) return 'abandoned';
       } else
         await finalizeSourceImport(opened.doc, ir, {
           label: 'Import web page',

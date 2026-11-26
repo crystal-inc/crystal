@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnalyticsDataSchema } from '@repo/api-contracts';
 import { sampleTree } from '@repo/workspace/web-import/testing';
+import { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
 import { importJob } from '@/features/import-jobs/core/importJobs';
@@ -158,6 +159,9 @@ it('a web import that lands reports no failure', async () => {
   expect(failures()).toEqual([]);
 });
 
+const outputs = () =>
+  tracked.filter((data) => (data as { type?: string }).type === 'output');
+
 it('a retry after the page landed finishes without capturing it again', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const render = vi.fn(async () => ({
@@ -192,3 +196,38 @@ it('a retry after the page landed finishes without capturing it again', async ()
   errors.mockRestore();
 });
 
+it('a web import whose held frame the user deleted counts as cancelled', async () => {
+  let finish!: (source: CapturedPageSource) => void;
+  const { workspaceId } = await importWebPage(URL, {
+    documents: fakeDocuments,
+    reference: (id) => fakeDocuments.reference(id),
+    catalog: createFakeWorkspaceCatalog().catalog,
+    location,
+    render: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const doc = await WorkspaceDoc.open({ workspaceId });
+  try {
+    const graph = doc.getPages()[0]!.sceneGraph;
+    await vi.waitFor(() => expect(graph.getRootIds()).toHaveLength(1));
+    const [frame] = graph.getRootIds();
+    await doc.atomic('Delete', () => graph.removeNode(frame!));
+    finish({
+      kind: 'capture',
+      capture: { layerTree: sampleTree, warnings: [] },
+    });
+    await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
+    expect(outputs()).toEqual([
+      { type: 'output', kind: 'import', status: 'cancelled' },
+    ]);
+    expect(
+      tracked.filter(
+        (data) => (data as { type?: string }).type === 'import.warning',
+      ),
+    ).toEqual([]);
+  } finally {
+    await doc.destroy();
+  }
+});

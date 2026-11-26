@@ -7,7 +7,8 @@
  * An in-flight work registry, keyed by workspace id. A job lives until it
  * lands, is cancelled, its owner's lifetime ends (the account it ran for),
  * or its file is deleted; whichever comes first stops a running attempt.
- * The import counts as succeeded once its content has landed.
+ * The import counts as succeeded once its content has landed, and as
+ * cancelled when the user took it away before it did.
  */
 import { observeProduct } from '@/features/product-analytics/core/observe';
 
@@ -46,7 +47,7 @@ export function runImportJob(
     signal: AbortSignal,
     hold: () => void,
     landed: () => void,
-  ) => Promise<void>,
+  ) => Promise<void | 'abandoned'>,
   owner: ImportJobOwner = {},
 ): ImportJobHandle {
   let controller: AbortController | null = null;
@@ -76,9 +77,11 @@ export function runImportJob(
       ? Promise.resolve()
       : run(current.signal, hold, landed)
     ).then(
-      () => {
+      (outcome) => {
         if (ended || current.signal.aborted) return;
-        observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
+        // The user took the import away: nothing landed.
+        const status = outcome === 'abandoned' ? 'cancelled' : 'succeeded';
+        observeProduct({ type: 'output', kind: 'import', status });
         end();
       },
       (error: unknown) => {
