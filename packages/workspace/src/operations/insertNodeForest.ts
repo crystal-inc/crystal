@@ -55,11 +55,28 @@ export async function insertNodeForestInSlices(
   const kept = keptNodes(nodes);
   let next = 0;
   if (kept.length === 0) return;
+  // A parent deleted between slices takes its descendants with it, not orphans.
+  const forest = new Set(kept.map((node) => node.id));
+  const gone = new Set<string>();
   await writeInSlices(slices, (more) => {
+    const present = new Set<string>();
+    const lands = (node: BaseNode): boolean => {
+      const parent = node.parentId;
+      if (parent === null || !forest.has(parent) || present.has(parent))
+        return true;
+      if (gone.has(parent) || scene.getNode(parent) === undefined) return false;
+      present.add(parent);
+      return true;
+    };
     scene.batchUpdate(() => {
       // At least one node per slice, so a slow node never stalls the loop.
-      do addForestNode(scene, kept[next++]!, parentId);
-      while (more() && next < kept.length);
+      do {
+        const node = kept[next++]!;
+        if (lands(node)) {
+          addForestNode(scene, node, parentId);
+          present.add(node.id);
+        } else gone.add(node.id);
+      } while (more() && next < kept.length);
     });
     return next < kept.length;
   });
