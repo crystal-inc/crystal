@@ -3447,6 +3447,60 @@ describe('RenderCoreCanvasEngine', () => {
       return { engine, state, graph, image, snapshots, core, deltas };
     }
 
+    it('runs the systems over a landing before an export puts it on the wire', () => {
+      const { core } = exportRecordingCore(FAKE_PNG);
+      const events: string[] = [];
+      const applyDeltas = core.applyDeltas;
+      core.applyDeltas = (buffer) => {
+        events.push('delta');
+        return applyDeltas(buffer);
+      };
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      const observe: EngineSystem = {
+        name: 'observe-landing',
+        init() {},
+        destroy() {},
+        update(dirty?: DirtyFlags) {
+          if (dirty?.nodes.has(root.id)) events.push('systems');
+        },
+      };
+      engine.systems.register(observe);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const scope = engine.landings.beginLanding({
+        pageId: 'p1',
+        holdReveal: true,
+      });
+      graph.addNode(root, null);
+      for (let i = 0; i < 3; i += 1)
+        graph.addNode(
+          createNode('rect', {
+            transform: { x: i, y: 0, width: 4, height: 4, rotation: 0 },
+          }),
+          root.id,
+        );
+      sp.fire();
+      flushFrames(1);
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      events.length = 0;
+
+      void engine
+        .getExportChannel()!
+        .exportNode(root.id, { format: 'png', scale: 1 });
+
+      expect(engine.landings.isStaged(root.id)).toBe(false);
+      expect(events.indexOf('systems')).toBeGreaterThanOrEqual(0);
+      expect(events.indexOf('systems')).toBeLessThan(events.indexOf('delta'));
+      scope.end();
+      engine.destroy();
+    });
+
     it('prepares a deferred image root before pinning its streamed scene and resources', async () => {
       let release!: (bytes: Uint8Array | null) => void;
       const bytes = new Promise<Uint8Array | null>((resolve) => {
