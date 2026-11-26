@@ -48,16 +48,29 @@ export async function holdImportPlace(target: {
     frame: target.frame,
   });
   const tracking = trackPendingImport();
+  const graph = target.doc.getPage(target.pageId)!.sceneGraph;
   const track = () =>
-    tracking.update(job.placeholderIds(), job.contentRootIds());
+    tracking.update(
+      job.placeholderIds().filter((id) => graph.getNode(id) !== undefined),
+      job.contentRootIds(),
+    );
   track();
   let done = false;
   const cancel = () => {
     if (done) return;
     done = true;
+    stopWatching();
     job.cancel();
     tracking.end();
   };
+  // A frame the user deleted is no longer listed; deleting the page's frame gives the import up.
+  const stopWatching = graph.subscribeStructure(() => {
+    if (done) return;
+    if (!job.abandoned()) return track();
+    // Subscribers must not write synchronously.
+    tracking.end();
+    queueMicrotask(cancel);
+  });
   return {
     placeholderIds: () => job.placeholderIds(),
     cancel,
@@ -96,6 +109,7 @@ export async function holdImportPlace(target: {
           // it did is the import done: a failed reveal is given up below.
           shown = job.reveal();
           done = true;
+          stopWatching();
         } finally {
           // A held reveal never outlives the import, revealed or not.
           landing?.release();
