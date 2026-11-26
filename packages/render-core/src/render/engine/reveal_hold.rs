@@ -1,9 +1,9 @@
 //! The atomic reveal gate. A subtree streamed in hidden becomes visible with one
 //! small delta, but its tiles re-bake in place a budget at a time, so without a
 //! gate it would appear in tile waves. When a delta reveals a node, the tiles on
-//! screen keep presenting the pixels they held before it, until every visible
-//! tile and the resources it waits on are ready; then all of them change in the
-//! same presented frame.
+//! screen its indexed paint reaches keep presenting the pixels they held before
+//! it, until those tiles and the resources they wait on are ready; then all of
+//! them change in the same presented frame. Other tiles keep updating.
 //!
 //! The held pixels are copy-on-write snapshots of the tile textures, taken at
 //! the reveal: a tile that is never rewritten costs nothing, one that re-bakes
@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use skia_safe::Image;
 
-use crate::tiles::grid::Tile;
+use crate::tiles::grid::{Tile, TileRange};
 
 /// Rendered frames a reveal may wait for its tiles before it is shown anyway.
 pub(super) const MAX_HELD_FRAMES: u32 = 30;
@@ -56,6 +56,26 @@ impl RevealHold {
             return None;
         }
         self.tiles.get(&tile)
+    }
+
+    /// The smallest tile range covering every held tile.
+    pub(super) fn range(&self) -> TileRange {
+        let mut tiles = self.tiles.keys();
+        let Some(&(col, row)) = tiles.next() else {
+            return TileRange::empty();
+        };
+        let start = TileRange {
+            min_col: col,
+            min_row: row,
+            max_col: col,
+            max_row: row,
+        };
+        tiles.fold(start, |r, &(col, row)| TileRange {
+            min_col: r.min_col.min(col),
+            min_row: r.min_row.min(row),
+            max_col: r.max_col.max(col),
+            max_row: r.max_row.max(row),
+        })
     }
 
     /// Held tiles with their factor, for the ones no live texture draws.

@@ -231,6 +231,46 @@ fn hidden_text_is_laid_out_ahead_of_its_reveal() {
 }
 
 #[test]
+fn a_reveal_holds_only_the_tiles_its_content_reaches() {
+    let mut state = fixture();
+    // The frame reveals seven squares; the eighth tile holds an unrelated square.
+    let mut shapes = subtree(false);
+    shapes.pop();
+    shapes[0].w = 1536.;
+    let (x, y) = tile_centers()[7];
+    shapes.push(rect(51, 0, x - 50., y - 50., RED));
+    state.apply_edit_for_test(shapes, &[]);
+    settle(&mut state);
+
+    let mut shown = frame(true);
+    shown.w = 1536.;
+    state.apply_edit_for_test(vec![shown, rect(51, 0, x - 50., y - 50., 0x0000FFFF)], &[]);
+    let factor = state.bake_viewport().factor();
+    assert!(state.reveal_hold.image((0, 0), factor).is_some(), "a revealed tile is held");
+    assert!(state.reveal_hold.image((3, 1), factor).is_none(), "an unrelated tile is not held");
+
+    let clock = StarvedClock(std::cell::Cell::new(0.));
+    let at = (y as usize * SIZE.0 as usize + x as usize) * 4;
+    for _ in 0..super::reveal_hold::MAX_HELD_FRAMES {
+        state.render(16., &clock);
+        let pixels = state.read_screen_rgba_for_test();
+        let revealed = tile_centers()[..7]
+            .iter()
+            .filter(|&&(cx, cy)| {
+                let i = (cy as usize * SIZE.0 as usize + cx as usize) * 4;
+                pixels[i..i + 4] == [0xFF, 0, 0, 0xFF]
+            })
+            .count();
+        assert!(revealed == 0 || revealed == 7, "a reveal never shows part of itself ({revealed} of 7)");
+        if pixels[at..at + 4] == [0, 0, 0xFF, 0xFF] {
+            assert!(state.reveal_hold.is_active(), "the unrelated edit showed while the reveal was held");
+            return;
+        }
+    }
+    panic!("the unrelated edit must show");
+}
+
+#[test]
 fn a_reveal_off_screen_holds_nothing() {
     let mut state = fixture();
     let mut shapes = subtree(false);

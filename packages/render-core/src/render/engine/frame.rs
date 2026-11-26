@@ -1436,12 +1436,13 @@ impl RenderState {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
-        // A reveal shows when every visible tile and what it paints are ready.
+        // A reveal shows when its held tiles and what they paint are ready.
         if state.reveal_hold.is_active() {
+            let held = state.reveal_hold.range().intersection(&visible);
             let ready = effects_complete
                 && deferred_decodes.is_empty()
-                && state.visible_raster_ready(&pending, visible, bake_vp.factor())
-                && state.reveal_resources_ready(visible, bake_vp.factor());
+                && state.visible_raster_ready(&pending, held, bake_vp.factor())
+                && state.reveal_resources_ready(held, bake_vp.factor());
             state.reveal_hold.settle(ready, bake_vp.factor());
         }
         let presenting = state.scene_presentation.is_pending()
