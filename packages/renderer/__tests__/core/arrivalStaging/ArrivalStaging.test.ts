@@ -78,6 +78,29 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('charges a slice only its share of the records a push encoded', () => {
+    const msPerNode = (records: (sent: number) => number): number => {
+      const graph = createStandaloneSceneGraph();
+      const harness = createStagingHarness(graph, { threshold: 10 });
+      addSite(graph, 300);
+      // Admitted, handed to the systems, then the first slice goes out.
+      for (let i = 0; i < 3; i += 1) harness.frame();
+      const sent = graph.getChildIds(graph.getRootIds()[0]!).filter((id) =>
+        harness.serializer.isEmitted(id),
+      ).length;
+      expect(sent).toBeGreaterThanOrEqual(8);
+      harness.staging.noteSliceCost(sent, records(sent));
+      const value = (harness.staging as unknown as { msPerNode: number })
+        .msPerNode;
+      harness.dispose();
+      return value;
+    };
+    // A gesture's overlay put as many records again on the same push.
+    expect(msPerNode((sent) => sent * 2)).toBeLessThan(
+      msPerNode((sent) => sent),
+    );
+  });
+
   it('leaves an arrival below the threshold on the ordinary path', () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 10 });

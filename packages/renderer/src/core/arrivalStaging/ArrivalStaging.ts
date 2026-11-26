@@ -389,12 +389,13 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return slice;
   }
 
-  /** Time the last push took, attributed to the slice it carried. */
-  noteSliceCost(ms: number): void {
+  /** Time the last push took; the slice is charged its share of the `records` encoded. */
+  noteSliceCost(ms: number, records = 0): void {
     const nodes = this.lastSliceSize;
     this.lastSliceSize = 0;
     if (nodes < 8 || !(ms >= 0)) return;
-    const sample = Math.min(5, Math.max(0.002, ms / nodes));
+    const perRecord = ms / Math.max(nodes, records);
+    const sample = Math.min(5, Math.max(0.002, perRecord));
     this.msPerNode = this.msPerNode * 0.5 + sample * 0.5;
   }
 
