@@ -220,6 +220,34 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('shows a root nudged on the frame its landing reveals', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, {
+      threshold: 1000,
+      positionWitness: true,
+    });
+    const scope = harness.staging.beginLanding({
+      pageId: 'page',
+      holdReveal: true,
+    });
+    const root = addSite(graph, 3);
+    harness.frame();
+    scope.end();
+    let ready: boolean | null = null;
+    void scope.ready.then((value) => (ready = value));
+    for (let i = 0; i < 20 && ready === null; i += 1) {
+      harness.frame();
+      await Promise.resolve();
+    }
+    for (let i = 0; i < 3; i += 1) harness.frame();
+    expect(wireVisible(harness, root)).toBe(false);
+    graph.updateComponent(root, 'transform', { x: 40 });
+    scope.release();
+    harness.settle();
+    expect(wireVisible(harness, root)).toBe(true);
+    harness.dispose();
+  });
+
   it('shows what arrived at once when a scope is cancelled', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });

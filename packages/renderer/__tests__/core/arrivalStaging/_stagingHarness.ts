@@ -38,6 +38,8 @@ export function createStagingHarness(
     host?: Partial<ArrivalStagingHost>;
     /** The systems pass, between admission and the push (engine order). */
     onSystems?: (flags: DirtyFlags) => void;
+    /** Hand the serializer the engine's position witness (POSITION records). */
+    positionWitness?: boolean;
   } = {},
 ): StagingHarness {
   const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
@@ -71,8 +73,11 @@ export function createStagingHarness(
   const frame = (): void => {
     const nodes = new Set<string>();
     const nodeTouches = new Map<string, Set<keyof NodeComponents>>();
+    const transformPositionOnly = new Map<string, boolean>();
     for (const [id, row] of reader.read()) {
       nodes.add(id);
+      if (row.positionOnly !== undefined)
+        transformPositionOnly.set(id, row.positionOnly);
       if (row.touched && row.touched.size > 0)
         nodeTouches.set(id, new Set(row.touched));
     }
@@ -84,7 +89,7 @@ export function createStagingHarness(
       isEmpty: nodes.size === 0,
       nodes,
       nodeTouches,
-      transformPositionOnly: new Map(),
+      transformPositionOnly,
       viewport: false,
       selection: false,
       background: false,
@@ -96,7 +101,13 @@ export function createStagingHarness(
     const admitted = staging.admit(flags);
     systemsSaw.push(new Set(admitted.nodes));
     if (!admitted.isEmpty) options.onSystems?.(admitted);
-    applyDeltaV2ToPool(pool, serializer.serializeIncremental(admitted.nodes));
+    applyDeltaV2ToPool(
+      pool,
+      serializer.serializeIncremental(
+        admitted.nodes,
+        options.positionWitness ? admitted : undefined,
+      ),
+    );
   };
   return {
     graph,
