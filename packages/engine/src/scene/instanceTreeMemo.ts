@@ -4,6 +4,7 @@ import { textBodyRevision } from '../nodes/text/textBody';
 import type { BaseNode } from '../nodes/types';
 import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { SceneGraphLike } from './SceneGraphLike';
+import { builtTextBody } from './shadow';
 
 /**
  * One instance resolution, remembered with every read it made.
@@ -139,19 +140,20 @@ function sameRead(a: unknown, b: unknown, depth = READ_DEPTH): boolean {
 
 interface Recording {
   readonly reads: RecordedRead[];
-  readonly bodies: Map<Y.XmlFragment, number>;
   overflow: boolean;
 }
 
-/** Notes the text bodies a read answered with: an in-place edit keeps the
- * fragment, so only its revision tells the tree is stale. */
+/** Notes the text bodies the walk read: an in-place edit keeps the fragment,
+ * so only its revision tells the tree is stale. Builds no lazy body. */
 function noteBodies(
   bodies: Map<Y.XmlFragment, number>,
   value: unknown,
   depth = READ_DEPTH + 1,
 ): void {
   if (value instanceof Y.XmlFragment) {
-    if (!bodies.has(value)) bodies.set(value, textBodyRevision(value));
+    // A detached fragment has no tracked revision; nothing edits it in place.
+    if (value.doc !== null && !bodies.has(value))
+      bodies.set(value, textBodyRevision(value));
     return;
   }
   if (depth === 0 || typeof value !== 'object' || value === null) return;
@@ -161,7 +163,16 @@ function noteBodies(
   }
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return;
-  for (const item of Object.values(value)) noteBodies(bodies, item, depth - 1);
+  const built = builtTextBody(value);
+  if (built !== null) {
+    if (built !== undefined) noteBodies(bodies, built, depth - 1);
+    return;
+  }
+  for (const [key, descriptor] of Object.entries(
+    Object.getOwnPropertyDescriptors(value),
+  ))
+    if (descriptor.enumerable && typeof key === 'string' && 'value' in descriptor)
+      noteBodies(bodies, descriptor.value, depth - 1);
 }
 
 function push(recording: Recording, read: RecordedRead): void {
@@ -169,11 +180,9 @@ function push(recording: Recording, read: RecordedRead): void {
   if (recording.reads.length >= MAX_RECORDED_READS) {
     recording.overflow = true;
     recording.reads.length = 0;
-    recording.bodies.clear();
     return;
   }
   recording.reads.push(read);
-  noteBodies(recording.bodies, read.result);
 }
 
 function bodiesStand(bodies: ReadonlyMap<Y.XmlFragment, number>): boolean {
@@ -229,11 +238,7 @@ export function recordInstanceTreeReads<
   /** Read `derive(graph, arg)` from the recorded graph, as one read. */
   derive<T>(arg: string, derive: (graph: SceneGraphLike, arg: string) => T): T;
 } {
-  const recording: Recording = {
-    reads: [],
-    bodies: new Map(),
-    overflow: false,
-  };
+  const recording: Recording = { reads: [], overflow: false };
   let scenes = 0;
   let factories = 0;
   const graph = recordingProxy(input.graph, (method, args, result) => {
@@ -448,10 +453,13 @@ export class InstanceTreeMemo<Result = unknown> {
     recording: Recording,
   ): void {
     if (this.cacheScope.disposed || recording.overflow) return;
+    // Noted once the walk is done: only bodies it actually read are built.
+    const bodies = new Map<Y.XmlFragment, number>();
+    for (const read of recording.reads) noteBodies(bodies, read.result);
     const kept = this.entries.get(instanceId) ?? [];
     this.entries.delete(instanceId);
     this.entries.set(instanceId, [
-      { ...entry, reads: recording.reads, bodies: recording.bodies },
+      { ...entry, reads: recording.reads, bodies },
       ...kept.slice(0, VIEWS_PER_INSTANCE - 1),
     ]);
   }

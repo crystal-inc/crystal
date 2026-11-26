@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import {
   readPlainText,
@@ -15,6 +15,8 @@ import {
   type SceneGraphLike,
 } from '../../src/scene';
 import type { SceneGraph } from '../../src/scene/SceneGraph';
+import { recordInstanceTreeReads } from '../../src/scene/instanceTreeMemo';
+import { TextBodyStore } from '../../src/scene/textBodyStore';
 
 const PAGE = 'page';
 
@@ -173,6 +175,27 @@ describe('InstanceTreeMemo', () => {
     expect(labelText(resolve(graph, components(graph), memo).result)).toBe(
       'Edited',
     );
+  });
+
+  it('does not build the body of a text node the walk only read', () => {
+    const { graph, components } = fixture();
+    const note = createTestNode('text', {});
+    note.id = 'note';
+    graph.addNode(note, null);
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const build = vi.spyOn(TextBodyStore.prototype, 'fragment');
+    const recorded = recordInstanceTreeReads({
+      graph,
+      components: components(graph),
+    });
+    recorded.input.graph.getNode('note');
+    memo.store(
+      'instance',
+      { pageId: PAGE, result: { status: 'unavailable' }, charged: 0, peak: 0 },
+      recorded.recording,
+    );
+    expect(build).not.toHaveBeenCalled();
+    build.mockRestore();
   });
 
   it('walks again when the instance moved: its world placement changed', () => {

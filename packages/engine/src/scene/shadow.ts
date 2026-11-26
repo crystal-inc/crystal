@@ -577,6 +577,36 @@ function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
   return positions.map((i) => rows[i]!);
 }
 
+/** Lazy `doc` of a text component → its body once somebody read it. */
+const lazyTextBodies = new WeakMap<object, () => Y.XmlFragment | undefined>();
+
+/** A lazy text component's body if read yet (`undefined`), `null` if not lazy. */
+export function builtTextBody(
+  component: object,
+): Y.XmlFragment | undefined | null {
+  const built = lazyTextBodies.get(component);
+  return built === undefined ? null : built();
+}
+
+function lazyTextComponent(
+  fields: Omit<TextComponent, 'doc'>,
+  build: () => Y.XmlFragment,
+): TextComponent {
+  const component = { ...fields } as TextComponent;
+  let fragment: Y.XmlFragment | undefined;
+  Object.defineProperty(component, 'doc', {
+    enumerable: true,
+    configurable: true,
+    get: () => (fragment ??= build()),
+    // A node value is the caller's to reshape; the store is untouched.
+    set: (value: Y.XmlFragment) => {
+      fragment = value;
+    },
+  });
+  lazyTextBodies.set(component, () => fragment);
+  return component;
+}
+
 function readText(yNode: Y.Map<unknown>): TextComponent {
   const autoResize =
     (yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize'] | undefined) ??
@@ -600,53 +630,22 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
   const hangingList =
     (yNode.get(TEXT_HANGING_LIST) as boolean | undefined) ?? false;
   const carrier = yNode.get(TEXT_BODY);
-  if (isExternalTextBody(carrier)) {
-    // A body kept outside the node's storage (the compact store): built the
-    // first time anybody reads `doc`, as for a carrier below.
-    const component = {
-      autoResize,
-      verticalAlign,
-      textTruncation,
-      maxLines,
-      leadingTrim,
-      hangingPunctuation,
-      hangingList,
-    } as TextComponent;
-    let fragment: Y.XmlFragment | undefined;
-    Object.defineProperty(component, 'doc', {
-      enumerable: true,
-      configurable: true,
-      get: () => (fragment ??= carrier.fragment()),
-      set: (value: Y.XmlFragment) => {
-        fragment = value;
-      },
-    });
-    return component;
-  }
+  const fields = {
+    autoResize,
+    verticalAlign,
+    textTruncation,
+    maxLines,
+    leadingTrim,
+    hangingPunctuation,
+    hangingList,
+  };
+  // A body kept outside the node's storage (the compact store), or behind a
+  // carrier: either way built the first time anybody reads `doc`.
+  if (isExternalTextBody(carrier))
+    return lazyTextComponent(fields, () => carrier.fragment());
   if (isTextBodyCarrier(carrier) && carrier.doc) {
-    // The body document is built the first time anybody reads `doc`.
     const store = textBodyStoreFor(carrier.doc);
-    const component = {
-      autoResize,
-      verticalAlign,
-      textTruncation,
-      maxLines,
-      leadingTrim,
-      hangingPunctuation,
-      hangingList,
-    } as TextComponent;
-    let fragment: Y.XmlFragment | undefined;
-    Object.defineProperty(component, 'doc', {
-      enumerable: true,
-      configurable: true,
-      get: () => (fragment ??= store.fragment(carrier)),
-      // A node VALUE is the caller's to reshape (`{ ...text, doc }` and
-      // direct assignment both keep working); the store is untouched.
-      set: (value: Y.XmlFragment) => {
-        fragment = value;
-      },
-    });
-    return component;
+    return lazyTextComponent(fields, () => store.fragment(carrier));
   }
   const doc = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
   if (!doc) {
