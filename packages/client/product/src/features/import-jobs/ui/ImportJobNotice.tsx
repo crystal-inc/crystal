@@ -6,7 +6,11 @@ import {
 import { RotateCw } from '@repo/ui-kit/icons';
 import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { importJob, subscribeImportJobs } from '../core/importJobs';
+import {
+  importJob,
+  subscribeImportJobs,
+  type ImportJob,
+} from '../core/importJobs';
 
 /**
  * An import into the open file that failed, shown on its canvas with a retry.
@@ -22,8 +26,12 @@ function ImportJobToast({ workspaceId }: { workspaceId: string }) {
   useMountEffect(() => {
     const id = `import:${workspaceId}`;
     let shown: ToastHandle | null = null;
+    let seen: ImportJob | undefined;
     const show = () => {
       const job = importJob(workspaceId);
+      // Every job publish reaches here; only this file's own change does anything.
+      if (job === seen) return;
+      seen = job;
       if (!job || job.status === 'importing') {
         shown?.dismiss();
         shown = null;
@@ -48,6 +56,7 @@ function ImportJobToast({ workspaceId }: { workspaceId: string }) {
     const replace = () => {
       shown?.dismiss();
       shown = null;
+      seen = undefined;
       show();
     };
     show();

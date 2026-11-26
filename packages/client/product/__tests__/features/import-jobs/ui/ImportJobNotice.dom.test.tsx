@@ -1,10 +1,16 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { CanvasToaster, Toaster } from '@repo/ui-kit/feedback/Toaster';
-import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
+import { clearAllToasts, notify } from '@repo/ui-kit/feedback/notify';
 import { runImportJob } from '@/features/import-jobs/core/importJobs';
 import { ImportJobNotice } from '@/features/import-jobs/ui/ImportJobNotice';
 import { renderWithDoc } from '../../../_test-utils';
+
+vi.mock('@repo/ui-kit/feedback/notify', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@repo/ui-kit/feedback/notify')>();
+  return { ...actual, notify: vi.fn(actual.notify) };
+});
 
 afterEach(() => {
   clearAllToasts();
@@ -49,4 +55,22 @@ it('says nothing while the import runs, offers a retry on the canvas when it fai
 
   await act(async () => succeed());
   expect(screen.queryByText('Import failed')).toBeNull();
+});
+
+it("shows a failure once, not again when another file's job changes", async () => {
+  const { doc } = await renderWithDoc(
+    <>
+      <Toaster />
+      <ImportJobNotice />
+    </>,
+  );
+  act(() =>
+    runImportJob(doc.id, () =>
+      Promise.reject(new Error('Page did not respond')),
+    ),
+  );
+  await screen.findByText('Import failed');
+  vi.mocked(notify).mockClear();
+  act(() => runImportJob(crypto.randomUUID(), () => new Promise(() => {})));
+  expect(notify).not.toHaveBeenCalled();
 });
