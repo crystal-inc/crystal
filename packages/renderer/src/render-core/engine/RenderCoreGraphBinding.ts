@@ -722,16 +722,19 @@ export class RenderCoreGraphBinding {
   completeSceneStream(): void {
     // A pending bulk re-seeds first; the next call completes what it defers.
     if (this.needsBulk || this.serializer === null) return;
-    const landings = this.staging.hasLandings();
-    if (landings) this.staging.completeAll();
-    if (!landings && this.serializer.hasDeferredScene() !== true) return;
+    if (this.serializer.hasDeferredScene() !== true) return;
     this.pushDelta(new Set(), undefined, 'all');
   }
 
+  /** Whether a landing is in flight (its members are not on the canvas yet). */
+  hasLandings(): boolean {
+    return this.staging.hasLandings();
+  }
+
+  /** The export's wire id; the caller completes the scene first. */
   resolvedExportNode(
     id: string,
   ): { id: number; generation: object } | undefined {
-    this.completeSceneStream();
     const internedId = this.internedId(id);
     return internedId === undefined
       ? undefined

@@ -1433,7 +1433,12 @@ export class RenderCoreCanvasEngine {
     const core = this.core;
     if (!core) return null;
     if (this.exportChannel) return this.exportChannel;
-    const idResolver = (id: string) => this.graphBinding.resolvedExportNode(id);
+    const idResolver = (id: string) => {
+      // Landings settle as `settleToFull` does: systems before the wire.
+      if (this.graphBinding.hasLandings()) this.settleToFull(1);
+      else this.graphBinding.completeSceneStream();
+      return this.graphBinding.resolvedExportNode(id);
+    };
     if (core.rasterExport) {
       this.exportChannel = createRenderCoreExportChannel(
         core.rasterExport,
