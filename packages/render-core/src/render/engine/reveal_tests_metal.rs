@@ -231,6 +231,24 @@ fn hidden_text_is_laid_out_ahead_of_its_reveal() {
 }
 
 #[test]
+fn hidden_text_laid_out_ahead_never_keeps_an_idle_loop_awake() {
+    let mut state = fixture();
+    let mut shapes = vec![frame(false)];
+    for id in 100..140 {
+        let mut text = super::text_nodes::testing::text_shape(id);
+        text.parent = FRAME;
+        shapes.push(text);
+    }
+    state.apply_edit_for_test(shapes, &[]);
+    assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Full);
+    assert!(!state.staged_text.is_empty(), "one frame lays out only part of it");
+    for _ in 0..8 {
+        state.render(1000., &InstantClock::new());
+    }
+    assert!(state.staged_text.is_empty(), "frames the loop renders keep laying it out");
+}
+
+#[test]
 fn a_reveal_holds_only_the_tiles_its_content_reaches() {
     let mut state = fixture();
     // The frame reveals seven squares; the eighth tile holds an unrelated square.

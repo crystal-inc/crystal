@@ -1676,9 +1676,8 @@ impl RenderState {
             || state.resource_needs.uploads_pending
             || state.resource_needs.text.pending()
             || (!state.resource_needs.complete && !state.resource_needs.failed);
-        // A held reveal and hidden text laid out ahead keep the loop awake, but
-        // are not raster work of this frame: live programs keep their clock.
-        let held_work_owed = state.reveal_hold.is_active() || !state.staged_text.is_empty();
+        // A held reveal keeps the loop awake without raster work: live programs keep their clock.
+        let held_work_owed = state.reveal_hold.is_active();
         let effective_type = if scene_work_owed || camera_settle_owed || held_work_owed {
             FrameType::Partial
         } else {
