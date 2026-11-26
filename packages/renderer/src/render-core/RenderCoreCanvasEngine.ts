@@ -1254,12 +1254,23 @@ export class RenderCoreCanvasEngine {
       this.graphBinding.completeSceneStream();
       const { code } = this.pushAndRender(now, pass?.changed, pass?.dirty);
       now += RENDER_BUDGET_MS;
-      if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
+      if (
+        code === RENDER_FULL &&
+        !this.graphBinding.hasDeferredScene() &&
+        !this.owesGeometry()
+      )
         return true;
       // A negative (uninit) code can never become Full by re-driving — bail.
       if (code < 0) return false;
     }
     return false;
+  }
+
+  /** Whether projection still owes text it will measure on later frames. */
+  private owesGeometry(): boolean {
+    if (this.context?.state.canProjectDerivedGeometry?.() === false)
+      return false;
+    return this.geometrySystem()?.hasDeferredWork() === true;
   }
 
   /** Bind the active page's graph (and the LocalScene); true on a switch. */
