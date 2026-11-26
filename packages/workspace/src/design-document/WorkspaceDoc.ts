@@ -596,6 +596,24 @@ export class WorkspaceDoc {
   }
   private outsideHistoryGeometry: (() => void) | null = null;
 
+  /** Authored by the user: see {@link writeFollowingUp}. */
+  private readonly followUpOrigin: LocalOrigin = Object.freeze({
+    kind: 'local',
+    host: this,
+  });
+
+  /** Write as the user completing an edit just made: undoing that edit undoes this too. */
+  writeFollowingUp(fn: () => void): void {
+    if (!this.followUpGeometry) {
+      this.undo.addFollowUpOrigin(this.followUpOrigin);
+      this.followUpGeometry = this.registerAuthoredGeometryOrigin(
+        this.followUpOrigin,
+      );
+    }
+    this.writeAs(this.followUpOrigin, fn);
+  }
+  private followUpGeometry: (() => void) | null = null;
+
   /**
    * Keep these nodes out of history until the returned release: no write to
    * them, by anyone, on any page, enters an undo entry.

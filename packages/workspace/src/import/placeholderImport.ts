@@ -200,9 +200,9 @@ export async function beginPlaceholderImport(
   let cancelled = false;
 
   // While it loads, a frame holds nobody else's content: whatever is put in
-  // it moves out at once, to where the frame sits, outside history. So
-  // deleting a frame never takes it along, and undo never restores it under
-  // a frame that is gone.
+  // it moves out at once, to where the frame sits, as part of the edit that
+  // put it there. So deleting a frame never takes it along, undo never
+  // restores it under a frame that is gone, and undoing that edit undoes it.
   const watches: (() => void)[] = [];
   let liftQueued = false;
   const liftOut = () => {
@@ -210,7 +210,7 @@ export async function beginPlaceholderImport(
     if (ended) return;
     const ids = frames.ids();
     try {
-      frames.write(() => liftForeignChildren(graph, new Set(ids), ids));
+      doc.writeFollowingUp(() => liftForeignChildren(graph, new Set(ids), ids));
     } catch {
       // Not allowed to write now: the end lifts it out instead.
     }
