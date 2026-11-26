@@ -28,7 +28,7 @@ async function changeDuringUnobservedFetch(
   });
   const stop = observer.subscribe(() => {});
   await settle();
-  void client.invalidateQueries({ queryKey: ['catalog'] });
+  client.invalidateQueries({ queryKey: ['catalog'] });
   stop();
   await invalidate(client);
   answer('read before the change');
@@ -56,7 +56,7 @@ describe('invalidateQueriesIncludingInFlight', () => {
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });
     let answer!: (value: string) => void;
-    void client.prefetchQuery({
+    client.prefetchQuery({
       queryKey: ['catalog', 'drafts'],
       queryFn: () => new Promise<string>((resolve) => (answer = resolve)),
     });

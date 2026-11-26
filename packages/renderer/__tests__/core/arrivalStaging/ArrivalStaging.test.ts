@@ -238,7 +238,7 @@ describe('ArrivalStaging', () => {
     harness.frame();
     scope.end();
     let ready: boolean | null = null;
-    void scope.ready.then((value) => (ready = value));
+    scope.ready.then((value) => (ready = value));
     for (let i = 0; i < 20 && ready === null; i += 1) {
       harness.frame();
       await Promise.resolve();
@@ -270,7 +270,7 @@ describe('ArrivalStaging', () => {
     harness.frame();
     scope.end();
     let ready: boolean | null = null;
-    void scope.ready.then((value) => (ready = value));
+    scope.ready.then((value) => (ready = value));
     for (let i = 0; i < 20 && ready === null; i += 1) {
       harness.frame();
       await Promise.resolve();

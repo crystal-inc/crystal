@@ -21,6 +21,6 @@ const runtime = createBackgroundWorkerRuntime(BACKGROUND_TASKS, (reply, transfer
   scope.postMessage(reply, transfer),
 );
 scope.onmessage = ({ data }) => {
-  void runtime.receive(data);
+  runtime.receive(data);
 };
 scope.postMessage({ type: 'ready' }, []);
