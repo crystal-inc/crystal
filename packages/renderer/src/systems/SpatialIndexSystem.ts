@@ -8,6 +8,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   getParentingConfig,
+  hasComponent,
   type BaseNode,
   type NodeComponents,
 } from '@repo/engine/nodes';
@@ -329,10 +330,29 @@ function keepPreparedLanding(
       if (!appendStagedSubtree(prepared, graph, id)) return false;
     }
     // One not derived yet is derived when the walk reaches it.
+    if (prepared.instances.size === 0 || !mayMoveInstances(graph, id))
+      continue;
     for (const instance of prepared.instances)
       if (prepared.bounds.has(instance)) prepared.stale.add(instance);
   }
   return true;
+}
+
+/** Whether a change can reach what an instance draws (set content, or a node gone). */
+function mayMoveInstances(graph: SceneGraphLike, id: string): boolean {
+  const seen = new Set<string>();
+  let node = graph.getNode(id);
+  if (node === undefined) return true;
+  while (node !== undefined && !seen.has(node.id)) {
+    if (
+      hasComponent(node, 'componentSet') ||
+      hasComponent(node, 'componentVariant')
+    )
+      return true;
+    seen.add(node.id);
+    node = node.parentId === null ? undefined : graph.getNode(node.parentId);
+  }
+  return false;
 }
 
 /**
@@ -414,7 +434,8 @@ export class SpatialIndexSystem implements EngineSystem {
    * one entry per landing in flight; a change to a member that can move a box
    * (`sameBoxInputs`) re-derives that member's subtree, one to what places its
    * roots drops the entry, as does the landing ending; a node staged under a
-   * member later is appended; instances re-derive after any other change.
+   * member later is appended; instances re-derive after a change inside a
+   * component set.
    * Cleared with the scope on destroy.
    */
   private readonly preparedLandings = this.cacheScope.map<

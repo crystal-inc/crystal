@@ -5,7 +5,7 @@
  * that moves no box (a rename) keeps the prepared boxes.
  */
 import { describe, expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -54,6 +54,7 @@ function setup() {
 async function preparedLanding(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   harness: ReturnType<typeof createStagingHarness>,
+  addContent?: (parentId: string) => void,
 ) {
   const scope = harness.staging.beginLanding({
     pageId: 'page',
@@ -77,6 +78,7 @@ async function preparedLanding(
       }),
       inner.id,
     );
+  addContent?.(inner.id);
   harness.frame();
   scope.end();
   let ready: boolean | null = null;
@@ -220,6 +222,66 @@ describe('a landing prepared for the spatial index', () => {
       system.destroy();
       harness.dispose();
     }
+  });
+
+  it('derives its instances again only for a change inside a component set', async () => {
+    const { graph, harness, system } = setup();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 2000, y: 0, width: 400, height: 400 },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+          componentVariant: { coordinates: {} },
+        }),
+        id: 'variant',
+      },
+      'set',
+    );
+    const part = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40 },
+    });
+    graph.addNode(part, 'variant');
+    harness.frame();
+    const { scope, inner } = await preparedLanding(graph, harness, (parent) => {
+      for (let i = 0; i < 5; i += 1)
+        graph.addNode(
+          createInstanceNode({
+            transform: {
+              x: i * 10,
+              y: 0,
+              width: 300,
+              height: 300,
+              rotation: 0,
+            },
+            componentSetId: 'set',
+            variantId: 'variant',
+          }),
+          parent,
+        );
+    });
+    expect(inner).toBeDefined();
+    const derived = countDerivations(system);
+    // A peer typing elsewhere: nothing an instance draws from.
+    graph.addNode(
+      createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5 } }),
+      null,
+    );
+    harness.frame();
+    expect(derived.count).toBe(0);
+    graph.updateComponent(part.id, 'transform', { width: 80 });
+    harness.frame();
+    expect(derived.count).toBe(5);
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    system.destroy();
+    harness.dispose();
   });
 
   it('costs no derivation while a prepared landing holds still', async () => {
