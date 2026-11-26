@@ -2,7 +2,10 @@ import {
   CommittedWorkspaceError,
   type ResourceOrigin,
   useWorkspaceCatalog,
+  workspaceReferenceForCatalog,
 } from '@/features/workspace-catalog';
+import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 
 import {
   type ImportCrystalFileOptions,
@@ -15,7 +18,9 @@ export function useImportCrystalFileMutation(
   location: WorkspaceLocation,
   origin?: ResourceOrigin,
 ) {
-  const { catalog, hosted, mutationOptions } = useWorkspaceCatalog();
+  const context = useWorkspaceCatalog();
+  const { catalog, hosted, mutationOptions } = context;
+  const documents = useOptionalWorkspaceDocumentService();
   const mutation = useMutation({
     ...mutationOptions,
     mutationFn: (input: { file: File; options: ImportCrystalFileOptions }) =>
@@ -29,24 +34,30 @@ export function useImportCrystalFileMutation(
   });
   return {
     ...mutation,
-    capture: (): ImportCrystalFileOptions => ({
-      catalog,
-      location,
-      ...(hosted?.version === 2
-        ? {
-            hosted: {
-              runtime: hosted,
-              origin:
-                origin ??
-                (location.kind === 'project'
-                  ? hosted.links.capture({
-                      kind: 'project',
-                      id: location.projectId,
-                    })
-                  : undefined),
-            },
-          }
-        : {}),
-    }),
+    capture: (): ImportCrystalFileOptions => {
+      if (!documents) throw new ProductCapabilityUnavailableError();
+      return {
+        catalog,
+        location,
+        documents,
+        reference: (workspaceId: string) =>
+          workspaceReferenceForCatalog(context, workspaceId, documents),
+        ...(hosted?.version === 2
+          ? {
+              hosted: {
+                runtime: hosted,
+                origin:
+                  origin ??
+                  (location.kind === 'project'
+                    ? hosted.links.capture({
+                        kind: 'project',
+                        id: location.projectId,
+                      })
+                    : undefined),
+              },
+            }
+          : {}),
+      };
+    },
   };
 }

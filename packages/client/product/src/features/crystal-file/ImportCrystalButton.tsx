@@ -1,7 +1,6 @@
 import { CommittedWorkspaceRecovery } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
-import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { type CrystalImporter } from './useCrystalImport';
 
 interface ImportCrystalButtonProps {
@@ -28,47 +27,18 @@ export function ImportCrystalButton({
           Cancel import
         </Button>
       ) : null}
-      <CrystalImportOutcome importer={importer} disabled={disabled} />
+      <CrystalImportOutcome importer={importer} />
     </>
   );
 }
 
-/**
- * What an import came to — a created file to recover, or warnings to accept before opening it —
- * for a flow that has no button of its own on the page (a drop).
- */
-export function CrystalImportOutcome({
-  importer,
-  disabled = false,
-}: ImportCrystalButtonProps) {
-  const { pending } = importer;
-  return (
-    <>
-      {importer.incomplete ? (
-        <CommittedWorkspaceRecovery
-          error={importer.incomplete}
-          anotherLabel='Import another file'
-          onAnother={importer.discard}
-        />
-      ) : null}
-      {pending ? (
-        // An import's outcome: keeps a closed import menu showing it.
-        <div data-import-outcome className='flex flex-col gap-2'>
-          <ImportWarningsSummary />
-          <div className='flex items-center justify-end gap-2'>
-            <Button variant='ghost' onClick={importer.discard}>
-              Dismiss
-            </Button>
-            <Button
-              variant='primary'
-              disabled={disabled}
-              onClick={importer.open}
-            >
-              Open file
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </>
-  );
+/** A created file an import could not complete, to recover, for a flow with no button of its own (a drop). */
+export function CrystalImportOutcome({ importer }: ImportCrystalButtonProps) {
+  return importer.incomplete ? (
+    <CommittedWorkspaceRecovery
+      error={importer.incomplete}
+      anotherLabel='Import another file'
+      onAnother={importer.discard}
+    />
+  ) : null;
 }

@@ -6,7 +6,6 @@ import {
 } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
-import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
 import { useImportFigFileMutation } from './mutations/useImportFigFileMutation';
@@ -89,9 +88,8 @@ export function ImportFigButton({
         />
       ) : null}
       {pending ? (
-        // An import's outcome: keeps a closed import menu showing it.
+        // A finished import held while access is checked; keeps a closed import menu showing it.
         <div data-import-outcome className='flex flex-col gap-2'>
-          <ImportWarningsSummary />
           <div className='flex items-center justify-end gap-2'>
             <Button variant='ghost' onClick={discardPending}>
               Dismiss
