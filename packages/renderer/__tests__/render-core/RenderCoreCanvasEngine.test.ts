@@ -5299,6 +5299,72 @@ describe('settling a text-heavy page', () => {
     }
   });
 
+  it('settles a page with far more text than the frames allow at the interactive budget', () => {
+    let renders = 0;
+    const deltas: ArrayBuffer[] = [];
+    const { core } = recordingCore();
+    core.applyDeltas = (buffer) => {
+      deltas.push(buffer);
+      return 0;
+    };
+    core.render = () => {
+      renders += 1;
+      return RENDER_FULL;
+    };
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.measureText = (request) => ({
+      revision: request.revision,
+      logicalSize: { width: 120, height: 120 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    // About 1.5 MB of text: far past SETTLE_MAX_FRAMES × one 4 KiB budget.
+    const graph = createStandaloneSceneGraph();
+    graph.batchUpdate(() => {
+      for (let i = 0; i < 600; i += 1)
+        graph.addNode(
+          createNode('text', {
+            transform: { x: 0, y: i * 70, width: 190, height: 64, rotation: 0 },
+            text: {
+              autoResize: 'auto-height',
+              verticalAlign: 'top',
+              textTruncation: 'none',
+              maxLines: null,
+              leadingTrim: 'none',
+              hangingPunctuation: false,
+              hangingList: false,
+              doc: buildTextDocFragment([
+                { runs: [{ text: `Paragraph ${i} `.repeat(200), marks: [] }] },
+              ]),
+            },
+          }),
+          null,
+        );
+    });
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      renders = 0;
+      expect(engine.settleToFull()).toBe(true);
+      expect(renders).toBeLessThanOrEqual(8);
+      const pool = decodeDeltas(deltas);
+      const heights = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .filter((shape) => shape?.kind === 'text')
+        .map((shape) => shape!.h);
+      expect(heights).toHaveLength(600);
+      expect(heights.every((h) => h === 120)).toBe(true);
+    } finally {
+      engine.destroy();
+    }
+  });
+
   it('presents a page without measuring its owed text in one task', async () => {
     let measured = 0;
     const metrics = new FixtureTextLayoutMetricsProvider();
