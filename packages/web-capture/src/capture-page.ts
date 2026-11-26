@@ -15,7 +15,10 @@ import type {
   PreparedPageCapture,
   PreparePageCaptureOptions,
 } from './capture-options';
-import { extractPageLayers } from './extract-page-layers';
+import {
+  extractPageLayers,
+  type PageLayerExtractionV1,
+} from './extract-page-layers';
 import { captureSourceFonts } from './fonts/capture-source-fonts';
 import { releaseCaptureState } from './in-page/release-state';
 import {
@@ -275,43 +278,68 @@ async function captureContent(
     };
     if (viewport.fullHeight && !rootKey)
       scrollPlan = await planEditableScrollStates(host, deps);
-    // A sticky story's scroll distance is time, not room: the page is measured
-    // without it, and its tracks get it back for its states to be scrolled to.
-    if (scrollPlan)
-      collapsed = await step(
-        'collapse scroll tracks',
-        collapseScrollTracks(
-          host,
-          scrollPlan.key,
-          scrollPlan.scenes?.scenes.map((scene) => scene.range) ?? [],
-          () => (collapseStarted = true),
-        ),
-      );
-    pageHeight = clampToCap(
-      collapsed?.total
+    const kept = new Set<number>();
+    let extraction!: PageLayerExtractionV1;
+    let height = fullHeight;
+    for (let attempt = 0; ; attempt++) {
+      // A sticky story's scroll distance is time, not room: the page is measured
+      // without it, and its tracks get it back for its states to be scrolled to.
+      if (scrollPlan) {
+        collapseStarted = false;
+        collapsed = await step(
+          'collapse scroll tracks',
+          collapseScrollTracks(
+            host,
+            scrollPlan.key,
+            (
+              scrollPlan.scenes?.scenes.map((scene) => scene.range) ?? []
+            ).filter(
+              (range) =>
+                attempt === 0 || kept.has(range.ownerSourceKey ?? Number.NaN),
+            ),
+            () => (collapseStarted = true),
+          ),
+        );
+      }
+      height = collapsed?.total
         ? Math.max(viewport.height, Math.min(fullHeight, collapsed.height))
-        : fullHeight,
-    );
-    let extraction = await extractPageLayers(host, {
-      ...deps,
-      ...(rootKey ? {} : { pageHeight }),
-      ...(scrollPlan ? { identityKey: `${scrollPlan.key}_identity` } : {}),
-      // Planned against the full page; a collapsed one moves its stops.
-      ...(scrollPlan?.nextViewport && !collapsed?.total
-        ? { nextViewport: scrollPlan.nextViewport }
-        : {}),
-    });
-    // Nothing collapsed, nothing for a failed restore to leave behind.
-    if (collapsed?.total) await restoreTracks();
-    else await restoreTracks().catch(() => undefined);
-    if (scrollPlan)
-      extraction = await captureEditableScrollStates(
-        host,
-        extraction,
-        deps,
-        scrollPlan,
+        : fullHeight;
+      pageHeight = clampsPage ? Math.min(height, limits.maxPageHeight) : height;
+      extraction = await extractPageLayers(host, {
+        ...deps,
+        ...(rootKey ? {} : { pageHeight }),
+        ...(scrollPlan ? { identityKey: `${scrollPlan.key}_identity` } : {}),
+        // Planned against the full page; a collapsed one moves its stops.
+        ...(scrollPlan?.nextViewport && !collapsed?.total
+          ? { nextViewport: scrollPlan.nextViewport }
+          : {}),
+      });
+      // Nothing collapsed, nothing for a failed restore to leave behind.
+      if (collapsed?.total) await restoreTracks();
+      else await restoreTracks().catch(() => undefined);
+      if (scrollPlan)
+        extraction = await captureEditableScrollStates(
+          host,
+          extraction,
+          deps,
+          scrollPlan,
+        );
+      if (!collapsed?.total) break;
+      const scenes = sceneOwners(extraction);
+      const dropped = [...collapsed.removed.keys()].filter(
+        (key) => !scenes.has(key),
       );
-    if (collapsed?.total) markCollapsedStories(extraction, collapsed);
+      if (!dropped.length) {
+        markCollapsedStories(extraction, collapsed);
+        break;
+      }
+      // Only a story that keeps its states may give up its distance; a second miss collapses none.
+      kept.clear();
+      if (attempt === 0)
+        for (const key of collapsed.removed.keys())
+          if (scenes.has(key)) kept.add(key);
+    }
+    pageHeight = clampToCap(height);
     const { layerTree, warnings: normalizeWarnings } = extraction;
     // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
     // step, the tree keeps its CSS families and the capture says so.
@@ -416,6 +444,20 @@ async function underDeadline<T>(
     clearTimeout(timer);
     signal?.removeEventListener('abort', onCallerAbort);
   }
+}
+
+/** The source keys of the story owners that kept their states. */
+function sceneOwners(extraction: {
+  layerTree: { root: WebImportLayerNode };
+}): Set<number> {
+  const owners = new Set<number>();
+  const visit = (node: WebImportLayerNode): void => {
+    const key = node.interaction?.sourceKey;
+    if (node.interaction?.scrollScene && key !== undefined) owners.add(key);
+    if (node.kind === 'frame') node.children.forEach(visit);
+  };
+  visit(extraction.layerTree.root);
+  return owners;
 }
 
 /** A story whose track gave up its distance says so: what is left of it. */

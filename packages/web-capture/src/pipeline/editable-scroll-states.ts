@@ -177,6 +177,7 @@ export async function captureEditableScrollStates(
     const content = await captureLocalScrollContent(host, base, deps, plan);
     return await captureLocalScrollScenes(host, content, deps, plan);
   } finally {
-    await plan.dispose();
+    // A caller-owned plan may be captured again; its owner disposes it.
+    if (!planned) await plan.dispose();
   }
 }
