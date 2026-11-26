@@ -36,6 +36,7 @@ import {
 } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
+import { getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
@@ -516,6 +517,74 @@ describe('Project page', () => {
     );
   });
 
+  it.each([
+    ['Import .fig', 'Launch.fig'],
+    ['Import .crystal', 'Launch.crystal'],
+  ] as const)(
+    'after %s picks a file the import menu shows nothing more',
+    async (importer, name) => {
+      const user = userEvent.setup();
+      const fake = createFakeWorkspaceCatalog();
+      fake.catalog.listProjects = vi.fn(async () => [project()]);
+      mocks.importFigFile.mockReturnValue(new Promise(() => {}));
+      mocks.importCrystalFile.mockReturnValue(new Promise(() => {}));
+      renderProject(fake.catalog);
+      const file = new File([], name);
+      hostPickFiles.mockResolvedValueOnce({
+        status: 'selected',
+        files: [{ name, size: 0, mediaType: '', toFile: async () => file }],
+      });
+      await user.click(await findImporter(importer));
+      await waitFor(() =>
+        expect(
+          mocks.importFigFile.mock.calls.length +
+            mocks.importCrystalFile.mock.calls.length,
+        ).toBe(1),
+      );
+      const menu = screen.getByRole('dialog', { name: 'Import a file' });
+      expect(
+        within(menu)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['Import .fig', 'Import .crystal', 'Import from web']);
+      expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
+    },
+  );
+
+  it.each(['Import .fig', 'Import .crystal'] as const)(
+    'a %s that fails after its file exists shows only the failure toast',
+    async (importer) => {
+      const user = userEvent.setup();
+      const fake = createFakeWorkspaceCatalog();
+      fake.catalog.listProjects = vi.fn(async () => [project()]);
+      const committed = new CommittedWorkspaceError(
+        {
+          runtime: {} as never,
+          origin: {} as never,
+          phase: 'completion',
+        },
+        new Error('navigation refused'),
+      );
+      mocks.importFigFile.mockRejectedValueOnce(committed);
+      mocks.importCrystalFile.mockRejectedValueOnce(committed);
+      renderProject(fake.catalog);
+      const name = importer === 'Import .fig' ? 'Late.fig' : 'Late.crystal';
+      const file = new File([], name);
+      hostPickFiles.mockResolvedValueOnce({
+        status: 'selected',
+        files: [{ name, size: 0, mediaType: '', toFile: async () => file }],
+      });
+      await user.click(await findImporter(importer));
+      await waitFor(() =>
+        expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed'),
+      );
+      expect(
+        screen.queryByText('File created, but setup did not finish.'),
+      ).toBeNull();
+      expect(getImporter(importer).hasAttribute('disabled')).toBe(false);
+    },
+  );
+
   it('disposes a web import that resolves after the Project collection unmounts without navigating', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();
@@ -720,7 +789,7 @@ it.each(['retired scope', 'revoked creation', 'unmounted'] as const)(
   },
 );
 
-it('a committed hosted import never repeats automatically and keeps original child recovery explicit', async () => {
+it('a committed hosted import never repeats automatically and shows only the failure toast', async () => {
   const auth = signedInProductAuth();
   const fixture = hostedCreatedWorkspaceFixture(auth.session, projectLocation);
   const fake = createFakeWorkspaceCatalog();
@@ -763,9 +832,14 @@ it('a committed hosted import never repeats automatically and keeps original chi
   try {
     await findImporter('Import .fig');
     await uploadFig('Committed.fig');
-    await screen.findByText('File created, but setup did not finish.');
+    await waitFor(() =>
+      expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed'),
+    );
+    expect(
+      screen.queryByText('File created, but setup did not finish.'),
+    ).toBeNull();
     expect(mocks.importFigFile).toHaveBeenCalledOnce();
-    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(true);
+    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(false);
     expect(
       fixture.requests.filter(
         (r) => new URL(r.url).pathname === '/rpc/catalog/workspaces/create',
@@ -779,11 +853,6 @@ it('a committed hosted import never repeats automatically and keeps original chi
     });
     expect(options.assertCurrent).toEqual(expect.any(Function));
     expect(window.location.pathname).toBe(`/projects/${projectId}`);
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Import another file' }),
-    );
-    expect(getImporter('Import .fig').hasAttribute('disabled')).toBe(false);
-    expect(mocks.importFigFile).toHaveBeenCalledOnce();
   } finally {
     view.unmount();
     fixture.destroy();
@@ -978,13 +1047,12 @@ it.each(['fig'] as const)(
         await settled.promise;
       });
       await act(async () => parent.resolve());
-      await screen.findByText('File created, but setup did not finish.');
-      expect(screen.getByText(h.id)).toBeTruthy();
+      await waitFor(() =>
+        expect(getToastsSnapshot().at(-1)?.message).toBe('Import failed'),
+      );
       expect(
-        screen
-          .getByRole('button', { name: h.trigger })
-          .hasAttribute('disabled'),
-      ).toBe(true);
+        screen.queryByText('File created, but setup did not finish.'),
+      ).toBeNull();
       expect(h.importMock).toHaveBeenCalledOnce();
       expect(
         h.server.requests.filter((r) =>
@@ -1042,7 +1110,7 @@ it('review: web committed close reopens recovery for the same exact child withou
   }
 });
 
-it.each(['fig', 'web'] as const)(
+it.each(['web'] as const)(
   'review: %s warning acceptance pauses through actual parent refetch without disposing its successful handoff',
   async (format) => {
     const h = reviewHostedImport(format);
@@ -1108,7 +1176,50 @@ it.each(['fig', 'web'] as const)(
   },
 );
 
-it.each(['fig', 'web'] as const)(
+it('review: fig opens its created file at once, also through a parent refetch', async () => {
+  const h = reviewHostedImport('fig');
+  const metadata = deferred<void>();
+  const parent = deferred<void>();
+  const dispose = vi.fn();
+  h.server.waitForCreateResponse(() => metadata.promise);
+  h.importMock.mockImplementationOnce(
+    async (_input: unknown, options: RegisterImportedWorkspaceOptions) => {
+      const result = await registerImportedWorkspace({
+        ...options,
+        workspaceName: 'Review',
+        generateId: () => h.id,
+        populate: async () => undefined,
+      });
+      dispose.mockImplementation(result.dispose);
+      return { ...result, dispose, warnings: [] };
+    },
+  );
+  try {
+    h.pick();
+    await h.start();
+    await waitFor(() =>
+      expect(
+        h.server.requests.filter((r) =>
+          new URL(r.url).pathname.endsWith('/workspaces/create'),
+        ),
+      ).toHaveLength(1),
+    );
+    h.refetch(parent);
+    await act(async () => metadata.resolve());
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/editor/${h.id}`),
+    );
+    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
+    expect(dispose).not.toHaveBeenCalled();
+    expect(h.importMock).toHaveBeenCalledOnce();
+  } finally {
+    metadata.resolve();
+    parent.resolve();
+    h.stop();
+  }
+});
+
+it.each(['web'] as const)(
   'review: %s zero-warning success is held through parent refetch without early navigation or disposal',
   async (format) => {
     const h = reviewHostedImport(format);
@@ -1192,7 +1303,7 @@ it.each(['fig', 'web'] as const)(
   },
 );
 
-it.each(['fig', 'web'] as const)(
+it.each(['web'] as const)(
   'review: %s actual retired original owner cannot retain or publish a committed receipt',
   async (format) => {
     const h = reviewHostedImport(format);

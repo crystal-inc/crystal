@@ -639,7 +639,8 @@ an ID.
 a `.crystal` dropped on a file list) import as a web page does
 (`features/import-jobs`): a file over the format's size limit is refused
 before anything exists; otherwise the new file is created empty and opened at
-once, and a job (`importJobs`) reads the input in the background and writes it
+once (`useNewFileImport`: after the pick the menu shows nothing more, and a
+failure before the file opens is the same `Import failed` toast), and a job (`importJobs`) reads the input in the background and writes it
 in, while the file's route shows its ordinary loading surface
 (`ImportJobGate`) until the content is in. There is no canvas placeholder and
 no warnings step: warnings are counted (`import.warning`), never shown. A

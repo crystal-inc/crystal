@@ -1,10 +1,6 @@
 import { Button } from '@repo/ui-kit/buttons/Button';
 import type { Project, TeamId, WorkspaceLocation } from '@repo/workspace';
-import {
-  CrystalImportOutcome,
-  useCrystalDropZone,
-  useCrystalImport,
-} from '@/features/crystal-file';
+import { useCrystalDropZone, useCrystalImport } from '@/features/crystal-file';
 import {
   useCreateWorkspaceMutation,
   useWorkspaceCollection,
@@ -50,13 +46,7 @@ export function ProjectWorkspaces({
     (files) => void crystalImport.importFile(files[0]!),
   );
   // The project's name, New file and Import live in the bar above, as on every
-  // other page; the page itself is the collection, and what a file dropped on
-  // it came to.
-  const dropOutcome = (
-    <div className='flex flex-col gap-2 px-6 pt-6 empty:hidden'>
-      <CrystalImportOutcome importer={crystalImport} />
-    </div>
-  );
+  // other page; the page itself is the collection.
   const frameProps = {
     'aria-label': `${project.name} file collection`,
     'data-drop-active': drop.active,
@@ -68,7 +58,6 @@ export function ProjectWorkspaces({
     return (
       <CollectionPage.Frame {...frameProps}>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
-        {dropOutcome}
         <CollectionPage.Content>
           <CollectionLoading name={project.name} />
         </CollectionPage.Content>
@@ -80,7 +69,6 @@ export function ProjectWorkspaces({
     return (
       <CollectionPage.Frame {...frameProps}>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
-        {dropOutcome}
         <CollectionPage.Content>
           <CollectionError
             title={project.name}
@@ -98,7 +86,6 @@ export function ProjectWorkspaces({
     return (
       <CollectionPage.Frame {...frameProps}>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
-        {dropOutcome}
         <CollectionPage.Empty>
           <CollectionEmpty
             title='No files yet'
@@ -116,7 +103,6 @@ export function ProjectWorkspaces({
   return (
     <CollectionPage.Frame {...frameProps}>
       {createMutation.isError ? <CreateWorkspaceError /> : null}
-      {dropOutcome}
       <CollectionPage.Content>
         <ProjectWorkspaceGrid
           projectName={project.name}

@@ -1274,7 +1274,7 @@ it('I1 duplicate reports the committed child after local open fails and recovery
   ).toHaveLength(1);
 });
 
-it.each(['supersede', 'discard'] as const)(
+it.each(['supersede'] as const)(
   'I2 %s retires an older file pick before it can register or open',
   async (action) => {
     vi.stubGlobal('File', NodeFile);
@@ -1338,8 +1338,6 @@ it.each(['supersede', 'discard'] as const)(
           >
             Current pick
           </button>
-          <button onClick={importer.discard}>Discard attempt</button>
-          <span>{importer.isImporting ? 'Busy' : 'Idle'}</span>
         </>
       );
     }
@@ -1371,7 +1369,6 @@ it.each(['supersede', 'discard'] as const)(
     );
     await f.user.click(screen.getByRole('button', { name: 'Older pick' }));
     await waitFor(() => expect(release).toBeTypeOf('function'));
-    expect(screen.getByText('Busy')).toBeVisible();
     // The older pick stays pending while the current gesture opens its file.
     await f.user.click(screen.getByRole('button', { name: 'Current pick' }));
     await act(async () => {
@@ -1379,10 +1376,6 @@ it.each(['supersede', 'discard'] as const)(
     });
     const opened = `/editor/attempt-${action}-child-1`;
     expect(window.location.pathname).toBe(opened);
-    if (action === 'discard')
-      await f.user.click(
-        screen.getByRole('button', { name: 'Discard attempt' }),
-      );
     await act(async () => {
       release(oldFile);
       await older;
@@ -1394,128 +1387,76 @@ it.each(['supersede', 'discard'] as const)(
   },
 );
 
-it.each(['import', 'create'] as const)(
-  'I1 actual %s partial outcome blocks automatic and ordinary retry and recovery uses current child rights',
-  async (operation) => {
-    vi.stubGlobal('File', NodeFile);
-    const { useCrystalImport } =
-      await import('@/features/crystal-file/useCrystalImport');
-    const { ImportCrystalButton } =
-      await import('@/features/crystal-file/ImportCrystalButton');
-    const { pickFiles } = await import('../../_setup/clientHost');
-    const file = new File(
-      [new Uint8Array(await seededBundleBytes())],
-      'Partial.crystal',
-    );
-    if (operation === 'import')
-      pickFiles.mockResolvedValueOnce({
-        status: 'selected',
-        files: [{ name: file.name, toFile: async () => file }],
-      });
-    function ImportHarness() {
-      const importer = useCrystalImport(
-        {
-          kind: 'project',
-          teamId: 'team' as import('@repo/workspace').TeamId,
-          projectId: 'project' as import('@repo/workspace').ProjectId,
-        },
-        () => {},
-      );
-      return <ImportCrystalButton importer={importer} />;
-    }
-    const f = fixture(
-      <RouterProvider>
-        {operation === 'import' ? (
-          <ImportHarness />
-        ) : (
-          <NewWorkspaceButton route={{ screen: 'drafts' }} />
-        )}
-      </RouterProvider>,
-      1,
-    );
-    const id = `${operation}-partial-child`;
-    const metadata = {
-      id,
-      name: 'Partial',
-      location:
-        operation === 'import'
-          ? { kind: 'project', teamId: 'team', projectId: 'project' }
-          : { kind: 'draft', userId: fakeUserId },
-      sortKey: 'a',
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-      capabilities,
-    };
-    f.hosted.links.remember(
-      'https://app.test/project/project?linkId=original-recovery-link',
-    );
-    let canView = true;
-    f.handlers.set('catalog/workspaces/create', () => metadata);
-    f.handlers.set('catalog/workspaces/get', () => ({
-      ...metadata,
-      capabilities: { ...capabilities, canView },
-    }));
-    vi.spyOn(WorkspaceDoc, 'open').mockRejectedValueOnce(
-      new Error('local storage unavailable'),
-    );
-    const trigger = operation === 'import' ? 'Import .crystal' : 'New file';
-    await f.user.click(screen.getByRole('button', { name: trigger }));
-    expect(
-      await screen.findByText('File created, but setup did not finish.'),
-    ).toBeVisible();
-    expect(screen.getByText(id)).toBeVisible();
-    expect(
-      (screen.getByRole('button', { name: trigger }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    await f.user.click(screen.getByRole('button', { name: trigger }));
-    expect(
-      f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
-    ).toHaveLength(1);
-    f.hosted.links.remember(
-      `https://app.test/workspace/${id}?linkId=replacement`,
-    );
-    canView = false;
-    await f.user.click(
-      screen.getByRole('button', { name: 'Open created file' }),
-    );
-    expect(
-      await screen.findByText(/The created file is not currently accessible/),
-    ).toBeVisible();
-    expect(window.location.pathname).toBe('/');
-    if (operation === 'import')
-      expect(f.requests.at(-1)?.headers.get('x-crystal-resource-link')).toBe(
-        'original-recovery-link',
-      );
-    canView = true;
-    await f.user.click(
-      screen.getByRole('button', { name: 'Open created file' }),
-    );
-    await waitFor(() => expect(window.location.pathname).toBe(`/editor/${id}`));
-    expect(
-      f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
-    ).toHaveLength(1);
-    // Starting another resource is explicitly acknowledged and does not itself create one.
-    await f.user.click(
-      screen.getByRole('button', {
-        name:
-          operation === 'import'
-            ? 'Import another file'
-            : 'Create another file',
-      }),
-    );
-    expect(
-      (screen.getByRole('button', { name: trigger }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
-    expect(
-      f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
-    ).toHaveLength(1);
-  },
-);
+it('I1 actual create partial outcome blocks automatic and ordinary retry and recovery uses current child rights', async () => {
+  const f = fixture(
+    <RouterProvider>
+      <NewWorkspaceButton route={{ screen: 'drafts' }} />
+    </RouterProvider>,
+    1,
+  );
+  const id = 'create-partial-child';
+  const metadata = {
+    id,
+    name: 'Partial',
+    location: { kind: 'draft', userId: fakeUserId },
+    sortKey: 'a',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    capabilities,
+  };
+  let canView = true;
+  f.handlers.set('catalog/workspaces/create', () => metadata);
+  f.handlers.set('catalog/workspaces/get', () => ({
+    ...metadata,
+    capabilities: { ...capabilities, canView },
+  }));
+  vi.spyOn(WorkspaceDoc, 'open').mockRejectedValueOnce(
+    new Error('local storage unavailable'),
+  );
+  const trigger = 'New file';
+  await f.user.click(screen.getByRole('button', { name: trigger }));
+  expect(
+    await screen.findByText('File created, but setup did not finish.'),
+  ).toBeVisible();
+  expect(screen.getByText(id)).toBeVisible();
+  expect(
+    (screen.getByRole('button', { name: trigger }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  await f.user.click(screen.getByRole('button', { name: trigger }));
+  expect(
+    f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
+  ).toHaveLength(1);
+  f.hosted.links.remember(
+    `https://app.test/workspace/${id}?linkId=replacement`,
+  );
+  canView = false;
+  await f.user.click(screen.getByRole('button', { name: 'Open created file' }));
+  expect(
+    await screen.findByText(/The created file is not currently accessible/),
+  ).toBeVisible();
+  expect(window.location.pathname).toBe('/');
+  canView = true;
+  await f.user.click(screen.getByRole('button', { name: 'Open created file' }));
+  await waitFor(() => expect(window.location.pathname).toBe(`/editor/${id}`));
+  expect(
+    f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
+  ).toHaveLength(1);
+  // Starting another resource is explicitly acknowledged and does not itself create one.
+  await f.user.click(
+    screen.getByRole('button', { name: 'Create another file' }),
+  );
+  expect(
+    (screen.getByRole('button', { name: trigger }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
+  expect(
+    f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
+  ).toHaveLength(1);
+});
 
 it.each(['retire', 'another', 'wrong-child'] as const)(
   'I1 recovery ignores a delayed lookup after %s',
@@ -1565,7 +1506,7 @@ it.each(['retire', 'another', 'wrong-child'] as const)(
 );
 
 it.each(['picker', 'conversion'] as const)(
-  'I2 actual import cancellation while waiting for %s cannot register or navigate',
+  'I2 an import whose page closes while waiting for %s cannot register or navigate',
   async (stage) => {
     vi.stubGlobal('File', NodeFile);
     const { useCrystalImport } =
@@ -1624,28 +1565,17 @@ it.each(['picker', 'conversion'] as const)(
     );
     await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
     await waitFor(() => expect(release).toBeTypeOf('function'));
-    expect(
-      (screen.getByRole('button', { name: 'Importing…' }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    await f.user.click(screen.getByRole('button', { name: 'Cancel import' }));
+    f.view.unmount();
     await act(async () => {
       release();
       await finished;
     });
     expect(f.calls).toHaveLength(0);
     expect(window.location.pathname).toBe('/');
-    expect(
-      (
-        screen.getByRole('button', {
-          name: 'Import .crystal',
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
   },
 );
 
-it('I2 cancelling an admitted server create suppresses its late partial outcome and navigation', async () => {
+it('I2 closing the page during an admitted server create suppresses its late outcome and navigation', async () => {
   vi.stubGlobal('File', NodeFile);
   const { useCrystalImport } =
     await import('@/features/crystal-file/useCrystalImport');
@@ -1693,7 +1623,7 @@ it('I2 cancelling an admitted server create suppresses its late partial outcome 
   );
   await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
   await waitFor(() => expect(release).toBeTypeOf('function'));
-  await f.user.click(screen.getByRole('button', { name: 'Cancel import' }));
+  f.view.unmount();
   await act(async () => {
     release({ id: 'admitted-created-child' });
     await finished;
@@ -1712,17 +1642,13 @@ it('I2 cancelling an admitted server create suppresses its late partial outcome 
 });
 
 it.each([
-  ['local', 'identity', 'cancel'],
   ['local', 'identity', 'supersede'],
-  ['local', 'open', 'cancel'],
   ['local', 'open', 'supersede'],
-  [1, 'identity', 'cancel'],
   [1, 'identity', 'supersede'],
-  [1, 'open', 'cancel'],
   [1, 'open', 'supersede'],
 ] as const)(
   'I2 local/cap1 %s delayed %s cannot register after %s',
-  async (version, stage, ending) => {
+  async (version, stage, _ending) => {
     vi.stubGlobal('File', NodeFile);
     const { useCrystalImport } =
       await import('@/features/crystal-file/useCrystalImport');
@@ -1814,42 +1740,22 @@ it.each([
       );
       await waitFor(() => expect(release).toBeTypeOf('function'));
       expect(f.fake.catalog.createWorkspace).not.toHaveBeenCalled();
-      if (ending === 'cancel')
-        await f.user.click(
-          screen.getByRole('button', { name: 'Cancel import' }),
-        );
-      else {
-        await f.user.click(
-          screen.getByRole('button', { name: 'Import current selection' }),
-        );
-        await act(async () => {
-          await currentFinished;
-        });
-        expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
-      }
+      await f.user.click(
+        screen.getByRole('button', { name: 'Import current selection' }),
+      );
+      await act(async () => {
+        await currentFinished;
+      });
+      expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
       await act(async () => {
         release();
         await oldFinished;
       });
-      expect(f.fake.workspaces.map((w) => w.name)).toEqual(
-        ending === 'cancel' ? [] : ['Current'],
-      );
-      expect(f.fake.catalog.createWorkspace).toHaveBeenCalledTimes(
-        ending === 'cancel' ? 0 : 1,
-      );
-      expect(navigate).toHaveBeenCalledTimes(ending === 'cancel' ? 0 : 1);
+      expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
+      expect(f.fake.catalog.createWorkspace).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalledTimes(1);
       expect(f.calls).toHaveLength(0);
       expect(window.location.pathname).toBe('/');
-      if (ending === 'cancel') {
-        // Cancellation leaves the same flow usable for a fresh current import.
-        await f.user.click(
-          screen.getByRole('button', { name: 'Import current selection' }),
-        );
-        await act(async () => {
-          await currentFinished;
-        });
-        expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
-      }
       if (obsoleteDatabase)
         expect(
           (await indexedDB.databases()).some(

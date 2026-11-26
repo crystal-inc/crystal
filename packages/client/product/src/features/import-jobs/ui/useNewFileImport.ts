@@ -1,0 +1,178 @@
+import { useRef } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { useMountEffect } from '@repo/shared/react';
+import type { WorkspaceLocation } from '@repo/workspace';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { notifyFailure } from '@/shared/notifyFailure';
+import { observeProduct } from '@/features/product-analytics/core/observe';
+import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import {
+  CommittedWorkspaceError,
+  useWorkspaceCatalog,
+  workspaceReferenceForCatalog,
+  type ResourceOrigin,
+} from '@/features/workspace-catalog';
+import type {
+  ImportIntoNewFileDeps,
+  NewFileImportResult,
+} from '../core/importIntoNewFile';
+
+/** Imports a file into a new workspace and opens it; a later gesture supersedes an earlier one. */
+export interface NewFileImporter {
+  pick(): Promise<void>;
+  importFile(file: File): Promise<void>;
+}
+
+/**
+ * The gesture that starts a file import (`importIntoNewFile`) and nothing
+ * after it: the new file opens at once and the job shows its progress and
+ * failure there. A failure before the file opens is a toast.
+ */
+export function useNewFileImport({
+  location,
+  origin,
+  onImported,
+  disabled = false,
+  accept,
+  importer,
+}: {
+  readonly location: WorkspaceLocation;
+  readonly origin?: ResourceOrigin;
+  onImported(workspaceId: string): void;
+  /** While set, no gesture starts (the server still checks a started one). */
+  readonly disabled?: boolean;
+  readonly accept: { readonly label: string; readonly extensions: string[] };
+  importer(
+    file: File,
+    options: ImportIntoNewFileDeps,
+  ): Promise<NewFileImportResult>;
+}): NewFileImporter {
+  const context = useWorkspaceCatalog();
+  const { catalog, hosted, mutationOptions } = context;
+  const documents = useOptionalWorkspaceDocumentService();
+  const { captureNavigation } = useNavigation();
+  const mounted = useRef(true);
+  const generation = useRef(0);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      generation.current += 1;
+    };
+  });
+  const mutation = useMutation({
+    ...mutationOptions,
+    mutationFn: (input: { file: File; options: ImportIntoNewFileDeps }) =>
+      importer(input.file, input.options),
+    // Re-running a committed mutation would create another resource.
+    retry: (failureCount, error) =>
+      !(error instanceof CommittedWorkspaceError) &&
+      (mutationOptions.retry === true ||
+        (typeof mutationOptions.retry === 'number' &&
+          failureCount < mutationOptions.retry)),
+  });
+  const current = (attempt: number) =>
+    mounted.current &&
+    attempt === generation.current &&
+    !hosted?.scope.signal.aborted;
+  const assertCurrent = (attempt: number) => {
+    if (!current(attempt)) throw new Error('Import attempt ended.');
+  };
+  const begin = () => {
+    if (disabled) return null;
+    mutation.reset();
+    return ++generation.current;
+  };
+  const capture = (attempt: number): ImportIntoNewFileDeps => {
+    if (!documents) throw new ProductCapabilityUnavailableError();
+    return {
+      catalog,
+      location,
+      documents,
+      reference: (workspaceId: string) =>
+        workspaceReferenceForCatalog(context, workspaceId, documents),
+      assertCurrent: () => assertCurrent(attempt),
+      beforeRegister: () => assertCurrent(attempt),
+      ...(hosted?.version === 2
+        ? {
+            hosted: {
+              runtime: hosted,
+              origin:
+                origin ??
+                (location.kind === 'project'
+                  ? hosted.links.capture({
+                      kind: 'project',
+                      id: location.projectId,
+                    })
+                  : undefined),
+            },
+          }
+        : {}),
+    };
+  };
+  const failed = (attempt: number, error: unknown) => {
+    if (!current(attempt)) {
+      observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
+      return;
+    }
+    observeProduct({ type: 'output', kind: 'import', status: 'failed' });
+    console.error('Import failed:', error);
+    notifyFailure(error, 'Import failed');
+  };
+  const run = async (
+    attempt: number,
+    file: File,
+    options: ImportIntoNewFileDeps,
+    navigate: ReturnType<typeof captureNavigation> | null,
+  ) => {
+    assertCurrent(attempt);
+    const result = await mutation.mutateAsync({ file, options });
+    if (!current(attempt)) {
+      result.dispose();
+      observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
+      return;
+    }
+    try {
+      if (options.hosted) {
+        options.hosted.runtime.scope.assertActive();
+        navigate?.({
+          screen: 'editor',
+          workspaceId: result.workspaceId,
+          ...(options.hosted.origin?.linkId
+            ? { linkId: options.hosted.origin.linkId }
+            : {}),
+        });
+      } else onImported(result.workspaceId);
+    } catch (error) {
+      result.dispose();
+      throw error;
+    }
+    observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
+  };
+  const start = async (choose: () => Promise<File | null>) => {
+    const attempt = begin();
+    if (attempt === null) return;
+    try {
+      const navigate = hosted?.version === 2 ? captureNavigation() : null;
+      const options = capture(attempt);
+      const file = await choose();
+      if (!file || !current(attempt)) return;
+      await run(attempt, file, options, navigate);
+    } catch (error) {
+      failed(attempt, error);
+    }
+  };
+  return {
+    importFile: (file) => start(async () => file),
+    pick: () =>
+      start(async () => {
+        const files = await pickFilesWithFeedback({
+          selection: 'single',
+          filters: [accept],
+        });
+        return files ? files[0].toFile() : null;
+      }),
+  };
+}
