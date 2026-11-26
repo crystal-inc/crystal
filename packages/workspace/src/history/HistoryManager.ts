@@ -299,6 +299,28 @@ export class HistoryManager {
     if (batch.retention) counterpart.retained.push(batch.retention);
   }
 
+  /** Fold a write completing an edit into the newest entry whose value it replaces. */
+  recordFollowUp(batch: HistoryBatch): void {
+    const steps = batch.steps.filter((step) => step.kind === 'property');
+    const claims = (entry: MutableEntry, step: HistoryStep): boolean => {
+      const at = entry.index.get(stepKey(step));
+      const written = at === undefined ? undefined : entry.steps[at];
+      return (
+        step.kind === 'property' &&
+        written?.kind === 'property' &&
+        historyValuesEqual(written.after, step.before)
+      );
+    };
+    for (let at = this.undoStack.length - 1; at >= 0; at -= 1) {
+      const entry = this.undoStack[at]!;
+      if (!steps.some((step) => claims(entry, step))) continue;
+      this.appendSteps(entry, steps);
+      if (batch.retention) entry.retained.push(batch.retention);
+      return;
+    }
+    batch.retention?.release();
+  }
+
   /**
    * Record another writer's transaction (a peer, the server). Only consulted
    * while an atomic action is open: it re-bases the action's steps on what

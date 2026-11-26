@@ -128,6 +128,8 @@ export type HistoryTransactionKind =
   | 'foreign'
   /** A write of an action held until it lands (see `holdAction`). */
   | 'held'
+  /** A write completing an edit in history (see `addFollowUpOrigin`). */
+  | 'follow-up'
   | null;
 
 /** What history reads off one store transaction. */
@@ -153,6 +155,7 @@ export class Undo {
   /** Where history inverts its steps. */
   readonly target: HistoryTarget;
   private readonly trackedOrigins = new Set<unknown>();
+  private readonly followUpOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private readonly held = new Map<unknown, HeldHistoryAction>();
   /** Node id → how many holders keep it out of history. */
@@ -296,6 +299,11 @@ export class Undo {
     this.trackedOrigins.add(origin);
   }
 
+  /** Register an origin whose writes join the entry they follow up. */
+  addFollowUpOrigin(origin: unknown): void {
+    this.followUpOrigins.add(origin);
+  }
+
   /** Unregister a previously-added origin. */
   removeTrackedOrigin(origin: unknown): void {
     this.trackedOrigins.delete(origin);
@@ -322,6 +330,7 @@ export class Undo {
     const origin = transaction.origin;
     if (origin === this.history.origin) return 'history';
     if (this.held.has(origin)) return 'held';
+    if (this.followUpOrigins.has(origin)) return 'follow-up';
     if (
       this.trackedOrigins.has(origin) ||
       (!!origin &&
@@ -346,6 +355,12 @@ export class Undo {
     }
     if (kind === 'foreign') {
       this.history.recordForeign(batch);
+      return;
+    }
+    if (kind === 'follow-up') {
+      // Kept-out nodes stay out entirely: no edit can claim their changes.
+      const steps = batch.steps.filter((step) => !this.isExcluded(step.entity));
+      this.history.recordFollowUp({ ...batch, steps });
       return;
     }
     if (kind === 'held') {

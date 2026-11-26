@@ -302,7 +302,11 @@ drops the steps on those nodes, whoever writes them, so undo and redo can neithe
 them back nor bring them back. Their appearing and disappearing never enters history;
 their other changes do only when the same transaction changed other nodes, so that
 action undoes whole (a wrap that took one in). A held action's own writes are never
-dropped. `doc.writeOutsideHistory(fn)` writes as the user without an entry.
+dropped. `doc.writeOutsideHistory(fn)` writes as the user without an entry;
+`doc.writeFollowingUp(fn)` completes an edit already made (content moved back
+out of where it was put): its property changes join the newest entry that wrote
+a value they replace, so undoing that edit undoes both, and anything no entry
+wrote stays outside history.
 `addNodesOutsideHistory` (operations) composes the two; its removal moves anything not
 its own out first, keeping its place on the canvas.
 
@@ -396,7 +400,7 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 content will land, outside undo history, so undo while the import loads works on the
 user's own actions and never takes the frame away or brings one back (deleting it
 cancels the import). While it loads, a frame holds nobody else's content (whatever is
-put in it moves out at once, in place) and the content stays out of the user's history.
+put in it moves out at once, in place, as part of the edit that put it there) and the content stays out of the user's history.
 The content is a held action written hidden in slices; `reveal`
 puts each root in its frame's place as that action's one undo entry, and removes the
 frames outside history. One undo then takes the page back, one redo restores it, and

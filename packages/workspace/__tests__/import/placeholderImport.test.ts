@@ -454,6 +454,47 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it.each(['drop', 'draw'] as const)(
+    'undoes a %s into a loading frame, never the action before it',
+    async (how) => {
+      const { doc, page, graph } = await open();
+      const job = await begin(doc, page.id);
+      await place(job, slices());
+      const [first] = job.placeholderIds();
+      const note = createNode('rect', {
+        transform: { x: 150, y: 160, width: 20, height: 20 },
+      });
+      if (how === 'drop') await doc.atomic('Add', () => graph.addNode(note, null));
+      const other = createNode('rect', {
+        transform: { x: -400, y: 0, width: 20, height: 20 },
+      });
+      await doc.atomic('Other', () => graph.addNode(other, null));
+      const roots = [...graph.getChildIds(null)];
+      await doc.atomic(how === 'drop' ? 'Move into' : 'Draw', () => {
+        if (how === 'drop')
+          moveNodePreservingWorldPosition(graph, note.id, first!);
+        else graph.addNode(note, first!);
+      });
+      await Promise.resolve();
+      expect(graph.getNode(note.id)!.parentId).toBeNull();
+
+      await doc.undo.undoAsync();
+      // The drop or the drawing is what goes back; the action before stays.
+      expect(graph.getNode(other.id)).toBeDefined();
+      if (how === 'drop') {
+        expect([...graph.getChildIds(null)]).toEqual(roots);
+        expect(graph.getNode(note.id)!.components.transform).toMatchObject({
+          x: 150,
+          y: 160,
+        });
+      } else expect(graph.getNode(note.id)).toBeUndefined();
+      await doc.undo.redoAsync();
+      expect(graph.getNode(note.id)!.parentId).toBeNull();
+      expect(graph.getNode(other.id)).toBeDefined();
+      await doc.destroy();
+    },
+  );
+
   it.each([false, true])(
     'never brings back content the user deleted while it loaded (with another node: %s)',
     async (withOther) => {

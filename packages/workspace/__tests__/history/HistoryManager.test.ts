@@ -677,4 +677,49 @@ describe('HistoryManager (store-agnostic)', () => {
       expect(store.get(['pages', 'import', 'n0'], 'x')).toBe(UNRESOLVED);
     });
   });
+
+  describe('follow-up writes', () => {
+    const followUp = { kind: 'follow-up' };
+    const followed = () => {
+      const kit = setup();
+      kit.routes.set(followUp, (batch) => kit.manager.recordFollowUp(batch));
+      return kit;
+    };
+
+    it('join the edit they complete, so one undo takes both back', () => {
+      const { manager, store, now } = followed();
+      const other = ['nodes', 'b'];
+      store.write(user, () => {
+        store.create(node, { parent: 'page', x: 1 });
+        store.create(other);
+      });
+      manager.stopCapturing();
+      now.value += 10;
+      store.write(user, () => store.set(node, 'parent', 'frame'));
+      store.write(followUp, () => {
+        store.set(node, 'parent', 'page');
+        store.set(node, 'x', 5);
+      });
+      expect(manager.undoDepth).toBe(2);
+      manager.undo(store);
+      expect(store.get(node, 'parent')).toBe('page');
+      expect(store.get(node, 'x')).toBe(1);
+      // The edit before it stays.
+      expect(store.get(other, 'x')).toBe(ABSENT);
+      manager.redo(store);
+      expect(store.get(node, 'parent')).toBe('page');
+      expect(store.get(node, 'x')).toBe(5);
+    });
+
+    it('stay outside history when no edit made what they replace', () => {
+      const { manager, store, now, retentions } = followed();
+      store.write(user, () => store.create(node, { parent: 'page' }));
+      manager.stopCapturing();
+      now.value += 10;
+      store.write(remote, () => store.set(node, 'parent', 'frame'));
+      store.write(followUp, () => store.set(node, 'parent', 'page'));
+      expect(manager.undoEntries()[0]!.steps).toHaveLength(1);
+      expect(retentions.at(-1)!.released).toBe(1);
+    });
+  });
 });
