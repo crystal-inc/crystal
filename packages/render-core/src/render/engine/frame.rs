@@ -207,26 +207,32 @@ impl RenderState {
             })
     }
 
-    /// Whether the resources visible tiles paint have arrived, so baking them
-    /// now is final: no deferred snapshot, no outstanding image upload or
-    /// instance text, and no text on screen still waiting for its layout.
-    /// Text deferred off screen does not hold a reveal back.
-    fn reveal_resources_ready(&self, visible: TileRange, factor: f32) -> bool {
-        let needs = &self.resource_needs;
-        if needs.uploads_pending || needs.text.pending() || !(needs.complete || needs.failed) {
-            return false;
-        }
-        if self.deferred_bake_ids.iter().any(|id| !self.deferred_text_ids.contains(id)) {
-            return false;
-        }
+    /// Whether the resources the content of `visible` paints have arrived, so
+    /// baking those tiles now is final: no deferred snapshot, outstanding image
+    /// decode or upload, unfinished discovery or text it needs. What only
+    /// other tiles paint does not hold a reveal back.
+    fn reveal_resources_ready(&self, visible: TileRange, factor: f32, deferred_decodes: &[super::assets::DeferredDecode]) -> bool {
         let screen = crate::tiles::grid::TileGrid::index_range(
             &super::resource_needs::range_world(visible, factor),
         );
-        !self.deferred_text_ids.iter().any(|&id| {
+        let paints_here = |id: u32| {
             self.grid
                 .tiles_of(id)
                 .is_some_and(|tiles| !tiles.intersection(&screen).is_empty())
-        })
+        };
+        if self.deferred_text_ids.iter().any(|&id| paints_here(id)) {
+            return false;
+        }
+        let deferred_variants: std::collections::HashSet<u32> = self
+            .deferred_bake_ids
+            .iter()
+            .copied()
+            .filter(|id| !self.deferred_text_ids.contains(id))
+            .collect();
+        let mut owed = self.resource_needs.pending_uploads.clone();
+        owed.extend(deferred_decodes.iter().filter(|d| !d.animation_only).map(|d| d.asset_id));
+        self.resource_needs
+            .ready_for(paints_here, &owed, &deferred_variants, &self.text_override_layout)
     }
 
     /// Count the live programs on screen without repainting anything, and
@@ -1440,9 +1446,8 @@ impl RenderState {
         if state.reveal_hold.is_active() {
             let held = state.reveal_hold.range().intersection(&visible);
             let ready = effects_complete
-                && deferred_decodes.is_empty()
                 && state.visible_raster_ready(&pending, held, bake_vp.factor())
-                && state.reveal_resources_ready(held, bake_vp.factor());
+                && state.reveal_resources_ready(held, bake_vp.factor(), &deferred_decodes);
             state.reveal_hold.settle(ready, bake_vp.factor());
         }
         let presenting = state.scene_presentation.is_pending()

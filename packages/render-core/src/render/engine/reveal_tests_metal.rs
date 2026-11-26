@@ -327,3 +327,47 @@ fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
         }
     }
 }
+
+/// Frames a starved reveal of the eight squares is held before it shows.
+fn frames_held(state: &mut RenderState) -> u32 {
+    state.apply_edit_for_test(subtree(false), &[]);
+    settle(state);
+    state.apply_edit_for_test(vec![frame(true)], &[]);
+    assert!(state.reveal_hold.is_active());
+    let clock = StarvedClock(std::cell::Cell::new(0.));
+    for held in 1..=super::reveal_hold::MAX_HELD_FRAMES {
+        state.render(16., &clock);
+        if !state.reveal_hold.is_active() {
+            return held;
+        }
+    }
+    panic!("the hold must end within its allowance");
+}
+
+#[test]
+fn a_reveal_does_not_wait_for_resources_its_tiles_do_not_paint() {
+    let baseline = frames_held(&mut fixture());
+
+    // An image just past the right edge, inside the prefetch ring, whose
+    // upload the starved frames never reach.
+    let mut state = with_unuploaded_image(SIZE.0 as f32 + 100., 100.);
+    let held = frames_held(&mut state);
+    assert!(state.resource_needs.uploads_pending, "the ring image is still owed");
+    assert_eq!(held, baseline, "an upload off the held tiles does not delay the reveal");
+
+    let mut state = with_unuploaded_image(300., 300.);
+    let held = frames_held(&mut state);
+    assert_eq!(held, super::reveal_hold::MAX_HELD_FRAMES, "an upload on a held tile does");
+}
+
+fn with_unuploaded_image(x: f32, y: f32) -> RenderState {
+    let mut state = fixture();
+    let mut image = rect(60, 0, x, y, 0);
+    image.kind = Kind::Image;
+    image.fills.clear();
+    image.image = Some(crate::scene::paint_data::ImageRef { asset_id: 77, ..Default::default() });
+    state.pool.upsert(image);
+    state.register_asset_rgba(77, vec![220, 20, 80, 255], 1, 1);
+    tiles::reindex_grid(&mut state);
+    state
+}
