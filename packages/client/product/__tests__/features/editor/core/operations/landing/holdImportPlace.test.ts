@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createNode } from '@repo/engine/nodes';
+import type { SourceImportIR } from '@repo/engine/import';
+import type { LandingHandle, LandingPort } from '@repo/renderer';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { CanvasEngineResetPort } from '@/features/editor/core/engine/currentCanvasEngine';
+import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
+
+function ir(): SourceImportIR {
+  const node = createNode('frame', {
+    transform: { x: 0, y: 0, width: 400, height: 300 },
+  });
+  node.id = 'page';
+  node.name = 'page';
+  return {
+    pages: [
+      {
+        meta: { name: 'Imported' },
+        nodes: [node],
+        rootIds: ['page'],
+        imageNodeAssets: new Map(),
+      },
+    ],
+    assets: new Map(),
+    warnings: [],
+  };
+}
+
+/** A canvas that stages the landing but never renders the frame that readies it. */
+function frozenCanvas() {
+  const calls: string[] = [];
+  const handle = {
+    id: 1,
+    inert: false,
+    end: () => calls.push('end'),
+    cancel: () => calls.push('cancel'),
+    ready: new Promise<boolean>(() => {}),
+    release: () => calls.push('release'),
+    settled: new Promise(() => {}),
+    onProgress: () => () => {},
+  } as unknown as LandingHandle;
+  const landings = {
+    beginLanding: () => handle,
+  } as unknown as LandingPort;
+  const engine = { id: 'frozen', landings } as unknown as CanvasEngineResetPort;
+  return { engine, calls };
+}
+
+function stubPage(visibilityState: 'visible' | 'hidden') {
+  const target = new EventTarget();
+  const page = Object.assign(target, { visibilityState });
+  vi.stubGlobal('document', page);
+  return {
+    hide() {
+      page.visibilityState = 'hidden';
+      target.dispatchEvent(new Event('visibilitychange'));
+    },
+  };
+}
+
+const settles = (promise: Promise<unknown>) =>
+  Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
+  ]);
+
+async function hold(engine: CanvasEngineResetPort) {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const pageId = doc.getPages()[0]!.id;
+  const place = await holdImportPlace({
+    doc,
+    pageId,
+    label: 'Import web page',
+    frame: { x: 0, y: 0, width: 400, height: 300, name: 'example.com' },
+    engine,
+  });
+  return { doc, pageId, place };
+}
+
+describe('holdImportPlace', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reveals without the canvas when the page is hidden', async () => {
+    stubPage('hidden');
+    const { engine, calls } = frozenCanvas();
+    const { doc, pageId, place } = await hold(engine);
+    const shown = place.fill(ir());
+    expect(await settles(shown)).toBe(true);
+    const roots = [...((await shown) ?? new Map()).values()];
+    expect(roots).toHaveLength(1);
+    const graph = doc.getPage(pageId)!.sceneGraph;
+    expect(graph.getNode(roots[0]!)?.components.appearance.visible).toBe(true);
+    expect(calls).toContain('cancel');
+    expect(calls).toContain('release');
+  });
+
+  it('stops waiting for the canvas once the page is hidden', async () => {
+    const page = stubPage('visible');
+    const { engine } = frozenCanvas();
+    const { place } = await hold(engine);
+    const shown = place.fill(ir());
+    expect(await settles(shown)).toBe(false);
+    page.hide();
+    expect(await settles(shown)).toBe(true);
+  });
+});
