@@ -115,12 +115,13 @@ export async function importIntoNewFile<Prepared>(
   );
   runImportJob(
     workspaceId,
-    (signal, landed) =>
+    (signal, landed, hasLanded) =>
       reportImportFailure(signal, { source: spec.source }, (reached) =>
         fill(spec, deps.documents, ref, signal, {
           created,
           reached,
           wrote: landed,
+          hasLanded,
           assertAuthority: () => hostedScope?.assertActive(),
         }),
       ),
@@ -145,27 +146,33 @@ async function fill<Prepared>(
   signal: AbortSignal,
   attempt: {
     readonly created: readonly CreatedPage[];
-    reached(failure: FailureAt): void;
+    reached(failure: FailureAt | null): void;
     wrote(): void;
+    /** The content is in the file already: only save it and hand it out. */
+    readonly hasLanded: boolean;
     assertAuthority(): void;
   },
 ): Promise<void> {
   const { reached, assertAuthority } = attempt;
-  reached(() => 'open-failed');
+  reached(attempt.hasLanded ? null : () => 'open-failed');
   const opened = await documents.open(ref, signal);
-  let warnings: readonly ImportWarning[];
   let handedOff = false;
   try {
-    reached(spec.prepareFailure);
-    const prepared = await spec.prepare(signal);
-    signal.throwIfAborted();
-    reached(() => 'write-failed');
-    // Write only for an owner still allowed to.
-    assertAuthority();
-    warnings = await spec.write(opened.doc, prepared, signal, {
-      untouchedPages: untouchedPages(opened.doc, attempt.created),
-    });
-    attempt.wrote();
+    if (!attempt.hasLanded) {
+      reached(spec.prepareFailure);
+      const prepared = await spec.prepare(signal);
+      signal.throwIfAborted();
+      reached(() => 'write-failed');
+      // Write only for an owner still allowed to.
+      assertAuthority();
+      const warnings = await spec.write(opened.doc, prepared, signal, {
+        untouchedPages: untouchedPages(opened.doc, attempt.created),
+      });
+      attempt.wrote();
+      observeWarnings(spec.source, warnings);
+      // Saving what landed can fail; a retry saves it again, never rewrites it.
+      reached(null);
+    }
     signal.throwIfAborted();
     await opened.doc.flushPersistence();
     // The editor opens on the file next: keep it loaded until the editor holds it.
@@ -174,7 +181,6 @@ async function fill<Prepared>(
   } finally {
     if (!handedOff) await opened.close();
   }
-  observeWarnings(spec.source, warnings);
 }
 
 /**

@@ -16,15 +16,16 @@ export async function reportImportFailure<T>(
     /** Who captured a web page: Crystal's service, or this device. */
     readonly engine?: 'crystal' | 'device';
   },
-  attempt: (reached: (failure: FailureAt) => void) => Promise<T>,
+  /** `null`: a failure from here on is not the import's, so it is not reported. */
+  attempt: (reached: (failure: FailureAt | null) => void) => Promise<T>,
 ): Promise<T> {
-  let failure: FailureAt = () => 'unknown';
+  let failure: FailureAt | null = () => 'unknown';
   try {
     return await attempt((next) => {
       failure = next;
     });
   } catch (error) {
-    if (!signal.aborted)
+    if (!signal.aborted && failure)
       observeProduct({
         type: 'import.failed',
         source: report.source,

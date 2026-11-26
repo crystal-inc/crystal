@@ -44,8 +44,12 @@ const publish = (workspaceId: string, job: ImportJob | null) => {
 
 export function runImportJob(
   workspaceId: string,
-  /** `landed` marks the content in, so a retry only finishes. */
-  run: (signal: AbortSignal, landed: () => void) => Promise<void | 'abandoned'>,
+  /** `landed` marks the content in; a later attempt, told `hasLanded`, only finishes. */
+  run: (
+    signal: AbortSignal,
+    landed: () => void,
+    hasLanded: boolean,
+  ) => Promise<void | 'abandoned'>,
   owner: ImportJobOwner = {},
 ): ImportJobHandle {
   let controller: AbortController | null = null;
@@ -75,10 +79,7 @@ export function runImportJob(
     const landed = () => {
       contentLanded = true;
     };
-    (contentLanded
-      ? Promise.resolve()
-      : run(current.signal, landed)
-    ).then(
+    run(current.signal, landed, contentLanded).then(
       (outcome) => {
         if (ended || current.signal.aborted) return;
         // The user took the import away: nothing landed.

@@ -686,7 +686,8 @@ file is as it was created. Once anyone has changed it (an edit made before
 the job opened it, or before a retry) it writes `rebaseAlongside` instead,
 keeping whatever the file holds and dropping only the pages it was created
 with that are still empty and untouched; a write that landed is never
-repeated. What the
+repeated: when saving it then fails, the retry only saves the file again and
+hands it to the editor, and that failure is not an `import.failed`. What the
 workspace could not take is counted, not thrown: each `ApplyRejection` is an
 `Import` warning, and the fractional `x y w h` values the engine will round to
 whole pixels on write (types where `shouldWriteExactTransformByType` holds are
