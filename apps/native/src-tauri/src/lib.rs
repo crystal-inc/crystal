@@ -672,6 +672,7 @@ pub fn run() {
             browser::browser_close,
             browser::browser_set_picking,
             browser::browser_clear_selection,
+            browser::browser_element_at,
             browser::browser_set_picker_busy,
             browser::browser_resolve_host,
             browser::capture_session_open,
