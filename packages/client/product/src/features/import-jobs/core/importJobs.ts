@@ -7,8 +7,8 @@
  * An in-flight work registry, keyed by workspace id. A job lives until it
  * lands, is cancelled, its owner's lifetime ends (the account it ran for),
  * or its file is deleted; whichever comes first stops a running attempt.
- * The import counts as succeeded once its content has landed, and as
- * cancelled when the user took it away before it did.
+ * The import counts once: as succeeded once its content has landed, as failed
+ * when it ends after a failed attempt, and as cancelled when it ends otherwise.
  */
 import { observeProduct } from '@/features/product-analytics/core/observe';
 
@@ -53,18 +53,23 @@ export function runImportJob(
   let controller: AbortController | null = null;
   let ended = false;
   let contentLanded = false;
-  const end = () => {
+  let lastFailed = false;
+  // Each job is counted once, by how it ended.
+  const finish = (status: 'succeeded' | 'cancelled' | 'failed') => {
     if (ended) return;
     ended = true;
+    observeProduct({ type: 'output', kind: 'import', status });
     controller?.abort(new DOMException('Import cancelled', 'AbortError'));
     owner.signal?.removeEventListener('abort', end);
     stopWatching?.();
     if (jobs.has(workspaceId)) publish(workspaceId, null);
   };
+  const end = () => finish(lastFailed ? 'failed' : 'cancelled');
   const attempt = () => {
     if (ended) return;
     const current = new AbortController();
     controller = current;
+    lastFailed = false;
     publish(workspaceId, { status: 'importing', holdsFile: false });
     const hold = () => {
       if (!ended && controller === current && !current.signal.aborted)
@@ -80,13 +85,12 @@ export function runImportJob(
       (outcome) => {
         if (ended || current.signal.aborted) return;
         // The user took the import away: nothing landed.
-        const status = outcome === 'abandoned' ? 'cancelled' : 'succeeded';
-        observeProduct({ type: 'output', kind: 'import', status });
-        end();
+        finish(outcome === 'abandoned' ? 'cancelled' : 'succeeded');
       },
       (error: unknown) => {
         if (ended || current.signal.aborted) return;
         console.error('Import failed:', error);
+        lastFailed = true;
         publish(workspaceId, { status: 'failed', retry: attempt });
       },
     );
