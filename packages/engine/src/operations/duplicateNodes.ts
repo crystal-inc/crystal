@@ -82,7 +82,7 @@ export type DuplicateForestApplyResult =
 
 /** A forest being written into a graph, one batch per slice. */
 export interface DuplicateForestWriter {
-  /** The result roots, as `materialize` answers them. */
+  /** The result roots written so far and still in the graph. */
   readonly rootIds: readonly string[];
   /**
    * Write the next nodes, in insertion order, as one batch: one, then more
@@ -362,10 +362,16 @@ export class PreparedDuplicateForest {
     this.materialized = true;
     let next = 0;
     const gone = new Set<string>();
+    const resultIds = this.resultIds();
+    const written = new Set<string>();
     return {
       ok: true,
       writer: {
-        rootIds: this.resultIds(),
+        get rootIds() {
+          return resultIds.filter(
+            (id) => written.has(id) && graph.getNode(id) !== undefined,
+          );
+        },
         writeSlice: (more) => {
           if (next >= placed.length) return false;
           // A parent removed between slices takes its copies with it, not orphans.
@@ -386,6 +392,7 @@ export class PreparedDuplicateForest {
               }
               graph.addNode(node, node.parentId, placement.get(node.id)?.index);
               present.add(node.id);
+              written.add(node.id);
             } while (more() && next < placed.length);
           });
           return next < placed.length;

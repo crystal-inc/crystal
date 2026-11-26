@@ -116,6 +116,8 @@ describe('duplicate forest written in slices', () => {
     }
     const copies = forest.nodeIds.filter((id) => graph.getNode(id));
     expect(copies).toEqual([]);
+    // Nothing left to select: no copied root is reported.
+    expect(started.writer.rootIds).toEqual([]);
     expect(graph.getRootIds()).toEqual([
       'f1',
       'loose0',
@@ -123,6 +125,19 @@ describe('duplicate forest written in slices', () => {
       'loose2',
       'loose3',
     ]);
+  });
+
+  it('reports only the copied roots that landed when a destination goes between slices', () => {
+    const graph = seed();
+    const forest = prepared(graph, ['f0r0', 'loose0']);
+    const started = forest.beginMaterialize(graph, new Map());
+    if (!started.ok) throw new Error(started.error.kind);
+    const [inFrame, loose] = forest.roots.map((root) => root.resultId);
+    // A peer removes the destination of the first copy before it is written.
+    graph.removeNode('f0');
+    while (started.writer.writeSlice(() => false));
+    expect(graph.getNode(inFrame!)).toBeUndefined();
+    expect(started.writer.rootIds).toEqual([loose]);
   });
 
   it('is consumed by beginning: a second write is refused', () => {
