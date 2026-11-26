@@ -6,23 +6,24 @@ import {
 import { RotateCw } from '@repo/ui-kit/icons';
 import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { subscribeWebImportJobs, webImportJob } from '../core/webImportJobs';
+import { importJob, subscribeImportJobs } from '../core/importJobs';
 
 /**
- * A website import into the open file that failed, shown on its canvas with a
- * retry. While it runs, its frame's skeleton on the canvas says so.
+ * An import into the open file that failed, shown on its canvas with a retry.
+ * While it runs, the canvas says so (a web page's frame skeleton) or the file
+ * waits on its loading surface.
  */
-export function WebImportNotice() {
+export function ImportJobNotice() {
   const doc = useWorkspaceDoc();
-  return <WebImportToast key={doc.id} workspaceId={doc.id} />;
+  return <ImportJobToast key={doc.id} workspaceId={doc.id} />;
 }
 
-function WebImportToast({ workspaceId }: { workspaceId: string }) {
+function ImportJobToast({ workspaceId }: { workspaceId: string }) {
   useMountEffect(() => {
-    const id = `web-import:${workspaceId}`;
+    const id = `import:${workspaceId}`;
     let shown: ToastHandle | null = null;
     const show = () => {
-      const job = webImportJob(workspaceId);
+      const job = importJob(workspaceId);
       if (!job || job.status === 'importing') {
         shown?.dismiss();
         shown = null;
@@ -50,7 +51,7 @@ function WebImportToast({ workspaceId }: { workspaceId: string }) {
       show();
     };
     show();
-    const stopJobs = subscribeWebImportJobs(show);
+    const stopJobs = subscribeImportJobs(show);
     const stopCanvas = subscribeCanvasToasters(replace);
     return () => {
       stopJobs();

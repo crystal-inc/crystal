@@ -1,7 +1,8 @@
 /**
- * Web imports that fill a file after it opened. A file is created and shown at
- * once; its page is captured meanwhile and lands when ready, even after the
- * user left the file. A failed import keeps the file and can be retried.
+ * Imports that fill a file after it was created. The file is created and
+ * shown at once; its content is prepared meanwhile and lands when ready, even
+ * after the user left the file. A failed import keeps the file and can be
+ * retried.
  *
  * An in-flight work registry, keyed by workspace id. A job lives until it
  * lands, is cancelled, its owner's lifetime ends (the account it ran for),
@@ -9,35 +10,41 @@
  */
 import type { WorkspaceCatalog, WorkspaceId } from '@repo/workspace';
 
-export type WebImportJob =
-  | { readonly status: 'importing' }
+export type ImportJob =
+  | {
+      readonly status: 'importing';
+      /** The file's route shows its loading surface until the content is in. */
+      readonly holdsFile: boolean;
+    }
   | { readonly status: 'failed'; retry(): void };
 
-export interface WebImportJobOwner {
+export interface ImportJobOwner {
   /** Ends with what the job ran for: the account's services, a hosted scope. */
   readonly signal?: AbortSignal;
   /** Where the file is listed; the job goes once the file is deleted. */
   readonly catalog?: Pick<WorkspaceCatalog, 'getWorkspace' | 'subscribe'>;
+  /** Whether the file waits on its loading surface while an attempt runs. */
+  readonly holdsFile?: boolean;
 }
 
-export interface WebImportJobHandle {
+export interface ImportJobHandle {
   /** Stop the job: a running attempt is aborted and nothing is kept. */
   cancel(): void;
 }
 
-const jobs = new Map<string, WebImportJob>();
+const jobs = new Map<string, ImportJob>();
 const listeners = new Set<() => void>();
-const publish = (workspaceId: string, job: WebImportJob | null) => {
+const publish = (workspaceId: string, job: ImportJob | null) => {
   if (job) jobs.set(workspaceId, job);
   else jobs.delete(workspaceId);
   for (const listener of listeners) listener();
 };
 
-export function runWebImportJob(
+export function runImportJob(
   workspaceId: string,
   run: (signal: AbortSignal) => Promise<void>,
-  owner: WebImportJobOwner = {},
-): WebImportJobHandle {
+  owner: ImportJobOwner = {},
+): ImportJobHandle {
   let controller: AbortController | null = null;
   let ended = false;
   const end = () => {
@@ -52,7 +59,10 @@ export function runWebImportJob(
     if (ended) return;
     const current = new AbortController();
     controller = current;
-    publish(workspaceId, { status: 'importing' });
+    publish(workspaceId, {
+      status: 'importing',
+      holdsFile: owner.holdsFile ?? false,
+    });
     run(current.signal).then(
       () => {
         if (ended || current.signal.aborted) return;
@@ -60,7 +70,7 @@ export function runWebImportJob(
       },
       (error: unknown) => {
         if (ended || current.signal.aborted) return;
-        console.error('Web import failed:', error);
+        console.error('Import failed:', error);
         publish(workspaceId, { status: 'failed', retry: attempt });
       },
     );
@@ -79,11 +89,11 @@ export function runWebImportJob(
   return { cancel: end };
 }
 
-export function webImportJob(workspaceId: string): WebImportJob | undefined {
+export function importJob(workspaceId: string): ImportJob | undefined {
   return jobs.get(workspaceId);
 }
 
-export function subscribeWebImportJobs(listener: () => void): () => void {
+export function subscribeImportJobs(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }

@@ -9,9 +9,9 @@ import {
   normalizeImportUrl,
   UnresolvablePageError,
 } from '@/features/web-import/core/importWebPage';
-import { webImportJob } from '@/features/web-import/core/webImportJobs';
+import { importJob } from '@/features/import-jobs/core/importJobs';
 import type { CapturedPageSource } from '@/features/web-import/background/convertCapturedPage';
-import { fakeDocuments } from '../_fakeDocuments';
+import { fakeDocuments } from '../../import-jobs/_fakeDocuments';
 import { sampleTree } from '@repo/workspace/web-import/testing';
 import {
   createFakeWorkspaceCatalog,
@@ -72,7 +72,7 @@ const fill = {
 /** Until the background capture has filled the file (or failed). */
 const settled = (workspaceId: string) =>
   vi.waitFor(() => {
-    expect(webImportJob(workspaceId)?.status).not.toBe('importing');
+    expect(importJob(workspaceId)?.status).not.toBe('importing');
   });
 
 /** Imports land in a project like any other workspace. */
@@ -95,7 +95,7 @@ describe('importWebPage', () => {
     expect(typeof workspaceId).toBe('string');
     expect(workspaceId.length).toBeGreaterThan(0);
     await settled(workspaceId);
-    expect(webImportJob(workspaceId)).toBeUndefined();
+    expect(importJob(workspaceId)).toBeUndefined();
 
     // Re-open the workspace the way the editor does on navigation — the import
     // released its own handle; the pool coalesces this re-acquire. The forest
@@ -209,13 +209,13 @@ describe('importWebPage', () => {
       render,
     });
     await settled(workspaceId);
-    const failed = webImportJob(workspaceId);
+    const failed = importJob(workspaceId);
     expect(failed?.status).toBe('failed');
     expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
 
     if (failed?.status === 'failed') failed.retry();
     await settled(workspaceId);
-    expect(webImportJob(workspaceId)).toBeUndefined();
+    expect(importJob(workspaceId)).toBeUndefined();
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
       expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeGreaterThan(
@@ -256,7 +256,7 @@ describe('importWebPage', () => {
       });
       expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
       await settled(result.workspaceId);
-      expect(webImportJob(result.workspaceId)).toBeUndefined();
+      expect(importJob(result.workspaceId)).toBeUndefined();
     }
   });
 
@@ -306,7 +306,7 @@ describe('importWebPage', () => {
       lookupHost: async () => 'unknown',
     });
     await settled(workspaceId);
-    expect(webImportJob(workspaceId)?.status).toBe('failed');
+    expect(importJob(workspaceId)?.status).toBe('failed');
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
       expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(0);
@@ -484,10 +484,10 @@ describe('a background web import that is given up', () => {
     // is listed: only the warm doc is released.
     result.dispose();
     expect(held.signal!.aborted).toBe(false);
-    expect(webImportJob(result.workspaceId)?.status).toBe('importing');
+    expect(importJob(result.workspaceId)?.status).toBe('importing');
     held.finish!(captureResult(sampleTree));
     await settled(result.workspaceId);
-    expect(webImportJob(result.workspaceId)).toBeUndefined();
+    expect(importJob(result.workspaceId)).toBeUndefined();
     expect(await rootCount(result.workspaceId)).toBeGreaterThan(0);
   });
 
@@ -525,7 +525,7 @@ describe('a background web import that is given up', () => {
       render: async () => captureResult(sampleTree),
     });
     await vi.waitFor(() => expect(landing).toBe(true));
-    await vi.waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+    await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
     // Give a write that kept going the time to land.
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(await rootCount(workspaceId)).toBe(0);
@@ -555,13 +555,13 @@ describe('a background web import that is given up', () => {
       },
     });
     await settled(failed.workspaceId);
-    expect(webImportJob(failed.workspaceId)?.status).toBe('failed');
+    expect(importJob(failed.workspaceId)?.status).toBe('failed');
     await vi.waitFor(() => expect(held.signal).toBeDefined());
 
     lifetime.abort();
     expect(held.signal!.aborted).toBe(true);
-    expect(webImportJob(running.workspaceId)).toBeUndefined();
-    expect(webImportJob(failed.workspaceId)).toBeUndefined();
+    expect(importJob(running.workspaceId)).toBeUndefined();
+    expect(importJob(failed.workspaceId)).toBeUndefined();
   });
 
   it('is dropped when its file is deleted', async () => {
@@ -580,12 +580,12 @@ describe('a background web import that is given up', () => {
       },
     });
     await settled(workspaceId);
-    expect(webImportJob(workspaceId)?.status).toBe('failed');
+    expect(importJob(workspaceId)?.status).toBe('failed');
 
     const row = fake.workspaces.find((w) => w.id === workspaceId)!;
     row.trashedAt = 2;
     changed();
-    await vi.waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+    await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
   });
 });
 
@@ -620,7 +620,7 @@ it('a held hosted capture writes nothing once its hosted authority retired', asy
     fixture.runtime.scope.destroy();
     held.finish!(captureResult(sampleTree));
     await vi.waitFor(async () => expect(await rootCount(id)).toBe(0));
-    expect(webImportJob(id)).toBeUndefined();
+    expect(importJob(id)).toBeUndefined();
     result.dispose();
   } finally {
     fixture.destroy();

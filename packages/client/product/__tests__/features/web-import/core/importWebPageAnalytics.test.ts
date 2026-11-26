@@ -4,10 +4,10 @@ import { AnalyticsDataSchema } from '@repo/api-contracts';
 import { sampleTree } from '@repo/workspace/web-import/testing';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { importWebPage } from '@/features/web-import/core/importWebPage';
-import { webImportJob } from '@/features/web-import/core/webImportJobs';
+import { importJob } from '@/features/import-jobs/core/importJobs';
 import { NativeCaptureError } from '@/features/web-import/api/nativeCapture';
 import type { CapturedPageSource } from '@/features/web-import/background/convertCapturedPage';
-import { fakeDocuments } from '../_fakeDocuments';
+import { fakeDocuments } from '../../import-jobs/_fakeDocuments';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -52,9 +52,7 @@ async function failedImport(
     location,
     ...(deps.render ? { render: deps.render } : {}),
   });
-  await vi.waitFor(() =>
-    expect(webImportJob(workspaceId)?.status).toBe('failed'),
-  );
+  await vi.waitFor(() => expect(importJob(workspaceId)?.status).toBe('failed'));
   return workspaceId;
 }
 
@@ -138,9 +136,9 @@ describe('a failed web import', () => {
     const workspaceId = await failedImport({ render });
     expectOneReport({ code: 'capture-failed', engine: 'device' });
 
-    const failed = webImportJob(workspaceId);
+    const failed = importJob(workspaceId);
     if (failed?.status === 'failed') failed.retry();
-    await vi.waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+    await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
     expect(failures()).toHaveLength(1);
   });
 });
@@ -156,6 +154,6 @@ it('a web import that lands reports no failure', async () => {
       capture: { layerTree: sampleTree, warnings: [] },
     }),
   });
-  await vi.waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+  await vi.waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
   expect(failures()).toEqual([]);
 });
