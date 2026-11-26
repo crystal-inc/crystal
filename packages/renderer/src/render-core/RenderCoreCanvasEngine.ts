@@ -1240,6 +1240,11 @@ export class RenderCoreCanvasEngine {
    *          (a scene that can't drain in `maxFrames` is itself a finding).
    */
   public settleToFull(maxFrames: number = SETTLE_MAX_FRAMES): boolean {
+    return this.settle(maxFrames, () => this.graphBinding.completeLandings());
+  }
+
+  /** `settleToFull`, completing the landings `completeLandings` brings in. */
+  private settle(maxFrames: number, completeLandings: () => void): boolean {
     if (!this.core || !this.graphBinding.isReady() || !this.context)
       return false;
     // A lost context can never paint — report not-drained without spinning.
@@ -1250,7 +1255,7 @@ export class RenderCoreCanvasEngine {
       // A settled frame shows the whole page: staged arrivals reach the systems
       // before the wire, then a page still streaming in is finished.
       this.bindLiveGraph();
-      this.graphBinding.completeLandings();
+      completeLandings();
       const pass = this.settleSystemsPass();
       this.graphBinding.completeSceneStream();
       const { code } = this.pushAndRender(now, pass?.changed, pass?.dirty);
@@ -1446,8 +1451,9 @@ export class RenderCoreCanvasEngine {
     if (!core) return null;
     if (this.exportChannel) return this.exportChannel;
     const idResolver = (id: string) => {
-      // Landings settle as `settleToFull` does; a held one costs no frame.
-      if (this.graphBinding.hasCompletableLandings()) this.settleToFull(1);
+      // Only the node's own landing settles here; prepare settles the rest.
+      if (this.graphBinding.hasCompletableLandingHolding(id))
+        this.settle(1, () => this.graphBinding.completeLandingHolding(id));
       else this.graphBinding.completeSceneStream();
       return this.graphBinding.resolvedExportNode(id);
     };

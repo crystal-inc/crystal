@@ -429,9 +429,17 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (done.length > 0) this.release(new Set(done), null, 'revealed');
   }
 
-  /** Whether `completeAll` would bring a landing in now. */
-  hasCompletable(): boolean {
-    return this.landings.some(isCompletable);
+  /** `completeAll` for the landing staging `id` alone, if it is completable. */
+  completeHolding(id: string): void {
+    const landing = this.memberOf.get(id);
+    if (landing !== undefined && isCompletable(landing))
+      this.release(new Set([landing]), null, 'revealed');
+  }
+
+  /** Whether `completeHolding(id)` would bring a landing in now. */
+  hasCompletableHolding(id: string): boolean {
+    const landing = this.memberOf.get(id);
+    return landing !== undefined && isCompletable(landing);
   }
 
   /** The bound graph changed: whatever was staged belongs to another view. */

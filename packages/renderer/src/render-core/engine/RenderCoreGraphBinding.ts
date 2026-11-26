@@ -750,9 +750,14 @@ export class RenderCoreGraphBinding {
     return this.staging.hasLandings();
   }
 
-  /** Whether completing landings would bring one in now. */
-  hasCompletableLandings(): boolean {
-    return this.staging.hasCompletable();
+  /** Complete the landing staging `id`, if its writer is done. */
+  completeLandingHolding(id: string): void {
+    this.staging.completeHolding(id);
+  }
+
+  /** Whether the landing staging `id` would come in now. */
+  hasCompletableLandingHolding(id: string): boolean {
+    return this.staging.hasCompletableHolding(id);
   }
 
   /** The export's wire id; none while a landing keeps the node off the canvas. */
