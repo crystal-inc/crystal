@@ -529,13 +529,16 @@ export class ChromeProducer {
             presence: EVALUATED_SCENE_PRESENCE,
             worldTransformCache: chromeTransformCache,
           });
-    const stagedSelection =
+    // Corner knobs have one target: hidden while that target is staged.
+    const stagedCornerTarget =
       staging !== undefined &&
       staging.stagedRoots().length > 0 &&
-      [...preparedSelection.selectedIds].some((id) => staging.isStaged(id));
-    const heldSelection = stagedSelection
-      ? null
-      : preparedSelection.selectionChrome;
+      [...sceneSelection.targets.values()].some((target) =>
+        staging.isStaged(
+          target.kind === 'node' ? target.nodeId : target.instanceId,
+        ),
+      );
+    const heldSelection = preparedSelection.selectionChrome;
     const selection =
       heldSelection !== null || destination !== null
         ? {
@@ -603,7 +606,7 @@ export class ChromeProducer {
     // concrete collector also reads for itself.
     const readOnly = !ctx.state.isEditable();
     const cornerHandlesHiddenOutright =
-      readOnly || stagedSelection || selectionVisibility?.cornerRadius === false;
+      readOnly || stagedCornerTarget || selectionVisibility?.cornerRadius === false;
     const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&
