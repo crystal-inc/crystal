@@ -1575,7 +1575,7 @@ it.each(['picker', 'conversion'] as const)(
   },
 );
 
-it('I2 closing the page during an admitted server create suppresses its late outcome and navigation', async () => {
+it('I2 closing the page during an admitted server create keeps the file without navigating', async () => {
   vi.stubGlobal('File', NodeFile);
   const { useCrystalImport } =
     await import('@/features/crystal-file/useCrystalImport');
@@ -1631,9 +1631,10 @@ it('I2 closing the page during an admitted server create suppresses its late out
   expect(
     f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
   ).toHaveLength(1);
+  // The created file finishes setting up: closing the page abandons no file.
   expect(
     f.calls.filter((c) => c.path === 'catalog/workspaces/get'),
-  ).toHaveLength(0);
+  ).not.toHaveLength(0);
   expect(
     screen.queryByText('File created, but setup did not finish.'),
   ).toBeNull();
@@ -1647,7 +1648,7 @@ it.each([
   [1, 'identity', 'supersede'],
   [1, 'open', 'supersede'],
 ] as const)(
-  'I2 local/cap1 %s delayed %s cannot register after %s',
+  'I2 local/cap1 %s delayed %s still registers after %s, without opening',
   async (version, stage, _ending) => {
     vi.stubGlobal('File', NodeFile);
     const { useCrystalImport } =
@@ -1680,7 +1681,6 @@ it.each([
     let oldFinished!: Promise<void>;
     let currentFinished!: Promise<void>;
     let release!: () => void;
-    let obsoleteDatabase: string | undefined;
     function Harness() {
       const importer = useCrystalImport(
         { kind: 'draft', userId: fakeUserId },
@@ -1724,10 +1724,6 @@ it.each([
     else {
       const open = WorkspaceDoc.open;
       vi.spyOn(WorkspaceDoc, 'open').mockImplementationOnce(async (...args) => {
-        obsoleteDatabase = workspaceDbName(
-          args[0].workspaceId,
-          args[0].cacheKey,
-        );
         await new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -1747,26 +1743,22 @@ it.each([
         await currentFinished;
       });
       expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
+      const current = f.fake.workspaces[0]!.id;
       await act(async () => {
         release();
         await oldFinished;
       });
-      expect(f.fake.workspaces.map((w) => w.name)).toEqual(['Current']);
-      expect(f.fake.catalog.createWorkspace).toHaveBeenCalledTimes(1);
-      expect(navigate).toHaveBeenCalledTimes(1);
+      // The earlier file is created and listed, and keeps importing there.
+      expect(f.fake.workspaces.map((w) => w.name).sort()).toEqual([
+        'Current',
+        'Obsolete',
+      ]);
+      expect(f.fake.catalog.createWorkspace).toHaveBeenCalledTimes(2);
       expect(f.calls).toHaveLength(0);
       expect(window.location.pathname).toBe('/');
-      if (obsoleteDatabase)
-        expect(
-          (await indexedDB.databases()).some(
-            (db) => db.name === obsoleteDatabase,
-          ),
-        ).toBe(false);
       // The current file opens at once: no step to accept it.
       expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
-      expect(navigate).toHaveBeenCalledExactlyOnceWith(
-        f.fake.workspaces[0]!.id,
-      );
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(current);
     } finally {
       f.view.unmount();
       for (const workspace of f.fake.workspaces) {
