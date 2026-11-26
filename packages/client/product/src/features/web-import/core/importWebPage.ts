@@ -23,6 +23,7 @@ import type { WorkspaceDocumentService } from '@/features/workspace-runtime/type
 import type { PageHostLookup } from '@/platform';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
 import { runImportJob } from '@/features/import-jobs/core/importJobs';
+import { watchFileRemoval } from '@/features/import-jobs/core/watchFileRemoval';
 import {
   reportImportFailure,
   type FailureAt,
@@ -216,7 +217,12 @@ export async function importWebPage(
       ),
     {
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
-      catalog: deps.catalog,
+      watchRemoval: watchFileRemoval({
+        workspaceId,
+        catalog: deps.catalog,
+        location: deps.location,
+        committed,
+      }),
     },
   );
   // Warnings are not shown for a web import; they go to analytics only.

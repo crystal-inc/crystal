@@ -39,6 +39,8 @@ export interface HostedCatalogRuntime {
   /** Team creation is unavailable unless the server explicitly enables it. */
   teamsEnabled?: boolean;
   links: ReturnType<typeof createResourceLinkContext>;
+  /** The actor's catalog event feed, shared with its catalog. */
+  subscribeEvents?: (listener: HostedCatalogEventListener) => () => void;
 }
 
 const openActorCatalogEvents = (
@@ -426,7 +428,21 @@ export async function openHostedWorkspaceCatalog(
       };
     } else throw new Error('Unsupported hosted catalog capability.');
     scope.assertActive();
-    return { catalog, runtime: { api, scope, version, links, teamsEnabled } };
+    return {
+      catalog,
+      runtime: {
+        api,
+        scope,
+        version,
+        links,
+        teamsEnabled,
+        subscribeEvents: (listener) =>
+          subscribeHostedCatalogEvents(
+            { ...input, signal: scope.signal },
+            listener,
+          ),
+      },
+    };
   } catch (error) {
     scope.destroy();
     await catalog?.destroy();

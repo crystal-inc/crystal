@@ -9,7 +9,6 @@
  * or its file is deleted; whichever comes first stops a running attempt.
  * The import counts as succeeded once its content has landed.
  */
-import type { WorkspaceCatalog, WorkspaceId } from '@repo/workspace';
 import { observeProduct } from '@/features/product-analytics/core/observe';
 
 export type ImportJob =
@@ -23,8 +22,8 @@ export type ImportJob =
 export interface ImportJobOwner {
   /** Ends with what the job ran for: the account's services, a hosted scope. */
   readonly signal?: AbortSignal;
-  /** Where the file is listed; the job goes once the file is deleted. */
-  readonly catalog?: Pick<WorkspaceCatalog, 'getWorkspace' | 'subscribe'>;
+  /** Calls `removed` once the file is deleted (`watchFileRemoval`); the job then goes. */
+  readonly watchRemoval?: (removed: () => void) => () => void;
 }
 
 export interface ImportJobHandle {
@@ -53,7 +52,7 @@ export function runImportJob(
     ended = true;
     controller?.abort(new DOMException('Import cancelled', 'AbortError'));
     owner.signal?.removeEventListener('abort', end);
-    stopCatalog?.();
+    stopWatching?.();
     if (jobs.has(workspaceId)) publish(workspaceId, null);
   };
   const attempt = () => {
@@ -78,14 +77,7 @@ export function runImportJob(
       },
     );
   };
-  const stopCatalog = owner.catalog?.subscribe(() => {
-    owner.catalog!.getWorkspace(workspaceId as WorkspaceId).then(
-      (workspace) => {
-        if (!workspace || workspace.trashedAt !== null) end();
-      },
-      () => {},
-    );
-  });
+  const stopWatching = owner.watchRemoval?.(end);
   owner.signal?.addEventListener('abort', end, { once: true });
   if (owner.signal?.aborted) end();
   else attempt();
