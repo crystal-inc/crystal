@@ -667,6 +667,78 @@ mod metal_tests {
         .ok()
     }
 
+    struct QosProbeTarget {
+        observes: bool,
+        qos: Arc<std::sync::atomic::AtomicU32>,
+    }
+
+    impl FrameTarget for QosProbeTarget {
+        fn observes_display(&self) -> bool {
+            self.observes
+        }
+
+        fn initialize_renderer(&mut self, _state: &mut RenderState) {
+            extern "C" {
+                fn qos_class_self() -> u32;
+            }
+            // SAFETY: reads the calling thread's own class.
+            self.qos
+                .store(unsafe { qos_class_self() }, Ordering::SeqCst);
+        }
+
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
+            ctx.flush_and_submit();
+            FramePresentOutcome::Presented
+        }
+    }
+
+    fn render_thread_qos(observes: bool) -> Option<u32> {
+        metal::offscreen_pair(64, 64)?;
+        let qos = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let probe = Arc::clone(&qos);
+        let host = RenderHost::spawn(
+            move || {
+                let (ctx, screen) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE)?;
+                Some(BuiltTarget {
+                    ctx,
+                    screen,
+                    target: Box::new(QosProbeTarget {
+                        observes,
+                        qos: probe,
+                    }),
+                    resize: Box::new(metal::offscreen_surface),
+                })
+            },
+            HostConfig {
+                viewport: viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+                budget: None,
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .ok()?;
+        drop(host);
+        Some(qos.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn only_a_host_drawing_on_screen_runs_at_user_interactive() {
+        let (Some(on_screen), Some(detached)) = (render_thread_qos(true), render_thread_qos(false))
+        else {
+            eprintln!("only_a_host_drawing_on_screen_runs_at_user_interactive: no Metal device");
+            return;
+        };
+        assert_eq!(
+            on_screen, 0x21,
+            "a host presenting to the display is user-interactive"
+        );
+        assert_ne!(detached, 0x21, "a detached host keeps the spawning default");
+    }
+
     #[test]
     fn text_reads_prepare_their_node_before_any_surface_exists() {
         use crate::testing::export_fixture::{FONT_BYTES, FONT_ID};
