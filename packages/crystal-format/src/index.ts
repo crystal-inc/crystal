@@ -45,6 +45,7 @@ export { type CrystalPatch, type CrystalPatchOp, opNodeId } from './diff/patch';
 export { isWithinScope, writeScopeAllows, type ParentLookup, type TokenSetWriteGrant, type TokenWriteScope } from './diff/writeScope';
 export { diff } from './diff/diff';
 export { rebaseOntoFreshDocument } from './diff/rebaseOntoFreshDocument';
+export { rebaseAlongside } from './diff/rebaseAlongside';
 export { applyPatchToModel } from './diff/applyToModel';
 export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';
 export type { CrystalWorkspace, CrystalWorkspacePage, WritableCrystalWorkspace } from './scene/CrystalWorkspace';

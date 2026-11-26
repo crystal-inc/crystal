@@ -4,6 +4,7 @@ import {
   applyPatch,
   fromWorkspace,
   MAX_CONTAINER_BYTES,
+  rebaseAlongside,
   rebaseOntoFreshDocument,
 } from '@repo/crystal-format';
 import type { ImportWarning } from '@repo/engine/import';
@@ -81,10 +82,11 @@ function crystalFileImport(
       error instanceof CrystalImportError
         ? 'invalid-page'
         : 'conversion-failed',
-    write: async (doc, prepared, signal) => {
+    write: async (doc, prepared, signal, { fresh }) => {
       const warnings: ImportWarning[] = [];
       const rounded = roundedGeometryWarning(prepared.roundedGeometry);
       if (rounded) warnings.push(rounded);
+      // Images are content-addressed: a retry re-adds the same keys, nothing more.
       const missing = applyAssetRestore(doc, prepared, prepared.assets);
       for (const key of missing) {
         warnings.push({
@@ -94,8 +96,11 @@ function crystalFileImport(
       }
       const result = await applyPatch(
         doc,
-        // The new workspace holds only its default page.
-        rebaseOntoFreshDocument(prepared.patchFromEmpty, fromWorkspace(doc)),
+        // A new workspace holds only its default page; a retry keeps what the file holds.
+        (fresh ? rebaseOntoFreshDocument : rebaseAlongside)(
+          prepared.patchFromEmpty,
+          fromWorkspace(doc),
+        ),
         {
           label: 'Import .crystal',
           authority: { kind: 'user' },

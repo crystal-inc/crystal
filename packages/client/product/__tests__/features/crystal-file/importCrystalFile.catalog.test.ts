@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
+import { createTestNode } from '@repo/engine/testing';
 import {
   emptyDocument,
   MAX_CONTAINER_BYTES,
@@ -487,6 +488,50 @@ describe('importCrystalFile', () => {
     const doc = await WorkspaceDoc.open({ workspaceId: 'job-1' });
     expect(doc.getPages()[0]!.sceneGraph.getNode('hero')?.name).toBe('Hero');
     await doc.destroy();
+    result.dispose();
+  });
+
+  it('a retry after the file was changed adds the design alongside, removing nothing', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let opens = 0;
+    const documents = {
+      ...fakeDocuments,
+      open: (ref: { workspaceId: string }, signal: AbortSignal) =>
+        ++opens === 1
+          ? Promise.reject(new Error('offline'))
+          : fakeDocuments.open(ref as never, signal),
+    } as typeof fakeDocuments;
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.crystal'),
+      { ...deps(), documents, generateId: () => 'job-retry' },
+    );
+    created.add(result.workspaceId);
+    await vi.waitFor(() =>
+      expect(importJob('job-retry')?.status).toBe('failed'),
+    );
+    const edited = await WorkspaceDoc.open({ workspaceId: 'job-retry' });
+    const scratch = edited.addPage('Scratch');
+    await edited.atomic('user edit', () => {
+      edited
+        .getPages()[0]!
+        .sceneGraph.addNode(
+          { ...createTestNode('rect'), id: 'mine', name: 'Mine' },
+          null,
+        );
+    });
+    const failed = importJob('job-retry');
+    if (failed?.status === 'failed') failed.retry();
+    await vi.waitFor(() => expect(importJob('job-retry')).toBeUndefined());
+    const pages = edited.getPages();
+    expect(pages.map((page) => page.id)).toContain(scratch);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('mine')?.name === 'Mine'),
+    ).toBe(true);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('hero')?.name === 'Hero'),
+    ).toBe(true);
+    await edited.destroy();
+    errors.mockRestore();
     result.dispose();
   });
 
