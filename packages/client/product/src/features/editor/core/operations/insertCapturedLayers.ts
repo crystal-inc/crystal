@@ -24,11 +24,15 @@ export const INSERT_FROM_BROWSER_LABEL = 'Insert from browser';
  * once wherever the frame is by then; then it is selected, if its page is
  * still the one shown. Validation runs before any write. Resolves to the
  * inserted root ids (none when the user removed the frame meanwhile). A large IR is validated in frame-sized turns.
+ * `signal` gives the held place up, as deleting its frame does.
  */
 export async function insertCapturedLayers(
   session: CanvasSession,
   ir: SourceImportIR,
+  options: { readonly signal?: AbortSignal } = {},
 ): Promise<readonly string[]> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const validation = await runStepsInSlices(
     validateSourceIRSteps(ir),
     LANDING_WRITE_SLICES,
@@ -56,8 +60,17 @@ export async function insertCapturedLayers(
       name: root?.name ?? 'Page',
     },
   });
-  zoomToNodes(doc, held.placeholderIds(), session.binding.state);
-  const shown = await held.fill(ir);
+  const giveUp = () => held.cancel();
+  signal?.addEventListener('abort', giveUp, { once: true });
+  if (signal?.aborted) giveUp();
+  let shown: Awaited<ReturnType<typeof held.fill>>;
+  try {
+    zoomToNodes(doc, held.placeholderIds(), session.binding.state);
+    shown = await held.fill(ir);
+  } finally {
+    signal?.removeEventListener('abort', giveUp);
+  }
+  if (!shown) signal?.throwIfAborted();
   // Only the declared roots are selected, never a definition beside them.
   const landed = new Set(shown?.values() ?? []);
   const rootIds = page.rootIds.filter(

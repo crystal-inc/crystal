@@ -247,6 +247,15 @@ step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
 canvas clipboard for an ordinary paste. Only the native host provides
 `capturePage` today.
 
+The device agent places pages the same way, through its `browser` tool's
+`place_on_canvas` action (`core/browser/placeBrowserPageOnCanvas`): a `url`
+(an open tab showing it answers from its kept capture, else a fresh hidden
+load) or a `viewId`, and optionally one `element` — the first match of a CSS
+`selector`, or the element the picker would pick at a `point` of that tab's
+viewport (`BrowserSession.elementAt`, native `browser_element_at`). It lands
+exactly as Insert does and answers only the canvas `pageId` and the placed
+`rootIds`, so the agent never reads a page to rebuild it.
+
 `web-import/api/captureClient.createWebLayersCaptureRequest` owns API capture
 format and viewport defaults for both authenticated scoped requests and the
 default client: format 2, 1440 × 900 and the shared display density policy.

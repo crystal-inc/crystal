@@ -11,6 +11,9 @@ import { assertWorkspaceCanEdit } from '@/features/editor/core/workspace/workspa
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
+import { placeBrowserPageOnCanvas } from '@/features/editor/core/browser/placeBrowserPageOnCanvas';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
+import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { BrowserView } from './BrowserView';
 
@@ -41,6 +44,23 @@ export function useBrowserTool(document: WorkspaceDoc) {
         getFocusedViewId: () => editor.space.getFocusedViewId(),
       },
       assertAccess,
+      // The page lands on this workspace's main canvas, exactly as Insert page lands it.
+      placeOnCanvas: ({ state, capturer, element }, signal) =>
+        placeBrowserPageOnCanvas(
+          () => {
+            const session = mainCanvasSession.read()?.session;
+            return session?.document === document ? session : null;
+          },
+          { state, capturer: capturer ?? browserHost },
+          element?.kind === 'selection' ? 'selection' : 'page',
+          // An element lays out at its tab's pane, else at the Insert page viewport.
+          capturer?.pane() ?? {
+            ...INSERT_PAGE_VIEWPORT,
+            pixelRatio: window.devicePixelRatio || 1,
+          },
+          signal,
+          element?.kind === 'selector' ? element.selector : undefined,
+        ),
       create: (url, viewId, paneId) =>
         createBrowserContent(
           browserHost,

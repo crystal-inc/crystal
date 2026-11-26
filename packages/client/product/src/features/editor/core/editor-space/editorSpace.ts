@@ -28,6 +28,14 @@ export interface EditorViewDescriptor<
 
 export type EditorCommand = 'undo' | 'redo';
 
+/** A Browser tab's capture source, with the pane size its element captures lay out at. */
+export type BrowserTabCapturer = Pick<
+  import('@/platform/BrowserHost').BrowserHost,
+  'capturePage'
+> & {
+  pane(): { width: number; height: number; pixelRatio: number };
+};
+
 export interface EditorContentAdapter {
   readonly descriptor: EditorViewDescriptor;
   readonly signal: AbortSignal;
@@ -38,6 +46,8 @@ export interface EditorContentAdapter {
     readonly codeProject?: { readonly id: string; readonly name: string };
     getSnapshot(): import('@/platform/BrowserHost').BrowserState;
     getSession(): import('@/platform/BrowserHost').BrowserSession | null;
+    /** Captures this tab's page from its prewarmed work while its view is mounted. */
+    getCapturer?(): BrowserTabCapturer | null;
     ensureSession?(): void;
     refreshPreview?(
       document: import('@/platform/BrowserHost').BrowserHtmlDocument,
