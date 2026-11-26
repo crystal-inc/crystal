@@ -35,7 +35,9 @@ remains a connection failure rather than creating files the editor cannot access
 `WorkspaceDoc`; its view adapters isolate page, pointer, selection and live-edit
 sessions. The authenticated document socket negotiates v3 collaboration while
 v2 retains its document-only protocol. Cursor frames are coalesced; immutable
-document updates continue through the existing durable queue.
+document updates continue through the existing durable queue. While an atomic
+action holds the document's outbound updates, each one is frozen in that queue as
+it is written and removed once the merged update that sends them is durable.
 
 Explicit authored preview producers publish sparse scene patches. Private
 LocalScene owners and canvas preferences remain local. A gesture can span

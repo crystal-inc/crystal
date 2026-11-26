@@ -348,6 +348,8 @@ export interface WorkspaceRealtimeClientOptions {
     input: LargeUpdateInput,
     receipt: LargeUpdateReceipt,
   ) => Promise<void>;
+  /** Remove a frozen update a durable replacement now carries. */
+  readonly discardRealtimeUpdate?: (input: LargeUpdateInput) => Promise<void>;
   readonly enqueueLargeUpdate?: (
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
@@ -417,6 +419,8 @@ type HeldUpdate = Readonly<{
   update: Uint8Array;
   generation: number | null;
   association: CollaborationGestureAssociation | null;
+  /** Its durable copy until the update that sends it is durable. */
+  frozen: LargeUpdateInput | null;
 }>;
 
 function sameAssociation(
@@ -1022,6 +1026,7 @@ export function createWorkspaceRealtimeClient(
     // `'inspected'`: merged held updates whose transactions each passed.
     transaction?: Y.Transaction | 'inspected',
     catchUp?: CatchUpBasis,
+    onDurable?: () => void,
   ): string => {
     const protection: RawWorkspaceUpdateProtectionResultV1 =
       transaction === 'inspected'
@@ -1085,6 +1090,7 @@ export function createWorkspaceRealtimeClient(
       void frozen
         .then(() => {
           item.durable.ready = true;
+          onDurable?.();
           if (!disposed) pump();
         })
         .catch((error) => {
@@ -2274,12 +2280,14 @@ export function createWorkspaceRealtimeClient(
         const protection = inspectLocalWorkspaceTransaction(transaction);
         if (!protection.ok)
           throw new DocumentUpdateRejectedError('local', protection.code);
+        const generation = options.head.store.getSnapshot().generation;
         heldUpdates.push({
           update: update.slice(),
-          generation: options.head.store.getSnapshot().generation,
+          generation,
           association: gestureOrigin
             ? collaboration.resolveQueuedAssociation(origin)
             : null,
+          frozen: freezeHeldUpdate(update, generation),
         });
         return;
       }
@@ -2297,6 +2305,39 @@ export function createWorkspaceRealtimeClient(
       catchUpOwed = true;
       failProtocol(error);
     }
+  };
+
+  /** A held update's durable copy, so a crash before release keeps it. */
+  const freezeHeldUpdate = (
+    update: Uint8Array,
+    generation: number | null,
+  ): LargeUpdateInput | null => {
+    if (!options.freezeRealtimeUpdate || generation === null) return null;
+    const input: LargeUpdateInput = {
+      workspaceId: documentId,
+      generation,
+      updateId: createUpdateId(),
+      bytes: update.slice(),
+    };
+    options.freezeRealtimeUpdate(input).catch((error: unknown) => {
+      if (disposed) return;
+      catchUpOwed = true;
+      failProtocol(error);
+    });
+    return input;
+  };
+
+  /** The held copies `entries` replace, once their replacement is durable. */
+  const discardHeldCopies = (entries: readonly HeldUpdate[]) => () => {
+    for (const { frozen } of entries)
+      if (frozen)
+        options.discardRealtimeUpdate?.(frozen).catch((error: unknown) =>
+          // Kept, it is sent again after a crash; the server holds it already.
+          devTrace('workspace.realtime-held-discard-failed', () => ({
+            documentId,
+            error: error instanceof Error ? error.message : String(error),
+          })),
+        );
   };
 
   /**
@@ -2341,6 +2382,8 @@ export function createWorkspaceRealtimeClient(
         'back',
         entries[0]!.generation,
         'inspected',
+        undefined,
+        discardHeldCopies(entries),
       );
       let association: CollaborationGestureAssociation | null = null;
       for (const entry of entries)

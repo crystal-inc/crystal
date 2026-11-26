@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { sha256 } from '@repo/shared';
 import { createNode } from '@repo/engine/nodes';
@@ -6,6 +6,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   createWorkspaceRealtimeClient,
+  type WorkspaceRealtimeClientOptions,
   type WorkspaceRealtimeSocket,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
@@ -77,7 +78,13 @@ async function openDoc(): Promise<WorkspaceDoc> {
   return doc;
 }
 
-async function connect(doc: WorkspaceDoc) {
+async function connect(
+  doc: WorkspaceDoc,
+  durable: Pick<
+    WorkspaceRealtimeClientOptions,
+    'freezeRealtimeUpdate' | 'discardRealtimeUpdate'
+  > = {},
+) {
   const socket = new FakeSocket();
   const head = createWorkspaceHeadController(doc.id);
   let ordinal = 0;
@@ -89,6 +96,7 @@ async function connect(doc: WorkspaceDoc) {
     webSocketFactory: () => socket,
     createUpdateId: () => `update-local-${++ordinal}`,
     scheduleReconnect: () => () => undefined,
+    ...durable,
   });
   const started = client.start();
   socket.open();
@@ -128,6 +136,23 @@ function addRect(doc: WorkspaceDoc, id: string): void {
     ...createNode('rect', { transform: { x: 10, y: 10 } }),
     id,
   });
+}
+
+/** A durable outbox: what a crash leaves to send, by update id. */
+function durableOutbox() {
+  const records = new Map<string, Uint8Array>();
+  return {
+    records,
+    freezeRealtimeUpdate: async (input: {
+      updateId: string;
+      bytes: Uint8Array;
+    }) => {
+      records.set(input.updateId, input.bytes.slice());
+    },
+    discardRealtimeUpdate: async (input: { updateId: string }) => {
+      records.delete(input.updateId);
+    },
+  };
 }
 
 function nodeIds(doc: WorkspaceDoc): string[] {
@@ -260,6 +285,45 @@ describe('realtime publication of a held atomic action', () => {
     expect(Y.encodeStateVector(peer.ydoc)).toEqual(
       Y.encodeStateVector(doc.ydoc),
     );
+  });
+
+  it('keeps every held update durable until its merged update is', async () => {
+    const doc = await openDoc();
+    const outbox = durableOutbox();
+    const { socket } = await connect(doc, outbox);
+    const local = captureLocalUpdates(doc);
+
+    await doc.atomic('Insert page', async () => {
+      for (const id of ['chunk-1', 'chunk-2']) {
+        await doc.atomic('Insert chunk', () => addRect(doc, id));
+        await nextFrame();
+        // A crash now loses nothing: what was written is in the outbox.
+        expect([...outbox.records.values()]).toEqual(local);
+      }
+    });
+
+    await vi.waitFor(() => expect(socket.updateFrames()).toHaveLength(1));
+    const frame = socket.updateFrames()[0]!;
+    expect(fromBase64(frame.update)).toEqual(Y.mergeUpdates(local));
+    // The merged update replaced the held ones in the outbox.
+    await vi.waitFor(() =>
+      expect([...outbox.records.keys()]).toEqual([frame.updateId]),
+    );
+  });
+
+  it('leaves held updates durable when the client is disposed mid-action', async () => {
+    const doc = await openDoc();
+    const outbox = durableOutbox();
+    const { socket, client } = await connect(doc, outbox);
+    const local = captureLocalUpdates(doc);
+
+    await doc.atomic('Insert page', async () => {
+      await doc.atomic('Insert chunk', () => addRect(doc, 'chunk-1'));
+      await client.dispose();
+    });
+
+    expect(socket.updateFrames()).toHaveLength(0);
+    expect([...outbox.records.values()]).toEqual(local);
   });
 
   it('drops a held action when the client is disposed mid-action', async () => {
