@@ -690,4 +690,21 @@ describe('placeholder import', () => {
     expect(order.indexOf('page')).toBeLessThan(order.indexOf(over.id));
     await doc.destroy();
   });
+
+  it('removes its frame from the page it was moved to', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [frame] = job.placeholderIds();
+    const other = doc.getPage(doc.addPage('Other'))!;
+    // A cross-page move, as an agent patch writes it: built there, removed here.
+    await doc.atomic('Move to page', () => {
+      other.sceneGraph.addNode({ ...graph.getNode(frame!)! }, null);
+      graph.removeNode(frame!);
+    });
+    expect(job.abandoned()).toBe(true);
+    job.cancel();
+    expect(other.sceneGraph.getNode(frame!)).toBeUndefined();
+    expect(graph.getAllNodes().size).toBe(0);
+    await doc.destroy();
+  });
 });
