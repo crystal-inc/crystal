@@ -187,6 +187,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         return () => this.progressListeners.delete(listener);
       },
       current: () => this.landings.map((landing) => this.progress(landing)),
+      revision: () => this._revision,
     };
   }
 
