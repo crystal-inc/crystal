@@ -214,6 +214,33 @@ pub async fn browser_set_picker_busy(
         Err("Embedded browsing is available on macOS".into())
     }
 }
+/// What the element picker would pick at a viewport point of the guest's current document, as
+/// JSON; `"null"` when nothing pickable is there. Bounded to 2 s.
+#[tauri::command]
+pub async fn browser_element_at(
+    webview: tauri::Webview,
+    id: String,
+    x: f64,
+    y: f64,
+) -> Result<String, String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let (send, receive) = tokio::sync::oneshot::channel();
+        on_main(webview.app_handle(), move || macos::element_at(&id, x, y, send)).await?;
+        return match tokio::time::timeout(std::time::Duration::from_secs(2), receive).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Err("Browser session is closed".into()),
+            Err(_) => Err("Element lookup timed out".into()),
+        };
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (id, x, y);
+        Err("Embedded browsing is available on macOS".into())
+    }
+}
 #[tauri::command]
 pub async fn browser_clear_selection(webview: tauri::Webview, id: String) -> Result<(), String> {
     trusted_caller(&webview)?;
