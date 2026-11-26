@@ -346,13 +346,27 @@ it('gives a collapsed story its distance back when its states cannot be kept', a
     return evaluate(fn, arg);
   };
   const result = await capturePage(host, { viewport });
+  // The page is not captured again: the budget would be spent the same way.
+  expect(extractions).toBe(2);
   expect(result.layerTree.root.rect.height).toBe(3000);
+  const top = (node: WebImportLayerNode, text: string): number | undefined => {
+    if (node.kind === 'text' && node.text.characters === text) return 0;
+    for (const child of node.kind === 'frame' ? node.children : []) {
+      const y = top(child, text);
+      if (y !== undefined) return child.rect.y + y;
+    }
+    return undefined;
+  };
+  expect(top(result.layerTree.root, 'Normal continuation')).toBe(2400);
   expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
-  const scene = nodes(result.layerTree.root).find(
-    (node) => node.interaction?.scrollScene,
-  )?.interaction?.scrollScene;
-  expect(scene).toBeDefined();
-  expect(scene!.activeEnd - scene!.start).toBe(1800);
+  expect(
+    nodes(result.layerTree.root).some((node) => node.interaction?.scrollScene),
+  ).toBe(false);
+  expect(
+    result.warnings.some(
+      (warning) => warning.code === 'CAPTURE_LIMIT_EXCEEDED',
+    ),
+  ).toBe(true);
   expect(
     await page.evaluate(() => ({
       y: scrollY,

@@ -34,6 +34,7 @@ import {
 import { assertCapturePixelBudget } from './pipeline/pixel-budget';
 import { preparePageForCapture } from './pipeline/prepare-page';
 import { resolveCaptureRoot } from './pipeline/resolve-root';
+import { restoreScrollTravel } from './pipeline/restore-scroll-travel';
 
 /**
  * The one capture step sequence, for any host: pixel budget → start from the top → prepare the
@@ -329,6 +330,34 @@ async function captureContent(
       const dropped = [...collapsed.removed.keys()].filter(
         (key) => !scenes.has(key),
       );
+      const restored = dropped.reduce(
+        (sum, key) => sum + collapsed!.removed.get(key)!,
+        0,
+      );
+      // A dropped story's distance goes back into the tree, without capturing the page again.
+      if (
+        dropped.length &&
+        height === collapsed.height &&
+        extraction.layerTree.root.rect.height === height &&
+        (!clampsPage || height + restored <= limits.maxPageHeight) &&
+        dropped.every((key) =>
+          restoreScrollTravel(
+            extraction.layerTree.root,
+            key,
+            collapsed!.removed.get(key)!,
+          ),
+        )
+      ) {
+        height += restored;
+        collapsed = {
+          removed: new Map(
+            [...collapsed.removed].filter(([key]) => !dropped.includes(key)),
+          ),
+          total: collapsed.total - restored,
+          height: collapsed.height + restored,
+        };
+        dropped.length = 0;
+      }
       if (!dropped.length) {
         markCollapsedStories(extraction, collapsed);
         break;

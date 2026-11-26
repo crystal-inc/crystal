@@ -25,8 +25,12 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   (`activeEnd − start`, 0 when all of it went); its states are captured with the
   track restored, and the source page gets every style back. A collapsed story
   that ends without states (its owner not extracted as a frame, a state budget
-  spent) gets its distance back: the page is measured again collapsing only the
-  stories that kept theirs, and none if another one is lost.
+  spent) gets its distance back in the extracted tree, as the browser lays it
+  out with the track restored: what follows moves down and what holds or spans
+  it grows, without capturing the page again. Only when that cannot be done
+  exactly (a box spanning it paints an image or is turned, a fixed layer would
+  move, the page would pass the cap) is the page measured again collapsing only
+  the stories that kept theirs, and none if another one is lost.
   Launching, navigating, screenshots and network policy stay with the host.
   `assertCapturePixelBudget` is exported so a host can refuse an over-budget
   viewport before it launches a browser.
