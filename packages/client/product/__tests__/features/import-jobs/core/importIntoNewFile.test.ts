@@ -15,7 +15,11 @@ import {
   fakeTeamId,
 } from '../../workspace-catalog/_fakeCatalog';
 
-const tracked = vi.hoisted(() => [] as { type?: string }[]);
+const tracked = vi.hoisted(() => [] as { type?: string; status?: string }[]);
+const succeeded = () =>
+  tracked.filter(
+    (data) => data.type === 'output' && data.status === 'succeeded',
+  );
 vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
   canCollectProduct: () => true,
   trackProduct: (data: { type?: string }) => tracked.push(data),
@@ -109,11 +113,14 @@ describe('importIntoNewFile', () => {
       }),
     );
 
+    // An open file is not yet an import that succeeded.
+    expect(succeeded()).toEqual([]);
     release('Hero');
     await vi.waitFor(() =>
       expect(importJob(result.workspaceId)).toBeUndefined(),
     );
     expect(await frameName(result.workspaceId)).toBe('Hero');
+    expect(succeeded()).toHaveLength(1);
     // Warnings are counted, never shown.
     expect(tracked).toContainEqual(
       expect.objectContaining({
@@ -192,6 +199,7 @@ describe('importIntoNewFile', () => {
     expect(AnalyticsDataSchema.parse(failures[0])).toEqual(failures[0]);
     expect(JSON.stringify(failures)).not.toContain('secret');
 
+    expect(succeeded()).toEqual([]);
     const failed = importJob(result.workspaceId);
     if (failed?.status === 'failed') failed.retry();
     expect(importJob(result.workspaceId)).toMatchObject({
@@ -202,6 +210,7 @@ describe('importIntoNewFile', () => {
     );
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(await frameName(result.workspaceId)).toBe('Hero');
+    expect(succeeded()).toHaveLength(1);
     expect(
       tracked.filter((data) => data.type === 'import.failed'),
     ).toHaveLength(1);

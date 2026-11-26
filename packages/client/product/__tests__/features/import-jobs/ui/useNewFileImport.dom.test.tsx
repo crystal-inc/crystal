@@ -115,8 +115,9 @@ it.each([
     expect(onImported.mock.calls).toEqual([['b.fig']]);
     // The earlier file is listed and keeps importing; only its warm doc goes.
     expect(disposed).toEqual(['a.fig']);
+    // Each file's job reports its own outcome once its content lands.
     expect(
-      mocks.tracked.filter((data) => data.status === 'cancelled'),
+      mocks.tracked.filter((data) => data.type === 'output'),
     ).toEqual([]);
   },
 );

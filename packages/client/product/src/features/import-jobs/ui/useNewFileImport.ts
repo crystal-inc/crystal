@@ -28,7 +28,8 @@ export interface NewFileImporter {
 /**
  * The gesture that starts a file import (`importIntoNewFile`) and nothing
  * after it: the new file opens at once and the job shows its progress and
- * failure there. A failure before the file opens is a toast. A gesture
+ * failure there (and counts its success, `runImportJob`). A failure before
+ * the file opens is a toast. A gesture
  * outlives the page that started it: an earlier file keeps importing and
  * stays in its project when a later one is opened instead.
  */
@@ -139,7 +140,6 @@ export function useNewFileImport({
     // A later file is opened instead; this one stays listed and keeps importing.
     if (!shown(attempt)) {
       result.dispose();
-      observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
       return;
     }
     try {
@@ -157,7 +157,6 @@ export function useNewFileImport({
       result.dispose();
       throw error;
     }
-    observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
   };
   const start = async (choose: () => Promise<File | null>) => {
     const attempt = begin();

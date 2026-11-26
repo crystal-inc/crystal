@@ -7,8 +7,10 @@
  * An in-flight work registry, keyed by workspace id. A job lives until it
  * lands, is cancelled, its owner's lifetime ends (the account it ran for),
  * or its file is deleted; whichever comes first stops a running attempt.
+ * The import counts as succeeded once its content has landed.
  */
 import type { WorkspaceCatalog, WorkspaceId } from '@repo/workspace';
+import { observeProduct } from '@/features/product-analytics/core/observe';
 
 export type ImportJob =
   | {
@@ -66,6 +68,7 @@ export function runImportJob(
     run(current.signal, hold).then(
       () => {
         if (ended || current.signal.aborted) return;
+        observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
         end();
       },
       (error: unknown) => {

@@ -89,6 +89,8 @@ export interface ImportWebPageResult {
   workspaceId: string;
   /** Always empty: the page arrives later, and its warnings go to analytics. */
   warnings: readonly never[];
+  /** The page lands in its import job, which counts the success. */
+  filledByJob: true;
   /** Release the held warm doc if the user ABANDONS the import (cancel/close
    *  without opening the workspace). Skip it when navigating — the editor's open
    *  releases via the handoff claim. Idempotent. */
@@ -221,6 +223,7 @@ export async function importWebPage(
   return {
     workspaceId,
     warnings: [],
+    filledByJob: true,
     // The file exists and is listed: releasing the warm doc leaves its job
     // running. The job ends with its owner or its file (`runImportJob`).
     dispose,
