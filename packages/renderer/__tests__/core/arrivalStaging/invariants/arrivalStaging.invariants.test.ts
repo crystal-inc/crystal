@@ -234,6 +234,7 @@ describe('arrival staging', () => {
         ? harness.staging.beginLanding({ pageId: 'page' })
         : null;
       const arrivals = addForestV2(graph, arrival, parentId);
+      scope?.claim(arrivals);
       for (let frame = 0; frame < editsPerFrame.length + 1; frame += 1) {
         if (scope && frame >= endAfter) {
           scope.end();
@@ -281,6 +282,7 @@ describe('arrival staging', () => {
         holdReveal: true,
       });
       const arrivals = addForestV2(graph, arrival, null);
+      scope.claim(arrivals);
       harness.frame();
       scope.end();
       let ready: boolean | null = null;

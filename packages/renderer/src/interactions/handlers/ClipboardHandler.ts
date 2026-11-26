@@ -547,6 +547,7 @@ export class ClipboardHandler extends BaseInputHandler {
             { ...this.context, state },
             prepared.items,
             paste,
+            (rootIds) => landing?.claim(rootIds),
           );
           if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
         });

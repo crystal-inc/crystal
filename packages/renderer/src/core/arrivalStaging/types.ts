@@ -50,6 +50,8 @@ export interface LandingHandle {
   readonly id: number;
   /** No canvas shows the page: nothing is staged, the content shows as written. */
   readonly inert: boolean;
+  /** Roots this writer adds: only they, and what lands under them, are staged. */
+  claim(rootIds: Iterable<string>): void;
   /** The writer is done; the content shows once the renderer prepared it. */
   end(): void;
   /** Stop staging: whatever already arrived shows now. */
@@ -68,8 +70,8 @@ export interface LandingHandle {
 /** The product-facing port, published by the engine like `sceneReveal`. */
 export interface LandingPort {
   /**
-   * Open a scope: every new node that lands on `pageId` while it is open is
-   * staged together and revealed once, after `end()`.
+   * Open a scope: every root the writer claims that lands on `pageId` while it
+   * is open is staged together and revealed once, after `end()`.
    */
   beginLanding(options: BeginLandingOptions): LandingHandle;
   /** Whether a node exists in the document but is not on the canvas yet. */

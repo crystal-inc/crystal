@@ -77,6 +77,7 @@ export async function holdImportPlace(target: {
           label: target.label,
           holdReveal: true,
         });
+        landing?.claim(job.contentRootIds());
         const staged = landing !== undefined && !landing.inert;
         try {
           await job.write(LANDING_WRITE_SLICES, { hidden: !staged });

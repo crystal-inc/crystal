@@ -29,9 +29,11 @@ function ir(): SourceImportIR {
 /** A canvas that stages the landing but never renders the frame that readies it. */
 function frozenCanvas() {
   const calls: string[] = [];
+  const claimed: string[] = [];
   const handle = {
     id: 1,
     inert: false,
+    claim: (ids: Iterable<string>) => claimed.push(...ids),
     end: () => calls.push('end'),
     cancel: () => calls.push('cancel'),
     ready: new Promise<boolean>(() => {}),
@@ -43,7 +45,7 @@ function frozenCanvas() {
     beginLanding: () => handle,
   } as unknown as LandingPort;
   const engine = { id: 'frozen', landings } as unknown as CanvasEngineResetPort;
-  return { engine, calls };
+  return { engine, calls, claimed };
 }
 
 function stubPage(visibilityState: 'visible' | 'hidden') {
@@ -98,6 +100,16 @@ describe('holdImportPlace', () => {
     // The canvas keeps staging: it reveals the prepared content once it renders again.
     expect(calls).not.toContain('cancel');
     expect(calls).toContain('release');
+  });
+
+  it('claims only the content roots for the canvas landing', async () => {
+    stubPage('hidden');
+    const { engine, claimed } = frozenCanvas();
+    const { place } = await hold(engine);
+    const placeholders = place.placeholderIds();
+    const shown = await place.fill(ir());
+    expect(claimed).toEqual([...(shown ?? new Map()).values()]);
+    expect(claimed.some((id) => placeholders.includes(id))).toBe(false);
   });
 
   it('stops waiting for the canvas once the page is hidden', async () => {
