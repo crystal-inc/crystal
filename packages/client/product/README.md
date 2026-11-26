@@ -219,6 +219,8 @@ workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
 crystal-file          — .crystal export and import
 web-import            — the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
+import-jobs           — imports that fill a file after it opened: the job registry,
+                        the loading-surface gate, the failure toast and its retry
 canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
@@ -631,19 +633,39 @@ dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` �
 application document service, verify hosted export access, and drain the
 native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
-an ID. Import (`Import .crystal` on the dashboard, or a
-web drop on the workspace list) refuses a file over `MAX_CONTAINER_BYTES`
-before reading it. In the background it runs `unpack` and a strict `parse`,
-refuses a design with no pages, plans the absent images
-(`planAssetRestore`) and diffs the design from an empty document, so a
-refused file creates no workspace and the editor never holds the parsed
-design; it then populates a NEW workspace with `applyAssetRestore` and one
-`applyPatch(rebaseOntoFreshDocument(patch, fromWorkspace(doc)))`. What the workspace could not
-take is reported, not thrown: each `ApplyRejection` becomes an `Import`
-warning, and a rounding report counts the fractional `x y w h` values the
-engine will round to whole pixels on write (types where
-`shouldWriteExactTransformByType` holds are exempt) as one `Geometry` warning.
-Both surface through the shared `ImportWarningsSummary`.
+an ID.
+
+**Importing a file into a new one.** `.fig` and `.crystal` (the Import menu, or
+a `.crystal` dropped on a file list) import as a web page does
+(`features/import-jobs`): a file over the format's size limit is refused
+before anything exists; otherwise the new file is created empty and opened at
+once, and a job (`importJobs`) reads the input in the background and writes it
+in, while the file's route shows its ordinary loading surface
+(`ImportJobGate`) until the content is in. There is no canvas placeholder and
+no warnings step: warnings are counted (`import.warning`), never shown. A
+failure keeps the file, opens it, and shows only the `Import failed` toast with
+its retry (`ImportJobNotice`), which runs the import again with the same input
+held in memory; the reason goes to `import.failed` as a closed code with the
+format as its source. A refused design (unreadable, no pages) is such a
+failure: like a page the capture could not load, it is known only once the
+input is read, after the file exists. The job ends with the account, the
+hosted scope or the file's deletion (`importIntoNewFile`).
+
+`.crystal` reading runs `unpack` and a strict `parse` in the background,
+refuses a design with no pages, plans the absent images (`planAssetRestore`)
+and diffs the design from an empty document; the job writes it with
+`applyAssetRestore` and one
+`applyPatch(rebaseOntoFreshDocument(patch, fromWorkspace(doc)))`. What the
+workspace could not take is counted, not thrown: each `ApplyRejection` is an
+`Import` warning, and the fractional `x y w h` values the engine will round to
+whole pixels on write (types where `shouldWriteExactTransformByType` holds are
+exempt) are one `Geometry` warning. Duplicate and the prepared benchmarks copy
+through `createWorkspaceFromCrystalFile` instead: the container is read first,
+so a refused one creates nothing, and the file is handed out complete.
+
+`.penpot` keeps its own flow: the archive is converted before the file is
+created, and an import with warnings shows the `ImportWarningsSummary` with
+**Dismiss** / **Open file**.
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls
@@ -682,7 +704,8 @@ The importers use it:
   checked against the layer-tree contract, converted to the source IR and,
   for a browser capture, renamed and validated there.
 - **`.fig`** (`figma-import/convert-fig-file`): parse, tree, component
-  library and conversion. The size limit is checked before the file is read.
+  library and conversion. The size limit is checked before the file is
+  created.
 - **`.crystal`** (`crystal-file/prepare-import`): see File exchange.
 - **`.penpot`** (`penpot-import/parse-penpot-file`): the archive parse only;
   the conversion measures text with a DOM canvas and stays on the editor's
