@@ -1,5 +1,4 @@
 import * as Y from 'yjs';
-import { createCacheScope } from '@repo/shared';
 import { activeTransaction } from '../crdt/yjsTransactions';
 import {
   hydrateTextFragment,
@@ -184,54 +183,75 @@ function initialEntry(json: TextDocJson, clientID?: number): Uint8Array {
   return seedBody(json, clientID).entry;
 }
 
-function seedBody(
-  json: TextDocJson,
-  clientID?: number,
-): { readonly doc: Y.Doc; readonly entry: Uint8Array } {
+type Seed = { readonly doc: Y.Doc; readonly entry: Uint8Array };
+
+function seedBody(json: TextDocJson, clientID?: number): Seed {
   const doc = new Y.Doc({ gc: false, guid: `text-body-seed-${++bodyGuid}` });
   if (clientID !== undefined) doc.clientID = clientID;
   hydrateTextFragment(doc.getXmlFragment(TEXT_BODY_FRAGMENT), json);
   return { doc, entry: Y.encodeStateAsUpdate(doc) };
 }
 
-/** Entry bytes of the seed documents kept at once (see {@link seededBodies}). */
+/** Estimated heap bytes of the seeds kept at once (see {@link seedCost}). */
 export const MAX_SEEDED_BODY_BYTES = 4 * 1024 * 1024;
+
+/** A seed's heap estimate: ~6 KiB measured per document, plus its entry, text and structs (≤4× the entry). */
+export function seedCost(entryBytes: number): number {
+  return 8 * 1024 + 4 * entryBytes;
+}
+
+/** Holds no seed and no carrier, so the keeping order retains nothing. */
+type SeedSlot = {
+  readonly carrier: WeakRef<TextBodyCarrier>;
+  readonly cost: number;
+};
 
 /**
  * The document a new carrier's one entry was encoded from: exactly the body
  * a store would rebuild from that entry, so its first read takes it instead
  * of integrating the entry again (a large paste or import reads every text
- * body it wrote). Owner: this module; taken by the first read. Capacity:
- * {@link MAX_SEEDED_BODY_BYTES} of entries, the oldest seed dropped first (its
- * first read then integrates the entry).
+ * body it wrote). Owner: the carrier (weak), so a closed document's unread
+ * seeds go with it; taken by the first read. Capacity:
+ * {@link MAX_SEEDED_BODY_BYTES} of {@link seedCost}, the oldest seed dropped
+ * first (its first read then integrates the entry).
  */
-const seededBodies = createCacheScope().map<
+const seededBodies = new WeakMap<
   TextBodyCarrier,
-  { readonly doc: Y.Doc; readonly entry: Uint8Array }
+  { readonly seed: Seed; readonly slot: SeedSlot }
 >();
+const seedOrder = new Set<SeedSlot>();
+const collectedSeeds = new FinalizationRegistry<SeedSlot>(releaseSlot);
 let seededBytes = 0;
 
-function keepSeed(
-  carrier: TextBodyCarrier,
-  seed: { readonly doc: Y.Doc; readonly entry: Uint8Array },
-): void {
-  seededBodies.set(carrier, seed);
-  seededBytes += seed.entry.byteLength;
-  for (const [oldest, kept] of seededBodies) {
+function releaseSlot(slot: SeedSlot): void {
+  if (seedOrder.delete(slot)) seededBytes -= slot.cost;
+}
+
+function keepSeed(carrier: TextBodyCarrier, seed: Seed): void {
+  const slot: SeedSlot = {
+    carrier: new WeakRef(carrier),
+    cost: seedCost(seed.entry.byteLength),
+  };
+  seededBodies.set(carrier, { seed, slot });
+  seedOrder.add(slot);
+  collectedSeeds.register(carrier, slot, slot);
+  seededBytes += slot.cost;
+  for (const oldest of seedOrder) {
     if (seededBytes <= MAX_SEEDED_BODY_BYTES) break;
-    seededBodies.delete(oldest);
-    seededBytes -= kept.entry.byteLength;
+    const kept = oldest.carrier.deref();
+    if (kept !== undefined) seededBodies.delete(kept);
+    collectedSeeds.unregister(oldest);
+    releaseSlot(oldest);
   }
 }
 
-function takeSeed(
-  carrier: TextBodyCarrier,
-): { readonly doc: Y.Doc; readonly entry: Uint8Array } | undefined {
-  const seed = seededBodies.get(carrier);
-  if (seed === undefined) return undefined;
+function takeSeed(carrier: TextBodyCarrier): Seed | undefined {
+  const kept = seededBodies.get(carrier);
+  if (kept === undefined) return undefined;
   seededBodies.delete(carrier);
-  seededBytes -= seed.entry.byteLength;
-  return seed;
+  collectedSeeds.unregister(kept.slot);
+  releaseSlot(kept.slot);
+  return kept.seed;
 }
 
 /** A client id reserved for converting one legacy node: the same node

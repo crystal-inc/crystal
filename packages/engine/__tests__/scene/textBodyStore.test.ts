@@ -114,8 +114,8 @@ describe('text body documents', () => {
 
   it('keeps seed documents only up to a byte budget, the oldest going first', () => {
     const a = peer();
-    // Each body's entry is a little over a quarter of the budget.
-    const text = 'x'.repeat(Math.ceil(MAX_SEEDED_BODY_BYTES / 4));
+    // Each body's seed costs a little over a quarter of the budget.
+    const text = 'x'.repeat(Math.ceil(MAX_SEEDED_BODY_BYTES / 16));
     const nodes = Array.from({ length: 5 }, () => {
       const node = createTestNode('text');
       setPlainTextOnYFragment(node.components.text!.doc, text);
