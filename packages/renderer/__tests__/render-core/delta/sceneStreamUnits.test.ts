@@ -105,3 +105,26 @@ it('takes an outer required set whole when a set nested in it is walked first', 
   expect(taken).toEqual([{ id: 'outer', whole: true }]);
   expect(units.size).toBe(0);
 });
+
+it('orders the children a finished stream sends under a split node it moved', () => {
+  const graph = createStandaloneSceneGraph();
+  graph.batchUpdate(() => {
+    graph.addNode({ ...createTestNode('frame'), id: 'far' });
+    graph.addNode({ ...createTestNode('frame'), id: 'near' });
+    graph.addNode({ ...createTestNode('frame'), id: 'outer' }, 'near');
+    graph.addNode({ ...createTestNode('frame'), id: 'inner' }, 'outer');
+    for (const id of ['c1', 'c2', 'c3'])
+      graph.addNode({ ...createTestNode('rect'), id }, 'inner');
+  });
+  const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+  // One node per frame splits `near`, `outer` and `inner`: only `c2` goes whole.
+  serializer.setSceneStreamFocus(() => ['c2'], 1);
+  const pool = new DecodedPoolV2();
+  applyDeltaV2ToPool(pool, serializer.serializeBulk());
+  // Into a root not yet sent: the stream finishes, `c1` and `c3` arrive under `inner`.
+  graph.moveNode('outer', 'far');
+  applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+  expect(serializer.hasDeferredScene()).toBe(false);
+  expect(canonicalDump(pool, serializer, graph)).toEqual(fullBulkDump(graph));
+  serializer.dispose();
+});
