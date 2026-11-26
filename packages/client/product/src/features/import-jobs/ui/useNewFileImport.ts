@@ -19,7 +19,7 @@ import type {
   NewFileImportResult,
 } from '../core/importIntoNewFile';
 
-/** Imports a file into a new workspace and opens it; a later gesture supersedes an earlier one. */
+/** Imports a file into a new workspace and opens it; each picked file completes, the latest opens. */
 export interface NewFileImporter {
   pick(): Promise<void>;
   importFile(file: File): Promise<void>;
@@ -28,7 +28,9 @@ export interface NewFileImporter {
 /**
  * The gesture that starts a file import (`importIntoNewFile`) and nothing
  * after it: the new file opens at once and the job shows its progress and
- * failure there. A failure before the file opens is a toast.
+ * failure there. A failure before the file opens is a toast. A gesture
+ * outlives the page that started it: an earlier file keeps importing and
+ * stays in its project when a later one is opened instead.
  */
 export function useNewFileImport({
   location,
@@ -54,12 +56,12 @@ export function useNewFileImport({
   const documents = useOptionalWorkspaceDocumentService();
   const { captureNavigation } = useNavigation();
   const mounted = useRef(true);
-  const generation = useRef(0);
+  const latest = useRef(0);
   useMountEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      generation.current += 1;
+      latest.current += 1;
     };
   });
   const mutation = useMutation({
@@ -73,19 +75,19 @@ export function useNewFileImport({
         (typeof mutationOptions.retry === 'number' &&
           failureCount < mutationOptions.retry)),
   });
-  const current = (attempt: number) =>
-    mounted.current &&
-    attempt === generation.current &&
-    !hosted?.scope.signal.aborted;
-  const assertCurrent = (attempt: number) => {
-    if (!current(attempt)) throw new Error('Import attempt ended.');
+  // An attempt lives as long as the account it was started for.
+  const live = () => !hosted?.scope.signal.aborted;
+  const assertLive = () => {
+    if (!live()) throw new Error('Import attempt ended.');
   };
+  const shown = (attempt: number) =>
+    mounted.current && attempt === latest.current;
   const begin = () => {
     if (disabled) return null;
     mutation.reset();
-    return ++generation.current;
+    return ++latest.current;
   };
-  const capture = (attempt: number): ImportIntoNewFileDeps => {
+  const capture = (): ImportIntoNewFileDeps => {
     if (!documents) throw new ProductCapabilityUnavailableError();
     return {
       catalog,
@@ -93,8 +95,8 @@ export function useNewFileImport({
       documents,
       reference: (workspaceId: string) =>
         workspaceReferenceForCatalog(context, workspaceId, documents),
-      assertCurrent: () => assertCurrent(attempt),
-      beforeRegister: () => assertCurrent(attempt),
+      assertCurrent: assertLive,
+      beforeRegister: assertLive,
       ...(hosted?.version === 2
         ? {
             hosted: {
@@ -112,8 +114,8 @@ export function useNewFileImport({
         : {}),
     };
   };
-  const failed = (attempt: number, error: unknown) => {
-    if (!current(attempt)) {
+  const failed = (error: unknown) => {
+    if (!live()) {
       observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
       return;
     }
@@ -127,11 +129,17 @@ export function useNewFileImport({
     options: ImportIntoNewFileDeps,
     navigate: ReturnType<typeof captureNavigation> | null,
   ) => {
-    assertCurrent(attempt);
+    assertLive();
     const result = await mutation.mutateAsync({ file, options });
-    if (!current(attempt)) {
+    if (!live()) {
       result.dispose();
       observeProduct({ type: 'output', kind: 'import', status: 'cancelled' });
+      return;
+    }
+    // A later file is opened instead; this one stays listed and keeps importing.
+    if (!shown(attempt)) {
+      result.dispose();
+      observeProduct({ type: 'output', kind: 'import', status: 'succeeded' });
       return;
     }
     try {
@@ -156,12 +164,13 @@ export function useNewFileImport({
     if (attempt === null) return;
     try {
       const navigate = hosted?.version === 2 ? captureNavigation() : null;
-      const options = capture(attempt);
+      const options = capture();
       const file = await choose();
-      if (!file || !current(attempt)) return;
+      // A later gesture supersedes a pick still choosing its file, not one already importing.
+      if (!file || !live() || !shown(attempt)) return;
       await run(attempt, file, options, navigate);
     } catch (error) {
-      failed(attempt, error);
+      failed(error);
     }
   };
   return {
