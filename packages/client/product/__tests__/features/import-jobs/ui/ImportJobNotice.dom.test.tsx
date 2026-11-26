@@ -2,8 +2,8 @@ import { afterEach, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { CanvasToaster, Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
-import { runWebImportJob } from '@/features/web-import/core/webImportJobs';
-import { WebImportNotice } from '@/features/web-import/ui/WebImportNotice';
+import { runImportJob } from '@/features/import-jobs/core/importJobs';
+import { ImportJobNotice } from '@/features/import-jobs/ui/ImportJobNotice';
 import { renderWithDoc } from '../../../_test-utils';
 
 afterEach(() => {
@@ -24,13 +24,13 @@ it('says nothing while the import runs, offers a retry on the canvas when it fai
       <div style={{ position: 'relative' }}>
         <CanvasToaster />
       </div>
-      <WebImportNotice />
+      <ImportJobNotice />
     </>,
   );
   let attempt = 0;
   let succeed!: () => void;
   act(() =>
-    runWebImportJob(doc.id, () => {
+    runImportJob(doc.id, () => {
       attempt += 1;
       return attempt === 1
         ? Promise.reject(new Error('Page did not respond'))

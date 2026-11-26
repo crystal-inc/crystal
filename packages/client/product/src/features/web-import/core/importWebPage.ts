@@ -3,7 +3,7 @@
  *
  * The file is created empty (named after the URL host) and opened at once;
  * capturing the page takes the longest, so it runs as a background job that
- * fills the file when ready (`webImportJobs`). The caller navigates to the
+ * fills the file when ready (`importJobs`). The caller navigates to the
  * returned `workspaceId`.
  *
  * The capture step is injectable (`deps.render`) so tests run without a network
@@ -11,10 +11,9 @@
  */
 import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
-import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
+import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
-import { observeProduct } from '@/features/product-analytics/core/observe';
-import type { CaptureResult, ImportFailureCode } from '@repo/api-contracts';
+import type { CaptureResult } from '@repo/api-contracts';
 import type {
   WorkspaceCatalog,
   WorkspaceLocation,
@@ -23,7 +22,11 @@ import type {
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import type { PageHostLookup } from '@/platform';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
-import { runWebImportJob } from './webImportJobs';
+import { runImportJob } from '@/features/import-jobs/core/importJobs';
+import {
+  reportImportFailure,
+  type FailureAt,
+} from '@/features/import-jobs/core/reportImportFailure';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
 import {
@@ -195,10 +198,10 @@ export async function importWebPage(
   const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
     (signal): signal is AbortSignal => signal !== undefined,
   );
-  runWebImportJob(
+  runImportJob(
     workspaceId,
     (signal) =>
-      reportFailure(signal, engine, (reached) =>
+      reportImportFailure(signal, { source: 'web', engine }, (reached) =>
         fillFromWebPage(
           target,
           render,
@@ -219,7 +222,7 @@ export async function importWebPage(
     workspaceId,
     warnings: [],
     // The file exists and is listed: releasing the warm doc leaves its job
-    // running. The job ends with its owner or its file (`runWebImportJob`).
+    // running. The job ends with its owner or its file (`runImportJob`).
     dispose,
     committed,
   };
@@ -231,36 +234,6 @@ export async function importWebPage(
  * since its real height is known only once the capture is done.
  */
 const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
-
-/** What a failure means at the step an attempt has reached. */
-type FailureAt = (error: unknown) => ImportFailureCode;
-
-/**
- * Runs one attempt and reports why it failed to analytics, once, as a closed
- * code: never the address, the page or the error's text. Giving up is not a
- * failure.
- */
-async function reportFailure(
-  signal: AbortSignal,
-  engine: 'crystal' | 'device',
-  attempt: (reached: (failure: FailureAt) => void) => Promise<void>,
-): Promise<void> {
-  let failure: FailureAt = () => 'unknown';
-  try {
-    await attempt((next) => {
-      failure = next;
-    });
-  } catch (error) {
-    if (!signal.aborted)
-      observeProduct({
-        type: 'import.failed',
-        source: 'web',
-        code: failure(error),
-        engine,
-      });
-    throw error;
-  }
-}
 
 /**
  * Holds the page's place in the created file with a frame at once, captures
@@ -336,13 +309,7 @@ async function fillFromWebPage(
         await finalizeSourceImport(opened.doc, ir, {
           label: 'Import web page',
           renamePages: false,
-          slices: {
-            ...MAIN_THREAD_WRITE_SLICES,
-            yield: async () => {
-              await MAIN_THREAD_WRITE_SLICES.yield();
-              signal.throwIfAborted();
-            },
-          },
+          slices: abortableWriteSlices(signal),
         });
     } finally {
       signal.removeEventListener('abort', giveUp);

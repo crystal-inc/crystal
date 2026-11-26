@@ -12,6 +12,17 @@ export const MAIN_THREAD_WRITE_SLICES: WriteSlices = {
   yield: yieldToHost,
 };
 
+/** The same slices, ending the write at the first yield after `signal` aborts. */
+export function abortableWriteSlices(signal: AbortSignal): WriteSlices {
+  return {
+    ...MAIN_THREAD_WRITE_SLICES,
+    yield: async () => {
+      await MAIN_THREAD_WRITE_SLICES.yield();
+      signal.throwIfAborted();
+    },
+  };
+}
+
 interface PrioritizedScheduler {
   readonly yield?: () => Promise<void>;
 }
