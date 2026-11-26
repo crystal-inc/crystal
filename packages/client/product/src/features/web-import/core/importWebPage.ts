@@ -284,7 +284,9 @@ async function fillFromWebPage(
   try {
     const page = opened.doc.getPages()[0];
     // The file may already hold work: the frame goes beside it.
-    const place = page ? placeRightOfContent(page.sceneGraph) : null;
+    const place = page
+      ? placeRightOfContent(page.sceneGraph, HELD_PAGE_SIZE)
+      : null;
     const held =
       page && place
         ? await holdImportPlace({
