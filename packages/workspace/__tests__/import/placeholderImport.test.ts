@@ -575,6 +575,33 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it("places further roots beside the first frame's place on the canvas when it sits in a container", async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    const [frame] = job.placeholderIds();
+    const box = createNode('frame', {
+      transform: { x: 300, y: 200, width: 800, height: 600 },
+    });
+    await doc.atomic('Move into box', () => {
+      graph.addNode(box, null);
+      graph.moveNode(frame!, box.id);
+      graph.updateComponent(frame!, 'transform', { x: 10, y: 20 });
+    });
+    await place(job, slices());
+    const second = job.placeholderIds()[1]!;
+    expect(graph.getNode(second)!.parentId).toBeNull();
+    expect(graph.getNode(second)!.components.transform).toMatchObject({
+      x: 310 + 2040 - 500,
+      y: 220,
+    });
+    job.reveal();
+    expect(graph.getNode('set')!.components.transform).toMatchObject({
+      x: 310 + 2040 - 500,
+      y: 220,
+    });
+    await doc.destroy();
+  });
+
   it("lands at its frame's place on the canvas when the frame's container refuses it", async () => {
     const { doc, page, graph } = await open();
     const job = await begin(doc, page.id);
