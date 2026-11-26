@@ -532,20 +532,42 @@ impl RenderState {
         roots: &[u32],
         screen: &ScreenSnapshot,
     ) -> std::collections::HashSet<crate::tiles::grid::Tile> {
-        use super::resource_needs::range_world;
-        use crate::tiles::grid::{world_to_tiles, CANONICAL_INDEX_FACTOR};
-        let mut reached = std::collections::HashSet::new();
-        let mut stack = roots.to_vec();
-        while let Some(id) = stack.pop() {
-            if let Some(range) = self.grid.tiles_of(id) {
-                let world = range_world(range, CANONICAL_INDEX_FACTOR);
-                let tiles = world_to_tiles(&world, screen.factor, 1.0).intersection(&screen.range);
-                reached.extend(tiles.tiles());
-            }
-            stack.extend_from_slice(self.pool.children_of(id));
-        }
-        reached
+        reached_screen_tiles(
+            roots,
+            screen.range,
+            screen.factor,
+            |id| self.grid.tiles_of(id),
+            |id| self.pool.children_of(id),
+        )
     }
+}
+
+/// The tiles of `screen` that the indexed ranges of the subtrees under
+/// `roots` reach at `factor`. Stops once every screen tile is reached.
+fn reached_screen_tiles<'a>(
+    roots: &[u32],
+    screen: crate::tiles::grid::TileRange,
+    factor: f32,
+    tiles_of: impl Fn(u32) -> Option<crate::tiles::grid::TileRange>,
+    children_of: impl Fn(u32) -> &'a [u32],
+) -> std::collections::HashSet<crate::tiles::grid::Tile> {
+    use super::resource_needs::range_world;
+    use crate::tiles::grid::{world_to_tiles, CANONICAL_INDEX_FACTOR};
+    let whole = screen.tiles().count();
+    let mut reached = std::collections::HashSet::new();
+    let mut stack = roots.to_vec();
+    while let Some(id) = stack.pop() {
+        if let Some(range) = tiles_of(id) {
+            let world = range_world(range, CANONICAL_INDEX_FACTOR);
+            let tiles = world_to_tiles(&world, factor, 1.0).intersection(&screen);
+            reached.extend(tiles.tiles());
+            if reached.len() == whole {
+                break;
+            }
+        }
+        stack.extend_from_slice(children_of(id));
+    }
+    reached
 }
 
 #[cfg(test)]
@@ -621,6 +643,37 @@ mod tests {
     use super::*;
     use crate::scene::shape::{Kind, Shape};
     use crate::scene::shapes_pool::ShapesPool;
+
+    #[test]
+    fn reached_screen_tiles_stops_once_the_whole_screen_is_reached() {
+        use crate::tiles::grid::{TileRange, CANONICAL_INDEX_FACTOR};
+        let screen = TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 3,
+            max_row: 1,
+        };
+        let whole = TileRange {
+            min_col: -2,
+            min_row: -2,
+            max_col: 10,
+            max_row: 10,
+        };
+        let children: Vec<u32> = (2..1002).collect();
+        let visited = std::cell::Cell::new(0);
+        let reached = reached_screen_tiles(
+            &[1],
+            screen,
+            CANONICAL_INDEX_FACTOR,
+            |_| {
+                visited.set(visited.get() + 1);
+                Some(whole)
+            },
+            |id| if id == 1 { &children } else { &[] },
+        );
+        assert_eq!(reached.len(), 8);
+        assert_eq!(visited.get(), 1, "a covered screen ends the walk");
+    }
 
     fn node(id: u32, parent: u32) -> Shape {
         Shape {
