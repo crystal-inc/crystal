@@ -88,9 +88,9 @@ export function collapseScrollTracksInPage(input: {
     if (!(travel > 0)) continue;
     const owner = state[rootKey];
     if (!(owner instanceof HTMLElement)) continue;
-    // A fixed owner takes no room in its track: its distance is not a band
-    // below it.
-    if (getComputedStyle(owner).position !== 'sticky') continue;
+    // A fixed owner takes no room in its track; one pinned by its bottom edge sits below its band.
+    const os = getComputedStyle(owner);
+    if (os.position !== 'sticky' || os.top === 'auto') continue;
     const track = owner.parentElement;
     if (!track || track === document.body) continue;
     const bandTop = owner.getBoundingClientRect().bottom;
