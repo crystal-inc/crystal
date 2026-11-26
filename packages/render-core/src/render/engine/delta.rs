@@ -2,6 +2,7 @@ use super::tile_space::clamped_bake_scale;
 use super::tiles::{
     reindex_grid, update_subtree_tiles, update_subtrees_tiles, update_subtrees_tiles_and_invalidate,
 };
+use super::reveal_hold::HeldPixels;
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 use crate::scene::shape::NodeChange;
@@ -497,18 +498,25 @@ fn revealed_roots(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
 struct ScreenSnapshot {
     factor: f32,
     range: crate::tiles::grid::TileRange,
-    tiles: Vec<(crate::tiles::grid::Tile, Option<skia_safe::Image>)>,
+    tiles: Vec<(crate::tiles::grid::Tile, HeldPixels)>,
 }
 
 impl RenderState {
-    /// The pixels every tile on screen shows now (`reveal_hold`): a cached
-    /// tile at its texture, a transparent or not yet baked one empty.
-    /// Snapshots are copy-on-write: only a tile that re-bakes before release
-    /// pays for a second texture.
+    /// The pixels every tile on screen shows now (`reveal_hold`): a tile baked
+    /// at the current factor its texture, one still drawn from older factors
+    /// (a zoom settle) those stretched into one image, and an empty one
+    /// nothing. Snapshots are copy-on-write: only a tile that re-bakes before
+    /// release pays for a second texture.
     fn screen_for_reveal(&mut self) -> ScreenSnapshot {
         let vp = self.bake_viewport();
         let factor = vp.factor();
         let (visible, _) = super::tile_space::visible_interest_rects(&vp);
+        let older: Vec<f32> = self.bake_factors.values().fold(Vec::new(), |mut factors, &bf| {
+            if (bf - factor).abs() > 1e-3 && !factors.iter().any(|&f| (f - bf).abs() <= 1e-3) {
+                factors.push(bf);
+            }
+            factors
+        });
         let tiles = visible
             .tiles()
             .map(|tile| {
@@ -516,13 +524,70 @@ impl RenderState {
                     .bake_factors
                     .get(&tile)
                     .is_some_and(|&baked| (baked - factor).abs() <= 1e-3);
-                let image = current
-                    .then(|| self.textures.get_mut(tile).map(|surface| surface.image_snapshot()))
-                    .flatten();
-                (tile, image)
+                let held = if current {
+                    self.textures
+                        .get_mut(tile)
+                        .map_or(HeldPixels::Empty, |surface| HeldPixels::Tile(surface.image_snapshot()))
+                } else {
+                    self.stretched_older_tiles(tile, factor, &older)
+                        .map_or(HeldPixels::Empty, HeldPixels::StandIn)
+                };
+                (tile, held)
             })
             .collect();
         ScreenSnapshot { factor, range: visible, tiles }
+    }
+
+    /// What `blit_visible` draws over `tile` at `factor` from older bake
+    /// factors (live textures, then retained generations), one source per
+    /// region, composed at the tile's own resolution; `None` when none reaches it.
+    fn stretched_older_tiles(&mut self, tile: crate::tiles::grid::Tile, factor: f32, older: &[f32]) -> Option<skia_safe::Image> {
+        use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles, TILE_SIZE};
+        let world = tile_baked_world_rect(tile, factor);
+        let local = |source: crate::tiles::grid::Tile, source_factor: f32| {
+            let rect = tile_baked_world_rect(source, source_factor);
+            skia_safe::Rect::from_xywh(
+                (rect.x - world.x) * factor,
+                (rect.y - world.y) * factor,
+                rect.w * factor,
+                rect.h * factor,
+            )
+        };
+        // Newest first: live textures, then retained generations newest to oldest.
+        let mut sources: Vec<(skia_safe::Rect, Option<skia_safe::Image>)> = Vec::new();
+        for &source_factor in older {
+            for source in world_to_tiles(&world, source_factor, 1.0).tiles() {
+                if self.bake_factors.get(&source).is_some_and(|&bf| (bf - source_factor).abs() <= 1e-3) {
+                    let image = self.textures.get_mut(source).map(|surface| surface.image_snapshot());
+                    sources.push((local(source, source_factor), image));
+                }
+            }
+        }
+        for generation in self.retained_prev.generations().iter().rev() {
+            for source in world_to_tiles(&world, generation.factor, 1.0).tiles() {
+                if let Some(image) = generation.tiles.get(&source) {
+                    sources.push((local(source, generation.factor), image.clone()));
+                }
+            }
+        }
+        if !sources.iter().any(|(_, image)| image.is_some()) {
+            return None;
+        }
+        let size = TILE_SIZE as i32;
+        let mut surface = super::alloc_render_target(&mut self.ctx, size, size)?;
+        let canvas = surface.canvas();
+        canvas.clear(skia_safe::Color::TRANSPARENT);
+        let sampling = skia_safe::SamplingOptions::from(skia_safe::FilterMode::Linear);
+        for (index, (dest, image)) in sources.iter().enumerate() {
+            let Some(image) = image else { continue };
+            canvas.save();
+            for (newer, _) in &sources[..index] {
+                canvas.clip_rect(newer, skia_safe::ClipOp::Difference, false);
+            }
+            canvas.draw_image_rect_with_sampling_options(image, None, dest, sampling, &skia_safe::Paint::default());
+            canvas.restore();
+        }
+        Some(surface.image_snapshot())
     }
 
     /// The screen tiles the indexed paint of the subtrees under `roots`

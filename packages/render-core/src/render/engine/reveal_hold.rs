@@ -20,13 +20,23 @@ use crate::tiles::grid::{Tile, TileRange};
 /// Rendered frames a reveal may wait for its tiles before it is shown anyway.
 pub(super) const MAX_HELD_FRAMES: u32 = 30;
 
+/// What a held tile keeps presenting.
+pub(super) enum HeldPixels {
+    /// The tile showed nothing (transparent, or nothing older under it).
+    Empty,
+    /// The tile's own texture, baked at the hold's factor.
+    Tile(Image),
+    /// Older tiles stretched over a tile not yet re-baked at the hold's
+    /// factor, composed into one image. Those older tiles still draw until it
+    /// bakes, so this stands in only once it has.
+    StandIn(Image),
+}
+
 #[derive(Default)]
 pub(super) struct RevealHold {
     /// The bake factor every held tile was cached at.
     factor: f32,
-    /// `None`: the tile showed nothing (transparent or not yet baked) and keeps
-    /// showing nothing.
-    tiles: HashMap<Tile, Option<Image>>,
+    tiles: HashMap<Tile, HeldPixels>,
     frames: u32,
 }
 
@@ -39,7 +49,7 @@ impl RevealHold {
     /// already held keeps its older snapshot: that is what is on screen. The
     /// frame allowance counts from the first hold, so repeated reveals cannot
     /// keep old pixels on screen indefinitely.
-    pub(super) fn hold(&mut self, factor: f32, tiles: impl IntoIterator<Item = (Tile, Option<Image>)>) {
+    pub(super) fn hold(&mut self, factor: f32, tiles: impl IntoIterator<Item = (Tile, HeldPixels)>) {
         if self.is_active() && (self.factor - factor).abs() > 1e-3 {
             self.release();
         }
@@ -51,11 +61,14 @@ impl RevealHold {
 
     /// The held pixels of `tile`, when it is held at `factor`; `Some(None)`
     /// when it is held empty.
-    pub(super) fn image(&self, tile: Tile, factor: f32) -> Option<&Option<Image>> {
+    pub(super) fn image(&self, tile: Tile, factor: f32) -> Option<Option<&Image>> {
         if (self.factor - factor).abs() > 1e-3 {
             return None;
         }
-        self.tiles.get(&tile)
+        self.tiles.get(&tile).map(|held| match held {
+            HeldPixels::Empty => None,
+            HeldPixels::Tile(image) | HeldPixels::StandIn(image) => Some(image),
+        })
     }
 
     /// The smallest tile range covering every held tile.
@@ -78,11 +91,13 @@ impl RevealHold {
         })
     }
 
-    /// Held tiles with their factor, for the ones no live texture draws.
+    /// Held tile textures with their factor, for the ones no live texture
+    /// draws. A stand-in is left out: what it stands in for still draws.
     pub(super) fn tiles(&self) -> impl Iterator<Item = (Tile, f32, &Image)> {
-        self.tiles
-            .iter()
-            .filter_map(|(&tile, image)| Some((tile, self.factor, image.as_ref()?)))
+        self.tiles.iter().filter_map(|(&tile, held)| match held {
+            HeldPixels::Tile(image) => Some((tile, self.factor, image)),
+            HeldPixels::Empty | HeldPixels::StandIn(_) => None,
+        })
     }
 
     /// Count one rendered frame of the hold and decide whether it ends: the
@@ -111,11 +126,11 @@ mod tests {
     #[test]
     fn a_hold_ends_when_ready_or_after_its_frame_allowance() {
         let mut hold = RevealHold::default();
-        hold.hold(1.0, [((0, 0), None)]);
+        hold.hold(1.0, [((0, 0), HeldPixels::Empty)]);
         hold.settle(true, 1.0);
         assert!(!hold.is_active());
 
-        hold.hold(1.0, [((0, 0), None)]);
+        hold.hold(1.0, [((0, 0), HeldPixels::Empty)]);
         for _ in 1..MAX_HELD_FRAMES {
             hold.settle(false, 1.0);
             assert!(hold.is_active());
@@ -127,7 +142,7 @@ mod tests {
     #[test]
     fn a_new_bake_factor_ends_the_hold() {
         let mut hold = RevealHold::default();
-        hold.hold(1.0, [((0, 0), None)]);
+        hold.hold(1.0, [((0, 0), HeldPixels::Empty)]);
         assert!(hold.image((0, 0), 1.0).is_some());
         assert!(hold.image((0, 0), 2.0).is_none(), "another band's tile is not held");
         hold.settle(false, 2.0);
@@ -137,16 +152,16 @@ mod tests {
     #[test]
     fn holding_again_keeps_the_older_pixels_within_the_first_allowance() {
         let mut hold = RevealHold::default();
-        hold.hold(1.0, [((0, 0), None)]);
+        hold.hold(1.0, [((0, 0), HeldPixels::Empty)]);
         for _ in 1..MAX_HELD_FRAMES {
             hold.settle(false, 1.0);
         }
-        hold.hold(1.0, [((0, 1), None)]);
+        hold.hold(1.0, [((0, 1), HeldPixels::Empty)]);
         assert!(hold.image((0, 0), 1.0).is_some() && hold.image((0, 1), 1.0).is_some());
         hold.settle(false, 1.0);
         assert!(!hold.is_active(), "a repeated reveal does not extend the hold");
 
-        hold.hold(1.0, [((0, 0), None)]);
+        hold.hold(1.0, [((0, 0), HeldPixels::Empty)]);
         hold.settle(false, 1.0);
         assert!(hold.is_active(), "a hold after release starts a fresh allowance");
     }

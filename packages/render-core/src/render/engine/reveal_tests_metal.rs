@@ -283,3 +283,47 @@ fn a_reveal_off_screen_holds_nothing() {
     assert!(state.grid.tiles_of(11).is_some(), "the revealed content is indexed");
     assert!(!state.reveal_hold.is_active(), "nothing on screen waits for it");
 }
+
+#[test]
+fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
+    let mut state = fixture();
+    state.pool.upsert(Shape { w: 4000., h: 2000., x: -100., y: -100., ..rect(2, 0, 0., 0., 0x0000FFFF) });
+    tiles::reindex_grid(&mut state);
+    state.apply_edit_for_test(subtree(false), &[]);
+    settle(&mut state);
+    let clock = StarvedClock(std::cell::Cell::new(0.));
+    let outgoing = state.bake_scale;
+    for _ in 0..16 {
+        state.set_viewport(0., 0., 0.8, SIZE.0 as f32, SIZE.1 as f32, 1.);
+        state.render(16., &clock);
+        if state.bake_scale != outgoing {
+            break;
+        }
+    }
+    assert_ne!(state.bake_scale, outgoing, "the zoom must settle");
+    let factor = state.bake_viewport().factor();
+    let (visible, _) = super::tile_space::visible_interest_rects(&state.bake_viewport());
+    assert!(
+        visible.tiles().any(|tile| state.bake_factors.get(&tile) != Some(&factor)),
+        "the settle must still be re-baking when the reveal lands"
+    );
+
+    state.apply_edit_for_test(vec![frame(true)], &[]);
+    assert!(state.reveal_hold.is_active());
+    for _ in 0..super::reveal_hold::MAX_HELD_FRAMES {
+        state.render(16., &clock);
+        let pixels = state.read_screen_rgba_for_test();
+        for y in (8..SIZE.1 as usize).step_by(64) {
+            for x in (8..SIZE.0 as usize).step_by(64) {
+                let at = (y * SIZE.0 as usize + x) * 4;
+                assert!(
+                    pixels[at..at + 3] != [0xF6, 0xF7, 0xF8] && pixels[at..at + 3] != [0xE0, 0xE0, 0xE0],
+                    "the canvas background shows at ({x}, {y}) while the reveal is held"
+                );
+            }
+        }
+        if !state.reveal_hold.is_active() {
+            return;
+        }
+    }
+}
