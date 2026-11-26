@@ -741,6 +741,10 @@ scene's bytes (re-blessed in `sceneManifest.ts`) and three metrics joined the se
 version-1 baseline reads as "no usable baseline" rather than attributing those
 moves to the pull request under review.
 
+Version 3 exists because a scene load now drains staged landings and a
+streaming page before counters reset, which moves counters against an older
+baseline.
+
 ### What the comment says
 
 `compare(base, head)` is policy over `src/cli/diffResults.ts`, which already
