@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { createCacheScope } from '@repo/shared';
 import { activeTransaction } from '../crdt/yjsTransactions';
 import {
   hydrateTextFragment,
@@ -193,16 +194,45 @@ function seedBody(
   return { doc, entry: Y.encodeStateAsUpdate(doc) };
 }
 
+/** Entry bytes of the seed documents kept at once (see {@link seededBodies}). */
+export const MAX_SEEDED_BODY_BYTES = 4 * 1024 * 1024;
+
 /**
  * The document a new carrier's one entry was encoded from: exactly the body
  * a store would rebuild from that entry, so its first read takes it instead
  * of integrating the entry again (a large paste or import reads every text
- * body it wrote). Owner: the carrier (weak), taken by the first read.
+ * body it wrote). Owner: this module; taken by the first read. Capacity:
+ * {@link MAX_SEEDED_BODY_BYTES} of entries, the oldest seed dropped first (its
+ * first read then integrates the entry).
  */
-const seededBodies = new WeakMap<
+const seededBodies = createCacheScope().map<
   TextBodyCarrier,
   { readonly doc: Y.Doc; readonly entry: Uint8Array }
 >();
+let seededBytes = 0;
+
+function keepSeed(
+  carrier: TextBodyCarrier,
+  seed: { readonly doc: Y.Doc; readonly entry: Uint8Array },
+): void {
+  seededBodies.set(carrier, seed);
+  seededBytes += seed.entry.byteLength;
+  for (const [oldest, kept] of seededBodies) {
+    if (seededBytes <= MAX_SEEDED_BODY_BYTES) break;
+    seededBodies.delete(oldest);
+    seededBytes -= kept.entry.byteLength;
+  }
+}
+
+function takeSeed(
+  carrier: TextBodyCarrier,
+): { readonly doc: Y.Doc; readonly entry: Uint8Array } | undefined {
+  const seed = seededBodies.get(carrier);
+  if (seed === undefined) return undefined;
+  seededBodies.delete(carrier);
+  seededBytes -= seed.entry.byteLength;
+  return seed;
+}
 
 /** A client id reserved for converting one legacy node: the same node
  * converts to the same bytes on every peer. Never used for an edit. */
@@ -223,7 +253,7 @@ export function createTextBodyCarrier(
   const carrier = new Y.Array<Uint8Array>();
   const seed = seedBody(json, clientID);
   carrier.push([seed.entry]);
-  seededBodies.set(carrier, seed);
+  keepSeed(carrier, seed);
   return carrier;
 }
 
@@ -420,8 +450,7 @@ export class TextBodyStore {
       this.adopt(previous, carrier);
       return previous;
     }
-    const seed = seededBodies.get(carrier);
-    seededBodies.delete(carrier);
+    const seed = takeSeed(carrier);
     // Seeded: the carrier still holds exactly the entry it was created with.
     const seeded =
       seed !== undefined &&
