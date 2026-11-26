@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type * as Y from 'yjs';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import {
   readPlainText,
@@ -17,6 +18,7 @@ import {
 import type { SceneGraph } from '../../src/scene/SceneGraph';
 import { recordInstanceTreeReads } from '../../src/scene/instanceTreeMemo';
 import { TextBodyStore } from '../../src/scene/textBodyStore';
+import { builtTextBody, rebuildShadow } from '../../src/scene/shadow';
 
 const PAGE = 'page';
 
@@ -196,6 +198,53 @@ describe('InstanceTreeMemo', () => {
     );
     expect(build).not.toHaveBeenCalled();
     build.mockRestore();
+  });
+
+  it('replays a re-read text component without building its body', () => {
+    const { graph, components } = fixture();
+    const note = createTestNode('text', {});
+    note.id = 'note';
+    graph.addNode(note, null);
+    const { yNodes } = graph as unknown as { yNodes: Y.Map<Y.Map<unknown>> };
+    // A view decoding the node afresh on every read: a new, unbuilt
+    // component over the same body each time.
+    const decoded: object[] = [];
+    let source = 'note';
+    const view = new Proxy(graph, {
+      get(target, property) {
+        if (property === 'getNode')
+          return (id: string) => {
+            if (id !== 'note') return target.getNode(id);
+            const node = target.getNode(id)!;
+            const text = rebuildShadow(yNodes.get(source)!)!.components.text!;
+            decoded.push(text);
+            return { ...node, components: { ...node.components, text } };
+          };
+        const value = Reflect.get(target, property, target) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as SceneGraphLike;
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    const recorded = recordInstanceTreeReads({
+      graph: view,
+      components: components(view),
+    });
+    recorded.input.graph.getNode('note');
+    memo.store(
+      'instance',
+      { pageId: PAGE, result: { status: 'unavailable' }, charged: 0, peak: 0 },
+      recorded.recording,
+    );
+    const input = { pageId: PAGE, graph: view, components: components(view) };
+    expect(memo.lookup('instance', input)).toBeDefined();
+    expect(decoded).toHaveLength(2);
+    for (const text of decoded) expect(builtTextBody(text)).toBeUndefined();
+    // Another body is another read.
+    const other = createTestNode('text', {});
+    other.id = 'other';
+    graph.addNode(other, null);
+    source = 'other';
+    expect(memo.lookup('instance', input)).toBeUndefined();
   });
 
   it('walks again when the instance moved: its world placement changed', () => {

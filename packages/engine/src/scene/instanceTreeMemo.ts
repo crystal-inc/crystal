@@ -4,7 +4,7 @@ import { textBodyRevision } from '../nodes/text/textBody';
 import type { BaseNode } from '../nodes/types';
 import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { builtTextBody } from './shadow';
+import { builtTextBody, lazyTextBodySource } from './shadow';
 
 /**
  * One instance resolution, remembered with every read it made.
@@ -123,8 +123,14 @@ function sameRead(a: unknown, b: unknown, depth = READ_DEPTH): boolean {
     return false;
   const keysA = Object.keys(a);
   if (keysA.length !== Object.keys(b).length) return false;
+  // Two lazy text components compare their bodies by source, never building
+  // one; an in-place edit is caught by the recorded body revisions.
+  const source = lazyTextBodySource(a);
+  const bothLazy = source !== null && lazyTextBodySource(b) !== null;
+  if (bothLazy && lazyTextBodySource(b) !== source) return false;
   for (const key of keysA) {
     if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (bothLazy && key === 'doc') continue;
     if (
       !sameRead(
         (a as Record<string, unknown>)[key],
