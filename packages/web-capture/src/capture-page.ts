@@ -261,14 +261,18 @@ async function captureContent(
       const found = await step(
         'resolve the capture root',
         host.evaluate(resolveCaptureRoot, {
-          path: root.path,
           key: rootKey,
-          ...(root.tag !== undefined ? { tag: root.tag } : {}),
+          ...('selector' in root
+            ? { selector: root.selector }
+            : {
+                path: root.path,
+                ...(root.tag !== undefined ? { tag: root.tag } : {}),
+              }),
         }),
       );
       if (!found)
         throw new CaptureRootNotFoundError(
-          `no element matches the capture root "${root.path}"`,
+          `no element matches the capture root "${'selector' in root ? root.selector : root.path}"`,
         );
     }
     const deps = {

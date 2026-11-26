@@ -14,7 +14,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
 - `capturePage(host, options)` is the ONE capture step sequence: pixel budget →
   start from the top → prepare (fonts, images, stability, a full-height pass for
   lazy content, animations settled) → resolve an element root (`root.path`, the
-  picker's structural path, plus `root.tag` when known; unresolved, or resolved to
+  picker's structural path, plus `root.tag` when known, or `root.selector`, a CSS
+  selector whose first match is the root; unresolved, or resolved to
   an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → decide which sticky
   stories get states → take those stories' scroll distance out of their tracks →
   `extractPageLayers` → give the tracks their distance back →

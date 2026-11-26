@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { createPicker, type Picker } from '../src/picker/picker';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createPicker, elementAtPoint, type Picker } from '../src/picker/picker';
+import { CAPTURE_IGNORE_ATTRIBUTE } from '../src/dom-snapshot';
 import { describeElement } from '../src/picker/describe';
 import { fitPickedPath as fitPath } from '../src/bridge/protocol';
 import type { PickerMessage } from '../src/bridge/protocol';
@@ -97,6 +98,24 @@ describe('picker', () => {
     expect(fitPath([`x-${'a'.repeat(600)}`], 512)).toBe(':not(*)');
     expect(document.body.querySelector(`:scope > ${fitPath(['x-'.padEnd(600, 'a')], 512)}`)).toBeNull();
     expect(fitPath([], 512)).toBe('');
+  });
+
+  it('picks under a point what a pointer there would pick, never its own overlay', () => {
+    const { span, button } = setup();
+    // jsdom lays nothing out, so it has no elementFromPoint of its own.
+    const at = vi.fn<(x: number, y: number) => Element | null>();
+    document.elementFromPoint = at;
+    at.mockReturnValue(span);
+    expect(elementAtPoint(10, 20)).toEqual(describeElement(span));
+    expect(at).toHaveBeenCalledWith(10, 20);
+    const host = document.createElement('div');
+    host.setAttribute(CAPTURE_IGNORE_ATTRIBUTE, '');
+    button.append(host);
+    at.mockReturnValue(host);
+    expect(elementAtPoint(10, 20)).toBeNull();
+    at.mockReturnValue(null);
+    expect(elementAtPoint(10, 20)).toBeNull();
+    delete (document as { elementFromPoint?: unknown }).elementFromPoint;
   });
 
   it('reports a detached selection as gone', () => {
