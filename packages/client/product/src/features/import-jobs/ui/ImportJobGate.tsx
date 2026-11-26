@@ -2,11 +2,12 @@ import { useSyncExternalStore, type ReactNode } from 'react';
 import { importJob, subscribeImportJobs } from '../core/importJobs';
 
 /**
- * A file an import holds opens like any file once its content is in: from the
- * job's own successful open until then its route shows `importing` (the
- * file's loading surface) in place of the editor, so the editor's own open and
- * connection states stay visible before it. A failed import lets the editor
- * open on the file, which offers the retry (`ImportJobNotice`).
+ * A file an import holds opens like any file once its content is in: until
+ * then this shows `importing` (the file's loading surface) in place of the
+ * editor. It sits inside the document runtime, so the editor's own open and
+ * connection states replace it rather than hide behind it. A failed import
+ * (its own open included) lets the editor open on the file, which offers the
+ * retry (`ImportJobNotice`).
  */
 export function ImportJobGate({
   workspaceId,

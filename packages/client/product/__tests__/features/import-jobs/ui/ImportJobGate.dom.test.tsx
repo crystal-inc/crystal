@@ -19,17 +19,17 @@ function route(workspaceId: string) {
   );
 }
 
-it('shows the loading surface from the hold until the content is in, then opens the editor', async () => {
+it('shows the loading surface from the start of a holding import until the content is in, then opens the editor', async () => {
   const workspaceId = crypto.randomUUID();
   let finish!: () => void;
   act(() => {
     runImportJob(
       workspaceId,
-      (_signal, hold) =>
+      () =>
         new Promise<void>((resolve) => {
-          hold();
           finish = resolve;
         }),
+      { holdsFile: true },
     );
   });
   route(workspaceId);
@@ -41,10 +41,9 @@ it('shows the loading surface from the hold until the content is in, then opens 
   expect(screen.queryByRole('status')).toBeNull();
 });
 
-it('leaves the editor its own open and connection states until the job holds the file', () => {
+it('leaves the editor to an import that does not hold the file', () => {
   const workspaceId = crypto.randomUUID();
   act(() => {
-    // An open that never answers (offline) never holds the file.
     runImportJob(workspaceId, () => new Promise<void>(() => {}));
   });
   route(workspaceId);
@@ -57,13 +56,16 @@ it('opens the editor on the file when the import fails, and holds it again on re
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   let attempt = 0;
   act(() => {
-    runImportJob(workspaceId, (_signal, hold) => {
-      attempt += 1;
-      hold();
-      return attempt === 1
-        ? Promise.reject(new Error('damaged'))
-        : new Promise<void>(() => {});
-    });
+    runImportJob(
+      workspaceId,
+      () => {
+        attempt += 1;
+        return attempt === 1
+          ? Promise.reject(new Error('open failed'))
+          : new Promise<void>(() => {});
+      },
+      { holdsFile: true },
+    );
   });
   route(workspaceId);
   await vi.waitFor(() => expect(screen.getByText('Editor')).toBeTruthy());

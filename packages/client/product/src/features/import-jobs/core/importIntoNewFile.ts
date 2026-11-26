@@ -2,8 +2,8 @@
  * Import a file (a `.fig`, a `.crystal`) into a brand-new workspace the way a
  * web page is imported: the file is created empty and the caller navigates
  * to it at once, while a job (`importJobs`) reads the input in the background
- * and writes it in. Once the job has opened the file, its route shows its
- * loading surface until the content is in; a failure keeps the file and offers a retry with the same
+ * and writes it in. The file's route shows its loading surface until the
+ * content is in; a failure keeps the file and offers a retry with the same
  * input. Warnings are never shown, only counted (`import.warning`). A file the
  * server created whose setup then failed (`CommittedWorkspaceError`) is
  * opened and filled the same way, rather than left empty.
@@ -124,17 +124,17 @@ export async function importIntoNewFile<Prepared>(
   );
   runImportJob(
     workspaceId,
-    (signal, hold, landed) =>
+    (signal, landed) =>
       reportImportFailure(signal, { source: spec.source }, (reached) =>
         fill(spec, deps.documents, ref, signal, {
           created,
           reached,
-          hold,
           wrote: landed,
           assertAuthority: () => hostedScope?.assertActive(),
         }),
       ),
     {
+      holdsFile: true,
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
       watchRemoval: watchFileRemoval({
         workspaceId,
@@ -155,19 +155,16 @@ async function fill<Prepared>(
   attempt: {
     readonly created: readonly CreatedPage[];
     reached(failure: FailureAt): void;
-    hold(): void;
     wrote(): void;
     assertAuthority(): void;
   },
 ): Promise<void> {
-  const { reached, hold, assertAuthority } = attempt;
+  const { reached, assertAuthority } = attempt;
   reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);
   let warnings: readonly ImportWarning[];
   let handedOff = false;
   try {
-    // Until the file opens, its route shows the editor's own open and connection states.
-    hold();
     reached(spec.prepareFailure);
     const prepared = await spec.prepare(signal);
     signal.throwIfAborted();

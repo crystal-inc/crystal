@@ -391,10 +391,21 @@ function ProductScreen({
               />
             }
           >
-            <EditorScreen
+            <ImportJobGate
               workspaceId={route.workspaceId}
-              conversationId={route.conversationId}
-            />
+              importing={
+                <EditorLoadingSurface
+                  workspaceId={route.workspaceId}
+                  reference={reference}
+                  onBack={backToDashboard}
+                />
+              }
+            >
+              <EditorScreen
+                workspaceId={route.workspaceId}
+                conversationId={route.conversationId}
+              />
+            </ImportJobGate>
           </WorkspaceRuntimeProvider>
         </EditorErrorBoundary>
       );
@@ -402,18 +413,7 @@ function ProductScreen({
         <WorkspaceSwitchChromeProvider
           workspaceKey={workspaceRefKey(reference)}
         >
-          <ImportJobGate
-            workspaceId={route.workspaceId}
-            importing={
-              <EditorLoadingSurface
-                workspaceId={route.workspaceId}
-                reference={reference}
-                onBack={backToDashboard}
-              />
-            }
-          >
-            {editor}
-          </ImportJobGate>
+          {editor}
         </WorkspaceSwitchChromeProvider>
       );
     }

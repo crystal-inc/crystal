@@ -203,7 +203,7 @@ export async function importWebPage(
   );
   runImportJob(
     workspaceId,
-    (signal, _hold, landed) =>
+    (signal, landed) =>
       reportImportFailure(signal, { source: 'web', engine }, (reached) =>
         fillFromWebPage(
           target,
