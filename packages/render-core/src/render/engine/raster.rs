@@ -327,7 +327,7 @@ pub(super) fn ensure_asset_uploaded(
         let registration = entry.registration.clone();
         match prep.request(asset_id, &registration, None, Target::Footprint(footprint)) {
             Prepared::Pending => return UploadOutcome::Deferred,
-            Prepared::Failed => return UploadOutcome::Skipped, // malformed — retried next frame
+            Prepared::Failed => return UploadOutcome::Skipped, // malformed — placeholder until re-registered
             Prepared::Decoded(decoded) => {
                 crate::metrics::bump_image_decodes();
                 entry.cpu_source = Some(decoded);

@@ -605,3 +605,18 @@ fn shared_asset_protection_tracks_current_roots_under_same_source_modifiers() {
     assert_eq!(state.last_eviction.images, 1);
     drop(pinned);
 }
+
+#[test]
+fn a_malformed_image_settles_on_its_placeholder() {
+    let mut state = fixture_unprepared_with_budget(crate::budget::VramBudget::default());
+    super::tiles::reindex_grid(&mut state);
+    state.register_asset(77, vec![1, 2, 3, 4]);
+    for _ in 0..24 {
+        state.render(1000., &InstantClock::new());
+        assert!(state.raster_prep.wait_idle(std::time::Duration::from_secs(5)));
+    }
+    for _ in 0..8 {
+        assert_eq!(state.render(1000., &InstantClock::new()), crate::render::FrameType::Full);
+        assert!(state.raster_prep.wait_idle(std::time::Duration::from_secs(5)));
+    }
+}
