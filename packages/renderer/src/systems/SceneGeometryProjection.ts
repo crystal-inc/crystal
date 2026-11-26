@@ -2951,7 +2951,8 @@ export class SceneGeometrySystem implements EngineSystem {
    *
    * `wait`: text is still owed, or this frame measured the last of it — the
    * projection runs on a frame of its own, so no frame measures more than
-   * one budget; the next frame projects the whole scene. `ahead`: measured
+   * one budget; the next frame projects the whole scene. Text changed since
+   * the last frame (typing) projects once measured instead of waiting again. `ahead`: measured
    * over earlier frames, the page projects now and owes that projection one
    * budget at most (what its layout moved). `none`: the page's text fitted
    * this frame's budget, or this is no whole-scene projection.
@@ -2973,12 +2974,14 @@ export class SceneGeometrySystem implements EngineSystem {
     }
     const owed = this.sceneTextAhead;
     const continuing = owed !== null && owed.graph === graph;
-    const ids =
-      continuing && owed.version === graph.getVersion()
-        ? owed.ids
-        : measurableTextIds(graph);
+    const changedSince = continuing && owed.version !== graph.getVersion();
+    const ids = continuing && !changedSince ? owed.ids : measurableTextIds(graph);
     const { remaining, measuredBytes } = this.premeasure(graph, ids);
-    if (remaining.length === 0 && (!continuing || measuredBytes === 0)) {
+    // Text changed since is measured once and projected, or typing never ends the wait.
+    if (
+      remaining.length === 0 &&
+      (!continuing || measuredBytes === 0 || changedSince)
+    ) {
       this.sceneTextAhead = null;
       return continuing ? 'ahead' : 'none';
     }

@@ -1336,6 +1336,27 @@ describe('text intrinsic sizing — a large remote update settles across frames'
     expect(system.hasDeferredWork()).toBe(false);
   });
 
+  it('projects an opened document while one of its texts keeps changing', () => {
+    const graph = createStandaloneSceneGraph();
+    install(
+      constantProvider({
+        logicalSize: CANONICAL.logicalSize,
+        firstLine: CANONICAL.firstLine,
+      }),
+    );
+    const ids = addTextNodes(graph, 1200);
+    const { frame, system } = frameLoop(graph);
+    system.takeFrameStats();
+    let projections = 0;
+    // A peer types into one text on every frame while the page measures ahead.
+    for (let index = 0; index < 120 && projections === 0; index += 1) {
+      writeContent(graph, ids[0]!, paragraphJSON(`Typed ${index}`));
+      frame();
+      if (system.takeFrameStats().passes > 0) projections += 1;
+    }
+    expect(projections).toBe(1);
+  });
+
   it('owes deferred text only to the nodes it was deferred for, and none while view-only', () => {
     const graph = createStandaloneSceneGraph();
     install(
