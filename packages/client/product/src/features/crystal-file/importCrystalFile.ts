@@ -3,9 +3,12 @@ import {
   applyAssetRestore,
   applyPatch,
   fromWorkspace,
+  holdsOnlyPages,
   MAX_CONTAINER_BYTES,
   rebaseAlongside,
   rebaseOntoFreshDocument,
+  type CrystalDocument,
+  type CrystalPatch,
 } from '@repo/crystal-format';
 import type { ImportWarning } from '@repo/engine/import';
 import {
@@ -84,7 +87,7 @@ function crystalFileImport(
           ? 'too-large'
           : 'invalid-page'
         : 'conversion-failed',
-    write: async (doc, prepared, signal, { fresh }) => {
+    write: async (doc, prepared, signal, { untouchedPages }) => {
       const warnings: ImportWarning[] = [];
       const rounded = roundedGeometryWarning(prepared.roundedGeometry);
       if (rounded) warnings.push(rounded);
@@ -98,11 +101,7 @@ function crystalFileImport(
       }
       const result = await applyPatch(
         doc,
-        // A new workspace holds only its default page; a retry keeps what the file holds.
-        (fresh ? rebaseOntoFreshDocument : rebaseAlongside)(
-          prepared.patchFromEmpty,
-          fromWorkspace(doc),
-        ),
+        intoFile(prepared.patchFromEmpty, fromWorkspace(doc), untouchedPages),
         {
           label: 'Import .crystal',
           authority: { kind: 'user' },
@@ -113,4 +112,35 @@ function crystalFileImport(
       return warnings;
     },
   };
+}
+
+/**
+ * The design as a patch to the file as it now is: in place of a file nobody
+ * has touched, else beside what the file holds, dropping only the pages it
+ * was created with that are still untouched.
+ */
+function intoFile(
+  patchFromEmpty: CrystalPatch,
+  current: CrystalDocument,
+  untouchedPages: readonly string[],
+): CrystalPatch {
+  const untouched = new Set(untouchedPages);
+  if (
+    holdsOnlyPages(current) &&
+    current.pages.every((page) => untouched.has(page.id))
+  )
+    return rebaseOntoFreshDocument(patchFromEmpty, current);
+  const patch = rebaseAlongside(patchFromEmpty, current);
+  const added = new Set(
+    patch.flatMap((op) =>
+      op.op === 'page' && op.action === 'add' ? [op.id] : [],
+    ),
+  );
+  if (added.size === 0) return patch;
+  return [
+    ...patch,
+    ...[...untouched]
+      .filter((id) => !added.has(id))
+      .map((id) => ({ op: 'page' as const, action: 'remove' as const, id })),
+  ];
 }

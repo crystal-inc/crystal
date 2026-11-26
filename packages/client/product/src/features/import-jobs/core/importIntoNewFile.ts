@@ -58,14 +58,15 @@ export interface NewFileImport<Prepared> {
   readonly prepareFailure: FailureAt;
   /**
    * Writes the prepared content into the new file; answers its warnings.
-   * `fresh` is false on a retry: the file may hold the user's work, which
-   * the write must keep.
+   * The file may already hold the user's work, which the write must keep;
+   * `untouchedPages` are the pages it was created with that nobody has
+   * touched since, which the write may replace.
    */
   write(
     doc: WorkspaceDoc,
     prepared: Prepared,
     signal: AbortSignal,
-    into: { readonly fresh: boolean },
+    into: { readonly untouchedPages: readonly string[] },
   ): Promise<readonly ImportWarning[]>;
 }
 
@@ -91,6 +92,8 @@ export async function importIntoNewFile<Prepared>(
   await deps.beforeRegister?.();
   deps.assertCurrent?.();
   deps.hosted?.runtime.scope.assertActive();
+  // Unknown when setup failed before it: then no page counts as untouched.
+  let created: readonly CreatedPage[] = [];
   const { workspaceId, dispose, committed } = await registerImportedWorkspace({
     hosted: deps.hosted,
     assertCurrent: deps.assertCurrent,
@@ -99,7 +102,9 @@ export async function importIntoNewFile<Prepared>(
     generateId: deps.generateId,
     now: deps.now,
     workspaceName: spec.workspaceName,
-    populate: async () => {},
+    populate: async (doc) => {
+      created = createdPages(doc);
+    },
   }).catch((error: unknown) => {
     if (!(error instanceof CommittedWorkspaceError)) throw error;
     // The job opens the file itself and reports what still fails there.
@@ -115,18 +120,15 @@ export async function importIntoNewFile<Prepared>(
   const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
     (signal): signal is AbortSignal => signal !== undefined,
   );
-  let attempted = false;
   // A write that landed is never repeated: a retry after it only finishes.
   let written = false;
   runImportJob(
     workspaceId,
     (signal, hold) => {
-      const fresh = !attempted;
-      attempted = true;
       if (written) return Promise.resolve();
       return reportImportFailure(signal, { source: spec.source }, (reached) =>
         fill(spec, deps.documents, ref, signal, {
-          fresh,
+          created,
           reached,
           hold,
           wrote: () => {
@@ -150,7 +152,7 @@ async function fill<Prepared>(
   ref: WorkspaceRef,
   signal: AbortSignal,
   attempt: {
-    readonly fresh: boolean;
+    readonly created: readonly CreatedPage[];
     reached(failure: FailureAt): void;
     hold(): void;
     wrote(): void;
@@ -171,7 +173,7 @@ async function fill<Prepared>(
     // Write only for an owner still allowed to.
     assertAuthority();
     warnings = await spec.write(opened.doc, prepared, signal, {
-      fresh: attempt.fresh,
+      untouchedPages: untouchedPages(opened.doc, attempt.created),
     });
     attempt.wrote();
     signal.throwIfAborted();
@@ -218,11 +220,47 @@ export async function createFileWithImport<Prepared>(
     now: deps.now,
     workspaceName: spec.workspaceName,
     populate: async (doc) => {
-      warnings = await spec.write(doc, prepared, never, { fresh: true });
+      warnings = await spec.write(doc, prepared, never, {
+        untouchedPages: doc.getPages().map((page) => page.id),
+      });
     },
   });
   observeWarnings(spec.source, warnings);
   return { ...created, warnings };
+}
+
+/** A page as the file was created with it. */
+interface CreatedPage {
+  readonly id: string;
+  readonly name: string;
+  readonly background: string;
+}
+
+function createdPages(doc: WorkspaceDoc): readonly CreatedPage[] {
+  return doc.getPages().map((page) => ({
+    id: page.id,
+    name: page.name,
+    background: JSON.stringify(page.canvasBackground),
+  }));
+}
+
+/** The created pages still as created: same name and background, no content. */
+function untouchedPages(
+  doc: WorkspaceDoc,
+  created: readonly CreatedPage[],
+): readonly string[] {
+  const pages = new Map(doc.getPages().map((page) => [page.id, page]));
+  return created
+    .filter(({ id, name, background }) => {
+      const page = pages.get(id);
+      return (
+        page !== undefined &&
+        page.name === name &&
+        JSON.stringify(page.canvasBackground) === background &&
+        page.sceneGraph.getRootIds().length === 0
+      );
+    })
+    .map(({ id }) => id);
 }
 
 function observeWarnings(

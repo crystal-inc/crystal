@@ -550,6 +550,83 @@ describe('importCrystalFile', () => {
     result.dispose();
   });
 
+  it('keeps an edit the user made before the job opened the file', async () => {
+    let opened!: () => void;
+    const documents = {
+      ...fakeDocuments,
+      open: async (ref: { workspaceId: string }, signal: AbortSignal) => {
+        await new Promise<void>((resolve) => {
+          opened = resolve;
+        });
+        return fakeDocuments.open(ref as never, signal);
+      },
+    } as typeof fakeDocuments;
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.crystal'),
+      { ...deps(), documents, generateId: () => 'job-early-edit' },
+    );
+    created.add(result.workspaceId);
+    await vi.waitFor(() => expect(opened).toBeTypeOf('function'));
+    // The editor opened the file first and took an edit.
+    const edited = await WorkspaceDoc.open({ workspaceId: 'job-early-edit' });
+    await edited.atomic('user edit', () => {
+      edited
+        .getPages()[0]!
+        .sceneGraph.addNode(
+          { ...createTestNode('rect'), id: 'mine', name: 'Mine' },
+          null,
+        );
+    });
+    opened();
+    await vi.waitFor(() => expect(importJob('job-early-edit')).toBeUndefined());
+    const pages = edited.getPages();
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('mine')?.name === 'Mine'),
+    ).toBe(true);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('hero')?.name === 'Hero'),
+    ).toBe(true);
+    await edited.destroy();
+    result.dispose();
+  });
+
+  it('a retry alongside the user\'s pages drops the file\'s untouched default page', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let opens = 0;
+    const documents = {
+      ...fakeDocuments,
+      open: (ref: { workspaceId: string }, signal: AbortSignal) =>
+        ++opens === 1
+          ? Promise.reject(new Error('offline'))
+          : fakeDocuments.open(ref as never, signal),
+    } as typeof fakeDocuments;
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.crystal'),
+      { ...deps(), documents, generateId: () => 'job-default-page' },
+    );
+    created.add(result.workspaceId);
+    await vi.waitFor(() =>
+      expect(importJob('job-default-page')?.status).toBe('failed'),
+    );
+    const edited = await WorkspaceDoc.open({ workspaceId: 'job-default-page' });
+    const [defaultPage] = edited.getPages().map((page) => page.id);
+    const scratch = edited.addPage('Scratch');
+    const failed = importJob('job-default-page');
+    if (failed?.status === 'failed') failed.retry();
+    await vi.waitFor(() =>
+      expect(importJob('job-default-page')).toBeUndefined(),
+    );
+    const pages = edited.getPages();
+    expect(pages.map((page) => page.id)).toContain(scratch);
+    expect(pages.map((page) => page.id)).not.toContain(defaultPage);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('hero')?.name === 'Hero'),
+    ).toBe(true);
+    await edited.destroy();
+    errors.mockRestore();
+    result.dispose();
+  });
+
   it('refuses a file over the container limit before any file exists', async () => {
     const fake = createFakeWorkspaceCatalog();
     const file = fileOf(await seededBundleBytes(), 'huge.crystal');

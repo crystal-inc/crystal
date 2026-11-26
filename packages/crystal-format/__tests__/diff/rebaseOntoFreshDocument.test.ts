@@ -3,7 +3,10 @@ import { createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { diff } from '../../src/diff/diff';
-import { rebaseOntoFreshDocument } from '../../src/diff/rebaseOntoFreshDocument';
+import {
+  holdsOnlyPages,
+  rebaseOntoFreshDocument,
+} from '../../src/diff/rebaseOntoFreshDocument';
 import { emptyDocument } from '../../src/model/document';
 import { parse } from '../../src/text/parse';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
@@ -35,6 +38,8 @@ it("a new workspace's document holds only pages, so the rebase equals diffing ag
 });
 
 it('refuses a document holding more than pages', () => {
+  expect(holdsOnlyPages(emptyDocument())).toBe(true);
+  expect(holdsOnlyPages({ ...emptyDocument(), baseFontSize: 12 })).toBe(false);
   expect(() =>
     rebaseOntoFreshDocument([], { ...emptyDocument(), baseFontSize: 12 }),
   ).toThrow(/more than pages/);
