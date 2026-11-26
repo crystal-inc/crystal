@@ -737,6 +737,8 @@ while the page is converted in the background, written hidden in slices, prepare
 revealed in one frame where the frame then is. The frame is never in undo
 history: undo while the page loads works on the user's own actions, and only
 the revealed page becomes one undo step (deleting the frame cancels the import).
+When the canvas stops preparing it (the user switched page), what was written
+is hidden in the document and the rest is written hidden until the reveal.
 
 `ImportSkeletonOverlay` draws a loading veil over every such frame through
 render-core's animation layer, so it repaints no tile (`importSkeletonClip`):

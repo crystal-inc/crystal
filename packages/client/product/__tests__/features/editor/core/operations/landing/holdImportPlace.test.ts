@@ -28,7 +28,7 @@ function ir(): SourceImportIR {
 }
 
 /** A canvas that stages the landing but never renders the frame that readies it. */
-function frozenCanvas() {
+function frozenCanvas(settled: Promise<unknown> = new Promise(() => {})) {
   const calls: string[] = [];
   const claimed: string[] = [];
   const handle = {
@@ -39,7 +39,7 @@ function frozenCanvas() {
     cancel: () => calls.push('cancel'),
     ready: new Promise<boolean>(() => {}),
     release: () => calls.push('release'),
-    settled: new Promise(() => {}),
+    settled,
     onProgress: () => () => {},
   } as unknown as LandingHandle;
   const landings = {
@@ -134,6 +134,22 @@ describe('holdImportPlace', () => {
     page.show();
     expect(doc.outboundHeld).toBe(false);
     expect(calls).toEqual(['end', 'release']);
+  });
+
+  it('hides the content in the document once the canvas stops staging it', async () => {
+    stubPage('visible');
+    const { engine } = frozenCanvas(Promise.resolve('superseded'));
+    const { doc, pageId, place } = await hold(engine);
+    const shown = place.fill(ir());
+    expect(await settles(shown)).toBe(false);
+    const graph = doc.getPage(pageId)!.sceneGraph;
+    const roots = graph
+      .getRootIds()
+      .filter((id) => !place.placeholderIds().includes(id));
+    expect(roots).toHaveLength(1);
+    expect(graph.getNode(roots[0]!)?.components.appearance.visible).toBe(
+      false,
+    );
   });
 
   it('stops listing a frame the user deleted while the page is captured', async () => {

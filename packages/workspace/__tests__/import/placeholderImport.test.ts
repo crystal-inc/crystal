@@ -161,6 +161,31 @@ describe('placeholder import', () => {
     await doc.destroy();
   });
 
+  it('hides what it wrote, and the rest as it writes, once no canvas keeps it off screen', async () => {
+    const { doc, page, graph } = await open();
+    const job = await begin(doc, page.id);
+    await job.place(ir(), slices());
+    let turns = 0;
+    const shownRoots: string[] = [];
+    await job.write(
+      slices(() => {
+        if (++turns === 3) job.hide();
+        if (turns < 3) return;
+        for (const id of ['page', 'set'])
+          if (graph.getNode(id)?.components.appearance.visible)
+            shownRoots.push(id);
+      }),
+    );
+    expect(shownRoots).toEqual([]);
+    expect(graph.getNode('page')!.components.appearance.visible).toBe(false);
+    expect(graph.getNode('set')!.components.appearance.visible).toBe(false);
+    job.reveal();
+    expect(graph.getNode('page')!.components.appearance.visible).toBe(true);
+    expect(graph.getNode('set')!.components.appearance.visible).toBe(true);
+    expect(doc.undo.history.undoDepth).toBe(1);
+    await doc.destroy();
+  });
+
   it('holds peers back only from the first content write to the reveal', async () => {
     const { doc, page } = await open();
     // The Yjs sender's hold; a compact document batches on its own.
