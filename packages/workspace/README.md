@@ -188,8 +188,9 @@ wrappers stamp the right origin:
     and the rollback compensation included — as one `Y.mergeUpdates` record on
     release (a lone update unchanged; split at 64 MiB, or the inline frame size
     without a staged transport). Local persistence still writes per transaction,
-    and a hosted document's durable outbox keeps each held update until its
-    merged record is durable, so a closed tab loses nothing. The hold ends with
+    and a hosted document's durable outbox keeps each update of a hold that
+    outlives the task that wrote it until its merged record is durable, so a
+    closed tab loses nothing. The hold ends with
     the action on every path (commit, rollback, a failed commit step).
   - one IndexedDB flush
   - one selection sidecar snapshot

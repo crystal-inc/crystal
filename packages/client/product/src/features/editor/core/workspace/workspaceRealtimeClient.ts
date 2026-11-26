@@ -415,13 +415,13 @@ type PendingUpdate = Readonly<{
   catchUp?: CatchUpBasis;
 }>;
 
-type HeldUpdate = Readonly<{
-  update: Uint8Array;
-  generation: number | null;
-  association: CollaborationGestureAssociation | null;
-  /** Its durable copy until the update that sends it is durable. */
+type HeldUpdate = {
+  readonly update: Uint8Array;
+  readonly generation: number | null;
+  readonly association: CollaborationGestureAssociation | null;
+  /** Its durable copy, made once the hold outlives the task that wrote it. */
   frozen: LargeUpdateInput | null;
-}>;
+};
 
 function sameAssociation(
   a: CollaborationGestureAssociation,
@@ -796,6 +796,7 @@ export function createWorkspaceRealtimeClient(
   let detachOutboundRelease: (() => void) | null = null;
   /** Local updates written while an atomic action holds the document. */
   let heldUpdates: HeldUpdate[] = [];
+  let heldFreezeTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
@@ -2287,8 +2288,9 @@ export function createWorkspaceRealtimeClient(
           association: gestureOrigin
             ? collaboration.resolveQueuedAssociation(origin)
             : null,
-          frozen: freezeHeldUpdate(update, generation),
+          frozen: null,
         });
+        scheduleHeldFreeze();
         return;
       }
       const updateId = enqueueLocalUpdate(
@@ -2327,6 +2329,23 @@ export function createWorkspaceRealtimeClient(
     return input;
   };
 
+  /** A hold released in the task that wrote its updates needs no durable copies. */
+  const scheduleHeldFreeze = (): void => {
+    if (!options.freezeRealtimeUpdate || heldFreezeTimer !== null) return;
+    heldFreezeTimer = setTimeout(() => {
+      heldFreezeTimer = null;
+      if (disposed || !attached) return;
+      for (const entry of heldUpdates)
+        entry.frozen ??= freezeHeldUpdate(entry.update, entry.generation);
+    }, 0);
+  };
+
+  const cancelHeldFreeze = (): void => {
+    if (heldFreezeTimer === null) return;
+    clearTimeout(heldFreezeTimer);
+    heldFreezeTimer = null;
+  };
+
   /** The held copies `entries` replace, once their replacement is durable. */
   const discardHeldCopies = (entries: readonly HeldUpdate[]) => () => {
     for (const { frozen } of entries)
@@ -2348,6 +2367,7 @@ export function createWorkspaceRealtimeClient(
   const flushHeldUpdates = (): void => {
     const held = heldUpdates;
     heldUpdates = [];
+    cancelHeldFreeze();
     if (disposed || held.length === 0) return;
     const maxBytes = options.enqueueLargeUpdate
       ? MAX_HELD_UPDATE_BYTES
@@ -2430,6 +2450,10 @@ export function createWorkspaceRealtimeClient(
     detachOutboundRelease = null;
     // The live document and its local persistence hold these writes; the
     // next attach's catch-up publishes what the server lacks.
+    cancelHeldFreeze();
+    // The hold outlives this client, so its writes keep a durable copy.
+    for (const entry of heldUpdates)
+      entry.frozen ??= freezeHeldUpdate(entry.update, entry.generation);
     heldUpdates = [];
     attached = false;
   };
