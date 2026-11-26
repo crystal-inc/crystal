@@ -30,8 +30,10 @@ async function copyThenPaste(children: number) {
     );
   const selected = new Set([frame.id]);
   const end = vi.fn();
+  const claim = vi.fn();
   const beginLanding = vi.fn(() => ({
     id: 1,
+    claim,
     end,
     cancel: vi.fn(),
     settled: Promise.resolve('revealed' as const),
@@ -77,7 +79,7 @@ async function copyThenPaste(children: number) {
   await vi.waitFor(() =>
     expect(graph.getAllNodes().size).toBe(2 * (children + 1)),
   );
-  return { beginLanding, end };
+  return { beginLanding, end, claim, selected };
 }
 
 it('lands a large paste as one labelled landing', async () => {
@@ -87,6 +89,12 @@ it('lands a large paste as one labelled landing', async () => {
     label: PASTE_LANDING_LABEL,
   });
   expect(end).toHaveBeenCalledOnce();
+});
+
+it('claims only the roots the paste wrote for its landing', async () => {
+  const { claim, selected } = await copyThenPaste(LANDING_MIN_NODES);
+  expect(claim).toHaveBeenCalledOnce();
+  expect(claim.mock.calls[0]![0]).toEqual([...selected]);
 });
 
 it('pastes a small selection straight away, without a landing', async () => {

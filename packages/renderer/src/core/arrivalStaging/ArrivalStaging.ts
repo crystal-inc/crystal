@@ -93,6 +93,8 @@ interface Landing {
   readonly pageId: string | null;
   readonly roots: Set<string>;
   readonly members: Set<string>;
+  /** Roots the scope's writer adds; other new nodes take the ordinary path. */
+  readonly claimed: Set<string>;
   /** Emission stack: popped parents first; children pushed as visited. */
   readonly pending: string[];
   /**
@@ -126,6 +128,12 @@ interface Landing {
   readonly listeners: Set<(progress: LandingProgress) => void>;
   resolve: (outcome: LandingOutcome) => void;
   readonly settled: Promise<LandingOutcome>;
+}
+
+interface Admission {
+  readonly root: string;
+  readonly members: string[];
+  readonly sets: string[];
 }
 
 type MutableDirty = DirtyFlags & {
@@ -448,6 +456,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       id: landing.id,
       inert,
       settled: landing.settled,
+      claim: (rootIds) => {
+        if (this.isFinished(landing) || landing.ended) return;
+        for (const id of rootIds) landing.claimed.add(id);
+      },
       end: () => {
         if (landing.ended || landing.closing || this.isFinished(landing))
           return;
@@ -638,10 +650,14 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     landing.pending.push(id);
   }
 
-  /** Admit this frame's large new arrivals. True when a landing grew. */
+  /**
+   * Admit this frame's new arrivals: the roots an open scope's writer claimed,
+   * and large arrivals of anyone else. True when a landing grew.
+   */
   private detect(graph: StagingGraph, dirty: MutableDirty): boolean {
     const scope = this.openScope();
-    if (dirty.nodes.size < (scope ? 1 : this.threshold)) return false;
+    const claims = scope !== null && scope.claimed.size > 0;
+    if (dirty.nodes.size < (claims ? 1 : this.threshold)) return false;
     if (!this.host.canAdmit()) return false;
     const candidates = new Set<string>();
     for (const id of dirty.nodes) {
@@ -654,9 +670,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         continue;
       if (graph.getNode(id) !== undefined) candidates.add(id);
     }
-    if (candidates.size < (scope ? 1 : this.threshold)) return false;
+    if (candidates.size < (claims ? 1 : this.threshold)) return false;
     const editing = this.host.getEditingNodeId();
-    let admitted: { root: string; members: string[]; sets: string[] }[] = [];
+    const claimed: Admission[] = [];
+    const others: Admission[] = [];
     for (const id of candidates) {
       const node = graph.getNode(id)!;
       if (node.parentId !== null && candidates.has(node.parentId)) continue;
@@ -670,22 +687,20 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         hasComponent(graph.getNode(member)!, 'componentSet'),
       );
       if (sets.length > 0 && !this.host.getComponentConsumers) continue;
-      admitted.push({ root: id, members, sets });
+      (scope?.claimed.has(id) ? claimed : others).push({
+        root: id,
+        members,
+        sets,
+      });
     }
-    admitted = this.withShownConsumersOut(admitted, scope);
-    if (admitted.length === 0) return false;
-    const total = admitted.reduce(
+    let grew = scope !== null && this.stage(scope, claimed, scope);
+    const detected = this.withShownConsumersOut(others, null);
+    const total = detected.reduce(
       (sum, { members }) => sum + members.length,
       0,
     );
-    // Emission pops roots last-in first: sets go out before their instances.
-    admitted.sort(
-      (a, b) => (a.sets.length > 0 ? 1 : 0) - (b.sets.length > 0 ? 1 : 0),
-    );
-    let landing = scope;
-    if (landing === null) {
-      if (total < this.threshold) return false;
-      landing = this.createLanding(
+    if (detected.length > 0 && total >= this.threshold) {
+      const landing = this.createLanding(
         'detected',
         undefined,
         this.host.getActivePageId(),
@@ -693,7 +708,23 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       landing.ended = true;
       landing.phase = 'processing';
       this.landings.push(landing);
+      grew = this.stage(landing, detected, null) || grew;
     }
+    return grew;
+  }
+
+  /** Stage admitted roots in a landing. True when it grew. */
+  private stage(
+    landing: Landing,
+    admissions: Admission[],
+    scope: Landing | null,
+  ): boolean {
+    const admitted = this.withShownConsumersOut(admissions, scope);
+    if (admitted.length === 0) return false;
+    // Emission pops roots last-in first: sets go out before their instances.
+    admitted.sort(
+      (a, b) => (a.sets.length > 0 ? 1 : 0) - (b.sets.length > 0 ? 1 : 0),
+    );
     landing.admittedFrame = this.frame;
     landing.changedFrame = this.frame;
     for (const { root, members } of admitted) {
@@ -913,6 +944,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       pageId,
       roots: new Set(),
       members: new Set(),
+      claimed: new Set(),
       pending: [],
       urgent: [],
       ended: false,

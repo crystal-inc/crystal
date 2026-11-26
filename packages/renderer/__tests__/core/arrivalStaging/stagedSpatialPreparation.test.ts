@@ -63,6 +63,7 @@ async function preparedLanding(
     transform: { x: 100, y: 100, width: 400, height: 400 },
     children: { clipContent: false },
   });
+  scope.claim([root.id]);
   graph.addNode(root, null);
   const inner = createNode('frame', {
     transform: { x: 50, y: 50, width: 200, height: 200 },

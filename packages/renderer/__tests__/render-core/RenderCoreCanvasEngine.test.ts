@@ -3477,6 +3477,7 @@ describe('RenderCoreCanvasEngine', () => {
         pageId: 'p1',
         holdReveal: true,
       });
+      scope.claim([root.id]);
       graph.addNode(root, null);
       for (let i = 0; i < 3; i += 1)
         graph.addNode(

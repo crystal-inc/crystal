@@ -153,8 +153,10 @@ describe('ArrivalStaging', () => {
       if (phases.at(-1) !== progress.phase) phases.push(progress.phase);
     });
     const first = addSite(graph, 3);
+    scope.claim([first]);
     harness.frame();
     const second = addSite(graph, 2);
+    scope.claim([second]);
     for (let i = 0; i < 5; i += 1) harness.frame();
     expect(harness.staging.isStaged(first)).toBe(true);
     expect(harness.staging.isStaged(second)).toBe(true);
@@ -173,13 +175,45 @@ describe('ArrivalStaging', () => {
     harness.dispose();
   });
 
+  it('leaves new nodes its writer did not claim on the ordinary path', async () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const scope = harness.staging.beginLanding({
+      pageId: 'page',
+      holdReveal: true,
+    });
+    const imported = frame(500);
+    scope.claim([imported.id]);
+    addSite(graph, 3, null, imported);
+    // Drawn by the user (or a peer) while the import is being written.
+    const drawn = rect(900);
+    graph.addNode(drawn, null);
+    harness.frame();
+    harness.frame();
+    expect(harness.staging.isStaged(imported.id)).toBe(true);
+    expect(harness.staging.isStaged(drawn.id)).toBe(false);
+    expect(wireVisible(harness, drawn.id)).toBe(true);
+    const later = rect(950);
+    graph.addNode(later, null);
+    harness.frame();
+    expect(harness.staging.isStaged(later.id)).toBe(false);
+    expect(wireVisible(harness, later.id)).toBe(true);
+    scope.end();
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    harness.dispose();
+  });
+
   it('stages what was written just before end(), seen on the next frame', async () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });
     const scope = harness.staging.beginLanding({ pageId: 'page' });
     const first = addSite(graph, 3);
+    scope.claim([first]);
     harness.frame();
     const last = addSite(graph, 1);
+    scope.claim([last]);
     scope.end();
     harness.frame();
     expect(harness.staging.isStaged(last)).toBe(true);
@@ -200,6 +234,7 @@ describe('ArrivalStaging', () => {
     });
     expect(scope.inert).toBe(false);
     const root = addSite(graph, 3);
+    scope.claim([root]);
     harness.frame();
     scope.end();
     let ready: boolean | null = null;
@@ -231,6 +266,7 @@ describe('ArrivalStaging', () => {
       holdReveal: true,
     });
     const root = addSite(graph, 3);
+    scope.claim([root]);
     harness.frame();
     scope.end();
     let ready: boolean | null = null;
@@ -259,6 +295,7 @@ describe('ArrivalStaging', () => {
       holdReveal: true,
     });
     const root = addSite(graph, 3);
+    scope.claim([root]);
     harness.frame();
     // A hidden page renders nothing: the writer ends, shows its own changes and releases.
     scope.end();
@@ -279,6 +316,7 @@ describe('ArrivalStaging', () => {
     const harness = createStagingHarness(graph, { threshold: 1000 });
     const scope = harness.staging.beginLanding({ pageId: 'page' });
     const root = addSite(graph, 40);
+    scope.claim([root]);
     harness.frame();
     harness.frame();
     scope.cancel();
@@ -425,7 +463,7 @@ describe('ArrivalStaging', () => {
     const graph = createStandaloneSceneGraph();
     const harness = createStagingHarness(graph, { threshold: 1000 });
     const scope = harness.staging.beginLanding({ pageId: 'page' });
-    addSite(graph, 3);
+    scope.claim([addSite(graph, 3)]);
     harness.frame();
     harness.staging.reset();
     expect(await scope.settled).toBe('superseded');
