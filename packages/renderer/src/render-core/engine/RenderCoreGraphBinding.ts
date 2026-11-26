@@ -731,10 +731,16 @@ export class RenderCoreGraphBinding {
     return this.staging.hasLandings();
   }
 
-  /** The export's wire id; the caller completes the scene first. */
+  /** Whether completing landings would bring one in now. */
+  hasCompletableLandings(): boolean {
+    return this.staging.hasCompletable();
+  }
+
+  /** The export's wire id; none while a landing keeps the node off the canvas. */
   resolvedExportNode(
     id: string,
   ): { id: number; generation: object } | undefined {
+    if (this.staging.isStaged(id)) return undefined;
     const internedId = this.internedId(id);
     return internedId === undefined
       ? undefined

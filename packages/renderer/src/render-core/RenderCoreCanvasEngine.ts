@@ -1434,8 +1434,8 @@ export class RenderCoreCanvasEngine {
     if (!core) return null;
     if (this.exportChannel) return this.exportChannel;
     const idResolver = (id: string) => {
-      // Landings settle as `settleToFull` does: systems before the wire.
-      if (this.graphBinding.hasLandings()) this.settleToFull(1);
+      // Landings settle as `settleToFull` does; a held one costs no frame.
+      if (this.graphBinding.hasCompletableLandings()) this.settleToFull(1);
       else this.graphBinding.completeSceneStream();
       return this.graphBinding.resolvedExportNode(id);
     };
