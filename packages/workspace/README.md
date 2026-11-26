@@ -398,7 +398,8 @@ content will land, outside undo history, so undo while the import loads works on
 user's own actions and never takes the frame away or brings one back (deleting it
 cancels the import). While it loads, a frame holds nobody else's content (whatever is
 put in it moves out at once, in place, as part of the edit that put it there) and the content stays out of the user's history.
-The content is a held action written hidden in slices; `reveal`
+The content is a held action written hidden in slices (or visible
+while a canvas keeps it off screen; `hide` hides it from then on); `reveal`
 puts each root in its frame's place as that action's one undo entry, and removes the
 frames outside history. From the first content write to the reveal or cancel the
 document's outbound updates are held (this device's other edits too), so peers never

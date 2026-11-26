@@ -71,6 +71,8 @@ export interface PlaceholderImport {
   ): Promise<void>;
   /** Move the written content to where its frames are now. */
   align(): void;
+  /** Hide the content until `reveal`, as `hidden` would have: what is written now and the rest as it lands. */
+  hide(): void;
   /**
    * Show the content in its placeholders' places and remove them; the
    * content enters history as the import's one undo step. Answers
@@ -350,7 +352,7 @@ export async function beginPlaceholderImport(
   ) => {
     // Ended, nothing would release a hold taken now.
     if (ended) throw new PlaceholderImportAbandoned();
-    hidden = options.hidden === true;
+    hidden ||= options.hidden === true;
     releaseOutbound ??= doc.holdOutboundForAtomic();
     const roots = new Set(holdings.map((holding) => holding.rootId));
     const nodes = hidden
@@ -373,9 +375,25 @@ export async function beginPlaceholderImport(
     await turn();
     await insertNodeForestInSlices(graph, nodes, {
       ...slices,
-      write: action.write,
+      write: (slice) =>
+        action.write(() => {
+          slice();
+          if (hidden) hideWrittenRoots();
+        }),
       yield: turn,
     });
+  };
+
+  const hideWrittenRoots = () => {
+    for (const { rootId } of holdings)
+      if (graph.getNode(rootId)?.components.appearance.visible)
+        graph.updateComponent(rootId, 'appearance', { visible: false });
+  };
+
+  const hide = () => {
+    if (ended || hidden) return;
+    hidden = true;
+    action.write(hideWrittenRoots);
   };
 
   /** Place a root where its frame is, writing only what changed. */
@@ -459,6 +477,7 @@ export async function beginPlaceholderImport(
     place,
     write,
     align,
+    hide,
     reveal,
     cancel,
   };

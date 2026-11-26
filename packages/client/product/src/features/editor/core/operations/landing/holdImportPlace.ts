@@ -93,6 +93,11 @@ export async function holdImportPlace(target: {
         });
         landing?.claim(job.contentRootIds());
         const staged = landing !== undefined && !landing.inert;
+        // A canvas that gave the landing up (a page switch) would show the rest as it lands.
+        if (staged)
+          landing.settled.then((outcome) => {
+            if (outcome !== 'revealed') job.hide();
+          });
         try {
           await job.write(LANDING_WRITE_SLICES, { hidden: !staged });
           // Prepared where the frames are now.
