@@ -81,6 +81,7 @@ export function collapseScrollTracksInPage(input: {
     }
     if (occupied) continue;
     const before = track.getBoundingClientRect().height;
+    const stage = owner.getBoundingClientRect();
     const saved = (['height', 'min-height', 'max-height'] as const).map(
       (property) =>
         [
@@ -115,7 +116,13 @@ export function collapseScrollTracksInPage(input: {
     track.style.setProperty('min-height', '0px', 'important');
     track.style.setProperty('max-height', 'none', 'important');
     const removed = before - track.getBoundingClientRect().height;
-    if (Math.abs(removed - travel) > 2) {
+    const kept = owner.getBoundingClientRect();
+    // A flex or grid track can give its distance up by shrinking the stage.
+    if (
+      Math.abs(removed - travel) > 2 ||
+      Math.abs(kept.width - stage.width) > 0.5 ||
+      Math.abs(kept.height - stage.height) > 0.5
+    ) {
       restore();
       continue;
     }
