@@ -15,6 +15,7 @@ import {
 } from '@repo/engine/operations';
 import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
 import { materializeSceneGeometry } from '@repo/renderer';
+import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import {
   requireGraph,
@@ -112,7 +113,56 @@ export async function duplicateNodes(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
+  return inDuplicateOrder(doc, () =>
+    runDuplicate(doc, input, context, selectCopies, slices),
+  );
+}
 
+/** Duplicate what `read` answers once every running duplicate on `doc` has landed. */
+export function duplicateAfterPending(
+  doc: WorkspaceDoc,
+  read: () => DuplicateRequest | null,
+): Promise<OperationResult<DuplicateNodesData> | null> {
+  return inDuplicateOrder(doc, async () => {
+    const request = read();
+    return request
+      ? runDuplicate(doc, request.input, request.context, request.selectCopies)
+      : null;
+  });
+}
+
+export interface DuplicateRequest {
+  readonly input: DuplicateNodesInput;
+  readonly context?: WorkspaceSceneContext;
+  readonly selectCopies?: (
+    targets: ReturnType<typeof nodeSceneTargets>,
+  ) => void;
+}
+
+/** Duplicates on one document run in turn: none prepares mid-write of another. */
+const pendingDuplicates = new WeakMap<WorkspaceDoc, Promise<unknown>>();
+
+function inDuplicateOrder<T>(
+  doc: WorkspaceDoc,
+  run: () => Promise<T>,
+): Promise<T> {
+  const turn = (pendingDuplicates.get(doc) ?? Promise.resolve()).then(run);
+  pendingDuplicates.set(
+    doc,
+    turn.catch(() => undefined),
+  );
+  return turn;
+}
+
+async function runDuplicate(
+  doc: WorkspaceDoc,
+  input: DuplicateNodesInput,
+  context: WorkspaceSceneContext | undefined,
+  selectCopies:
+    | ((targets: ReturnType<typeof nodeSceneTargets>) => void)
+    | undefined,
+  slices: WriteSlices = MAIN_THREAD_WRITE_SLICES,
+): Promise<OperationResult<DuplicateNodesData>> {
   try {
     // One graph for the whole duplicate: the page may change between slices.
     const graph = context?.graph ?? requireGraph();
