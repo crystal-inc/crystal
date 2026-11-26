@@ -283,9 +283,7 @@ async function captureContent(
         collapseScrollTracks(
           host,
           scrollPlan.key,
-          scrollPlan.regions
-            .filter((region) => region.document)
-            .flatMap((region) => region.pinnedRanges ?? []),
+          scrollPlan.scenes?.scenes.map((scene) => scene.range) ?? [],
           () => (collapseStarted = true),
         ),
       );

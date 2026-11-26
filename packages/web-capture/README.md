@@ -8,8 +8,9 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   start from the top → prepare (fonts, images, stability, a full-height pass for
   lazy content, animations settled) → resolve an element root (`root.path`, the
   picker's structural path, plus `root.tag` when known; unresolved, or resolved to
-  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → take sticky stories' scroll distance out of
-  their tracks → `extractPageLayers` → give the tracks their distance back →
+  an element of another tag → `CaptureRootNotFoundError`, never a body capture) → observe local scroll components → decide which sticky
+  stories get states → take those stories' scroll distance out of their tracks →
+  `extractPageLayers` → give the tracks their distance back →
   capture local pinned scenes (full-height page captures only) → embed source
   fonts. One `maxCaptureMs` deadline covers it all.
 - A sticky story's scroll distance is time, not room, so the page is measured
