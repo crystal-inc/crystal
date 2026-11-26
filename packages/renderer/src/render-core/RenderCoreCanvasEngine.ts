@@ -1253,6 +1253,16 @@ export class RenderCoreCanvasEngine {
       return false;
     // A lost context can never paint — report not-drained without spinning.
     if (this.core.isContextLost()) return false;
+    const geometry = this.geometrySystem();
+    const drive = () => this.driveSettle(maxFrames, completeLandings);
+    return geometry ? geometry.settleOwedText(drive) : drive();
+  }
+
+  private driveSettle(
+    maxFrames: number,
+    completeLandings: () => void,
+  ): boolean {
+    if (!this.core) return false;
 
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {

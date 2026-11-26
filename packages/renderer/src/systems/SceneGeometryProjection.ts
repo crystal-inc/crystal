@@ -822,6 +822,7 @@ export class SceneGeometryProjection {
   premeasureText(
     read: GeometryReadView,
     nodeIds: readonly string[],
+    maxBytes = this.maxTextMeasurementBytesPerPass,
   ): { readonly remaining: readonly string[]; readonly measuredBytes: number } {
     const provider = this.getTextLayoutMetricsProvider();
     if (!provider) return { remaining: [], measuredBytes: 0 };
@@ -840,8 +841,7 @@ export class SceneGeometryProjection {
             `node ${nodeId} needs ${encodedBytes} document bytes`,
             'measurement-limit-exceeded',
           );
-        if (admittedBytes + encodedBytes > this.maxTextMeasurementBytesPerPass)
-          exhausted = true;
+        if (admittedBytes + encodedBytes > maxBytes) exhausted = true;
         if (exhausted)
           throw new TextLayoutMetricsError(
             `node ${nodeId} is measured on a later frame`,
@@ -1887,6 +1887,8 @@ export class SceneGeometrySystem implements EngineSystem {
    * The page's text a whole-scene projection still has to measure ahead, for
    * the graph and revision it was listed from; `null` when none is owed.
    */
+  /** Set while a settle runs; owed text is then measured at the whole-commit budget. */
+  private settlingText = false;
   private sceneTextAhead: {
     readonly graph: SceneGraphLike;
     readonly version: number;
@@ -2370,7 +2372,7 @@ export class SceneGeometrySystem implements EngineSystem {
         ? rebindRead.view
         : this.geometryReadGraph(
             graph,
-            invalidations === undefined
+            invalidations === undefined || this.settlingText
               ? MAX_TEXT_MEASUREMENT_BYTES_PER_PASS
               : undefined,
           );
@@ -2481,11 +2483,11 @@ export class SceneGeometrySystem implements EngineSystem {
           ).textProjection?.admission,
           // A page measured ahead over earlier frames owes this projection
           // only what its layout moved: one budget, the rest a tail.
-          ...(invalidations !== undefined
-            ? { invalidations }
-            : sceneText === 'ahead'
-              ? {}
-              : { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }),
+          ...(invalidations !== undefined ? { invalidations } : {}),
+          ...(this.settlingText ||
+          (invalidations === undefined && sceneText !== 'ahead')
+            ? { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }
+            : {}),
           previousContainerSizes: previousSizes,
           // Private results are the current geometry, not new authored inputs.
           // Restarting from canonical widths would rewrap the admitted prefix
@@ -2939,6 +2941,7 @@ export class SceneGeometrySystem implements EngineSystem {
         this.privatePatches,
       ),
       editing ? ids.filter((id) => id !== editing) : ids,
+      this.settlingText ? MAX_TEXT_MEASUREMENT_BYTES_PER_PASS : undefined,
     );
   }
 
@@ -3034,6 +3037,20 @@ export class SceneGeometrySystem implements EngineSystem {
    */
   setMeasureStages(measure: boolean): void {
     this.measureStages = measure;
+  }
+
+  /**
+   * Run `drive` (a settle) measuring owed text with the whole-commit budget, so
+   * a text-heavy page settles in a few frames rather than one 4 KiB budget each.
+   */
+  settleOwedText<T>(drive: () => T): T {
+    const outer = this.settlingText;
+    this.settlingText = true;
+    try {
+      return drive();
+    } finally {
+      this.settlingText = outer;
+    }
   }
 
   /** Whether text quantities are still owed to later frames. */
