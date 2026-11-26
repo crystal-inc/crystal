@@ -38,7 +38,9 @@ v2 retains its document-only protocol. Cursor frames are coalesced; immutable
 document updates continue through the existing durable queue. An atomic action
 released in the task that wrote it reaches that queue once, as its merged update.
 A hold that outlives that task freezes each held update in the queue and removes
-it once the merged update that sends them is durable.
+it once the merged update that sends them is durable. Those copies stay unsendable
+until the hold releases, even past the document's sync lifetime, and a client
+attaching mid-hold defers its catch-up until then.
 
 Explicit authored preview producers publish sparse scene patches. Private
 LocalScene owners and canvas preferences remain local. A gesture can span

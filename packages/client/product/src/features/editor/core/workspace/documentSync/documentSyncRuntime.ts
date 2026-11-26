@@ -28,6 +28,8 @@ export type LargeUpdateInput = Readonly<{
    * covers retire. Held in memory only; it never reaches the stored record.
    */
   catchUp?: CatchUpBasis;
+  /** A copy of an update its document's atomic hold has not released yet. */
+  held?: true;
 }>;
 /** A document state the server is proved to hold, and the deletions it carries. */
 export type CoveredState = Readonly<{
@@ -185,6 +187,14 @@ export function createDocumentSyncRuntime(input: {
     WorkspaceDoc,
     Map<string, LargeUpdateInput>
   >();
+  /** Runs `release` once `document` holds no outbound updates. */
+  const afterOutboundHold = (document: WorkspaceDoc, release: () => void) => {
+    if (!document.outboundHeld) return release();
+    const stop = document.onOutboundRelease(() => {
+      stop();
+      release();
+    });
+  };
   const waiting = new Map<
     string,
     {
@@ -634,7 +644,7 @@ export function createDocumentSyncRuntime(input: {
         return;
       await coordinator.whenImagesPublished(accountId, workspaceId);
     },
-    async freezeRealtimeUpdate(document, { catchUp, ...update }) {
+    async freezeRealtimeUpdate(document, { catchUp, held, ...update }) {
       const frozen = boundInput(document, {
         ...update,
         bytes: update.bytes.slice(),
@@ -644,7 +654,7 @@ export function createDocumentSyncRuntime(input: {
       const updates =
         documentUpdates.get(document) ?? new Map<string, LargeUpdateInput>();
       documentUpdates.set(document, updates);
-      updates.set(updateKey(update), frozen);
+      updates.set(updateKey(update), held ? { ...frozen, held } : frozen);
       pendingFreezes.set(
         update.workspaceId,
         (pendingFreezes.get(update.workspaceId) ?? 0) + 1,
@@ -668,8 +678,12 @@ export function createDocumentSyncRuntime(input: {
         else pendingFreezes.set(update.workspaceId, remaining);
       }
       if (!documentOrigins.has(document)) {
-        coordinator.releaseRealtimeUpdate?.(frozen);
-        requestDrain();
+        const release = () => {
+          coordinator.releaseRealtimeUpdate?.(frozen);
+          requestDrain();
+        };
+        if (held) afterOutboundHold(document, release);
+        else release();
       }
     },
     async acknowledgeRealtimeUpdate(
@@ -687,7 +701,10 @@ export function createDocumentSyncRuntime(input: {
       documentUpdates.get(document)?.delete(updateKey(update));
       if (recovered) laneRecovered(update.workspaceId);
     },
-    async discardRealtimeUpdate(document, { catchUp: _catchUp, ...update }) {
+    async discardRealtimeUpdate(
+      document,
+      { catchUp: _catchUp, held: _held, ...update },
+    ) {
       if (!coordinator.discardRealtimeUpdate) return;
       await coordinator.discardRealtimeUpdate(boundInput(document, update));
       documentUpdates.get(document)?.delete(updateKey(update));
@@ -821,12 +838,16 @@ export function createDocumentSyncRuntime(input: {
             listener.reject(
               new Error('The original document sync lifetime ended.'),
             );
-        for (const update of documentUpdates.get(document)?.values() ?? []) {
-          if (accountId !== null)
-            coordinator.releaseRealtimeUpdate?.({
-              ...update,
-              accountId,
-              origin,
+        for (const { held, ...update } of documentUpdates
+          .get(document)
+          ?.values() ?? []) {
+          if (accountId === null) continue;
+          const input = { ...update, accountId, origin };
+          if (!held) coordinator.releaseRealtimeUpdate?.(input);
+          else
+            afterOutboundHold(document, () => {
+              coordinator.releaseRealtimeUpdate?.(input);
+              requestDrain();
             });
         }
         documentUpdates.delete(document);

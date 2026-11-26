@@ -84,6 +84,7 @@ async function connect(
     WorkspaceRealtimeClientOptions,
     'freezeRealtimeUpdate' | 'discardRealtimeUpdate'
   > = {},
+  server?: { stateVector: Uint8Array; state: Uint8Array },
 ) {
   const socket = new FakeSocket();
   const head = createWorkspaceHeadController(doc.id);
@@ -100,7 +101,7 @@ async function connect(
   });
   const started = client.start();
   socket.open();
-  const stateVector = Y.encodeStateVector(doc.ydoc);
+  const stateVector = server?.stateVector ?? Y.encodeStateVector(doc.ydoc);
   socket.message({
     kind: 'accepted',
     documentId: doc.id,
@@ -110,7 +111,9 @@ async function connect(
     stateHash: digest('a'),
     snapshotUpdateDigest: `sha256:${sha256(Y.encodeStateAsUpdate(doc.ydoc))}`,
     stateVector: toBase64(stateVector),
-    sync: toBase64(Y.encodeStateAsUpdate(doc.ydoc, stateVector)),
+    sync: toBase64(
+      server?.state ?? Y.encodeStateAsUpdate(doc.ydoc, stateVector),
+    ),
   });
   await started;
   return { client, head, socket };
@@ -330,6 +333,26 @@ describe('realtime publication of a held atomic action', () => {
     expect([...outbox.records.keys()]).toEqual([
       socket.updateFrames()[0]!.updateId,
     ]);
+  });
+
+  it('publishes what an open hold wrote before it attached only once the hold releases', async () => {
+    const doc = await openDoc();
+    const server = {
+      stateVector: Y.encodeStateVector(doc.ydoc),
+      state: Y.encodeStateAsUpdate(doc.ydoc),
+    };
+    const peer = await serverPeer(doc);
+    const releaseHold = doc.holdOutboundForAtomic();
+    addRect(doc, 'held-before-attach');
+
+    const { socket } = await connect(doc, {}, server);
+    await nextFrame();
+    expect(socket.updateFrames()).toHaveLength(0);
+
+    releaseHold();
+    await vi.waitFor(() => expect(socket.updateFrames()).toHaveLength(1));
+    Y.applyUpdate(peer.ydoc, fromBase64(socket.updateFrames()[0]!.update));
+    expect(nodeIds(peer)).toContain('held-before-attach');
   });
 
   it('leaves held updates durable when the client is disposed mid-action', async () => {
