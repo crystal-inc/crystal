@@ -21,8 +21,7 @@
 
 /// Weight of a newest sample cheaper than the estimate.
 const SMOOTHING_DOWN: f64 = 0.25;
-/// Weight of a newest sample dearer than the estimate: the estimate rises
-/// faster than it falls, so one dear item after a cheap streak is believed.
+/// Weight of a rise, toward the cheaper of the two newest samples: one dear outlier is not believed.
 const SMOOTHING_UP: f64 = 0.5;
 
 /// Share of the frame budget other work may take before the first tile is no
@@ -34,6 +33,7 @@ const PRIOR_WORK_SHARE: f64 = 0.25;
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct WorkCost {
     ms_per_unit: Option<f64>,
+    last_sample: Option<f64>,
 }
 
 impl WorkCost {
@@ -42,15 +42,13 @@ impl WorkCost {
             return;
         }
         let sample = ms / units;
+        let confirmed = self.last_sample.map_or(sample, |last| sample.min(last));
+        self.last_sample = Some(sample);
         self.ms_per_unit = Some(match self.ms_per_unit {
-            Some(previous) => {
-                let weight = if sample > previous {
-                    SMOOTHING_UP
-                } else {
-                    SMOOTHING_DOWN
-                };
-                previous + weight * (sample - previous)
+            Some(previous) if sample > previous => {
+                previous + SMOOTHING_UP * (confirmed.max(previous) - previous)
             }
+            Some(previous) => previous + SMOOTHING_DOWN * (sample - previous),
             None => sample,
         });
     }
@@ -160,9 +158,23 @@ mod tests {
     }
 
     #[test]
+    fn one_dear_sample_after_a_cheap_streak_does_not_lift_the_estimate() {
+        // A first-use pipeline compile makes one tile dear; the next ones are cheap again.
+        let mut cost = WorkCost::default();
+        for _ in 0..4 {
+            cost.observe(2.0, 1.0);
+        }
+        cost.observe(200.0, 1.0);
+        assert!((cost.predict(1.0) - 2.0).abs() < 1e-9);
+        cost.observe(2.0, 1.0);
+        assert!((cost.predict(1.0) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn the_estimate_rises_fast_and_falls_slowly() {
         let mut cost = WorkCost::default();
         cost.observe(2.0, 1.0);
+        cost.observe(10.0, 1.0);
         cost.observe(10.0, 1.0);
         assert!((cost.predict(1.0) - 6.0).abs() < 1e-9);
         for _ in 0..60 {
