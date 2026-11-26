@@ -135,9 +135,14 @@ function walk(
 /** One story's states, decided by observing it before anything is extracted. */
 export interface PlannedLocalScene {
   readonly range: CapturePinnedRange;
-  readonly initialTop: number;
-  /** Where each state after the initial one is sampled, and where it starts. */
-  readonly states: readonly { readonly top: number; readonly from: number }[];
+  /** What the initial view showed; extraction reuses every observation planning made. */
+  readonly initial: SceneObservation;
+  /** Where each state after the initial one is sampled, where it starts, and what it showed. */
+  readonly states: readonly {
+    readonly top: number;
+    readonly from: number;
+    readonly observation: SceneObservation;
+  }[];
   readonly continuous: boolean;
   readonly limited: boolean;
 }
@@ -150,6 +155,8 @@ export interface PlannedLocalScenes {
 
 /** Every story of one capture shares this many states, initial views included. */
 const MAX_SCENE_STATES = 24;
+
+type SceneObservation = ReturnType<typeof observeScene>;
 
 type ScenePlanContext = Pick<
   EditableScrollPlan,
@@ -230,10 +237,10 @@ async function planLocalScene(
       }),
     );
   };
-  const initialTop = Math.min(plan.initial.y, range.start);
-  let previous = await observeAt(initialTop),
+  const initial = await observeAt(Math.min(plan.initial.y, range.start));
+  let previous = initial,
     previousTop = range.start;
-  const states: { top: number; from: number }[] = [];
+  const states: PlannedLocalScene['states'][number][] = [];
   let continuous = false,
     limited = false;
   const samples = [range.start + 1];
@@ -280,11 +287,11 @@ async function planLocalScene(
       }
       from = continuous ? sample : high;
     }
-    states.push({ top: sample, from });
+    states.push({ top: sample, from, observation });
     previous = observation;
     previousTop = sample;
   }
-  return { range, initialTop, states, continuous, limited };
+  return { range, initial, states, continuous, limited };
 }
 
 /** Keep one sticky owner; alternatives become native-editable local variants during conversion. */
@@ -306,7 +313,7 @@ export async function captureLocalScrollScenes(
     variants: {
       tree: WebImportLayerNode;
       from: number;
-      observation: Awaited<ReturnType<typeof observeScene>>;
+      observation: SceneObservation;
     }[];
   }[] = [];
   try {
@@ -341,24 +348,19 @@ export async function captureLocalScrollScenes(
             excludedControlKeys: nativeControlKeys(components),
           }),
         );
-      const observeAt = async (top: number) => {
-        await step(
-          'settle local story state',
-          settleCaptureViewport(host, { left: plan.initial.x, top }),
-        );
-        return observe(plan.nativeComponents ?? []);
-      };
-      const initial = await observeAt(scene.initialTop);
       const variants: (typeof pending)[number]['variants'] = [
         {
           tree: structuredClone(owner),
           from: range.start,
-          observation: initial,
+          observation: scene.initial,
         },
       ];
       pending.push({ owner, range, variants });
-      for (const { top: sample, from } of scene.states) {
-        const observation = await observeAt(sample);
+      for (const { top: sample, from, observation } of scene.states) {
+        await step(
+          'settle local story state',
+          settleCaptureViewport(host, { left: plan.initial.x, top: sample }),
+        );
         const used =
           countNodes(base.layerTree.root) +
           pending.reduce(
