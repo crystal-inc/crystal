@@ -781,7 +781,7 @@ it('places the element a selector names, or the one under a point of a tab', asy
   const elementAt = vi.fn(async () => picked);
   const placeOnCanvas = vi.fn(async () => placement);
   const { execute, create, open } = fixture({ placeOnCanvas, elementAt });
-  open(create('https://example.com/', 'view-1'));
+  open(create('https://example.com/', 'view-1')!);
   await execute(
     { action: 'place_on_canvas', viewId: 'view-1', element: { selector: '#pricing' } },
     'op-1',
@@ -810,7 +810,7 @@ it('refuses a point with nothing under it and an unknown tab, placing nothing', 
     placeOnCanvas,
     elementAt: async () => null,
   });
-  open(create('https://example.com/', 'view-1'));
+  open(create('https://example.com/', 'view-1')!);
   await expect(
     execute(
       { action: 'place_on_canvas', viewId: 'view-1', element: { point: { x: 1, y: 1 } } },
