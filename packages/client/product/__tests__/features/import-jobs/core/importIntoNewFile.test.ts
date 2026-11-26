@@ -102,10 +102,12 @@ describe('importIntoNewFile', () => {
     );
     expect(result.warnings).toEqual([]);
     expect(result.fake.catalog.createWorkspace).toHaveBeenCalledOnce();
-    expect(importJob(result.workspaceId)).toEqual({
-      status: 'importing',
-      holdsFile: true,
-    });
+    await vi.waitFor(() =>
+      expect(importJob(result.workspaceId)).toEqual({
+        status: 'importing',
+        holdsFile: true,
+      }),
+    );
 
     release('Hero');
     await vi.waitFor(() =>
@@ -120,6 +122,33 @@ describe('importIntoNewFile', () => {
         code: 'style',
       }),
     );
+    result.dispose();
+  });
+
+  it('holds the file only once its own open succeeded, so the editor shows its own connection states', async () => {
+    let opened!: () => void;
+    const result = await start(
+      frameImport(async () => 'Hero'),
+      {
+        ...fakeDocuments,
+        open: async (ref: { workspaceId: string }) => {
+          await new Promise<void>((resolve) => {
+            opened = resolve;
+          });
+          return fakeDocuments.open(ref as never, new AbortController().signal);
+        },
+      } as WorkspaceDocumentService,
+    );
+    await vi.waitFor(() => expect(opened).toBeTypeOf('function'));
+    expect(importJob(result.workspaceId)).toEqual({
+      status: 'importing',
+      holdsFile: false,
+    });
+    opened();
+    await vi.waitFor(() =>
+      expect(importJob(result.workspaceId)).toBeUndefined(),
+    );
+    expect(await frameName(result.workspaceId)).toBe('Hero');
     result.dispose();
   });
 
@@ -165,7 +194,9 @@ describe('importIntoNewFile', () => {
 
     const failed = importJob(result.workspaceId);
     if (failed?.status === 'failed') failed.retry();
-    expect(importJob(result.workspaceId)).toMatchObject({ holdsFile: true });
+    expect(importJob(result.workspaceId)).toMatchObject({
+      status: 'importing',
+    });
     await vi.waitFor(() =>
       expect(importJob(result.workspaceId)).toBeUndefined(),
     );

@@ -2,8 +2,8 @@
  * Import a file (a `.fig`, a `.crystal`) into a brand-new workspace the way a
  * web page is imported: the file is created empty and the caller navigates
  * to it at once, while a job (`importJobs`) reads the input in the background
- * and writes it in. The file's route shows its loading surface until the
- * content is in; a failure keeps the file and offers a retry with the same
+ * and writes it in. Once the job has opened the file, its route shows its
+ * loading surface until the content is in; a failure keeps the file and offers a retry with the same
  * input. Warnings are never shown, only counted (`import.warning`).
  */
 import type { ImportSource } from '@repo/api-contracts';
@@ -100,16 +100,15 @@ export async function importIntoNewFile<Prepared>(
   );
   runImportJob(
     workspaceId,
-    (signal) =>
+    (signal, hold) =>
       reportImportFailure(signal, { source: spec.source }, (reached) =>
-        fill(spec, deps.documents, ref, signal, reached, () =>
+        fill(spec, deps.documents, ref, signal, reached, hold, () =>
           hostedScope?.assertActive(),
         ),
       ),
     {
       signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
       catalog: deps.catalog,
-      holdsFile: true,
     },
   );
   return { workspaceId, warnings: [], dispose, committed };
@@ -121,15 +120,18 @@ async function fill<Prepared>(
   ref: WorkspaceRef,
   signal: AbortSignal,
   reached: (failure: FailureAt) => void,
+  hold: () => void,
   assertAuthority: () => void,
 ): Promise<void> {
-  reached(spec.prepareFailure);
-  const prepared = await spec.prepare(signal);
-  signal.throwIfAborted();
   reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);
   let warnings: readonly ImportWarning[];
   try {
+    // Until the file opens, its route shows the editor's own open and connection states.
+    hold();
+    reached(spec.prepareFailure);
+    const prepared = await spec.prepare(signal);
+    signal.throwIfAborted();
     reached(() => 'write-failed');
     // Write only for an owner still allowed to.
     assertAuthority();
