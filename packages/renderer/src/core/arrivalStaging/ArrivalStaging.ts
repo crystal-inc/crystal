@@ -688,6 +688,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (node.parentId !== null && candidates.has(node.parentId)) continue;
       if (node.parentId !== null && !this.host.isEmitted(node.parentId))
         continue;
+      if (node.parentId !== null && replacesDrawnContent(dirty, node.parentId))
+        continue;
       const members = stageableSubtree(graph, node, editing, (member) =>
         this.host.isEmitted(member),
       );
@@ -1022,6 +1024,16 @@ function safeCall<T>(listener: (value: T) => void, value: T): void {
   } catch (error) {
     console.error('[ArrivalStaging] listener threw', error);
   }
+}
+
+/**
+ * Whether this frame's change to a shown parent may replace what it draws
+ * (a detached instance's resolved tree): its new children must show with it.
+ */
+function replacesDrawnContent(dirty: MutableDirty, parentId: string): boolean {
+  if (!dirty.nodes.has(parentId)) return false;
+  const touched = dirty.nodeTouches.get(parentId);
+  return touched === undefined || touched.has('instance');
 }
 
 /** The landing's members under its roots, parents first. */

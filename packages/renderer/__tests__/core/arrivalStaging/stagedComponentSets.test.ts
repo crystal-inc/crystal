@@ -8,6 +8,7 @@ import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '@repo/engine/testing';
+import { detachInstanceInPlace } from '@repo/engine/operations';
 import type { SceneGraph } from '@repo/engine/scene';
 import { componentSourceConsumers } from '../../../src/systems/sceneGeometry/componentSourceConsumers';
 import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
@@ -189,6 +190,61 @@ describe('staging component sets that arrive with a landing', () => {
     expect(h.staging.isStaged(source.set)).toBe(false);
     h.frame();
     expect(visible(h, source.set)).toBe(true);
+    h.dispose();
+  });
+  it('never stages the children of an instance detached in place', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = addSet(graph, 30);
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+      componentSetId: source.set,
+      variantId: source.variant,
+    });
+    graph.addNode(instance);
+    const h = harness(graph);
+    h.frame();
+    expect(
+      detachInstanceInPlace({
+        instancePageId: 'page',
+        instanceGraph: graph,
+        components: createTestComponentIndex(graph, 'page'),
+        instanceId: instance.id,
+      }),
+    ).toBeNull();
+    h.frame();
+    expect(h.staging.hasLandings()).toBe(false);
+    expect(canonicalDump(h.pool, h.serializer, graph)).toEqual(
+      fullBulkDump(graph),
+    );
+    h.dispose();
+  });
+
+  it('never stages new children of a parent that lost its instance in the same frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = addSet(graph, 1);
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+      componentSetId: source.set,
+      variantId: source.variant,
+    });
+    graph.addNode(instance);
+    const h = harness(graph);
+    h.frame();
+    graph.batchUpdate(() => {
+      graph.removeComponent(instance.id, 'instance');
+      for (let i = 0; i < 40; i += 1)
+        graph.addNode(
+          createNode('rect', {
+            transform: { x: i, y: 0, width: 2, height: 2 },
+          }),
+          instance.id,
+        );
+    });
+    h.frame();
+    expect(h.staging.hasLandings()).toBe(false);
+    expect(canonicalDump(h.pool, h.serializer, graph)).toEqual(
+      fullBulkDump(graph),
+    );
     h.dispose();
   });
 });
