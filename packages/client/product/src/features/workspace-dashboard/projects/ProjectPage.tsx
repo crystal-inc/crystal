@@ -1,8 +1,5 @@
 import { ProjectEmptyState } from './ProjectHeader';
-import {
-  CrystalImportOutcome,
-  useCrystalDropZone,
-} from '@/features/crystal-file';
+import { useCrystalDropZone } from '@/features/crystal-file';
 import { useTrashProject } from './mutations/useTrashProject';
 import {
   useCurrentTeam,
@@ -65,6 +62,7 @@ function HostedProjectPage({
     },
     (workspaceId) => navigate({ screen: 'editor', workspaceId }),
     query.data?.origin,
+    query.isFetching || query.isError,
   );
   const drop = useCrystalDropZone((files) => {
     if (query.data?.project.capabilities.canCreateChild && !query.isFetching)
@@ -78,12 +76,6 @@ function HostedProjectPage({
     >
       {/* The name, New file and Import are in the bar above, as on every other
           page; only the project's own options stay with it. */}
-      <div className='flex flex-col gap-2 px-6 pt-6 empty:hidden'>
-        <CrystalImportOutcome
-          importer={importer}
-          disabled={query.isFetching || query.isError}
-        />
-      </div>
       {query.data ? (
         <HostedProjectActions
           key={JSON.stringify([hosted?.scope.key, projectId, linkId ?? null])}

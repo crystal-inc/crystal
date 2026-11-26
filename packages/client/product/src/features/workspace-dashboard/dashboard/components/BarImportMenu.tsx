@@ -146,7 +146,12 @@ function TargetImports({ target }: { target: ImportTarget }) {
       workspaceId,
       ...(origin?.linkId ? { linkId: origin.linkId } : {}),
     });
-  const crystalImport = useCrystalImport(location, openEditor, origin);
+  const crystalImport = useCrystalImport(
+    location,
+    openEditor,
+    origin,
+    target.disabled,
+  );
   // A menu in the dashboard's design (it renders in a portal, so it carries the
   // dashboard's token scope itself): `bg.raised`, `radius.xl`, the raised
   // shadow, 4px padding; rows 32px, `radius.lg` (the Import button's), 13/400, transparent until
