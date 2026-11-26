@@ -917,6 +917,7 @@ export class DeltaSerializerV2 {
     unit: TakenSceneUnit,
     records: RecordV2[],
     arrivals: DeltaArrivals,
+    affectedParents: Set<string | null>,
   ): void {
     const head = this.graph.getNode(unit.id);
     // Under a node on the wire, or one sent alone earlier in this batch.
@@ -947,6 +948,8 @@ export class DeltaSerializerV2 {
       this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId });
       arrivals.record(node.id, parentId);
+      // A node reached through one moved in here lands under another parent.
+      affectedParents.add(parentId);
       if (parentId !== null)
         appendTo(this.registry.childOrder, parentId, node.id);
       if (node.components.componentPropertyDefs !== undefined) {
@@ -1811,12 +1814,8 @@ export class DeltaSerializerV2 {
     }
 
     // Streamed units and dirty ids can describe the same arrival.
-    for (const unit of streamedUnits) {
-      const before = records.length;
-      this.emitStreamedUnit(unit, records, arrivals);
-      if (records.length === before) continue;
-      affectedParents.add(this.graph.getNode(unit.id)?.parentId ?? null);
-    }
+    for (const unit of streamedUnits)
+      this.emitStreamedUnit(unit, records, arrivals, affectedParents);
 
     for (const nodeId of changedIds) {
       if (arrivals.includes(nodeId)) continue;
