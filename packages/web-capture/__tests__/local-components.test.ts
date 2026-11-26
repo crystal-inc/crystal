@@ -696,6 +696,20 @@ it('keeps what follows a collapsed story whose ancestor holds the page tall', as
   expect(truncated(result.warnings)).toBe(false);
 });
 
+it('keeps the distance of a story pinned by its bottom edge', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.spacer{height:1800px}.stage{position:sticky;bottom:0;height:600px;width:800px;background:#123}footer{height:600px}</style><main class="story"><div class="spacer"></div><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(3000);
+  const scene = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  )?.interaction?.scrollScene;
+  expect(scene).toBeDefined();
+  expect(scene!.activeEnd - scene!.start).toBe(1800);
+});
+
 it('keeps the distance of a flex track whose collapse would shrink its stage', async () => {
   const page = await openPage(
     `<!doctype html><style>body{margin:0}h1{margin:0}.story{display:flex;flex-direction:column;height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}.spacer{height:1800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div><div class="spacer"></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
