@@ -1,16 +1,8 @@
-import {
-  notify,
-  subscribeCanvasToasters,
-  type ToastHandle,
-} from '@repo/ui-kit/feedback/notify';
+import { useSyncExternalStore } from 'react';
+import { LastingToast } from '@repo/ui-kit/feedback/LastingToast';
 import { RotateCw } from '@repo/ui-kit/icons';
-import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import {
-  importJob,
-  subscribeImportJobs,
-  type ImportJob,
-} from '../core/importJobs';
+import { importJob, subscribeImportJobs } from '../core/importJobs';
 
 /**
  * An import into the open file that failed, shown on its canvas with a retry.
@@ -19,54 +11,28 @@ import {
  */
 export function ImportJobNotice() {
   const doc = useWorkspaceDoc();
-  return <ImportJobToast key={doc.id} workspaceId={doc.id} />;
-}
-
-function ImportJobToast({ workspaceId }: { workspaceId: string }) {
-  useMountEffect(() => {
-    const id = `import:${workspaceId}`;
-    let shown: ToastHandle | null = null;
-    let seen: ImportJob | undefined;
-    const show = () => {
-      const job = importJob(workspaceId);
-      // Every job publish reaches here; only this file's own change does anything.
-      if (job === seen) return;
-      seen = job;
-      if (!job || job.status === 'importing') {
-        shown?.dismiss();
-        shown = null;
-        return;
-      }
-      shown = notify('Import failed', {
-        id,
+  const job = useSyncExternalStore(subscribeImportJobs, () =>
+    importJob(doc.id),
+  );
+  if (!job || job.status === 'importing') return null;
+  return (
+    <LastingToast
+      key={`${doc.id}:${job.status}`}
+      id={`import:${doc.id}`}
+      message='Import failed'
+      options={{
         placement: 'canvas',
         severity: 'error',
-        durationMs: 0,
         button: {
           text: 'Retry import',
           icon: RotateCw,
           action: () => {
-            job.retry();
+            const current = importJob(doc.id);
+            if (current?.status === 'failed') current.retry();
             return false;
           },
         },
-      });
-    };
-    // A lasting toast moves when the canvas comes or goes.
-    const replace = () => {
-      shown?.dismiss();
-      shown = null;
-      seen = undefined;
-      show();
-    };
-    show();
-    const stopJobs = subscribeImportJobs(show);
-    const stopCanvas = subscribeCanvasToasters(replace);
-    return () => {
-      stopJobs();
-      stopCanvas();
-      shown?.dismiss();
-    };
-  });
-  return null;
+      }}
+    />
+  );
 }
