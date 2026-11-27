@@ -94,6 +94,8 @@ export interface SourceImportPage {
 export interface SourceImportPageMeta {
   /** Human-readable page name (becomes the doc page's `sys:name`). */
   readonly name: string;
+  /** `library`: the content goes to the document's one library page, which keeps its name. */
+  readonly role?: 'library';
 }
 
 /**
