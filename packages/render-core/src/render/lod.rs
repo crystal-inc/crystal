@@ -172,7 +172,23 @@ pub fn path_simplify_threshold(flags: LodFlags, factor: f32) -> f32 {
     if !flags.simplify_paths || factor <= 0.0 {
         return 0.0;
     }
-    PATH_SIMPLIFY_DEVICE_AREA / (factor * factor)
+    path_simplify_device_area() / (factor * factor)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Measurement-only override of `PATH_SIMPLIFY_DEVICE_AREA` (0 disables it).
+    pub(crate) static PATH_SIMPLIFY_DEVICE_AREA_OVERRIDE: std::cell::Cell<Option<f32>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[inline]
+fn path_simplify_device_area() -> f32 {
+    #[cfg(test)]
+    if let Some(value) = PATH_SIMPLIFY_DEVICE_AREA_OVERRIDE.with(std::cell::Cell::get) {
+        return value;
+    }
+    PATH_SIMPLIFY_DEVICE_AREA
 }
 
 #[cfg(test)]
