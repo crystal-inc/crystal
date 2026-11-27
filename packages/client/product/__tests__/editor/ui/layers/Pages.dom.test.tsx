@@ -57,7 +57,9 @@ describe('the page strip with a library page', () => {
     await renderWithDoc(<StripNames />, {
       setup: (doc) => {
         const library = doc.ensureLibraryPage();
-        doc.addPageGroup('G', 'blue', [doc.getUserPages()[0]!.id, library]);
+        // An older client sees an ordinary page and may group it.
+        const groups = (doc as unknown as { _pageGroups: { addGroup(n: string, c: string, ids: string[], pages: unknown): string } })._pageGroups;
+        groups.addGroup('G', 'blue', [doc.getUserPages()[0]!.id, library], doc.getPages());
       },
     });
     expect((await screen.findByLabelText('Strip')).textContent).toBe('Page 1');

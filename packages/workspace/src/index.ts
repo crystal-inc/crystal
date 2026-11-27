@@ -158,6 +158,7 @@ export {
 export {
   isInternalPage,
   LIBRARY_PAGE_NAME,
+  LibraryPageOperationError,
   parsePageRole,
   type PageRole,
 } from './design-document/pageRole';
