@@ -22,8 +22,11 @@ export function isInternalPage(page: {
 
 /** A page operation (rename, remove, duplicate, restyle, group) refused on the library page. */
 export class LibraryPageOperationError extends Error {
-  constructor(readonly operation: string) {
+  readonly operation: string;
+
+  constructor(operation: string) {
     super(`The library page cannot be changed by "${operation}"`);
     this.name = 'LibraryPageOperationError';
+    this.operation = operation;
   }
 }
