@@ -242,7 +242,7 @@ export function localPagePreviewBaker(
     if (stopped) return;
     // Pages may disappear while the store is read. Publish only records of
     // pages still present, including during the initial read before watching.
-    const currentPages = new Set(doc.getPages().map((page) => page.id));
+    const currentPages = new Set(doc.getUserPages().map((page) => page.id));
     stored.clear();
     for (const record of records) {
       if (!currentPages.has(record.pageId)) continue;
@@ -437,7 +437,7 @@ export function localPagePreviewBaker(
   const watchPages = (): void => {
     const graphs = new Map<string, () => void>();
     const sync = (): void => {
-      const pages = doc.getPages();
+      const pages = doc.getUserPages();
       const next = new Set(pages.map((page) => page.id));
       const removed = [...livePages].some((pageId) => !next.has(pageId));
       for (const page of pages) {

@@ -4,7 +4,7 @@ export { workspacePreviewCheckpoint } from '../generation/workspacePreviewCheckp
 
 type LifecycleWorkspace = Pick<
   WorkspaceDoc,
-  'captureSnapshot' | 'getPages' | 'getRevision' | 'subscribeRevision'
+  'captureSnapshot' | 'getUserPages' | 'getRevision' | 'subscribeRevision'
 >;
 
 export interface ConnectWorkspacePreviewLifecycleOptions {

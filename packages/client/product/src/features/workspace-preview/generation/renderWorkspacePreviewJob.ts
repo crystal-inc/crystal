@@ -28,7 +28,7 @@ import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
 export type PreviewClone = Pick<
   WorkspaceDoc,
-  'getPages' | 'destroy' | 'componentIndex'
+  'getPages' | 'getUserPages' | 'destroy' | 'componentIndex'
 >;
 export type PreviewSerializer = Pick<
   DeltaSerializerV2,
@@ -109,7 +109,7 @@ export async function renderWorkspacePreviewJob({
       signal,
       async (lateClone) => lateClone.destroy(),
     );
-    const pages = clone.getPages();
+    const pages = clone.getUserPages();
     const page = input.pageId
       ? pages.find((value) => value.id === input.pageId)
       : pages[0];

@@ -31,7 +31,7 @@ const defaultDeps: ExportPortDeps = {
   getGraph(doc) {
     const activeId = useActivePageStore.getState().activePageId;
     const page =
-      (activeId ? doc.getPage(activeId) : undefined) ?? doc.getPages()[0];
+      (activeId ? doc.getPage(activeId) : undefined) ?? doc.getUserPages()[0];
     if (!page) throw new Error('plugin export: workspace has no page');
     return page.sceneGraph;
   },

@@ -1,4 +1,4 @@
-import type { WorkspaceDoc } from '@repo/workspace';
+import { isInternalPage, type WorkspaceDoc } from '@repo/workspace';
 import { hasComponent } from '@repo/engine/nodes';
 
 /**
@@ -27,6 +27,8 @@ export interface DocumentComponentEntry {
   readonly usageCount: number;
   /** The holding page's graph version, so a preview can tell it is stale. */
   readonly revision: number;
+  /** Whether its main component can be opened: not when it is kept on an internal page. */
+  readonly revealable: boolean;
 }
 
 /** One folder of the Components tree: its subfolders, then its components. */
@@ -71,6 +73,7 @@ export function listDocumentComponents(
     entries.push({
       pageId: address.pageId,
       pageName: page.name,
+      revealable: !isInternalPage(page),
       componentSetId: address.nodeId,
       name: node.name,
       folder,

@@ -201,7 +201,7 @@ export function TopBarPages() {
     const ownPage = editable && resource.kind === 'canvas' ? resource : null;
     const deletePage = ownPage
       ? () => {
-          if (doc.getPages().length <= 1) return;
+          if (doc.getUserPages().length <= 1) return;
           pageActions.removePage(ownPage.pageId);
           actions.close([tab.id]);
         }
@@ -248,7 +248,7 @@ export function TopBarPages() {
                     {
                       label: 'Delete page',
                       onSelect: deletePage,
-                      disabled: doc.getPages().length <= 1,
+                      disabled: doc.getUserPages().length <= 1,
                     },
                   ],
                 }
@@ -308,7 +308,7 @@ export function TopBarPages() {
           ) : deletePage ? (
             <ContextMenu.Item
               onSelect={deletePage}
-              disabled={doc.getPages().length <= 1}
+              disabled={doc.getUserPages().length <= 1}
             >
               Delete page
             </ContextMenu.Item>

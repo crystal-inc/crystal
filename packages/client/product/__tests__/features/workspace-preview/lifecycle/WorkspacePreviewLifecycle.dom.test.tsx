@@ -24,7 +24,7 @@ function fakeWorkspace() {
     isObserved: () => revisionListener !== undefined,
     workspace: {
       captureSnapshot: () => snapshot,
-      getPages: () => [
+      getUserPages: () => [
         { id: 'workspace-1/first' },
         { id: 'workspace-1/second' },
       ],

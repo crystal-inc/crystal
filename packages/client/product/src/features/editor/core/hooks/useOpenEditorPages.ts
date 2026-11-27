@@ -44,7 +44,7 @@ export function useOpenEditorPages() {
     () =>
       JSON.stringify(
         documents().flatMap((doc) =>
-          doc.getPages().map((page) => ({
+          doc.getUserPages().map((page) => ({
             workspaceId: doc.id,
             pageId: page.id,
             name: page.name,

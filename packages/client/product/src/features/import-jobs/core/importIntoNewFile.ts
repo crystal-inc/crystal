@@ -151,7 +151,7 @@ export async function createFileWithImport<Prepared>(
     workspaceName: spec.workspaceName,
     populate: async (doc) => {
       warnings = await spec.write(doc, prepared, never, {
-        untouchedPages: doc.getPages().map((page) => page.id),
+        untouchedPages: doc.getUserPages().map((page) => page.id),
       });
     },
   });

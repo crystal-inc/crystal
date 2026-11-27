@@ -150,7 +150,7 @@ interface CreatedPage {
 }
 
 function createdPages(doc: WorkspaceDoc): readonly CreatedPage[] {
-  return doc.getPages().map((page) => ({
+  return doc.getUserPages().map((page) => ({
     id: page.id,
     name: page.name,
     background: JSON.stringify(page.canvasBackground),
@@ -162,7 +162,7 @@ function untouchedPages(
   doc: WorkspaceDoc,
   created: readonly CreatedPage[],
 ): readonly string[] {
-  const pages = new Map(doc.getPages().map((page) => [page.id, page]));
+  const pages = new Map(doc.getUserPages().map((page) => [page.id, page]));
   return created
     .filter(({ id, name, background }) => {
       const page = pages.get(id);

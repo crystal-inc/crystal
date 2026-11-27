@@ -326,7 +326,7 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     const awaiting = {
       isAwaitingAuthority: vi.fn(() => true),
       captureSnapshot: vi.fn(() => checkpoint().snapshot),
-      getPages: vi.fn(() => {
+      getUserPages: vi.fn(() => {
         throw new Error('roots unavailable');
       }),
       destroy: vi.fn(async () => undefined),
@@ -348,7 +348,7 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     const openedDocument = (revision: string) => ({
       isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint(revision).snapshot),
-      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
+      getUserPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
       destroy: vi.fn(async () => undefined),
     });
     const first = openedDocument('one');
@@ -390,13 +390,13 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     const activeDocument = {
       isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint('active').snapshot),
-      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
+      getUserPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
       destroy: vi.fn(async () => undefined),
     };
     const queuedDocument = {
       isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint('queued').snapshot),
-      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
+      getUserPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
       destroy: vi.fn(async () => undefined),
     };
     const renderPending = new Promise<void>((resolve) => {

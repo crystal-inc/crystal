@@ -51,7 +51,7 @@ export function usePageActions() {
     async (name?: string): Promise<string> => {
       const stillCurrent = captureNavigation();
       const id = await runWorkspaceAction(doc, 'Add page', () =>
-        doc.addPage(name ?? nextPageName(doc.getPages())),
+        doc.addPage(name ?? nextPageName(doc.getUserPages())),
       );
       if (stillCurrent()) setActivePageId(id);
       return id;
@@ -92,7 +92,7 @@ export function usePageActions() {
             : activeId === null
               ? null
               : neighborPageId(
-                  doc.getPages().map((page) => page.id),
+                  doc.getUserPages().map((page) => page.id),
                   activeId,
                   removing,
                 ));
@@ -146,7 +146,7 @@ export function usePageActions() {
   );
 
   const getPages = useCallback(
-    (): PageInfo[] => doc.getPages().map(pageInfo),
+    (): PageInfo[] => doc.getUserPages().map(pageInfo),
     [doc],
   );
 
@@ -180,7 +180,7 @@ export function usePages() {
   // things stable between unrelated renders.
   const pages = useSyncExternalStore(
     useCallback((cb) => doc.subscribePages(cb), [doc]),
-    useCallback(() => doc.getPages(), [doc]),
+    useCallback(() => doc.getUserPages(), [doc]),
   );
 
   // Map shadow shape to the plain PageInfo the UI expects. Re-wraps on
