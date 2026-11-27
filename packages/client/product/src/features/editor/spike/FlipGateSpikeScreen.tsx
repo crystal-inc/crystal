@@ -188,16 +188,16 @@ export function FlipGateSpikeScreen() {
     // (a tile whose content changed re-rasterized) — used for first-frame +
     // IME-repaint correctness, which a glyph-pixel diff cannot carry reliably in
     // this minimal harness.
-    // Ostatni koszt TS-strony klatki (TsEngineTiming.totalMs) z sinka metryk —
-    // emitowany PO core.render tej samej klatki, więc odczyt na kolejnym rAF
-    // (krok osi pacing) dotyczy tej właśnie, ukończonej klatki.
+    // The last TS-side frame cost (TsEngineTiming.totalMs) from the metrics
+    // sink — emitted AFTER core.render of the same frame, so reading it on the
+    // next rAF (the pacing step) refers to that just-finished frame.
     let lastTsEngineTotalMs = 0;
     interface RenderRecord {
       at: number;
       code: number;
       instanceRebakes: number;
       tilesRerastered: number;
-      /** Czas wywołania wasm `core.render` (ms) — składnik pomiaru PRACY klatki. */
+      /** Duration of the wasm `core.render` call (ms) — part of the frame WORK measurement. */
       wasmRenderMs: number;
     }
     let renderLog: RenderRecord[] = [];
@@ -502,8 +502,8 @@ export function FlipGateSpikeScreen() {
             deltaMs: delta,
             frameType: lastRender ? lastRender.code : m ? m.frameType : null,
             instanceRebakes: m?.instanceRebakes ?? 0,
-            // PRACA klatki (nie timestamp callbacku): TS-etapy + wasm render —
-            // bezpośredni pomiar "czy robota mieści się w budżecie" (gate p95).
+            // Frame WORK (not the callback timestamp): TS stages + wasm render —
+            // a direct measure of "does the work fit the budget" (p95 gate).
             workMs: lastRender
               ? lastRender.wasmRenderMs + lastTsEngineTotalMs
               : undefined,

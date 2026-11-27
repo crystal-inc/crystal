@@ -1,5 +1,5 @@
 // Arrowhead painting (B.5): the per-end heads of a line/arrow polyline,
-// ported from `packages/renderer/src/shapes/ArrowShape.ts` (`drawArrowhead`).
+// ported from the former TS renderer's `drawArrowhead`.
 //
 // CONSTANTS (TS 1:1): ARROWHEAD_LENGTH = 10, ARROWHEAD_ANGLE = π/6, head
 // stroke width 2 — all in LOCAL units (ArrowShape draws in local space with

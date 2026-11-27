@@ -3,7 +3,7 @@ import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
  * fast-check arbitraries and test harness for product invariant suites.
  *
  * Underscore-prefixed to stay out of Vitest's `__tests__/**\/*.test.ts`
- * discovery glob — mirrors `packages/workspace/__tests__/invariants/_arbitraries.ts`.
+ * discovery glob — mirrors `packages/engine/__tests__/scene/invariants/_arbitraries.ts`.
  *
  * Each suite needs two building blocks:
  *   - a real `SceneGraph` (in-memory engine variant, no Yjs needed) wired

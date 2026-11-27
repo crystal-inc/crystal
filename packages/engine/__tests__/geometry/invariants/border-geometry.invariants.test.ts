@@ -12,7 +12,7 @@
  *         exactly the [outer, inner] pair;
  *   I-B6: an inside-aligned border's OUTER contour is the fill's own silhouette
  *         — every corner exactly the radius the corner kernel draws it with, at
- *         every radius, however the four of them divide their edges (CRY-127).
+ *         every radius, however the four of them divide their edges.
  */
 import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, expect } from 'vitest';

@@ -6,9 +6,8 @@
 //! carry one state pass: a ping-pong buffer per node that the pass advances
 //! once per frame and the fill samples as `state`.
 //!
-//! The engine declares the built-in uniforms and children (the shared contract,
-//! `docs/superpowers/plans/2026-11-12-programs-contract.md`); authors never
-//! declare them. Everything a program does wrong — a compile error, a shader
+//! The engine declares the built-in uniforms and children (the shared
+//! contract); authors never declare them. Everything a program does wrong — a compile error, a shader
 //! that cannot be built, a knob of the wrong size — is a [`ProgramDiagnostic`]
 //! and draws nothing; the canvas never stops.
 

@@ -1016,8 +1016,7 @@ retaining the concurrent Yjs foundation. Transfer preserves file identity/histor
 
 Web/native apps remain composition roots. A native shared link requires an explicitly configured
 public application origin paired to its backend; missing/invalid configuration makes copying
-unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-teams-release-checklist.md)
-for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
+unavailable. Local unit/DOM/backend checks do not
 establish browser/native runtime or production release readiness.
 
 ## Free and Pro product access

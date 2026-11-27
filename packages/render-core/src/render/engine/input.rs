@@ -164,7 +164,7 @@ impl RenderState {
     /// the Skia `Surface` wraps a `BackendRenderTarget` baked at a FIXED size at
     /// init. When the canvas backing store resizes, that target is stale, so Skia
     /// keeps drawing into the old-sized region (content stops tracking the canvas —
-    /// "canvas nie zmienia wielkości po resize"). The only other re-wrap paths
+    /// "the canvas does not change size after a resize"). The only other re-wrap paths
     /// (`init_gl` / `reinit_gl`) drop the WHOLE `RenderState`; this swaps ONLY the
     /// screen so a resize is cheap and cache-preserving.
     ///

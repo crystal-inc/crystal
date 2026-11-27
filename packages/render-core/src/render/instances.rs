@@ -2,7 +2,7 @@
 // instance paints a SNAPSHOT of its active variant's subtree, rendered ONCE to an
 // offscreen SkSurface and shared across every instance of that variant.
 //
-// TS parity source: `packages/renderer/src/rendering/InstanceRenderer.ts`.
+// TS parity source: the former TS renderer's `InstanceRenderer`.
 //   * snapshot — the variant subtree is rasterized to ONE texture per variant,
 //     cached and shared across instances of that variant.
 //   * placement — the variant image is drawn at the instance's ORIGIN, at the

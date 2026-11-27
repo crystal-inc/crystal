@@ -2,8 +2,8 @@
 // the engine's three fit modes, rounded-corner / cover masking, mipmaps, and a
 // gray placeholder (+ photo icon) when no asset is registered.
 //
-// TS parity source: `packages/renderer/src/traits/ImageLoader.ts`.
-//   * fit math — `fitSprite` (ImageLoader.ts:227-248): `fill` stretches to the
+// TS parity source: the former TS renderer's `ImageLoader`.
+//   * fit math — `fitSprite`: `fill` stretches to the
 //     box, `contain` min-scales + centers (letterbox), `cover` max-scales +
 //     centers and is CLIPPED to the box.
 //   * mask — `needsMask` (ImageLoader.ts:177-181) + `updateMask`: a mask (the

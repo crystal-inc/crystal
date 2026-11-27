@@ -1,7 +1,7 @@
 // ── Placeholder (gray silhouette + photo icon) ───────────────────────────────
 //
 // Painted when no asset is registered for the node (TS parity: `drawPlaceholder`
-// in `packages/renderer/src/traits/ImageLoader.ts`).
+// in the former TS renderer's `ImageLoader`).
 
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Path, PathBuilder, Point, Rect};
 

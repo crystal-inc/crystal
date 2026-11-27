@@ -1,4 +1,4 @@
-//! FRAME-TIMING ATTRIBUTION GATE (CRY-132).
+//! FRAME-TIMING ATTRIBUTION GATE.
 //!
 //! `total_frame_us` has always been a wall-to-wall bracket around `render()`, while
 //! the per-pass timers covered only some of the steps inside it. The difference was
