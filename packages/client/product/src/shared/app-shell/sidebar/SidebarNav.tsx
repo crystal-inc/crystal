@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { MENU_ROW_RADIUS_CLASS_NAME } from '@repo/ui-kit/overlays/menuSurfaceMetrics';
 import { CrystalMark } from '@/shared/components/CrystalMark';
 
 /** `width.panel` in the dashboard's design: the sidebar of every tray window. */
@@ -70,7 +71,8 @@ export function SidebarNavRow({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'group/row flex h-8 w-full shrink-0 items-center gap-3 rounded-[6px] px-2 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-40',
+        MENU_ROW_RADIUS_CLASS_NAME,
+        'group/row flex h-8 w-full shrink-0 items-center gap-3 px-2 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-40',
         active
           ? 'bg-[var(--dashboard-control)] font-medium text-[var(--dashboard-text)]'
           : 'font-normal text-[var(--dashboard-text-tertiary)] hover:bg-[var(--dashboard-hover)] hover:text-[var(--dashboard-text)]',
