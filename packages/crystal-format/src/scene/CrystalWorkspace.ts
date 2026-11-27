@@ -1,9 +1,11 @@
 import type { SceneGraph, SceneGraphLike } from '@repo/engine/scene';
-import type { PageCanvasBackground, ValueSourceWorkspace, WorkspaceDoc, WorkspaceSceneView } from '@repo/workspace';
+import type { PageCanvasBackground, PageRole, ValueSourceWorkspace, WorkspaceDoc, WorkspaceSceneView } from '@repo/workspace';
 
 export interface CrystalWorkspacePage {
   readonly id: string;
   readonly name: string;
+  /** What the page is for; a view that does not know reads every page as ordinary. */
+  readonly role?: PageRole | null;
   readonly canvasBackground: PageCanvasBackground | null;
   readonly sceneGraph: SceneGraphLike & Pick<SceneGraph, 'subscribeAll' | 'createChangeReader'>;
 }

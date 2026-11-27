@@ -174,7 +174,7 @@ export class CrystalProjection {
   /** Reconcile the page list: subscribe new pages (loading their nodes), drop removed pages (and their nodes). */
   private syncPages(changed: Set<string>, notify = false): void {
     const live = this.workspace.getPages();
-    this.pages = live.map((page) => ({ id: page.id, name: page.name }));
+    this.pages = live.map((page) => ({ id: page.id, name: page.name, ...(page.role ? { role: page.role } : {}) }));
     const liveIds = new Set(live.map((page) => page.id));
     for (const [pageId, dispose] of this.pageSubscriptions) {
       if (liveIds.has(pageId)) continue;

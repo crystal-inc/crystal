@@ -1,6 +1,7 @@
 import type { WritableCrystalWorkspace } from './CrystalWorkspace';
 import {
   canAcceptChildInGraph,
+  hasComponent,
   createStandaloneTextFragment,
   type BaseNode,
   type NodeComponents,
@@ -307,6 +308,7 @@ class Writer {
     const built = baseNodeFromCrystalNode(node);
     if (built.diagnostics.length) return rejectAdd('invalid-attrs', built.diagnostics.map((d) => d.message).join('; '));
     if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return rejectAdd('cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`);
+    if (node.parentId === null && this.refusesLibraryRoot(node.pageId, built.node)) return rejectAdd('not-allowed', 'an agent may place only component sets at the root of a library page');
     try {
       graph.addNode(built.node, node.parentId, Math.max(0, op.index));
     } catch (error) {
@@ -395,6 +397,7 @@ class Writer {
       return this.reject(op, 'missing-parent', `cannot move "${op.id}" into its own subtree`, op.id);
     }
     if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
+    if (op.parentId === null && this.refusesLibraryRoot(op.pageId, found.node)) return this.reject(op, 'not-allowed', 'an agent may place only component sets at the root of a library page', op.id);
     const index = Math.max(0, op.index);
     if (target === found.graph) {
       try {
@@ -436,11 +439,21 @@ class Writer {
     this.applied += 1;
   }
 
+  /** An agent's content would be invisible on a library page; only component sets belong at its root. */
+  private refusesLibraryRoot(pageId: string, node: BaseNode): boolean {
+    return (
+      this.authority.kind === 'agent' &&
+      this.workspace.getPage(pageId)?.role === 'library' &&
+      !hasComponent(node, 'componentSet')
+    );
+  }
+
   page(op: Extract<CrystalPatchOp, { op: 'page' }>): void {
     if (op.action === 'add') {
       if (this.workspace.getPage(op.id)) return this.reject(op, 'id-collision', `page "${op.id}" already exists`, op.id);
+      if (op.role && this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'an agent may not add a library page', op.id);
       const others = this.workspace.getPages().map((page) => page.id);
-      this.workspace.addPage(op.name, { id: op.id });
+      this.workspace.addPage(op.name, { id: op.id, ...(op.role ? { role: op.role } : {}) });
       // `addPage` always appends; an earlier index is a reorder of the visible page list.
       const at = Math.max(0, Math.min(op.index, others.length));
       if (at < others.length) this.workspace.reorderPages([...others.slice(0, at), op.id, ...others.slice(at)]);
