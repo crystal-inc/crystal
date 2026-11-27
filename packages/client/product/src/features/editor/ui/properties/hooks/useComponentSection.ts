@@ -26,7 +26,7 @@ import { switchInstanceVariant as switchInstanceVariantRaw } from '@/features/ed
 import { createVariantProperties as createVariantPropertiesRaw } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import { isInternalPage, type WorkspaceDoc } from '@repo/workspace';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { useEditSelection } from './useEditSelection';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
@@ -34,8 +34,7 @@ import { PROPERTY_TARGET } from '../propertyTargets';
 /** All typed property defs on a set (empty if none / not a set). */
 /** A component kept on an internal page (a library) has no main component to open. */
 function isInternalPageId(doc: WorkspaceDoc, pageId: string): boolean {
-  const page = doc.getPage(pageId);
-  return page !== undefined && isInternalPage(page);
+  return !doc.getUserPages().some((page) => page.id === pageId);
 }
 
 function defsOf(setNode: BaseNode | null): ComponentPropertyDef[] {

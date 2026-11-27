@@ -340,6 +340,38 @@ describe('localPagePreviewBaker', () => {
     await baker.stop();
   });
 
+  it('re-renders a user page when a set kept on the library page changes, never the library page', async () => {
+    const library = await doc.atomic('Library', () => doc.ensureLibraryPage());
+    seedComponentSet(doc, { set: library, instance: pageA });
+    const worker = new FakeWorker();
+    const render = vi.fn(async () => ({
+      bytes: new Uint8Array([5]),
+      mimeType: 'image/jpeg' as const,
+    }));
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository: memoryRepository().repository,
+      createWorker: () => worker,
+      resources: resources(),
+      createFallbackRenderer: () => fallbackRenderer(render),
+    });
+    await start(worker, false);
+    await settle(10_000);
+    render.mockClear();
+    await doc.atomic('Edit set', () =>
+      doc.getPage(library)!.sceneGraph.updateComponent('label', 'transform', {
+        x: 5,
+      }),
+    );
+    await settle(10_000);
+    const rendered = (
+      render.mock.calls as unknown as [{ pageId: string }][]
+    ).map(([input]) => input.pageId);
+    expect(rendered).toEqual([pageA]);
+    await baker.stop();
+  });
+
   it('stops forwarding updates once it falls back', async () => {
     const worker = new FakeWorker();
     const frames = vi.fn((task: () => void) => {

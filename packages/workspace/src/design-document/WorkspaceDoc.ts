@@ -679,6 +679,11 @@ export class WorkspaceDoc {
   private readonly orderedPagesCache = this.cacheScope.slot<
     readonly WorkspacePage[] | null
   >(null);
+  /** `getUserPageStripEntries` of the strip it was derived from (cleared with the scope). */
+  private readonly userStripCache = this.cacheScope.slot<{
+    readonly source: readonly PageStripEntry[];
+    readonly entries: readonly PageStripEntry[];
+  } | null>(null);
   /** `getUserPages` of the page list it was derived from (cleared with the scope). */
   private readonly userPagesCache = this.cacheScope.slot<{
     readonly source: readonly WorkspacePage[];
@@ -1710,12 +1715,16 @@ export class WorkspaceDoc {
     return this.orderedPagesCache.current;
   }
 
-  /** The pages a user works on: every page but the document's internal ones. */
+  /**
+   * The pages a user works on: every page but the document's internal ones,
+   * unless nothing else is left, so a document always has a page to land on.
+   */
   getUserPages(): readonly WorkspacePage[] {
     const pages = this.getPages();
     const cached = this.userPagesCache.current;
     if (cached?.source === pages) return cached.pages;
-    const userPages = pages.filter((page) => !isInternalPage(page));
+    const visible = pages.filter((page) => !isInternalPage(page));
+    const userPages = visible.length > 0 ? visible : pages;
     this.userPagesCache.current = { source: pages, pages: userPages };
     return userPages;
   }
@@ -1926,6 +1935,21 @@ export class WorkspaceDoc {
       this.getPageGroups(),
     );
     return this.stripEntriesCache.current;
+  }
+
+  /** The page strip a user sees: `getPageStripEntries` without the internal pages. */
+  getUserPageStripEntries(): readonly PageStripEntry[] {
+    const entries = this.getPageStripEntries();
+    const cached = this.userStripCache.current;
+    if (cached?.source === entries) return cached.entries;
+    const userIds = new Set(this.getUserPages().map((page) => page.id));
+    const userEntries = entries.flatMap((entry): PageStripEntry[] => {
+      if (entry.kind === 'page') return userIds.has(entry.page.id) ? [entry] : [];
+      const pages = entry.pages.filter((page) => userIds.has(page.id));
+      return pages.length === entry.pages.length ? [entry] : [{ ...entry, pages }];
+    });
+    this.userStripCache.current = { source: entries, entries: userEntries };
+    return userEntries;
   }
 
   addPageGroup(
