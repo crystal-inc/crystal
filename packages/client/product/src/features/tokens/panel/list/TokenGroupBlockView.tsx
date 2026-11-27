@@ -43,7 +43,7 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
   const soleSetId = block.setIds.length === 1 ? block.setIds[0]! : null;
 
   const pills = (
-    <div className='flex flex-wrap gap-1.5'>
+    <div className='flex flex-wrap gap-1'>
       {block.entries.map((entry) => (
         <TokenPill
           key={`${entry.setId}:${entry.token.id}`}
@@ -61,7 +61,7 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
   if (block.prefix === '') return pills;
 
   return (
-    <div className='flex flex-col'>
+    <div className='flex flex-col gap-1.5'>
       {renaming && soleSetId !== null ? (
         <FolderRenameInput
           currentPath={block.prefix}
@@ -83,9 +83,9 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
         />
       ) : (
         <ContextMenu>
-          <ContextMenu.Trigger className='group relative mt-1.5 mb-1 flex h-5 items-center'>
+          <ContextMenu.Trigger className='group relative flex h-5 items-center'>
             <span
-              className='truncate text-caption text-app-label-muted'
+              className='truncate text-caption font-medium text-app-label-muted'
               aria-describedby={soleSetId === null ? reasonId : undefined}
             >
               {block.prefix}
