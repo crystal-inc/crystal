@@ -703,3 +703,25 @@ describe('ContextMenu — dismissal', () => {
     });
   });
 });
+
+describe('ContextMenu.Content matchTriggerWidth', () => {
+  it('is as wide as the button that opened it', async () => {
+    const user = userEvent.setup();
+    render(
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger label='Account menu'>Account</ContextMenu.ButtonTrigger>
+        <ContextMenu.Content matchTriggerWidth>
+          <ContextMenu.Item onSelect={() => {}}>Settings</ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Account menu' });
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 224, height: 40 }),
+    );
+    await user.click(trigger);
+    const menu = (await screen.findByRole('menu')) as HTMLElement;
+    const surface = menu.closest<HTMLElement>('[data-context-menu-content]') ?? menu;
+    expect(surface.style.width).toBe('224px');
+  });
+});

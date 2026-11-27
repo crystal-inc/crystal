@@ -526,9 +526,12 @@ function Content({
   children,
   initialFocus,
   className,
+  matchTriggerWidth = false,
 }: {
   children: ReactNode;
   className?: string;
+  /** As wide as the button that opened it (a menu standing over its own row). */
+  matchTriggerWidth?: boolean;
   /**
    * Native right-click preserves trigger focus by default. A
    * keyboard-triggered surface can focus its first available compound action
@@ -547,6 +550,17 @@ function Content({
   const { itemRef, setFloating } = useAvailableItemFocus(level, focusEnd ?? 'first');
 
   if (!level.open) return null;
+
+  // The button the menu is anchored to (a right-click anchors to a point instead).
+  const reference = level.floatingRefs.reference.current;
+  const anchorWidth = matchTriggerWidth
+    ? (reference?.getBoundingClientRect().width ?? 0)
+    : 0;
+  const triggerWidth = anchorWidth > 0 ? anchorWidth : undefined;
+  const floatingStyles =
+    triggerWidth === undefined
+      ? level.floatingStyles
+      : { ...level.floatingStyles, width: triggerWidth, minWidth: triggerWidth };
 
   const floatingProps = level.getFloatingProps({
     onContextMenu: (e: React.MouseEvent) => {
@@ -575,7 +589,7 @@ function Content({
             data-context-menu-content
             data-context-menu-portal=""
             className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', surfacePaddingClass(appearance), className)}
-            style={level.floatingStyles}
+            style={floatingStyles}
             {...floatingProps}
           >
             {items}
@@ -586,7 +600,7 @@ function Content({
             data-context-menu-content
             data-context-menu-portal=""
             className={cn('z-50 min-w-[160px] py-1 rounded-lg outline-none', className)}
-            style={{ ...level.floatingStyles, ...MENU_SURFACE_STYLE }}
+            style={{ ...floatingStyles, ...MENU_SURFACE_STYLE }}
             {...floatingProps}
           >
             {items}

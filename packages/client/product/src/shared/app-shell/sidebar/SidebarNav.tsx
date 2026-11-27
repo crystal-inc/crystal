@@ -18,9 +18,10 @@ export function SidebarNav({
   children: ReactNode;
 }) {
   return (
+    // 12px each side of the rows: 4px here plus the 8px gap to the tray on the right.
     <nav
       aria-label={label}
-      className='flex shrink-0 flex-col gap-1 overflow-y-auto px-3 pb-3 pt-8'
+      className='flex shrink-0 flex-col gap-1 overflow-y-auto pb-3 pl-3 pr-1 pt-8'
       style={{ width: SIDEBAR_WIDTH }}
     >
       {children}
