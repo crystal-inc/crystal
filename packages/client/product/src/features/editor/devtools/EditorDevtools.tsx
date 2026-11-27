@@ -8,7 +8,7 @@ import {
 } from "./components/DevtoolsTabs";
 import { AnimationsTab } from "./tabs/animations/AnimationsTab";
 import { useEditorDevtools, type EditorDevtoolsTab } from "./useEditorDevtools";
-import { PANEL_W, usePanelPosition } from "./usePanelPosition";
+import { PANEL_TOP, usePanelPosition } from "./usePanelPosition";
 import { PerformanceTab } from "./tabs/performance/PerformanceTab";
 import { usePerformanceTab } from "./tabs/performance/usePerformanceTab";
 import { LogsTab } from "./tabs/logs/LogsTab";
@@ -53,14 +53,15 @@ export function EditorDevtools({
   );
   const { open, activeTab, close, selectTab } =
     useEditorDevtools(onVisibleTabChange);
-  const { pos, onHeaderPointerDown, onHeaderPointerMove, onHeaderPointerUp } =
+  const { pos, width, onHeaderPointerDown, onHeaderPointerMove, onHeaderPointerUp } =
     usePanelPosition();
 
   if (!open) return null;
 
-  const panelStyle: CSSProperties = pos
-    ? { left: pos.x, top: pos.y, width: PANEL_W }
-    : { right: 8, top: 8, width: PANEL_W };
+  const panelStyle: CSSProperties = {
+    ...(pos ? { left: pos.x, top: pos.y } : { right: 8, top: PANEL_TOP }),
+    width,
+  };
 
   return (
     <div

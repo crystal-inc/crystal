@@ -54,7 +54,7 @@ export function DevtoolsTabs({ activeTab, selectTab }: DevtoolsTabsProps) {
   };
 
   return (
-    <div role="tablist" aria-label="Editor devtools panels" className="flex border-b border-border px-2">
+    <div role="tablist" aria-label="Editor devtools panels" className="flex shrink-0 flex-wrap border-b border-border px-2">
       {TABS.map((tab) => (
         <button
           key={tab}
@@ -69,7 +69,7 @@ export function DevtoolsTabs({ activeTab, selectTab }: DevtoolsTabsProps) {
           tabIndex={activeTab === tab ? 0 : -1}
           onClick={() => selectTab(tab)}
           onKeyDown={(event) => onKeyDown(event, tab)}
-          className="border-b-2 border-transparent px-2 py-1.5 text-foreground-muted aria-selected:border-foreground aria-selected:text-foreground"
+          className="shrink-0 whitespace-nowrap border-b-2 border-transparent px-2 py-1.5 text-foreground-muted aria-selected:border-foreground aria-selected:text-foreground"
         >
           {TAB_LABELS[tab]}
         </button>

@@ -339,6 +339,49 @@ describe('EditorDevtools', () => {
     expect(dialog.style.top).toBeTruthy();
   });
 
+  it('drags the panel from its clamped position and retains that position between tabs', async () => {
+    vi.stubGlobal('innerWidth', 1600);
+    vi.stubGlobal('innerHeight', 900);
+    try {
+      localStorage.setItem('editor-devtools-pos', '{"x":2000,"y":90}');
+      const user = userEvent.setup();
+      render(<EditorDevtools />);
+      openDevtools();
+
+      const dialog = screen.getByRole('dialog', { name: 'Editor devtools' });
+      const header = screen.getByLabelText('Editor devtools drag handle');
+      const startX = Number.parseFloat(dialog.style.left);
+      const startY = Number.parseFloat(dialog.style.top);
+      await user.pointer([
+        { target: header, keys: '[MouseLeft>]', coords: { clientX: startX + 20, clientY: startY + 10 } },
+        { target: header, coords: { clientX: startX - 44, clientY: startY + 50 } },
+        { keys: '[/MouseLeft]' },
+      ]);
+
+      expect(dialog.style.left).toBe(`${startX - 64}px`);
+      expect(dialog.style.top).toBe(`${startY + 40}px`);
+      expect(JSON.parse(localStorage.getItem('editor-devtools-pos')!)).toEqual({ x: startX - 64, y: startY + 40 });
+      await user.click(screen.getByRole('tab', { name: 'Logs' }));
+      expect(dialog.style.left).toBe(`${startX - 64}px`);
+      await user.click(screen.getByRole('tab', { name: 'Performance' }));
+      expect(dialog.style.left).toBe(`${startX - 64}px`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([null, '{"x":200,"y":8}'])('opens below the window titlebar, including a previously saved top-edge position (%s)', async (saved) => {
+    if (saved) localStorage.setItem('editor-devtools-pos', saved);
+    const user = userEvent.setup();
+    render(<EditorDevtools />);
+    openDevtools();
+
+    const dialog = screen.getByRole('dialog', { name: 'Editor devtools' });
+    expect(dialog.style.top).toBe('58px');
+    await user.click(screen.getByRole('tab', { name: 'Logs' }));
+    expect(dialog.style.top).toBe('58px');
+  });
+
   it('persists the dragged position under editor-devtools-pos', () => {
     const { unmount } = render(<EditorDevtools />);
     openDevtools();
