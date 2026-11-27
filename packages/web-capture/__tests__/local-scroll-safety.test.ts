@@ -1,6 +1,10 @@
 import { afterAll, afterEach, expect, it } from 'vitest';
 import type { Page } from 'playwright';
-import { CaptureFailedError, capturePage } from '../src';
+import {
+  CaptureControlChangedPageError,
+  CaptureFailedError,
+  capturePage,
+} from '../src';
 import { closeBrowser, openPage } from './_chromium';
 import { playwrightTestHost } from './_playwrightHost';
 import { observeLocalScrollComponentScope } from '../src/pipeline/local-scroll-components';
@@ -62,6 +66,7 @@ it.each([
     );
 
     expect(failure).toBeInstanceOf(CaptureFailedError);
+    expect(failure).toBeInstanceOf(CaptureControlChangedPageError);
     expect(failure).toMatchObject({ code: 'CaptureFailed' });
     if (failure instanceof Error)
       expect(failure.message).not.toMatch(/private-fragment|Different route/);

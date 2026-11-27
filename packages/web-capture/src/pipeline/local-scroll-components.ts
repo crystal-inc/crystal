@@ -1,5 +1,5 @@
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { CaptureFailedError, type CaptureHost } from '../capture-host';
+import { CaptureControlChangedPageError, type CaptureHost } from '../capture-host';
 import { parseColor } from '../css-paints';
 
 type ScrollFacts = NonNullable<
@@ -544,9 +544,7 @@ export async function observeLocalScrollComponentScope(
         error instanceof Error &&
         error.message.includes('CRYSTAL_CAPTURE_UNSAFE_SCROLL_CONTROL')
       )
-        throw new CaptureFailedError(
-          'capture failed: a scroll control changed content outside its component',
-        );
+        throw new CaptureControlChangedPageError();
       throw error;
     });
   return {

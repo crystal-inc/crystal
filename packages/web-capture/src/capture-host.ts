@@ -130,6 +130,17 @@ export class CaptureFailedError extends Error {
   }
 }
 
+/**
+ * A scroll control clicked to learn where it leads changed the page outside its component; a
+ * capture with `probeControls: false` of a fresh load clicks nothing and is not refused this way.
+ */
+export class CaptureControlChangedPageError extends CaptureFailedError {
+  constructor() {
+    super('capture failed: a scroll control changed content outside its component');
+    this.name = 'CaptureControlChangedPageError';
+  }
+}
+
 /** An element capture's `root.path` names no element on the loaded page. */
 export class CaptureRootNotFoundError extends Error {
   readonly code = 'CaptureRootNotFound' as const;
