@@ -437,17 +437,23 @@ export function localPagePreviewBaker(
   const watchPages = (): void => {
     const graphs = new Map<string, () => void>();
     const sync = (): void => {
-      const pages = doc.getUserPages();
-      const next = new Set(pages.map((page) => page.id));
+      // Every page is watched (a component kept on the library page draws on
+      // user pages); only user pages get pictures.
+      const pages = doc.getPages();
+      const watched = new Set(pages.map((page) => page.id));
+      const next = new Set(doc.getUserPages().map((page) => page.id));
       const removed = [...livePages].some((pageId) => !next.has(pageId));
       for (const page of pages) {
         if (graphs.has(page.id)) continue;
         graphs.set(page.id, page.sceneGraph.subscribeAll(documentChanged));
       }
       for (const [pageId, unsubscribe] of graphs) {
-        if (next.has(pageId)) continue;
+        if (watched.has(pageId)) continue;
         unsubscribe();
         graphs.delete(pageId);
+      }
+      for (const pageId of livePages) {
+        if (next.has(pageId)) continue;
         stored.delete(pageId);
         refused.delete(pageId);
         incompleteAttempts.delete(pageId);

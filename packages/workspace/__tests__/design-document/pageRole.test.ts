@@ -52,6 +52,32 @@ describe.each(backends)('page role (%s)', (backend, open) => {
     await doc.destroy();
   });
 
+  it('keeps a library page out of the user page strip, grouped or not', async () => {
+    const doc = await open(`role-strip-${backend}`);
+    const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
+    const userId = doc.getUserPages()[0]!.id;
+    const stripIds = () =>
+      doc
+        .getUserPageStripEntries()
+        .flatMap((entry) =>
+          entry.kind === 'page' ? [entry.page.id] : entry.pages.map((p) => p.id),
+        );
+    expect(stripIds()).toEqual([userId]);
+    await doc.atomic('Group', () => doc.addPageGroup('G', 'blue', [userId, id]));
+    expect(stripIds()).toEqual([userId]);
+    expect(doc.getUserPages().map((p) => p.id)).toEqual([userId]);
+    await doc.destroy();
+  });
+
+  it('shows a library page as a user page once no other page is left', async () => {
+    const doc = await open(`role-only-${backend}`);
+    const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
+    const userId = doc.getUserPages()[0]!.id;
+    await doc.atomic('Delete page', () => doc.removePage(userId));
+    expect(doc.getUserPages().map((p) => p.id)).toEqual([id]);
+    await doc.destroy();
+  });
+
   it('goes away with the action that added it', async () => {
     const doc = await open(`role-undo-${backend}`);
     const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
