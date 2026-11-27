@@ -109,9 +109,26 @@ describe('listDocumentComponents', () => {
   });
 });
 
+describe('listDocumentComponents on a library page', () => {
+  it('lists a library component without a main component to open', async () => {
+    const opened = await openEditorDoc('components-library');
+    cleanup = opened.cleanup;
+    const { doc, graph } = opened;
+    addComponent(graph, 'Local');
+    const library = doc.getPage(doc.ensureLibraryPage())!;
+    addComponent(library.sceneGraph, 'Remote');
+    const byName = new Map(
+      listDocumentComponents(doc).map((entry) => [entry.name, entry]),
+    );
+    expect(byName.get('Local')?.revealable).toBe(true);
+    expect(byName.get('Remote')?.revealable).toBe(false);
+  });
+});
+
 describe('buildComponentTree', () => {
   const entry = (name: string): DocumentComponentEntry => ({
     pageId: 'p',
+    revealable: true,
     pageName: 'Page',
     componentSetId: name,
     name,

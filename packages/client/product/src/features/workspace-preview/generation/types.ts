@@ -11,7 +11,7 @@ export interface WorkspacePreviewDocument {
   readonly doc: {
     isAwaitingAuthority(): boolean;
     captureSnapshot(): WorkspaceDocumentSnapshot;
-    getPages(): readonly { id: string; name: string }[];
+    getUserPages(): readonly { id: string; name: string }[];
   };
   close(): Promise<void>;
 }

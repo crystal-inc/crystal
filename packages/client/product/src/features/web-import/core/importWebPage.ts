@@ -203,7 +203,7 @@ async function fillFromWebPage(
   reached(() => 'write-failed');
   let converted: Extract<CapturedPageImport, { ok: true }>;
   try {
-    const page = opened.doc.getPages()[0];
+    const page = opened.doc.getUserPages()[0];
     // The file may already hold work: the frame goes beside it.
     const place = page
       ? placeRightOfContent(page.sceneGraph, HELD_PAGE_SIZE)

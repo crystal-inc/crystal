@@ -160,7 +160,7 @@ export function useBootstrapWorkspace(
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.
-        const firstPageId = boot.doc.getPages()[0]?.id;
+        const firstPageId = boot.doc.getUserPages()[0]?.id;
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
@@ -257,7 +257,7 @@ async function bootstrapWorkspace(
       surface: devTraceObjectId(surface, 'surface'),
     }));
 
-    const firstPage = doc.getPages()[0];
+    const firstPage = doc.getUserPages()[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
     devTrace('bootstrap.first-page', () => ({
       bootAttemptId,
@@ -441,7 +441,7 @@ declare global {
 function installDevSeed(doc: WorkspaceDoc): () => void {
   const seed = (n: number) => {
     const activePageId = useActivePageStore.getState().activePageId;
-    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    const page = activePageId ? doc.getPage(activePageId) : doc.getUserPages()[0];
     if (!page) {
       console.warn('[devSeed] no active page to seed into');
       return;
@@ -502,7 +502,7 @@ function installDevTokenLibrary(doc: WorkspaceDoc): () => void {
   ) => {
     const withScene = options.scene ?? true;
     const activePageId = useActivePageStore.getState().activePageId;
-    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    const page = activePageId ? doc.getPage(activePageId) : doc.getUserPages()[0];
     if (withScene && !page) {
       console.warn('[devTokens] no active page to seed a scene into');
     }
@@ -640,7 +640,7 @@ function attachActivePageGuard(
 ): () => void {
   return doc.subscribePages(() => {
     if (!isCurrent()) return;
-    const pages = doc.getPages();
+    const pages = doc.getUserPages();
     const { activePageId, setActivePageId } = useActivePageStore.getState();
     const isValid =
       activePageId !== null && pages.some((p) => p.id === activePageId);

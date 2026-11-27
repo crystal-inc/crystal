@@ -22,3 +22,23 @@ describe('Layers pages', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
+
+describe('Layers pages with a library page', () => {
+  it('lists only the pages a user works on', async () => {
+    await renderWithDoc(
+      <Layers.Provider>
+        <Layers.Pages />
+      </Layers.Provider>,
+      {
+        setup: (doc) => {
+          doc.ensureLibraryPage();
+        },
+      },
+    );
+
+    expect(await screen.findByRole('button', { name: 'Page 1' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Library components' }),
+    ).toBeNull();
+  });
+});

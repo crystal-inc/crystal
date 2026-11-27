@@ -101,7 +101,7 @@ export function useEditorTabsBinding() {
       const candidate =
         reference?.origin.kind === 'local' ? undefined : legacy[doc.id];
       const ids: unknown[] | null = Array.isArray(candidate) ? candidate : null;
-      for (const page of doc.getPages()) {
+      for (const page of doc.getUserPages()) {
         if (ids === null || ids.includes(page.id))
           controller.open(
             { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
@@ -131,7 +131,7 @@ export function useEditorTabsBinding() {
       const page =
         doc.getPage(saved?.pageId ?? '') ??
         doc.getPage(ports.page.getState().activePageId ?? '') ??
-        doc.getPages()[0];
+        doc.getUserPages()[0];
       if (page) {
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
@@ -141,8 +141,8 @@ export function useEditorTabsBinding() {
       }
     }
     const update = () => {
-      controller.updateWorkspace(doc.id, doc.getPages(), undefined, reference);
-      controller.ensurePages(doc.id, doc.getPages(), reference);
+      controller.updateWorkspace(doc.id, doc.getUserPages(), undefined, reference);
+      controller.ensurePages(doc.id, doc.getUserPages(), reference);
     };
     update();
     const rememberPage = (page: { id: string; name: string }) =>

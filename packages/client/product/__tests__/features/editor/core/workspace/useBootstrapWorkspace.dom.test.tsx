@@ -36,6 +36,9 @@ class FakeDoc {
   constructor(id: string) {
     this.id = id;
   }
+  getUserPages() {
+    return this.getPages();
+  }
   getPages() {
     return [
       {

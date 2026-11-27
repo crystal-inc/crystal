@@ -295,7 +295,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
         update: new Uint8Array(),
         revision: 'revision-1',
       })),
-      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page 1' }]),
+      getUserPages: vi.fn(() => [{ id: 'page-1', name: 'Page 1' }]),
       destroy: vi.fn(async () => undefined),
     };
     const setup = fixture(() => renderer);

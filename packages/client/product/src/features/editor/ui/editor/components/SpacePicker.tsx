@@ -61,7 +61,7 @@ export function SpacePicker() {
     );
   useSyncExternalStore(
     (listener) => doc.subscribePages(listener),
-    () => doc.getPages(),
+    () => doc.getUserPages(),
   );
   const previews = usePagePreviews();
 

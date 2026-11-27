@@ -62,7 +62,7 @@ export function useTabPalette({
   const catalog = useTabWorkspaceOptions();
   const codeProjects = useCodeProjectOptions(currentWorkspaceId);
   const pages = useSyncExternalStore(doc.subscribePages.bind(doc), () =>
-    doc.getPages(),
+    doc.getUserPages(),
   );
   const authority = getWorkspaceEditAuthority(doc);
   const editable = useSyncExternalStore(

@@ -22,6 +22,7 @@ describe('createExportPort', () => {
     const port = createExportPort(
       {
         getPages: () => [{ id: 'page', sceneGraph: graph }],
+        getUserPages: () => [{ id: 'page', sceneGraph: graph }],
         getPageBySceneGraph: (scene: unknown) =>
           scene === graph ? { id: 'page', sceneGraph: graph } : undefined,
       } as never,
@@ -62,6 +63,7 @@ describe('createExportPort', () => {
     try {
       const port = createExportPort({
         getPages: () => [{ sceneGraph: graph }],
+        getUserPages: () => [{ sceneGraph: graph }],
         getPageBySceneGraph: (scene: unknown) =>
           scene === graph ? { sceneGraph: graph } : undefined,
       } as never);
