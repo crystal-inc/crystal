@@ -934,7 +934,7 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// CRY-84: the size badge on a 30°-turned selection — its name on the top
+    /// The size badge on a 30°-turned selection — its name on the top
     /// edge, its "70 × 44" pill centred under the bottom one. Renders via the
     /// production `paint_chrome` at dpr 2 and compares against the committed
     /// golden. Proves a label follows the edge it was GIVEN: both are tilted by
@@ -971,7 +971,7 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// CRY-84: the same pair at the QUADRANT BOUNDARY — a 45°-turned selection,
+    /// The same pair at the QUADRANT BOUNDARY — a 45°-turned selection,
     /// name and badge on opposite DIAGONAL edges. Renders via the production
     /// `paint_chrome` at dpr 2 and compares against the committed golden. The
     /// angle is the one where a producer that resolved "which edge" by quadrant

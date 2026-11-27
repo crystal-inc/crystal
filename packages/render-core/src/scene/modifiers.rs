@@ -81,8 +81,8 @@ struct BoxOverride {
 /// derives a shape's tiles via `world_to_tiles` at `CANONICAL_INDEX_FACTOR`
 /// (1.0), where world span == device span, so a 1e9 box covers
 /// ~(1e9 / TILE_SIZE)² ≈ 4e12 tiles — each a `HashMap`/`HashSet` insert, not a
-/// scalar op — wedging the render thread indefinitely (confirmed:
-/// `docs/render-core-audit/02-modifiers-presence.md`, finding #4 / P0 #2).
+/// scalar op — wedging the render thread indefinitely (confirmed in a
+/// render-core audit).
 ///
 /// CLAMPED, not rejected: a real resize/rotate/scale gesture never approaches
 /// this span, and a box legitimately this large would land almost entirely

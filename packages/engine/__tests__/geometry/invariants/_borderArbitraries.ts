@@ -26,7 +26,7 @@ export interface BorderCase {
    * WELL past 1 on purpose: an edge is shared between its two corners in
    * proportion to what they ask, so a corner whose neighbour asks little may
    * legitimately reach far past half the span, and a fraction capped at 1 could
-   * never present the contour with a division to make (CRY-127).
+   * never present the contour with a division to make.
    */
   radiusFractions: CornerValues<number>;
   position: BorderPosition;

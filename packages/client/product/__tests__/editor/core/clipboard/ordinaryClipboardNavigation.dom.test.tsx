@@ -2622,7 +2622,7 @@ it.skipIf(!SPACES_ENABLED)(
     const source = await openDoc('metrics-side-source');
     const { page, definitions, variant, child, instance } =
       await seedSimpleInstance(source);
-    const sideFamily = 'CRY-269 side namespace face';
+    const sideFamily = 'Side namespace face';
     const sideBytes = new Uint8Array(
       await readFile(
         resolve(process.cwd(), 'src/assets/fonts/InterVariable.ttf'),
@@ -2652,7 +2652,7 @@ it.skipIf(!SPACES_ENABLED)(
         content: { textContent: 'Main face' },
         creationProperties: {
           ...DEFAULT_TEXT_CREATION_PROPERTIES,
-          fontFamily: 'CRY-269 Main fallback namespace',
+          fontFamily: 'Main fallback namespace',
           fontWeight: 400,
         },
       },

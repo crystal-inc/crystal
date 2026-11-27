@@ -1442,12 +1442,12 @@ describe('ChromeProducer — hover outline over a selected element', () => {
    * The DRAG half of the rule above, asked of the three pieces the producer
    * composes rather than of the producer.
    *
-   * This is where CRY-125's fault lived: a resolved instance's outline measured
+   * This is where the stale-outline fault lived: a resolved instance's outline measured
    * from the committed document sat around empty canvas while the drag carried
-   * the instance away. CRY-126 stops DRAWING that outline, which is a decision
+   * the instance away. The fix stops DRAWING that outline, which is a decision
    * about what to show — so the geometry underneath it is pinned here, below the
    * gate, where hiding the outline cannot take the proof away with it. Reverting
-   * CRY-126 therefore cannot silently re-expose the bug.
+   * that fix therefore cannot silently re-expose the bug.
    *
    * A drag's presence x/y are true WORLD positions, decoded by a different
    * branch of `effectiveTransform` than a box gesture's parent-local pair, so
