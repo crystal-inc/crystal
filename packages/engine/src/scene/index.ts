@@ -99,6 +99,7 @@ export {
   type ResolvedInstanceLayerTarget,
   type ResolvedInstanceTree,
 } from './resolvedInstanceTree';
+export { InstanceTreeMemo } from './instanceTreeMemo';
 export {
   transact,
   installLocalMutationGuard,
@@ -187,6 +188,7 @@ export {
   applyComponentSetWrap,
   getVariantsOf,
   hasMultipleVariants,
+  autoFitInset,
 } from './componentHelpers';
 export {
   variantValuesFor,

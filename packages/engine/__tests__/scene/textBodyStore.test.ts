@@ -10,6 +10,7 @@ import {
 import {
   copyTextBodyCarrier,
   isTextBodyCarrier,
+  MAX_SEEDED_BODY_BYTES,
   textBodyStoreFor,
   type TextBodyCarrier,
 } from '../../src/scene/textBodyStore';
@@ -21,7 +22,10 @@ import {
   hydrateTextFragment,
   textFragmentToPmJson,
 } from '../../src/nodes/text/textDocFragment';
-import { readPlainText } from '../../src/nodes/text/plainText';
+import {
+  readPlainText,
+  setPlainTextOnYFragment,
+} from '../../src/nodes/text/plainText';
 import type { TextStep } from '../../src/history/types';
 import {
   captureYjsTransaction,
@@ -84,6 +88,47 @@ describe('text body documents', () => {
     const b = peer();
     sync(a.doc, b.doc);
     expect(textOf(b.graph, node.id)).toBe('hello');
+  });
+
+  it('reads a new body from the document it was seeded with, and keeps writing through it', () => {
+    const a = peer();
+    const node = createTestNode('text');
+    a.graph.addNode(node);
+    const carrier = a.nodes.get(node.id)!.get(TEXT_BODY) as TextBodyCarrier;
+    const seededWith = carrier.get(0);
+    // The first read takes the seed rather than integrating its entry again.
+    const fragment = a.graph.textBodyFragment(node.id)!;
+    expect(fragment.doc!.guid.startsWith('text-body-seed-')).toBe(true);
+    expect(fragment.doc!.clientID).toBe(a.doc.clientID);
+    expect(textFragmentToPmJson(fragment)).toEqual(
+      textFragmentToPmJson(node.components.text!.doc),
+    );
+    a.graph.editTextBody(node.id, (body) => body.setPlainText('hello'));
+    expect(carrier.length).toBe(2);
+    expect(carrier.get(0)).toEqual(seededWith);
+    const b = peer();
+    sync(a.doc, b.doc);
+    expect(textOf(b.graph, node.id)).toBe('hello');
+    expect(b.graph.textBodyFragment(node.id)!.doc!.guid).not.toMatch(/seed/);
+  });
+
+  it('keeps seed documents only up to a byte budget, the oldest going first', () => {
+    const a = peer();
+    // Each body's seed costs a little over a quarter of the budget.
+    const text = 'x'.repeat(Math.ceil(MAX_SEEDED_BODY_BYTES / 16));
+    const nodes = Array.from({ length: 5 }, () => {
+      const node = createTestNode('text');
+      setPlainTextOnYFragment(node.components.text!.doc, text);
+      a.graph.addNode(node);
+      return node;
+    });
+    const seeded = nodes.map((node) =>
+      a.graph
+        .textBodyFragment(node.id)!
+        .doc!.guid.startsWith('text-body-seed-'),
+    );
+    expect(seeded).toEqual([false, false, true, true, true]);
+    for (const node of nodes) expect(textOf(a.graph, node.id)).toBe(text);
   });
 
   it('merges concurrent edits of one body through the workspace updates', () => {

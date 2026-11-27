@@ -57,7 +57,7 @@ export interface CanvasSessionOptions {
 
 /** Canonical document is borrowed; camera/selection/input/renderer ownership is supplied per view. */
 export function createCanvasSession(options: CanvasSessionOptions) {
-  const firstPage = options.document.getPages()[0];
+  const firstPage = options.document.getUserPages()[0];
   if (!firstPage) throw new Error('Canvas session requires a workspace page');
   localAgentDocuments.retainEditor(options.document, options.signal);
   let registeredMain = false;

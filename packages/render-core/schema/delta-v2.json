@@ -302,7 +302,7 @@
     "TINTS": 256,
     "FRAME_GROWTH_TRACKS": 32
   },
-  "animationInstanceFlags": { "screen": 1, "reducedMotion": 2, "labels": 4, "placementTransition": 8, "tintFade": 16 },
+  "animationInstanceFlags": { "screen": 1, "reducedMotion": 2, "labels": 4, "placementTransition": 8, "tintFade": 16, "followNode": 32 },
   "animationEasing": { "linear": 0, "easeOutCubic": 1 },
   "animationLayout": {
     "frameGrowthHeader": [
@@ -322,6 +322,9 @@
       { "name": "durationMs", "type": "f32" },
       { "name": "from0", "type": "f32x4" },
       { "name": "from1", "type": "f32x4" }
+    ],
+    "followNode": [
+      { "name": "nodeId", "type": "u32" }
     ],
     "tintFade": [
       { "name": "startMs", "type": "f32" },

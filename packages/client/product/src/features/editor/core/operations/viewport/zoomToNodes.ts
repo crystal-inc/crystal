@@ -18,7 +18,8 @@ export function zoomToNodes(
       : only === undefined
         ? undefined
         : doc.getPage(only);
-  if (!page) return false;
+  // A node kept on an internal page (a library) is not somewhere a user goes.
+  if (!page || !doc.getUserPages().includes(page)) return false;
   const bounds = getUnionWorldBounds(
     page.sceneGraph,
     ids.filter((id) => page.sceneGraph.getNode(id) !== undefined),

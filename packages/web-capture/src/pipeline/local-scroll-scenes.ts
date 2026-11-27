@@ -8,6 +8,7 @@ import {
 } from '../extract-page-layers';
 import { countNodes } from './clip-editable-layers';
 import type { EditableScrollPlan } from './editable-scroll-states';
+import type { CapturePinnedRange } from './scroll-regions';
 import { settleCaptureViewport } from './settle-viewport';
 import { rekeyLocalComponent } from './local-component-keys';
 import { mergeLocalCaptureResources } from './local-capture-resources';
@@ -131,6 +132,178 @@ function walk(
     node.children.forEach((child) => walk(child, visit));
 }
 
+/** One story's states, decided by observing it before anything is extracted. */
+export interface PlannedLocalScene {
+  readonly range: CapturePinnedRange;
+  /** What the initial view showed; extraction reuses every observation planning made. */
+  readonly initial: SceneObservation;
+  /** Where each state after the initial one is sampled, where it starts, and what it showed. */
+  readonly states: readonly {
+    readonly top: number;
+    readonly from: number;
+    readonly observation: SceneObservation;
+  }[];
+  readonly continuous: boolean;
+  readonly limited: boolean;
+  /** The state allowance that truncated it, when that, not the sample cap, did. */
+  readonly bound?: number;
+}
+
+export interface PlannedLocalScenes {
+  readonly scenes: readonly PlannedLocalScene[];
+  /** Stories planning found the state bound spent for; extraction plans them from what is kept. */
+  readonly deferred: readonly CapturePinnedRange[];
+}
+
+/** Every story of one capture shares this many states, initial views included. */
+const MAX_SCENE_STATES = 24;
+
+type SceneObservation = ReturnType<typeof observeScene>;
+
+type ScenePlanContext = Pick<
+  EditableScrollPlan,
+  'key' | 'initial' | 'nativeComponents'
+>;
+
+/**
+ * Decide which sticky stories get states, and which, before the page is
+ * collapsed or extracted: only a story with states may give up its distance.
+ */
+export async function planLocalScrollScenes(
+  host: CaptureHost,
+  plan: ScenePlanContext & Pick<EditableScrollPlan, 'regions'>,
+  deps: ExtractPageLayersDeps,
+): Promise<PlannedLocalScenes> {
+  const ranges = plan.regions
+    .filter((region) => region.document)
+    .flatMap((region) => region.pinnedRanges ?? []);
+  const scenes: PlannedLocalScene[] = [];
+  const deferred: CapturePinnedRange[] = [];
+  let totalStates = 0;
+  try {
+    for (const range of ranges) {
+      if (!range.rootKey || range.ownerSourceKey === undefined) continue;
+      const availableStates = MAX_SCENE_STATES - totalStates;
+      if (availableStates < 2) {
+        deferred.push(range);
+        continue;
+      }
+      const scene = await planLocalScene(
+        host,
+        plan,
+        deps,
+        range,
+        availableStates,
+      );
+      scenes.push(scene);
+      totalStates += scene.states.length + 1;
+    }
+  } finally {
+    await withinMs(
+      settleCaptureViewport(host, {
+        left: plan.initial.x,
+        top: plan.initial.y,
+      }),
+      deps.limits.maxEvaluateMs,
+      'restore source after planning local scenes',
+    );
+  }
+  return { scenes, deferred };
+}
+
+/** Observe one story's states within `availableStates`, its initial view included. */
+async function planLocalScene(
+  host: CaptureHost,
+  plan: ScenePlanContext,
+  deps: ExtractPageLayersDeps,
+  range: CapturePinnedRange,
+  availableStates: number,
+): Promise<PlannedLocalScene> {
+  const step = <T>(label: string, work: Promise<T>) =>
+    withinMs(work, deps.limits.maxEvaluateMs, label);
+  const rootKey = range.rootKey!;
+  const observeAt = async (top: number) => {
+    await step(
+      'settle local story state',
+      settleCaptureViewport(host, { left: plan.initial.x, top }),
+    );
+    return step(
+      'observe local story state',
+      host.evaluate(observeScene, {
+        rootKey,
+        identityKey: `${plan.key}_identity`,
+        excludedControlKeys: (plan.nativeComponents ?? []).flatMap(
+          (component) =>
+            component.facts.controls.map((control) => control.sourceKey),
+        ),
+      }),
+    );
+  };
+  const initial = await observeAt(Math.min(plan.initial.y, range.start));
+  let previous = initial,
+    previousTop = range.start;
+  const states: PlannedLocalScene['states'][number][] = [];
+  let continuous = false,
+    limited = false,
+    bounded = false;
+  const samples = [range.start + 1];
+  for (
+    let top = range.start + plan.initial.height / 2;
+    top < range.activeEnd;
+    top += plan.initial.height
+  ) {
+    if (samples.length >= 23) {
+      limited = true;
+      break;
+    }
+    samples.push(top);
+  }
+  samples.push(Math.min(range.end - 1, range.activeEnd + 1));
+  for (const [sampleIndex, sample] of samples.entries()) {
+    const outgoing = sampleIndex === samples.length - 1;
+    // Preserve the leave pose even when bounded active sampling is incomplete.
+    if (!outgoing && states.length + 1 >= availableStates - 1) {
+      limited = bounded = true;
+      continue;
+    }
+    const observation = await observeAt(sample);
+    if (!outgoing && observation.signature === previous.signature) {
+      previousTop = sample;
+      continue;
+    }
+    let from = outgoing ? range.activeEnd : sample;
+    if (!outgoing && sample > previousTop + 1) {
+      let low = previousTop,
+        high = sample;
+      for (let iteration = 0; iteration < 12 && high - low > 1; iteration++) {
+        const middle = Math.floor((low + high) / 2),
+          probe = await observeAt(middle);
+        if (
+          probe.signature !== previous.signature &&
+          probe.signature !== observation.signature
+        ) {
+          continuous = true;
+          break;
+        }
+        if (probe.signature === previous.signature) low = middle;
+        else high = middle;
+      }
+      from = continuous ? sample : high;
+    }
+    states.push({ top: sample, from, observation });
+    previous = observation;
+    previousTop = sample;
+  }
+  return {
+    range,
+    initial,
+    states,
+    continuous,
+    limited,
+    ...(bounded ? { bound: availableStates } : {}),
+  };
+}
+
 /** Keep one sticky owner; alternatives become native-editable local variants during conversion. */
 export async function captureLocalScrollScenes(
   host: CaptureHost,
@@ -140,38 +313,39 @@ export async function captureLocalScrollScenes(
 ): Promise<PageLayerExtractionV1> {
   const step = <T>(label: string, work: Promise<T>) =>
     withinMs(work, deps.limits.maxEvaluateMs, label);
-  const ranges = plan.regions
-    .filter((region) => region.document)
-    .flatMap((region) => region.pinnedRanges ?? []);
-  let totalStates = 0;
+  const planned = plan.scenes ?? { scenes: [], deferred: [] };
+  // The bound counts the states stories keep; a deferred story is planned from what is left.
+  let keptStates = 0,
+    bounded = false;
   const pending: {
     owner: Extract<WebImportLayerNode, { kind: 'frame' }>;
-    range: (typeof ranges)[number];
+    range: CapturePinnedRange;
     variants: {
       tree: WebImportLayerNode;
       from: number;
-      observation: Awaited<ReturnType<typeof observeScene>>;
+      observation: SceneObservation;
     }[];
   }[] = [];
   try {
-    for (const range of ranges) {
-      if (!range.rootKey || range.ownerSourceKey === undefined) continue;
-      const availableStates = 24 - totalStates;
-      if (availableStates < 2) {
-        base.warnings.push({
-          code: 'EXTRACTOR_PARTIAL',
-          severity: 'warning',
-          message:
-            'Local scene coverage reached its aggregate state bound; later owners retain their initial editable view',
-        });
-        continue;
-      }
+    for (const item of [...planned.scenes, ...planned.deferred]) {
+      const range = 'range' in item ? item.range : item;
       let owner: WebImportLayerNode | undefined;
       walk(base.layerTree.root, (node) => {
         if (node.interaction?.sourceKey === range.ownerSourceKey) owner = node;
       });
       if (!owner || owner.kind !== 'frame') continue;
-      const rootKey = range.rootKey,
+      const availableStates = MAX_SCENE_STATES - keptStates;
+      if (!('range' in item) && availableStates < 2) {
+        bounded = true;
+        continue;
+      }
+      // A story planned short of states gets those a dropped story left.
+      const scene =
+        'range' in item &&
+        (item.bound === undefined || item.bound >= availableStates)
+          ? item
+          : await planLocalScene(host, plan, deps, range, availableStates);
+      const rootKey = range.rootKey!,
         identityKey = `${plan.key}_identity`;
       const nativeControlKeys = (components: readonly LocalScrollComponent[]) =>
         components.flatMap((component) =>
@@ -186,75 +360,19 @@ export async function captureLocalScrollScenes(
             excludedControlKeys: nativeControlKeys(components),
           }),
         );
-      const observeAt = async (top: number) => {
-        await step(
-          'settle local story state',
-          settleCaptureViewport(host, { left: plan.initial.x, top }),
-        );
-        return observe(plan.nativeComponents ?? []);
-      };
-      const initial = await observeAt(Math.min(plan.initial.y, range.start));
       const variants: (typeof pending)[number]['variants'] = [
         {
           tree: structuredClone(owner),
           from: range.start,
-          observation: initial,
+          observation: scene.initial,
         },
       ];
       pending.push({ owner, range, variants });
-      let previous = initial,
-        previousTop = range.start;
-      let continuous = false,
-        limited = false;
-      const samples = [range.start + 1];
-      for (
-        let top = range.start + plan.initial.height / 2;
-        top < range.activeEnd;
-        top += plan.initial.height
-      ) {
-        if (samples.length >= 23) {
-          limited = true;
-          break;
-        }
-        samples.push(top);
-      }
-      samples.push(Math.min(range.end - 1, range.activeEnd + 1));
-      for (const [sampleIndex, sample] of samples.entries()) {
-        const outgoing = sampleIndex === samples.length - 1;
-        // Preserve the leave pose even when bounded active sampling is incomplete.
-        if (!outgoing && variants.length >= availableStates - 1) {
-          limited = true;
-          continue;
-        }
-        const observation = await observeAt(sample);
-        if (!outgoing && observation.signature === previous.signature) {
-          previousTop = sample;
-          continue;
-        }
-        let from = outgoing ? range.activeEnd : sample;
-        if (!outgoing && sample > previousTop + 1) {
-          let low = previousTop,
-            high = sample;
-          for (
-            let iteration = 0;
-            iteration < 12 && high - low > 1;
-            iteration++
-          ) {
-            const middle = Math.floor((low + high) / 2),
-              probe = await observeAt(middle);
-            if (
-              probe.signature !== previous.signature &&
-              probe.signature !== observation.signature
-            ) {
-              continuous = true;
-              break;
-            }
-            if (probe.signature === previous.signature) low = middle;
-            else high = middle;
-          }
-          from = continuous ? sample : high;
-        }
-        await observeAt(sample);
+      for (const { top: sample, from, observation } of scene.states) {
+        await step(
+          'settle local story state',
+          settleCaptureViewport(host, { left: plan.initial.x, top: sample }),
+        );
         const used =
           countNodes(base.layerTree.root) +
           pending.reduce(
@@ -268,7 +386,13 @@ export async function captureLocalScrollScenes(
           );
         const scoped = await step(
           'observe nested local scroll controls',
-          observeLocalScrollComponentScope(host, plan.key, rootKey),
+          observeLocalScrollComponentScope(
+            host,
+            plan.key,
+            rootKey,
+            false,
+            deps.probeControls !== false,
+          ),
         );
         const retainedObservation = await observe(scoped.components);
         const localDeps = {
@@ -310,24 +434,22 @@ export async function captureLocalScrollScenes(
           from,
           observation: retainedObservation,
         });
-        previous = observation;
-        previousTop = sample;
       }
-      if (continuous)
+      if (variants.length >= 2) keptStates += variants.length;
+      if (scene.continuous)
         base.warnings.push({
           code: 'EXTRACTOR_PARTIAL',
           severity: 'warning',
           message:
             'Continuous scroll effects were retained as local editable samples; intermediate motion was not reconstructed',
         });
-      if (limited)
+      if (scene.limited)
         base.warnings.push({
           code: 'EXTRACTOR_PARTIAL',
           severity: 'warning',
           message:
             'Local scene coverage was truncated at the bounded sample/state limit; the initial and leave poses were retained',
         });
-      totalStates += variants.length;
     }
   } catch (error) {
     if (!(error instanceof CaptureLimitError)) throw error;
@@ -347,6 +469,13 @@ export async function captureLocalScrollScenes(
       }),
     );
   }
+  if (bounded)
+    base.warnings.push({
+      code: 'EXTRACTOR_PARTIAL',
+      severity: 'warning',
+      message:
+        'Local scene coverage reached its aggregate state bound; later owners retain their initial editable view',
+    });
   for (const { owner, range, variants } of pending) {
     if (variants.length < 2) continue;
     const controls: SceneControl[] = [];

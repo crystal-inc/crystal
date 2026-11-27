@@ -1,14 +1,14 @@
 import type { WorkspaceId } from '@repo/workspace';
 import {
-  importCrystalFile,
-  type ImportCrystalFileOptions,
+  createWorkspaceFromCrystalFile,
+  type CreateCrystalWorkspaceOptions,
 } from '@/features/crystal-file/importCrystalFile';
 import {
   BENCH_WORKSPACE_SCENES,
   type BenchWorkspaceSceneId,
 } from './benchWorkspaces';
 
-interface OpenBenchWorkspaceOptions extends ImportCrystalFileOptions {
+interface OpenBenchWorkspaceOptions extends CreateCrystalWorkspaceOptions {
   /** Endpoint + account, never the short-lived session id. */
   scopeKey: string;
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -69,7 +69,7 @@ export async function openBenchWorkspace(
   }
   const file = await fetchFile(sceneId, signal);
   assertCurrent();
-  const imported = await importCrystalFile(file, {
+  const imported = await createWorkspaceFromCrystalFile(file, {
     ...importOptions,
     assertCurrent,
   });

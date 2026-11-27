@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { unpack, parse } from '@repo/crystal-format';
-import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
+import { createWorkspaceFromCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import {
   createFakeWorkspaceCatalog,
   fakeUserId,
@@ -47,7 +47,7 @@ describe('bench workspace templates', () => {
     expect(archive.bundle.images.size).toBeGreaterThan(0);
     expect(archive.bundle.text).toContain('modern-board-0-card-0');
     const fake = createFakeWorkspaceCatalog();
-    const imported = await importCrystalFile(
+    const imported = await createWorkspaceFromCrystalFile(
       new File([new Uint8Array(file)], 'Modern · 1k.crystal'),
       {
         catalog: fake.catalog,

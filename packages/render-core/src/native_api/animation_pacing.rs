@@ -4,7 +4,7 @@
 //! none is queued. No frame ever starts behind two: the render thread keeps
 //! receiving (and coalescing) every mutation while it waits, so the frame it
 //! then renders shows the newest state.
-use super::{messages::Msg, PresentedFrameCallback};
+use super::{messages::Msg, present_clock::PresentClock, PresentedFrameCallback};
 pub(crate) use crate::trace::FrameDemand;
 use std::collections::BTreeMap;
 use std::sync::{
@@ -50,6 +50,9 @@ pub(crate) fn frame_demand(
 const MAX_STATIC_DISCARD_REDRAWS: u32 = 2;
 
 pub(crate) struct AnimationPacing {
+    /// When this loop's frames reach the screen; times are ms since `origin`.
+    present: Mutex<PresentClock>,
+    origin: Instant,
     latest_submission: AtomicU64,
     credits: Mutex<Credits>,
     discarded: AtomicBool,
@@ -131,6 +134,8 @@ impl FrameAdmission {
 impl AnimationPacing {
     pub(crate) fn new(wake: Sender<Msg>) -> Arc<Self> {
         Arc::new(Self {
+            present: Mutex::new(PresentClock::default()),
+            origin: Instant::now(),
             latest_submission: AtomicU64::new(0),
             credits: Mutex::new(Credits::default()),
             discarded: AtomicBool::new(false),
@@ -156,6 +161,23 @@ impl AnimationPacing {
         decision
     }
 
+    fn present_clock(&self) -> std::sync::MutexGuard<'_, PresentClock> {
+        self.present.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn local_ms(&self, at: Instant) -> f64 {
+        at.saturating_duration_since(self.origin).as_secs_f64() * 1000.
+    }
+
+    /// How long after now a frame started now is expected on screen, or
+    /// `None` when the display's timing is not known well enough to say.
+    pub(crate) fn present_lead_ms(&self) -> Option<f64> {
+        let now = self.local_ms(Instant::now());
+        self.present_clock()
+            .predict(now)
+            .map(|target| (target - now).max(0.))
+    }
+
     pub(crate) fn take_discard(&self) -> bool {
         self.discarded.swap(false, Ordering::AcqRel)
     }
@@ -169,9 +191,12 @@ impl AnimationPacing {
         animated: bool,
     ) -> PresentedFrameCallback {
         let ordinal = self.latest_submission.fetch_add(1, Ordering::SeqCst) + 1;
-        self.credits().submit(ordinal, Instant::now());
+        let now = Instant::now();
+        self.credits().submit(ordinal, now);
+        self.present_clock().submitted(ordinal, self.local_ms(now));
         let mut submission = Submission {
             pacing: Arc::clone(self),
+            shown_at: None,
             ordinal,
             animated,
             displayed: false,
@@ -179,6 +204,7 @@ impl AnimationPacing {
         Box::new(move |time| {
             submission.displayed = time.is_finite() && time > 0.;
             if submission.displayed {
+                submission.shown_at = presented_instant(time);
                 if let Some(observer) = observer {
                     observer(time);
                 }
@@ -190,6 +216,8 @@ impl AnimationPacing {
 
 struct Submission {
     pacing: Arc<AnimationPacing>,
+    /// When the display reports showing it, on this process's monotonic clock.
+    shown_at: Option<Instant>,
     ordinal: u64,
     animated: bool,
     displayed: bool,
@@ -199,6 +227,13 @@ impl Drop for Submission {
     fn drop(&mut self) {
         let pacing = &self.pacing;
         let latest = pacing.latest_submission.load(Ordering::SeqCst);
+        match self.shown_at.filter(|_| self.displayed) {
+            Some(at) => {
+                let at = pacing.local_ms(at);
+                pacing.present_clock().shown(self.ordinal, at);
+            }
+            None => pacing.present_clock().dropped(self.ordinal),
+        }
         if self.displayed {
             pacing.static_discards.store(0, Ordering::SeqCst);
         } else if self.ordinal == latest {
@@ -224,6 +259,26 @@ impl Drop for Submission {
             drop(credits);
             let _ = pacing.wake.send(Msg::AnimationDisplayAvailable);
         }
+    }
+}
+
+/// A drawable's `presentedTime` (seconds on the `CACurrentMediaTime` clock)
+/// as an `Instant`. `None` off Apple's display stack, or for a timestamp that
+/// is not a recent past moment (a late handler is fine; a bogus value is not).
+fn presented_instant(presented_s: f64) -> Option<Instant> {
+    #[cfg(all(feature = "metal", any(target_os = "macos", target_os = "ios")))]
+    {
+        let now = Instant::now();
+        let ago = objc2_quartz_core::CACurrentMediaTime() - presented_s;
+        if !(-0.001..1.0).contains(&ago) {
+            return None;
+        }
+        now.checked_sub(std::time::Duration::from_secs_f64(ago.max(0.)))
+    }
+    #[cfg(not(all(feature = "metal", any(target_os = "macos", target_os = "ios"))))]
+    {
+        let _ = presented_s;
+        None
     }
 }
 

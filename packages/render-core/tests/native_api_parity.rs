@@ -93,6 +93,7 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // native host ships with its render core, so it asks no thread for them.
     "supports_frame_growth",
     "supports_animation_instance_transitions",
+    "supports_animation_follow",
     // The MEASUREMENT-ONLY exports. Their absence from `Msg` is the point of
     // them: they exist BECAUSE the native host cannot answer a measurement
     // synchronously (Tauri v2 has no synchronous JS→Rust call), so the native

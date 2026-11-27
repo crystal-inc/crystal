@@ -406,6 +406,8 @@ export function pasteInternalClipboard(
   context: SharedEngineContext,
   items: readonly InternalClipboardItem[],
   paste: PasteContext = { selectedIds: [] },
+  /** Every root the paste wrote, its companions included. */
+  onRootsPlaced?: (rootIds: readonly string[]) => void,
 ): string[] {
   if (items.length === 0) return [];
   validateClipboardCompanions(items);
@@ -596,6 +598,7 @@ export function pasteInternalClipboard(
   const survivingIds = newIds.filter(
     (id) => updatedGraph.getNode(id) !== undefined,
   );
+  onRootsPlaced?.(survivingIds);
   if (survivingIds.length > 0) {
     // ClipboardHandler invokes this inside its single Paste commit. Persist the
     // current Flex fixpoint here so clone semantics and both nested/owning

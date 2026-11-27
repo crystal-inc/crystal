@@ -296,3 +296,52 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
     }
     panic!("automatic fidelity restoration must converge to a presented generation");
 }
+
+/// A noisy PNG large enough that its decode and resample take real pool time.
+fn noisy_png(side: i32) -> Vec<u8> {
+    let mut seed = 0x9e37_79b9_u32;
+    let mut pixels = vec![0u8; (side * side * 4) as usize];
+    for px in pixels.chunks_exact_mut(4) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        px[..3].copy_from_slice(&seed.to_le_bytes()[..3]);
+        px[3] = 255;
+    }
+    let info = skia_safe::ImageInfo::new_n32_premul((side, side), None);
+    let image = skia_safe::images::raster_from_data(
+        &info,
+        skia_safe::Data::new_copy(&pixels),
+        side as usize * 4,
+    )
+    .expect("raster");
+    image
+        .encode(None, skia_safe::EncodedImageFormat::PNG, None)
+        .expect("png")
+        .as_bytes()
+        .to_vec()
+}
+
+#[test]
+fn an_explicit_settle_waits_for_image_preparation_instead_of_spinning_frames() {
+    let Some((host, frames)) = host() else {
+        eprintln!("no Metal device; skipping native image preparation settle test");
+        return;
+    };
+    const IMAGES: u32 = 20;
+    let png = noisy_png(1536);
+    for id in 1..=IMAGES {
+        host.register_asset(id, png.clone()).unwrap();
+    }
+    assert_eq!(host.apply_deltas(image_scene(IMAGES)).unwrap(), 0);
+    host.set_background(0xffffff, 0, 0).unwrap();
+    let settled = host.wait_until_full(40, 30_000.0).unwrap();
+    assert_eq!(
+        settled.status,
+        RenderSettleStatus::Full,
+        "every image decodes and resamples within the frame cap: {settled:?}"
+    );
+    let uploads: u32 = frames.try_iter().map(|frame| frame.image_uploads).sum();
+    assert_eq!(uploads, IMAGES);
+    host.shutdown();
+}

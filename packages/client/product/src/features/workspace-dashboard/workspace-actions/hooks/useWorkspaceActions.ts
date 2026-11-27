@@ -13,7 +13,7 @@ import {
 
 import { useMountEffect } from '@repo/shared/react';
 import { readHostedWorkspace } from './readHostedWorkspace';
-import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
+import { createWorkspaceFromCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import { saveFile } from '@/platform/saveFile';
 import {
   crystalFileName,
@@ -79,7 +79,9 @@ export function useWorkspaceActions(
     const target = { runtime: hosted };
     copying.current = true;
     setCopyPending(true);
-    let completed: Awaited<ReturnType<typeof importCrystalFile>> | undefined;
+    let completed:
+      | Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>>
+      | undefined;
     try {
       const { bytes, name } = await readHostedWorkspace(hosted, source);
       hosted.scope.assertActive();
@@ -94,7 +96,7 @@ export function useWorkspaceActions(
         await saveFile(bytes, crystalFileName(name), 'application/zip');
         return;
       }
-      const result = await importCrystalFile(
+      const result = await createWorkspaceFromCrystalFile(
         new File([new Uint8Array(bytes)], `${name} copy.crystal`),
         {
           catalog,

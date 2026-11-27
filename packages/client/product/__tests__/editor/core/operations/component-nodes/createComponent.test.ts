@@ -90,3 +90,24 @@ describe('createComponent placement through canonical scene geometry', () => {
     },
   );
 });
+
+describe('createComponent naming', () => {
+  it.each([
+    { name: 'frame 1', set: 'frame 1' },
+    { name: 'Card 12', set: 'Card 12' },
+    { name: 'asdasdads', set: 'asdasdads' },
+    { name: 'Frame 1', set: 'Component 1' },
+  ])('names the set of "$name" "$set"', async ({ name, set }) => {
+    const { graph, cleanup } = await openEditorDoc(`component-name-${name}`);
+    cleanups.push(cleanup);
+    const node = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    node.name = name;
+    graph.addNode(node);
+    const result = await createComponent({ nodeIds: [node.id] });
+    expect(result.ok).toBe(true);
+    expect(graph.getNode(result.data!.setId)!.name).toBe(set);
+    expect(graph.getNode(node.id)!.name).toBe('Default 1');
+  });
+});

@@ -4,7 +4,7 @@ import {
   prosemirrorJSONToYXmlFragment,
   yXmlFragmentToProsemirrorJSON,
 } from 'y-prosemirror';
-import { cloneNode } from '../../src/nodes/clone';
+import { cloneNode, cloneNodes } from '../../src/nodes/clone';
 import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator, uniformValue } from '@repo/shared';
@@ -166,6 +166,23 @@ describe('cloneNode — text component', () => {
   it('does not throw when cloning a text node (no DataCloneError)', () => {
     const { node } = makeTextNodeWithContent('Safe clone');
     expect(() => cloneNode(node, 'variant')).not.toThrow();
+  });
+
+  it('copies a batch into one private document, each body independent', () => {
+    const a = makeTextNodeWithContent('Alpha').node;
+    const b = makeTextNodeWithContent('Beta').node;
+    const [ca, cb] = cloneNodes([a, b], 'independent', (node) => node.id);
+    const fa = ca!.components.text!.doc;
+    const fb = cb!.components.text!.doc;
+    expect(fa.doc).toBe(fb.doc);
+    expect(fa.doc).not.toBe(a.components.text!.doc.doc);
+
+    fa.doc!.transact(() => fa.delete(0, fa.length));
+    expect(yXmlFragmentToProsemirrorJSON(fa).content ?? []).toHaveLength(0);
+    const textOf = (fragment: Y.XmlFragment) =>
+      yXmlFragmentToProsemirrorJSON(fragment).content[0].content[0].text;
+    expect(textOf(fb)).toBe('Beta');
+    expect(textOf(a.components.text!.doc)).toBe('Alpha');
   });
 });
 
@@ -554,7 +571,8 @@ describe('cloneNode — program paints and effects', () => {
     const src = node.components.fills!.fills[0]!.paint as unknown as {
       inputs: Record<string, number[]>;
     };
-    const dst = clone.components.fills!.fills[0]!.paint as unknown as typeof src;
+    const dst = clone.components.fills!.fills[0]!
+      .paint as unknown as typeof src;
     dst.inputs.speed![0] = 99;
     expect(src.inputs.speed).toEqual([1, 2]);
   });
@@ -565,7 +583,12 @@ describe('cloneNode — program paints and effects', () => {
     });
     node.components.effects = {
       effects: [
-        { type: 'program', programId: 'p', inputs: { speed: [1, 2] }, visible: true },
+        {
+          type: 'program',
+          programId: 'p',
+          inputs: { speed: [1, 2] },
+          visible: true,
+        },
       ],
     };
     const clone = cloneNode(node, 'variant');

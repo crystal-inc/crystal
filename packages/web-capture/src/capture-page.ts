@@ -1,4 +1,4 @@
-import type { CaptureWarning } from '@repo/api-contracts';
+import type { CaptureWarning, WebImportLayerNode } from '@repo/api-contracts';
 import {
   CaptureFailedError,
   CaptureLimitError,
@@ -15,7 +15,10 @@ import type {
   PreparedPageCapture,
   PreparePageCaptureOptions,
 } from './capture-options';
-import { extractPageLayers } from './extract-page-layers';
+import {
+  extractPageLayers,
+  type PageLayerExtractionV1,
+} from './extract-page-layers';
 import { captureSourceFonts } from './fonts/capture-source-fonts';
 import { releaseCaptureState } from './in-page/release-state';
 import {
@@ -23,9 +26,15 @@ import {
   planEditableScrollStates,
   type EditableScrollPlan,
 } from './pipeline/editable-scroll-states';
+import {
+  collapseScrollTracks,
+  restoreScrollTracksInPage,
+  type CollapsedScrollTracks,
+} from './pipeline/collapse-scroll-tracks';
 import { assertCapturePixelBudget } from './pipeline/pixel-budget';
 import { preparePageForCapture } from './pipeline/prepare-page';
 import { resolveCaptureRoot } from './pipeline/resolve-root';
+import { restoreScrollTravel } from './pipeline/restore-scroll-travel';
 
 /**
  * The one capture step sequence, for any host: pixel budget → start from the top → prepare the
@@ -60,6 +69,7 @@ export async function capturePage(
         startedAt,
         deadline,
         ...(options.log ? { log: options.log } : {}),
+        ...(options.probeControls === false ? { probeControls: false } : {}),
       });
     },
   );
@@ -121,6 +131,7 @@ export async function preparePageCapture(
               startedAt,
               deadline,
               ...(options.log ? { log: options.log } : {}),
+              ...(options.probeControls === false ? { probeControls: false } : {}),
             });
           })();
           return work;
@@ -195,31 +206,40 @@ async function captureContent(
     startedAt,
     deadline,
     log,
+    probeControls,
   }: {
     limits: CaptureLimits;
     startedAt: number;
     /** Aborts when the capture's deadline passes or its caller cancels it. */
     deadline: AbortSignal;
     log?: CapturePageOptions['log'];
+    probeControls?: boolean;
   },
 ): Promise<CaptureResult> {
   const step = <T>(label: string, work: Promise<T>) =>
     withinMs(work, limits.maxEvaluateMs, label);
   const { viewport } = preparation;
   const captureWarnings: CaptureWarning[] = [...preparation.warnings];
-  let pageHeight = viewport.height;
   // An element's own box bounds its capture; only a page capture is clamped to a page height.
-  if (viewport.fullHeight && !root) {
-    pageHeight = Math.max(viewport.height, preparation.height);
-    if (pageHeight > limits.maxPageHeight) {
+  const clampsPage = viewport.fullHeight && !root;
+  const fullHeight = clampsPage
+    ? Math.max(viewport.height, preparation.height)
+    : viewport.height;
+  let pageHeight = clampsPage
+    ? Math.min(fullHeight, limits.maxPageHeight)
+    : fullHeight;
+  // Decided once the scroll distance is out: the cap applies to what is left.
+  const clampToCap = (height: number): number => {
+    if (clampsPage && height > limits.maxPageHeight) {
       captureWarnings.push({
         code: 'PAGE_TRUNCATED',
         severity: 'warning',
-        message: `page height ${pageHeight}px exceeds cap ${limits.maxPageHeight}px; truncated`,
+        message: `page height ${height}px exceeds cap ${limits.maxPageHeight}px; truncated`,
       });
-      pageHeight = limits.maxPageHeight;
+      return limits.maxPageHeight;
     }
-  }
+    return height;
+  };
 
   const rootKey = root ? host.newStateKey() : undefined;
   // Font jobs outlive nothing that wants them: the font step timing out, the capture's deadline
@@ -227,6 +247,17 @@ async function captureContent(
   // each stop the jobs that have not started and tell the host about the running ones.
   const fontJobs = new AbortController();
   let scrollPlan: EditableScrollPlan | undefined;
+  let collapsed: CollapsedScrollTracks | undefined;
+  let collapseStarted = false;
+  const restoreTracks = async () => {
+    // Gated on the page having started collapsing, not on its answer: that
+    // can be lost after the page collapsed, and restoring is idempotent.
+    if (!scrollPlan || !collapseStarted) return;
+    await step(
+      'restore scroll tracks',
+      host.evaluate(restoreScrollTracksInPage, scrollPlan.key),
+    );
+  };
   const stopFonts = (): void => fontJobs.abort(deadline.reason);
   deadline.addEventListener('abort', stopFonts, { once: true });
   try {
@@ -234,38 +265,119 @@ async function captureContent(
       const found = await step(
         'resolve the capture root',
         host.evaluate(resolveCaptureRoot, {
-          path: root.path,
           key: rootKey,
-          ...(root.tag !== undefined ? { tag: root.tag } : {}),
+          ...('selector' in root
+            ? { selector: root.selector }
+            : {
+                path: root.path,
+                ...(root.tag !== undefined ? { tag: root.tag } : {}),
+              }),
         }),
       );
       if (!found)
         throw new CaptureRootNotFoundError(
-          `no element matches the capture root "${root.path}"`,
+          `no element matches the capture root "${'selector' in root ? root.selector : root.path}"`,
         );
     }
     const deps = {
       limits,
+      ...(probeControls === false ? { probeControls } : {}),
       // An element's own box bounds its capture; the page height bounds a page capture.
       ...(rootKey ? { rootKey } : { pageHeight }),
       ...(log ? { log } : {}),
     };
     if (viewport.fullHeight && !rootKey)
       scrollPlan = await planEditableScrollStates(host, deps);
-    let extraction = await extractPageLayers(host, {
-      ...deps,
-      ...(scrollPlan ? { identityKey: `${scrollPlan.key}_identity` } : {}),
-      ...(scrollPlan?.nextViewport
-        ? { nextViewport: scrollPlan.nextViewport }
-        : {}),
-    });
-    if (scrollPlan)
-      extraction = await captureEditableScrollStates(
-        host,
-        extraction,
-        deps,
-        scrollPlan,
+    const kept = new Set<number>();
+    let extraction!: PageLayerExtractionV1;
+    let height = fullHeight;
+    for (let attempt = 0; ; attempt++) {
+      // A sticky story's scroll distance is time, not room: the page is measured
+      // without it, and its tracks get it back for its states to be scrolled to.
+      if (scrollPlan) {
+        collapseStarted = false;
+        collapsed = await step(
+          'collapse scroll tracks',
+          collapseScrollTracks(
+            host,
+            scrollPlan.key,
+            (
+              scrollPlan.scenes?.scenes.map((scene) => scene.range) ?? []
+            ).filter(
+              (range) =>
+                attempt === 0 || kept.has(range.ownerSourceKey ?? Number.NaN),
+            ),
+            () => (collapseStarted = true),
+          ),
+        );
+      }
+      height = collapsed?.total
+        ? Math.max(viewport.height, Math.min(fullHeight, collapsed.height))
+        : fullHeight;
+      pageHeight = clampsPage ? Math.min(height, limits.maxPageHeight) : height;
+      extraction = await extractPageLayers(host, {
+        ...deps,
+        ...(rootKey ? {} : { pageHeight }),
+        ...(scrollPlan ? { identityKey: `${scrollPlan.key}_identity` } : {}),
+        // Planned against the full page; a collapsed one moves its stops.
+        ...(scrollPlan?.nextViewport && !collapsed?.total
+          ? { nextViewport: scrollPlan.nextViewport }
+          : {}),
+      });
+      // Nothing collapsed, nothing for a failed restore to leave behind.
+      if (collapsed?.total) await restoreTracks();
+      else await restoreTracks().catch(() => undefined);
+      if (scrollPlan)
+        extraction = await captureEditableScrollStates(
+          host,
+          extraction,
+          deps,
+          scrollPlan,
+        );
+      if (!collapsed?.total) break;
+      const scenes = sceneOwners(extraction);
+      const dropped = [...collapsed.removed.keys()].filter(
+        (key) => !scenes.has(key),
       );
+      const restored = dropped.reduce(
+        (sum, key) => sum + collapsed!.removed.get(key)!,
+        0,
+      );
+      // A dropped story's distance goes back into the tree, without capturing the page again.
+      if (
+        dropped.length &&
+        height === collapsed.height &&
+        extraction.layerTree.root.rect.height === height &&
+        (!clampsPage || height + restored <= limits.maxPageHeight) &&
+        dropped.every((key) =>
+          restoreScrollTravel(
+            extraction.layerTree.root,
+            key,
+            collapsed!.removed.get(key)!,
+          ),
+        )
+      ) {
+        height += restored;
+        collapsed = {
+          removed: new Map(
+            [...collapsed.removed].filter(([key]) => !dropped.includes(key)),
+          ),
+          total: collapsed.total - restored,
+          height: collapsed.height + restored,
+        };
+        dropped.length = 0;
+      }
+      if (!dropped.length) {
+        markCollapsedStories(extraction, collapsed);
+        break;
+      }
+      // Only a story that keeps its states may give up its distance; a second miss collapses none.
+      kept.clear();
+      if (attempt === 0)
+        for (const key of collapsed.removed.keys())
+          if (scenes.has(key)) kept.add(key);
+    }
+    pageHeight = clampToCap(height);
     const { layerTree, warnings: normalizeWarnings } = extraction;
     // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
     // step, the tree keeps its CSS families and the capture says so.
@@ -304,6 +416,7 @@ async function captureContent(
   } finally {
     deadline.removeEventListener('abort', stopFonts);
     fontJobs.abort();
+    await restoreTracks().catch(() => undefined);
     await scrollPlan?.dispose();
     if (rootKey)
       await step(
@@ -369,4 +482,37 @@ async function underDeadline<T>(
     clearTimeout(timer);
     signal?.removeEventListener('abort', onCallerAbort);
   }
+}
+
+/** The source keys of the story owners that kept their states. */
+function sceneOwners(extraction: {
+  layerTree: { root: WebImportLayerNode };
+}): Set<number> {
+  const owners = new Set<number>();
+  const visit = (node: WebImportLayerNode): void => {
+    const key = node.interaction?.sourceKey;
+    if (node.interaction?.scrollScene && key !== undefined) owners.add(key);
+    if (node.kind === 'frame') node.children.forEach(visit);
+  };
+  visit(extraction.layerTree.root);
+  return owners;
+}
+
+/** A story whose track gave up its distance says so: what is left of it. */
+function markCollapsedStories(
+  extraction: { layerTree: { root: WebImportLayerNode } },
+  collapsed: CollapsedScrollTracks,
+): void {
+  const visit = (node: WebImportLayerNode): void => {
+    const scene = node.interaction?.scrollScene;
+    const key = node.interaction?.sourceKey;
+    const removed = key === undefined ? undefined : collapsed.removed.get(key);
+    if (scene && removed !== undefined) {
+      const left = scene.activeEnd - removed - scene.start;
+      // Within the collapse's own 2px tolerance, nothing is left.
+      scene.activeEnd = left < 2 ? scene.start : scene.start + left;
+    }
+    if (node.kind === 'frame') node.children.forEach(visit);
+  };
+  visit(extraction.layerTree.root);
 }

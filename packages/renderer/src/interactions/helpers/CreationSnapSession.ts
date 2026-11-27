@@ -1,3 +1,4 @@
+import { withStagedRoots } from '../../core/arrivalStaging/snapExclusions';
 import type { Bounds, Point } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
@@ -51,7 +52,11 @@ export class CreationSnapSession {
     }
     if (this.graphVersion !== this.graph.getVersion()) {
       this.targetIndex = new SnapTargetIndex(
-        getSnapTargetsForParent(this.graph, this.parentId, [this.nodeId]),
+        getSnapTargetsForParent(
+          this.graph,
+          this.parentId,
+          withStagedRoots(this.context, [this.nodeId]),
+        ),
       );
       this.graphVersion = this.graph.getVersion();
     }

@@ -55,7 +55,7 @@ pub(super) fn update_subtrees_tiles_and_invalidate(state: &mut RenderState, root
         let _scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::DeltaGridUpdate,
         );
-        project_subtrees_tiles(state, roots, !state.bake_factors.is_empty())
+        project_subtrees_tiles(state, roots, !state.bake_factors.is_empty(), true)
     };
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
@@ -150,6 +150,9 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     // tiles (the blit stretches them down) instead of scene-spanning monsters.
     state.bake_scale = clamped_bake_scale(state.viewport.scale, state.viewport.dpr);
     state.baked_step = state.zoom_step;
+    // Held reveal pixels belong to the outgoing band; the settle shows the
+    // new one as it bakes.
+    state.reveal_hold.release();
     state.pending = None; // the carried schedule was built in the OLD bake space
 }
 
@@ -177,13 +180,17 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
 }
 
 pub(super) fn update_subtrees_tiles(state: &mut RenderState, roots: &[u32]) {
-    project_subtrees_tiles(state, roots, false);
+    project_subtrees_tiles(state, roots, false, false);
 }
 
+/// `stage_hidden_text`: queue hidden text that has no layout yet, so it is laid
+/// out ahead of its reveal. Only scene edits stage; a bulk reindex does not, or
+/// every hidden layer of an opened document would be laid out in the background.
 fn project_subtrees_tiles(
     state: &mut RenderState,
     roots: &[u32],
     collect_regions: bool,
+    stage_hidden_text: bool,
 ) -> Vec<Bounds> {
     let mut regions = Vec::new();
     #[cfg(debug_assertions)]
@@ -219,7 +226,29 @@ fn project_subtrees_tiles(
         std::borrow::Cow::Owned(roots.iter().copied().chain(effect_ancestors).collect())
     };
     let mut projected_hosts = Vec::new();
-    for node in PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds) {
+    let mut walk = PaintBoundsWalk::new(&state.pool, raster_modifiers, &seeds);
+    while let Some((node, hidden)) = walk.next_with_visibility() {
+        if hidden {
+            // A hidden subtree paints nothing, so no tile holds it: adding or
+            // editing it schedules no bake. A node indexed while it was visible
+            // leaves its tiles, which repaint without it. It is indexed again,
+            // and its tiles dirtied, when it becomes visible.
+            if state.tracked_ids.remove(&node.id) {
+                if collect_regions {
+                    if let Some(range) = state.grid.tiles_of(node.id) {
+                        regions.push(super::resource_needs::range_world(range, scale));
+                    }
+                }
+                state.grid.remove(node.id);
+            }
+            if stage_hidden_text
+                && state.pool.get(node.id).is_some_and(|shape| shape.text.is_some())
+                && state.valid_cached_text(node.id).is_none()
+            {
+                state.staged_text.push_back(node.id);
+            }
+            continue;
+        }
         let bounds = projected_paint_bounds(state, &node, raster_modifiers);
         state
             .grid

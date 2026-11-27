@@ -199,6 +199,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     } finally {
       activeAtomic = null;
       activeRollbackCallbacks = null;
+      ctx.releaseOutboundHold();
       devTrace('atomic.run.finished', () => ({ runtimeId, label }));
     }
   }

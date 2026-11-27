@@ -64,6 +64,7 @@ interface Key {
   readonly editing: string | null;
   readonly editable: boolean;
   readonly soleHovered: string | null;
+  readonly stagingRevision: number;
 }
 function same(a: Key, b: Key): boolean {
   return (
@@ -81,7 +82,8 @@ function same(a: Key, b: Key): boolean {
     a.scale === b.scale &&
     a.editing === b.editing &&
     a.editable === b.editable &&
-    a.soleHovered === b.soleHovered
+    a.soleHovered === b.soleHovered &&
+    a.stagingRevision === b.stagingRevision
   );
 }
 export interface PreparedSelectionChrome {
@@ -185,6 +187,15 @@ function qualifyInitialGeometry(
   }
   return true;
 }
+/** The selected nodes a landing does not hold off the canvas. */
+function withoutStaged(
+  ids: ReadonlySet<string>,
+  staging: SharedEngineContext['staging'],
+): ReadonlySet<string> {
+  if (staging === undefined || staging.stagedRoots().length === 0) return ids;
+  const shown = [...ids].filter((id) => !staging.isStaged(id));
+  return shown.length === ids.size ? ids : new Set(shown);
+}
 function canCarryGeometryPolicy(
   seed: PolicySeed,
   key: Key,
@@ -202,6 +213,7 @@ function canCarryGeometryPolicy(
     key.localScene === seed.key.localScene &&
     key.tokenStore === seed.key.tokenStore &&
     key.tokenVersion === seed.key.tokenVersion &&
+    key.stagingRevision === seed.key.stagingRevision &&
     provider === seed.provider &&
     isCanonicalSelectionProvider(provider) &&
     LocalScene.readNativeEmptyBase(key.localScene, key.graph)
@@ -271,6 +283,7 @@ export class SelectionChromePreparation {
         selection.targets.size === 1 && !hoverSuppressed
           ? hoveredNodeId(selection)
           : null,
+      stagingRevision: ctx.staging?.revision ?? 0,
     };
     const old = this.snapshot.current;
     // Missing source resolution is still a dependency: an instance/layer can
@@ -299,7 +312,7 @@ export class SelectionChromePreparation {
       const summary = { ...seed.summary, box: candidate.box };
       const sceneRead = visibleSceneRead(ctx, presence);
       const value: PreparedSelectionChrome = {
-        selectedIds: selectedNodeIds(selection),
+        selectedIds: withoutStaged(selectedNodeIds(selection), ctx.staging),
         projection: null,
         sceneRead,
         visibility: undefined,
@@ -324,7 +337,9 @@ export class SelectionChromePreparation {
     const sceneRead = visibleSceneRead(ctx, presence);
     const resolvedGraph = sceneRead.graph;
     const moveActive = presence?.kind === 'drag';
-    const selectedIds = moveActive ? EMPTY_IDS : selectedNodeIds(selection);
+    const selectedIds = moveActive
+      ? EMPTY_IDS
+      : withoutStaged(selectedNodeIds(selection), ctx.staging);
     const gestureVisibility =
       presence === null
         ? undefined
@@ -403,7 +418,8 @@ export class SelectionChromePreparation {
         : null;
     const virtual = selectionOutlineVisible(visibility)
       ? resolvedTargets.flatMap((resolved) =>
-          resolved.target.kind === 'instance-layer'
+          resolved.target.kind === 'instance-layer' &&
+          ctx.staging?.isStaged(resolved.target.instanceId) !== true
             ? resolvedTargetSelectionChrome(
                 resolved,
                 selection.targets.size === 1,

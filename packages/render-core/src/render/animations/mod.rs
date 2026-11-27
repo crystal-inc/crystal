@@ -1,5 +1,6 @@
 //! Immutable sampled animation definitions shared by every rendering backend.
 pub mod decode;
+pub mod follow;
 pub mod frame_growth;
 pub mod paint;
 pub mod player;
@@ -123,3 +124,5 @@ impl crate::render::RenderState {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod follow_tests;

@@ -77,6 +77,11 @@ function orderParentsFirst(
   return ordered;
 }
 
+/** What a library page keeps of Figma's internal canvas. */
+const LIBRARY_ROOT_TYPES = new Set(['SYMBOL', 'COMPONENT', 'COMPONENT_SET']);
+const INTERNAL_CANVAS_SKIPPED =
+  'Figma internal canvas content without components was not imported';
+
 export function convertFigmaTreeToSourceIR(
   canvasNodes: readonly FigmaTreeNode[],
   blobs: FigmaBlob[],
@@ -88,8 +93,16 @@ export function convertFigmaTreeToSourceIR(
   const pages: SourceImportPage[] = [];
 
   canvasNodes.forEach((canvasNode, i) => {
+    const internal = canvasNode.node.internalOnly === true;
+    // Figma's internal canvas: its components go to the library page; the rest is its own bookkeeping.
+    const children = internal
+      ? canvasNode.children.filter((child) => LIBRARY_ROOT_TYPES.has(child.type))
+      : canvasNode.children;
+    if (internal && children.length < canvasNode.children.length)
+      push('Import', INTERNAL_CANVAS_SKIPPED);
+    if (internal && children.length === 0) return;
     const { nodes: converted, rootIds } = convertFigmaTree(
-      canvasNode.children,
+      children,
       blobs,
       zipImages,
       componentLibrary,
@@ -111,7 +124,10 @@ export function convertFigmaTreeToSourceIR(
     for (const [hash, bytes] of pageAssets) assets.set(hash, bytes);
 
     pages.push({
-      meta: { name: canvasNode.node.name || `Page ${i + 1}` },
+      meta: {
+        name: canvasNode.node.name || `Page ${i + 1}`,
+        ...(internal ? { role: 'library' as const } : {}),
+      },
       nodes,
       rootIds,
       imageNodeAssets,

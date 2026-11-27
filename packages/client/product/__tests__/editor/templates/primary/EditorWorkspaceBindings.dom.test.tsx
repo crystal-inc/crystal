@@ -166,9 +166,9 @@ function fakeDocument() {
         update: new Uint8Array([1]),
         revision: 'revision-1',
       }),
-      // The lifecycle reads `getPages()[0]?.id` and nothing else; a real
+      // The lifecycle reads `getUserPages()[0]?.id` and nothing else; a real
       // `WorkspacePage` would need the live scene graph this stub avoids.
-      getPages: () => [
+      getUserPages: () => [
         { id: `${workspaceId}/first` } as unknown as WorkspacePage,
       ],
       getRevision: () => 'revision-1',

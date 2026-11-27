@@ -8,6 +8,7 @@ import {
   LocalFilePreviewSchema,
   LocalFileRequestSchema,
   AgentModelDiscoverySchema,
+  BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS,
   BrowserExecutionSchema,
   BrowserWorkspaceInputSchema,
   type BrowserExecute,
@@ -143,7 +144,11 @@ export function createNativeLocalAiHost(
     const active = AbortSignal.any([
       identityLifetime.signal,
       entry.lifetime.signal,
-      AbortSignal.timeout(30_000),
+      AbortSignal.timeout(
+        checked.action === 'place_on_canvas'
+          ? BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS
+          : 30_000,
+      ),
       ...(signal ? [signal] : []),
     ]);
     active.throwIfAborted();

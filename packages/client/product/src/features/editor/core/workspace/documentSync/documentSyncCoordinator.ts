@@ -213,6 +213,17 @@ export class DocumentSyncCoordinator {
     value.released = true;
     this.realtime.delete(key);
   }
+  /** Remove an owned frozen update whose bytes a durable replacement carries. */
+  async discardRealtimeUpdate(input: UpdateInput): Promise<void> {
+    const value = this.realtime.get(this.updateKey(input));
+    if (!value) return;
+    const record = await value.frozen;
+    if (value.released || this.realtime.get(this.updateKey(input)) !== value)
+      return;
+    await this.dependencies.outbox.remove(record.operationId);
+    this.releaseRealtimeUpdate(input);
+  }
+
   /**
    * The caller has proved this exact receipt against the canonical hash chain/op-log.
    * Resolves `true` when the receipt landed a catch-up and retired what it covers.

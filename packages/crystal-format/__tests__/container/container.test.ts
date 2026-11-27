@@ -161,7 +161,10 @@ describe('container', () => {
       ok: false,
       error: expect.stringContaining('evil'),
     });
-    expect(unpack(new Uint8Array([0, 1, 2]))).toMatchObject({ ok: false });
+    expect(unpack(new Uint8Array([0, 1, 2]))).toMatchObject({
+      ok: false,
+      reason: 'invalid',
+    });
     expect(strFromU8(unzipSync(good)['design.crystal']!)).toBe('x');
   });
 
@@ -263,6 +266,7 @@ describe('container', () => {
     const result = unpack(bytes, { maxEntryBytes: 1000 });
     expect(result).toMatchObject({
       ok: false,
+      reason: 'too-large',
       error: expect.stringContaining('design.crystal'),
     });
   });

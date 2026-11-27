@@ -95,6 +95,33 @@ describe('finalizeSourceImport', () => {
     expect(doc.getImage(HASH)).toEqual(BYTES);
   });
 
+  it('writes only into the pages it is given, adding pages for the rest', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-into' });
+    const touched = doc.getPages()[0]!;
+    const untouched = doc.getPage(doc.addPage('Blank'))!;
+    doc.renamePage(touched.id, 'My work');
+
+    const result = await finalizeSourceImport(
+      doc,
+      {
+        ...validIR(['img-1']),
+        pages: [
+          { ...validIR(['img-1']).pages[0]!, meta: { name: 'One' } },
+          { ...validIR(['img-2']).pages[0]!, meta: { name: 'Two' } },
+        ],
+      },
+      { label: 'Import', intoPages: [untouched.id] },
+    );
+
+    expect(touched.name).toBe('My work');
+    expect(touched.sceneGraph.getNode('img-1')).toBeUndefined();
+    expect(untouched.sceneGraph.getNode('img-1')).toBeDefined();
+    expect(untouched.name).toBe('One');
+    const added = doc.getPages().find((page) => page.name === 'Two')!;
+    expect(added.sceneGraph.getNode('img-2')).toBeDefined();
+    expect([...result.rootIdsByPage.keys()]).toEqual([untouched.id, added.id]);
+  });
+
   it('stages a shared asset hash exactly once for two referencing nodes (dedup)', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-dedup' });
     const page = doc.getPages()[0]!;

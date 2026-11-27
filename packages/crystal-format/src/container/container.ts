@@ -205,6 +205,13 @@ function entrySizeBudget(maxEntryBytes: number, maxTotalBytes: number) {
   };
 }
 
+/** Why a container was refused: over a size limit, or not a valid container. */
+export type UnpackFailure = {
+  ok: false;
+  reason: 'too-large' | 'invalid';
+  error: string;
+};
+
 export interface UnpackOptions {
   /** Overrides `MAX_ENTRY_BYTES` for this call — tests use this to exercise the cap cheaply. */
   readonly maxEntryBytes?: number;
@@ -215,16 +222,28 @@ function unpackChecked(
   maxEntryBytes: number,
 ):
   | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
+  | UnpackFailure
   | { ok: false; error: string } {
   let entries: Record<string, Uint8Array>;
+  let oversized: string | null = null;
   try {
     const fits = entrySizeBudget(maxEntryBytes, MAX_CONTAINER_BYTES);
     entries = unzipSync(bytes, {
-      filter: (entry) => fits(entry.originalSize),
+      filter: (entry) => {
+        if (fits(entry.originalSize)) return true;
+        oversized ??= entry.name;
+        return false;
+      },
     });
   } catch (error) {
     return { ok: false, error: `not a zip container: ${String(error)}` };
   }
+  if (oversized !== null)
+    return {
+      ok: false,
+      reason: 'too-large',
+      error: `entry "${oversized}" exceeds the .crystal size limit`,
+    };
   for (const name of Object.keys(entries)) {
     if (name === DESIGN || name === MANIFEST) continue;
     const key = name.startsWith(IMAGES)
@@ -321,10 +340,11 @@ export function unpack(
   options?: UnpackOptions,
 ):
   | { ok: true; bundle: CrystalBundle; manifest: CrystalManifest }
-  | { ok: false; error: string } {
+  | UnpackFailure {
   if (bytes.byteLength > MAX_CONTAINER_BYTES) {
     return {
       ok: false,
+      reason: 'too-large',
       error: `container exceeds ${MAX_CONTAINER_BYTES} bytes`,
     };
   }
@@ -334,8 +354,18 @@ export function unpack(
   // turns "meant to" into a guarantee — an oversight in validation degrades to a rejected
   // container instead of a thrown exception reaching the caller.
   try {
-    return unpackChecked(bytes, options?.maxEntryBytes ?? MAX_ENTRY_BYTES);
+    const result = unpackChecked(
+      bytes,
+      options?.maxEntryBytes ?? MAX_ENTRY_BYTES,
+    );
+    return result.ok || 'reason' in result
+      ? result
+      : { ...result, reason: 'invalid' };
   } catch (error) {
-    return { ok: false, error: `malformed container: ${String(error)}` };
+    return {
+      ok: false,
+      reason: 'invalid',
+      error: `malformed container: ${String(error)}`,
+    };
   }
 }

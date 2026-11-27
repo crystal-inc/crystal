@@ -225,7 +225,7 @@ function PageChoices({
   const retainWorkspace = useRetainWorkspaceDocument(doc);
   const pages = useSyncExternalStore(
     (listener) => doc.subscribePages(listener),
-    () => doc.getPages(),
+    () => doc.getUserPages(),
   );
   if (!pages.length)
     return (

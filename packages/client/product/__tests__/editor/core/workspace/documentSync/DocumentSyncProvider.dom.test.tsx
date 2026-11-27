@@ -1,4 +1,5 @@
 import userEvent from '@testing-library/user-event';
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import type { WorkspaceRealtimeProviderProps } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -155,34 +156,37 @@ async function fixture({
   );
   function App({ editor = true }: { editor?: boolean }) {
     return (
-      <DocumentSyncProvider
-        session={session}
-        createDocumentSync={createDocumentSync}
-      >
-        {editor ? (
-          <WorkspaceRealtimeProvider
-            documentId={doc.id}
-            cacheKey={cacheKey}
-            readAccess={
-              readAccess ??
-              (hostedAccess
-                ? async () => ({
-                    authorizationVersion: 'live-resource',
-                    capabilities: { canView: true, canEdit: true },
-                  })
-                : undefined)
-            }
-            endpoint='wss://server'
-            webSocketProtocols={['crystal-workspace-v2', 'proof']}
-            openDocument={openDocument}
-            createClient={createClient}
-          >
-            <Editor />
-          </WorkspaceRealtimeProvider>
-        ) : (
-          <main>Dashboard</main>
-        )}
-      </DocumentSyncProvider>
+      <>
+        <Toaster />
+        <DocumentSyncProvider
+          session={session}
+          createDocumentSync={createDocumentSync}
+        >
+          {editor ? (
+            <WorkspaceRealtimeProvider
+              documentId={doc.id}
+              cacheKey={cacheKey}
+              readAccess={
+                readAccess ??
+                (hostedAccess
+                  ? async () => ({
+                      authorizationVersion: 'live-resource',
+                      capabilities: { canView: true, canEdit: true },
+                    })
+                  : undefined)
+              }
+              endpoint='wss://server'
+              webSocketProtocols={['crystal-workspace-v2', 'proof']}
+              openDocument={openDocument}
+              createClient={createClient}
+            >
+              <Editor />
+            </WorkspaceRealtimeProvider>
+          ) : (
+            <main>Dashboard</main>
+          )}
+        </DocumentSyncProvider>
+      </>
     );
   }
   return {

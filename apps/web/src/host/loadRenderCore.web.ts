@@ -134,6 +134,7 @@ export interface RenderCoreModule {
   // (the serializer emits only the assetId). Register/unregister by interned id.
   _supports_animation_instance_transitions?: () => number;
   _supports_frame_growth?: () => number;
+  _supports_animation_follow?: () => number;
   _register_animation_clip: (id: number, ptr: number, len: number) => void;
   _register_asset: (id: number, ptr: number, len: number) => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
@@ -1106,6 +1107,7 @@ export async function loadRenderCore(
       module._set_programs_paused?.(paused ? 1 : 0),
     setPhantomCheck: (on: boolean) => module._set_phantom_check(on ? 1 : 0),
     supportsFrameGrowth: module._supports_frame_growth?.() === 1,
+    supportsAnimationFollow: module._supports_animation_follow?.() === 1,
     supportsAnimationInstanceTransitions:
       module._supports_animation_instance_transitions?.() === 1,
     registerAnimationClip: (clipId, bytes) => {

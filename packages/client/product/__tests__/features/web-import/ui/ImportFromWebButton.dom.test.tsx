@@ -23,8 +23,8 @@ import {
 } from '@/features/workspace-catalog';
 import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
-import { fakeDocuments } from '../_fakeDocuments';
-import { webImportJob } from '@/features/web-import/core/webImportJobs';
+import { fakeDocuments } from '../../import-jobs/_fakeDocuments';
+import { importJob } from '@/features/import-jobs/core/importJobs';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -44,6 +44,15 @@ const importLocation = {
 // fake-indexeddb → insert) runs end-to-end, and the real `captureErrorMessage`
 // keeps mapping coded errors to friendly text.
 const renderWebLayers = vi.fn();
+const tracked = vi.hoisted(() => [] as { type?: string; status?: string }[]);
+vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
+  canCollectProduct: () => true,
+  trackProduct: (data: { type?: string }) => tracked.push(data),
+}));
+const succeeded = () =>
+  tracked.filter(
+    (data) => data.type === 'output' && data.status === 'succeeded',
+  );
 vi.mock('@/features/web-import/api/captureClient', async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -120,6 +129,7 @@ function renderButton(
 
 describe('ImportFromWebButton', () => {
   beforeEach(() => {
+    tracked.length = 0;
     renderWebLayers.mockReset();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -147,7 +157,9 @@ describe('ImportFromWebButton', () => {
       expect(onImported).toHaveBeenCalledWith(expect.any(String)),
     );
     const workspaceId = onImported.mock.calls[0]![0] as string;
-    expect(webImportJob(workspaceId)?.status).toBe('importing');
+    expect(importJob(workspaceId)?.status).toBe('importing');
+    // An open file is not yet an import that succeeded.
+    expect(succeeded()).toEqual([]);
 
     finish(
       captureResult(sampleTree, [
@@ -158,14 +170,15 @@ describe('ImportFromWebButton', () => {
         },
       ]),
     );
-    await waitFor(() => expect(webImportJob(workspaceId)).toBeUndefined());
+    await waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
+    expect(succeeded()).toHaveLength(1);
     // Warnings are never shown for a web import.
     expect(screen.queryByText('Page was truncated.')).toBeNull();
     const doc = await WorkspaceDoc.open({ workspaceId });
     try {
-      expect(
-        doc.getPages()[0]!.sceneGraph.getAllNodes().size,
-      ).toBeGreaterThan(1);
+      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeGreaterThan(
+        1,
+      );
     } finally {
       await doc.destroy();
     }
@@ -183,9 +196,7 @@ describe('ImportFromWebButton', () => {
       expect(onImported).toHaveBeenCalledWith(expect.any(String)),
     );
     const workspaceId = onImported.mock.calls[0]![0] as string;
-    await waitFor(() =>
-      expect(webImportJob(workspaceId)?.status).toBe('failed'),
-    );
+    await waitFor(() => expect(importJob(workspaceId)?.status).toBe('failed'));
   });
 
   it('disables the Import button until a URL is entered', async () => {

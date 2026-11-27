@@ -92,7 +92,7 @@ function workspaceMetadata(workspace: CrystalWorkspace): CrystalDocument {
     ...emptyDocument(),
     ...storeTokens(workspace.tokenStore),
     programs: programsFromRegistry(workspace.programs),
-    pages: workspace.getPages().map((page) => ({ id: page.id, name: page.name })),
+    pages: workspace.getPages().map((page) => ({ id: page.id, name: page.name, ...(page.role ? { role: page.role } : {}) })),
   };
 }
 

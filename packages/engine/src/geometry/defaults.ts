@@ -3,5 +3,5 @@ import type { ViewportState } from './types';
 export const DEFAULT_VIEWPORT: ViewportState = {
   x: 0,
   y: 0,
-  scale: 0.2,
+  scale: 0.1,
 };

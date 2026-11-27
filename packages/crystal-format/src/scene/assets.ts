@@ -45,22 +45,52 @@ export async function collectAssets(
   return { images, fonts: [...workspace.getFonts()] };
 }
 
+/**
+ * The image references a design names that its bundle lacks: `missing` ones
+ * the design needs, `linked` ones it only links to. Pure, so it can be planned
+ * where the parsed design is (a background task) and applied without it.
+ */
+export interface AssetRestorePlan {
+  readonly missing: readonly string[];
+  readonly linked: readonly string[];
+}
+
+export function planAssetRestore(
+  images: ReadonlyMap<string, Uint8Array> | ReadonlySet<string>,
+  model: CrystalDocument,
+): AssetRestorePlan {
+  const missing = new Set<string>();
+  const linked = new Set<string>();
+  visitExternalImages(model, (key, kind) => {
+    if (images.has(key)) return;
+    (imageBodyUse(key, kind) === 'linked' ? linked : missing).add(key);
+  });
+  return { missing: [...missing], linked: [...linked] };
+}
+
+/** Writes a bundle's images and fonts, and records a plan's absent images as placeholders. */
+export function applyAssetRestore(
+  workspace: WorkspaceDoc,
+  bundle: Pick<CrystalBundle, 'images' | 'fonts'>,
+  plan?: AssetRestorePlan,
+): readonly string[] {
+  for (const [key, bytes] of bundle.images) workspace.addImage(key, bytes);
+  for (const font of bundle.fonts) workspace.addFont(font);
+  if (!plan) return [];
+  workspace.recordImportedImagePlaceholders(new Set(plan.missing), 'required');
+  workspace.recordImportedImagePlaceholders(new Set(plan.linked), 'linked');
+  return plan.missing;
+}
+
 /** Writes a bundle's images and fonts into the workspace's resource registries. */
 export function restoreAssets(
   workspace: WorkspaceDoc,
   bundle: CrystalBundle,
   model?: CrystalDocument,
 ): readonly string[] {
-  for (const [key, bytes] of bundle.images) workspace.addImage(key, bytes);
-  for (const font of bundle.fonts) workspace.addFont(font);
-  if (!model) return [];
-  const missing = new Set<string>();
-  const links = new Set<string>();
-  visitExternalImages(model, (key, kind) => {
-    if (bundle.images.has(key)) return;
-    (imageBodyUse(key, kind) === 'linked' ? links : missing).add(key);
-  });
-  workspace.recordImportedImagePlaceholders(missing, 'required');
-  workspace.recordImportedImagePlaceholders(links, 'linked');
-  return [...missing];
+  return applyAssetRestore(
+    workspace,
+    bundle,
+    model ? planAssetRestore(bundle.images, model) : undefined,
+  );
 }

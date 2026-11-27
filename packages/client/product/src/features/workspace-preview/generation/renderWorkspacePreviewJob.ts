@@ -28,7 +28,7 @@ import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
 export type PreviewClone = Pick<
   WorkspaceDoc,
-  'getPages' | 'destroy' | 'componentIndex'
+  'getPages' | 'getUserPages' | 'destroy' | 'componentIndex'
 >;
 export type PreviewSerializer = Pick<
   DeltaSerializerV2,
@@ -109,7 +109,7 @@ export async function renderWorkspacePreviewJob({
       signal,
       async (lateClone) => lateClone.destroy(),
     );
-    const pages = clone.getPages();
+    const pages = clone.getUserPages();
     const page = input.pageId
       ? pages.find((value) => value.id === input.pageId)
       : pages[0];
@@ -262,11 +262,17 @@ export async function renderPreviewPage({
       },
       signal,
     });
+    // An image the renderer could not prepare within its budget is drawn as a
+    // placeholder and reported, exactly as an unreadable one is.
+    const drawnShort = result.diagnostics.length > 0;
     return {
       bytes: result.bytes,
       mimeType: result.mimeType,
-      ...(resources.missingImages
-        ? { incomplete: resources.missingImages.length > 0 }
+      ...(resources.missingImages || drawnShort
+        ? {
+            incomplete:
+              (resources.missingImages?.length ?? 0) > 0 || drawnShort,
+          }
         : {}),
     };
   } catch (error) {

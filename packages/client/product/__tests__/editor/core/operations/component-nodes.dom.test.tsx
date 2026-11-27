@@ -191,7 +191,7 @@ describe('component-nodes (canonical)', () => {
     expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component 1');
   });
 
-  it('createComponent preserves a user-chosen container name family on the set', async () => {
+  it('createComponent keeps a user-chosen container name on the set', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
@@ -206,8 +206,8 @@ describe('component-nodes (canonical)', () => {
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
     expect(c.ok).toBe(true);
-    // The set keeps the user-chosen base and receives its first number.
-    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Button 1');
+    // The set keeps the user-chosen name exactly as written.
+    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Button');
   });
 
   it('createComponent returns an error for an empty nodeIds array', async () => {

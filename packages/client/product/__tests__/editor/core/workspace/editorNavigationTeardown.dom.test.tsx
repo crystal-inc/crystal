@@ -17,7 +17,10 @@ vi.mock('@/features/editor/core/fonts/bootstrapBundledFonts', () => ({
   bootstrapBundledFonts: async () => {},
 }));
 vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
-  loadDocumentFonts: async () => ({ scanned: [], failed: [] }),
+  startDocumentFontLoad: () => ({
+    local: Promise.resolve(),
+    done: Promise.resolve({ scanned: [], failed: [] }),
+  }),
   createDocObserverHandle: () => ({
     rewireForScene: () => {},
     dispose: () => {},

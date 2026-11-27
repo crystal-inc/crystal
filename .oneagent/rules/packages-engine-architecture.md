@@ -1041,6 +1041,7 @@ index.insert(id, bounds)              // add (replaces if id exists)
 index.update(id, bounds)              // remove-by-ref + reinsert (no equals scan)
 index.remove(id)                      // no-op if untracked
 index.bulkLoad(entries)               // clear + RBush bulk-load (better-balanced tree)
+index.insertMany(entries)             // add/replace a batch: one bulk-built subtree, others kept
 index.search(rect): string[]          // ids whose AABB intersects rect
 index.has(id): boolean
 index.clear()
@@ -1417,6 +1418,22 @@ variants), units within `1.5 × √area` of the larger one cluster transitively,
 and the cluster with the largest summed area wins — its `bounds` and its
 `rootIds` in page order, or `null` for an empty page — so a page preview frames
 the main screens rather than a far-off sketch or a stray marker.
+
+### Shared instance resolutions
+
+`resolveInstanceTreeResult` takes an optional `memo: InstanceTreeMemo`, so the
+readers of one canvas resolve an instance once instead of once each. An entry
+keeps the resolved tree with every read its walk made — graph and
+component-index calls, the parent placement it derived, each layout projection
+— and is reused only where replaying those reads against the asking view gets
+the same answers back (identity, or the same values a node, component and field
+deep). Views that differ never share a tree, there is no revision to keep in
+step, and the work a walk would charge is charged to the caller's budget all
+the same. A walk reads only a set node's name, property definitions and default
+variant, and of the instance's parent only its Flex layout and world affine, so
+moving a set or renaming an ancestor keeps the tree. A projected switch
+(`projection`) is never remembered. Two trees per instance, 512 instances,
+cleared by the owner when it rebinds its graph.
 
 ## Operations (`@repo/engine/operations`)
 

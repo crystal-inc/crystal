@@ -9,6 +9,7 @@ import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
 import {
+  autoFitInset,
   deepCloneSubtree,
   deepCloneForest,
   isInsideComponent,
@@ -486,5 +487,22 @@ describe('deepCloneSubtree', () => {
     );
     expect(origJson.content).toHaveLength(1);
     expect(origJson.content[0].content?.[0]?.text).toBe('Hello');
+  });
+});
+
+describe('autoFitInset', () => {
+  const variant = () =>
+    createNode('frame', { componentVariant: { coordinates: {} } });
+
+  it('is the set padding around two or more variants and none around one', () => {
+    const set = createNode('frame', {
+      componentSet: { defaultVariantId: 'v', variantAxes: [] },
+    });
+    expect(autoFitInset(set, [variant(), variant()])).toBe(20);
+    expect(autoFitInset(set, [variant()])).toBe(0);
+  });
+
+  it('is the type padding for a container that is not a set', () => {
+    expect(autoFitInset(createNode('group'), [createNode('rect')])).toBe(0);
   });
 });

@@ -160,3 +160,4 @@ export {
 
 export * from './product-analytics/contract';
 export * from './product-analytics/importWarnings';
+export * from './product-analytics/importFailures';

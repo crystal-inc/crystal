@@ -23,6 +23,7 @@ import { useEditorNavigationIntent } from './useEditorNavigationIntent';
 import { useOptionalEditorTabsOwner } from './useEditorTabs';
 import { isWorkspacePage } from '../editor-tabs/editorTabs';
 import { tabAfterLeaving } from '../editor-tabs/tabActivationHistory';
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 
 interface PageInfo {
   id: string;
@@ -50,7 +51,7 @@ export function usePageActions() {
     async (name?: string): Promise<string> => {
       const stillCurrent = captureNavigation();
       const id = await runWorkspaceAction(doc, 'Add page', () =>
-        doc.addPage(name ?? nextPageName(doc.getPages())),
+        doc.addPage(name ?? nextPageName(doc.getUserPages())),
       );
       if (stillCurrent()) setActivePageId(id);
       return id;
@@ -91,7 +92,7 @@ export function usePageActions() {
             : activeId === null
               ? null
               : neighborPageId(
-                  doc.getPages().map((page) => page.id),
+                  doc.getUserPages().map((page) => page.id),
                   activeId,
                   removing,
                 ));
@@ -129,8 +130,9 @@ export function usePageActions() {
   const duplicatePage = useCallback(
     async (id: string): Promise<string> => {
       const stillCurrent = captureNavigation();
+      // A large page is copied in slices, giving the thread back between them.
       const newId = await runWorkspaceAction(doc, 'Duplicate page', () =>
-        doc.duplicatePage(id),
+        doc.duplicatePageInSlices(id, MAIN_THREAD_WRITE_SLICES),
       );
       if (stillCurrent()) setActivePageId(newId);
       return newId;
@@ -144,7 +146,7 @@ export function usePageActions() {
   );
 
   const getPages = useCallback(
-    (): PageInfo[] => doc.getPages().map(pageInfo),
+    (): PageInfo[] => doc.getUserPages().map(pageInfo),
     [doc],
   );
 
@@ -178,7 +180,7 @@ export function usePages() {
   // things stable between unrelated renders.
   const pages = useSyncExternalStore(
     useCallback((cb) => doc.subscribePages(cb), [doc]),
-    useCallback(() => doc.getPages(), [doc]),
+    useCallback(() => doc.getUserPages(), [doc]),
   );
 
   // Map shadow shape to the plain PageInfo the UI expects. Re-wraps on

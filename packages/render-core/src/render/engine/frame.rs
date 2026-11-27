@@ -9,7 +9,7 @@ use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::resource_needs::layout_resource_text;
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
-use super::text_nodes::layout_text_nodes;
+use super::text_nodes::{layout_text_nodes, prelayout_staged_text};
 use super::tile_space::{
     bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
     retile_needed, screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile,
@@ -23,7 +23,7 @@ use super::{
 use crate::render::paint::reset_save_layer_count;
 use crate::render::programs::LivePrograms;
 use super::live_drawers::{live_drawers, ProgramInput};
-use crate::render::{next_lod_flags, run_frame, Clock, FrameType, Viewport};
+use crate::render::{next_lod_flags, run_frame_admitted, Clock, FrameType, Viewport};
 use crate::tiles::grid::{Tile, TileRange};
 use crate::tiles::pending::{PendingTiles, TileBatch};
 
@@ -205,6 +205,34 @@ impl RenderState {
                     && self.bake_factors.get(&tile).is_some_and(|&baked| (baked - factor).abs() <= 1e-3)
                     && !self.rebake_tiles.contains_key(&tile)
             })
+    }
+
+    /// Whether the resources the content of `visible` paints have arrived, so
+    /// baking those tiles now is final: no deferred snapshot, outstanding image
+    /// decode or upload, unfinished discovery or text it needs. What only
+    /// other tiles paint does not hold a reveal back.
+    fn reveal_resources_ready(&self, visible: TileRange, factor: f32, deferred_decodes: &[super::assets::DeferredDecode]) -> bool {
+        let screen = crate::tiles::grid::TileGrid::index_range(
+            &super::resource_needs::range_world(visible, factor),
+        );
+        let paints_here = |id: u32| {
+            self.grid
+                .tiles_of(id)
+                .is_some_and(|tiles| !tiles.intersection(&screen).is_empty())
+        };
+        if self.deferred_text_ids.iter().any(|&id| paints_here(id)) {
+            return false;
+        }
+        let deferred_variants: std::collections::HashSet<u32> = self
+            .deferred_bake_ids
+            .iter()
+            .copied()
+            .filter(|id| !self.deferred_text_ids.contains(id))
+            .collect();
+        let mut owed = self.resource_needs.pending_uploads.clone();
+        owed.extend(deferred_decodes.iter().filter(|d| !d.animation_only).map(|d| d.asset_id));
+        self.resource_needs
+            .ready_for(paints_here, &owed, &deferred_variants, &self.text_override_layout)
     }
 
     /// Count the live programs on screen without repainting anything, and
@@ -396,6 +424,46 @@ pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
 }
 
 impl RenderState {
+    /// Sample the next frame's animations `lead_ms` after its render start:
+    /// the host's prediction of when that frame reaches the screen. Applies
+    /// to one frame; a frame without a lead samples at its render start.
+    pub fn set_animation_present_lead_ms(&mut self, lead_ms: f64) {
+        if lead_ms.is_finite() {
+            self.animation_present_lead_ms = Some(lead_ms.max(0.));
+        }
+    }
+
+    /// How far past its render start the last frame sampled its animations.
+    pub fn animation_lead_ms(&self) -> f64 {
+        self.animation_frame_ms - self.animation_frame_start_ms
+    }
+
+    /// The one time a frame's animations are sampled at — poses, placement
+    /// transitions, tint fades, frame growth, and the acceptance time of the
+    /// instances it receives, so an instance's first pose is the elapsed time
+    /// it was sent with. With a lead, never earlier than the previous led
+    /// frame: losing the prediction holds the motion instead of reversing it.
+    fn sample_animation_time(&mut self, frame_start_ms: f64) -> f64 {
+        let time = match self.animation_present_lead_ms.take() {
+            Some(lead) => {
+                let time =
+                    (frame_start_ms + lead).max(self.animation_time_floor_ms.unwrap_or(f64::MIN));
+                self.animation_time_floor_ms = Some(time);
+                time
+            }
+            None => match self.animation_time_floor_ms {
+                Some(floor) if frame_start_ms < floor => floor,
+                _ => {
+                    self.animation_time_floor_ms = None;
+                    frame_start_ms
+                }
+            },
+        };
+        self.animation_frame_ms = time;
+        self.animation_frame_start_ms = frame_start_ms;
+        time
+    }
+
     /// Live viewport for committed content pixels. A compositor translation is
     /// equivalent to extra world pan for tile visibility/culling, while the real
     /// viewport remains unchanged for the canvas background and screen-space chrome.
@@ -501,13 +569,13 @@ impl RenderState {
         // order (paint reads decoded/laid-out/baked state) — the shared deadline is
         // what's new, the order is fixed by data deps.
         let frame_start_ms = clock.now_ms();
-        state.animation_frame_ms = frame_start_ms;
+        let animation_ms = state.sample_animation_time(frame_start_ms);
         let growth_changed = state.growth_inputs_pending;
         if growth_changed {
             state
                 .animation_player
                 .growth
-                .replace(&state.chrome.frame_growth, frame_start_ms);
+                .replace(&state.chrome.frame_growth, animation_ms);
             state.growth_inputs_pending = false;
         }
         if !state.chrome.frame_growth.tracks.is_empty() || growth_changed {
@@ -516,7 +584,7 @@ impl RenderState {
             ));
             let (pose_changed, finished) = state.animation_player.growth.sample(
                 &state.chrome.scene_reveals,
-                frame_start_ms,
+                animation_ms,
                 |row| {
                     let onscreen = |id| {
                         state
@@ -552,7 +620,7 @@ impl RenderState {
         if state.animation_instances_pending {
             state
                 .animation_player
-                .replace(&state.chrome.animations, frame_start_ms);
+                .replace(&state.chrome.animations, animation_ms);
             state.animation_instances_pending = false;
         }
 
@@ -560,6 +628,11 @@ impl RenderState {
         // tile scheduling can consume cached variant pixels.
         state.variant_bounds.get_mut().prepare_overlays(&state.pool, &state.modifiers);
         state.prepare_pending_modifiers_for_frame();
+        // Every placement read below (asset admission, compose) sees this frame's
+        // node boxes, modifiers included.
+        state
+            .animation_player
+            .sync_follow(&state.pool, &state.modifiers);
 
         // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
         // snapshot pre-passes below fill it with ids the bake budget pushed past this
@@ -734,7 +807,10 @@ impl RenderState {
         // S1: time-gate the upload loop to a FRACTION of the frame budget so a heavy
         // batch can't starve paint — the rest is retried next frame (decode is
         // naturally resumable: it re-derives its footprints every call).
-        let decode_deadline_ms = budget_ms * DECODE_BUDGET_FRACTION;
+        // A frame that owes tiles sets their cost aside first (`frame_admission`).
+        let decode_deadline_ms = state
+            .admission
+            .upload_slice_ms(budget_ms * DECODE_BUDGET_FRACTION);
         let deferred_decodes =
             decode_referenced_assets(state, clock, frame_start_ms, decode_deadline_ms);
         crate::metrics::with_metrics(|m| m.decode_us = crate::metrics::elapsed_us(decode_start));
@@ -1050,6 +1126,20 @@ impl RenderState {
             && !state.resource_needs.uploads_pending
             && !state.resource_needs.text.pending();
         let program_frame = state.program_frame();
+        // Tile admission (`frame_admission`): the first tile is forced unless other
+        // work already took a share of this frame (and always over blank tiles or
+        // after a frame that owed tiles); every other tile starts only if
+        // predicted to fit.
+        let admission = state.admission;
+        let first_tile_forced = admission.first_tile_forced(
+            blank_visible > 0,
+            clock.now_ms() - frame_start_ms,
+            budget_ms,
+        );
+        let tile_cost = std::cell::Cell::new(admission.tile);
+        let tiles_left = std::cell::Cell::new(pending.len());
+        let items_painted = std::cell::Cell::new(0usize);
+        let ran_tile_schedule = std::cell::Cell::new(false);
         let (frame_type, deferred_effects) = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
@@ -1106,7 +1196,11 @@ impl RenderState {
             // deadline. If little remains, paint does a few tiles and returns
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
-            let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
+            // The compose and submit that follow paint are part of this frame:
+            // stop painting early enough for them to fit.
+            let paint_budget_ms = state
+                .compose_reserve
+                .paint_budget_ms(remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms()), budget_ms);
             let frame_type_result = if defer_direct_tile_raster {
                 // Direct modifier paint is the complete visible frame. Baking the
                 // committed tile cache at the same time cannot affect the pixels
@@ -1165,9 +1259,10 @@ impl RenderState {
                 // re-prioritized on the next render tick.
                 FrameType::Partial
             } else {
+                ran_tile_schedule.set(!pending.is_empty());
                 let mut batches = pending.batches();
                 let started_continuation = std::cell::Cell::new(false);
-                run_frame(
+                run_frame_admitted(
                     &mut batches,
                     paint_budget_ms,
                     clock,
@@ -1180,7 +1275,21 @@ impl RenderState {
                             crate::render::paint::save_layer_count()
                         }
                     },
+                    |items, start_ms| {
+                        let mut predicted = admission;
+                        predicted.tile = tile_cost.get();
+                        tiles_left.get() == 0
+                            || predicted.admit_tile(
+                                items,
+                                clock.now_ms() - start_ms,
+                                paint_budget_ms,
+                                first_tile_forced,
+                            )
+                    },
                     |batch| {
+                        let item_start_ms = clock.now_ms();
+                        tiles_left.set(tiles_left.get().saturating_sub(batch.len()));
+                        items_painted.set(items_painted.get() + 1);
                         #[cfg(debug_assertions)]
                         let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
                             crate::diagnostics::functions::Function::TileWork,
@@ -1235,6 +1344,9 @@ impl RenderState {
                             );
                             let _ = ctx.flush(None);
                         }
+                        let mut cost = tile_cost.get();
+                        cost.observe(clock.now_ms() - item_start_ms, 1.0);
+                        tile_cost.set(cost);
                     },
                 )
             };
@@ -1286,6 +1398,10 @@ impl RenderState {
         // Occurrences drawn without their program effect for want of this
         // render's on-demand bake budget: repaint their tiles in place on a
         // later render, which bakes the next share of them.
+        state.admission.tile = tile_cost.get();
+        state
+            .admission
+            .finish_frame(ran_tile_schedule.get(), items_painted.get());
         let effects_complete = deferred_effects.is_empty() && incomplete_effect_bakes.is_empty();
         let frame_type = if effects_complete {
             frame_type
@@ -1326,6 +1442,14 @@ impl RenderState {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
+        // A reveal shows when its held tiles and what they paint are ready.
+        if state.reveal_hold.is_active() {
+            let held = state.reveal_hold.range().intersection(&visible);
+            let ready = effects_complete
+                && state.visible_raster_ready(&pending, held, bake_vp.factor())
+                && state.reveal_resources_ready(held, bake_vp.factor(), &deferred_decodes);
+            state.reveal_hold.settle(ready, bake_vp.factor());
+        }
         let presenting = state.scene_presentation.is_pending()
             || !state
                 .animation_player
@@ -1342,6 +1466,7 @@ impl RenderState {
         } else {
             VisibleRaster::BakeLevel
         };
+        let compose_start_ms = clock.now_ms();
         time_compose_passes(
             state,
             &instance_images,
@@ -1349,6 +1474,7 @@ impl RenderState {
             interacting,
             visible_ready,
         );
+        state.compose_reserve.observe(clock.now_ms() - compose_start_ms);
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
         // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
@@ -1367,6 +1493,9 @@ impl RenderState {
         crate::metrics::with_metrics(|m| {
             m.asset_upgrade_us = crate::metrics::elapsed_us(asset_upgrade_start)
         });
+        // Background: hidden text laid out ahead of its reveal, with what is
+        // left of this frame once its pixels are submitted.
+        prelayout_staged_text(state, frame_start_ms + budget_ms, || clock.now_ms());
 
         // POST-FRAME CACHE HOUSEKEEPING (`housekeeping_us` brackets everything from
         // here through the retained coverage-drain below). Four full-map sweeps that
@@ -1386,6 +1515,8 @@ impl RenderState {
             state.frame_counter,
             state.budget.cpu_decoded_limit_bytes(),
         );
+        // Finished preparations nobody claimed are held to the same budget.
+        state.raster_prep.trim();
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
         // textures during this frame's bakes, leaving stale stamps. Keep the two
@@ -1545,7 +1676,9 @@ impl RenderState {
             || state.resource_needs.uploads_pending
             || state.resource_needs.text.pending()
             || (!state.resource_needs.complete && !state.resource_needs.failed);
-        let effective_type = if scene_work_owed || camera_settle_owed {
+        // A held reveal keeps the loop awake without raster work: live programs keep their clock.
+        let held_work_owed = state.reveal_hold.is_active();
+        let effective_type = if scene_work_owed || camera_settle_owed || held_work_owed {
             FrameType::Partial
         } else {
             frame_type
@@ -1676,3 +1809,7 @@ mod frame_budget_tests {
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 #[path = "frame_lod_tests.rs"]
 mod lod_invalidation_tests;
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+#[path = "animation_time_tests_metal.rs"]
+mod animation_time_tests;

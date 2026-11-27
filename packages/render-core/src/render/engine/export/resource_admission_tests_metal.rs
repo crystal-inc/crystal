@@ -658,7 +658,12 @@ fn encoded_dimensions_are_rejected_before_decode_exceeds_the_raster_budget() {
     let clock = InstantClock::default();
     while state.export_step(f64::INFINITY, &clock) != FrameType::Full {}
 
-    assert_eq!(state.export_status(request), ExportStatus::ResourceBytes);
+    // The decode cannot fit even at the 1 × 1 the slice draws it at: the image
+    // is a reported placeholder, and the rest of the export still completes.
+    match state.take_export_outcome(request) {
+        Some(ExportOutcome::Completed(artifact)) => assert_eq!(artifact.images_omitted, vec![10]),
+        outcome => panic!("expected a completed export, got {outcome:?}"),
+    }
     assert_eq!(
         crate::metrics::frame_metrics().image_decodes,
         0,

@@ -1,6 +1,6 @@
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
-import { fakeDocuments } from '../../web-import/_fakeDocuments';
+import { fakeDocuments } from '../../import-jobs/_fakeDocuments';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

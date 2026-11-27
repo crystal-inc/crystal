@@ -34,6 +34,9 @@ it('advertises instance tracks only for a shell that installed the decoder marke
     expect(make(invoke).supportsFrameGrowth).toBe(false);
     vi.stubGlobal('__CRYSTAL_FRAME_GROWTH__', true);
     expect(make(invoke).supportsFrameGrowth).toBe(true);
+    expect(make(invoke).supportsAnimationFollow).toBe(false);
+    vi.stubGlobal('__CRYSTAL_ANIMATION_FOLLOW__', true);
+    expect(make(invoke).supportsAnimationFollow).toBe(true);
   } finally {
     vi.unstubAllGlobals();
   }

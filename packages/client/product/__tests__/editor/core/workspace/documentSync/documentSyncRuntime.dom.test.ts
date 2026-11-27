@@ -455,3 +455,45 @@ it('tells the editor waiting on a refused queue instead of leaving it waiting, u
     ),
   ).resolves.toBeUndefined();
 });
+
+it('keeps held copies unsendable past the sync lifetime until their hold releases', async () => {
+  const f = await fixture();
+  const release = vi.fn();
+  const freezing = deferred<void>();
+  const coordinator = Object.assign(f.coordinator, {
+    freezeRealtimeUpdate: vi.fn(async (): Promise<void> => undefined),
+    releaseRealtimeUpdate: release,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  const update = (updateId: string) => ({
+    workspaceId: f.doc.id,
+    generation: 3,
+    updateId,
+    bytes: new Uint8Array([1]),
+  });
+  const releaseHold = f.doc.holdOutboundForAtomic();
+  await f.runtime.freezeRealtimeUpdate!(f.doc, update('plain'));
+  await f.runtime.freezeRealtimeUpdate!(f.doc, {
+    ...update('held'),
+    held: true,
+  });
+  coordinator.freezeRealtimeUpdate.mockImplementationOnce(
+    () => freezing.promise,
+  );
+  const late = f.runtime.freezeRealtimeUpdate!(f.doc, {
+    ...update('late'),
+    held: true,
+  });
+  f.detach();
+  freezing.resolve();
+  await late;
+  const released = () =>
+    release.mock.calls.map(
+      ([input]) => (input as { updateId: string }).updateId,
+    );
+  expect(released()).toEqual(['plain']);
+  releaseHold();
+  expect([...new Set(released())].sort()).toEqual(['held', 'late', 'plain']);
+  for (const [input] of release.mock.calls)
+    expect(input).not.toHaveProperty('held');
+});

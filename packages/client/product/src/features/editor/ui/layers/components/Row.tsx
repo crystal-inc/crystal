@@ -11,6 +11,7 @@ import {
   Diamond,
   Eye,
   EyeOff,
+  Loader2,
   Square,
   type IconComponent,
   type IconProps,
@@ -27,6 +28,7 @@ import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { useLayersContext } from '../context/LayersContext';
+import { useImportPlaceholder } from '@/features/editor/core/hooks/useImportPlaceholder';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
@@ -49,6 +51,16 @@ function getNodeIcon(node: BaseNode | undefined): NodeIcon {
     return { icon: Diamond, props: { fill: 'currentColor' } };
   return { icon: NODE_TYPE_ICONS[node.type] ?? Square };
 }
+
+/** A frame holding an import's place, until the import arrives. */
+const IMPORTING_ICON: NodeIcon = {
+  icon: Loader2,
+  props: {
+    className: 'animate-spin motion-reduce:animate-none',
+    role: 'img',
+    'aria-label': 'Importing',
+  },
+};
 
 export interface LayersRowProps {
   target: SceneTarget;
@@ -100,6 +112,7 @@ export function LayersRow({
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
   } = useLayersContext();
 
+  const importing = useImportPlaceholder(target.kind === 'node' ? target.nodeId : null);
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
   const visibilityAction = isVisible ? 'Hide layer' : 'Show layer';
@@ -212,7 +225,9 @@ export function LayersRow({
     >
       <span className='flex min-w-0 flex-1 items-center gap-1.5'>
         {(() => {
-          const { icon: Icon, props: iconProps } = getNodeIcon(node);
+          const { icon: Icon, props: iconProps } = importing
+            ? IMPORTING_ICON
+            : getNodeIcon(node);
           return (
             <span
               className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}

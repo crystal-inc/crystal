@@ -18,17 +18,38 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * origins.
  */
 
-import type { HistoryBatch, HistoryTarget } from '@repo/engine/history';
+import { NODES } from '@repo/engine/scene';
+import {
+  type HistoryBatch,
+  type HistoryEntityPath,
+  type HistoryTarget,
+} from '@repo/engine/history';
 import {
   CAPTURE_TIMEOUT,
   HISTORY_LIMIT,
   HistoryManager,
+  type HeldHistoryAction,
   type HistoryEntry,
   type HistoryEvent,
   type HistoryScope,
 } from '../history/HistoryManager';
+import { PAGES } from '../design-document/workspaceRoots';
 
 export const UNDO_STACK_LIMIT = HISTORY_LIMIT;
+
+/**
+ * The node an entity belongs to: `['pages', page, 'nodes', id, …]` in a
+ * Yjs document, `['node', id, …]` in the compact store.
+ */
+function nodeOfEntity(entity: HistoryEntityPath): string | undefined {
+  if (entity[0] === PAGES && entity[2] === NODES) return entity[3];
+  if (entity[0] === 'node') return entity[1];
+  return undefined;
+}
+
+/** Is `entity` a node itself, not one of its rows or its text body? */
+const isNodeEntity = (entity: HistoryEntityPath): boolean =>
+  entity.length === (entity[0] === PAGES ? 4 : 2);
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
  * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
@@ -101,7 +122,15 @@ export type UndoHistoryAction = 'undo' | 'redo' | 'rollback';
  * `history` (written by undo / redo / rollback), `foreign` (another writer,
  * observed while an atomic action is open), or `null` (not history's).
  */
-export type HistoryTransactionKind = 'tracked' | 'history' | 'foreign' | null;
+export type HistoryTransactionKind =
+  | 'tracked'
+  | 'history'
+  | 'foreign'
+  /** A write of an action held until it lands (see `holdAction`). */
+  | 'held'
+  /** A write completing an edit in history (see `addFollowUpOrigin`). */
+  | 'follow-up'
+  | null;
 
 /** What history reads off one store transaction. */
 export interface HistoryTransactionProvenance {
@@ -126,7 +155,11 @@ export class Undo {
   /** Where history inverts its steps. */
   readonly target: HistoryTarget;
   private readonly trackedOrigins = new Set<unknown>();
+  private readonly followUpOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
+  private readonly held = new Map<unknown, HeldHistoryAction>();
+  /** Node id → how many holders keep it out of history. */
+  private readonly excluded = new Map<string, number>();
   private currentHistoryAction: UndoHistoryAction | null = null;
   private currentAtomicScope: AtomicHistoryScope | null = null;
   private readonly atomicLifecycleHandlers =
@@ -141,7 +174,11 @@ export class Undo {
     Map<UndoEventHandler, Set<() => void>>
   >();
 
+  /** The document's own origin: its graphs write an action's work under it. */
+  private readonly hostOrigin: object;
+
   constructor(trackedOrigin: object, binding: UndoHistoryBinding) {
+    this.hostOrigin = trackedOrigin;
     this.trackedOrigins.add(trackedOrigin);
     this.history = binding.manager;
     this.target = binding.target;
@@ -180,7 +217,9 @@ export class Undo {
           revert: () => runUntracked(amendment.revert),
         };
         if (!this.history.amend(origin, effect))
-          throw new Error('History receipt does not refer to an applied undo item');
+          throw new Error(
+            'History receipt does not refer to an applied undo item',
+          );
         effect.apply();
       },
     });
@@ -188,9 +227,81 @@ export class Undo {
     return receipt;
   }
 
+  /**
+   * Hold the transactions written under `writeOrigin` for one action that
+   * enters history only on `commit`, as one entry on top (see
+   * `HistoryManager.holdAction`).
+   */
+  holdAction(writeOrigin: object): HeldHistoryAction {
+    if (this.held.has(writeOrigin))
+      throw new Error('This origin already holds an action');
+    const action = this.history.holdAction(writeOrigin);
+    const release = () => this.held.delete(writeOrigin);
+    const owned: HeldHistoryAction = {
+      record: (batch) => action.record(batch),
+      commit: () => {
+        release();
+        return action.commit();
+      },
+      discard: () => {
+        release();
+        action.discard();
+      },
+    };
+    this.held.set(writeOrigin, owned);
+    return owned;
+  }
+
+  /**
+   * Keep these nodes (with their rows and text bodies, on whichever page
+   * they are) out of history until the returned release: no write to them,
+   * whoever makes it, enters an entry, so undo and redo can neither take
+   * them back nor bring them back.
+   */
+  keepNodesOutOfHistory(nodeIds: readonly string[]): () => void {
+    for (const id of nodeIds)
+      this.excluded.set(id, (this.excluded.get(id) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      for (const id of nodeIds) {
+        const count = this.excluded.get(id)! - 1;
+        if (count === 0) this.excluded.delete(id);
+        else this.excluded.set(id, count);
+      }
+    };
+  }
+
+  private isExcluded(entity: HistoryEntityPath): boolean {
+    const id = nodeOfEntity(entity);
+    return id !== undefined && this.excluded.has(id);
+  }
+
+  /**
+   * A kept-out node never appears or disappears through history. Its other
+   * changes stay out too, unless the same transaction changed other nodes:
+   * then they are part of that action, which must undo whole (a wrap that
+   * took the node in, undone without moving it back out).
+   */
+  private withoutExcluded(batch: HistoryBatch): HistoryBatch {
+    const mixed = batch.steps.some((step) => !this.isExcluded(step.entity));
+    const steps = batch.steps.filter(
+      (step) =>
+        !this.isExcluded(step.entity) ||
+        (mixed && !(step.kind === 'lifecycle' && isNodeEntity(step.entity))),
+    );
+    return steps.length === batch.steps.length ? batch : { ...batch, steps };
+  }
+
   /** Register an origin whose transactions are tracked (undoable) writes. */
   addTrackedOrigin(origin: unknown): void {
     this.trackedOrigins.add(origin);
+  }
+
+  /** Register an origin whose writes join the entry they follow up. */
+  addFollowUpOrigin(origin: unknown): void {
+    this.followUpOrigins.add(origin);
   }
 
   /** Unregister a previously-added origin. */
@@ -213,27 +324,49 @@ export class Undo {
    * Store-agnostic: a Yjs transaction and a compact change's provenance both
    * carry exactly the origin and locality it reads.
    */
-  classifyHistoryTransaction(transaction: HistoryTransactionProvenance): HistoryTransactionKind {
+  classifyHistoryTransaction(
+    transaction: HistoryTransactionProvenance,
+  ): HistoryTransactionKind {
     const origin = transaction.origin;
     if (origin === this.history.origin) return 'history';
+    if (this.held.has(origin)) return 'held';
+    if (this.followUpOrigins.has(origin)) return 'follow-up';
     if (
       this.trackedOrigins.has(origin) ||
       (!!origin &&
-        this.trackedOrigins.has((origin as { constructor: unknown }).constructor))
+        this.trackedOrigins.has(
+          (origin as { constructor: unknown }).constructor,
+        ))
     )
       return 'tracked';
-    if (!transaction.local && this.history.activeScope !== null) return 'foreign';
+    if (!transaction.local && this.history.activeScope !== null)
+      return 'foreign';
     return null;
   }
 
   /** Record one classified transaction's steps. */
   recordHistoryBatch(batch: HistoryBatch, kind: HistoryTransactionKind): void {
+    // A held action owns what it writes, kept out of everyone else's history.
+    if (this.excluded.size > 0 && kind !== 'held')
+      batch = this.withoutExcluded(batch);
     if (kind === 'history') {
       this.history.recordHistory(batch);
       return;
     }
     if (kind === 'foreign') {
       this.history.recordForeign(batch);
+      return;
+    }
+    if (kind === 'follow-up') {
+      // Kept-out nodes stay out entirely: no edit can claim their changes.
+      const steps = batch.steps.filter((step) => !this.isExcluded(step.entity));
+      this.history.recordFollowUp({ ...batch, steps });
+      return;
+    }
+    if (kind === 'held') {
+      const action = this.held.get(batch.origin);
+      if (action) action.record(batch);
+      else batch.retention?.release();
       return;
     }
     if (kind !== 'tracked') return;
@@ -253,7 +386,10 @@ export class Undo {
   noteHistoryCaptureFailure(error: unknown): void {
     if (!this.captureFailureReported) {
       this.captureFailureReported = true;
-      console.error('[workspace] history failed to record a change; history cleared', error);
+      console.error(
+        '[workspace] history failed to record a change; history cleared',
+        error,
+      );
     }
     this.history.clear();
   }
@@ -326,7 +462,7 @@ export class Undo {
   beginAtomicScope(label?: string, origin?: unknown): AtomicHistoryScope {
     const scope: AtomicHistoryScope = {
       settled: false,
-      history: this.history.beginScope(label, origin),
+      history: this.history.beginScope(label, origin, [this.hostOrigin]),
     };
     this.currentAtomicScope = scope;
     return scope;
@@ -335,6 +471,11 @@ export class Undo {
   /** Exact top-level atomic scope while its commit/rollback outcome is pending. */
   get activeAtomicHistoryScope(): AtomicHistoryScope | null {
     return this.currentAtomicScope;
+  }
+
+  /** Is `item` an entry the open atomic action wrote (not another writer's)? */
+  isAtomicActionEntry(item: UndoStackItem): boolean {
+    return this.history.isActionEntry(item as HistoryEntry);
   }
 
   /** Observe the real `AtomicContext` outcome without labels or timing guesses. */
@@ -388,7 +529,8 @@ export class Undo {
   }
 
   private assertOpenScope(scope: AtomicHistoryScope): void {
-    if (scope.settled) throw new Error('Atomic history scope is already settled');
+    if (scope.settled)
+      throw new Error('Atomic history scope is already settled');
   }
 
   /** Drop all redo entries without touching undo history. */

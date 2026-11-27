@@ -1,5 +1,4 @@
 import {
-  getAutoFitPadding,
   hasComponent,
   isAutoFittingContainer,
   type BaseNode,
@@ -12,7 +11,7 @@ import {
   mapAffinePoint,
   transformAffine,
 } from '@repo/engine/geometry';
-import { hasMultipleVariants } from '@repo/engine/scene';
+import { autoFitInset } from '@repo/engine/scene';
 
 /** Only absorb rounding from the bounds/centre arithmetic, in this fit's units. */
 function sameFitValue(
@@ -98,11 +97,7 @@ export function projectAutoFitContainer(
   }
   if (![minX, minY, maxX, maxY].every(Number.isFinite)) return null;
 
-  const padding =
-    hasComponent(node, 'componentSet') &&
-    !hasMultipleVariants(node.id, () => children)
-      ? 0
-      : getAutoFitPadding(node);
+  const padding = autoFitInset(node, children);
   const offsetX = minX - padding;
   const offsetY = minY - padding;
   const transform = node.components.transform;

@@ -219,7 +219,10 @@ describe('product-global AppShell vocabulary', () => {
     ]);
   });
 
-  it('owns one production Toaster per host and none inside product', () => {
+  function toasterUsage(symbol: string): {
+    readonly importers: readonly string[];
+    readonly owners: readonly string[];
+  } {
     const importers: string[] = [];
     const owners: string[] = [];
 
@@ -229,32 +232,48 @@ describe('product-global AppShell vocabulary', () => {
       join(PRODUCT_ROOT, '../../../apps/web/src/main.tsx'),
     ]) {
       const sourceFile = parseTypeScript(file);
-      const toasterImport = sourceFile.statements.find(
-        (statement) =>
+      const toasterImports = sourceFile.statements.filter(
+        (statement): statement is ts.ImportDeclaration =>
           ts.isImportDeclaration(statement) &&
           ts.isStringLiteral(statement.moduleSpecifier) &&
           statement.moduleSpecifier.text === '@repo/ui-kit/feedback/Toaster',
       );
-      if (!toasterImport || !ts.isImportDeclaration(toasterImport)) continue;
+      if (toasterImports.length === 0) continue;
 
+      // A named binding says which export a file takes; a namespace or
+      // default binding does not, so it counts as taking every export.
+      const localNames: string[] = [];
+      const namespaceNames: string[] = [];
+      let takesEveryExport = false;
+      for (const declaration of toasterImports) {
+        const clause = declaration.importClause;
+        if (!clause) continue;
+        if (clause.name) takesEveryExport = true;
+        const bindings = clause.namedBindings;
+        if (bindings && ts.isNamespaceImport(bindings)) {
+          takesEveryExport = true;
+          namespaceNames.push(bindings.name.text);
+        } else if (bindings) {
+          for (const element of bindings.elements) {
+            if ((element.propertyName ?? element.name).text === symbol) {
+              localNames.push(element.name.text);
+            }
+          }
+        }
+      }
+      if (localNames.length === 0 && !takesEveryExport) continue;
       importers.push(relative(PRODUCT_ROOT, file));
-      const localNames =
-        toasterImport.importClause?.namedBindings &&
-        ts.isNamedImports(toasterImport.importClause.namedBindings)
-          ? toasterImport.importClause.namedBindings.elements
-              .filter(
-                (element) =>
-                  (element.propertyName ?? element.name).text === 'Toaster',
-              )
-              .map((element) => element.name.text)
-          : [];
 
       let renderCount = 0;
       function visit(node: ts.Node): void {
         if (
           (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
-          ts.isIdentifier(node.tagName) &&
-          localNames.includes(node.tagName.text)
+          ((ts.isIdentifier(node.tagName) &&
+            localNames.includes(node.tagName.text)) ||
+            (ts.isPropertyAccessExpression(node.tagName) &&
+              ts.isIdentifier(node.tagName.expression) &&
+              namespaceNames.includes(node.tagName.expression.text) &&
+              node.tagName.name.text === symbol))
         ) {
           renderCount += 1;
         }
@@ -269,12 +288,26 @@ describe('product-global AppShell vocabulary', () => {
       );
     }
 
+    return { importers, owners };
+  }
+
+  it('owns one production Toaster per host and none inside product', () => {
+    const { importers, owners } = toasterUsage('Toaster');
     const hosts = [
       '../../../apps/native/src/main.tsx',
       '../../../apps/web/src/main.tsx',
     ];
     expect(importers).toEqual(hosts);
     expect(owners).toEqual(hosts);
+  });
+
+  it('mounts the canvas toast region once, in the main canvas pane', () => {
+    const { importers, owners } = toasterUsage('CanvasToaster');
+    const canvasPane = [
+      'src/features/editor/ui/editor/components/EditorCanvases.tsx',
+    ];
+    expect(importers).toEqual(canvasPane);
+    expect(owners).toEqual(canvasPane);
   });
 
   it('derives every bar-height consumer from the shared metric', () => {

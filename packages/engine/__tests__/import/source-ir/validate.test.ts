@@ -5,6 +5,7 @@ import type { Fill } from '@repo/paint';
 import {
   SOURCE_IMPORT_LIMITS,
   validateSourceIR,
+  validateSourceIRSteps,
   type ImportWarning,
   type SourceImportIR,
   type SourceImportPage,
@@ -121,6 +122,26 @@ describe('validateSourceIR — valid graphs', () => {
 
   it('validates an empty IR (no pages)', () => {
     expect(validateSourceIR(ir({ pages: [] })).ok).toBe(true);
+  });
+});
+
+describe('validateSourceIRSteps', () => {
+  it('suspends between nodes and answers what validateSourceIR does', () => {
+    const nodes: BaseNode[] = [node('root', 'frame', null)];
+    for (let i = 0; i < 300; i++) nodes.push(node(`c-${i}`, 'rect', 'root'));
+    // A defect late in the page is still found by the stepped run.
+    nodes.push(node('lost', 'rect', 'nowhere'));
+    const input = ir({ pages: [page({ nodes, rootIds: ['root'] })] });
+    const steps = validateSourceIRSteps(input);
+    let suspended = 0;
+    let next = steps.next();
+    while (!next.done) {
+      suspended += 1;
+      next = steps.next();
+    }
+    expect(suspended).toBeGreaterThan(3);
+    expect(next.value).toEqual(validateSourceIR(input));
+    expect(next.value.ok).toBe(false);
   });
 });
 

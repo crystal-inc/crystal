@@ -80,6 +80,22 @@ export type DuplicateForestApplyResult =
   | { readonly ok: true; readonly rootIds: readonly string[] }
   | { readonly ok: false; readonly error: DuplicateForestFailure };
 
+/** A forest being written into a graph, one batch per slice. */
+export interface DuplicateForestWriter {
+  /** The result roots written so far and still in the graph. */
+  readonly rootIds: readonly string[];
+  /**
+   * Write the next nodes, in insertion order, as one batch: one, then more
+   * while `more()` (asked after each) answers true. Answers whether nodes
+   * remain.
+   */
+  writeSlice(more: () => boolean): boolean;
+}
+
+export type DuplicateForestWriteStart =
+  | { readonly ok: true; readonly writer: DuplicateForestWriter }
+  | { readonly ok: false; readonly error: DuplicateForestFailure };
+
 export interface DuplicateForestProjectionOptions {
   /**
    * Fractional index of the last existing sibling under each ghost's parent;
@@ -191,6 +207,22 @@ export class PreparedDuplicateForest {
     graph: SceneGraphLike,
     sourceIds: readonly string[],
   ): PrepareDuplicateForestResult {
+    const steps = PreparedDuplicateForest.prepareSteps(graph, sourceIds);
+    for (;;) {
+      const next = steps.next();
+      if (next.done) return next.value;
+    }
+  }
+
+  /**
+   * `prepare`, suspended after each source root it copies, so a caller can
+   * spread a large preparation over several turns of the thread. Each root is
+   * read when it is copied; materializing checks every root's fingerprint.
+   */
+  static *prepareSteps(
+    graph: SceneGraphLike,
+    sourceIds: readonly string[],
+  ): Generator<void, PrepareDuplicateForestResult, void> {
     const sources = normalizeDuplicateRoots(graph, sourceIds);
     if ('kind' in sources) return { ok: false, error: sources };
 
@@ -210,6 +242,7 @@ export class PreparedDuplicateForest {
         reads: result.prepared.reads,
       });
       prepared.push(result.prepared);
+      yield;
     }
     const preparedBySource =
       sources.length > 1
@@ -296,6 +329,23 @@ export class PreparedDuplicateForest {
     graph: SceneGraphLike,
     placement: DuplicateForestPlacement,
   ): DuplicateForestApplyResult {
+    const started = this.beginMaterialize(graph, placement);
+    if (!started.ok) return started;
+    started.writer.writeSlice(() => true);
+    return { ok: true, rootIds: started.writer.rootIds };
+  }
+
+  /**
+   * `materialize` as a writer a caller drives slice by slice, each slice one
+   * batch, so a large forest can give the thread back between slices inside
+   * one action. Everything is preflighted and the names reserved before it
+   * answers; written to the end, the graph holds what `materialize` writes.
+   * Placement indices assume no other sibling writes between slices.
+   */
+  beginMaterialize(
+    graph: SceneGraphLike,
+    placement: DuplicateForestPlacement,
+  ): DuplicateForestWriteStart {
     if (this.materialized) {
       return { ok: false, error: { kind: 'already-materialized' } };
     }
@@ -309,13 +359,46 @@ export class PreparedDuplicateForest {
     // A preview can outlive another insertion or rename. Reserve the names
     // against the live page once for the entire forest before writing it.
     assignNumberedNodeNames(graph, placed);
-    graph.batchUpdate(() => {
-      for (const node of placed) {
-        graph.addNode(node, node.parentId, placement.get(node.id)?.index);
-      }
-    });
     this.materialized = true;
-    return { ok: true, rootIds: this.resultIds() };
+    let next = 0;
+    const gone = new Set<string>();
+    const resultIds = this.resultIds();
+    const written = new Set<string>();
+    return {
+      ok: true,
+      writer: {
+        get rootIds() {
+          return resultIds.filter(
+            (id) => written.has(id) && graph.getNode(id) !== undefined,
+          );
+        },
+        writeSlice: (more) => {
+          if (next >= placed.length) return false;
+          // A parent removed between slices takes its copies with it, not orphans.
+          const present = new Set<string>();
+          const lands = (parentId: string | null): boolean => {
+            if (parentId === null || present.has(parentId)) return true;
+            if (gone.has(parentId) || !graph.getNode(parentId)) return false;
+            present.add(parentId);
+            return true;
+          };
+          graph.batchUpdate(() => {
+            // At least one node per slice, so a slow node never stalls.
+            do {
+              const node = placed[next++]!;
+              if (!lands(node.parentId)) {
+                gone.add(node.id);
+                continue;
+              }
+              graph.addNode(node, node.parentId, placement.get(node.id)?.index);
+              present.add(node.id);
+              written.add(node.id);
+            } while (more() && next < placed.length);
+          });
+          return next < placed.length;
+        },
+      },
+    };
   }
 
   private resultIds(): string[] {
@@ -393,6 +476,14 @@ export function prepareDuplicateForest(
   sourceIds: readonly string[],
 ): PrepareDuplicateForestResult {
   return PreparedDuplicateForest.prepare(graph, sourceIds);
+}
+
+/** `prepareDuplicateForest` one source root per step; see `prepareSteps`. */
+export function prepareDuplicateForestSteps(
+  graph: SceneGraphLike,
+  sourceIds: readonly string[],
+): Generator<void, PrepareDuplicateForestResult, void> {
+  return PreparedDuplicateForest.prepareSteps(graph, sourceIds);
 }
 
 /**

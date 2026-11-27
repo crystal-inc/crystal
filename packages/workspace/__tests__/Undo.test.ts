@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { UNDO_STACK_LIMIT } from '../src/undo/Undo';
 import { WorkspaceTesting } from '../src/testing';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -22,6 +22,77 @@ function rect(id: string): BaseNode {
 }
 
 describe('Undo', () => {
+  it("keeps a tracked editor binding out of a long action's entry", async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-long-action-typing',
+    });
+    const page = doc.getPages()[0]!;
+    // Like the ProseMirror binding's plugin key: tracked, no label.
+    const typing = { key: 'y-sync$' };
+    doc.undo.addTrackedOrigin(typing);
+    let clock = Date.now();
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const before = doc.undo.undoStackLength;
+      await doc.atomic('Long action', async () => {
+        clock += 2_000;
+        await Promise.resolve();
+        page.sceneGraph.addNode(rect('a'));
+        clock += 2_000;
+        await Promise.resolve();
+        doc.ydoc.transact(() => page.sceneGraph.addNode(rect('t')), typing);
+        clock += 2_000;
+        await Promise.resolve();
+        page.sceneGraph.addNode(rect('b'));
+      });
+      expect(doc.undo.undoStackLength - before).toBe(2);
+      await doc.undo.undoAsync();
+      expect(page.sceneGraph.getNode('t')).toBeUndefined();
+      expect(page.sceneGraph.getNode('a')).toBeDefined();
+      await doc.undo.undoAsync();
+      expect(page.sceneGraph.getNode('a')).toBeUndefined();
+      expect(page.sceneGraph.getNode('b')).toBeUndefined();
+    } finally {
+      now.mockRestore();
+      await doc.destroy();
+    }
+  });
+
+  it('rolls a failed long action back without taking typing written meanwhile', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-long-action-rollback-typing',
+    });
+    const page = doc.getPages()[0]!;
+    const typing = { key: 'y-sync$' };
+    doc.undo.addTrackedOrigin(typing);
+    let clock = Date.now();
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const before = doc.undo.undoStackLength;
+      await expect(
+        doc.atomic('Long action', async () => {
+          page.sceneGraph.addNode(rect('a'));
+          clock += 100;
+          await Promise.resolve();
+          doc.ydoc.transact(() => page.sceneGraph.addNode(rect('t')), typing);
+          clock += 100;
+          await Promise.resolve();
+          page.sceneGraph.addNode(rect('b'));
+          throw new Error('cancelled');
+        }),
+      ).rejects.toThrow();
+      expect(page.sceneGraph.getNode('a')).toBeUndefined();
+      expect(page.sceneGraph.getNode('b')).toBeUndefined();
+      expect(page.sceneGraph.getNode('t')).toBeDefined();
+      expect(doc.undo.undoStackLength - before).toBe(1);
+      await doc.undo.undoAsync();
+      expect(page.sceneGraph.getNode('t')).toBeUndefined();
+    } finally {
+      now.mockRestore();
+      await doc.destroy();
+    }
+  });
+
   it('exposes undo/redo only during the synchronous Yjs history transaction', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'undo-active-history',

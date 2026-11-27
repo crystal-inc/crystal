@@ -61,7 +61,7 @@ mod program_diagnostic_tests {
     use super::*;
 
     fn artifact() -> render_core::render::engine::RasterExportArtifact {
-        render_core::render::engine::RasterExportArtifact { bytes: vec![1], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new() }
+        render_core::render::engine::RasterExportArtifact { bytes: vec![1], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() }
     }
 
     #[test]

@@ -20,7 +20,7 @@ function fixture(visibilityState: DocumentVisibilityState = 'visible') {
       update: new Uint8Array([1, 2, 3]),
       revision: 'r1',
     })),
-    getPages: vi.fn(() => [{ id: 'page-1' }, { id: 'page-2' }]),
+    getUserPages: vi.fn(() => [{ id: 'page-1' }, { id: 'page-2' }]),
   };
   const scheduler = {
     documentChanged: vi.fn(),
@@ -80,7 +80,7 @@ describe('workspacePreviewCheckpoint', () => {
 
   it('reports a page-less document rather than inventing a first page', () => {
     const f = fixture();
-    f.workspace.getPages.mockReturnValue([]);
+    f.workspace.getUserPages.mockReturnValue([]);
 
     expect(workspacePreviewCheckpoint(f.workspace as never).firstPageId).toBeNull();
   });

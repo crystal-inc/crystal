@@ -2,6 +2,7 @@ use super::tile_space::clamped_bake_scale;
 use super::tiles::{
     reindex_grid, update_subtree_tiles, update_subtrees_tiles, update_subtrees_tiles_and_invalidate,
 };
+use super::reveal_hold::HeldPixels;
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 use crate::scene::shape::NodeChange;
@@ -267,6 +268,8 @@ impl RenderState {
             // A new id space: no retained traversal or body describes it.
             self.discard_direct_paint();
             self.scene_presentation.clear();
+            self.reveal_hold.release();
+            self.staged_text.clear();
             // A bulk starts a new node namespace. No prior height or linked
             // world placement may be adopted by a reused numeric node ID.
             let old = std::mem::take(&mut self.chrome.frame_growth);
@@ -278,6 +281,13 @@ impl RenderState {
                     .animations
                     .retain(|i| !old.placements.contains_key(&i.id));
                 self.animation_instances_pending = true;
+            }
+            // Nor may a followed node's number: follow resumes once the sender
+            // names the node in the new id space.
+            for instance in &mut self.chrome.animations {
+                if instance.follow_node.take().is_some() {
+                    self.animation_instances_pending = true;
+                }
             }
             self.animation_player.discard_frame_growth(&old);
             self.growth_inputs_pending = false;
@@ -401,10 +411,34 @@ impl RenderState {
             self.variant_bounds.get_mut().advance_scene(previous_scene, &self.pool, &dirty_variants);
         }
         self.validate_translation_after_scene_delta();
+        // Snapshot the screen before the revealed tiles start re-baking in place;
+        // hold it only once the projection shows the reveal reaches the screen.
+        let revealed = revealed_roots(&self.pool, &applied);
+        let screen = (!revealed.is_empty()).then(|| self.screen_for_reveal());
         // One paint projection supplies both canonical membership and
         // invalidation at every cached bake factor. Reusing bounds here avoids
         // repeating the hierarchy and text/effect extent derivation.
         update_subtrees_tiles_and_invalidate(self, &applied.upserted);
+        if let Some(screen) = screen {
+            let reached = self.reveal_tiles(&revealed, &screen);
+            if !reached.is_empty() {
+                let tiles: Vec<_> = screen
+                    .tiles
+                    .into_iter()
+                    .filter(|(tile, _)| reached.contains(tile))
+                    .map(|(tile, shown)| {
+                        let held = match shown {
+                            ShownPixels::Held(held) => held,
+                            ShownPixels::Older(sources) => self
+                                .compose_stand_in(&sources)
+                                .map_or(HeldPixels::Empty, HeldPixels::StandIn),
+                        };
+                        (tile, held)
+                    })
+                    .collect();
+                self.reveal_hold.hold(screen.factor, tiles);
+            }
+        }
         // A node that moved out of, or was removed from, under a program
         // effect changed that effect's input: re-project the effect's node.
         let left_hosts: Vec<u32> = applied
@@ -458,6 +492,184 @@ impl RenderState {
     }
 }
 
+/// The nodes this edit made visible: own `visible` flag turned on and nothing
+/// above them hides them. A node inserted visible is no reveal.
+fn revealed_roots(pool: &ShapesPool, applied: &AppliedDelta) -> Vec<u32> {
+    applied
+        .changes
+        .iter()
+        .filter(|(&id, &change)| {
+            change.contains(NodeChange::VISIBILITY)
+                && pool.get(id).is_some_and(|shape| shape.visible)
+                && super::frame::shown_with_ancestors(pool, id)
+        })
+        .map(|(&id, _)| id)
+        .collect()
+}
+
+/// The tiles on screen at one bake factor, with the pixels they show now.
+struct ScreenSnapshot {
+    factor: f32,
+    range: crate::tiles::grid::TileRange,
+    tiles: Vec<(crate::tiles::grid::Tile, ShownPixels)>,
+}
+
+/// What a tile on screen shows: held as is, or older tiles composed into a
+/// stand-in only once the reveal is known to reach it.
+enum ShownPixels {
+    Held(HeldPixels),
+    Older(Vec<(skia_safe::Rect, Option<skia_safe::Image>)>),
+}
+
+impl RenderState {
+    /// The pixels every tile on screen shows now (`reveal_hold`): a tile baked
+    /// at the current factor its texture, one still drawn from older factors
+    /// (a zoom settle) those older tiles, and an empty one nothing. Snapshots
+    /// are copy-on-write: only a tile that re-bakes before release pays for a
+    /// second texture.
+    fn screen_for_reveal(&mut self) -> ScreenSnapshot {
+        let vp = self.bake_viewport();
+        let factor = vp.factor();
+        let (visible, _) = super::tile_space::visible_interest_rects(&vp);
+        let older: Vec<f32> = self.bake_factors.values().fold(Vec::new(), |mut factors, &bf| {
+            if (bf - factor).abs() > 1e-3 && !factors.iter().any(|&f| (f - bf).abs() <= 1e-3) {
+                factors.push(bf);
+            }
+            factors
+        });
+        let tiles = visible
+            .tiles()
+            .map(|tile| {
+                let current = self
+                    .bake_factors
+                    .get(&tile)
+                    .is_some_and(|&baked| (baked - factor).abs() <= 1e-3);
+                let shown = if current {
+                    ShownPixels::Held(
+                        self.textures
+                            .get_mut(tile)
+                            .map_or(HeldPixels::Empty, |surface| HeldPixels::Tile(surface.image_snapshot())),
+                    )
+                } else {
+                    ShownPixels::Older(self.older_tiles_under(tile, factor, &older))
+                };
+                (tile, shown)
+            })
+            .collect();
+        ScreenSnapshot { factor, range: visible, tiles }
+    }
+
+    /// What `blit_visible` draws over `tile` at `factor` from older bake
+    /// factors (live textures, then retained generations), one source per
+    /// region in the tile's own space, newest first.
+    fn older_tiles_under(
+        &mut self,
+        tile: crate::tiles::grid::Tile,
+        factor: f32,
+        older: &[f32],
+    ) -> Vec<(skia_safe::Rect, Option<skia_safe::Image>)> {
+        use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles};
+        let world = tile_baked_world_rect(tile, factor);
+        let local = |source: crate::tiles::grid::Tile, source_factor: f32| {
+            let rect = tile_baked_world_rect(source, source_factor);
+            skia_safe::Rect::from_xywh(
+                (rect.x - world.x) * factor,
+                (rect.y - world.y) * factor,
+                rect.w * factor,
+                rect.h * factor,
+            )
+        };
+        // Newest first: live textures, then retained generations newest to oldest.
+        let mut sources: Vec<(skia_safe::Rect, Option<skia_safe::Image>)> = Vec::new();
+        for &source_factor in older {
+            for source in world_to_tiles(&world, source_factor, 1.0).tiles() {
+                if self.bake_factors.get(&source).is_some_and(|&bf| (bf - source_factor).abs() <= 1e-3) {
+                    let image = self.textures.get_mut(source).map(|surface| surface.image_snapshot());
+                    sources.push((local(source, source_factor), image));
+                }
+            }
+        }
+        for generation in self.retained_prev.generations().iter().rev() {
+            for source in world_to_tiles(&world, generation.factor, 1.0).tiles() {
+                if let Some(image) = generation.tiles.get(&source) {
+                    sources.push((local(source, generation.factor), image.clone()));
+                }
+            }
+        }
+        sources
+    }
+
+    /// `sources` stretched into one image at the tile's own resolution; `None`
+    /// when none reaches it.
+    fn compose_stand_in(
+        &mut self,
+        sources: &[(skia_safe::Rect, Option<skia_safe::Image>)],
+    ) -> Option<skia_safe::Image> {
+        if !sources.iter().any(|(_, image)| image.is_some()) {
+            return None;
+        }
+        let size = crate::tiles::grid::TILE_SIZE as i32;
+        let mut surface = super::alloc_render_target(&mut self.ctx, size, size)?;
+        let canvas = surface.canvas();
+        canvas.clear(skia_safe::Color::TRANSPARENT);
+        let sampling = skia_safe::SamplingOptions::from(skia_safe::FilterMode::Linear);
+        for (index, (dest, image)) in sources.iter().enumerate() {
+            let Some(image) = image else { continue };
+            canvas.save();
+            for (newer, _) in &sources[..index] {
+                canvas.clip_rect(newer, skia_safe::ClipOp::Difference, false);
+            }
+            canvas.draw_image_rect_with_sampling_options(image, None, dest, sampling, &skia_safe::Paint::default());
+            canvas.restore();
+        }
+        Some(surface.image_snapshot())
+    }
+
+    /// The screen tiles the indexed paint of the subtrees under `roots`
+    /// reaches; a reveal off screen has nothing to hold.
+    fn reveal_tiles(
+        &self,
+        roots: &[u32],
+        screen: &ScreenSnapshot,
+    ) -> std::collections::HashSet<crate::tiles::grid::Tile> {
+        reached_screen_tiles(
+            roots,
+            screen.range,
+            screen.factor,
+            |id| self.grid.tiles_of(id),
+            |id| self.pool.children_of(id),
+        )
+    }
+}
+
+/// The tiles of `screen` that the indexed ranges of the subtrees under
+/// `roots` reach at `factor`. Stops once every screen tile is reached.
+fn reached_screen_tiles<'a>(
+    roots: &[u32],
+    screen: crate::tiles::grid::TileRange,
+    factor: f32,
+    tiles_of: impl Fn(u32) -> Option<crate::tiles::grid::TileRange>,
+    children_of: impl Fn(u32) -> &'a [u32],
+) -> std::collections::HashSet<crate::tiles::grid::Tile> {
+    use super::resource_needs::range_world;
+    use crate::tiles::grid::{world_to_tiles, CANONICAL_INDEX_FACTOR};
+    let whole = screen.tiles().count();
+    let mut reached = std::collections::HashSet::new();
+    let mut stack = roots.to_vec();
+    while let Some(id) = stack.pop() {
+        if let Some(range) = tiles_of(id) {
+            let world = range_world(range, CANONICAL_INDEX_FACTOR);
+            let tiles = world_to_tiles(&world, factor, 1.0).intersection(&screen);
+            reached.extend(tiles.tiles());
+            if reached.len() == whole {
+                break;
+            }
+        }
+        stack.extend_from_slice(children_of(id));
+    }
+    reached
+}
+
 #[cfg(test)]
 impl RenderState {
     /// Upsert existing, non-reparented shapes as one delta would, for edits
@@ -474,6 +686,36 @@ impl RenderState {
                     let change = pool.replace_shape(shape);
                     applied.note(id, change);
                 }
+            }
+            Ok(applied)
+        });
+        assert!(applied.is_ok());
+        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.note_program_visibility_change();
+    }
+}
+
+#[cfg(test)]
+impl RenderState {
+    /// Insert, update and remove shapes as one decoded delta would: one scene
+    /// edit, reparenting included. Removal cascades to descendants.
+    pub(super) fn apply_edit_for_test(&mut self, upserts: Vec<crate::scene::shape::Shape>, removes: &[u32]) {
+        let applied = self.apply_scene_edit(|pool| {
+            let mut applied = AppliedDelta::default();
+            for shape in upserts {
+                if pool.get(shape.id) != Some(&shape) {
+                    applied.upserted.push(shape.id);
+                    let id = shape.id;
+                    let change = pool.replace_shape(shape);
+                    applied.note(id, change);
+                }
+            }
+            for &id in removes {
+                let removed = pool.remove(id);
+                for &gone in &removed {
+                    applied.note(gone, NodeChange::HIERARCHY);
+                }
+                applied.removed.extend(removed);
             }
             Ok(applied)
         });
@@ -501,6 +743,37 @@ mod tests {
     use super::*;
     use crate::scene::shape::{Kind, Shape};
     use crate::scene::shapes_pool::ShapesPool;
+
+    #[test]
+    fn reached_screen_tiles_stops_once_the_whole_screen_is_reached() {
+        use crate::tiles::grid::{TileRange, CANONICAL_INDEX_FACTOR};
+        let screen = TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 3,
+            max_row: 1,
+        };
+        let whole = TileRange {
+            min_col: -2,
+            min_row: -2,
+            max_col: 10,
+            max_row: 10,
+        };
+        let children: Vec<u32> = (2..1002).collect();
+        let visited = std::cell::Cell::new(0);
+        let reached = reached_screen_tiles(
+            &[1],
+            screen,
+            CANONICAL_INDEX_FACTOR,
+            |_| {
+                visited.set(visited.get() + 1);
+                Some(whole)
+            },
+            |id| if id == 1 { &children } else { &[] },
+        );
+        assert_eq!(reached.len(), 8);
+        assert_eq!(visited.get(), 1, "a covered screen ends the walk");
+    }
 
     fn node(id: u32, parent: u32) -> Shape {
         Shape {

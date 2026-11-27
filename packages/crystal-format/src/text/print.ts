@@ -134,7 +134,8 @@ function printWithReferences(doc: CrystalDocument, options: PrintOptions): strin
   );
   const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;
   for (const page of pages) {
-    const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;
+    const role = page.role ? ` role=${printAttrValue(page.role)}` : '';
+    const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}${role}`;
     const roots = childrenOf(doc, parentKey(page.id, null));
     if (roots.length === 0) {
       out += `${head} />\n`;

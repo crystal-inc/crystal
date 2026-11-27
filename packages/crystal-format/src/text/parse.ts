@@ -526,7 +526,9 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           if (!top || top.kind !== 'crystal') report('structure', '<Page> must be directly under <Crystal>', tag.start);
         }
         const id = str(tag, 'id') ?? generateId();
-        pages.push({ id, name: str(tag, 'name') ?? 'Page' });
+        // A role this reader does not know is an ordinary page, as a newer file may carry one.
+        const role = str(tag, 'role');
+        pages.push({ id, name: str(tag, 'name') ?? 'Page', ...(role === 'library' ? { role } : {}) });
         produced += 1;
         if (tag.kind === 'open') stack.push({ kind: 'page', pageId: id });
         break;

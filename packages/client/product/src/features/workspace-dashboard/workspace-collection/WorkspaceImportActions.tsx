@@ -1,9 +1,7 @@
 import type { ResourceOrigin } from '@/features/workspace-catalog';
 import type { WorkspaceLocation } from '@repo/workspace';
-import {
-  ImportCrystalButton,
-  type CrystalImporter,
-} from '@/features/crystal-file';
+import { ImportCrystalButton } from '@/features/crystal-file';
+import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
 import { ImportFigButton } from '@/features/figma-import';
 import { ImportFromWebButton } from '@/features/web-import';
 
@@ -11,7 +9,7 @@ interface WorkspaceImportActionsProps {
   location: WorkspaceLocation;
   origin?: ResourceOrigin;
   disabled?: boolean;
-  crystalImport: CrystalImporter;
+  crystalImport: NewFileImporter;
   onImported(workspaceId: string): void;
 }
 

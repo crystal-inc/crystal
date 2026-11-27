@@ -14,13 +14,17 @@
  * `tag` is the picked element's lower-cased tag name (as the picker reports it, at most 32
  * characters). When given, an element of another tag is not the one the user picked — the page
  * has drifted structurally since — so it is refused rather than captured.
+ *
+ * `selector`, instead of `path`, is any CSS selector; its first match in `<body>` is the root.
  */
 export function resolveCaptureRoot({
-  path,
+  path = '',
+  selector: css,
   key,
   tag,
 }: {
-  path: string;
+  path?: string;
+  selector?: string;
   key: string;
   tag?: string;
 }): boolean {
@@ -28,7 +32,14 @@ export function resolveCaptureRoot({
   if (!body) return false;
   const selector = path.trim();
   let found: Element | null = null;
-  if (!selector) found = body;
+  // A CSS selector names the first element it matches in `<body>`, `<body>` itself included.
+  if (css !== undefined) {
+    try {
+      found = body.matches(css) ? body : body.querySelector(css);
+    } catch {
+      return false; // not a selector at all
+    }
+  } else if (!selector) found = body;
   else {
     try {
       found = body.querySelector(`:scope > ${selector}`);

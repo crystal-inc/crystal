@@ -849,9 +849,7 @@ impl RenderState {
             crate::render::engine::resources::pinned_assets::AssetExportSnapshot::ResourceBytes => {
                 return Self::fail_pdf_job(job, PdfExportError::ResourceBytes);
             }
-            crate::render::engine::resources::pinned_assets::AssetExportSnapshot::Added {
-                ..
-            } => {
+            crate::render::engine::resources::pinned_assets::AssetExportSnapshot::Added => {
                 let Some(entry) = job.assets.get_mut(&asset_id) else {
                     return Self::fail_pdf_job(job, PdfExportError::Serialization);
                 };

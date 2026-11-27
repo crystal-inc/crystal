@@ -19,12 +19,15 @@ import {
   SYS_VERSION,
   readHierarchyPlacement,
   writeHierarchyPlacement,
+  type RawHierarchyPlacement,
 } from '@repo/engine/scene';
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from './pageKeys';
 import { parsePageCanvasBackground } from './pageCanvasBackground';
+import { parsePageRole } from './pageRole';
 
 export interface ClonePageIntoParams {
   yPages: Y.Map<Y.Map<unknown>>;
@@ -46,9 +49,31 @@ export interface ClonePageIntoParams {
  * `oldId → newId` map so the new page's hierarchy is self-contained.
  */
 export function clonePageInto(params: ClonePageIntoParams): void {
+  beginPageClone(params)?.writeSlice(() => true);
+}
+
+/** A page clone whose nodes are written slice by slice. */
+export interface PageCloneWriter {
+  /**
+   * Copy the next nodes, parents before children: one, then more while
+   * `more()` (asked after each) answers true. Run inside a transaction.
+   * Answers whether nodes remain.
+   */
+  writeSlice(more: () => boolean): boolean;
+}
+
+/**
+ * `clonePageInto` split at its seam: writes the new page itself (run it inside
+ * a `transact(...)`) and answers a writer for its nodes, so a large page can
+ * be copied over several transactions of one action. Written to the end, the
+ * page holds what `clonePageInto` writes. `null` when the source is unknown.
+ */
+export function beginPageClone(
+  params: ClonePageIntoParams,
+): PageCloneWriter | null {
   const { yPages, sourceId, newPageId, newName, index, groupId } = params;
   const source = yPages.get(sourceId);
-  if (!source) return;
+  if (!source) return null;
 
   const sourceNodes = source.get(NODES) as Y.Map<Y.Map<unknown>> | undefined;
   const sourceName = (source.get(SYS_NAME) as string | undefined) ?? 'Untitled';
@@ -74,64 +99,130 @@ export function clonePageInto(params: ClonePageIntoParams): void {
     source.get(PAGE_CANVAS_BACKGROUND),
   );
   if (background) yPage.set(PAGE_CANVAS_BACKGROUND, { ...background });
+  const role = parsePageRole(source.get(PAGE_ROLE));
+  if (role) yPage.set(PAGE_ROLE, role);
+  if (idMap.size === 0) yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
   // Attach to the doc first so subsequent nested sets have a live parent.
   yPages.set(newPageId, yPage);
 
-  if (sourceNodes) {
-    sourceNodes.forEach((yNode, oldId) => {
-      const newId = idMap.get(oldId)!;
-      // Read remap-relevant fields from the SOURCE before cloning — the cloned
-      // Y.Map must be attached to its parent before any reads/writes on it, so
-      // we gather the remap inputs from the source first.
-      const placement = readHierarchyPlacement(yNode);
-      const oldParent = placement.parentId as string | null | undefined;
-      const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as
-        | string
-        | undefined;
-      const oldMainComponent = yNode.get(INSTANCE_COMPONENT_SET_ID) as
-        | string
-        | undefined;
-      const oldActiveVariant = yNode.get(INSTANCE_VARIANT_ID) as
-        | string
-        | undefined;
+  // Where each node sits now: a peer moving one between slices must not
+  // change the copy, which matches a single-shot clone of this moment.
+  const placements = new Map<string, RawHierarchyPlacement>();
+  const order = sourceNodes ? parentsFirst(sourceNodes, placements) : [];
+  const deleted = new Set<string>();
+  let next = 0;
+  return {
+    writeSlice: (more) => {
+      if (next >= order.length) return false;
+      do {
+        const id = order[next++]!;
+        const placement = placements.get(id)!;
+        // A parent deleted before it was copied: the child stands as a root,
+        // as the source graph projects it.
+        const kept = deleted.has(placement.parentId as string)
+          ? { ...placement, parentId: null }
+          : placement;
+        if (!copyNode(sourceNodes!, newYNodes, idMap, id, kept))
+          deleted.add(id);
+      } while (more() && next < order.length);
+      return next < order.length;
+    },
+  };
+}
 
-      const cloned = deepCloneYMap(yNode);
-      // Attach before mutating to ensure Y-internal state is valid.
-      newYNodes.set(newId, cloned);
+/**
+ * The page's node ids with every parent before its children, so a page
+ * copied over several transactions never shows a child without its parent.
+ * Nodes no root reaches (a parent-link cycle) follow in store order.
+ * Records each node's placement as read into `placements`.
+ */
+function parentsFirst(
+  nodes: Y.Map<Y.Map<unknown>>,
+  placements: Map<string, RawHierarchyPlacement>,
+): string[] {
+  const children = new Map<string | null, string[]>();
+  nodes.forEach((yNode, id) => {
+    const placement = readHierarchyPlacement(yNode);
+    placements.set(id, placement);
+    const parent = placement.parentId;
+    const key = typeof parent === 'string' && nodes.has(parent) ? parent : null;
+    let list = children.get(key);
+    if (!list) children.set(key, (list = []));
+    list.push(id);
+  });
+  const order: string[] = [];
+  const seen = new Set<string>();
+  const visit = (parent: string | null) => {
+    for (const id of children.get(parent) ?? []) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      order.push(id);
+    }
+  };
+  visit(null);
+  for (let at = 0; at < order.length; at += 1) visit(order[at]!);
+  for (const id of nodes.keys())
+    if (!seen.has(id)) {
+      seen.add(id);
+      order.push(id);
+    }
+  return order;
+}
 
-      cloned.set(SYS_ID, newId);
-      const newParent = oldParent ? (idMap.get(oldParent) ?? oldParent) : null;
-      // The placement is one value: rewrite the composite with the legacy
-      // pair, or the copied composite would keep the SOURCE page's parent id.
-      if (typeof placement.index === 'string')
-        writeHierarchyPlacement(cloned, newParent, placement.index);
-      else cloned.set(SYS_PARENT_ID, newParent);
-      if (oldDefaultVariant !== undefined) {
-        cloned.set(
-          COMPONENT_SET_DEFAULT_VARIANT_ID,
-          idMap.get(oldDefaultVariant) ?? oldDefaultVariant,
-        );
-      }
-      if (oldMainComponent !== undefined) {
-        // Instances may point at a component in another page — only remap when
-        // the target was inside the duplicated page.
-        cloned.set(
-          INSTANCE_COMPONENT_SET_ID,
-          idMap.get(oldMainComponent) ?? oldMainComponent,
-        );
-      }
-      if (oldActiveVariant !== undefined) {
-        cloned.set(
-          INSTANCE_VARIANT_ID,
-          idMap.get(oldActiveVariant) ?? oldActiveVariant,
-        );
-      }
-    });
+function copyNode(
+  sourceNodes: Y.Map<Y.Map<unknown>>,
+  newYNodes: Y.Map<Y.Map<unknown>>,
+  idMap: ReadonlyMap<string, string>,
+  oldId: string,
+  placement: RawHierarchyPlacement,
+): boolean {
+  const yNode = sourceNodes.get(oldId);
+  if (!yNode) return false;
+  const newId = idMap.get(oldId)!;
+  // Read remap-relevant fields from the SOURCE before cloning — the cloned
+  // Y.Map must be attached to its parent before any reads/writes on it, so
+  // we gather the remap inputs from the source first.
+  const oldParent = placement.parentId as string | null | undefined;
+  const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as
+    | string
+    | undefined;
+  const oldMainComponent = yNode.get(INSTANCE_COMPONENT_SET_ID) as
+    | string
+    | undefined;
+  const oldActiveVariant = yNode.get(INSTANCE_VARIANT_ID) as string | undefined;
+
+  const cloned = deepCloneYMap(yNode);
+  // Attach before mutating to ensure Y-internal state is valid.
+  newYNodes.set(newId, cloned);
+
+  cloned.set(SYS_ID, newId);
+  const newParent = oldParent ? (idMap.get(oldParent) ?? oldParent) : null;
+  // The placement is one value: rewrite the composite with the legacy
+  // pair, or the copied composite would keep the SOURCE page's parent id.
+  if (typeof placement.index === 'string')
+    writeHierarchyPlacement(cloned, newParent, placement.index);
+  else cloned.set(SYS_PARENT_ID, newParent);
+  if (oldDefaultVariant !== undefined) {
+    cloned.set(
+      COMPONENT_SET_DEFAULT_VARIANT_ID,
+      idMap.get(oldDefaultVariant) ?? oldDefaultVariant,
+    );
   }
-
-  if (newYNodes.size === 0) {
-    yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
+  if (oldMainComponent !== undefined) {
+    // Instances may point at a component in another page — only remap when
+    // the target was inside the duplicated page.
+    cloned.set(
+      INSTANCE_COMPONENT_SET_ID,
+      idMap.get(oldMainComponent) ?? oldMainComponent,
+    );
   }
+  if (oldActiveVariant !== undefined) {
+    cloned.set(
+      INSTANCE_VARIANT_ID,
+      idMap.get(oldActiveVariant) ?? oldActiveVariant,
+    );
+  }
+  return true;
 }
 
 /**

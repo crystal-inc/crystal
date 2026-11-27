@@ -11,6 +11,7 @@ export {
   type BrowserHtmlDocument,
   type BrowserPickerAction,
   type BrowserSession,
+  type PageHostLookup,
   type PreparedBrowserCapture,
   type BrowserState,
   type BrowserViewRect,

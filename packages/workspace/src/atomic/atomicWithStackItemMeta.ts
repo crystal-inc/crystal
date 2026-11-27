@@ -61,7 +61,8 @@ export async function atomicWithStackItemMeta<T>(
   return doc.atomic(label, async () => {
     let didPatch = false;
     const off = doc.undo.on('stack-item-added', (event) => {
-      if (didPatch) return;
+      // Another tracked writer (typing) can open an entry inside the action.
+      if (didPatch || !doc.undo.isAtomicActionEntry(event.stackItem)) return;
       didPatch = true;
       patchMeta(event.stackItem.meta);
       off();

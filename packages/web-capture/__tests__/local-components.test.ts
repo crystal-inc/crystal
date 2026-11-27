@@ -1,9 +1,10 @@
-import { afterAll, afterEach, expect, it } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import {
   WebImportLayerTreeSchema,
   type WebImportLayerNode,
 } from '@repo/api-contracts';
 import { capturePage, CaptureLimitError } from '../src';
+import { collapseScrollTracksInPage } from '../src/pipeline/collapse-scroll-tracks';
 import { closeBrowser, openPage } from './_chromium';
 import { playwrightTestHost } from './_playwrightHost';
 import type { Page } from 'playwright';
@@ -106,7 +107,8 @@ it('stores mounted sticky scenes inside one owner while preserving the source do
   </script>`);
   pages.push(page);
   const result = await capturePage(playwrightTestHost(page), { viewport });
-  expect(result.layerTree.root.rect.height).toBe(3000);
+  // The story's scroll distance is not part of the page.
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(occurrences(result.layerTree.root, 'Global navigation')).toBe(1);
   expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
   const owner = nodes(result.layerTree.root).find(
@@ -115,7 +117,8 @@ it('stores mounted sticky scenes inside one owner while preserving the source do
   expect(owner?.kind).toBe('frame');
   expect(owner?.interaction?.scrollScene).toMatchObject({
     start: 0,
-    activeEnd: 1800,
+    // Taken out of the page: none of it is left to remove.
+    activeEnd: 0,
     end: 2400,
     initialIndex: 0,
   });
@@ -143,7 +146,8 @@ it('reports continuous same-content scroll effects as local editable samples', a
   </script>`);
   pages.push(page);
   const result = await capturePage(playwrightTestHost(page), { viewport });
-  expect(result.layerTree.root.rect.height).toBe(3000);
+  // The story's scroll distance is not part of the page.
+  expect(result.layerTree.root.rect.height).toBe(1200);
   const owner = nodes(result.layerTree.root).find(
     (node) => node.interaction?.scrollScene,
   );
@@ -227,7 +231,7 @@ it('reserves a leave pose and reports truncated scene coverage at the existing s
       /local scene.*(bound|limit|truncat)/i.test(warning.message),
     ),
   ).toBe(true);
-  expect(result.layerTree.root.rect.height).toBe(16800);
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
@@ -314,7 +318,8 @@ it('retains already captured local scenes when a later extraction reaches the ag
       (warning) => warning.code === 'CAPTURE_LIMIT_EXCEEDED',
     ),
   ).toBe(true);
-  expect(result.layerTree.root.rect.height).toBe(3000);
+  // The story's scroll distance is not part of the page.
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
     true,
   );
@@ -324,6 +329,74 @@ it('retains already captured local scenes when a later extraction reaches the ag
       keys: Object.keys(globalThis).filter((key) => /^__t\d+/.test(key)),
     })),
   ).toEqual({ y: 0, keys: [] });
+});
+
+it('gives a collapsed story its distance back when its states cannot be kept', async () => {
+  const page = await openPage(storyAfter(0));
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let extractions = 0;
+  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+    // The story's first state extraction meets the budget.
+    if (
+      fn.toString().includes('function captureDomSnapshot') &&
+      ++extractions === 2
+    )
+      return Promise.reject(new CaptureLimitError('intentional state budget'));
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
+  // The page is not captured again: the budget would be spent the same way.
+  expect(extractions).toBe(2);
+  expect(result.layerTree.root.rect.height).toBe(3000);
+  const top = (node: WebImportLayerNode, text: string): number | undefined => {
+    if (node.kind === 'text' && node.text.characters === text) return 0;
+    for (const child of node.kind === 'frame' ? node.children : []) {
+      const y = top(child, text);
+      if (y !== undefined) return child.rect.y + y;
+    }
+    return undefined;
+  };
+  expect(top(result.layerTree.root, 'Normal continuation')).toBe(2400);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(
+    nodes(result.layerTree.root).some((node) => node.interaction?.scrollScene),
+  ).toBe(false);
+  expect(
+    result.warnings.some(
+      (warning) => warning.code === 'CAPTURE_LIMIT_EXCEEDED',
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() => ({
+      y: scrollY,
+      style: document.querySelector('.story')!.getAttribute('style') ?? '',
+    })),
+  ).toEqual({ y: 0, style: '' });
+});
+
+it('observes each story state once more for extraction, reusing what planning saw', async () => {
+  const page = await openPage(storyAfter(0));
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let extracted = false,
+    observedAfter = 0;
+  host.evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> => {
+    const source = fn.toString();
+    if (source.includes('function captureDomSnapshot')) extracted = true;
+    else if (extracted && source.includes('function observeScene'))
+      observedAfter += 1;
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
+  const scene = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  )?.interaction?.scrollScene;
+  expect(scene?.states.length).toBeGreaterThanOrEqual(2);
+  // Only the observation scoped to the state's nested scrollers is new.
+  expect(observedAfter).toBe(scene!.states.length - 1);
 });
 
 it('retains a negative sticky inset as valid local scene metadata', async () => {
@@ -338,14 +411,14 @@ it('retains a negative sticky inset as valid local scene metadata', async () => 
   expect(owner?.interaction?.scrollScene).toMatchObject({
     start: 10,
     top: -10,
-    activeEnd: 1210,
+    activeEnd: 10,
     end: 1800,
   });
   expect(WebImportLayerTreeSchema.safeParse(result.layerTree).success).toBe(
     true,
   );
   expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
-  expect(result.layerTree.root.rect.height).toBe(2400);
+  expect(result.layerTree.root.rect.height).toBe(1200);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
@@ -364,4 +437,332 @@ it('keeps overlapping sticky stories valid when the following section starts bef
   expect(
     nodes(result.layerTree.root).some((node) => node.interaction?.scrollScene),
   ).toBe(false);
+});
+
+it.each([
+  [
+    'an empty pseudo-element',
+    `.story::after{content:'';display:block;height:1200px}`,
+  ],
+  [
+    'a padded content-box height',
+    `.story{box-sizing:content-box;height:1700px;padding:50px 0}`,
+  ],
+  ['a plain-coloured track', `.story{height:1800px;background:#111}`],
+  ['a slightly zoomed track', `.story{height:1800px;zoom:1.001}`],
+])('takes a story distance made of %s out of the page', async (_name, css) => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  const scene = owner?.interaction?.scrollScene;
+  expect(scene && scene.activeEnd - scene.start).toBe(0);
+  expect(scene?.states.length).toBeGreaterThanOrEqual(2);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  // The story keeps its own height (and padding); only its distance goes.
+  expect(result.layerTree.root.rect.height).toBeLessThanOrEqual(1300);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  // The source page gets its own styles back.
+  expect(
+    await page.evaluate(
+      () => document.querySelector('.story')!.getAttribute('style') ?? '',
+    ),
+  ).toBe('');
+});
+
+it('keeps the distance where content scrolls past the story', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1,p{margin:0}.story{height:1800px;position:relative}.stage{position:sticky;top:0;height:600px;width:800px}.over{position:absolute;top:1000px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div><p class="over">Scrolls over the story</p></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(2400);
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  const scene = owner?.interaction?.scrollScene;
+  expect(scene && scene.activeEnd - scene.start).toBe(1200);
+});
+
+it.each([
+  [
+    'generated text',
+    `.over::before{content:'Scrolls past'}`,
+    `<p class="over"></p>`,
+  ],
+  [
+    'a box shadow',
+    `.over{width:100px;height:10px;box-shadow:0 0 0 4px red}`,
+    `<div class="over"></div>`,
+  ],
+  [
+    'an outline',
+    `.over{width:100px;height:10px;outline:4px solid red}`,
+    `<div class="over"></div>`,
+  ],
+  [
+    'an iframe',
+    `.over{border:0}`,
+    `<iframe class="over" srcdoc="<p>Frame</p>"></iframe>`,
+  ],
+  [
+    'a transparent form control',
+    `.over{border:0;background:transparent}`,
+    `<input class="over" value="Typed">`,
+  ],
+  [
+    'the track’s own background image',
+    `.story{background-image:linear-gradient(red,blue)}`,
+    '',
+  ],
+  ['the track’s own text', '', 'Loose words below the stage'],
+  [
+    'the track’s own generated box',
+    `.story::after{content:'';position:absolute;top:1000px;width:100px;height:10px;background:red}`,
+    '',
+  ],
+])('keeps the distance where %s paints in it', async (_name, css, html) => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1,p{margin:0}.story{height:1800px;position:relative}.stage{position:sticky;top:0;height:600px;width:800px}.over{position:absolute;top:1000px}footer{height:600px}${css}</style><main class="story"><div class="stage"><h1>Initial view</h1></div>${html}</main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(2400);
+  const scene = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  )?.interaction?.scrollScene;
+  expect(scene && scene.activeEnd - scene.start).toBe(1200);
+});
+
+it('keeps the distance of a story left without states by the state bound', async () => {
+  // Each story takes two states; the thirteenth finds the 24-state bound spent.
+  const stories = Array.from(
+    { length: 13 },
+    (_, index) =>
+      `<section class="story"><div class="stage"><h1>Story ${index}</h1></div></section>`,
+  ).join('');
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1200px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style>${stories}<footer>Normal continuation</footer>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(
+    nodes(result.layerTree.root).filter(
+      (node) => node.interaction?.scrollScene,
+    ),
+  ).toHaveLength(12);
+  expect(result.layerTree.root.rect.height).toBe(12 * 600 + 1200 + 600);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+}, 60_000);
+
+it('spends the state bound only on the states a story keeps', async () => {
+  // The first story's stage is a canvas, not a frame, so it keeps no states.
+  const stories = Array.from({ length: 13 }, (_, index) =>
+    index === 0
+      ? `<section class="story"><canvas class="stage" width="800" height="600"></canvas></section>`
+      : `<section class="story"><div class="stage"><h1>Story ${index}</h1></div></section>`,
+  ).join('');
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:1200px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style>${stories}<footer>Normal continuation</footer>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const scenes = nodes(result.layerTree.root).filter(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(scenes).toHaveLength(12);
+  expect(
+    nodes(scenes.at(-1)!).some(
+      (node) => node.kind === 'text' && node.text.characters === 'Story 12',
+    ),
+  ).toBe(true);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+}, 60_000);
+
+it('gives the states a dropped story was planned with to the stories after it', async () => {
+  // The canvas stage is planned with 21 states but captured as an image, so it keeps none.
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.first{height:12600px}.second{height:5400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><section class="first"><canvas class="stage" width="800" height="600"></canvas></section><section class="second"><div class="stage"><h1>Second 0</h1></div></section><footer>Normal continuation</footer><script>const canvas=document.querySelector('canvas'),label=document.querySelector('h1');addEventListener('scroll',()=>{canvas.style.backgroundColor='rgb('+Math.floor(scrollY/600)+',0,0)';label.textContent='Second '+Math.max(0,Math.floor((scrollY-12600)/600));});</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const scenes = nodes(result.layerTree.root).filter(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(scenes).toHaveLength(1);
+  expect(scenes[0]!.interaction!.scrollScene!.states.length).toBeGreaterThan(3);
+  expect(
+    result.warnings.some((warning) =>
+      warning.message.startsWith('Local scene coverage was truncated'),
+    ),
+  ).toBe(false);
+}, 60_000);
+
+it('gives a story its track back when collapsing it outlives its step', async () => {
+  const page = await openPage(storyAfter(0));
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  host.evaluate = async <A, R>(
+    fn: (arg: A) => R,
+    arg: A,
+  ): Promise<Awaited<R>> => {
+    if ((fn as unknown) !== collapseScrollTracksInPage)
+      return evaluate(fn, arg);
+    // The step's deadline is faked and passes once the page has collapsed the track.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const answer = await evaluate(fn, arg);
+      vi.advanceTimersByTime(3_000);
+      return answer;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  await expect(
+    capturePage(host, { viewport, limits: { maxEvaluateMs: 3_000 } }),
+  ).rejects.toThrow(/collapse scroll tracks/);
+  expect(
+    await page.evaluate(
+      () => document.querySelector('.story')!.getAttribute('style') ?? '',
+    ),
+  ).toBe('');
+});
+
+it('asks the page to restore no tracks when nothing was collapsed', async () => {
+  const page =
+    await openPage(`<!doctype html><style>body{margin:0;height:1400px}
+  .cards{display:flex;width:400px;height:120px;overflow-x:auto}
+  article{flex:none;width:400px;height:120px}</style>
+  <div class="cards" aria-label="Slides"><article>First card</article><article>Second card</article></div>
+  <script>document.querySelector('.cards').scrollLeft=400;</script>`);
+  pages.push(page);
+  const host = playwrightTestHost(page);
+  const evaluate = host.evaluate;
+  let restores = 0;
+  host.evaluate = async <A, R>(
+    fn: (arg: A) => R,
+    arg: A,
+  ): Promise<Awaited<R>> => {
+    if (fn.toString().includes('function restoreScrollTracksInPage')) {
+      restores += 1;
+      throw new Error('The page stopped answering');
+    }
+    return evaluate(fn, arg);
+  };
+  const result = await capturePage(host, { viewport });
+  expect(result.layerTree.root.rect.height).toBe(1400);
+  expect(restores).toBe(0);
+});
+
+function storyAfter(intro: number): string {
+  return `<!doctype html><style>body{margin:0}h1{margin:0}.intro{height:${intro}px}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><div class="intro">Intro</div><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY<${intro}?'Initial view':'Scene '+Math.floor((scrollY-${intro})/600));</script>`;
+}
+const truncated = (warnings: readonly { code: string }[]) =>
+  warnings.some((warning) => warning.code === 'PAGE_TRUNCATED');
+
+it('measures a collapsed page against the cap from its full height', async () => {
+  // 2000 + 2400 + 600, less the 1800 distance, fits a 4000 cap.
+  const page = await openPage(storyAfter(2000));
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), {
+    viewport,
+    limits: { maxPageHeight: 4000 },
+  });
+  expect(result.layerTree.root.rect.height).toBe(3200);
+  expect(truncated(result.warnings)).toBe(false);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+});
+
+it('truncates a collapsed page at the cap rather than below it', async () => {
+  // 3000 + 2400 + 600 less 1800 is 4200: still over a 4000 cap.
+  const page = await openPage(storyAfter(3000));
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), {
+    viewport,
+    limits: { maxPageHeight: 4000 },
+  });
+  expect(result.layerTree.root.rect.height).toBe(4000);
+  expect(truncated(result.warnings)).toBe(true);
+});
+
+it('keeps what follows a collapsed story whose ancestor holds the page tall', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.wrap{height:3000px}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}</style><div class="wrap"><main class="story"><div class="stage"><h1>Initial view</h1></div></main></div><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(3600);
+  expect(occurrences(result.layerTree.root, 'Normal continuation')).toBe(1);
+  expect(truncated(result.warnings)).toBe(false);
+});
+
+it('keeps the distance of a story pinned by its bottom edge', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.spacer{height:1800px}.stage{position:sticky;bottom:0;height:600px;width:800px;background:#123}footer{height:600px}</style><main class="story"><div class="spacer"></div><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(result.layerTree.root.rect.height).toBe(3000);
+  const scene = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  )?.interaction?.scrollScene;
+  expect(scene).toBeDefined();
+  expect(scene!.activeEnd - scene!.start).toBe(1800);
+});
+
+it('keeps the distance of a flex track whose collapse would shrink its stage', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{display:flex;flex-direction:column;height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}.spacer{height:1800px}footer{height:600px}</style><main class="story"><div class="stage"><h1>Initial view</h1></div><div class="spacer"></div></main><footer>Normal continuation</footer><script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  const owner = nodes(result.layerTree.root).find(
+    (node) => node.interaction?.scrollScene,
+  );
+  expect(owner?.rect.height).toBe(600);
+  const scene = owner?.interaction?.scrollScene;
+  expect(scene && scene.activeEnd - scene.start).toBe(1800);
+  expect(result.layerTree.root.rect.height).toBe(3000);
+});
+
+const storyScript = `<script>const label=document.querySelector('h1');addEventListener('scroll',()=>label.textContent=scrollY===0?'Initial view':'Scene '+Math.floor(scrollY/600));</script>`;
+const storyDistance = (root: WebImportLayerNode) => {
+  const scene = nodes(root).find((node) => node.interaction?.scrollScene)
+    ?.interaction?.scrollScene;
+  return scene && scene.activeEnd - scene.start;
+};
+
+it('keeps the distance of a story whose band a later sibling paints into', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{margin-top:-300px;height:600px;background:#345}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer>${storyScript}`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(storyDistance(result.layerTree.root)).toBe(1800);
+  expect(result.layerTree.root.rect.height).toBe(2700);
+});
+
+it('keeps the distance of a story when an element below it would not move with it', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{height:600px}.badge{position:absolute;top:2600px;left:0;width:100px;height:40px;background:#c00}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation</footer><div class="badge">Badge</div>${storyScript}`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(storyDistance(result.layerTree.root)).toBe(1800);
+  expect(result.layerTree.root.rect.height).toBe(3000);
+});
+
+it('collapses a story when an element below it moves with what follows', async () => {
+  const page = await openPage(
+    `<!doctype html><style>body{margin:0}h1{margin:0}.story{height:2400px}.stage{position:sticky;top:0;height:600px;width:800px}footer{position:relative;height:600px}.badge{position:absolute;top:200px;left:0;width:100px;height:40px;background:#c00}</style><main class="story"><div class="stage"><h1>Initial view</h1></div></main><footer>Normal continuation<div class="badge">Badge</div></footer>${storyScript}`,
+  );
+  pages.push(page);
+  const result = await capturePage(playwrightTestHost(page), { viewport });
+  expect(storyDistance(result.layerTree.root)).toBe(0);
+  expect(result.layerTree.root.rect.height).toBe(1200);
 });

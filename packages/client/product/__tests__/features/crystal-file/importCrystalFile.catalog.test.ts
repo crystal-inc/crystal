@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
+import { createTestNode } from '@repo/engine/testing';
 import {
   emptyDocument,
   MAX_CONTAINER_BYTES,
+  MAX_ENTRY_BYTES,
   pack,
   print,
 } from '@repo/crystal-format';
@@ -12,8 +14,25 @@ import {
   fakeTeamId,
   fakeUserId,
 } from '../workspace-catalog/_fakeCatalog';
-import { CrystalImportError, importCrystalFile } from '@/features/crystal-file';
-import { fileOf, removeZipEntry, seededBundleBytes } from './_crystalFixtures';
+import {
+  CrystalImportError,
+  createWorkspaceFromCrystalFile,
+  importCrystalFile,
+} from '@/features/crystal-file';
+import { importJob } from '@/features/import-jobs/core/importJobs';
+import { fakeDocuments } from '../import-jobs/_fakeDocuments';
+import {
+  claimZipEntrySize,
+  fileOf,
+  removeZipEntry,
+  seededBundleBytes,
+} from './_crystalFixtures';
+
+const tracked = vi.hoisted(() => [] as { type?: string; code?: string }[]);
+vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
+  canCollectProduct: () => true,
+  trackProduct: (data: { type?: string }) => tracked.push(data),
+}));
 
 const location = {
   kind: 'project' as const,
@@ -35,10 +54,10 @@ afterEach(async () => {
 const crystalText = (body: string) =>
   `<Crystal version="1" baseFontSize={16}>\n  <Page id="p1" name="Home">\n${body}  </Page>\n</Crystal>\n`;
 
-describe('importCrystalFile', () => {
+describe('createWorkspaceFromCrystalFile', () => {
   it('registers the workspace under the file name, case-insensitively', async () => {
     const fake = createFakeWorkspaceCatalog();
-    const result = await importCrystalFile(
+    const result = await createWorkspaceFromCrystalFile(
       fileOf(await seededBundleBytes(), 'Launch.CRYSTAL'),
       {
         catalog: fake.catalog,
@@ -67,11 +86,14 @@ describe('importCrystalFile', () => {
       images: new Map(),
       fonts: [],
     });
-    const result = await importCrystalFile(fileOf(bytes, 'r.crystal'), {
-      catalog: fake.catalog,
-      location,
-      generateId: () => 'id-2',
-    });
+    const result = await createWorkspaceFromCrystalFile(
+      fileOf(bytes, 'r.crystal'),
+      {
+        catalog: fake.catalog,
+        location,
+        generateId: () => 'id-2',
+      },
+    );
     created.add(result.workspaceId);
     expect(result.warnings).toEqual([
       {
@@ -91,10 +113,13 @@ describe('importCrystalFile', () => {
   it('refuses a malformed container and a strict-parse failure without creating a workspace', async () => {
     const fake = createFakeWorkspaceCatalog();
     await expect(
-      importCrystalFile(fileOf(new Uint8Array([1, 2, 3]), 'x.crystal'), {
-        catalog: fake.catalog,
-        location,
-      }),
+      createWorkspaceFromCrystalFile(
+        fileOf(new Uint8Array([1, 2, 3]), 'x.crystal'),
+        {
+          catalog: fake.catalog,
+          location,
+        },
+      ),
     ).rejects.toBeInstanceOf(CrystalImportError);
     const bad = pack({
       text: crystalText('    <Rect id="a" x={1} y={0} w={10} h={10}\n'),
@@ -102,7 +127,7 @@ describe('importCrystalFile', () => {
       fonts: [],
     });
     await expect(
-      importCrystalFile(fileOf(bad, 'y.crystal'), {
+      createWorkspaceFromCrystalFile(fileOf(bad, 'y.crystal'), {
         catalog: fake.catalog,
         location,
       }),
@@ -119,7 +144,7 @@ describe('importCrystalFile', () => {
     });
     const tampered = removeZipEntry(good, 'assets/images/sha256:x');
     await expect(
-      importCrystalFile(fileOf(tampered, 'z.crystal'), {
+      createWorkspaceFromCrystalFile(fileOf(tampered, 'z.crystal'), {
         catalog: fake.catalog,
         location,
       }),
@@ -135,7 +160,7 @@ describe('importCrystalFile', () => {
       fonts: [],
     });
     await expect(
-      importCrystalFile(fileOf(bytes, 'empty.crystal'), {
+      createWorkspaceFromCrystalFile(fileOf(bytes, 'empty.crystal'), {
         catalog: fake.catalog,
         location,
       }),
@@ -152,8 +177,11 @@ describe('importCrystalFile', () => {
     Object.defineProperty(file, 'size', { value: MAX_CONTAINER_BYTES + 1 });
     const read = vi.spyOn(file, 'arrayBuffer');
     await expect(
-      importCrystalFile(file, { catalog: fake.catalog, location }),
-    ).rejects.toMatchObject({ code: 'container' });
+      createWorkspaceFromCrystalFile(file, { catalog: fake.catalog, location }),
+    ).rejects.toMatchObject({
+      code: 'too-large',
+      userMessage: 'This is not a valid .crystal file. Try exporting it again.',
+    });
     expect(read).not.toHaveBeenCalled();
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
@@ -168,11 +196,14 @@ describe('importCrystalFile', () => {
       images: new Map(),
       fonts: [],
     });
-    const result = await importCrystalFile(fileOf(bytes, 'w.crystal'), {
-      catalog: fake.catalog,
-      location,
-      generateId: () => 'id-3',
-    });
+    const result = await createWorkspaceFromCrystalFile(
+      fileOf(bytes, 'w.crystal'),
+      {
+        catalog: fake.catalog,
+        location,
+        generateId: () => 'id-3',
+      },
+    );
     created.add(result.workspaceId);
     expect(
       result.warnings.some(
@@ -239,7 +270,7 @@ it('hosted import freezes its parent before file hydration and materializes only
     });
     return new Uint8Array(bytes).buffer;
   });
-  const importing = importCrystalFile(file, {
+  const importing = createWorkspaceFromCrystalFile(file, {
     catalog: fake.catalog,
     location,
     hosted: { runtime, origin },
@@ -251,7 +282,9 @@ it('hosted import freezes its parent before file hydration and materializes only
     `https://app.test/project/${location.projectId}?linkId=replacement`,
   );
   release();
-  let imported: Awaited<ReturnType<typeof importCrystalFile>> | undefined;
+  let imported:
+    | Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>>
+    | undefined;
   let doc: WorkspaceDoc | undefined;
   const childOrigin = {
     ...origin,
@@ -432,7 +465,7 @@ it('I2 checks original ownership again after an asynchronous pre-registration ga
         release = resolve;
       }),
   };
-  const importing = importCrystalFile(file, options);
+  const importing = createWorkspaceFromCrystalFile(file, options);
   await vi.waitFor(() => expect(release).toBeTypeOf('function'));
   current = false;
   release();
@@ -446,4 +479,196 @@ it('I2 checks original ownership again after an asynchronous pre-registration ga
     result.dispose();
   expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   expect(result).toMatchObject({ message: 'Attempt retired' });
+});
+
+describe('importCrystalFile', () => {
+  const deps = (fake = createFakeWorkspaceCatalog()) => ({
+    catalog: fake.catalog,
+    location,
+    documents: fakeDocuments,
+    reference: fakeDocuments.reference,
+  });
+
+  it('opens the file at once and writes the design in while it loads', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.crystal'),
+      { ...deps(fake), generateId: () => 'job-1' },
+    );
+    created.add(result.workspaceId);
+    expect(result.warnings).toEqual([]);
+    expect(fake.catalog.createWorkspace).toHaveBeenCalledOnce();
+    expect(importJob('job-1')).toMatchObject({ status: 'importing' });
+    await vi.waitFor(() => expect(importJob('job-1')).toBeUndefined());
+    const doc = await WorkspaceDoc.open({ workspaceId: 'job-1' });
+    expect(doc.getPages()[0]!.sceneGraph.getNode('hero')?.name).toBe('Hero');
+    await doc.destroy();
+    result.dispose();
+  });
+
+  it('a retry after the file was changed adds the design alongside, removing nothing', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let opens = 0;
+    const documents = {
+      ...fakeDocuments,
+      open: (ref: { workspaceId: string }, signal: AbortSignal) =>
+        ++opens === 1
+          ? Promise.reject(new Error('offline'))
+          : fakeDocuments.open(ref as never, signal),
+    } as typeof fakeDocuments;
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.crystal'),
+      { ...deps(), documents, generateId: () => 'job-retry' },
+    );
+    created.add(result.workspaceId);
+    await vi.waitFor(() =>
+      expect(importJob('job-retry')?.status).toBe('failed'),
+    );
+    const edited = await WorkspaceDoc.open({ workspaceId: 'job-retry' });
+    const scratch = edited.addPage('Scratch');
+    await edited.atomic('user edit', () => {
+      edited
+        .getPages()[0]!
+        .sceneGraph.addNode(
+          { ...createTestNode('rect'), id: 'mine', name: 'Mine' },
+          null,
+        );
+    });
+    const failed = importJob('job-retry');
+    if (failed?.status === 'failed') failed.retry();
+    await vi.waitFor(() => expect(importJob('job-retry')).toBeUndefined());
+    const pages = edited.getPages();
+    expect(pages.map((page) => page.id)).toContain(scratch);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('mine')?.name === 'Mine'),
+    ).toBe(true);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('hero')?.name === 'Hero'),
+    ).toBe(true);
+    await edited.destroy();
+    errors.mockRestore();
+    result.dispose();
+  });
+
+  it('keeps an edit the user made before the job opened the file', async () => {
+    let opened!: () => void;
+    const documents = {
+      ...fakeDocuments,
+      open: async (ref: { workspaceId: string }, signal: AbortSignal) => {
+        await new Promise<void>((resolve) => {
+          opened = resolve;
+        });
+        return fakeDocuments.open(ref as never, signal);
+      },
+    } as typeof fakeDocuments;
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.crystal'),
+      { ...deps(), documents, generateId: () => 'job-early-edit' },
+    );
+    created.add(result.workspaceId);
+    await vi.waitFor(() => expect(opened).toBeTypeOf('function'));
+    // The editor opened the file first and took an edit.
+    const edited = await WorkspaceDoc.open({ workspaceId: 'job-early-edit' });
+    await edited.atomic('user edit', () => {
+      edited
+        .getPages()[0]!
+        .sceneGraph.addNode(
+          { ...createTestNode('rect'), id: 'mine', name: 'Mine' },
+          null,
+        );
+    });
+    opened();
+    await vi.waitFor(() => expect(importJob('job-early-edit')).toBeUndefined());
+    const pages = edited.getPages();
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('mine')?.name === 'Mine'),
+    ).toBe(true);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('hero')?.name === 'Hero'),
+    ).toBe(true);
+    await edited.destroy();
+    result.dispose();
+  });
+
+  it('a retry alongside the user\'s pages drops the file\'s untouched default page', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let opens = 0;
+    const documents = {
+      ...fakeDocuments,
+      open: (ref: { workspaceId: string }, signal: AbortSignal) =>
+        ++opens === 1
+          ? Promise.reject(new Error('offline'))
+          : fakeDocuments.open(ref as never, signal),
+    } as typeof fakeDocuments;
+    const result = await importCrystalFile(
+      fileOf(await seededBundleBytes(), 'Launch.crystal'),
+      { ...deps(), documents, generateId: () => 'job-default-page' },
+    );
+    created.add(result.workspaceId);
+    await vi.waitFor(() =>
+      expect(importJob('job-default-page')?.status).toBe('failed'),
+    );
+    const edited = await WorkspaceDoc.open({ workspaceId: 'job-default-page' });
+    const [defaultPage] = edited.getPages().map((page) => page.id);
+    const scratch = edited.addPage('Scratch');
+    const failed = importJob('job-default-page');
+    if (failed?.status === 'failed') failed.retry();
+    await vi.waitFor(() =>
+      expect(importJob('job-default-page')).toBeUndefined(),
+    );
+    const pages = edited.getPages();
+    expect(pages.map((page) => page.id)).toContain(scratch);
+    expect(pages.map((page) => page.id)).not.toContain(defaultPage);
+    expect(
+      pages.some((page) => page.sceneGraph.getNode('hero')?.name === 'Hero'),
+    ).toBe(true);
+    await edited.destroy();
+    errors.mockRestore();
+    result.dispose();
+  });
+
+  it('refuses a file over the container limit before any file exists', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const file = fileOf(await seededBundleBytes(), 'huge.crystal');
+    Object.defineProperty(file, 'size', { value: MAX_CONTAINER_BYTES + 1 });
+    await expect(importCrystalFile(file, deps(fake))).rejects.toMatchObject({
+      code: 'too-large',
+    });
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('reports a container entry over the size limit as too large', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    tracked.length = 0;
+    const bytes = claimZipEntrySize(
+      await seededBundleBytes(),
+      'design.crystal',
+      MAX_ENTRY_BYTES + 1,
+    );
+    const result = await importCrystalFile(fileOf(bytes, 'big.crystal'), {
+      ...deps(),
+      generateId: () => 'job-big',
+    });
+    created.add(result.workspaceId);
+    await vi.waitFor(() => expect(importJob('job-big')?.status).toBe('failed'));
+    expect(tracked).toContainEqual({
+      type: 'import.failed',
+      source: 'crystal',
+      code: 'too-large',
+    });
+    result.dispose();
+    errors.mockRestore();
+  });
+
+  it('keeps the file with a retry when the container cannot be read', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const result = await importCrystalFile(
+      fileOf(new Uint8Array([1, 2, 3]), 'x.crystal'),
+      { ...deps(), generateId: () => 'job-2' },
+    );
+    created.add(result.workspaceId);
+    await vi.waitFor(() => expect(importJob('job-2')?.status).toBe('failed'));
+    result.dispose();
+    errors.mockRestore();
+  });
 });

@@ -171,6 +171,13 @@ export class AtomicContext {
     }));
   }
 
+  /** Release the outbound hold if commit or rollback did not: it never outlives the action. */
+  releaseOutboundHold(): void {
+    const release = this.releaseOutbound;
+    this.releaseOutbound = null;
+    release?.();
+  }
+
   rollback(reconcileUntrackedMetadata?: () => void): void {
     runLocalMutationRollback(this.doc.ydoc, () =>
       this.rollbackWithin(reconcileUntrackedMetadata),

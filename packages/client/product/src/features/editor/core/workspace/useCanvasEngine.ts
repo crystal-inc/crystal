@@ -96,6 +96,7 @@ import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasP
  */
 interface LiveEngine {
   readonly sceneReveal: RenderCoreCanvasEngine['sceneReveal'];
+  readonly landings?: RenderCoreCanvasEngine['landings'];
   readonly canvasAnimations?: RenderCoreCanvasEngine['canvasAnimations'];
   waitForImageAsset?: RenderCoreCanvasEngine['waitForImageAsset'];
   getLoadedImageBytes?: RenderCoreCanvasEngine['getLoadedImageBytes'];
@@ -521,6 +522,7 @@ export function useCanvasEngine(
         autoLayoutPreview: live.autoLayoutPreview,
         containerLabels: live.containerLabels,
         sceneReveal: live.sceneReveal,
+        landings: live.landings,
         canvasAnimations: live.canvasAnimations,
         waitForImageAsset: (src) => live.waitForImageAsset?.(src) ?? null,
         getLoadedImageBytes: (src) => live.getLoadedImageBytes?.(src),

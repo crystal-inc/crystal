@@ -38,6 +38,15 @@ import {
 import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/textIntrinsicSize';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import type { WakeSource } from '../readback/renderCoreFrameMetrics';
+import {
+  ArrivalStaging,
+  type ArrivalAdmission,
+} from '../../core/arrivalStaging/ArrivalStaging';
+import { componentSourceConsumers } from '../../systems/sceneGeometry/componentSourceConsumers';
+import type {
+  LandingPort,
+  StagedGeometryPort,
+} from '../../core/arrivalStaging/types';
 
 export interface RenderCoreGraphBindingHost {
   getCore(): RenderCoreHost | null;
@@ -60,6 +69,10 @@ export interface RenderCoreGraphBindingHost {
   resolveAssetBytes(
     key: string,
   ): Uint8Array | null | Promise<Uint8Array | null>;
+  /** Whether scene geometry owes these nodes no deferred work; absent = settled. */
+  isGeometrySettled?(ids: ReadonlySet<string>): boolean;
+  /** The geometry owner that prepares a landing off-screen, when registered. */
+  stagedGeometry?(): StagedGeometryPort | null;
 }
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
@@ -67,9 +80,18 @@ function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
   return new DataView(buffer).getUint16(10, true) === 0;
 }
 
+/** Records a delta carries (the header's count). */
+function deltaRecordCount(buffer: ArrayBuffer): number {
+  return buffer.byteLength < HEADER_SIZE
+    ? 0
+    : new DataView(buffer).getUint32(6, true);
+}
+
 /** Owns the graph-bound render-core serializers, overlays, and resource pushes. */
 export class RenderCoreGraphBinding {
   private readonly host: RenderCoreGraphBindingHost;
+  /** Large arrivals on the bound page, processed hidden and revealed at once. */
+  readonly staging: ArrivalStaging;
   private localScene: LocalScene | null = null;
   private graph: SceneGraph | null = null;
   private context: SharedEngineContext | null = null;
@@ -303,6 +325,41 @@ export class RenderCoreGraphBinding {
 
   constructor(host: RenderCoreGraphBindingHost) {
     this.host = host;
+    this.staging = new ArrivalStaging({
+      getGraph: () => this.graph,
+      getActivePageId: () => this.context?.state.getActivePageId() ?? null,
+      isEmitted: (id) => this.serializer?.isEmitted(id) === true,
+      canAdmit: () =>
+        this.serializer !== null &&
+        !this.needsBulk &&
+        !this.serializer.hasDeferredScene(),
+      getEditingNodeId: () =>
+        this.context?.state.getEditingState().nodeId ?? null,
+      isGestureActive: () =>
+        this.context?.presence.getLocalPresence() != null,
+      isGeometrySettled: (ids) => this.host.isGeometrySettled?.(ids) ?? true,
+      getGeometry: () => this.host.stagedGeometry?.() ?? null,
+      getComponentConsumers: (setIds) => {
+        const graph = this.graph;
+        const state = this.context?.state;
+        if (!graph || !state) return [];
+        return componentSourceConsumers(
+          {
+            pageId: state.getActivePageId(),
+            graph,
+            components: state.getComponentIndex(),
+          },
+          setIds,
+        );
+      },
+      requestFrame: () => {
+        if (!this.host.isDestroyed()) this.host.requestSceneStreamFrame();
+      },
+      markNodesDirty: (ids) => {
+        if (!this.host.isDestroyed())
+          this.host.markNodesDirty(ids, 'request-render');
+      },
+    });
     this.sceneReveal = {
       get supportsFrameGrowth() {
         return host.getCore()?.supportsFrameGrowth === true;
@@ -348,8 +405,32 @@ export class RenderCoreGraphBinding {
     return false;
   }
 
+  /** The product's view of staged arrivals (see `core/arrivalStaging`). */
+  get landings(): LandingPort {
+    return this.staging.port;
+  }
+
+  /**
+   * Partition one flushed frame for staged arrivals, before the systems run.
+   * Returns the flags the systems and the serializer see.
+   */
+  admitArrivals(
+    dirty: DirtyFlags,
+    admission: ArrivalAdmission = 'all',
+  ): DirtyFlags {
+    if (this.serializer === null) return dirty;
+    return this.staging.admit(dirty, admission);
+  }
+
+  /** Show every finished landing with the next push (an export, a capture). */
+  completeLandings(): void {
+    this.staging.completeAll();
+  }
+
   private bindGraph(graph: SceneGraph): void {
     this.canvasAnimations.retireLeases();
+    // Whatever was staged belonged to the previous graph.
+    this.staging.reset();
     this.sourceGeneration = {};
     this.resourceGeneration = {};
     this.reveals = [];
@@ -359,15 +440,21 @@ export class RenderCoreGraphBinding {
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
     localScene.rebind(graph);
+    // Remembered resolutions read the previous graph: none can stand here.
+    this.context?.instanceTrees?.clear();
     const programDefinitions =
       this.context?.state.getProgramDefinitions?.() ?? null;
+    const context = this.context;
     const serializer = new DeltaSerializerV2(
       graph,
       localScene,
-      this.context
+      context
         ? {
-            pageId: this.context.state.getActivePageId(),
-            components: this.context.state.getComponentIndex(),
+            pageId: context.state.getActivePageId(),
+            components: context.state.getComponentIndex(),
+            get memo() {
+              return context.instanceTrees;
+            },
           }
         : undefined,
       (consumerIds) => {
@@ -398,6 +485,7 @@ export class RenderCoreGraphBinding {
       },
     );
     serializer.setSceneStreamFocus(() => this.nodesNearView());
+    serializer.setStagedArrivals(this.staging);
     this.serializer = serializer;
     this.graph = graph;
     this.canvasAnimations.rebind();
@@ -495,9 +583,21 @@ export class RenderCoreGraphBinding {
     const core = this.host.getCore();
     const serializer = this.serializer;
     if (!core || !serializer || this.host.isReloadRequired()) return;
+    const timed = this.staging.hasLandings();
+    const started = timed ? performance.now() : 0;
+    let records = 0;
     try {
-      this.pushDeltaOnce(core, serializer, changedNodeIds, dirty, streamRoots);
+      records = this.pushDeltaOnce(
+        core,
+        serializer,
+        changedNodeIds,
+        dirty,
+        streamRoots,
+      );
     } finally {
+      if (timed)
+        this.staging.noteSliceCost(performance.now() - started, records);
+      if (this.staging.needsFrames()) this.host.requestSceneStreamFrame();
       // Instance occurrence text past one batch's measurement budget went out
       // with source boxes. Marking those instances dirty wakes the next frame
       // AND puts them in its changed set, so each frame re-encodes the rest
@@ -515,16 +615,17 @@ export class RenderCoreGraphBinding {
     changedNodeIds: ReadonlySet<string> | undefined,
     dirty: DirtyFlags | undefined,
     streamRoots: boolean | 'all',
-  ): void {
+  ): number {
     if (this.needsBulk) {
+      const bulk = serializer.serializeBulk();
       const status = applyDeltaWithRecovery(
         this.recoveryHost,
         core,
         serializer,
-        serializer.serializeBulk(),
+        bulk,
       );
       this.needsBulk = status !== DELTA_APPLY_OK;
-      return;
+      return deltaRecordCount(bulk);
     }
 
     const precision = this.canUsePositionDelta() ? dirty : undefined;
@@ -533,7 +634,7 @@ export class RenderCoreGraphBinding {
       precision,
       streamRoots,
     );
-    if (isEmptyIncrementalDelta(buffer)) return;
+    if (isEmptyIncrementalDelta(buffer)) return 0;
     const status = applyDeltaWithRecovery(
       this.recoveryHost,
       core,
@@ -543,6 +644,7 @@ export class RenderCoreGraphBinding {
     if (status !== DELTA_APPLY_OK && !this.host.isReloadRequired()) {
       this.needsBulk = true;
     }
+    return deltaRecordCount(buffer);
   }
 
   hasChromeAnimations(): boolean {
@@ -580,10 +682,26 @@ export class RenderCoreGraphBinding {
           });
           encoded = sceneReveals.length;
           const instances = this.canvasAnimations.snapshot();
-          const animations = instances.some((item) => item.growthNodeId)
-            ? instances.map((item) => item.growthNodeId
-                ? { ...item, growthWireId: this.serializer?.internedId(item.growthNodeId) }
-                : item)
+          const follows = this.host.getCore()?.supportsAnimationFollow === true;
+          const animations = instances.some(
+            (item) => item.growthNodeId || (follows && item.followNodeId),
+          )
+            ? instances.map((item) => {
+                const followWireId =
+                  follows &&
+                  item.followNodeId &&
+                  this.serializer?.isEmitted(item.followNodeId)
+                    ? this.serializer.internedId(item.followNodeId)
+                    : undefined;
+                return {
+                  ...item,
+                  ...(item.growthNodeId && {
+                    growthWireId: this.serializer?.internedId(item.growthNodeId),
+                  }),
+                  // A node the mirror never saw draws at the sent quad.
+                  ...(followWireId !== undefined && { followWireId }),
+                };
+              })
             : instances;
           return { sceneReveals, animations };
         } finally {
@@ -628,14 +746,31 @@ export class RenderCoreGraphBinding {
    */
   completeSceneStream(): void {
     // A pending bulk re-seeds first; the next call completes what it defers.
-    if (this.needsBulk || this.serializer?.hasDeferredScene() !== true) return;
+    if (this.needsBulk || this.serializer === null) return;
+    if (this.serializer.hasDeferredScene() !== true) return;
     this.pushDelta(new Set(), undefined, 'all');
   }
 
+  /** Whether a landing is in flight (its members are not on the canvas yet). */
+  hasLandings(): boolean {
+    return this.staging.hasLandings();
+  }
+
+  /** Complete the landing staging `id`, if its writer is done. */
+  completeLandingHolding(id: string): void {
+    this.staging.completeHolding(id);
+  }
+
+  /** Whether the landing staging `id` would come in now. */
+  hasCompletableLandingHolding(id: string): boolean {
+    return this.staging.hasCompletableHolding(id);
+  }
+
+  /** The export's wire id; none while a landing keeps the node off the canvas. */
   resolvedExportNode(
     id: string,
   ): { id: number; generation: object } | undefined {
-    this.completeSceneStream();
+    if (this.staging.isStaged(id)) return undefined;
     const internedId = this.internedId(id);
     return internedId === undefined
       ? undefined
@@ -711,6 +846,7 @@ export class RenderCoreGraphBinding {
   }
 
   destroy(): void {
+    this.staging.dispose();
     this.canvasAnimations.dispose();
     this.assetPushChannel.dispose();
     this.reveals = [];

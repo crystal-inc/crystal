@@ -29,7 +29,7 @@ import {
 } from '@/features/local-library/importLocalRecovery';
 import { saveFile } from '@/platform/saveFile';
 import { localLibraryFixture } from '../workspace-runtime/_library';
-import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
+import { createWorkspaceFromCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import { registerDocumentFonts } from '@/features/editor/core/fonts/findDocumentFont';
 import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
 
@@ -65,7 +65,7 @@ it('reopens a native .crystal import with both a stored photo and missing image 
   const documents = createWorkspaceDocumentService({ localLibrary: lib.host });
   try {
     const { userId } = await catalog.getLocalIdentity();
-    const imported = await importCrystalFile(
+    const imported = await createWorkspaceFromCrystalFile(
       new File([archive.slice()], 'Photos.crystal'),
       {
         catalog,
@@ -449,7 +449,7 @@ it('roundtrips multiple real typefaces and restores cold offline glyphs, variati
     seedWorkspace: false,
   });
   const identity = await catalog.getLocalIdentity();
-  const imported = await importCrystalFile(
+  const imported = await createWorkspaceFromCrystalFile(
     new File([archive.slice()], 'Subsets.crystal'),
     {
       catalog,

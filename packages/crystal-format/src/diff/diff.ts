@@ -57,7 +57,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   const bPages = new Map(b.pages.map((p) => [p.id, p]));
   b.pages.forEach((page, index) => {
     const before = aPages.get(page.id);
-    if (!before) ops.push({ op: 'page', action: 'add', id: page.id, name: page.name, index });
+    if (!before) ops.push({ op: 'page', action: 'add', id: page.id, name: page.name, index, ...(page.role ? { role: page.role } : {}) });
     else if (before.name !== page.name) ops.push({ op: 'page', action: 'rename', id: page.id, name: page.name });
   });
 

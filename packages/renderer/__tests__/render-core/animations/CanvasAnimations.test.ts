@@ -176,6 +176,31 @@ describe('canvas animation resource leases', () => {
     lease.dispose();
   });
 
+  it('rejects a followed node without one or without a world quad', () => {
+    const { animations } = setup();
+    const lease = animations.acquire(catalog);
+    const world = { kind: 'world', quad: [0, 0, 10, 0, 10, 10, 0, 10] } as const;
+    for (const value of [
+      { ...instance, followNodeId: '', placement: world },
+      {
+        ...instance,
+        followNodeId: 'frame',
+        placement: {
+          kind: 'screen',
+          worldAnchor: [0, 0],
+          offsetCssPx: [0, 0],
+          sizeCssPx: [10, 10],
+          rotation: 0,
+        },
+      } as const,
+    ])
+      expect(() => lease.set([value])).toThrow('Animation follow requires');
+    expect(() =>
+      lease.set([{ ...instance, followNodeId: 'frame', placement: world }]),
+    ).not.toThrow();
+    lease.dispose();
+  });
+
   it('reports a missing HTTP image once with clip and source identity', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const s = setup(true);

@@ -624,7 +624,8 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                     | ANIMATION_INSTANCE_FLAG_REDUCED_MOTION
                     | ANIMATION_INSTANCE_FLAG_LABELS
                     | ANIMATION_INSTANCE_FLAG_PLACEMENT_TRANSITION
-                    | ANIMATION_INSTANCE_FLAG_TINT_FADE)
+                    | ANIMATION_INSTANCE_FLAG_TINT_FADE
+                    | ANIMATION_INSTANCE_FLAG_FOLLOW_NODE)
                 != 0
             || !elapsed.is_finite()
             || elapsed < 0.
@@ -700,8 +701,19 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         } else {
             None
         };
+        // A followed node anchors a WORLD quad; a screen placement has no box to follow.
+        let follow_node = if flags & ANIMATION_INSTANCE_FLAG_FOLLOW_NODE != 0 {
+            let node = u32_at(c.take(ANIMATION_FOLLOW_NODE_SIZE)?, ANIMATION_FOLLOW_NODE_OFFSET_NODE_ID);
+            if flags & ANIMATION_INSTANCE_FLAG_SCREEN != 0 {
+                return Err(DeltaError::Truncated);
+            }
+            Some(node)
+        } else {
+            None
+        };
         state.animations.push(AnimationInstance {
             id,
+            follow_node,
             clip_id,
             generation: u32_at(r, ANIMATION_INSTANCE_OFFSET_GENERATION),
             elapsed_ms: elapsed as f64,

@@ -1,3 +1,4 @@
+import { withStagedRoots } from '../../core/arrivalStaging/snapExclusions';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { LinearSegmentEndpointInteraction } from './LinearSegmentEndpointInteraction';
 import type { CursorManager } from '../../systems/CursorManager';
@@ -1086,7 +1087,11 @@ export class TransformInteraction implements CanvasInteraction {
         { shift, alt, scale: mode === 'scale' },
         snapping
           ? {
-              targets: getSnapTargets(graph, [...selectedIds]),
+              targets: getSnapTargets(
+                graph,
+                [...selectedIds],
+                withStagedRoots(this.context, [...selectedIds]),
+              ),
               threshold: getObjectSnapThreshold(
                 this.context.state.getViewport(),
               ),

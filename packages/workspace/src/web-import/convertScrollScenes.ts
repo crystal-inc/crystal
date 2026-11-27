@@ -1,35 +1,80 @@
 import type { WebImportLayerNode } from '@repo/api-contracts';
 import type { ImportWarning } from '@repo/engine/import';
 import {
-  createBehaviorEntry,
   createInstanceNode,
   createNode,
+  hasComponent,
+  normalizeTransformForWrite,
   type BaseNode,
 } from '@repo/engine/nodes';
-import { componentLayerId } from '@repo/engine/scene';
-import { capturedControlBinding } from './capturedControlBinding';
-import { capturedScrollPinScript } from './capturedScrollPin';
+import { autoFitInset, componentLayerId } from '@repo/engine/scene';
+import type { Fill } from '@repo/paint';
 
-type ScrollScene = NonNullable<
-  NonNullable<WebImportLayerNode['interaction']>['scrollScene']
->;
-export interface ConvertedScrollScene {
-  readonly data: ScrollScene;
-  readonly variantIds: readonly string[];
+/** The gap kept between scene component sets stacked beside the page. */
+const SET_GAP = 160;
+/** The gap between neighbouring variants in a scene component set. */
+const VARIANT_GAP = 80;
+
+/** A scroll scene's instance and the set holding its screens. */
+interface ScrollSceneSet {
+  readonly instance: BaseNode;
+  readonly family: BaseNode;
+  readonly variants: readonly BaseNode[];
 }
 
-/** Keep the placed owner, while its complete alternatives become editable native variants. */
+/** What `placeScrollSceneSets` places once the page's layout is settled. */
+export interface LoweredScrollScenes {
+  readonly page: BaseNode;
+  readonly scenes: readonly ScrollSceneSet[];
+}
+
+/**
+ * Lay `variants` out in a row inside `family` and give the set the box its
+ * auto-fit would settle on, so the first geometry pass finds nothing to
+ * refit. Every box is written as the engine would store it.
+ */
+function fitSet(
+  family: BaseNode,
+  variants: readonly BaseNode[],
+  x: number,
+): void {
+  const inset = autoFitInset(family, variants);
+  let right = inset;
+  let height = 0;
+  for (const variant of variants) {
+    const transform = normalizeTransformForWrite(variant.type, {
+      ...variant.components.transform,
+      x: right,
+      y: inset,
+    });
+    variant.components.transform = transform;
+    right += transform.width + VARIANT_GAP;
+    height = Math.max(height, transform.height);
+  }
+  family.components.transform = normalizeTransformForWrite(family.type, {
+    ...family.components.transform,
+    x,
+    width: right - VARIANT_GAP + inset,
+    height: height + inset * 2,
+  });
+}
+
+/**
+ * Turn each scroll-pinned scene into an instance showing its first screen,
+ * with every screen it had as an editable variant in a set beside the page,
+ * level with the scene. The scroll distance the scene stayed pinned for is
+ * taken out of the page, so the canvas shows no empty band below it.
+ */
 export function lowerCapturedScrollScenes(
   nodes: BaseNode[],
-  sourceById: ReadonlyMap<string, WebImportLayerNode>,
+  sourceById: Map<string, WebImportLayerNode>,
   rootIds: readonly string[],
   frameIds: Set<string>,
   warnings: ImportWarning[],
-): ReadonlyMap<string, ConvertedScrollScene> {
-  const result = new Map<string, ConvertedScrollScene>();
+): LoweredScrollScenes | null {
   const page = nodes.find((node) => rootIds.includes(node.id));
-  if (!page) return result;
-  let libraryY = page.components.transform.y;
+  if (!page) return null;
+  const scenes: (ScrollSceneSet & { travel: number })[] = [];
   for (const owner of [...nodes].reverse()) {
     const data = sourceById.get(owner.id)?.interaction?.scrollScene;
     if (!data) continue;
@@ -52,24 +97,17 @@ export function lowerCapturedScrollScenes(
       (variant): variant is BaseNode => variant !== undefined,
     );
     const defaultVariantId = completeVariants[data.initialIndex]!.id;
+    const backdrop = sceneBackdrop(nodes, owner);
+    for (const variant of completeVariants) {
+      variant.components.componentVariant = { coordinates: {} };
+      if (backdrop && !paintsFill(variant))
+        variant.components.fills = { fills: structuredClone(backdrop) };
+    }
     const family = createNode('frame', {
       componentSet: { defaultVariantId, variantAxes: [] },
-      transform: {
-        x: page.components.transform.x + page.components.transform.width + 160,
-        y: libraryY,
-        width: completeVariants.reduce(
-          (width, variant) => width + variant.components.transform.width + 80,
-          -80,
-        ),
-        height: Math.max(
-          ...completeVariants.map(
-            (variant) => variant.components.transform.height,
-          ),
-        ),
-      },
+      fills: { fills: [] },
     });
     family.name = `${owner.name} scenes`;
-    libraryY += family.components.transform.height + 160;
     const byParent = new Map<string, BaseNode[]>();
     for (const node of nodes) {
       if (!node.parentId) continue;
@@ -79,16 +117,8 @@ export function lowerCapturedScrollScenes(
     }
     const definitionNodes: BaseNode[] = [family];
     const definitionIds = new Set<string>();
-    let variantX = 0;
     for (const variant of completeVariants) {
       variant.parentId = family.id;
-      variant.components.componentVariant = { coordinates: {} };
-      variant.components.transform = {
-        ...variant.components.transform,
-        x: variantX,
-        y: 0,
-      };
-      variantX += variant.components.transform.width + 80;
       const identities = new Set<string>();
       const visit = (node: BaseNode, path: string) => {
         definitionNodes.push(node);
@@ -114,7 +144,6 @@ export function lowerCapturedScrollScenes(
       componentSetId: family.id,
       variantId: defaultVariantId,
     });
-    instance.components.instance!.interactiveVariants = true;
     instance.components.appearance = owner.components.appearance;
     if (owner.components.layoutChild)
       instance.components.layoutChild = owner.components.layoutChild;
@@ -123,106 +152,255 @@ export function lowerCapturedScrollScenes(
     // Definitions are additional same-page roots. Only the website remains a placement root.
     const retained = nodes.filter((node) => !definitionIds.has(node.id));
     nodes.splice(0, nodes.length, ...retained, ...definitionNodes);
-    result.set(owner.id, {
-      data,
-      variantIds: completeVariants.map((variant) => variant.id),
+    scenes.push({
+      instance: owner,
+      family,
+      variants: completeVariants,
+      travel: data.activeEnd - data.start,
     });
   }
-  return result;
-}
-
-function sceneScript(
-  scene: ConvertedScrollScene,
-  controls: { id: string; action: string; index?: number }[],
-): string {
-  return `const data = ${JSON.stringify({ start: scene.data.start, end: scene.data.end, activeEnd: scene.data.activeEnd, top: scene.data.top, initialIndex: scene.data.initialIndex, states: scene.data.states.map((state) => ({ from: state.from })), variantRefs: scene.variantIds.map((_, index) => `variant${index}`), controls })};
-${capturedScrollPinScript({ top: scene.data.top, range: scene.data.activeEnd - scene.data.start })}
-const placement = pin.placement;
-const instanceId = placement.getAttribute('data-crystal-id');
-if (!instanceId) return;
-let index = data.initialIndex;
-const naturalStart = () => pin.naturalTop() - data.top;
-const update = () => {
-  const offset = window.scrollY - naturalStart();
-  let latest = -Infinity;
-  index = 0;
-  data.states.forEach((state, candidate) => {
-    const threshold = state.from - data.start;
-    if (offset >= threshold && threshold >= latest) { latest = threshold; index = candidate; }
-  });
-  const variant = crystal.refs[data.variantRefs[index]];
-  crystal.setVariant(instanceId, variant);
-  syncControls();
-};
-${capturedControlBinding(
-  'data.controls',
-  `update();
-  const next = control.action === 'select' ? control.index : Math.max(0, Math.min(data.states.length - 1, index + (control.action === 'next' ? 1 : -1)));
-  const from = control.action === 'exit' ? data.end : data.states[next].from;
-  window.scrollTo({ top: Math.max(0, naturalStart() + from - data.start), behavior: 'auto' });
-  update();`,
-)}
-window.addEventListener('scroll', update, { passive: true });
-window.addEventListener('resize', update);
-pin.onLayout(update);
-update();
-return () => {
-  window.removeEventListener('scroll', update);
-  window.removeEventListener('resize', update);
-  releaseControls();
-  pin.dispose();
-};`;
-}
-
-export function applyScrollSceneBehaviors(
-  nodes: readonly BaseNode[],
-  sources: ReadonlyMap<string, WebImportLayerNode>,
-  scenes: ReadonlyMap<string, ConvertedScrollScene>,
-  warnings: ImportWarning[],
-): ReadonlySet<string> {
-  const byKey = new Map<number, BaseNode>();
-  for (const node of nodes) {
-    const key = sources.get(node.id)?.interaction?.sourceKey;
-    if (key !== undefined) byKey.set(key, node);
-  }
-  const implemented = new Set<string>();
-  for (const node of nodes) {
-    const scene = scenes.get(node.id);
-    if (!scene) continue;
-    const controls: { id: string; action: string; index?: number }[] = [];
-    const nodeRefs: Record<string, string> = Object.fromEntries(
-      scene.variantIds.map((id, index) => [`variant${index}`, id]),
+  for (const scene of scenes) {
+    if (scene.travel <= 0) continue;
+    const kept = removeScrollTravel(
+      nodes,
+      sourceById,
+      page,
+      scene.instance,
+      scene.travel,
     );
-    for (const control of scene.data.controls) {
-      const target = byKey.get(control.sourceKey);
-      if (!target) {
-        warnings.push({
-          nodeId: node.id,
-          feature: 'Interaction',
-          reason: `Local scene control ${control.sourceKey} was not captured for "${node.name}"`,
-        });
-        continue;
-      }
-      implemented.add(target.id);
-      const alias = `control${controls.length}`;
-      nodeRefs[alias] = target.id;
-      controls.push({
-        id: alias,
-        action: control.action,
-        ...(control.index === undefined ? {} : { index: control.index }),
+    if (kept)
+      warnings.push({
+        nodeId: scene.instance.id,
+        feature: 'Interaction',
+        reason: `Scroll distance kept below "${scene.instance.name}": ${kept}`,
+      });
+  }
+  return { page, scenes };
+}
+
+/**
+ * Stand each scene's set beside the page, fitted to its variants. Runs once
+ * the variants' own layout is settled: their sizes are what a set fits.
+ */
+export function placeScrollSceneSets(
+  nodes: readonly BaseNode[],
+  lowered: LoweredScrollScenes | null,
+): void {
+  if (!lowered) return;
+  const { page, scenes } = lowered;
+  const x =
+    page.components.transform.x + page.components.transform.width + SET_GAP;
+  for (const scene of scenes) fitSet(scene.family, scene.variants, x);
+  placeSets(nodes, page, scenes);
+}
+
+function paintsFill(node: BaseNode): boolean {
+  return (node.components.fills?.fills ?? []).some(
+    (fill) => fill.visible && fill.opacity > 0,
+  );
+}
+
+/**
+ * The paint a scene shows through on the page: its owner's own, else the
+ * nearest ancestor's when it is solid (a gradient or image there is laid out
+ * for a larger box). A variant painting nothing carries it, so the set shows
+ * each screen as the page does.
+ */
+function sceneBackdrop(
+  nodes: readonly BaseNode[],
+  owner: BaseNode,
+): Fill[] | null {
+  const visible = (node: BaseNode) =>
+    (node.components.fills?.fills ?? []).filter(
+      (fill) => fill.visible && fill.opacity > 0,
+    );
+  if (paintsFill(owner)) return visible(owner);
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (
+    let node = owner.parentId ? byId.get(owner.parentId) : undefined;
+    node;
+    node = node.parentId ? byId.get(node.parentId) : undefined
+  ) {
+    const fills = visible(node);
+    if (fills.length === 0) continue;
+    return fills.every((fill) => fill.paint.type === 'solid') ? fills : null;
+  }
+  return null;
+}
+
+/** A box an import may shorten: a plain frame painting no image. */
+function resizable(node: BaseNode): boolean {
+  return (
+    node.type === 'frame' &&
+    !hasComponent(node, 'instance') &&
+    !hasComponent(node, 'componentSet') &&
+    !(node.components.fills?.fills ?? []).some(
+      (fill) => fill.paint.type === 'image',
+    )
+  );
+}
+
+/** Whether a node itself draws anything: content, or a visible paint. */
+function paintsItself(node: BaseNode): boolean {
+  const { components } = node;
+  if (!components.appearance.visible || components.appearance.opacity <= 0)
+    return false;
+  if (node.type !== 'frame' && node.type !== 'section' && node.type !== 'group')
+    return true;
+  return (
+    (components.fills?.fills ?? []).some(
+      (fill) => fill.visible && fill.opacity > 0,
+    ) ||
+    (components.strokes?.strokes ?? []).some((stroke) => stroke.visible) ||
+    (components.effects?.effects ?? []).some((effect) => effect.visible)
+  );
+}
+
+/**
+ * Take the `travel` px band below a pinned scene out of the page: at every
+ * level from the scene up to the page, what starts below the band moves up,
+ * the parent and what spans the band get shorter, and so does the band inside
+ * what spans it. All or nothing: content
+ * inside the band, a box that cannot be shortened, or a turned level keeps
+ * the page as captured, and the answer says why; null when it was removed.
+ */
+function removeScrollTravel(
+  nodes: readonly BaseNode[],
+  sources: Map<string, WebImportLayerNode>,
+  page: BaseNode,
+  pinned: BaseNode,
+  travel: number,
+): string | null {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const children = new Map<string, BaseNode[]>();
+  for (const node of nodes)
+    if (node.parentId !== null)
+      children.set(node.parentId, [
+        ...(children.get(node.parentId) ?? []),
+        node,
+      ]);
+  const paints = (node: BaseNode): boolean =>
+    paintsItself(node) || (children.get(node.id) ?? []).some(paints);
+  const moves = new Map<string, number>();
+  const shrinks = new Set<string>();
+  const turned = (node: BaseNode) =>
+    node.components.transform.rotation !== 0 ||
+    (node.components.transform.skew ?? 0) !== 0;
+  // The band [bottom, bandEnd] in `parent`'s own space, for all it holds but
+  // `skip`. A frame spanning the band is shortened, and so is the band inside it.
+  const takeOut = (
+    parent: BaseNode,
+    skip: BaseNode | null,
+    bottom: number,
+    bandEnd: number,
+  ): string | null => {
+    for (const sibling of children.get(parent.id) ?? []) {
+      if (sibling === skip) continue;
+      const { y, height } = sibling.components.transform;
+      if (y >= bandEnd - 0.5) moves.set(sibling.id, travel);
+      // Nothing painted in the band (a route announcer, an empty wrapper):
+      // it stays where it was relative to what follows, never above the band.
+      else if (y >= bottom - 0.5 && !paints(sibling))
+        moves.set(sibling.id, Math.min(travel, y - bottom));
+      else if (y + height <= bottom + 0.5) continue;
+      else if (
+        y < bottom &&
+        y + height >= bandEnd - 0.5 &&
+        resizable(sibling)
+      ) {
+        if (turned(sibling)) return `"${sibling.name}" is turned`;
+        const inner = takeOut(sibling, null, bottom - y, bandEnd - y);
+        if (inner) return inner;
+        shrinks.add(sibling.id);
+      } else return `"${sibling.name}" is in it`;
+    }
+    return null;
+  };
+  let chain = pinned;
+  // Below the scene itself the band is empty space inside its parent.
+  let bottom = chain.components.transform.y + chain.components.transform.height;
+  while (chain !== page) {
+    const parent = chain.parentId ? byId.get(chain.parentId) : undefined;
+    if (!parent) return 'it is outside the page';
+    if (turned(chain) || turned(parent)) return `"${parent.name}" is turned`;
+    const bandEnd = bottom + travel;
+    // The band lies inside the parent, or it is not the space it reserved.
+    if (bandEnd > parent.components.transform.height + 0.5)
+      return `it reaches past "${parent.name}"`;
+    const inside = takeOut(parent, chain, bottom, bandEnd);
+    if (inside) return inside;
+    if (!resizable(parent)) return `"${parent.name}" cannot get shorter`;
+    shrinks.add(parent.id);
+    const parentHeight = parent.components.transform.height - travel;
+    // The parent ends where it did, less the band: its own padding stays.
+    bottom = parent.components.transform.y + parentHeight;
+    chain = parent;
+  }
+  for (const [id, by] of moves) {
+    const transform = byId.get(id)!.components.transform;
+    byId.get(id)!.components.transform = { ...transform, y: transform.y - by };
+  }
+  for (const id of shrinks) {
+    const node = byId.get(id)!;
+    node.components.transform = {
+      ...node.components.transform,
+      height: node.components.transform.height - travel,
+    };
+    // A min-height that held the band open would put it back.
+    const source = sources.get(id);
+    if (source?.flow?.minHeight !== undefined) {
+      const minHeight = source.flow.minHeight - travel;
+      const { minHeight: _held, ...flow } = source.flow;
+      sources.set(id, {
+        ...source,
+        flow: minHeight > 0 ? { ...flow, minHeight } : flow,
       });
     }
-    node.components.behavior = {
-      entries: [
-        ...(node.components.behavior?.entries ?? []),
-        createBehaviorEntry({
-          kind: 'scroll',
-          title: 'Imported scroll scene',
-          nodeRefs,
-          js: sceneScript(scene, controls),
-        }),
-      ],
-    };
   }
-  return implemented;
+  return null;
+}
+
+/** Where `node` is on the page, from the page's top; null outside it. */
+function pageY(nodes: readonly BaseNode[], page: BaseNode, node: BaseNode) {
+  const byId = new Map(nodes.map((each) => [each.id, each]));
+  let y = 0;
+  for (let at: BaseNode | undefined = node; at !== page; ) {
+    if (!at || at.parentId === null) return null;
+    y += at.components.transform.y;
+    at = byId.get(at.parentId);
+  }
+  return y;
+}
+
+/**
+ * Stand each set beside the page, level with its scene, top to bottom; a set
+ * that would overlap the one above moves down. A scene outside the page (one
+ * inside another scene's screen) has its set after the others.
+ */
+function placeSets(
+  nodes: readonly BaseNode[],
+  page: BaseNode,
+  scenes: readonly ScrollSceneSet[],
+): void {
+  const placed = scenes
+    .map((scene) => ({
+      family: scene.family,
+      y: pageY(nodes, page, scene.instance),
+      inset: autoFitInset(scene.family, scene.variants),
+    }))
+    .sort((a, b) => (a.y ?? Infinity) - (b.y ?? Infinity));
+  let below = -Infinity;
+  for (const { family, y, inset } of placed) {
+    const pageTop = page.components.transform.y;
+    // The variants stand level with the scene; the set's inset is above them.
+    const top =
+      y === null
+        ? Math.max(pageTop, below)
+        : Math.max(pageTop + y - inset, below);
+    family.components.transform = normalizeTransformForWrite(family.type, {
+      ...family.components.transform,
+      y: top,
+    });
+    below = top + family.components.transform.height + SET_GAP;
+  }
 }

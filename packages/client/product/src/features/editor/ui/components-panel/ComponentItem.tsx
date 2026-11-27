@@ -99,9 +99,11 @@ export function ComponentItem({
           </div>
         </ContextMenu.Trigger>
         <ContextMenu.Content>
-          <ContextMenu.Item onSelect={() => onReveal(entry)}>
-            Go to main component
-          </ContextMenu.Item>
+          {entry.revealable && (
+            <ContextMenu.Item onSelect={() => onReveal(entry)}>
+              Go to main component
+            </ContextMenu.Item>
+          )}
           <ContextMenu.Item onSelect={() => onInsert(entry)}>
             Insert instance
           </ContextMenu.Item>

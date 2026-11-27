@@ -17,9 +17,13 @@
  * undone instead, so a single undo always does something when it can.
  *
  * Grouping: consecutive tracked writes within {@link CAPTURE_TIMEOUT} of each
- * other share an entry unless {@link stopCapturing} closed it; an atomic
- * action detaches the redo branch until its outcome is known; the undo stack
- * keeps {@link HISTORY_LIMIT} entries.
+ * other share an entry unless {@link stopCapturing} closed it; inside an open
+ * atomic action the action's own writes (its origin and the document's, see
+ * {@link HistoryManager.beginScope}) join its entry however long it runs (only
+ * `stopCapturing` splits it), while other writers keep the capture window
+ * among their own writes and never join the action's entry; an
+ * atomic action detaches the redo branch until its outcome is known; the undo
+ * stack keeps {@link HISTORY_LIMIT} entries.
  *
  * Rollback of a failed atomic action inverts the steps of the entries it
  * wrote, as undo does, with one more rule: an entity the action created is
@@ -29,7 +33,12 @@
  * still goes. Foreign writes are observed only while an action is open
  * ({@link recordForeign}); they also re-base the action's steps, so a key a
  * peer wrote during the action is rolled back to the peer's value, never past
- * it.
+ * it. Another tracked writer's entries (typing) are left in place, and the
+ * action's steps roll back to that writer's values in the same way.
+ *
+ * A held action ({@link HistoryManager.holdAction}) is background work kept
+ * off both stacks until it lands as one new entry on top; an action open
+ * meanwhile sees its writes as another writer's.
  *
  * Retention: a batch may carry store resources kept alive for a later undo
  * (removed content). They follow the action — an undone entry hands them to
@@ -87,6 +96,9 @@ interface MutableEntry extends HistoryEntry {
   localOnly: boolean;
   /** Store resources this entry's lineage keeps alive. */
   retained: HistoryRetention[];
+  /** Step index → the value a rollback restores instead of `before`: what
+   * another tracked writer stored under the action's write. */
+  rollbackBefore?: Map<number, unknown>;
 }
 
 type ForeignRecord =
@@ -119,8 +131,21 @@ export interface HistoryScope {
   readonly label: string | undefined;
   readonly origin: unknown;
   readonly baselineUndoLength: number;
+  /** Origins whose writes are the action's own: its origin and the host's. */
+  readonly members: ReadonlySet<unknown>;
+  /** The entry the action writes into, once it has one. */
+  entry: MutableEntry | null;
+  /** Every entry the action opened (stopCapturing can split it). */
+  readonly entries: Set<MutableEntry>;
+  /** When another tracked writer last wrote during the action. */
+  otherLastChange: number;
+  /** Another writer's entry → its step keys whose `before` the action wrote. */
+  overAction?: Map<MutableEntry, Set<string>>;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
+  /** Entities the action created: foreign writes matter to rollback only
+   * at or below one of them. */
+  readonly created: Set<string>;
   readonly foreign: ForeignWrites;
 }
 
@@ -164,6 +189,16 @@ function releaseAll(retained: readonly HistoryRetention[]): void {
   for (const retention of retained) retention.release();
 }
 
+/** See {@link HistoryManager.holdAction}. */
+export interface HeldHistoryAction {
+  /** Hold one transaction's steps for the action. */
+  record(batch: HistoryBatch): void;
+  /** Land the held steps as one new undo entry; false when there were none. */
+  commit(): boolean;
+  /** Drop the held steps: what was written stands outside history. */
+  discard(): void;
+}
+
 export class HistoryManager {
   /** Origin of every store transaction this manager writes. */
   readonly origin: object = Object.freeze({ kind: 'history' });
@@ -200,25 +235,54 @@ export class HistoryManager {
     const now = this.now();
     const top = this.undoStack[this.undoStack.length - 1];
     let added = false;
-    // A labelled action owns its writes even when a layout pass or an await
-    // outlasts the typing window. Explicit capture boundaries still separate
-    // other writers, including a tracked agent editing the same document.
-    const continuesAction = this.scope !== null &&
-      this.undoStack.length > this.scope.baselineUndoLength &&
-      batch.origin === this.scope.origin && top?.origin === batch.origin;
-    if (top && this.lastChange > 0 && (continuesAction || now - this.lastChange < this.captureTimeout)) {
-      this.appendSteps(top, batch.steps);
-      if (batch.retention) top.retained.push(batch.retention);
-      top.localOnly = false;
+    // An open atomic action owns its own writes however long it runs: they
+    // join its entry, never another writer's (typing in a text editor keeps
+    // the capture window). Only explicit capture boundaries split it.
+    const scope = this.scope;
+    const member = scope !== null && this.isActionWrite(scope, batch.origin);
+    const actionEntry = member ? this.liveActionEntry(scope) : null;
+    // Another writer coalesces only with its own entry, timed by its own
+    // writes: never with the action's.
+    const last = scope && !member ? scope.otherLastChange : this.lastChange;
+    const target =
+      this.lastChange > 0
+        ? member
+          ? actionEntry
+          : top &&
+              last > 0 &&
+              now - last < this.captureTimeout &&
+              !scope?.entries.has(top)
+            ? top
+            : null
+        : null;
+    let dest: MutableEntry;
+    if (target) {
+      dest = target;
+      this.appendSteps(target, batch.steps);
+      if (batch.retention) target.retained.push(batch.retention);
+      target.localOnly = false;
     } else {
-      const entry = this.createEntry(batch.origin);
+      const entry = (dest = this.createEntry(batch.origin));
       this.appendSteps(entry, batch.steps);
       if (batch.retention) entry.retained.push(batch.retention);
       this.undoStack.push(entry);
+      if (member) {
+        scope.entry = entry;
+        scope.entries.add(entry);
+      }
       added = true;
       this.emit('added', { entry, origin: batch.origin, type: 'undo' });
     }
     this.lastChange = now;
+    if (scope && !member) {
+      scope.otherLastChange = now;
+      this.noteOtherWriter(scope, dest, batch.steps);
+    } else if (scope) {
+      this.reachUnderOthers(scope, dest, batch.steps);
+      for (const step of batch.steps)
+        if (step.kind === 'lifecycle' && step.after !== null)
+          scope.created.add(entityPathKey(step.entity));
+    }
     this.trim();
     return added;
   }
@@ -235,6 +299,28 @@ export class HistoryManager {
     if (batch.retention) counterpart.retained.push(batch.retention);
   }
 
+  /** Fold a write completing an edit into the newest entry whose value it replaces. */
+  recordFollowUp(batch: HistoryBatch): void {
+    const steps = batch.steps.filter((step) => step.kind === 'property');
+    const claims = (entry: MutableEntry, step: HistoryStep): boolean => {
+      const at = entry.index.get(stepKey(step));
+      const written = at === undefined ? undefined : entry.steps[at];
+      return (
+        step.kind === 'property' &&
+        written?.kind === 'property' &&
+        historyValuesEqual(written.after, step.before)
+      );
+    };
+    for (let at = this.undoStack.length - 1; at >= 0; at -= 1) {
+      const entry = this.undoStack[at]!;
+      if (!steps.some((step) => claims(entry, step))) continue;
+      this.appendSteps(entry, steps);
+      if (batch.retention) entry.retained.push(batch.retention);
+      return;
+    }
+    batch.retention?.release();
+  }
+
   /**
    * Record another writer's transaction (a peer, the server). Only consulted
    * while an atomic action is open: it re-bases the action's steps on what
@@ -242,52 +328,172 @@ export class HistoryManager {
    */
   recordForeign(batch: HistoryBatch): void {
     batch.retention?.release();
+    this.observeForeign(batch.steps);
+  }
+
+  private observeForeign(steps: readonly HistoryStep[]): void {
     const scope = this.scope;
     if (!scope) return;
-    const { records, byPrefix } = scope.foreign;
-    for (const step of batch.steps) {
+    for (const step of steps) {
       const key = stepKey(step);
       if (step.kind === 'property') {
-        for (let index = scope.baselineUndoLength; index < this.undoStack.length; index += 1) {
+        for (
+          let index = scope.baselineUndoLength;
+          index < this.undoStack.length;
+          index += 1
+        ) {
           const entry = this.undoStack[index]!;
           const at = entry.index.get(key);
           if (at === undefined) continue;
           const local = entry.steps[at]!;
           if (local.kind === 'property')
             entry.steps[at] = { ...local, before: step.after };
+          entry.rollbackBefore?.delete(at);
         }
       }
-      const known = records.get(key);
-      if (known) {
-        if (known.kind === 'property' && step.kind === 'property')
-          known.after = step.after;
-        else if (known.kind === 'lifecycle' && step.kind === 'lifecycle')
-          known.after = step.after;
-        else if (step.kind === 'text')
-          this.indexForeign(byPrefix, {
-            kind: 'text',
-            entity: step.entity,
-            change: step.change,
-          });
-        continue;
-      }
-      const record: ForeignRecord =
-        step.kind === 'property'
-          ? { kind: 'property', entity: step.entity, key: step.key, after: step.after }
-          : step.kind === 'lifecycle'
-            ? { kind: 'lifecycle', entity: step.entity, after: step.after }
-            : { kind: 'text', entity: step.entity, change: step.change };
-      records.set(key, record);
-      this.indexForeign(byPrefix, record);
+      this.rememberForeign(scope, step);
     }
   }
 
+  /**
+   * Another tracked writer (typing) wrote during the action. Its entry is
+   * its own, so undo takes it back on its own; a rollback of the action
+   * must still leave what it wrote: the action's steps over the same keys
+   * roll back to its value, and what it wrote keeps entities alive.
+   */
+  private noteOtherWriter(
+    scope: HistoryScope,
+    own: MutableEntry,
+    steps: readonly HistoryStep[],
+  ): void {
+    for (const step of steps) {
+      this.rememberForeign(scope, step);
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      let overwritesAction = false;
+      for (const entry of scope.entries) {
+        const at = entry.index.get(key);
+        if (at === undefined) continue;
+        const action = entry.steps[at]!;
+        if (
+          action.kind === 'property' &&
+          historyValuesEqual(action.after, step.before)
+        )
+          overwritesAction = true;
+        (entry.rollbackBefore ??= new Map()).set(at, step.after);
+      }
+      if (!overwritesAction) continue;
+      // The writer's step over a value the action wrote starts at that
+      // value, also when it coalesced into an earlier write of the same
+      // run: undoing it alone must not reach back past the action.
+      const at = own.index.get(key)!;
+      const merged = own.steps[at]!;
+      if (merged !== step && merged.kind === 'property')
+        own.steps[at] = { ...merged, before: step.before };
+      // Once the action is rolled back, undoing the writer restores what
+      // the action replaced, not the action's value.
+      const overAction = (scope.overAction ??= new Map());
+      let keys = overAction.get(own);
+      if (!keys) overAction.set(own, (keys = new Set()));
+      keys.add(key);
+    }
+  }
+
+  /**
+   * The action wrote over a value another writer's entry above the action's
+   * produced (the action's entry is older, its write newer). That entry is
+   * undone first and finds its value gone, so undoing the action restores
+   * what was there before that writer; a rollback, which leaves the writer's
+   * entry, still restores the writer's value.
+   */
+  private reachUnderOthers(
+    scope: HistoryScope,
+    own: MutableEntry,
+    steps: readonly HistoryStep[],
+  ): void {
+    const from = this.undoStack.lastIndexOf(own) + 1;
+    if (from === 0 || from === this.undoStack.length) return;
+    for (const step of steps) {
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      const at = own.index.get(key)!;
+      if (own.steps[at] !== step) continue;
+      let lowest: HistoryStep | undefined;
+      let newest: HistoryStep | undefined;
+      for (let index = from; index < this.undoStack.length; index += 1) {
+        const entry = this.undoStack[index]!;
+        if (scope.entries.has(entry)) continue;
+        const other = entry.index.get(key);
+        if (other === undefined) continue;
+        lowest ??= entry.steps[other];
+        newest = entry.steps[other];
+      }
+      if (
+        lowest?.kind !== 'property' ||
+        newest?.kind !== 'property' ||
+        !historyValuesEqual(newest.after, step.before)
+      )
+        continue;
+      own.steps[at] = { ...step, before: lowest.before };
+      (own.rollbackBefore ??= new Map()).set(at, step.before);
+    }
+  }
+
+  private rememberForeign(scope: HistoryScope, step: HistoryStep): void {
+    const under = this.createdPrefixes(scope, step.entity);
+    if (under.length === 0) return;
+    const { records, byPrefix } = scope.foreign;
+    const key = stepKey(step);
+    const known = records.get(key);
+    if (known) {
+      if (known.kind === 'property' && step.kind === 'property')
+        known.after = step.after;
+      else if (known.kind === 'lifecycle' && step.kind === 'lifecycle')
+        known.after = step.after;
+      else if (step.kind === 'text')
+        this.indexForeign(byPrefix, under, {
+          kind: 'text',
+          entity: step.entity,
+          change: step.change,
+        });
+      return;
+    }
+    const record: ForeignRecord =
+      step.kind === 'property'
+        ? {
+            kind: 'property',
+            entity: step.entity,
+            key: step.key,
+            after: step.after,
+          }
+        : step.kind === 'lifecycle'
+          ? { kind: 'lifecycle', entity: step.entity, after: step.after }
+          : { kind: 'text', entity: step.entity, change: step.change };
+    records.set(key, record);
+    this.indexForeign(byPrefix, under, record);
+  }
+
+  /** Keys of the action's created entities at or above `entity`. */
+  private createdPrefixes(
+    scope: HistoryScope,
+    entity: HistoryEntityPath,
+  ): string[] {
+    const found: string[] = [];
+    if (scope.created.size === 0) return found;
+    for (let length = 1; length <= entity.length; length += 1) {
+      const prefix = entityPathKey(entity.slice(0, length));
+      if (scope.created.has(prefix)) found.push(prefix);
+    }
+    return found;
+  }
+
+  /** Rollback asks only about created entities, so index under those. */
   private indexForeign(
     byPrefix: Map<string, ForeignRecord[]>,
+    prefixes: readonly string[],
     record: ForeignRecord,
   ): void {
-    for (let length = 1; length <= record.entity.length; length += 1) {
-      const prefix = entityPathKey(record.entity.slice(0, length));
+    for (const prefix of prefixes) {
       let list = byPrefix.get(prefix);
       if (!list) byPrefix.set(prefix, (list = []));
       list.push(record);
@@ -297,6 +503,7 @@ export class HistoryManager {
   /** Close the open entry: the next tracked write starts a new one. */
   stopCapturing(): void {
     this.lastChange = 0;
+    if (this.scope) this.scope.otherLastChange = 0;
   }
 
   /**
@@ -308,15 +515,23 @@ export class HistoryManager {
     const now = this.now();
     const scope = this.scope;
     const top = this.undoStack[this.undoStack.length - 1];
-    const joinsTop = scope
-      ? this.undoStack.length > scope.baselineUndoLength
-      : this.lastChange > 0 && now - this.lastChange < this.captureTimeout;
-    if (top && joinsTop) {
-      top.effects.push(effect);
+    const joins = scope
+      ? this.liveActionEntry(scope)
+      : top &&
+          this.lastChange > 0 &&
+          now - this.lastChange < this.captureTimeout
+        ? top
+        : null;
+    if (joins) {
+      joins.effects.push(effect);
       return false;
     }
     if (!scope) this.clearRedo();
-    const entry = this.createEntry(origin);
+    const entry = this.createEntry(origin, scope !== null);
+    if (scope) {
+      scope.entry = entry;
+      scope.entries.add(entry);
+    }
     entry.localOnly = true;
     entry.effects.push(effect);
     this.undoStack.push(entry);
@@ -334,16 +549,73 @@ export class HistoryManager {
     return true;
   }
 
+  /**
+   * An action written over time in the background that enters history only
+   * when it lands: its writes are held aside (an action open meanwhile sees
+   * them as another writer's), and `commit` pushes them as one entry on top
+   * of the stack, as if the whole action were made at that moment.
+   */
+  holdAction(origin: unknown): HeldHistoryAction {
+    const steps: HistoryStep[] = [];
+    const retained: HistoryRetention[] = [];
+    let open = true;
+    return {
+      record: (batch) => {
+        if (!open) {
+          batch.retention?.release();
+          return;
+        }
+        this.observeForeign(batch.steps);
+        steps.push(...batch.steps);
+        if (batch.retention) retained.push(batch.retention);
+      },
+      commit: () => {
+        if (!open) return false;
+        open = false;
+        if (steps.length === 0) {
+          releaseAll(retained);
+          return false;
+        }
+        this.clearRedo();
+        const entry = this.createEntry(origin, false);
+        this.appendSteps(entry, steps);
+        entry.retained.push(...retained);
+        this.undoStack.push(entry);
+        // Closed: the next write starts an entry of its own.
+        if (this.scope) this.scope.otherLastChange = 0;
+        else this.lastChange = 0;
+        this.emit('added', { entry, origin, type: 'undo' });
+        this.trim();
+        return true;
+      },
+      discard: () => {
+        if (!open) return;
+        open = false;
+        releaseAll(retained);
+      },
+    };
+  }
+
   // --- atomic actions ----------------------------------------------------
 
   /** Detach redo for one atomic action until it commits or rolls back. */
-  beginScope(label: string | undefined, origin: unknown): HistoryScope {
+  beginScope(
+    label: string | undefined,
+    origin: unknown,
+    /** Further origins writing for the action (the document's graphs). */
+    members: readonly unknown[] = [],
+  ): HistoryScope {
     const scope: HistoryScope = {
       label,
       origin,
       baselineUndoLength: this.undoStack.length,
+      members: new Set([origin, ...members]),
+      entry: null,
+      entries: new Set(),
+      otherLastChange: 0,
       detachedRedo: this.redoStack.splice(0),
       settled: false,
+      created: new Set(),
       foreign: { records: new Map(), byPrefix: new Map() },
     };
     this.scope = scope;
@@ -353,6 +625,7 @@ export class HistoryManager {
   /** A committed action invalidates the detached redo branch. */
   commitScope(scope: HistoryScope): void {
     this.settle(scope);
+    this.forgetRollback(scope);
     // Anything that left redo while the action ran is gone for good.
     this.discard(this.redoStack.splice(0));
     this.discard(scope.detachedRedo);
@@ -363,16 +636,29 @@ export class HistoryManager {
    * Roll a failed action back: invert the steps of every entry it wrote
    * (newest first, theirs wins, foreign content kept — see the module
    * comment), revert their effects, drop the entries and restore the
-   * detached redo branch. `popped` is emitted for each dropped entry, as for
-   * an undo. Throws the first effect failure after everything has run.
+   * detached redo branch. Entries other tracked writers opened meanwhile
+   * stay, and then invalidate that branch instead. `popped` is emitted for
+   * each dropped entry, as for an undo.
+   * Throws the first effect failure after everything has run.
    */
   rollbackScope(scope: HistoryScope, target: HistoryTarget | null): void {
     this.settle(scope);
-    const entries = this.undoStack.splice(scope.baselineUndoLength);
+    const above = this.undoStack.splice(scope.baselineUndoLength);
+    const entries = above.filter((entry) => scope.entries.has(entry));
+    const others = above.filter((entry) => !scope.entries.has(entry));
+    this.undoStack.push(...others);
     let firstFailure: { error: unknown } | null = null;
     try {
       if (target && entries.length > 0) {
-        const steps = entries.flatMap((entry) => entry.steps);
+        const steps = entries.flatMap((entry) =>
+          entry.steps.map((step, at) => {
+            const rollbackBefore = entry.rollbackBefore;
+            return step.kind === 'property' && rollbackBefore?.has(at)
+              ? { ...step, before: rollbackBefore.get(at) }
+              : step;
+          }),
+        );
+        this.rebaseOverAction(scope, entries);
         this.invertSteps(steps, target, {
           keeps: (entity) => this.foreignContentLives(scope, entity, target),
         });
@@ -385,16 +671,50 @@ export class HistoryManager {
         this.emit('popped', { entry, origin: this, type: 'undo' });
       }
       this.discard(this.redoStack.splice(0));
-      this.redoStack = [...scope.detachedRedo];
+      // Another writer's entries stay: redo no longer follows the state,
+      // so it is invalidated as a commit would.
+      if (others.length > 0) this.discard(scope.detachedRedo);
+      else this.redoStack = [...scope.detachedRedo];
       this.discard(entries);
+      this.forgetRollback(scope);
       this.lastChange = 0;
       this.trim();
     }
     if (firstFailure) throw firstFailure.error;
   }
 
+  /** Another writer's steps over the action's values now stand over what
+   * the action replaced (its oldest step's `before`). */
+  private rebaseOverAction(
+    scope: HistoryScope,
+    entries: readonly MutableEntry[],
+  ): void {
+    for (const [own, keys] of scope.overAction ?? []) {
+      for (const key of keys) {
+        const action = entries.find((entry) => entry.index.has(key));
+        const at = own.index.get(key);
+        if (!action || at === undefined) continue;
+        const original = action.steps[action.index.get(key)!]!;
+        const step = own.steps[at]!;
+        if (original.kind === 'property' && step.kind === 'property')
+          own.steps[at] = { ...step, before: original.before };
+      }
+    }
+  }
+
+  /** Is `entry` one the open atomic action wrote? */
+  isActionEntry(entry: HistoryEntry): boolean {
+    return this.scope?.entries.has(entry as MutableEntry) ?? false;
+  }
+
   get activeScope(): HistoryScope | null {
     return this.scope;
+  }
+
+  /** Rollback values serve only the open action; a settled one drops them. */
+  private forgetRollback(scope: HistoryScope): void {
+    for (const entry of scope.entries) delete entry.rollbackBefore;
+    scope.overAction = undefined;
   }
 
   private settle(scope: HistoryScope): void {
@@ -445,7 +765,10 @@ export class HistoryManager {
     return this.pop('redo', target);
   }
 
-  private pop(kind: 'undo' | 'redo', target: HistoryTarget): HistoryEntry | null {
+  private pop(
+    kind: 'undo' | 'redo',
+    target: HistoryTarget,
+  ): HistoryEntry | null {
     const from = kind === 'undo' ? this.undoStack : this.redoStack;
     const to = kind === 'undo' ? this.redoStack : this.undoStack;
     const dead: MutableEntry[] = [];
@@ -519,7 +842,8 @@ export class HistoryManager {
       const underPending = (entity: HistoryEntityPath) => {
         if (pendingKeys.size === 0) return false;
         for (let length = 1; length <= entity.length; length += 1)
-          if (pendingKeys.has(entityPathKey(entity.slice(0, length)))) return true;
+          if (pendingKeys.has(entityPathKey(entity.slice(0, length))))
+            return true;
         return false;
       };
       for (let index = steps.length - 1; index >= 0; index -= 1) {
@@ -527,7 +851,10 @@ export class HistoryManager {
         if (underPending(step.entity)) flush();
         if (step.kind === 'property') {
           const current = target.readProperty(step.entity, step.key);
-          if (current === UNRESOLVED || !historyValuesEqual(current, step.after))
+          if (
+            current === UNRESOLVED ||
+            !historyValuesEqual(current, step.after)
+          )
             continue;
           target.writeProperty(step.entity, step.key, step.before);
           performed = true;
@@ -592,7 +919,8 @@ export class HistoryManager {
     this.redoStack = [];
     for (const entry of entries) releaseAll(entry.retained.splice(0));
     if (this.scope) {
-      for (const entry of this.scope.detachedRedo) releaseAll(entry.retained.splice(0));
+      for (const entry of this.scope.detachedRedo)
+        releaseAll(entry.retained.splice(0));
       this.scope.detachedRedo.length = 0;
     }
   }
@@ -634,7 +962,8 @@ export class HistoryManager {
     let count = 0;
     for (const entry of [...this.undoStack, ...this.redoStack])
       count += entry.retained.length;
-    for (const entry of this.scope?.detachedRedo ?? []) count += entry.retained.length;
+    for (const entry of this.scope?.detachedRedo ?? [])
+      count += entry.retained.length;
     return count;
   }
 
@@ -667,12 +996,35 @@ export class HistoryManager {
   private trim(): void {
     if (this.scope !== null) return;
     if (this.undoStack.length <= this.limit) return;
-    const removed = this.undoStack.splice(0, this.undoStack.length - this.limit);
+    const removed = this.undoStack.splice(
+      0,
+      this.undoStack.length - this.limit,
+    );
     for (const entry of removed) releaseAll(entry.retained.splice(0));
   }
 
-  private createEntry(origin: unknown): MutableEntry {
-    const scope = this.scope;
+  /** Whether a write is the open action's own (unlabelled writers of its). */
+  private isActionWrite(scope: HistoryScope, origin: unknown): boolean {
+    return (
+      origin === scope.origin ||
+      (scope.members.has(origin) && labelOf(origin) === undefined)
+    );
+  }
+
+  /** The action's entry while it is still on the stack above the baseline. */
+  private liveActionEntry(scope: HistoryScope): MutableEntry | null {
+    const entry = scope.entry;
+    return entry &&
+      this.undoStack.lastIndexOf(entry) >= scope.baselineUndoLength
+      ? entry
+      : null;
+  }
+
+  private createEntry(
+    origin: unknown,
+    forAction = this.scope !== null && this.isActionWrite(this.scope, origin),
+  ): MutableEntry {
+    const scope = forAction ? this.scope : null;
     const ownLabel = labelOf(origin);
     return {
       id: (nextEntryId += 1),
@@ -689,7 +1041,10 @@ export class HistoryManager {
 
   /** Append steps, folding a repeated property / entity / body into its
    * first occurrence (first `before`, last `after`). */
-  private appendSteps(entry: MutableEntry, steps: readonly HistoryStep[]): void {
+  private appendSteps(
+    entry: MutableEntry,
+    steps: readonly HistoryStep[],
+  ): void {
     for (const step of steps) {
       const key = stepKey(step);
       const at = entry.index.get(key);

@@ -1086,6 +1086,32 @@ it('only a matching verified realtime receipt settles the frozen identity and le
   expect(f.commit).not.toHaveBeenCalled();
 });
 
+it('discards an owned frozen realtime update a durable replacement carries, and only that one', async () => {
+  const f = fixture();
+  const coordinator = f.make();
+  const input = {
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 7,
+    updateId: 'held',
+    bytes: new Uint8Array([4]),
+  };
+  await coordinator.freezeRealtimeUpdate(input);
+  await coordinator.freezeRealtimeUpdate({
+    ...input,
+    updateId: 'merged',
+    bytes: new Uint8Array([4, 5]),
+  });
+  await coordinator.discardRealtimeUpdate(input);
+  await coordinator.discardRealtimeUpdate(input);
+  const entries = await f.outbox.listEntries('a');
+  expect(entries).toHaveLength(1);
+  expect(await f.outbox.get(entries[0]!.operationId)).toMatchObject({
+    updateId: 'merged',
+  });
+  expect(f.commit).not.toHaveBeenCalled();
+});
+
 it.each(['session', 'link', 'endpoint'] as const)(
   'R169 drains independent %s source through real IDB while denied original FIFO stays immutable',
   async (changed) => {

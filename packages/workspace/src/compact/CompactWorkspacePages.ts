@@ -23,7 +23,11 @@ import {
   type JsonValue,
   type Placement,
 } from '@repo/document-ops';
-import { CompactSceneGraph, type CompactDocument, type DocumentChange } from '@repo/engine/compact';
+import {
+  CompactSceneGraph,
+  type CompactDocument,
+  type DocumentChange,
+} from '@repo/engine/compact';
 import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   INSTANCE_COMPONENT_SET_ID,
@@ -34,17 +38,29 @@ import {
   type SceneGraph,
 } from '@repo/engine/scene';
 import { createCacheScope } from '@repo/shared';
-import { WorkspacePage, type WorkspacePageRecord } from '../design-document/WorkspacePage';
+import type { WriteSlices } from '../operations/writeInSlices';
+import {
+  WorkspacePage,
+  type WorkspacePageRecord,
+} from '../design-document/WorkspacePage';
 import {
   bindPageIndexes,
   type WorkspacePageRegistry,
   type WorkspacePagesHost,
 } from '../design-document/WorkspacePages';
-import { GROUP_COLOR, type PageGroupStorage } from '../design-document/WorkspacePageGroups';
+import {
+  GROUP_COLOR,
+  type PageGroupStorage,
+} from '../design-document/WorkspacePageGroups';
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from '../design-document/pageKeys';
+import {
+  parsePageRole,
+  type PageRole,
+} from '../design-document/pageRole';
 import type { PageCanvasBackground } from '../design-document/pageCanvasBackground';
 
 const SYS_TOMBSTONE = 'sys:tombstone';
@@ -55,7 +71,11 @@ const NODE_REFERENCES = [
   INSTANCE_VARIANT_ID,
 ] as const;
 
-function placementOf(doc: CompactDocument, kind: 'page' | 'pageGroup', id: string): Placement | null {
+function placementOf(
+  doc: CompactDocument,
+  kind: 'page' | 'pageGroup',
+  id: string,
+): Placement | null {
   return readPlacement(doc.get(kind, id, SYS_PLACEMENT));
 }
 
@@ -67,16 +87,24 @@ function liveIds(doc: CompactDocument, kind: 'page' | 'pageGroup'): string[] {
 
 /** Did a published change touch any record of `kind`? */
 function touches(change: DocumentChange, kind: 'page' | 'pageGroup'): boolean {
-  for (const entity of change.entities.values()) if (entity.kind === kind) return true;
+  for (const entity of change.entities.values())
+    if (entity.kind === kind) return true;
   return false;
 }
 
 /** Page groups as `pageGroup` entities; membership as each page's placement. */
-export function compactPageGroupStorage(doc: CompactDocument, origin: unknown): PageGroupStorage {
+export function compactPageGroupStorage(
+  doc: CompactDocument,
+  origin: unknown,
+): PageGroupStorage {
   return {
     forEachGroup: (fn) => {
       for (const id of liveIds(doc, 'pageGroup')) {
-        fn(id, (key) => (key === 'sys:index' ? placementOf(doc, 'pageGroup', id)?.index : doc.get('pageGroup', id, key)));
+        fn(id, (key) =>
+          key === 'sys:index'
+            ? placementOf(doc, 'pageGroup', id)?.index
+            : doc.get('pageGroup', id, key),
+        );
       }
     },
     hasPage: (pageId) => doc.isLive('page', pageId),
@@ -90,13 +118,18 @@ export function compactPageGroupStorage(doc: CompactDocument, origin: unknown): 
               [SYS_PLACEMENT]: { parentId: null, index: fields.index },
             };
             if (doc.exists('pageGroup', id)) {
-              for (const [key, value] of Object.entries(props)) doc.set('pageGroup', id, key, value);
+              for (const [key, value] of Object.entries(props))
+                doc.set('pageGroup', id, key, value);
               doc.untombstone('pageGroup', id, true);
             } else doc.create('pageGroup', id, props);
           },
           setGroupField: (id, key, value) => {
             if (!doc.isLive('pageGroup', id)) return;
-            if (key === 'sys:index') doc.set('pageGroup', id, SYS_PLACEMENT, { parentId: null, index: value as string });
+            if (key === 'sys:index')
+              doc.set('pageGroup', id, SYS_PLACEMENT, {
+                parentId: null,
+                index: value as string,
+              });
             else doc.set('pageGroup', id, key, value as JsonValue);
           },
           deleteGroup: (id) => {
@@ -104,7 +137,10 @@ export function compactPageGroupStorage(doc: CompactDocument, origin: unknown): 
           },
           setPageMembership: (pageId, groupId, index) => {
             if (!doc.isLive('page', pageId)) return;
-            doc.set('page', pageId, SYS_PLACEMENT, { parentId: groupId, index });
+            doc.set('page', pageId, SYS_PLACEMENT, {
+              parentId: groupId,
+              index,
+            });
           },
           deletePage: (pageId) => {
             if (doc.isLive('page', pageId)) doc.tombstone('page', pageId);
@@ -131,11 +167,17 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
   private readonly options: CompactWorkspacePagesOptions;
   private readonly pages = new Map<string, WorkspacePage>();
   private readonly cacheScope = createCacheScope();
-  private readonly sortedPagesCache = this.cacheScope.slot<readonly WorkspacePage[] | null>(null);
+  private readonly sortedPagesCache = this.cacheScope.slot<
+    readonly WorkspacePage[] | null
+  >(null);
   private readonly listeners = new Set<() => void>();
   private stopObserving: (() => void) | null = null;
 
-  constructor(host: WorkspacePagesHost, doc: CompactDocument, options: CompactWorkspacePagesOptions) {
+  constructor(
+    host: WorkspacePagesHost,
+    doc: CompactDocument,
+    options: CompactWorkspacePagesOptions,
+  ) {
     this.host = host;
     this.doc = doc;
     this.options = options;
@@ -145,7 +187,9 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
 
   getPages(): readonly WorkspacePage[] {
     if (this.sortedPagesCache.current) return this.sortedPagesCache.current;
-    const sorted = [...this.pages.values()].sort((a, b) => (a.index < b.index ? -1 : a.index > b.index ? 1 : 0));
+    const sorted = [...this.pages.values()].sort((a, b) =>
+      a.index < b.index ? -1 : a.index > b.index ? 1 : 0,
+    );
     this.sortedPagesCache.current = sorted;
     return sorted;
   }
@@ -156,24 +200,40 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
 
   /** Pages whose graph is not built yet. */
   unloadedPageIds(): string[] {
-    return [...this.pages.values()].filter((page) => !page.isSceneGraphLoaded).map((page) => page.id);
+    return [...this.pages.values()]
+      .filter((page) => !page.isSceneGraphLoaded)
+      .map((page) => page.id);
   }
 
   // --- CRUD ---
 
-  addPage(name: string, index?: string, id: string = `page-${crypto.randomUUID()}`): string {
-    if (this.doc.isLive('page', id)) throw new Error(`[WorkspacePages] page "${id}" already exists`);
+  addPage(
+    name: string,
+    index?: string,
+    id: string = `page-${crypto.randomUUID()}`,
+    role?: PageRole,
+  ): string {
+    if (this.doc.isLive('page', id))
+      throw new Error(`[WorkspacePages] page "${id}" already exists`);
     const props: Record<string, JsonValue> = {
       [SYS_NAME]: name,
       [SYS_VERSION]: 1,
       [PAGE_EMPTY_CANVAS_INTRO_PENDING]: true,
-      [SYS_PLACEMENT]: { parentId: null, index: index ?? indexAfter(this.lastPageIndex()) },
+      [SYS_PLACEMENT]: {
+        parentId: null,
+        index: index ?? indexAfter(this.lastPageIndex()),
+      },
     };
+    if (role) props[PAGE_ROLE] = role;
     this.doc.transact(this.host, () => this.createOrRevive('page', id, props));
     return id;
   }
 
-  private createOrRevive(kind: 'page' | 'pageGroup', id: string, props: Record<string, JsonValue>): void {
+  private createOrRevive(
+    kind: 'page' | 'pageGroup',
+    id: string,
+    props: Record<string, JsonValue>,
+  ): void {
     if (!this.doc.exists(kind, id)) {
       this.doc.create(kind, id, props);
       return;
@@ -186,17 +246,23 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
       if (key !== SYS_TOMBSTONE && !(key in props)) stale.push(key);
     });
     for (const key of stale) this.doc.set(kind, id, key, undefined);
-    for (const [key, value] of Object.entries(props)) this.doc.set(kind, id, key, value);
+    for (const [key, value] of Object.entries(props))
+      this.doc.set(kind, id, key, value);
   }
 
-  setPageCanvasBackground(id: string, background: PageCanvasBackground | null): void {
+  setPageCanvasBackground(
+    id: string,
+    background: PageCanvasBackground | null,
+  ): void {
     this.doc.transact(this.host, () => {
       if (!this.doc.isLive('page', id)) return;
       this.doc.set(
         'page',
         id,
         PAGE_CANVAS_BACKGROUND,
-        background === null ? undefined : { color: background.color, pattern: background.pattern },
+        background === null
+          ? undefined
+          : { color: background.color, pattern: background.pattern },
       );
     });
   }
@@ -228,12 +294,18 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
    * with placements and in-page references remapped. A node whose parent is
    * not copied (an orphan) becomes a root of the copy.
    */
-  duplicatePage(id: string, newName?: string, index?: string, groupId: string | null = null): string {
+  duplicatePage(
+    id: string,
+    newName?: string,
+    index?: string,
+    groupId: string | null = null,
+  ): string {
     const newPageId = `page-${crypto.randomUUID()}`;
     const doc = this.doc;
     if (!doc.isLive('page', id)) return newPageId;
     doc.loadPage(id);
-    const sourceName = (doc.get('page', id, SYS_NAME) as string | undefined) ?? 'Untitled';
+    const sourceName =
+      (doc.get('page', id, SYS_NAME) as string | undefined) ?? 'Untitled';
     // Parents first: walk the page's raw tree breadth first.
     const order: string[] = [];
     const queue = [...doc.pageRootIds(id)];
@@ -245,14 +317,22 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
       if (doc.isLive('node', nodeId)) order.push(nodeId);
       queue.push(...doc.rawChildIds(nodeId));
     }
-    const idMap = new Map(order.map((nodeId) => [nodeId, crypto.randomUUID()] as const));
+    const idMap = new Map(
+      order.map((nodeId) => [nodeId, crypto.randomUUID()] as const),
+    );
     const pageProps: Record<string, JsonValue> = {
       [SYS_NAME]: newName ?? `${sourceName} copy`,
       [SYS_VERSION]: 1,
-      [SYS_PLACEMENT]: { parentId: groupId, index: index ?? indexAfter(this.lastPageIndex()) },
+      [SYS_PLACEMENT]: {
+        parentId: groupId,
+        index: index ?? indexAfter(this.lastPageIndex()),
+      },
     };
     const background = doc.get('page', id, PAGE_CANVAS_BACKGROUND);
-    if (background !== undefined) pageProps[PAGE_CANVAS_BACKGROUND] = background;
+    if (background !== undefined)
+      pageProps[PAGE_CANVAS_BACKGROUND] = background;
+    const role = parsePageRole(doc.get('page', id, PAGE_ROLE));
+    if (role) pageProps[PAGE_ROLE] = role;
     if (order.length === 0) pageProps[PAGE_EMPTY_CANVAS_INTRO_PENDING] = true;
     doc.transact(this.host, () => {
       doc.create('page', newPageId, pageProps);
@@ -262,7 +342,10 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
           if (key !== SYS_TOMBSTONE) props[key] = value;
         });
         const placement = readPlacement(props[SYS_PLACEMENT]);
-        const parent = placement?.parentKind === 'page' ? null : (placement?.parentId ?? null);
+        const parent =
+          placement?.parentKind === 'page'
+            ? null
+            : (placement?.parentId ?? null);
         const newParent = parent === null ? undefined : idMap.get(parent);
         const siblingIndex = placement?.index ?? 'a0';
         props[SYS_PLACEMENT] =
@@ -271,7 +354,8 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
             : { parentId: newParent, index: siblingIndex };
         for (const key of NODE_REFERENCES) {
           const target = props[key];
-          if (typeof target === 'string') props[key] = idMap.get(target) ?? target;
+          if (typeof target === 'string')
+            props[key] = idMap.get(target) ?? target;
         }
         const newId = idMap.get(oldId)!;
         doc.create('node', newId, props);
@@ -279,6 +363,17 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
       }
     });
     return newPageId;
+  }
+
+  /** One batch on this store: its copy is not yet split across batches. */
+  async duplicatePageInSlices(
+    id: string,
+    _slices: WriteSlices,
+    newName?: string,
+    index?: string,
+    groupId: string | null = null,
+  ): Promise<string> {
+    return this.duplicatePage(id, newName, index, groupId);
   }
 
   subscribePageList(cb: () => void): () => void {
@@ -293,11 +388,16 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
     if (this.options.eager) {
       for (const page of this.pages.values()) void page.sceneGraph;
       this.host.componentRegistry.rebuildPages(
-        [...this.pages.values()].map((page) => ({ pageId: page.id, graph: page.sceneGraph })),
+        [...this.pages.values()].map((page) => ({
+          pageId: page.id,
+          graph: page.sceneGraph,
+        })),
       );
     } else {
       const first =
-        (this.options.firstPageId && this.pages.get(this.options.firstPageId)) || this.getPages()[0];
+        (this.options.firstPageId &&
+          this.pages.get(this.options.firstPageId)) ||
+        this.getPages()[0];
       if (first) void first.sceneGraph;
     }
     this.stopObserving = this.doc.subscribe((change) => {
@@ -324,7 +424,9 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
     return this.stopObserving !== null;
   }
 
-  async teardown(attempt: (cleanup: () => void | Promise<void>) => Promise<void>): Promise<void> {
+  async teardown(
+    attempt: (cleanup: () => void | Promise<void>) => Promise<void>,
+  ): Promise<void> {
     const stop = this.stopObserving;
     this.stopObserving = null;
     if (stop) await attempt(stop);
@@ -352,18 +454,27 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
       read: (key) => doc.get('page', id, key),
       write: (key, value, origin) =>
         doc.transact(origin, () => {
-          if (doc.isLive('page', id)) doc.set('page', id, key, value as JsonValue | undefined);
+          if (doc.isLive('page', id))
+            doc.set('page', id, key, value as JsonValue | undefined);
         }),
       hasNodes: (graph) => graph.getRootIds().length > 0,
-      observeNodes: (graph, callback) => graph.subscribeStructure(() => callback()),
+      observeNodes: (graph, callback) =>
+        graph.subscribeStructure(() => callback()),
     };
     const page = new WorkspacePage(
       record,
       {
-        load: () => new CompactSceneGraph(doc, id, { origin: this.host }) as unknown as SceneGraph,
+        load: () =>
+          new CompactSceneGraph(doc, id, {
+            origin: this.host,
+          }) as unknown as SceneGraph,
         onLoaded: (loaded) => {
           // Eager bootstrap rebuilds the component registry once for all pages.
-          bindPageIndexes(this.host, loaded, !this.options.eager || this.stopObserving !== null);
+          bindPageIndexes(
+            this.host,
+            loaded,
+            !this.options.eager || this.stopObserving !== null,
+          );
         },
       },
       (callback) => this.host.registerAtomicRollback(callback),
