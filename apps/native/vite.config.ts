@@ -155,9 +155,13 @@ export default defineConfig({
   },
   optimizeDeps: {
     // Product owns these dependencies; apps only depend on the product package.
-    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
-      (dependency) => `@repo/product > ${dependency}`,
-    ),
+    include: [
+      ...['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle].map(
+        (dependency) => `@repo/product > ${dependency}`,
+      ),
+      // Found only once a capture's font worker runs; a late find reloads the page mid-import.
+      '@repo/web-capture > wawoff2/decompress.js',
+    ],
     // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the
     // module into Vite's cache without moving that binary.
     exclude: ['harfbuzzjs', ...documentPreviewDependencies],
