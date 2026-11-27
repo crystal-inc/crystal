@@ -485,6 +485,26 @@ thrown on. Older clients reject a document carrying this root
 
 **Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
 
+## Page roles and the library page
+
+A page may carry a `role` (`PageRole`, page key `role`); absent, or any value but
+`library`, is an ordinary page. A **library page** holds component definitions
+the document uses but nobody works on — the copies a `.fig` file keeps on its
+internal canvas, and later the copies of components used from a library. A
+document has at most one: `ensureLibraryPage()` answers it, adding it as
+`Library components` (after every page, in no group) when there is none, and
+every writer adds to it; `getLibraryPage()` is the first in page order if a merge
+ever left two. `addPage(name, { id, role })` writes the role with the page, and
+duplicating a page copies it.
+
+`getPages()` stays every page: indexes, export, persistence and the format read
+it. `getUserPages()` is the pages a user works on, without the internal ones
+(`isInternalPage`: a library page, or the legacy `__samples__` page a removed
+feature kept hidden by name). `finalizeSourceImport` writes an IR page whose
+`meta.role` is `library` to the library page, never renamed, and maps the other
+IR pages onto user pages only. The role is an open page property: no schema
+change, and a client older than it shows the page as an ordinary one.
+
 ## Page canvas background
 
 `WorkspacePage.canvasBackground` is the page's own stored background (`parsePageCanvasBackground` refuses anything that is not a whole one), or `null`. `DEFAULT_PAGE_CANVAS_COLOR` (`#fafafa`) is the light-theme colour a page without one is drawn on — the product's default work surface is this constant — and `pagePreviewBackground(page)` is the colour a page preview is drawn on: the stored colour, else that default, never the viewer's theme or preference.
