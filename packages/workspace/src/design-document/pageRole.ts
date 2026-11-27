@@ -19,3 +19,11 @@ export function isInternalPage(page: {
 }): boolean {
   return page.role !== null || page.name === LEGACY_SAMPLES_PAGE_NAME;
 }
+
+/** A page operation (rename, remove, duplicate, restyle, group) refused on the library page. */
+export class LibraryPageOperationError extends Error {
+  constructor(readonly operation: string) {
+    super(`The library page cannot be changed by "${operation}"`);
+    this.name = 'LibraryPageOperationError';
+  }
+}

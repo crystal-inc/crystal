@@ -106,6 +106,7 @@ import { createYjsRevision } from './yjsRevision';
 import {
   isInternalPage,
   LIBRARY_PAGE_NAME,
+  LibraryPageOperationError,
   type PageRole,
 } from './pageRole';
 import { WorkspacePages, type WorkspacePageRegistry } from './WorkspacePages';
@@ -1798,15 +1799,28 @@ export class WorkspaceDoc {
     );
   }
 
+  /** Refuses a page operation on the library page while a user page sits beside it. */
+  private assertNotLibraryPage(ids: readonly string[], operation: string): void {
+    const user = this.getUserPages();
+    for (const id of ids) {
+      const page = this.getPage(id);
+      if (page?.role === 'library' && !user.includes(page))
+        throw new LibraryPageOperationError(operation);
+    }
+  }
+
   removePage(id: string): void {
+    this.assertNotLibraryPage([id], 'remove');
     this._pageGroups.removePage(id, this.registryPages());
   }
 
   removePages(ids: readonly string[]): void {
+    this.assertNotLibraryPage(ids, 'remove');
     this._pageGroups.removePages(ids, this.registryPages());
   }
 
   renamePage(id: string, name: string): void {
+    this.assertNotLibraryPage([id], 'rename');
     this._pages.renamePage(id, name);
   }
 
@@ -1818,6 +1832,7 @@ export class WorkspaceDoc {
     id: string,
     background: PageCanvasBackground | null,
   ): void {
+    this.assertNotLibraryPage([id], 'restyle');
     this._pages.setPageCanvasBackground(id, background);
   }
 
@@ -1826,7 +1841,13 @@ export class WorkspaceDoc {
    * Pages not present in `newOrder` keep their existing index. Mirrors
    * `SceneGraph.reorderChildren`.
    */
-  reorderPages(newOrder: readonly string[]): void {
+  reorderPages(requestedOrder: readonly string[]): void {
+    // The library page keeps its place; the order is of the pages beside it.
+    const user = this.getUserPages();
+    const newOrder = requestedOrder.filter((id) => {
+      const page = this.getPage(id);
+      return page?.role !== 'library' || user.includes(page);
+    });
     const pages = this.registryPages();
     const groups = this.getPageGroups();
     const liveGroupIds = new Set(groups.map((group) => group.id));
@@ -1865,6 +1886,7 @@ export class WorkspaceDoc {
    * Returns the new page id.
    */
   duplicatePage(id: string, newName?: string): string {
+    this.assertNotLibraryPage([id], 'duplicate');
     const { index, groupId } = this.duplicatePagePlacement(id);
     return this._pages.duplicatePage(id, newName, index, groupId);
   }
@@ -1879,6 +1901,11 @@ export class WorkspaceDoc {
     slices: WriteSlices,
     newName?: string,
   ): Promise<string> {
+    try {
+      this.assertNotLibraryPage([id], 'duplicate');
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const { index, groupId } = this.duplicatePagePlacement(id);
     return this._pages.duplicatePageInSlices(
       id,
@@ -1957,6 +1984,7 @@ export class WorkspaceDoc {
     color: PageGroupColor,
     pageIds: readonly string[],
   ): string {
+    this.assertNotLibraryPage(pageIds, 'group');
     return this._pageGroups.addGroup(name, color, pageIds, this.getPages());
   }
 
@@ -1973,6 +2001,7 @@ export class WorkspaceDoc {
     groupId: string | null,
     anchor: PageStripAnchor,
   ): void {
+    this.assertNotLibraryPage(pageIds, 'group');
     this._pageGroups.movePagesToGroup(
       pageIds,
       groupId,

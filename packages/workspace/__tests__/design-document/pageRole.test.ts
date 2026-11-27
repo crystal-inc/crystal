@@ -43,12 +43,46 @@ describe.each(backends)('page role (%s)', (backend, open) => {
     await doc.destroy();
   });
 
-  it('copies the role with a duplicated page and keeps the original as the library', async () => {
-    const doc = await open(`role-dup-${backend}`);
+  it('refuses every page operation on a library page beside user pages', async () => {
+    const doc = await open(`role-ops-${backend}`);
     const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
-    const copy = await doc.atomic('Duplicate page', () => doc.duplicatePage(id));
-    expect(doc.getPage(copy)!.role).toBe('library');
-    expect(doc.getLibraryPage()?.id).toBe(id);
+    const user = doc.getUserPages()[0]!.id;
+    const refused = [
+      () => doc.duplicatePage(id),
+      () => doc.renamePage(id, 'Mine'),
+      () => doc.removePage(id),
+      () => doc.removePages([user, id]),
+      () => doc.setPageCanvasBackground(id, { color: '#ff0000', pattern: 'dots' }),
+      () => doc.addPageGroup('G', 'blue', [id]),
+    ];
+    for (const operation of refused)
+      await expect(doc.atomic('Op', operation)).rejects.toThrow(/library page/);
+    await expect(doc.duplicatePageInSlices(id, { budgetMs: 8, yield: async () => {} })).rejects.toThrow(/library page/);
+    const page = doc.getPage(id)!;
+    expect([page.name, page.role, page.canvasBackground]).toEqual(['Library components', 'library', null]);
+    expect(doc.getPage(user)).toBeDefined();
+    expect(doc.getPages().filter((p) => p.role === 'library')).toHaveLength(1);
+    await doc.destroy();
+  });
+
+  it('leaves a library page where it is when pages are reordered', async () => {
+    const doc = await open(`role-order-${backend}`);
+    const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
+    const first = doc.getUserPages()[0]!.id;
+    const second = await doc.atomic('Add', () => doc.addPage('Two'));
+    const before = doc.getPage(id)!.index;
+    await doc.atomic('Reorder', () => doc.reorderPages([id, second, first]));
+    expect(doc.getUserPages().map((p) => p.id)).toEqual([second, first]);
+    expect(doc.getPage(id)!.index).toBe(before);
+    await doc.destroy();
+  });
+
+  it('treats a library page left alone as an ordinary page', async () => {
+    const doc = await open(`role-alone-${backend}`);
+    const id = await doc.atomic('Library', () => doc.ensureLibraryPage());
+    await doc.atomic('Delete', () => doc.removePage(doc.getUserPages()[0]!.id));
+    await doc.atomic('Rename', () => doc.renamePage(id, 'Mine'));
+    expect(doc.getPage(id)!.name).toBe('Mine');
     await doc.destroy();
   });
 
@@ -63,7 +97,9 @@ describe.each(backends)('page role (%s)', (backend, open) => {
           entry.kind === 'page' ? [entry.page.id] : entry.pages.map((p) => p.id),
         );
     expect(stripIds()).toEqual([userId]);
-    await doc.atomic('Group', () => doc.addPageGroup('G', 'blue', [userId, id]));
+    // An older client sees an ordinary page and may group it; the refusal is this client's.
+    const groups = (doc as unknown as { _pageGroups: { addGroup(n: string, c: string, ids: string[], pages: unknown): string } })._pageGroups;
+    await doc.atomic('Group', () => groups.addGroup('G', 'blue', [userId, id], doc.getPages()));
     expect(stripIds()).toEqual([userId]);
     expect(doc.getUserPages().map((p) => p.id)).toEqual([userId]);
     await doc.destroy();
