@@ -22,12 +22,14 @@ describe('a page role in .crystal', () => {
     expect(print(parsed.doc)).toBe(TEXT);
   });
 
-  it('refuses an unknown role strictly and drops it leniently', () => {
+  it('reads a role it does not know as an ordinary page, as a newer file may carry one', () => {
     const text = TEXT.replace('role="library"', 'role="hidden"');
-    expect(parse(text, { mode: 'strict' }).ok).toBe(false);
-    const lenient = parse(text, { mode: 'lenient' });
-    expect(lenient.doc.pages[1]).toEqual({ id: 'lib', name: 'Library components' });
-    expect(lenient.diagnostics.some((d) => d.attr === 'role')).toBe(true);
+    for (const mode of ['strict', 'lenient'] as const) {
+      const parsed = parse(text, { mode });
+      expect(parsed.ok).toBe(true);
+      expect(parsed.doc.pages[1]).toEqual({ id: 'lib', name: 'Library components' });
+      expect(parsed.diagnostics).toEqual([]);
+    }
   });
 
   it('carries the role on a page add', () => {

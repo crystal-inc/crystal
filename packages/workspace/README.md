@@ -494,7 +494,9 @@ duplicating a page copies it.
 it. `getUserPages()` is the pages a user works on, without the internal ones
 (`isInternalPage`: a library page, or the legacy `__samples__` page a removed
 feature kept hidden by name). `finalizeSourceImport` writes an IR page whose
-`meta.role` is `library` to the library page, never renamed, and maps the other
+`meta.role` is `library` to the library page (created outside history, so undoing
+the import is one step and leaves only the empty hidden page), never renamed, and
+maps the other
 IR pages onto user pages only. The role is an open page property: no schema
 change, and a client older than it shows the page as an ordinary one.
 
