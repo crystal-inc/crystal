@@ -9,10 +9,15 @@ import { inspectRawWorkspaceUpdateProtection } from '../../../src/operations/can
 import { WorkspaceTesting } from '../../../src/testing';
 
 const decodedClockBudget = vi.hoisted(() => ({ active: false, reads: 0 }));
+const pendingDecodes = vi.hoisted(() => ({ count: 0 }));
 vi.mock('yjs', async (importOriginal) => {
   const original = await importOriginal<typeof import('yjs')>();
   return {
     ...original,
+    decodeUpdateV2: (...args: Parameters<typeof original.decodeUpdateV2>) => {
+      pendingDecodes.count += 1;
+      return original.decodeUpdateV2(...args);
+    },
     decodeUpdate: (...args: Parameters<typeof original.decodeUpdate>) => {
       const result = original.decodeUpdate(...args);
       if (decodedClockBudget.active) {
@@ -457,6 +462,7 @@ describe('raw workspace update protection', () => {
       expect(inspectRawWorkspaceUpdateProtection(workspace, pastGap)).toEqual({
         ok: true,
       });
+      const beforeGap = Y.encodeStateAsUpdate(workspace.ydoc);
       Y.applyUpdate(workspace.ydoc, pastGap);
       const withPending = Y.encodeStateAsUpdate(workspace.ydoc);
 
@@ -476,22 +482,60 @@ describe('raw workspace update protection', () => {
         reopened.destroy();
       }
 
-      // Another client's ordinary edit is not held up by that pending content.
+      // Another client's ordinary edit is not held up by that pending content,
+      // and does not pay to read it.
       const peer = new Y.Doc();
       try {
-        Y.applyUpdate(peer, Y.encodeStateAsUpdate(workspace.ydoc));
+        Y.applyUpdate(peer, beforeGap);
         const baseline = Y.encodeStateVector(peer);
         peer.getMap<unknown>('pluginData').set('ordinary', 'edit');
+        pendingDecodes.count = 0;
         expect(
           inspectRawWorkspaceUpdateProtection(
             workspace,
             Y.encodeStateAsUpdate(peer, baseline),
           ),
         ).toEqual({ ok: true });
+        expect(pendingDecodes.count).toBe(0);
       } finally {
         peer.destroy();
       }
     } finally {
+      writer.destroy();
+      await workspace.destroy();
+    }
+  });
+
+  it('judges a pending struct that reaches past an update struct starting at the same clock', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'raw-update-clock-gap-overlap',
+    });
+    const writer = new Y.Doc();
+    writer.clientID = 4243;
+    const rival = new Y.Doc();
+    rival.clientID = 4243;
+    try {
+      writer.getMap<unknown>('pluginData').set('filler', 'value');
+      const afterFiller = Y.encodeStateVector(writer);
+      // One struct, clocks 1–3, of sequence content in a root.
+      writer.getArray<unknown>('images').insert(0, ['a', 'b', 'c']);
+      Y.applyUpdate(workspace.ydoc, Y.encodeStateAsUpdate(writer, afterFiller));
+
+      // The same client fills the gap with a one-clock struct at clock 1.
+      rival.getMap<unknown>('pluginData').set('filler', 'value');
+      rival.getMap<unknown>('pluginData').set('short', 'value');
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          Y.encodeStateAsUpdate(rival),
+        ),
+      ).toEqual({
+        ok: false,
+        code: 'INCOMPATIBLE_WORKSPACE_ROOT',
+        protectedRoots: [],
+      });
+    } finally {
+      rival.destroy();
       writer.destroy();
       await workspace.destroy();
     }

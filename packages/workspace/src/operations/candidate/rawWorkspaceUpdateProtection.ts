@@ -111,30 +111,65 @@ interface DecodedUpdateRoots {
 function pendingStructsOf(
   doc: Y.Doc,
   clients: ReadonlySet<number>,
+  maxPendingBytes: number,
 ): readonly Y.AbstractStruct[] {
   const pending = doc.store.pendingStructs;
   if (!pending) return [];
+  // Only an update from a client whose history the pending structs wait on
+  // can integrate them; every other update leaves them pending, unread.
+  if (![...pending.missing.keys()].some((clientId) => clients.has(clientId)))
+    return [];
+  if (pending.update.byteLength > maxPendingBytes)
+    throw new Error('pending workspace structs exceed inspection bound');
   // Yjs keeps the pending structs as a v2-encoded update.
   return Y.decodeUpdateV2(pending.update).structs.filter((struct) =>
     clients.has(struct.id.client),
   );
 }
 
-/** Both clock-sorted lists of one client as one, the update's entry winning a shared clock. */
-function mergeByClock<Entry extends { id: Y.ID }>(
+/**
+ * Both clock-sorted lists of each client as one. Nothing is dropped: where the
+ * update and a pending struct cover the same clocks, Yjs integrates whichever
+ * reaches further, so both are judged.
+ */
+function concatByClock<Entry extends { id: Y.ID }>(
   primary: ReadonlyMap<number, readonly Entry[]>,
   secondary: ReadonlyMap<number, readonly Entry[]>,
 ): ReadonlyMap<number, readonly Entry[]> {
   if (secondary.size === 0) return primary;
   const merged = new Map<number, readonly Entry[]>(primary);
   secondary.forEach((entries, clientId) => {
-    const own = primary.get(clientId) ?? [];
-    const clocks = new Set(own.map((entry) => entry.id.clock));
     merged.set(
       clientId,
-      [...own, ...entries.filter((entry) => !clocks.has(entry.id.clock))].sort(
+      [...(primary.get(clientId) ?? []), ...entries].sort(
         (left, right) => left.id.clock - right.id.clock,
       ),
+    );
+  });
+  return merged;
+}
+
+/**
+ * The lookup `itemAtId` binary-searches must stay disjoint: the update's items,
+ * plus the pending items that cover clocks the update does not.
+ */
+function disjointLookup(
+  primary: ReadonlyMap<number, readonly Y.Item[]>,
+  secondary: ReadonlyMap<number, readonly Y.Item[]>,
+): ReadonlyMap<number, readonly Y.Item[]> {
+  if (secondary.size === 0) return primary;
+  const merged = new Map<number, readonly Y.Item[]>(primary);
+  secondary.forEach((entries, clientId) => {
+    const own = primary.get(clientId) ?? [];
+    const covered = mergedClockIntervals(own);
+    const outside = entries.filter((entry) => {
+      const start = entry.id.clock;
+      const end = structEnd(entry);
+      return !covered.some(([from, to]) => start < to && end > from);
+    });
+    merged.set(
+      clientId,
+      [...own, ...outside].sort((left, right) => left.id.clock - right.id.clock),
     );
   });
   return merged;
@@ -247,6 +282,7 @@ function inspectDecodedUpdateRoots(
   doc: Y.Doc,
   rawUpdate: Uint8Array,
   maxInspections: number,
+  maxPendingBytes: number,
 ): DecodedUpdateRoots {
   const decoded = Y.decodeUpdate(rawUpdate);
   const decodedItems = decodedItemsByClient(decoded.structs);
@@ -280,7 +316,11 @@ function inspectDecodedUpdateRoots(
   // it, so those are judged with it — otherwise content refused here could
   // enter by arriving first, past a gap, and being integrated by a later
   // update that is judged on its own.
-  const pending = pendingStructsOf(doc, new Set(decodedStructs.keys()));
+  const pending = pendingStructsOf(
+    doc,
+    new Set(decodedStructs.keys()),
+    maxPendingBytes,
+  );
   const pendingItems = decodedItemsByClient(pending);
   const pendingCount = [...pendingItems.values()].reduce(
     (count, items) => count + items.length,
@@ -288,11 +328,11 @@ function inspectDecodedUpdateRoots(
   );
   if (itemCount + pendingCount > maxInspections)
     throw new Error('raw workspace update exceeds inspection bound');
-  const integrating = mergeByClock(
+  const integrating = concatByClock(
     decodedStructs,
     decodedStructsByClient(pending),
   );
-  const resolvableItems = mergeByClock(decodedItems, pendingItems);
+  const resolvableItems = disjointLookup(decodedItems, pendingItems);
   integrating.forEach((structs, clientId) => {
     let next = Y.getState(doc.store, clientId);
     for (const struct of structs) {
@@ -442,6 +482,7 @@ export function inspectUpdateAgainstAuthority(
       authority,
       rawUpdate,
       maxStructInspections(maxUpdateBytes),
+      maxUpdateBytes,
     );
   } catch {
     return refuse('INVALID_WORKSPACE_UPDATE');
