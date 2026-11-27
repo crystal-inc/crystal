@@ -5,7 +5,7 @@
 // into `generated/deltaLayoutV2.ts`; this is the SEPARATE, hand-mirrored
 // mapping of the function's RETURN VALUE, which isn't part of that schema).
 //
-// Source of truth: `packages/render-core/src/scene/apply_delta_v2.rs`'s
+// Source of truth: `packages/render-core/src/scene/apply_delta_v2/error.rs`'s
 // `DeltaError` enum (`code()` / `name()`). Keep this file in lockstep by hand
 // if that enum ever grows a new variant — append at the next negative number,
 // never renumber an existing one (the Rust doc comment carries the same rule).

@@ -1,5 +1,5 @@
 /**
- * Explicit lower-layer evidence for CRY-260.
+ * Explicit lower-layer evidence for the auto-layout conformance suite.
  *
  * Every key is a normative ID. There is deliberately no prefix, family or
  * numeric-range fallback: adding an ID requires choosing its concrete test
@@ -18,7 +18,7 @@ export type AutoLayoutDirectEvidence = readonly [
 ];
 
 export const AUTO_LAYOUT_DIRECT_EVIDENCE = {
-  // CRY-276: approved algorithmic permutations stay below the release journeys.
+  // Approved algorithmic permutations stay below the release journeys.
   'AL-CREATION-AXES': [
     'packages/client/product/__tests__/editor/core/operations/autoLayout.dom.test.tsx',
     'distributes unequal gaps through actual Auto on the $direction axis',

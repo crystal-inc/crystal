@@ -1,7 +1,7 @@
 # Tokens domain model and Properties integration
 
 Status: Implemented with the follow-up decisions recorded below
-Scope: Parent specification plus the accepted CRY-106, CRY-124, CRY-128, and CRY-133 follow-ups
+Scope: Parent specification plus its accepted follow-ups
 Context policy: This document is an implementation specification, not durable product context
 
 ## 1. Outcome
@@ -259,7 +259,7 @@ registry.
 
 ### 6.4 Initial Token type catalog
 
-The registry contains all 17 currently implemented concrete types. CRY-133
+The registry contains all 17 currently implemented concrete types. A follow-up
 removed shallow or redundant types and renamed the three composite/stroke
 entries to their final vocabulary:
 
@@ -569,7 +569,7 @@ before mutation.
 
 ### 10.5 Single Tokens surface
 
-CRY-124 was canceled and the floating advanced manager was removed. The left
+The floating advanced manager was canceled and removed. The left
 Tokens panel is the one product surface over the registry, Store commands, Set
 status behavior, compatibility contracts, and value editors.
 

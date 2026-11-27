@@ -383,7 +383,7 @@ describe('parseFrameMetrics', () => {
 
   it('tolerates a pre-residual buffer (older wasm), defaulting the new timers to 0', () => {
     // A buffer that carries everything through the retained-VRAM f64 but NOT the
-    // residual-closure block — the layout as it shipped before CRY-132.
+    // residual-closure block — the layout as it shipped before that block existed.
     const view = new DataView(
       new ArrayBuffer(FRAME_METRICS_PRE_RESIDUAL_BYTES),
     );

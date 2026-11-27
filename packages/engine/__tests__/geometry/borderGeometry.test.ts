@@ -209,7 +209,7 @@ function fillRadii(width: number, height: number, radii: readonly number[]) {
 
 describe('roundedRectContour edge budget', () => {
   it('a corner whose neighbour asks nothing takes the WHOLE edge, as the fill does', () => {
-    // CRY-127, measured: 100 wide × 300 tall, radius 100 on the top-left corner
+    // Measured: 100 wide × 300 tall, radius 100 on the top-left corner
     // only. The fill sweeps a full quarter circle across the whole top edge; the
     // border used to turn at the halfway point, 50 across, and the two visibly
     // parted company.
@@ -539,7 +539,7 @@ describe('borderRegion', () => {
   });
 
   it('a per-side border traces the same corner its fill is drawn with', () => {
-    // CRY-127's reproduction end to end: 100 × 300, radius 100 on the top-left
+    // The reproduction end to end: 100 × 300, radius 100 on the top-left
     // corner only, and a PER-SIDE stroke — which is what makes this a border
     // ring rather than an ordinary outline. The fill sweeps a quarter circle
     // across the whole top edge; the border must turn in the same place.

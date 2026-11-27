@@ -1,4 +1,4 @@
-/** Each phrase finishes the greeting ("Hi Filip, …"), so they are written lower-case. */
+/** Each phrase finishes the greeting ("Hi Maya, …"), so they are written lower-case. */
 export const GREETING_PHRASES = [
   'what are we designing today?',
   'got a screen in mind?',

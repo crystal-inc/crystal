@@ -1,4 +1,4 @@
-//! SURFACE RESIZE integration test (the "canvas nie zmienia wielkości po resize"
+//! SURFACE RESIZE integration test (the "canvas does not change size after a resize"
 //! fix). Drives a real `RenderState` over an offscreen Metal surface and proves
 //! `RenderState::resize_screen`:
 //!
