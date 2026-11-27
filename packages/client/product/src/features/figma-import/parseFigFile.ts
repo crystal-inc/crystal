@@ -293,6 +293,8 @@ export interface FigmaNodeChange {
   parentIndex?: FigmaParentIndex;
   type?: string;
   name?: string;
+  /** A canvas Figma keeps for itself (library component copies), hidden in its UI. */
+  internalOnly?: boolean;
   visible?: boolean;
   locked?: boolean;
   opacity?: number;
