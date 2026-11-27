@@ -29,8 +29,9 @@
  *
  * ## Pages
  *
- * Each IR page maps to a doc page positionally: existing pages (or the
- * `intoPages` given) are reused (the fresh-import workspace already carries a
+ * Each IR page maps to a doc page positionally: existing user pages (or the
+ * `intoPages` given) are reused; an IR page with the `library` role goes to the
+ * document's one library page instead and keeps its name. Existing pages are reused (the fresh-import workspace already carries a
  * seeded default page), and any surplus IR pages are allocated with `doc.addPage`. Page allocation happens BEFORE the
  * atomic on purpose — Yjs delivers the page-registry observer (which registers a
  * new page so `doc.getPage(id)` can see it) only AFTER the outermost transaction
@@ -141,12 +142,20 @@ export async function finalizeSourceImport(
   // Map IR pages to doc pages positionally. Allocation is OUTSIDE the atomic (see
   // the "Pages" note above — the page-registry observer only registers a new page
   // after the outermost transaction commits).
+  // A library page's content goes to the document's library page; the rest
+  // map onto the user pages in order.
   const existingPages =
-    options.intoPages ?? doc.getPages().map((page) => page.id);
+    options.intoPages ?? doc.getUserPages().map((page) => page.id);
   const pageIds: string[] = [];
-  for (let i = 0; i < ir.pages.length; i += 1) {
-    const existing = existingPages[i];
-    pageIds.push(existing ?? doc.addPage(ir.pages[i]!.meta.name));
+  let userPage = 0;
+  for (const irPage of ir.pages) {
+    if (irPage.meta.role === 'library') {
+      pageIds.push(doc.ensureLibraryPage());
+      continue;
+    }
+    const existing = existingPages[userPage];
+    userPage += 1;
+    pageIds.push(existing ?? doc.addPage(irPage.meta.name));
   }
 
   const rootIdsByPage = new Map<string, readonly string[]>();
@@ -177,7 +186,7 @@ export async function finalizeSourceImport(
           options.slices,
         );
       else insertNodeForest(mutation.scene(pageId), nodes);
-      if (options.renamePages !== false)
+      if (options.renamePages !== false && irPage.meta.role !== 'library')
         doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
     }
