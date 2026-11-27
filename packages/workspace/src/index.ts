@@ -156,6 +156,12 @@ export {
   type PageCanvasBackgroundPattern,
 } from './design-document/pageCanvasBackground';
 export {
+  isInternalPage,
+  LIBRARY_PAGE_NAME,
+  parsePageRole,
+  type PageRole,
+} from './design-document/pageRole';
+export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
   flattenPageStrip,

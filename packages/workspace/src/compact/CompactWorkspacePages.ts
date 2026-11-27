@@ -55,7 +55,12 @@ import {
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from '../design-document/pageKeys';
+import {
+  parsePageRole,
+  type PageRole,
+} from '../design-document/pageRole';
 import type { PageCanvasBackground } from '../design-document/pageCanvasBackground';
 
 const SYS_TOMBSTONE = 'sys:tombstone';
@@ -206,6 +211,7 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
     name: string,
     index?: string,
     id: string = `page-${crypto.randomUUID()}`,
+    role?: PageRole,
   ): string {
     if (this.doc.isLive('page', id))
       throw new Error(`[WorkspacePages] page "${id}" already exists`);
@@ -218,6 +224,7 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
         index: index ?? indexAfter(this.lastPageIndex()),
       },
     };
+    if (role) props[PAGE_ROLE] = role;
     this.doc.transact(this.host, () => this.createOrRevive('page', id, props));
     return id;
   }
@@ -324,6 +331,8 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
     const background = doc.get('page', id, PAGE_CANVAS_BACKGROUND);
     if (background !== undefined)
       pageProps[PAGE_CANVAS_BACKGROUND] = background;
+    const role = parsePageRole(doc.get('page', id, PAGE_ROLE));
+    if (role) pageProps[PAGE_ROLE] = role;
     if (order.length === 0) pageProps[PAGE_EMPTY_CANVAS_INTRO_PENDING] = true;
     doc.transact(this.host, () => {
       doc.create('page', newPageId, pageProps);

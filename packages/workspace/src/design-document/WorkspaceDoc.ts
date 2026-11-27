@@ -103,6 +103,11 @@ import {
   WorkspacePage,
 } from './WorkspacePage';
 import { createYjsRevision } from './yjsRevision';
+import {
+  isInternalPage,
+  LIBRARY_PAGE_NAME,
+  type PageRole,
+} from './pageRole';
 import { WorkspacePages, type WorkspacePageRegistry } from './WorkspacePages';
 import {
   WorkspacePageGroups,
@@ -674,6 +679,11 @@ export class WorkspaceDoc {
   private readonly orderedPagesCache = this.cacheScope.slot<
     readonly WorkspacePage[] | null
   >(null);
+  /** `getUserPages` of the page list it was derived from (cleared with the scope). */
+  private readonly userPagesCache = this.cacheScope.slot<{
+    readonly source: readonly WorkspacePage[];
+    readonly pages: readonly WorkspacePage[];
+  } | null>(null);
   private stripCacheCleanup: Array<() => void> = [];
   private undoDiagnosticsCleanup: (() => void) | null = null;
   private historyRecorderCleanup: (() => void) | null = null;
@@ -1700,6 +1710,29 @@ export class WorkspaceDoc {
     return this.orderedPagesCache.current;
   }
 
+  /** The pages a user works on: every page but the document's internal ones. */
+  getUserPages(): readonly WorkspacePage[] {
+    const pages = this.getPages();
+    const cached = this.userPagesCache.current;
+    if (cached?.source === pages) return cached.pages;
+    const userPages = pages.filter((page) => !isInternalPage(page));
+    this.userPagesCache.current = { source: pages, pages: userPages };
+    return userPages;
+  }
+
+  /** The document's library page, the first in page order when a merge left several. */
+  getLibraryPage(): WorkspacePage | undefined {
+    return this.getPages().find((page) => page.role === 'library');
+  }
+
+  /** The library page's id, adding it (after every page, in no group) when there is none. */
+  ensureLibraryPage(): string {
+    return (
+      this.getLibraryPage()?.id ??
+      this.addPage(LIBRARY_PAGE_NAME, { role: 'library' })
+    );
+  }
+
   /** Registry order is only an input to strip composition, never visible order. */
   private registryPages(): readonly WorkspacePage[] {
     return this._pages.getPages();
@@ -1744,11 +1777,15 @@ export class WorkspaceDoc {
       : this.nodePageIndex.lookup(id).length > 0;
   }
 
-  addPage(name: string, options: { readonly id?: string } = {}): string {
+  addPage(
+    name: string,
+    options: { readonly id?: string; readonly role?: PageRole } = {},
+  ): string {
     return this._pages.addPage(
       name,
       indexAfter(lastRootIndex(this.registryPages(), this.getPageGroups())),
       options.id,
+      options.role,
     );
   }
 
