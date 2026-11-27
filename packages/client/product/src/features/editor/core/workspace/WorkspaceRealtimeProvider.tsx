@@ -782,6 +782,9 @@ export async function openHostedWorkspaceResource(
             ? (input, receipt) =>
                 sync.acknowledgeRealtimeUpdate!(document, input, receipt)
             : undefined,
+          discardRealtimeUpdate: sync?.discardRealtimeUpdate
+            ? (input) => sync.discardRealtimeUpdate!(document, input)
+            : undefined,
           enqueueLargeUpdate: sync?.enqueueDocumentUpdate
             ? (input) => sync.enqueueDocumentUpdate!(document, input)
             : sync?.enqueueLargeUpdate,

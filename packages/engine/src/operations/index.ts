@@ -37,8 +37,12 @@ export { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
   prepareDuplicateForest,
+  prepareDuplicateForestSteps,
   PreparedDuplicateForest,
   type DuplicateForestFailure,
+  type DuplicateForestWriter,
+  type DuplicateForestWriteStart,
+  type PrepareDuplicateForestResult,
   type DuplicateForestPlacement,
   type DuplicateForestRoot,
   type DuplicateRootPlacement,

@@ -314,6 +314,7 @@ export function mountAgentCanvasPresentation(
             clipId: 'breathe',
             elapsedMs: now - frame.start,
             placement: agentCanvasWorldPlacement(frame.quad),
+            followNodeId: id,
             ...(sceneMotion.rendererGrows(id) && { growthNodeId: id }),
             tints,
             reducedMotion: reduced(),
@@ -329,6 +330,8 @@ export function mountAgentCanvasPresentation(
           placement: agentCanvasWorldPlacement(
             hasMotion ? effect.to : effect.displayed,
           ),
+          // Measured against this node's box: a drag of it carries the effect.
+          followNodeId: effect.id,
           ...(sceneMotion.rendererGrows(effect.id) && { growthNodeId: effect.id }),
           ...(hasMotion && {
             placementTransition: {

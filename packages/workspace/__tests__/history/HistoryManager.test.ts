@@ -10,6 +10,7 @@ import {
   UNRESOLVED,
   entityPathKey,
   type EntityInstance,
+  type HistoryBatch,
   type HistoryEntityPath,
   type HistoryStep,
   type HistoryTarget,
@@ -150,14 +151,18 @@ function setup(now = { value: 1000 }, limit?: number) {
     retentions.push(state);
     return { release: () => (state.released += 1) };
   };
+  /** Origins routed elsewhere (a held action's writes). */
+  const routes = new Map<object, (batch: HistoryBatch) => void>();
   const store = new MemoryStore((origin, steps) => {
     if (steps.length === 0) return;
-    if (origin === remote) manager.recordForeign({ origin, steps });
+    const route = routes.get(origin);
+    if (route) route({ origin, steps, retention: retention() });
+    else if (origin === remote) manager.recordForeign({ origin, steps });
     else if (origin === manager.origin)
       manager.recordHistory({ origin, steps, retention: retention() });
     else manager.recordTracked({ origin, steps, retention: retention() });
   });
-  return { manager, store, now, retentions };
+  return { manager, store, now, retentions, routes };
 }
 
 const user = { kind: 'local' };
@@ -186,7 +191,7 @@ describe('HistoryManager (store-agnostic)', () => {
     store.write(user, () => store.create(node, { width: 100, height: 80 }));
     manager.stopCapturing();
     const resize = { kind: 'local', label: 'Resize' };
-    const scope = manager.beginScope('Resize', resize);
+    const scope = manager.beginScope('Resize', resize, [user]);
     store.write(resize, () => store.set(node, 'width', 240));
     now.value += 1_000;
     store.write(resize, () => store.set(node, 'height', 120));
@@ -196,6 +201,163 @@ describe('HistoryManager (store-agnostic)', () => {
     expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([100, 80]);
     manager.redo(store);
     expect([store.get(node, 'width'), store.get(node, 'height')]).toEqual([240, 120]);
+  });
+
+  it('keeps an atomic action one entry when its host-origin writes outlast the capture window', () => {
+    const { manager, store, now } = setup();
+    store.write(user, () => store.create(node, { x: 1, y: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    // The graph writes under the document's own origin, not the action's.
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'y', 2));
+    // A writer with a label of its own keeps an entry of its own.
+    now.value += 2_000;
+    store.write({ kind: 'agent', label: 'Agent edit' }, () => store.set(node, 'z', 2));
+    manager.commitScope(scope);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
+      undefined,
+      'Duplicate page',
+      'Agent edit',
+    ]);
+    manager.undo(store);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 1, ABSENT]);
+  });
+
+  it("keeps another tracked writer (typing) out of a long action's entry", () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, y: 1, t: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    // The action's first write is the document's, after an await.
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 2_000;
+    store.write(typing, () => store.set(node, 't', 2));
+    now.value += 2_000;
+    store.write(user, () => store.set(node, 'y', 2));
+    manager.commitScope(scope);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
+      undefined,
+      'Duplicate page',
+      undefined,
+    ]);
+    // The typing is its own step; the action stays one.
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 1]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([1, 1, 1]);
+  });
+
+  it("keeps typing inside the capture window out of a long action's entry", () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, y: 1, t: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 't', 2));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'y', 2));
+    now.value += 100;
+    // Typing keeps coalescing with its own previous keystroke.
+    store.write(typing, () => store.set(node, 't', 3));
+    manager.commitScope(scope);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([
+      undefined,
+      'Duplicate page',
+      undefined,
+    ]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 1]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([1, 1, 1]);
+    manager.redo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 1]);
+    manager.redo(store);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([2, 2, 3]);
+  });
+
+  it("rolls a failed action back without taking another writer's entries", () => {
+    const { manager, store, now, retentions } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 1, t: 1 }));
+    manager.stopCapturing();
+    const popped: unknown[] = [];
+    manager.on('popped', (event) => popped.push(event.entry.label));
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    store.write(user, () => store.set(node, 'k', 2));
+    now.value += 100;
+    store.write(typing, () => {
+      store.set(node, 't', 2);
+      store.set(node, 'k', 5);
+    });
+    now.value += 100;
+    // The action writes over the typed value afterwards.
+    store.write(user, () => store.set(node, 'k', 3));
+    manager.rollbackScope(scope, store);
+    // The action is gone; the typing and its value survive.
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([1, 5, 2]);
+    expect(popped).toEqual(['Duplicate page']);
+    expect(manager.undoEntries().map((entry) => entry.label)).toEqual([undefined, undefined]);
+    manager.undo(store);
+    expect([store.get(node, 'k'), store.get(node, 't')]).toEqual([1, 1]);
+    // Nothing the rollback dropped is still held.
+    manager.clear();
+    expect(retentions.every((state) => state.released === 1)).toBe(true);
+  });
+
+  it('undoes an action that wrote over typing newer than its entry back past the typing', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 1, t: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => {
+      store.set(node, 'k', 5);
+      store.set(node, 't', 5);
+    });
+    now.value += 100;
+    // The action's write to k comes after the typing's, in an older entry.
+    store.write(user, () => store.set(node, 'k', 3));
+    manager.commitScope(scope);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([2, 3, 1]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([1, 1, 1]);
+    manager.redo(store);
+    manager.redo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k'), store.get(node, 't')]).toEqual([2, 3, 5]);
+  });
+
+  it('rolls an action that wrote over typing newer than its entry back to the typed value', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 1 }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 5));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'k', 3));
+    manager.rollbackScope(scope, store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 5]);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 1]);
   });
 
   it('coalesces writes inside the capture window unless capturing stopped', () => {
@@ -235,7 +397,7 @@ describe('HistoryManager (store-agnostic)', () => {
     manager.undo(store);
     expect(manager.redoDepth).toBe(1);
 
-    const scope = manager.beginScope('Failing', { label: 'Failing' });
+    const scope = manager.beginScope('Failing', { label: 'Failing' }, [user]);
     store.write(user, () => store.set(node, 'y', 1));
     manager.rollbackScope(scope, store);
     expect(store.get(node, 'y')).toBe(ABSENT);
@@ -244,7 +406,7 @@ describe('HistoryManager (store-agnostic)', () => {
     manager.redo(store);
     expect(store.get(node, 'x')).toBe(2);
 
-    const committed = manager.beginScope('Edit', { label: 'Edit' });
+    const committed = manager.beginScope('Edit', { label: 'Edit' }, [user]);
     store.write(user, () => store.set(node, 'z', 1));
     manager.commitScope(committed);
     expect(manager.redoDepth).toBe(0);
@@ -255,7 +417,7 @@ describe('HistoryManager (store-agnostic)', () => {
     const { manager, store } = setup();
     const origin = { label: 'Enter editing' };
     let editing: string | null = null;
-    const scope = manager.beginScope('Enter editing', origin);
+    const scope = manager.beginScope('Enter editing', origin, [user]);
     editing = 'a';
     manager.recordLocalEffect({ apply: () => (editing = 'a'), revert: () => (editing = null) }, user);
     let amended = 0;
@@ -293,7 +455,7 @@ describe('HistoryManager (store-agnostic)', () => {
     const page = ['pages', 'p'];
     const own = ['pages', 'p', 'own'];
     const theirs = ['pages', 'p', 'theirs'];
-    const scope = manager.beginScope('Add page', { label: 'Add page' });
+    const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
     store.write(user, () => store.create(page, { name: 'Local' }));
     store.write(user, () => store.create(own, { x: 1 }));
     store.write(user, () => store.set(page, 'name', 'Renamed'));
@@ -309,7 +471,7 @@ describe('HistoryManager (store-agnostic)', () => {
   it('removes what a rolled-back action created when the peer content is gone again', () => {
     const { manager, store } = setup();
     const page = ['pages', 'p'];
-    const scope = manager.beginScope('Add page', { label: 'Add page' });
+    const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
     store.write(user, () => store.create(page, { name: 'Local' }));
     store.transact(remote, () => store.set(page, 'remote', 1));
     store.transact(remote, () => store.set(page, 'remote', ABSENT));
@@ -322,12 +484,90 @@ describe('HistoryManager (store-agnostic)', () => {
     store.write(user, () => store.create(node, { name: 'Saved' }));
     manager.stopCapturing();
     now.value += 10;
-    const scope = manager.beginScope('Rename', { label: 'Rename' });
+    const scope = manager.beginScope('Rename', { label: 'Rename' }, [user]);
     store.write(user, () => store.set(node, 'name', 'First'));
     store.transact(remote, () => store.set(node, 'name', 'Remote'));
     store.write(user, () => store.set(node, 'name', 'Second'));
     manager.rollbackScope(scope, store);
     expect(store.get(node, 'name')).toBe('Remote');
+  });
+
+  it('drops the detached redo when a rolled-back action leaves another writer above it', () => {
+    const { manager, store, now, retentions } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, t: 1 }));
+    manager.stopCapturing();
+    now.value += 10;
+    store.write(user, () => store.set(node, 'x', 2));
+    manager.undo(store);
+    expect(manager.redoDepth).toBe(1);
+    const scope = manager.beginScope('Failing', { label: 'Failing' }, [user]);
+    store.write(user, () => store.set(node, 'y', 1));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 't', 2));
+    manager.rollbackScope(scope, store);
+    // Redo would replay x over a state the typing changed since.
+    expect(manager.redoDepth).toBe(0);
+    expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 't')]).toEqual([1, ABSENT, 2]);
+    manager.clear();
+    expect(retentions.every((state) => state.released === 1)).toBe(true);
+  });
+
+  it("undoes typing coalesced over an action's write back to the action's value", () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 'v0' }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 't1'));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'k', 'a2'));
+    now.value += 100;
+    // The same keystroke run writes k again, over the action's value.
+    store.write(typing, () => store.set(node, 'k', 't2'));
+    manager.commitScope(scope);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([2, 'a2']);
+    manager.undo(store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 'v0']);
+  });
+
+  it('rolls an action back under typing coalesced over its write', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { x: 1, k: 'v0' }));
+    manager.stopCapturing();
+    const action = { kind: 'local', label: 'Duplicate page' };
+    const scope = manager.beginScope('Duplicate page', action, [user]);
+    store.write(user, () => store.set(node, 'x', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 't1'));
+    now.value += 100;
+    store.write(user, () => store.set(node, 'k', 'a2'));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 't2'));
+    manager.rollbackScope(scope, store);
+    expect([store.get(node, 'x'), store.get(node, 'k')]).toEqual([1, 't2']);
+    manager.undo(store);
+    expect(store.get(node, 'k')).toBe('v0');
+  });
+
+  it('forgets rollback values once the action commits', () => {
+    const { manager, store, now } = setup();
+    const typing = { kind: 'prosemirror' };
+    store.write(user, () => store.create(node, { k: 1 }));
+    manager.stopCapturing();
+    const scope = manager.beginScope('Edit', { label: 'Edit' }, [user]);
+    store.write(user, () => store.set(node, 'k', 2));
+    now.value += 100;
+    store.write(typing, () => store.set(node, 'k', 3));
+    const [entry] = [...scope.entries];
+    expect(entry!.rollbackBefore?.size).toBe(1);
+    manager.commitScope(scope);
+    expect(entry!.rollbackBefore).toBeUndefined();
   });
 
   it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
@@ -353,5 +593,133 @@ describe('HistoryManager (store-agnostic)', () => {
     manager.clear();
     expect(retentions.every((r) => r.released === 1)).toBe(true);
     expect(manager.retainedCount).toBe(0);
+  });
+  describe('held actions', () => {
+    const importing = { kind: 'local', label: 'Import' };
+    const held = (manager: HistoryManager, routes: Map<object, (batch: HistoryBatch) => void>) => {
+      const action = manager.holdAction(importing);
+      routes.set(importing, (batch) => action.record(batch));
+      return action;
+    };
+
+    it('lands as one new entry on top, after the entries made meanwhile', () => {
+      const { manager, store, routes } = setup();
+      const action = held(manager, routes);
+      store.transact(importing, () => store.create(['nodes', 'i'], { x: 0 }));
+      store.write(user, () => store.create(node, { k: 1 }));
+      store.transact(importing, () => store.set(['nodes', 'i'], 'x', 1));
+      expect(manager.undoDepth).toBe(1);
+      expect(action.commit()).toBe(true);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual([undefined, 'Import']);
+      manager.undo(store);
+      expect(store.get(['nodes', 'i'], 'x')).toBe(UNRESOLVED);
+      expect(store.get(node, 'k')).toBe(1);
+      manager.redo(store);
+      expect(store.get(['nodes', 'i'], 'x')).toBe(1);
+    });
+
+    it('leaves both stacks alone until it lands, then drops redo like any action', () => {
+      const { manager, store, routes } = setup();
+      store.write(user, () => store.create(node, { k: 1 }));
+      const action = held(manager, routes);
+      manager.undo(store);
+      store.transact(importing, () => store.create(['nodes', 'i']));
+      expect([manager.undoDepth, manager.redoDepth]).toEqual([0, 1]);
+      manager.redo(store);
+      manager.undo(store);
+      expect(action.commit()).toBe(true);
+      expect([manager.undoDepth, manager.redoDepth]).toEqual([1, 0]);
+    });
+
+    it('is not coalesced with a write right after it lands', () => {
+      const { manager, store, routes } = setup();
+      const action = held(manager, routes);
+      store.transact(importing, () => store.create(['nodes', 'i']));
+      action.commit();
+      store.write(user, () => store.create(node));
+      expect(manager.undoDepth).toBe(2);
+    });
+
+    it('adds no entry when nothing was written, and releases a discarded hold', () => {
+      const { manager, store, routes, retentions } = setup();
+      expect(held(manager, routes).commit()).toBe(false);
+      routes.clear();
+      const action = held(manager, routes);
+      store.transact(importing, () => store.create(['nodes', 'i']));
+      action.discard();
+      expect(manager.undoDepth).toBe(0);
+      expect(retentions.every((state) => state.released === 1)).toBe(true);
+      expect(action.commit()).toBe(false);
+    });
+
+    it("is another writer's work to an action open meanwhile, kept by its rollback", () => {
+      const { manager, store, routes } = setup();
+      const action = held(manager, routes);
+      const page = ['pages', 'p'];
+      const child = ['pages', 'p', 'c'];
+      const scope = manager.beginScope('Add page', { label: 'Add page' }, [user]);
+      store.write(user, () => store.create(page, { name: 'Local' }));
+      store.transact(importing, () => {
+        for (let index = 0; index < 1000; index += 1)
+          store.create(['pages', 'import', `n${index}`], { x: index });
+        store.create(child, { x: 1 });
+      });
+      // Only the write under the page the action created is indexed.
+      const indexed = [...scope.foreign.byPrefix.values()].reduce((sum, list) => sum + list.length, 0);
+      expect(indexed).toBe(1);
+      expect(action.commit()).toBe(true);
+      manager.rollbackScope(scope, store);
+      expect(store.get(child, 'x')).toBe(1);
+      expect(store.get(page, 'name')).toBe('Local');
+      // It landed during the action: kept, and undone on its own.
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Import']);
+      manager.undo(store);
+      expect(store.get(['pages', 'import', 'n0'], 'x')).toBe(UNRESOLVED);
+    });
+  });
+
+  describe('follow-up writes', () => {
+    const followUp = { kind: 'follow-up' };
+    const followed = () => {
+      const kit = setup();
+      kit.routes.set(followUp, (batch) => kit.manager.recordFollowUp(batch));
+      return kit;
+    };
+
+    it('join the edit they complete, so one undo takes both back', () => {
+      const { manager, store, now } = followed();
+      const other = ['nodes', 'b'];
+      store.write(user, () => {
+        store.create(node, { parent: 'page', x: 1 });
+        store.create(other);
+      });
+      manager.stopCapturing();
+      now.value += 10;
+      store.write(user, () => store.set(node, 'parent', 'frame'));
+      store.write(followUp, () => {
+        store.set(node, 'parent', 'page');
+        store.set(node, 'x', 5);
+      });
+      expect(manager.undoDepth).toBe(2);
+      manager.undo(store);
+      expect(store.get(node, 'parent')).toBe('page');
+      expect(store.get(node, 'x')).toBe(1);
+      // The edit before it stays.
+      expect(store.get(other, 'x')).toBe(ABSENT);
+      manager.redo(store);
+      expect(store.get(node, 'parent')).toBe('page');
+      expect(store.get(node, 'x')).toBe(5);
+    });
+
+    it('stay outside history when no edit made what they replace', () => {
+      const { manager, store, now, retentions } = followed();
+      store.write(user, () => store.create(node, { parent: 'page' }));
+      manager.stopCapturing();
+      now.value += 10;
+      store.write(remote, () => store.set(node, 'parent', 'frame'));
+      store.write(followUp, () => store.set(node, 'parent', 'page'));
+      expect(manager.undoEntries()[0]!.steps).toHaveLength(1);
+      expect(retentions.at(-1)!.released).toBe(1);
+    });
   });
 });

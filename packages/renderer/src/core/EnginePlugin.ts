@@ -8,7 +8,12 @@ import type {
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
 import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
+import type {
+  InstanceTreeMemo,
+  LocalScene,
+  ResolveInstanceTreeResult,
+  SceneGraphLike,
+} from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 import type {
@@ -16,6 +21,10 @@ import type {
   TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
+import type {
+  ArrivalStagingRead,
+  LandingPort,
+} from './arrivalStaging/types';
 
 export interface Disposable {
   destroy(): void;
@@ -95,6 +104,12 @@ export interface SharedEngineContext {
   textEditing: TextEditingShim | null;
   worldTransformCache: WorldTransformCache;
   /**
+   * Instance resolutions shared by the systems and the serializer of this
+   * canvas; each reuse is proven against the asking view's own reads.
+   * Absent in narrow contexts, which then resolve every time.
+   */
+  instanceTrees?: InstanceTreeMemo<ResolveInstanceTreeResult>;
+  /**
    * R-tree of node visual AABBs in world space, kept in step with the scene by
    * `SpatialIndexSystem`. Plugins query it for hit-test candidate filtering
    * (SelectionHandler / NodeDragInteraction) — O(log n + k) instead of an
@@ -124,4 +139,12 @@ export interface SharedEngineContext {
    * These derived flags do not invalidate document geometry or tokens.
    */
   lodFlags: LodFlags;
+  /**
+   * Large arrivals held off the canvas until they are revealed at once. A
+   * staged node is in the document but not yet pointable, snappable or drawn.
+   * Absent where no engine stages (tests, headless readers).
+   */
+  staging?: ArrivalStagingRead;
+  /** Writers open a landing here so a large write shows at once. */
+  landings?: LandingPort;
 }

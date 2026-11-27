@@ -3,7 +3,7 @@ import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
-import type { CrystalImporter } from '@/features/crystal-file';
+import type { NewFileImporter } from '@/features/import-jobs/ui/useNewFileImport';
 import { WorkspaceImportActions } from '../../workspace-collection/WorkspaceImportActions';
 
 interface ProjectWorkspaceActionsProps {
@@ -12,7 +12,7 @@ interface ProjectWorkspaceActionsProps {
   disabled?: boolean;
   createPending?: boolean;
   creationAction?: ReactNode;
-  crystalImport: CrystalImporter;
+  crystalImport: NewFileImporter;
   onCreate?(): void;
   onImported(workspaceId: string): void;
 }

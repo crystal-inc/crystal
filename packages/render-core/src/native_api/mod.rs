@@ -16,9 +16,11 @@ mod messages;
 pub use memory_experiment::{
     MemoryExperimentControl, MemoryExperimentError, MemoryExperimentEvidence,
 };
+mod present_clock;
 mod present_metrics;
 mod presentation;
 mod surface_reads;
+mod thread_priority;
 
 pub use crate::trace::{
     decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, FrameDemand,
@@ -416,6 +418,100 @@ mod metal_tests {
         frames: Arc<AtomicUsize>,
     }
 
+    /// Presents like `CountingTarget` and hands its warm-up gate to the test,
+    /// which plays the warm-up thread.
+    struct WarmupTarget {
+        gate: mpsc::Sender<Arc<crate::render::pipeline_warmup::WarmupGate>>,
+    }
+
+    impl FrameTarget for WarmupTarget {
+        fn start_pipeline_warmup(
+            &mut self,
+            gate: Arc<crate::render::pipeline_warmup::WarmupGate>,
+        ) -> bool {
+            self.gate.send(gate).is_ok()
+        }
+
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
+            ctx.flush_and_submit();
+            FramePresentOutcome::Presented
+        }
+    }
+
+    /// The loop feeds the warm-up gate: nothing runs before the first
+    /// presented frame, steps run once the canvas is idle, and shutting the
+    /// loop down closes the gate.
+    #[test]
+    fn the_loop_opens_the_warmup_only_after_a_presented_frame_and_closes_it() {
+        use crate::render::pipeline_warmup::{drive_steps, StepFrame, WarmupOutcome};
+        if metal::offscreen_pair(64, 64).is_none() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let (gate_tx, gate_rx) = mpsc::channel();
+        let control = Arc::new(host::RenderHostControl {
+            state: std::sync::Mutex::new(host::RenderHostControlState {
+                cancel_requested: false,
+                active_work: 0,
+                thread_alive: true,
+            }),
+            work_finished: std::sync::Condvar::new(),
+        });
+        let thread = std::thread::spawn(move || {
+            let (ctx, screen) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE).unwrap();
+            let state = RenderState::new(
+                ctx.clone(),
+                screen,
+                viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+            );
+            run_thread(
+                state,
+                ctx,
+                Box::new(WarmupTarget { gate: gate_tx }),
+                Box::new(metal::offscreen_surface),
+                16.0,
+                RenderDrivePolicy::Autonomous,
+                None,
+                rx,
+                None,
+                control,
+                #[cfg(debug_assertions)]
+                None,
+            )
+        });
+        let gate = gate_rx.recv().expect("the loop starts the warm-up");
+        let steps = Arc::new(AtomicUsize::new(0));
+        let worker = {
+            let gate = Arc::clone(&gate);
+            let steps = Arc::clone(&steps);
+            std::thread::spawn(move || {
+                drive_steps(&gate, 3, 1, |_| {
+                    steps.fetch_add(1, Ordering::SeqCst);
+                    StepFrame::Done
+                })
+            })
+        };
+        // No background, so nothing can be presented: the warm-up waits.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(steps.load(Ordering::SeqCst), 0, "no step before a presented frame");
+        tx.send(Msg::SetBackground {
+            bg_color: 0x00FA_FAFA,
+            dot_color: 0x00E0_E0E0,
+            pattern: 1,
+        })
+        .unwrap();
+        assert_eq!(worker.join().unwrap(), WarmupOutcome::Completed);
+        assert_eq!(steps.load(Ordering::SeqCst), 3);
+        assert!(!gate.is_closed());
+        tx.send(Msg::Shutdown).unwrap();
+        thread.join().unwrap();
+        assert!(gate.is_closed(), "a stopped loop closes the gate");
+    }
+
     struct BlockingFirstFrameTarget {
         started: mpsc::Sender<()>,
         release: Option<mpsc::Receiver<()>>,
@@ -569,6 +665,78 @@ mod metal_tests {
             },
         )
         .ok()
+    }
+
+    struct QosProbeTarget {
+        observes: bool,
+        qos: Arc<std::sync::atomic::AtomicU32>,
+    }
+
+    impl FrameTarget for QosProbeTarget {
+        fn observes_display(&self) -> bool {
+            self.observes
+        }
+
+        fn initialize_renderer(&mut self, _state: &mut RenderState) {
+            extern "C" {
+                fn qos_class_self() -> u32;
+            }
+            // SAFETY: reads the calling thread's own class.
+            self.qos
+                .store(unsafe { qos_class_self() }, Ordering::SeqCst);
+        }
+
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
+            ctx.flush_and_submit();
+            FramePresentOutcome::Presented
+        }
+    }
+
+    fn render_thread_qos(observes: bool) -> Option<u32> {
+        metal::offscreen_pair(64, 64)?;
+        let qos = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let probe = Arc::clone(&qos);
+        let host = RenderHost::spawn(
+            move || {
+                let (ctx, screen) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE)?;
+                Some(BuiltTarget {
+                    ctx,
+                    screen,
+                    target: Box::new(QosProbeTarget {
+                        observes,
+                        qos: probe,
+                    }),
+                    resize: Box::new(metal::offscreen_surface),
+                })
+            },
+            HostConfig {
+                viewport: viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+                budget: None,
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .ok()?;
+        drop(host);
+        Some(qos.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn only_a_host_drawing_on_screen_runs_at_user_interactive() {
+        let (Some(on_screen), Some(detached)) = (render_thread_qos(true), render_thread_qos(false))
+        else {
+            eprintln!("only_a_host_drawing_on_screen_runs_at_user_interactive: no Metal device");
+            return;
+        };
+        assert_eq!(
+            on_screen, 0x21,
+            "a host presenting to the display is user-interactive"
+        );
+        assert_ne!(detached, 0x21, "a detached host keeps the spawning default");
     }
 
     #[test]

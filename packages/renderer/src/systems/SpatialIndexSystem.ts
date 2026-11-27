@@ -8,6 +8,8 @@ import {
 } from '@repo/engine/geometry';
 import {
   getParentingConfig,
+  hasComponent,
+  type BaseNode,
   type NodeComponents,
 } from '@repo/engine/nodes';
 import {
@@ -17,6 +19,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
+import type { LandingPreparer } from '../core/arrivalStaging/types';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
 import { instanceAwareNodeBounds } from '../selection/projectSceneSelection';
@@ -85,6 +88,8 @@ export function reconcileSpatialIndex(
     getNodeRotatedVisualBounds(graph, id),
   shouldIndex: (id: string) => boolean = () => true,
   nodeTouches?: NodeTouches,
+  /** A subtree never in the index (a staged landing's): not walked. */
+  isUnindexedSubtree?: (id: string) => boolean,
 ): void {
   if (dirtyIds.has(ALL_SENTINEL)) {
     const allNodes = graph.getAllNodes();
@@ -100,7 +105,12 @@ export function reconcileSpatialIndex(
   // Cascade: a parent move shifts descendants' world AABBs with no per-child
   // dirty signal, so each descendant's bounds are re-derived from the current
   // graph — once, however many of its ancestors are dirty with it.
-  for (const id of staleSubtrees(graph, dirtyIds, nodeTouches)) {
+  for (const id of staleSubtrees(
+    graph,
+    dirtyIds,
+    nodeTouches,
+    isUnindexedSubtree,
+  )) {
     if (!graph.getNode(id)) index.remove(id);
     else if (shouldIndex(id)) index.update(id, nodeBounds(id));
     else index.remove(id);
@@ -117,7 +127,9 @@ type NodeTouches = ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
 function movesDescendants(
   touched: ReadonlySet<keyof NodeComponents> | undefined,
 ): boolean {
-  return touched === undefined || touched.size === 0 || touched.has('transform');
+  return (
+    touched === undefined || touched.size === 0 || touched.has('transform')
+  );
 }
 
 /**
@@ -128,6 +140,7 @@ function staleSubtrees(
   graph: SceneGraphLike,
   dirtyIds: Iterable<string>,
   nodeTouches?: NodeTouches,
+  isUnindexedSubtree?: (id: string) => boolean,
 ): ReadonlySet<string> {
   const stale = new Set<string>();
   const cascaded = new Set<string>();
@@ -136,6 +149,7 @@ function staleSubtrees(
     // Reached as a descendant of an earlier cascade: so is its subtree.
     if (cascaded.has(id) || !graph.getNode(id)) continue;
     if (nodeTouches && !movesDescendants(nodeTouches.get(id))) continue;
+    if (isUnindexedSubtree?.(id)) continue;
     cascaded.add(id);
     for (const desc of graph.getDescendants(id)) {
       stale.add(desc.id);
@@ -210,15 +224,194 @@ export function reconcileInsertionIndex(
   index: SpatialIndex,
   dirtyIds: ReadonlySet<string>,
   nodeTouches?: NodeTouches,
+  shouldIndex: (id: string) => boolean = () => true,
+  isUnindexedSubtree?: (id: string) => boolean,
 ): void {
   reconcileSpatialIndex(
     graph,
     index,
     dirtyIds,
     (id) => insertionIndexBounds(graph, id),
-    (id) => canBeInsertionTarget(graph, id),
+    (id) => shouldIndex(id) && canBeInsertionTarget(graph, id),
     nodeTouches,
+    isUnindexedSubtree,
   );
+}
+
+/** A landing's boxes, derived ahead of its reveal (see `prepareLanding`). */
+interface PreparedLanding {
+  readonly roots: readonly string[];
+  /** The landing's members, live: a node staged under one later joins it. */
+  readonly members: ReadonlySet<string>;
+  /** Members, parents first; a member added later is appended. */
+  readonly order: string[];
+  /** `order` as a set. */
+  readonly ordered: Set<string>;
+  cursor: number;
+  readonly bounds: Map<string, Bounds>;
+  /** `null`: not an insertion target. */
+  readonly insertion: Map<string, Bounds | null>;
+  /** The settled node each box was derived from: what a change is held to. */
+  readonly reads: Map<string, BaseNode | undefined>;
+  /** The roots' ancestors outside the landing, as read: they place it. */
+  readonly anchors: Map<string, BaseNode | undefined>;
+  /** Instances: their boxes follow sources anywhere on the page. */
+  readonly instances: Set<string>;
+  /** Boxes to derive again before the landing is ready. */
+  readonly stale: Set<string>;
+}
+
+/**
+ * Whether `after` derives the box `before` did: the same type, parent and
+ * components. A box reads no name, so a rename keeps it; a transform an
+ * overlay rebuilt with the same values does too.
+ */
+function sameBoxInputs(
+  before: BaseNode | undefined,
+  after: BaseNode | undefined,
+): boolean {
+  if (before === after) return true;
+  if (before === undefined || after === undefined) return false;
+  if (before.type !== after.type || before.parentId !== after.parentId)
+    return false;
+  const a = before.components;
+  const b = after.components;
+  const keys = Object.keys(a) as (keyof NodeComponents)[];
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) {
+    if (Object.is(a[key], b[key])) continue;
+    if (key === 'transform' && sameFields(a.transform, b.transform)) continue;
+    return false;
+  }
+  return true;
+}
+
+function sameFields<T extends object>(a: T, b: T): boolean {
+  const keys = Object.keys(a) as (keyof T)[];
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => Object.is(a[key], b[key]));
+}
+
+const NO_ANCHOR = undefined;
+
+/**
+ * Hold a prepared landing to this frame's changes: a box a change can move
+ * derives again, and false when a change moves what places the whole landing.
+ * A node staged under a member since joins its order.
+ */
+function keepPreparedLanding(
+  prepared: PreparedLanding,
+  ids: ReadonlySet<string>,
+  graph: SceneGraphLike,
+  settled: SceneGraphLike,
+): boolean {
+  for (const id of ids) {
+    if (id === ALL_SENTINEL) return false;
+    if (prepared.anchors.has(id)) {
+      const now = graph.getNode(id);
+      if (!sameBoxInputs(prepared.anchors.get(id), now)) return false;
+      prepared.anchors.set(id, now);
+      continue;
+    }
+    if (prepared.ordered.has(id)) {
+      if (!prepared.reads.has(id)) {
+        // Derived later, from what it is then.
+        if (graph.getNode(id) === undefined) return false;
+        continue;
+      }
+      const now = settled.getNode(id);
+      if (now === undefined) return false;
+      if (!sameBoxInputs(prepared.reads.get(id), now))
+        staleSubtree(prepared, graph, id);
+      else prepared.reads.set(id, now);
+      continue;
+    }
+    if (prepared.members.has(id)) {
+      if (!appendStagedSubtree(prepared, graph, id)) return false;
+    }
+    // One not derived yet is derived when the walk reaches it.
+    if (prepared.instances.size === 0 || !mayMoveInstances(graph, id))
+      continue;
+    for (const instance of prepared.instances)
+      if (prepared.bounds.has(instance)) prepared.stale.add(instance);
+  }
+  return true;
+}
+
+/** Whether a change can reach what an instance draws (set content, or a node gone). */
+function mayMoveInstances(graph: SceneGraphLike, id: string): boolean {
+  const seen = new Set<string>();
+  let node = graph.getNode(id);
+  if (node === undefined) return true;
+  while (node !== undefined && !seen.has(node.id)) {
+    if (
+      hasComponent(node, 'componentSet') ||
+      hasComponent(node, 'componentVariant')
+    )
+      return true;
+    seen.add(node.id);
+    node = node.parentId === null ? undefined : graph.getNode(node.parentId);
+  }
+  return false;
+}
+
+/**
+ * A box reads its own node and its ancestors (an instance also reads its
+ * sources, see `instances`), so a change to a derived member moves its own
+ * box and the boxes under it: those derive again, the rest stand.
+ */
+function staleSubtree(
+  prepared: PreparedLanding,
+  graph: SceneGraphLike,
+  id: string,
+): void {
+  const stack = [id];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (!prepared.ordered.has(current)) continue;
+    if (prepared.reads.has(current)) prepared.stale.add(current);
+    for (const child of graph.getChildIds(current)) stack.push(child);
+  }
+}
+
+/**
+ * A node staged under a prepared member since: append it (and whatever else
+ * new under it) to the order, parents first. False when it does not hang
+ * from the prepared order (a new root): the landing is prepared again.
+ */
+function appendStagedSubtree(
+  prepared: PreparedLanding,
+  graph: SceneGraphLike,
+  id: string,
+): boolean {
+  let top = id;
+  const seen = new Set<string>();
+  for (;;) {
+    const parentId = graph.getNode(top)?.parentId ?? null;
+    if (parentId === null || seen.has(parentId)) return false;
+    if (prepared.ordered.has(parentId)) break;
+    if (!prepared.members.has(parentId)) return false;
+    seen.add(top);
+    top = parentId;
+  }
+  const stack = [top];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const node = graph.getNode(current);
+    if (
+      node === undefined ||
+      !prepared.members.has(current) ||
+      prepared.ordered.has(current)
+    )
+      continue;
+    prepared.order.push(current);
+    prepared.ordered.add(current);
+    if (node.components.instance !== undefined)
+      prepared.instances.add(current);
+    const children = graph.getChildIds(current);
+    for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
+  }
+  return true;
 }
 
 /**
@@ -233,7 +426,35 @@ export class SpatialIndexSystem implements EngineSystem {
   readonly name = 'spatialIndex';
   private context!: SharedEngineContext;
   private unsubscribeComponents: () => void = () => {};
+  private unsubscribeStaging: () => void = () => {};
   private readonly cacheScope = createCacheScope();
+  /**
+   * Boxes of landings still staged, derived over the frames before their
+   * reveal so it inserts them instead of deriving them. Owner: this system;
+   * one entry per landing in flight; a change to a member that can move a box
+   * (`sameBoxInputs`) re-derives that member's subtree, one to what places its
+   * roots drops the entry, as does the landing ending; a node staged under a
+   * member later is appended; instances re-derive after a change inside a
+   * component set.
+   * Cleared with the scope on destroy.
+   */
+  private readonly preparedLandings = this.cacheScope.map<
+    number,
+    PreparedLanding
+  >();
+  private readonly landingPreparer: LandingPreparer = {
+    prepare: (landingId, roots, members, deadline) =>
+      this.prepareLanding(landingId, roots, members, deadline),
+    noteChanges: (ids) => {
+      if (this.preparedLandings.size === 0) return;
+      const graph = this.context.state.getGraph();
+      const settled = settledSceneGraph(graph, this.context.localScene);
+      for (const [landingId, prepared] of this.preparedLandings)
+        if (!keepPreparedLanding(prepared, ids, graph, settled))
+          this.preparedLandings.delete(landingId);
+    },
+    release: (landingId) => this.preparedLandings.delete(landingId),
+  };
   /**
    * What the indexes were last fully built from. Owner: this system, capacity
    * 1 (plus the overlay ids held at that build). A whole-scene resync over the
@@ -273,6 +494,7 @@ export class SpatialIndexSystem implements EngineSystem {
             context.getTextLayoutMetricsProvider?.(),
             MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
           ),
+          memo: context.instanceTrees,
         },
         (id) => getNodeRotatedVisualBounds(graph, id),
       ),
@@ -284,6 +506,16 @@ export class SpatialIndexSystem implements EngineSystem {
     );
     context.insertionIndexGraph = graph;
     context.insertionIndexVersion = graph.getVersion();
+    // A staged landing is not pointable; it joins the indexes when revealed.
+    const unsubscribeRevealed =
+      context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
+      (() => {});
+    const unsubscribePreparer =
+      context.staging?.addPreparer(this.landingPreparer) ?? (() => {});
+    this.unsubscribeStaging = () => {
+      unsubscribeRevealed();
+      unsubscribePreparer();
+    };
     if (isComponentIndexChangeSource(components)) {
       // Built from the committed graph alone: no overlay box is in it.
       this.recordFullBuild(graph, pageId, components, new Set());
@@ -323,6 +555,10 @@ export class SpatialIndexSystem implements EngineSystem {
           );
     // Runs after Scene Geometry, which refeeds the ids it derived this frame.
     const settled = settledSceneGraph(graph, this.context.localScene);
+    const notStaged = this.notStaged();
+    // A staged landing is a whole subtree outside both indexes until its
+    // reveal indexes it: a change to one of its nodes moves no indexed box.
+    const staged = (id: string) => !notStaged(id);
     const resync = dirty.nodes.has(ALL_SENTINEL);
     const previous = this.fullBuild.current;
     // A whole-scene resync no edit preceded since the last full build. The
@@ -350,6 +586,7 @@ export class SpatialIndexSystem implements EngineSystem {
           graph: settled,
           components,
           projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+          memo: this.context.instanceTrees,
         },
         (id) => getNodeRotatedVisualBounds(settled, id, fold?.geometry),
       );
@@ -365,14 +602,14 @@ export class SpatialIndexSystem implements EngineSystem {
           this.context.spatialIndex,
           expandComponentGeometryDirtyIds(graph, pageId, components, stale),
           bounds,
-          () => true,
+          notStaged,
         );
         reconcileFreshIndex(
           settled,
           this.context.insertionIndex,
           stale,
           (id) => insertionIndexBounds(settled, id),
-          (id) => canBeInsertionTarget(settled, id),
+          (id) => notStaged(id) && canBeInsertionTarget(settled, id),
         );
         this.recordFullBuild(graph, pageId, components, overlayIds);
       } else {
@@ -386,14 +623,17 @@ export class SpatialIndexSystem implements EngineSystem {
             dirty.nodes,
           ),
           bounds,
-          () => true,
+          notStaged,
           dirty.nodeTouches,
+          staged,
         );
         reconcileInsertionIndex(
           settled,
           this.context.insertionIndex,
           dirty.nodes,
           dirty.nodeTouches,
+          notStaged,
+          staged,
         );
         if (resync && isComponentIndexChangeSource(components))
           this.recordFullBuild(graph, pageId, components, this.overlayIds());
@@ -410,6 +650,177 @@ export class SpatialIndexSystem implements EngineSystem {
     } finally {
       fold?.abort();
     }
+  }
+
+  private notStaged(): (id: string) => boolean {
+    const staging = this.context.staging;
+    return staging ? (id) => !staging.isStaged(id) : () => true;
+  }
+
+  /** The boxes reveal will insert, derived in deadline-bounded steps. */
+  private prepareLanding(
+    landingId: number,
+    roots: readonly string[],
+    members: ReadonlySet<string>,
+    deadline: number,
+  ): boolean {
+    const graph = this.context.state.getGraph();
+    let prepared = this.preparedLandings.get(landingId);
+    if (prepared === undefined) {
+      const order: string[] = [];
+      const instances = new Set<string>();
+      const stack = [...roots].reverse();
+      while (stack.length > 0) {
+        const id = stack.pop()!;
+        const node = graph.getNode(id);
+        if (!members.has(id) || node === undefined) continue;
+        order.push(id);
+        if (node.components.instance !== undefined) instances.add(id);
+        const children = graph.getChildIds(id);
+        for (let i = children.length - 1; i >= 0; i -= 1)
+          stack.push(children[i]!);
+      }
+      const anchors = new Map<string, BaseNode | undefined>();
+      for (const root of roots) {
+        let parentId = graph.getNode(root)?.parentId ?? null;
+        while (parentId !== null && !anchors.has(parentId)) {
+          const parent = graph.getNode(parentId);
+          anchors.set(parentId, parent ?? NO_ANCHOR);
+          parentId = parent?.parentId ?? null;
+        }
+      }
+      prepared = {
+        roots,
+        members,
+        order,
+        ordered: new Set(order),
+        cursor: 0,
+        bounds: new Map(),
+        insertion: new Map(),
+        reads: new Map(),
+        anchors,
+        instances,
+        stale: new Set(),
+      };
+      this.preparedLandings.set(landingId, prepared);
+    }
+    if (prepared.cursor >= prepared.order.length && prepared.stale.size === 0)
+      return true;
+    const { settled, bounds } = this.revealBounds(graph);
+    let checks = 0;
+    const derive = (id: string): void => {
+      prepared.reads.set(id, settled.getNode(id));
+      prepared.bounds.set(id, bounds(id));
+      prepared.insertion.set(
+        id,
+        canBeInsertionTarget(settled, id)
+          ? insertionIndexBounds(settled, id)
+          : null,
+      );
+    };
+    for (const id of [...prepared.stale]) {
+      if ((++checks & 15) === 0 && performance.now() >= deadline) return false;
+      prepared.stale.delete(id);
+      derive(id);
+    }
+    while (prepared.cursor < prepared.order.length) {
+      if ((++checks & 15) === 0 && performance.now() >= deadline) return false;
+      derive(prepared.order[prepared.cursor++]!);
+    }
+    return true;
+  }
+
+  /** The box derivations `indexRevealed` uses, over the current scene. */
+  private revealBounds(graph: SceneGraphLike) {
+    const settled = settledSceneGraph(graph, this.context.localScene);
+    const textProjection = createInstanceTextLayoutProjection(
+      this.context.getTextLayoutMetricsProvider?.(),
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    );
+    const bounds = instanceAwareNodeBounds(
+      {
+        pageId: this.context.state.getActivePageId(),
+        graph: settled,
+        components: this.context.state.getComponentIndex(),
+        projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+        memo: this.context.instanceTrees,
+      },
+      (id) => getNodeRotatedVisualBounds(settled, id),
+    );
+    return { settled, bounds };
+  }
+
+  /** A prepared landing whose boxes all stand: inserted one by one. */
+  private insertPrepared(rootIds: readonly string[]): boolean {
+    const graph = this.context.state.getGraph();
+    for (const [landingId, prepared] of this.preparedLandings) {
+      if (!rootIds.every((id) => prepared.roots.includes(id))) continue;
+      this.preparedLandings.delete(landingId);
+      if (
+        prepared.cursor < prepared.order.length ||
+        prepared.stale.size > 0 ||
+        [...prepared.anchors].some(
+          ([id, node]) => !sameBoxInputs(node, graph.getNode(id)),
+        )
+      )
+        return false;
+      const boxes: [string, Bounds][] = [];
+      const targets: [string, Bounds][] = [];
+      for (const id of prepared.order) {
+        if (graph.getNode(id) === undefined) continue;
+        boxes.push([id, prepared.bounds.get(id)!]);
+        const insertion = prepared.insertion.get(id) ?? null;
+        if (insertion === null) this.context.insertionIndex.remove(id);
+        else targets.push([id, insertion]);
+      }
+      this.context.spatialIndex.insertMany(boxes);
+      this.context.insertionIndex.insertMany(targets);
+      return true;
+    }
+    return false;
+  }
+
+  /** A landing just revealed: its subtrees join both indexes now. */
+  private indexRevealed(rootIds: readonly string[]): void {
+    if (this.insertPrepared(rootIds)) {
+      this.fullBuild.current = null;
+      return;
+    }
+    const graph = this.context.state.getGraph();
+    const pageId = this.context.state.getActivePageId();
+    const components = this.context.state.getComponentIndex();
+    const settled = settledSceneGraph(graph, this.context.localScene);
+    const notStaged = this.notStaged();
+    const textProjection = createInstanceTextLayoutProjection(
+      this.context.getTextLayoutMetricsProvider?.(),
+      MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+    );
+    const bounds = instanceAwareNodeBounds(
+      {
+        pageId,
+        graph: settled,
+        components,
+        projectLayoutNode: instanceLayoutNodeProjector(textProjection),
+        memo: this.context.instanceTrees,
+      },
+      (id) => getNodeRotatedVisualBounds(settled, id),
+    );
+    const roots = new Set(rootIds.filter((id) => graph.getNode(id)));
+    this.fullBuild.current = null;
+    reconcileFreshIndex(
+      settled,
+      this.context.spatialIndex,
+      roots,
+      bounds,
+      notStaged,
+    );
+    reconcileFreshIndex(
+      settled,
+      this.context.insertionIndex,
+      roots,
+      (id) => insertionIndexBounds(settled, id),
+      (id) => notStaged(id) && canBeInsertionTarget(settled, id),
+    );
   }
 
   /** Every id an overlay overrides: a superset of what derived geometry settles. */
@@ -442,6 +853,8 @@ export class SpatialIndexSystem implements EngineSystem {
   destroy(): void {
     this.unsubscribeComponents();
     this.unsubscribeComponents = () => {};
+    this.unsubscribeStaging();
+    this.unsubscribeStaging = () => {};
     this.cacheScope.dispose();
     this.context?.spatialIndex.clear();
     this.context?.insertionIndex.clear();

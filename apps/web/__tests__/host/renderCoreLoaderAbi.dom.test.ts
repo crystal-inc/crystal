@@ -80,6 +80,7 @@ function fakeModule(
     _register_animation_clip: vi.fn(),
     _supports_animation_instance_transitions: vi.fn(() => 1),
     _supports_frame_growth: vi.fn(() => 1),
+    _supports_animation_follow: vi.fn(() => 1),
     _needs_animation_frame: vi.fn(() => 0),
     _register_asset_rgba: vi.fn(),
     _unregister_asset: vi.fn(),
@@ -632,12 +633,21 @@ describe('animation resource ABI', () => {
     expect(loaded.supportsFrameGrowth).toBe(false);
     loaded.teardown();
   });
+  it('draws followed instances at their sent quad with an older decoder', async () => {
+    const fake = fakeModule();
+    Reflect.deleteProperty(fake.module, '_supports_animation_follow');
+    const loaded = await load(fake, canvasWith(context()).canvas);
+    expect(loaded.supportsFrameGrowth).toBe(true);
+    expect(loaded.supportsAnimationFollow).toBe(false);
+    loaded.teardown();
+  });
   it('copies animation bytes, invokes the export and releases heap memory', async () => {
     const fake = fakeModule();
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
     expect(loaded.supportsAnimationInstanceTransitions).toBe(true);
     expect(loaded.supportsFrameGrowth).toBe(true);
+    expect(loaded.supportsAnimationFollow).toBe(true);
     loaded.registerAnimationClip(7, new Uint8Array([1, 2, 3]));
     expect(fake.module._register_animation_clip).toHaveBeenCalledWith(
       7,

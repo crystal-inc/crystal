@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { LastingToast } from '@repo/ui-kit/feedback/LastingToast';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 import type { DocumentSyncStatus } from './documentSync/documentSyncRuntime';
 import type { WorkspaceEditAuthority } from './workspaceEditAuthority';
@@ -40,25 +41,31 @@ export function WorkspacePermissionStatus({
           ? 'View only. You can select, inspect and navigate this file.'
           : null);
   if (!syncError && !showRetry && !permissionMessage) return null;
+  const message = [syncError, permissionMessage]
+    .filter((part): part is string => part !== null)
+    .join(' ');
+  const retry = showRetry
+    ? {
+        text: retrying ? 'Checking access…' : 'Check access and retry sync',
+        variant: 'link' as const,
+        action: () => {
+          if (!retrying)
+            sync?.retryWorkspace?.(documentId).catch(() => undefined);
+          return false;
+        },
+      }
+    : undefined;
   return (
-    <aside
-      role='status'
-      className='fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md border border-border bg-bg px-4 py-2 text-label text-foreground shadow-sm'
-    >
-      {syncError ? <p>{syncError}</p> : null}
-      {showRetry ? (
-        <button
-          type='button'
-          disabled={retrying}
-          className='underline focus-visible:outline focus-visible:outline-2'
-          onClick={() => {
-            void sync?.retryWorkspace?.(documentId).catch(() => undefined);
-          }}
-        >
-          {retrying ? 'Checking access…' : 'Check access and retry sync'}
-        </button>
-      ) : null}
-      {permissionMessage}
-    </aside>
+    <LastingToast
+      key={`${message}|${retry?.text ?? ''}`}
+      id={`workspace-status:${documentId}`}
+      message={message || 'Sync stopped.'}
+      options={{
+        placement: 'canvas',
+        severity: syncError ? 'error' : 'info',
+        busy: retrying,
+        ...(retry ? { button: retry } : {}),
+      }}
+    />
   );
 }

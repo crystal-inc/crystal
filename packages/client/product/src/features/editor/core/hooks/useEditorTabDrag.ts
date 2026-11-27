@@ -192,7 +192,7 @@ export function useEditorTabDrag() {
     ) {
       const pageId = tab.resource.pageId;
       const ids = doc
-        .getPages()
+        .getUserPages()
         .map((page) => page.id)
         .filter((value) => value !== pageId);
       const before =

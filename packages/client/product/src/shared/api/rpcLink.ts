@@ -8,6 +8,7 @@ import {
   createAuthorizedFetch,
   type SendRequest,
 } from '@/features/auth/authorizedFetch';
+import { takeRawResponseBody } from './rawResponseBody';
 
 /**
  * The transport for an AUTHENTICATED host: every call goes through the session's authorized
@@ -28,7 +29,8 @@ export function createAuthenticatedRpcLink(
   });
   return new RPCLink({
     url: input.url,
-    fetch: (request, init) => authorizedFetch(request, init),
+    fetch: async (request, init, options) =>
+      takeRawResponseBody(await authorizedFetch(request, init), options),
   });
 }
 

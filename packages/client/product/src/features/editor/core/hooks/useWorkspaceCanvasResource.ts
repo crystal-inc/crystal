@@ -9,7 +9,7 @@ export function useWorkspaceCanvasResource(request: WorkspaceCanvasRequest) {
     () =>
       request.pageId ??
       request.viewState.getPageId() ??
-      document.getPages()[0]?.id ??
+      document.getUserPages()[0]?.id ??
       null,
   );
   const saved = request.viewState.saved;
@@ -18,7 +18,7 @@ export function useWorkspaceCanvasResource(request: WorkspaceCanvasRequest) {
     () =>
       pageId
         ? (document.getPage(pageId) ?? null)
-        : (document.getPages()[0] ?? null),
+        : (document.getUserPages()[0] ?? null),
   );
   const [resource, setResource] = useState({ page, generation: 0 });
   if (pageId === null && page) setPageId(page.id);

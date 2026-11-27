@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openBenchWorkspace } from '@/features/editor/bench/workspaces/openBenchWorkspace';
-import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
+import { createWorkspaceFromCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import {
   createFakeWorkspaceCatalog,
   fakeUserId,
 } from '../../../features/workspace-catalog/_fakeCatalog';
 
 vi.mock('@/features/crystal-file/importCrystalFile', () => ({
-  importCrystalFile: vi.fn(),
+  createWorkspaceFromCrystalFile: vi.fn(),
 }));
-const imported = vi.mocked(importCrystalFile);
+const imported = vi.mocked(createWorkspaceFromCrystalFile);
 afterEach(() => vi.resetAllMocks());
 function fixture() {
   const fake = createFakeWorkspaceCatalog();
@@ -41,7 +41,7 @@ describe('open a prepared benchmark workspace', () => {
   it('publishes a ready pointer only after the normal import completes', async () => {
     const f = fixture();
     let complete!: (
-      value: Awaited<ReturnType<typeof importCrystalFile>>,
+      value: Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>>,
     ) => void;
     imported.mockImplementation(
       () =>

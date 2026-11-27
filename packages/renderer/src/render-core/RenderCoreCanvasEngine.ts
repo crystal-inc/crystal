@@ -178,6 +178,17 @@ export const LIVE_FRAME_BUDGET_MS = 10;
 /** The least a live frame renders, so pending tiles always advance. */
 export const MIN_RENDER_SLICE_MS = 2;
 
+/** The node ids a flushed frame hands the serializer: no sentinel, no font-only ids. */
+function serializedNodeIds(dirty: DirtyFlags): ReadonlySet<string> {
+  return dirty.nodes.has(ALL_NODES_SENTINEL) || dirty.fontOnlyNodes?.size
+    ? new Set(
+        [...dirty.nodes].filter(
+          (id) => id !== ALL_NODES_SENTINEL && !dirty.fontOnlyNodes?.has(id),
+        ),
+      )
+    : dirty.nodes;
+}
+
 /** What the timesliced render may spend after `elapsedMs` of this frame's work. */
 export function liveRenderBudgetMs(elapsedMs: number): number {
   return Math.max(MIN_RENDER_SLICE_MS, LIVE_FRAME_BUDGET_MS - elapsedMs);
@@ -190,6 +201,9 @@ export function liveRenderBudgetMs(elapsedMs: number): number {
  * within this many drives is itself a finding (the method reports `drained=false`).
  */
 const SETTLE_MAX_FRAMES = 240;
+
+/** A drive that hands the serializer no graph changes of its own. */
+const EMPTY_IDS: ReadonlySet<string> = new Set();
 
 /**
  * Render-on-demand engine shell that drives `@repo/render-core` (Skia/Rust/WASM)
@@ -214,6 +228,10 @@ export class RenderCoreCanvasEngine {
   }
   get sceneReveal() {
     return this.graphBinding.sceneReveal;
+  }
+  /** Large arrivals processed hidden and revealed at once (`LandingPort`). */
+  get landings() {
+    return this.graphBinding.landings;
   }
   get containerLabels() {
     return this.graphBinding.containerLabels;
@@ -327,9 +345,10 @@ export class RenderCoreCanvasEngine {
       page === this.context?.state.getActivePageId();
     try {
       if (!core?.awaitPresentedScene || !current()) return false;
-      if (!(await this.settleToFullApplied()) || !current()) return false;
+      const present = () => this.settlePresented(SETTLE_MAX_FRAMES);
+      if (!(await this.settleApplied(present)) || !current()) return false;
       await this.graphBinding.awaitPendingResourcePushes();
-      if (!(await this.settleToFullApplied()) || !current()) return false;
+      if (!(await this.settleApplied(present)) || !current()) return false;
       const receipt = await core.awaitPresentedScene(signal);
       return receipt !== null && current();
     } finally {
@@ -428,6 +447,9 @@ export class RenderCoreCanvasEngine {
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
     resolveAssetBytes: (key) => this.assetByteResolver?.(key) ?? null,
+    isGeometrySettled: (ids) =>
+      this.geometrySystem()?.hasDeferredWorkFor(ids) !== true,
+    stagedGeometry: () => this.geometrySystem()?.stagedGeometry ?? null,
   });
   private readonly frameDriver = new RenderCoreFrameDriver({
     isDestroyed: () => this.destroyed,
@@ -611,6 +633,8 @@ export class RenderCoreCanvasEngine {
     });
     // Keep the concrete shim reference the driver tears down in `destroy`.
     this.textEditing = this.context.textEditing;
+    this.context.staging = this.graphBinding.staging;
+    this.context.landings = this.graphBinding.landings;
 
     const ctx = this.context;
 
@@ -790,9 +814,7 @@ export class RenderCoreCanvasEngine {
     // shim re-pointed). Rebind the serializer/bridge to the new graph + arm a
     // bulk re-seed BEFORE the dirty poll, so the DirtyTracker's own `'__all__'`
     // on the new graph lands against a fresh, correctly-bound serializer.
-    const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
-    const graphChanged = this.graphBinding.ensureGraph(liveGraph);
-    if (graphChanged) this.firstFramePending = true;
+    const graphChanged = this.bindLiveGraph();
     const tGraphBound = mark();
 
     // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
@@ -806,7 +828,8 @@ export class RenderCoreCanvasEngine {
       this.dirtyTracker.poll();
     }
     const tPolled = mark();
-    const dirty = this.dirtyTracker.flush();
+    // Large arrivals are staged here, where every consumer learns what changed.
+    const dirty = this.graphBinding.admitArrivals(this.dirtyTracker.flush());
     const tFlushed = mark();
 
     const shouldRun = this.frameDriver.shouldRun(
@@ -840,11 +863,7 @@ export class RenderCoreCanvasEngine {
     // so it never relies on this path.) A `markAll()` with no graph edit yields
     // an empty incremental, which is correct — nothing in the committed scene
     // changed, only LOD/derived state the systems already recomputed.
-    const changedNodeIds =
-      dirty.nodes.has(ALL_NODES_SENTINEL) || dirty.fontOnlyNodes?.size
-        ? new Set([...dirty.nodes].filter((id) =>
-            id !== ALL_NODES_SENTINEL && !dirty.fontOnlyNodes?.has(id)))
-        : dirty.nodes;
+    const changedNodeIds = serializedNodeIds(dirty);
 
     // Push delta → viewport → chrome → presence → background → render. Factored
     // into `pushAndRender` so the deterministic `settleToFull` capture affordance
@@ -1225,18 +1244,41 @@ export class RenderCoreCanvasEngine {
    *          (a scene that can't drain in `maxFrames` is itself a finding).
    */
   public settleToFull(maxFrames: number = SETTLE_MAX_FRAMES): boolean {
+    return this.settle(maxFrames, () => this.graphBinding.completeLandings());
+  }
+
+  /** `settleToFull`, completing the landings `completeLandings` brings in. */
+  private settle(maxFrames: number, completeLandings: () => void): boolean {
     if (!this.core || !this.graphBinding.isReady() || !this.context)
       return false;
     // A lost context can never paint — report not-drained without spinning.
     if (this.core.isContextLost()) return false;
+    const geometry = this.geometrySystem();
+    const drive = () => this.driveSettle(maxFrames, completeLandings);
+    return geometry ? geometry.settleOwedText(drive) : drive();
+  }
+
+  private driveSettle(
+    maxFrames: number,
+    completeLandings: () => void,
+  ): boolean {
+    if (!this.core) return false;
 
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {
-      // A settled frame shows the whole page: finish a page still streaming in.
+      // A settled frame shows the whole page: staged arrivals reach the systems
+      // before the wire, then a page still streaming in is finished.
+      this.bindLiveGraph();
+      completeLandings();
+      const pass = this.settleSystemsPass();
       this.graphBinding.completeSceneStream();
-      const { code } = this.pushAndRender(now);
+      const { code } = this.pushAndRender(now, pass?.changed, pass?.dirty);
       now += RENDER_BUDGET_MS;
-      if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
+      if (
+        code === RENDER_FULL &&
+        !this.graphBinding.hasDeferredScene() &&
+        !this.owesGeometry()
+      )
         return true;
       // A negative (uninit) code can never become Full by re-driving — bail.
       if (code < 0) return false;
@@ -1245,16 +1287,74 @@ export class RenderCoreCanvasEngine {
   }
 
   /**
+   * Drain what the live loop has pushed, for a presentation receipt: it
+   * projects, admits, lands and measures nothing of its own.
+   */
+  private settlePresented(maxFrames: number): boolean {
+    if (!this.core || !this.graphBinding.isReady() || !this.context)
+      return false;
+    if (this.core.isContextLost()) return false;
+    let now = performance.now();
+    for (let i = 0; i < maxFrames; i++) {
+      this.graphBinding.completeSceneStream();
+      const { code } = this.pushAndRender(now, EMPTY_IDS);
+      now += RENDER_BUDGET_MS;
+      if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
+        return true;
+      if (code < 0) return false;
+    }
+    return false;
+  }
+
+  /** Whether projection still owes text it will measure on later frames. */
+  private owesGeometry(): boolean {
+    if (this.context?.state.canProjectDerivedGeometry?.() === false)
+      return false;
+    return this.geometrySystem()?.hasDeferredWork() === true;
+  }
+
+  /** Bind the active page's graph (and the LocalScene); true on a switch. */
+  private bindLiveGraph(): boolean {
+    if (!this.context) return false;
+    const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
+    const graphChanged = this.graphBinding.ensureGraph(liveGraph);
+    if (graphChanged) this.firstFramePending = true;
+    return graphChanged;
+  }
+
+  /**
+   * A live frame's dirty pass for `settleToFull`: poll, flush and run the
+   * systems, so what is pushed carries projected geometry. Only an open
+   * scope's claims are staged; a landing its writer holds stays apart.
+   */
+  private settleSystemsPass(): {
+    changed: ReadonlySet<string>;
+    dirty: DirtyFlags;
+  } | null {
+    const tracker = this.dirtyTracker;
+    if (!tracker || !this.context) return null;
+    tracker.poll();
+    const dirty = this.graphBinding.admitArrivals(tracker.flush(), 'claimed');
+    if (!dirty.isEmpty) this.systems.update(dirty);
+    return { changed: serializedNodeIds(dirty), dirty };
+  }
+
+  /**
    * Drain the visible frame and wait for every native `applyDeltas` IPC
    * acknowledgement produced by that drain. A late rejection arms a bulk;
    * drive once more so success means the acknowledged host state matches the
    * current scene rather than merely accepting the optimistic TS frame.
    */
-  public async settleToFullApplied(
+  public settleToFullApplied(
     maxFrames: number = SETTLE_MAX_FRAMES,
   ): Promise<boolean> {
+    return this.settleApplied(() => this.settleToFull(maxFrames));
+  }
+
+  /** Run `drive`, then wait for the native acknowledgement of what it pushed. */
+  private async settleApplied(drive: () => boolean): Promise<boolean> {
     for (let pass = 0; pass < 3; pass += 1) {
-      const drained = this.settleToFull(maxFrames);
+      const drained = drive();
       await this.graphBinding.awaitPendingDeltaApplications();
       if (this.destroyed || this.reloadRequired) return false;
       if (this.graphBinding.hasPendingBulk()) continue;
@@ -1389,7 +1489,13 @@ export class RenderCoreCanvasEngine {
     const core = this.core;
     if (!core) return null;
     if (this.exportChannel) return this.exportChannel;
-    const idResolver = (id: string) => this.graphBinding.resolvedExportNode(id);
+    const idResolver = (id: string) => {
+      // Only the node's own landing settles here; prepare settles the rest.
+      if (this.graphBinding.hasCompletableLandingHolding(id))
+        this.settle(1, () => this.graphBinding.completeLandingHolding(id));
+      else this.graphBinding.completeSceneStream();
+      return this.graphBinding.resolvedExportNode(id);
+    };
     if (core.rasterExport) {
       this.exportChannel = createRenderCoreExportChannel(
         core.rasterExport,
@@ -1579,6 +1685,7 @@ export class RenderCoreCanvasEngine {
       this.plugins.clear();
       this.context.keyboard.destroy();
       this.context.worldTransformCache.dispose();
+      this.context.instanceTrees?.dispose();
     }
 
     this.graphBinding.destroy();

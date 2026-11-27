@@ -1,80 +1,54 @@
-import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
-import { PenpotImportError } from './PenpotImportError';
-import type { ImportWarning } from '@repo/engine/import';
+/**
+ * Import a `.penpot` archive into a brand-new workspace through the shared
+ * import path (`convertedFileImport`): the file is created and opened at once,
+ * and the archive is read in the background and written in while the file
+ * shows its loading surface. A file over the size limit is refused before any
+ * file exists; anything else that fails keeps the file, with a retry.
+ */
 import type { GeometryProjectionEnvironment } from '@repo/renderer/geometry-projection';
-import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
 import {
-  SourceImportValidationError,
-  finalizeSourceImport,
-} from '@repo/workspace/operations';
-import {
-  registerImportedWorkspace,
-  type RegisterImportedWorkspaceOptions,
-  type CommittedWorkspace,
-} from '@/features/workspace-catalog';
+  importIntoNewFile,
+  type ImportIntoNewFileDeps,
+  type NewFileImportResult,
+} from '@/features/import-jobs/core/importIntoNewFile';
+import { convertedFileImport } from '@/features/import-jobs/core/convertedFileImport';
+import { PenpotImportError } from './PenpotImportError';
 import { convertPenpotFileToSourceIR } from './convertToSourceIR';
 import { createPenpotImportGeometryEnvironment } from './createGeometryEnvironment';
-import { parsePenpotFile } from './parsePenpotFile';
+import { parsePenpotFileInBackground } from './background/parsePenpotFileInBackground';
+import { assertPenpotInputSize } from './parsePenpotFile';
 
-export interface PenpotImportResult {
-  committed?: CommittedWorkspace;
-  readonly workspaceId: string;
-  readonly warnings: readonly ImportWarning[];
-  readonly dispose: () => void;
-}
-
-export interface ImportPenpotFileOptions {
-  beforeRegister?: () => void | Promise<void>;
-  hosted?: RegisterImportedWorkspaceOptions['hosted'];
-  assertCurrent?: () => void;
-  readonly catalog: WorkspaceCatalog;
-  readonly location: WorkspaceLocation;
+export type PenpotImportResult = NewFileImportResult;
+export interface ImportPenpotFileOptions extends ImportIntoNewFileDeps {
   readonly environment?: GeometryProjectionEnvironment;
-  readonly generateId?: () => string;
-  readonly now?: () => number;
 }
 
-export async function importPenpotFile(
+export function importPenpotFile(
   file: File,
   options: ImportPenpotFileOptions,
 ): Promise<PenpotImportResult> {
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  const parsed = await parsePenpotFile(file);
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  const ir = convertPenpotFileToSourceIR(
-    parsed,
-    options.environment ?? createPenpotImportGeometryEnvironment(),
+  return importIntoNewFile(
+    convertedFileImport({
+      source: 'penpot',
+      workspaceName: file.name.replace(/\.penpot$/i, ''),
+      admit: () => assertPenpotInputSize(file.size),
+      // The archive is read in the background; the conversion measures text
+      // with a DOM canvas, so it runs here.
+      convert: async (signal) => {
+        const parsed = await parsePenpotFileInBackground(file, { signal });
+        signal.throwIfAborted();
+        return convertPenpotFileToSourceIR(
+          parsed,
+          options.environment ?? createPenpotImportGeometryEnvironment(),
+        );
+      },
+      label: 'Import Penpot file',
+      isImportError: (error) => error instanceof PenpotImportError,
+      invalidDesign: (error) =>
+        new PenpotImportError('invalid-design', error.message, {
+          cause: error,
+        }),
+    }),
+    options,
   );
-  const archiveName = file.name.replace(/\.penpot$/i, '');
-  const workspaceName =
-    parsed.files.length === 1
-      ? parsed.files[0]!.name || archiveName
-      : archiveName;
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  await options.beforeRegister?.();
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
-    ...options,
-    workspaceName,
-    populate: async (doc) => {
-      try {
-        await finalizeSourceImport(doc, ir, { label: 'Import Penpot file' });
-      } catch (error) {
-        if (error instanceof SourceImportValidationError)
-          throw new PenpotImportError('invalid-design', error.message, {
-            cause: error,
-          });
-        throw error;
-      }
-    },
-  });
-  observeImportWarnings(
-    'penpot',
-    ir.warnings.map((w) => ({ kind: w.feature })),
-  );
-  return { workspaceId, warnings: [...ir.warnings], dispose, committed };
 }

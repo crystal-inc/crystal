@@ -1,6 +1,7 @@
 import type { WritableCrystalWorkspace } from './CrystalWorkspace';
 import {
   canAcceptChildInGraph,
+  hasComponent,
   createStandaloneTextFragment,
   type BaseNode,
   type NodeComponents,
@@ -16,6 +17,7 @@ import {
   reconcileValueSources,
   type ValueSourceResolutionSnapshot,
 } from '@repo/workspace';
+import { writeInSlices, type SliceWriter, type WriteSlices } from '@repo/workspace/operations';
 import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
 import { writeScopeAllows, type TokenSetWriteGrant, type TokenWriteScope } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
@@ -60,6 +62,12 @@ export interface ApplyResult {
 export interface ApplyOptions {
   readonly label: string;
   readonly authority?: ApplyAuthority;
+  /**
+   * Write the ops in slices that yield between them, so a large patch never
+   * holds the thread. Still one action (one undo step, one update out), with
+   * the same document and result as an unsliced apply.
+   */
+  readonly slices?: WriteSlices;
 }
 
 const COLLECTION_KEYS = new Set<keyof NodeComponents>(['fills', 'strokes', 'effects']);
@@ -145,6 +153,8 @@ class Writer {
 
   private readonly workspace: WritableCrystalWorkspace;
   private readonly authority: ApplyAuthority;
+  /** Library pages a patch added that this document already had, to the one it keeps. */
+  private readonly pageAliases = new Map<string, string>();
   private readonly nodePages: (id: string) => readonly string[];
 
   constructor(workspace: WritableCrystalWorkspace, authority: ApplyAuthority) {
@@ -157,8 +167,13 @@ class Writer {
     this.rejected.push(id === undefined ? { op, reason, message } : { op, id, reason, message });
   }
 
+  /** A page a patch names, through the alias an added library page took. */
+  pageOf(pageId: string) {
+    return this.workspace.getPage(this.pageAliases.get(pageId) ?? pageId);
+  }
+
   graphOf(pageId: string): SceneGraphLike | undefined {
-    return this.workspace.getPage(pageId)?.sceneGraph;
+    return this.pageOf(pageId)?.sceneGraph;
   }
 
   /** The first page (in page order) whose graph holds `id`, as this transaction sees it. */
@@ -190,6 +205,40 @@ class Writer {
       // Ambiguous paths are existing content too; an additive grant must never overwrite them.
       hasToken: (setId, path) => store.getTokenAtPath(setId, path).kind !== 'Missing',
     };
+  }
+
+  /**
+   * One op's unexpected engine throw is that op's rejection, never the whole patch's:
+   * an escaping error would roll the entire atomic back. (A throw part-way through an
+   * op can leave that op's earlier writes in place — Yjs has no nested rollback — so
+   * each op validates before it writes, and this guard is the backstop.)
+   */
+  dispatchGuarded(op: CrystalPatchOp): void {
+    try {
+      this.dispatch(op);
+    } catch (error) {
+      this.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
+    }
+  }
+
+  /**
+   * The page graph whose transaction `op` may share with its neighbours. Adding a
+   * node and rewriting one's attributes or text read and write only that page, so
+   * a run of them is one transaction. Every other op keeps a transaction of its
+   * own: a page op registers its page only when it commits, a token op is read
+   * back through the store's published state, and a move, removal or reorder may
+   * reach across pages or rewrite a whole sibling chain.
+   */
+  batchGraphOf(op: CrystalPatchOp): SceneGraphLike | undefined {
+    switch (op.op) {
+      case 'add':
+        return this.graphOf(op.node.pageId);
+      case 'set':
+      case 'text':
+        return this.locate(op.id)?.graph;
+      default:
+        return undefined;
+    }
   }
 
   dispatch(op: CrystalPatchOp): void {
@@ -266,6 +315,7 @@ class Writer {
     const built = baseNodeFromCrystalNode(node);
     if (built.diagnostics.length) return rejectAdd('invalid-attrs', built.diagnostics.map((d) => d.message).join('; '));
     if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return rejectAdd('cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`);
+    if (node.parentId === null && this.refusesLibraryRoot(node.pageId, built.node)) return rejectAdd('not-allowed', 'an agent may place only component sets at the root of a library page');
     try {
       graph.addNode(built.node, node.parentId, Math.max(0, op.index));
     } catch (error) {
@@ -309,6 +359,9 @@ class Writer {
       }
       const child = graph.getChildren(op.id).find((c) => !canAcceptChildInGraph(graph, candidate, c));
       if (child) return this.reject(op, 'cannot-accept-child', `"${op.id}" cannot contain its child "${child.id}" after this change`, op.id);
+      if (node.parentId === null && this.refusesLibraryRoot(found.pageId, candidate)) {
+        return this.reject(op, 'not-allowed', 'an agent may place only component sets at the root of a library page', op.id);
+      }
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
     for (const key of dirty) {
@@ -354,6 +407,7 @@ class Writer {
       return this.reject(op, 'missing-parent', `cannot move "${op.id}" into its own subtree`, op.id);
     }
     if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
+    if (op.parentId === null && this.refusesLibraryRoot(op.pageId, found.node)) return this.reject(op, 'not-allowed', 'an agent may place only component sets at the root of a library page', op.id);
     const index = Math.max(0, op.index);
     if (target === found.graph) {
       try {
@@ -395,11 +449,28 @@ class Writer {
     this.applied += 1;
   }
 
+  /** An agent's content would be invisible on a library page; only component sets belong at its root. */
+  private refusesLibraryRoot(pageId: string, node: BaseNode): boolean {
+    return (
+      this.authority.kind === 'agent' &&
+      this.pageOf(pageId)?.role === 'library' &&
+      !hasComponent(node, 'componentSet')
+    );
+  }
+
   page(op: Extract<CrystalPatchOp, { op: 'page' }>): void {
     if (op.action === 'add') {
       if (this.workspace.getPage(op.id)) return this.reject(op, 'id-collision', `page "${op.id}" already exists`, op.id);
+      if (op.role && this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'an agent may not add a library page', op.id);
+      // A document keeps one library page: an added one's content goes to it.
+      const library = op.role === 'library' ? this.workspace.getPages().find((page) => page.role === 'library') : undefined;
+      if (library) {
+        this.pageAliases.set(op.id, library.id);
+        this.applied += 1;
+        return;
+      }
       const others = this.workspace.getPages().map((page) => page.id);
-      this.workspace.addPage(op.name, { id: op.id });
+      this.workspace.addPage(op.name, { id: op.id, ...(op.role ? { role: op.role } : {}) });
       // `addPage` always appends; an earlier index is a reorder of the visible page list.
       const at = Math.max(0, Math.min(op.index, others.length));
       if (at < others.length) this.workspace.reorderPages([...others.slice(0, at), op.id, ...others.slice(at)]);
@@ -633,6 +704,34 @@ class Writer {
   }
 }
 
+/**
+ * Writes `patch` in order, as many ops per slice as `more()` allows. A run of
+ * ops that {@link Writer.batchGraphOf} places on one page shares one
+ * transaction, so a large import publishes once per slice, not once per node.
+ */
+function patchSliceWriter(writer: Writer, patch: CrystalPatch): SliceWriter {
+  let next = 0;
+  return (more) => {
+    while (next < patch.length) {
+      const graph = writer.batchGraphOf(patch[next]!);
+      if (!graph) {
+        writer.dispatchGuarded(patch[next++]!);
+        if (!more()) break;
+        continue;
+      }
+      let go = true;
+      graph.batchUpdate(() => {
+        do {
+          writer.dispatchGuarded(patch[next++]!);
+          go = more();
+        } while (go && next < patch.length && writer.batchGraphOf(patch[next]!) === graph);
+      });
+      if (!go) break;
+    }
+    return next < patch.length;
+  };
+}
+
 export async function applyPatch(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
   const sourceNodes: { pageId: string; nodeId: string }[] = [];
@@ -643,22 +742,14 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
       index.refreshNode(pageId, nodeId, workspace.getPage(pageId)?.sceneGraph);
   };
   try {
-    await workspace.atomic(options.label, () => {
-      const before: ValueSourceResolutionSnapshot | null = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes')
+    let before: ValueSourceResolutionSnapshot | null = null;
+    const begin = () => {
+      before = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes')
         ? captureValueSourceResolutions(workspace)
         : null;
       writer.prepareTokenSetRenames(patch);
-      for (const op of patch) {
-        // One op's unexpected engine throw is that op's rejection, never the whole patch's:
-        // an escaping error would roll the entire atomic back. (A throw part-way through an
-        // op can leave that op's earlier writes in place — Yjs has no nested rollback — so
-        // each op validates before it writes, and this guard is the backstop.)
-        try {
-          writer.dispatch(op);
-        } catch (error) {
-          writer.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
-        }
-      }
+    };
+    const finish = () => {
       // A local theme or reparent changes the context inherited by the subtree, not only its owner.
       // Resolve those consumers through the same canonical source pipeline as UI edits.
       for (const rootId of writer.tokenScopeRoots) {
@@ -687,7 +778,25 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
         else if (consumers.length)
           reconcileValueSources(workspace, { kind: 'consumers', consumers });
       }
-    });
+    };
+    const writeSlice = patchSliceWriter(writer, patch);
+    const { slices } = options;
+    await workspace.atomic(
+      options.label,
+      slices
+        ? async () => {
+            begin();
+            await writeInSlices(slices, writeSlice);
+            // Resolving what the patch wrote takes a turn of its own.
+            await slices.yield();
+            finish();
+          }
+        : () => {
+            begin();
+            writeSlice(() => true);
+            finish();
+          },
+    );
   } catch (error) {
     // A rejected authored binding is repairable input only after the whole write
     // is known to be rolled back. Storage/rollback failures remain exceptions.

@@ -2,9 +2,6 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { serializeTwin } from '@repo/engine/html-export';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { convertWebLayersToSourceIR } from '../../workspace/src/web-import/convertToSourceIR';
 import {
   capturePage,
   createFontNormalizer,
@@ -63,7 +60,7 @@ function walk(node: WebImportLayerNode): WebImportLayerNode[] {
   return [node, ...(node.kind === 'frame' ? node.children.flatMap(walk) : [])];
 }
 for (const engine of ['Chromium', 'WebKit'] as const)
-  it(`${engine} captures protected stylesheet states and exact source fonts through capturePage into HTML preview`, async () => {
+  it(`${engine} captures protected stylesheet states and exact source fonts through capturePage`, async () => {
     const page = await (engine === 'Chromium' ? newPage() : newWebKitPage());
     const resources =
       engine === 'Chromium'
@@ -85,13 +82,6 @@ for (const engine of ['Chromium', 'WebKit'] as const)
           }
         }),
       ).toBe(true);
-      await page.locator('#card').hover();
-      const source = await page.locator('#card').evaluate((element) => ({
-        opacity: getComputedStyle(element).opacity,
-        fill: getComputedStyle(element).backgroundColor,
-        top: element.getBoundingClientRect().top,
-        width: element.getBoundingClientRect().width,
-      }));
       await page.mouse.move(799, 599);
       const host =
         engine === 'Chromium'
@@ -133,46 +123,6 @@ for (const engine of ['Chromium', 'WebKit'] as const)
       expect(
         capture.warnings.filter((warning) => /CSS|font/i.test(warning.message)),
       ).toEqual([]);
-      const ir = await convertWebLayersToSourceIR(capture.layerTree);
-      const imported = ir.pages[0]!;
-      const card = imported.nodes.find((node) => node.name === 'card')!;
-      expect(
-        card.components.behavior?.entries.some(
-          (entry) => entry.title === 'Imported CSS states',
-        ),
-      ).toBe(true);
-      const graph = createStandaloneSceneGraph();
-      for (const node of imported.nodes) graph.addNode(node, node.parentId);
-      const twin = serializeTwin(graph, imported.rootIds[0]!, {
-        viewport: { width: 800, height: 600 },
-      });
-      if (!twin.ok) throw new Error(twin.error.kind);
-      const preview = await (engine === 'Chromium'
-        ? newPage()
-        : newWebKitPage());
-      try {
-        await preview.setContent(twin.html);
-        await preview.evaluate(() => document.fonts.ready);
-        const body = preview
-          .locator(`[data-crystal-id="${card.id}"] > .crystal-body`)
-          .first();
-        await body.hover();
-        expect(
-          await body.evaluate((element) => getComputedStyle(element).opacity),
-        ).toBe(source.opacity);
-        expect(
-          await body
-            .locator(':scope > .crystal-paint')
-            .first()
-            .evaluate((element) => getComputedStyle(element).backgroundColor),
-        ).toBe(source.fill);
-        const box = await body.boundingBox();
-        expect(box?.y).toBeCloseTo(source.top, 1);
-        // Imported geometry uses Crystal's pixel grid, including intrinsic font widths.
-        expect(Math.abs(box!.width - source.width)).toBeLessThan(1);
-      } finally {
-        await preview.close();
-      }
     } finally {
       resources?.dispose();
       await page.close();

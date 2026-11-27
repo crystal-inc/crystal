@@ -32,6 +32,8 @@ export interface RendererSceneRead {
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly projectLayoutNode?: ResolveInstanceTreeInput['projectLayoutNode'];
+  /** Resolutions shared with the canvas's other readers. */
+  readonly memo?: ResolveInstanceTreeInput['memo'];
 }
 
 export type SelectionEligibility<T> =

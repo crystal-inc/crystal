@@ -7,7 +7,7 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::ShapeSource;
 
 pub(in crate::render::engine) enum ResourceOccurrenceStep {
-    InspectedImage(Option<u32>),
+    InspectedImage(Option<crate::scene::paint_data::ImageRef>),
     InspectedStroke,
     InspectedText(Option<u32>),
     Complete { working_bytes: Option<usize> },
@@ -113,7 +113,7 @@ impl ResourceOccurrenceCursor {
     ) -> ResourceOccurrenceStep {
         if self.inspect_images {
             if let Some(image) = self.images.advance(&self.resources, source) {
-                return ResourceOccurrenceStep::InspectedImage(image.map(|image| image.asset_id));
+                return ResourceOccurrenceStep::InspectedImage(image.copied());
             }
             self.inspect_images = false;
         }

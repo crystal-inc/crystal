@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 
+use crate::render::pipeline_warmup::{WarmupGate, PROCESS_WARMUP};
 use crate::render::{Clock, FrameType, InstantClock, RenderState};
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 #[cfg(debug_assertions)]
@@ -666,6 +667,18 @@ fn at_rest(dirty: bool, state: &RenderState) -> bool {
     !dirty && state.settle_due_ms().is_none()
 }
 
+/// The idle pipeline warm-up may take its next step: nothing for the screen
+/// is owed now (no fresh state, animation or continuation), no export is
+/// stepping, no read is parked, and the canvas is shown.
+pub(crate) fn warmup_may_run(
+    demand: Option<FrameDemand>,
+    pending_export: bool,
+    parked_reads: bool,
+    resource_active: bool,
+) -> bool {
+    demand.is_none() && !pending_export && !parked_reads && resource_active
+}
+
 pub(crate) fn autonomous_frame(
     demand: Option<FrameDemand>,
     admit: impl FnOnce(FrameDemand) -> FrameAdmission,
@@ -797,6 +810,11 @@ impl FrameCycle for RenderFrameCycle<'_> {
 
     fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType {
         self.animated = self.state.needs_animation_frame(clock.now_ms());
+        // Animate for the moment these pixels reach the screen, not the
+        // moment rendering starts: the start varies, the display does not.
+        if let Some(lead_ms) = self.pacing.and_then(|pacing| pacing.present_lead_ms()) {
+            self.state.set_animation_present_lead_ms(lead_ms);
+        }
         self.state.render(budget_ms, clock)
     }
 
@@ -992,6 +1010,11 @@ pub(crate) fn run_thread(
         .map(AnimationPacing::new);
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
+    // First-use GPU pipeline compiles move to a warm-up of their own, fed
+    // only while this loop is idle (see `render::pipeline_warmup`).
+    let mut warmup = (render_drive == RenderDrivePolicy::Autonomous)
+        .then(|| Arc::new(WarmupGate::new()))
+        .filter(|gate| target.start_pipeline_warmup(Arc::clone(gate)));
 
     loop {
         if pacing.as_ref().is_some_and(|p| p.take_discard()) {
@@ -1057,6 +1080,23 @@ pub(crate) fn run_thread(
                 .as_ref()
                 .map_or(0, |trace| trace.runtime.control().recording_generation()),
         );
+        if PROCESS_WARMUP.completed() {
+            warmup = None;
+        }
+        if let Some(gate) = &warmup {
+            let now_ms = clock.now_ms();
+            let demand = frame_demand(
+                fresh,
+                || state.needs_animation_frame(now_ms),
+                dirty || settle_due.is_some_and(|due| now_ms >= due),
+            );
+            gate.set_idle(warmup_may_run(
+                demand,
+                export_replies.has_pending(),
+                surface_reads.has_parked(),
+                resource_active,
+            ));
+        }
         let next = match receive_strategy(
             admission.ready().is_some(),
             export_replies.has_pending(),
@@ -1080,6 +1120,11 @@ pub(crate) fn run_thread(
             },
         };
 
+        // A message or a timeout wake (settle, parked-read deadline) may render;
+        // the next pass re-opens the gate once nothing is owed.
+        if let Some(gate) = &warmup {
+            gate.set_idle(false);
+        }
         match next {
             Some(Msg::Shutdown) => break,
             Some(Msg::AnimationDisplayAvailable) => continue,
@@ -1271,6 +1316,9 @@ pub(crate) fn run_thread(
                         trace.as_mut(),
                     );
                     presentations.demand = None;
+                    if let (Some(gate), PresentAttempt::Presented(_)) = (&warmup, attempt) {
+                        gate.mark_presented();
+                    }
                     let owed = OwedWork {
                         dirty,
                         fresh,
@@ -1289,6 +1337,9 @@ pub(crate) fn run_thread(
         }
     }
 
+    if let Some(gate) = warmup {
+        gate.close();
+    }
     // Dropping pending senders resolves every outstanding ticket as HostDead.
     drop(export_replies);
     drop(surface_reads);
@@ -1908,6 +1959,14 @@ fn drain_until_full(
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
         }
+        // A frame presented before the pool answers finds its images still pending.
+        while frames < max_frames && !control_state(control).cancel_requested {
+            let left_ms = max_wall_time_ms - (clock.now_ms() - started).max(0.0);
+            let slice = Duration::from_secs_f64(left_ms.clamp(0.0, 50.0) / 1000.0);
+            if slice.is_zero() || state.wait_for_image_preparation(slice) {
+                break;
+            }
+        }
     }
 }
 
@@ -1921,6 +1980,21 @@ mod owed_work_tests {
         fresh: false,
         retry_after_missing_drawable: false,
     };
+
+    #[test]
+    fn the_pipeline_warmup_never_runs_while_the_screen_is_owed_a_frame() {
+        for demand in [
+            FrameDemand::Fresh,
+            FrameDemand::Clock,
+            FrameDemand::Continuation,
+        ] {
+            assert!(!warmup_may_run(Some(demand), false, false, true), "{demand:?}");
+        }
+        assert!(!warmup_may_run(None, true, false, true), "an export is stepping");
+        assert!(!warmup_may_run(None, false, true, true), "a read is parked");
+        assert!(!warmup_may_run(None, false, false, false), "the canvas is hidden");
+        assert!(warmup_may_run(None, false, false, true));
+    }
 
     #[test]
     fn a_deadline_crossed_before_receive_wakes_without_a_message() {

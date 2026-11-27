@@ -37,11 +37,9 @@ export function readCanvasSelectionOperation(canvas?: CanvasSession) {
     graph,
     selection: selection.selection,
     setSelection(targets: Parameters<typeof selection.setSelection>[0]) {
-      if (
-        canvas &&
-        (!canvas.binding.isCurrent() || scene.getState().graph !== graph)
-      )
-        return;
+      // Not when the user went to another page meanwhile.
+      if (canvas && !canvas.binding.isCurrent()) return;
+      if (scene.getState().graph !== graph) return;
       selection.setSelection(targets);
     },
   };

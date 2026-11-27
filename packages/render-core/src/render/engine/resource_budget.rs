@@ -57,6 +57,7 @@ impl RenderState {
             self.frame_counter,
             budget.cpu_decoded_limit_bytes(),
         );
+        self.raster_prep.set_byte_limit(budget.cpu_decoded_limit_bytes());
         // Snapshot admission, soft pressure, coverage, effects and export all
         // consume this live field. Visible working sets and active jobs remain protected.
         self.scene_reveal_region.clear();
@@ -89,6 +90,8 @@ impl RenderState {
         self.phantom_temp = None;
         self.discard_direct_paint();
         self.scene_reveal_region.clear();
+        self.reveal_hold.release();
+        self.staged_text.clear();
         self.snapshot_pool.clear();
         self.retained_text_layout.clear();
         *self.variant_bounds.get_mut() = Default::default();
@@ -98,6 +101,7 @@ impl RenderState {
         self.variant_facts.clear();
         self.instance_groups = None;
         self.pending = None;
+        self.raster_prep.clear_finished();
         let asset_ids: Vec<_> = self.assets.iter().map(|(id, _)| *id).collect();
         for id in asset_ids {
             let entry = self.assets.get_mut(&id).expect("registered asset");

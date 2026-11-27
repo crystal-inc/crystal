@@ -34,7 +34,7 @@ export function createSceneEvents(doc: WorkspaceDoc) {
   return {
     nodeAdded(filter?: NodeFilter, opts: SubscriptionOptions = {}): AsyncIterable<NodeAddedEvent> {
       return makeStream<NodeAddedEvent>(opts.signal, (push) => {
-        const page = doc.getPages()[0]!;
+        const page = doc.getUserPages()[0]!;
         // Snapshot existing ids — anything not in here is "new". subscribeAll
         // + diff against knownIds gives correct "added" semantics anywhere in
         // the tree (subscribeStructure only catches root-level adds).
@@ -64,7 +64,7 @@ export function createSceneEvents(doc: WorkspaceDoc) {
 
     nodeChanged(filter?: NodeFilter, opts: SubscriptionOptions = {}): AsyncIterable<NodeChangedEvent> {
       return makeStream<NodeChangedEvent>(opts.signal, (push) => {
-        const page = doc.getPages()[0]!;
+        const page = doc.getUserPages()[0]!;
         // subscribeAll receives ReadonlySet<string> of dirty node ids
         return page.sceneGraph.subscribeAll((dirtyIds) => {
           for (const id of dirtyIds) {
@@ -79,7 +79,7 @@ export function createSceneEvents(doc: WorkspaceDoc) {
 
     nodeRemoved(_filter?: NodeFilter, opts: SubscriptionOptions = {}): AsyncIterable<NodeRemovedEvent> {
       return makeStream<NodeRemovedEvent>(opts.signal, (push) => {
-        const page = doc.getPages()[0]!;
+        const page = doc.getUserPages()[0]!;
         return page.sceneGraph.subscribeStructure((event) => {
           for (const id of event.removed) {
             push({ kind: 'nodeRemoved', nodeId: id });

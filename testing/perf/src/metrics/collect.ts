@@ -70,6 +70,19 @@ const VIEWPORT = { width: 1200, height: 800, dpr: 1 } as const;
 
 /** Frames given to `loadScene`'s own bulk insert to settle before counters reset. */
 const SETTLE_FRAMES_AFTER_LOAD = 3;
+/** Frames a staged load may take to land before a script runs, at most. */
+const MAX_LANDING_FRAMES = 2000;
+
+/** Run frames until the loop sleeps; a loop still awake at `maxFrames` is an error. */
+export function drainToSleep(
+  loop: Pick<BootedEditor, 'pending' | 'flushFrames'>,
+  maxFrames: number,
+): void {
+  for (let i = 0; i < maxFrames && loop.pending() > 0; i += 1)
+    loop.flushFrames(1);
+  if (loop.pending() > 0)
+    throw new Error(`scene load did not settle within ${maxFrames} frames`);
+}
 
 /** The `HostCounts` fields this module reads, snapshotted before/after a step. */
 interface HostCountsSnapshot {
@@ -281,6 +294,8 @@ export async function runScenario(opts: {
       addVariantFixture(booted.doc.getPages()[0]!.sceneGraph, 1, 4);
     // Settle the load's bulk delta first so hydration cost doesn't land in phase 1.
     booted.flushFrames(SETTLE_FRAMES_AFTER_LOAD);
+    // A load large enough to land in stages finishes landing first too.
+    drainToSleep(booted, MAX_LANDING_FRAMES);
     booted.resetCounters();
     drainInteractionEventCosts();
 

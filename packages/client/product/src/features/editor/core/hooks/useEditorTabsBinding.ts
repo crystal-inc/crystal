@@ -82,6 +82,13 @@ export function useEditorTabsBinding() {
       });
       if (foreign.length) controller.close(foreign.map((tab) => tab.id));
     }
+    // Only a page a user works on becomes a tab or the active page; a saved
+    // library page (an internal one) falls back to the first user page.
+    const userPage = (id: string) =>
+      doc.getUserPages().find((page) => page.id === id);
+    const restoredActive = ports.page.getState().activePageId;
+    if (restoredActive !== null && !userPage(restoredActive))
+      ports.page.getState().setActivePageId(doc.getUserPages()[0]?.id ?? null);
     const initial = controller.getSnapshot();
     const activeTab = initial.tabs.find(
       (tab) => tab.id === initial.activeTabId,
@@ -90,7 +97,7 @@ export function useEditorTabsBinding() {
     if (
       target?.kind === 'canvas' &&
       editorTabWorkspaceKey(target) === identity.key &&
-      doc.getPage(target.pageId)
+      userPage(target.pageId)
     )
       ports.page.getState().setActivePageId(target.pageId);
     if (initial.tabs.length === 0) {
@@ -101,14 +108,14 @@ export function useEditorTabsBinding() {
       const candidate =
         reference?.origin.kind === 'local' ? undefined : legacy[doc.id];
       const ids: unknown[] | null = Array.isArray(candidate) ? candidate : null;
-      for (const page of doc.getPages()) {
+      for (const page of doc.getUserPages()) {
         if (ids === null || ids.includes(page.id))
           controller.open(
             { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
             page.name,
           );
       }
-      const active = doc.getPage(ports.page.getState().activePageId ?? '');
+      const active = userPage(ports.page.getState().activePageId ?? '');
       if (active)
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: active.id, reference },
@@ -118,7 +125,7 @@ export function useEditorTabsBinding() {
       (initial.contextWorkspaceKey ?? initial.contextWorkspaceId) !==
         identity.key ||
       (target?.kind === 'canvas' &&
-        !doc.getPage(target.pageId) &&
+        !userPage(target.pageId) &&
         !isPanelSpace(activeTab?.resource))
     ) {
       const saved = decodeCanvasViewSnapshot(
@@ -129,9 +136,9 @@ export function useEditorTabsBinding() {
         doc.id,
       );
       const page =
-        doc.getPage(saved?.pageId ?? '') ??
-        doc.getPage(ports.page.getState().activePageId ?? '') ??
-        doc.getPages()[0];
+        userPage(saved?.pageId ?? '') ??
+        userPage(ports.page.getState().activePageId ?? '') ??
+        doc.getUserPages()[0];
       if (page) {
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
@@ -141,8 +148,8 @@ export function useEditorTabsBinding() {
       }
     }
     const update = () => {
-      controller.updateWorkspace(doc.id, doc.getPages(), undefined, reference);
-      controller.ensurePages(doc.id, doc.getPages(), reference);
+      controller.updateWorkspace(doc.id, doc.getUserPages(), undefined, reference);
+      controller.ensurePages(doc.id, doc.getUserPages(), reference);
     };
     update();
     const rememberPage = (page: { id: string; name: string }) =>
@@ -158,14 +165,14 @@ export function useEditorTabsBinding() {
       (tab) => tab.id === snapshot.activeTabId,
     );
     if (selected?.resource.kind === 'canvas') {
-      const page = doc.getPage(selected.resource.pageId);
+      const page = userPage(selected.resource.pageId);
       if (page) rememberPage(page);
     }
     const releasePages = doc.subscribePages(update);
     const releaseActive = ports.page.subscribe((next, previous) => {
       if (!next.activePageId || next.activePageId === previous.activePageId)
         return;
-      const page = doc.getPage(next.activePageId);
+      const page = userPage(next.activePageId);
       // A split showing this page in Main stays the place on screen.
       const snapshot = controller.getSnapshot();
       const current = snapshot.tabs.find(

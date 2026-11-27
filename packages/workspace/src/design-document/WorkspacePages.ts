@@ -26,11 +26,14 @@ import {
   type SceneChangeSourceClassifier,
 } from '@repo/engine/scene';
 import { WorkspacePage } from './WorkspacePage';
-import { clonePageInto } from './pageClone';
+import { beginPageClone, clonePageInto } from './pageClone';
+import { writeInSlices, type WriteSlices } from '../operations/writeInSlices';
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from './pageKeys';
+import type { PageRole } from './pageRole';
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
@@ -59,7 +62,7 @@ export interface WorkspacePagesHost {
 export interface WorkspacePageRegistry {
   getPages(): readonly WorkspacePage[];
   getPage(id: string): WorkspacePage | undefined;
-  addPage(name: string, index?: string, id?: string): string;
+  addPage(name: string, index?: string, id?: string, role?: PageRole): string;
   setPageCanvasBackground(
     id: string,
     background: PageCanvasBackground | null,
@@ -72,6 +75,18 @@ export interface WorkspacePageRegistry {
     index?: string,
     groupId?: string | null,
   ): string;
+  /**
+   * `duplicatePage` written over several transactions, `slices.budgetMs` each,
+   * yielding between them. Inside one action it stays one undo step; the copy
+   * equals what `duplicatePage` writes.
+   */
+  duplicatePageInSlices(
+    id: string,
+    slices: WriteSlices,
+    newName?: string,
+    index?: string,
+    groupId?: string | null,
+  ): Promise<string>;
   subscribePageList(cb: () => void): () => void;
   bootstrapInitial(): void;
   isPageObserverAttached(): boolean;
@@ -178,6 +193,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
     name: string,
     index?: string,
     id: string = `page-${crypto.randomUUID()}`,
+    role?: PageRole,
   ): string {
     if (this.yPages.has(id))
       throw new Error(`[WorkspacePages] page "${id}" already exists`);
@@ -188,6 +204,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
       yPage.set(SYS_INDEX, index ?? indexAfter(this.lastPageIndex()));
       yPage.set(SYS_VERSION, 1);
       yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
+      if (role) yPage.set(PAGE_ROLE, role);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.yPages.set(id, yPage);
     });
@@ -272,6 +289,37 @@ export class WorkspacePages implements WorkspacePageRegistry {
         groupId,
       });
     });
+    return newPageId;
+  }
+
+  async duplicatePageInSlices(
+    id: string,
+    slices: WriteSlices,
+    newName?: string,
+    index?: string,
+    groupId: string | null = null,
+  ): Promise<string> {
+    const newPageId = `page-${crypto.randomUUID()}`;
+    let writer: ReturnType<typeof beginPageClone> = null;
+    transact(this.ydoc, this.host, () => {
+      writer = beginPageClone({
+        yPages: this.yPages,
+        sourceId: id,
+        newPageId,
+        newName,
+        index: index ?? indexAfter(this.lastPageIndex()),
+        groupId,
+      });
+    });
+    const nodes = writer as ReturnType<typeof beginPageClone>;
+    if (nodes)
+      await writeInSlices(
+        {
+          ...slices,
+          write: (slice) => transact(this.ydoc, this.host, slice),
+        },
+        (more) => nodes.writeSlice(more),
+      );
     return newPageId;
   }
 

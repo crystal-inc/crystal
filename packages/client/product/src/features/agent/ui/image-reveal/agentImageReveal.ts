@@ -147,6 +147,7 @@ export function createAgentImageReveal(
             photo.readyAt === undefined ? 'photo-loading' : 'photo-reveal',
           elapsedMs: now - (photo.readyAt ?? photo.startedAt),
           placement: agentCanvasWorldPlacement(quad),
+          followNodeId: id,
           tints: [],
           reducedMotion,
         });

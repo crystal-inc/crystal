@@ -1,4 +1,5 @@
 import {
+  BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS,
   BrowserExecutionSchema,
   BrowserInputSchema,
   type BrowserInput,
@@ -17,7 +18,10 @@ import { pageEditorSpaceAnchor } from '../workspace/usePageEditorSpaceAnchor';
 import {
   normalizeBrowserUrl,
   type BrowserSession,
+  type BrowserState,
 } from '@/platform/BrowserHost';
+import type { BrowserPagePlacement } from './placeBrowserPageOnCanvas';
+import type { BrowserTabCapturer } from '../editor-space/editorSpace';
 
 interface BrowserEditor {
   readonly tabsOwned: boolean;
@@ -45,6 +49,16 @@ export function createBrowserToolExecution(deps: {
   editor: BrowserEditor;
   create(url: string, viewId: string, paneId: string): EditorPaneContent | null;
   assertAccess(): void;
+  /** Places a page on the workspace's canvas; a `null` capturer means a fresh hidden load. */
+  placeOnCanvas?(
+    page: {
+      state: Pick<BrowserState, 'url' | 'title' | 'selection'>;
+      capturer: BrowserTabCapturer | null;
+      /** `selection` places `state.selection`; `selector` its first match; else the page. */
+      element: { kind: 'selection' } | { kind: 'selector'; selector: string } | null;
+    },
+    signal: AbortSignal,
+  ): Promise<BrowserPagePlacement>;
 }) {
   const { editor, workspaceId, workspaceKey } = deps;
   const pagePrefix = pageEditorSpaceAnchor(workspaceKey, '');
@@ -115,7 +129,11 @@ export function createBrowserToolExecution(deps: {
   ) => {
     const input = BrowserInputSchema.parse(raw);
     const bounded = AbortSignal.any([
-      AbortSignal.timeout(25_000),
+      AbortSignal.timeout(
+        input.action === 'place_on_canvas'
+          ? BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS
+          : 25_000,
+      ),
       ...(signal ? [signal] : []),
     ]);
     let target: EditorPaneContent | null = null;
@@ -140,6 +158,84 @@ export function createBrowserToolExecution(deps: {
     };
     guard();
     if (input.action === 'list') return { result: { views: tabs().map(page) } };
+    if (input.action === 'place_on_canvas') {
+      const place = deps.placeOnCanvas;
+      if (!place)
+        throw new Error(
+          'canvas-unavailable: this workspace cannot place pages on a canvas',
+        );
+      const url =
+        input.url === undefined ? undefined : normalizeBrowserUrl(input.url);
+      const shows = (tab: EditorPaneContent) => {
+        const state = tab.adapter.browser!.getSnapshot();
+        return state.url === url && !state.error;
+      };
+      // An open tab showing the address answers from its prewarmed capture.
+      const source =
+        url === undefined
+          ? tabs().find((tab) => tab.adapter.descriptor.viewId === input.viewId)
+          : (tabs().find(
+              (tab) => shows(tab) && tab.adapter.browser!.getCapturer?.(),
+            ) ?? tabs().find(shows));
+      if (url === undefined && !source)
+        throw new Error(
+          'unknown-view: browser tab does not exist in this workspace; use list',
+        );
+      const state = source?.adapter.browser!.getSnapshot();
+      if (state?.error) throw new Error(`navigation-failed: ${state.error}`);
+      const address = state?.url ?? url;
+      if (!address)
+        throw new Error(
+          'browser-unavailable: the tab shows no page; open a URL first',
+        );
+      const element = input.element;
+      let selection: BrowserState['selection'] = null;
+      if (element && 'point' in element) {
+        const session = source?.adapter.browser!.getSession();
+        if (!session?.elementAt)
+          throw new Error(
+            'element-unavailable: this tab cannot find an element at a point',
+          );
+        selection = await session.elementAt(element.point.x, element.point.y);
+        if (!selection)
+          throw new Error(
+            'element-not-found: no element at that point of the tab',
+          );
+      }
+      const placing = place(
+        {
+          state: { url: address, title: state?.title ?? '', selection },
+          capturer: source?.adapter.browser!.getCapturer?.() ?? null,
+          element: !element
+            ? null
+            : 'point' in element
+              ? { kind: 'selection' }
+              : { kind: 'selector', selector: element.selector },
+        },
+        bounded,
+      );
+      const placed = await new Promise<BrowserPagePlacement>(
+        (resolve, reject) => {
+          const abort = () => reject(bounded.reason);
+          bounded.addEventListener('abort', abort, { once: true });
+          placing
+            .then(resolve, reject)
+            .finally(() => bounded.removeEventListener('abort', abort));
+        },
+      );
+      const view = source && tabs().includes(source) ? page(source) : null;
+      return BrowserExecutionSchema.parse({
+        result: {
+          placed: {
+            url: address,
+            name: placed.name,
+            pageId: placed.pageId,
+            rootIds: placed.rootIds,
+            ...(view ? { view } : {}),
+          },
+        },
+      });
+    }
     if (
       presentation === 'background' &&
       input.action === 'open' &&

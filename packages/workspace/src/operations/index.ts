@@ -54,7 +54,17 @@ export {
   applyOpToLocalScene,
   type LocalSceneOperationContext,
 } from './applyOpToLocalScene';
-export { insertNodeForest } from './insertNodeForest';
+export {
+  insertNodeForest,
+  insertNodeForestInSlices,
+  type ForestInsertSlices,
+} from './insertNodeForest';
+export {
+  runStepsInSlices,
+  writeInSlices,
+  type SliceWriter,
+  type WriteSlices,
+} from './writeInSlices';
 export {
   planResetInstanceTargets,
   resetInstanceTargets,
@@ -68,6 +78,17 @@ export {
   removeNodesPreservingComponentInstances,
   type RemoveNodesPreservingComponentInstancesInput,
 } from './removeNodesPreservingComponentInstances';
+export {
+  addNodesOutsideHistory,
+  type NodesOutsideHistory,
+} from './addNodesOutsideHistory';
+export {
+  beginPlaceholderImport,
+  PlaceholderImportAbandoned,
+  type PlaceholderFrame,
+  type PlaceholderImport,
+  type PlaceholderWriteOptions,
+} from '../import/placeholderImport';
 export {
   finalizeSourceImport,
   SourceImportValidationError,

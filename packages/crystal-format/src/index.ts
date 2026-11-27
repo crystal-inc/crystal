@@ -44,6 +44,11 @@ export { printRichText, parseRichText, canonicalizeTextDoc, emptyTextDoc } from 
 export { type CrystalPatch, type CrystalPatchOp, opNodeId } from './diff/patch';
 export { isWithinScope, writeScopeAllows, type ParentLookup, type TokenSetWriteGrant, type TokenWriteScope } from './diff/writeScope';
 export { diff } from './diff/diff';
+export {
+  holdsOnlyPages,
+  rebaseOntoFreshDocument,
+} from './diff/rebaseOntoFreshDocument';
+export { rebaseAlongside } from './diff/rebaseAlongside';
 export { applyPatchToModel } from './diff/applyToModel';
 export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';
 export type { CrystalWorkspace, CrystalWorkspacePage, WritableCrystalWorkspace } from './scene/CrystalWorkspace';
@@ -59,7 +64,14 @@ export {
   type ApplyRejection,
 } from './scene/applyPatch';
 export { CrystalProjection } from './scene/CrystalProjection';
-export { collectAssets, restoreAssets, referencedImageKeys } from './scene/assets';
+export {
+  applyAssetRestore,
+  collectAssets,
+  planAssetRestore,
+  restoreAssets,
+  referencedImageKeys,
+  type AssetRestorePlan,
+} from './scene/assets';
 export { readWindow, type WindowOptions, type WindowResult } from './window/window';
 export {
   pack,
@@ -69,6 +81,7 @@ export {
   type CrystalBundle,
   type CrystalFontAsset,
   type CrystalManifest,
+  type UnpackFailure,
   type UnpackOptions,
 } from './container/container';
 export {

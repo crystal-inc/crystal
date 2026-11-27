@@ -88,7 +88,7 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
         break;
       case 'page':
         if (op.action === 'add') {
-          if (!draft.pages.some((p) => p.id === op.id)) draft.pages.splice(Math.max(0, Math.min(op.index, draft.pages.length)), 0, { id: op.id, name: op.name });
+          if (!draft.pages.some((p) => p.id === op.id)) draft.pages.splice(Math.max(0, Math.min(op.index, draft.pages.length)), 0, { id: op.id, name: op.name, ...(op.role ? { role: op.role } : {}) });
         } else if (op.action === 'remove') {
           draft.pages = draft.pages.filter((p) => p.id !== op.id);
           for (const root of [...(draft.childOrder.get(`page:${op.id}`) ?? [])]) draft.removeSubtree(root);

@@ -336,6 +336,14 @@ export class DeltaWireRegistry {
   }
 
   /**
+   * Whether the mirror holds the node: an UPSERT placed it. Interning is not
+   * that — a record referencing a node (an instance's variant) interns it.
+   */
+  isEmitted(nodeId: string): boolean {
+    return this.parentOf.has(nodeId);
+  }
+
+  /**
    * Intern an image src, assigning a fresh monotonic asset id on first sight.
    * On first sight ALSO kicks off the asset's byte load (fire-and-forget,
    * coalesced + idempotent in the registry) so the bytes land on the SEPARATE

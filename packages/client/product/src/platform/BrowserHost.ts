@@ -61,8 +61,10 @@ export interface BrowserCaptureRequest {
     readonly height: number;
     readonly pixelRatio: number;
   };
-  /** The picker's structural path; absent captures the whole page. */
+  /** The picker's structural path; absent (with no `rootSelector`) captures the whole page. */
   readonly rootPath?: string;
+  /** A CSS selector whose first match is captured, instead of `rootPath`. */
+  readonly rootSelector?: string;
   /**
    * The picked element's tag, as the picker reported it. An element at `rootPath` of another
    * tag means the page changed shape since the pick, and is refused rather than captured.
@@ -181,6 +183,8 @@ export interface BrowserSession {
   /** Present when the host can pick elements; failures land in the snapshot. */
   setPicking?(on: boolean): Promise<void>;
   clearSelection?(): Promise<void>;
+  /** What the picker would pick at viewport CSS px `(x, y)` of the current document, or `null`. */
+  elementAt?(x: number, y: number): Promise<PickedElement | null>;
   /**
    * Insert or Copy pressed on the picker's pill inside the page, for the
    * current document only. Present when the host draws that pill. On Copy the
@@ -251,11 +255,21 @@ export interface BrowserHost {
     | BrowserCaptureFailure
   >;
   /**
+   * Whether `url`'s host name resolves on this device, asked of the system resolver without
+   * contacting the page: `unresolvable` only when the resolver says the name does not exist, so
+   * no capture of it can load. Never rejects; anything else, a slow answer included, is
+   * `unknown`. Present where the host can ask.
+   */
+  resolvePageHost?(url: string): Promise<PageHostLookup>;
+  /**
    * How many hidden capture sessions — page captures and prepared pages together — the host
    * runs at once; one more answers `busy`. Absent: the host makes no promise beyond one.
    */
   readonly maxCaptureSessions?: number;
 }
+
+/** What a device's resolver says of a page's host name (`BrowserHost.resolvePageHost`). */
+export type PageHostLookup = 'resolves' | 'unresolvable' | 'unknown';
 
 /** The shared address policy; native also independently enforces its trust boundary. */
 export function normalizeBrowserUrl(value: string): string {

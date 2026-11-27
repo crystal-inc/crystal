@@ -312,7 +312,7 @@ impl AnimationPlayer {
             if clip.bounds[2] <= 0. || clip.bounds[3] <= 0. {
                 continue;
             }
-            let m = placement(&self.growth.placement(i.id, playing.sampled_placement(now_ms)), clip.bounds, vp);
+            let m = placement(&playing.placed(&self.growth, now_ms).0, clip.bounds, vp);
             let effective_clip = clip.clip.map(|bounds| projected_bounds(bounds, m));
             if clip
                 .clip
@@ -358,15 +358,15 @@ impl AnimationPlayer {
             }
             let elapsed = playing.elapsed(now_ms);
             let fade_elapsed = playing.fade_elapsed(now_ms);
-            let sampled = self.growth.placement(i.id, playing.sampled_placement(now_ms));
+            let (sampled, transitioning) = playing.placed(&self.growth, now_ms);
             let base = placement(&sampled, clip.bounds, vp);
             let primitives = if i.reduced_motion {
                 &clip.reduced_primitives
             } else {
                 &clip.primitives
             };
-            if matches!(sampled, std::borrow::Cow::Owned(_)) {
-                let target = placement(&i.placement, clip.bounds, vp);
+            if transitioning {
+                let target = placement(&playing.target(), clip.bounds, vp);
                 let clip_can_enter = clip.clip.is_none_or(|r| {
                     overlaps(
                         projected_bounds(r, base)

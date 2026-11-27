@@ -378,6 +378,9 @@ export interface DirtyFlags {
   /** Physical paragraphs requiring remeasurement after font registration. Their
    * authored wire records are current unless a geometry stage writes a patch. */
   readonly fontOnlyNodes?: Set<string>;
+  /** Ids that changed this flush but belong to a staged landing: accounted
+   * for, and deliberately kept from the systems (`core/arrivalStaging`). */
+  readonly stagedNodes?: ReadonlySet<string>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

@@ -301,6 +301,9 @@ impl RenderHost {
                     let _ = ready_tx.send(Err(SpawnError));
                     return;
                 };
+                if built.target.observes_display() {
+                    super::thread_priority::mark_render_thread();
+                }
                 let BuiltTarget {
                     ctx,
                     screen,

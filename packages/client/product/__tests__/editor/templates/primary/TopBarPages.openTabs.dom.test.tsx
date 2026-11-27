@@ -149,3 +149,21 @@ describe('tabs are the open views', () => {
     expect(within(strip()).queryByRole('tab', { name: 'Home' })).toBeNull();
   });
 });
+
+describe('a library page saved as the active page', () => {
+  it('is never restored as an open tab or the active page', async () => {
+    let library = '';
+    await renderTopBar({
+      setup: (doc) => {
+        library = doc.ensureLibraryPage();
+        doc.reorderPages([library, ...doc.getUserPages().map((page) => page.id)]);
+      },
+    });
+    await waitFor(() => expect(tabNames().length).toBeGreaterThan(0));
+    expect(tabNames()).not.toContain('Library components');
+    await waitFor(() =>
+      expect(useActivePageStore.getState().activePageId).not.toBe(library),
+    );
+    expect(useActivePageStore.getState().activePageId).not.toBe(null);
+  });
+});

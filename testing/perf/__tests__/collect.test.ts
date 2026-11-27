@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isInteractionCostRecording } from '@repo/renderer/interactions/interactionCost';
 import { runScenario } from '../src/index';
+import { drainToSleep } from '../src/metrics/collect';
 import { PERF_METRICS, type PerfMetric } from '../src/metrics/result';
 import { METRIC_LABELS } from '../src/metrics/labels';
 
@@ -164,5 +165,21 @@ describe('runScenario', () => {
     ).rejects.toThrow();
 
     expect(isInteractionCostRecording()).toBe(before);
+  });
+});
+
+describe('drainToSleep', () => {
+  it('fails loudly when the loop never sleeps within its cap', () => {
+    let frames = 0;
+    const loop = { pending: () => 1, flushFrames: () => (frames += 1) };
+    expect(() => drainToSleep(loop, 5)).toThrow(/did not settle within 5 frames/);
+    expect(frames).toBe(5);
+  });
+
+  it('returns once the loop sleeps', () => {
+    let pending = 3;
+    const loop = { pending: () => pending, flushFrames: () => (pending -= 1) };
+    expect(() => drainToSleep(loop, 5)).not.toThrow();
+    expect(pending).toBe(0);
   });
 });

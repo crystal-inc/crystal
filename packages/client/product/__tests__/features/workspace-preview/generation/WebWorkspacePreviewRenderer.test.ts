@@ -141,6 +141,7 @@ function createFixture(
   };
   const clone = {
     getPages: vi.fn(() => [{ sceneGraph: { getAllNodes: () => new Map() } }]),
+    getUserPages: vi.fn(() => [{ sceneGraph: { getAllNodes: () => new Map() } }]),
     destroy: vi.fn(() => Promise.resolve()),
   };
   const dependencies: WebWorkspacePreviewRendererDependencies = {
@@ -577,7 +578,7 @@ describe('WebWorkspacePreviewRenderer', () => {
       mimeType: 'image/jpeg',
     });
 
-    expect(fixture.clone.getPages).toHaveBeenCalledOnce();
+    expect(fixture.clone.getUserPages).toHaveBeenCalledOnce();
     expect(fixture.serializer.serializeBulk).toHaveBeenCalledOnce();
     expect(fixture.host.registerAsset).toHaveBeenCalledWith(
       17,

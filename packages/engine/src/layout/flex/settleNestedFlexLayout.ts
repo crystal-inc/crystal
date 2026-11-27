@@ -37,6 +37,23 @@ export function settleNestedFlexLayout<K>(
   bottomUp: readonly K[],
   solve: (id: K, changed: FlexBoxChange<K>) => boolean,
 ): FlexSettlement<K> {
+  const steps = settleNestedFlexLayoutSteps(bottomUp, solve, () => false);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
+}
+
+/**
+ * `settleNestedFlexLayout`, suspendable before any solve where `pause`
+ * answers true: the same solves in the same order, so a suspended settlement
+ * ends exactly where an uninterrupted one does.
+ */
+export function* settleNestedFlexLayoutSteps<K>(
+  bottomUp: readonly K[],
+  solve: (id: K, changed: FlexBoxChange<K>) => boolean,
+  pause: () => boolean,
+): Generator<void, FlexSettlement<K>, void> {
   let passes = 0;
   const settlement = (
     converged: boolean,
@@ -79,6 +96,7 @@ export function settleNestedFlexLayout<K>(
       return true;
     };
     for (const id of pending) {
+      if (pause()) yield;
       current = id;
       if (!solve(id, changed)) return settlement(false, pending, true);
     }

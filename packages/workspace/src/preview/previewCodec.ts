@@ -1,3 +1,4 @@
+import { base64ToBytes } from '@repo/shared';
 import {
   requireExactKeys as requireExactKeysWith,
   requireNonEmptyString as requireNonEmptyStringWith,
@@ -138,5 +139,5 @@ const requireNullableTimestamp = (value: unknown, name: string) =>
 export function decodeWorkspacePreviewAssetBytes(
   bytesBase64: string,
 ): Uint8Array {
-  return Uint8Array.from(atob(bytesBase64), (char) => char.charCodeAt(0));
+  return base64ToBytes(bytesBase64);
 }

@@ -221,6 +221,10 @@ export interface OverlayContext {
   hasForeignRoots: boolean;
   /** Acknowledged prior publication, unchanged source revision and no structural previews. */
   allowRootPositions?: boolean;
+  /** Staged nodes to send now, parents first (see `core/arrivalStaging`). */
+  stagedSlice?: readonly string[];
+  /** Staged and not on the wire yet: they arrive only with their slice. */
+  isWithheld?: (id: string) => boolean;
 }
 
 /** What the overlay diff hands back: the delta bytes + the next-frame state. */
@@ -281,8 +285,21 @@ export function serializeOverlayIncremental(
   /** Ids whose effective node this diff re-emitted, restored or re-read. */
   const considered = new Set<string>(committedChanged);
 
+  // ── 0. Staged slice: one record each, no descendant sweep. ────────────
+  for (const id of ctx.stagedSlice ?? []) {
+    const node = localScene.getEffectiveNode(id);
+    if (node === undefined || registry.isEmitted(id)) continue;
+    const parent = localScene.getEffectiveParentId(id) ?? null;
+    if (parent !== null && !registry.isEmitted(parent)) continue;
+    records.push({ op: OPS.UPSERT, node, parentId: parent });
+    arrivals.record(id, parent);
+    affectedParents.add(parent);
+    considered.add(id);
+  }
+
   // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
   for (const [id, state] of plan.candidates) {
+    if (ctx.isWithheld?.(id)) continue;
     const prev = overlayPrev.get(id);
     if (
       prev !== undefined &&
@@ -303,8 +320,7 @@ export function serializeOverlayIncremental(
       prev.parent === null &&
       state.parent === null &&
       prev.key === state.key &&
-      registry.isInterned(id) &&
-      registry.parentOf.has(id) &&
+      registry.isEmitted(id) &&
       registry.parentOf.get(id) === null
     ) {
       const node = localScene.getEffectiveNode(id);
@@ -329,6 +345,7 @@ export function serializeOverlayIncremental(
 
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
   for (const id of plan.left) {
+    if (ctx.isWithheld?.(id)) continue;
     considered.add(id);
     emitEffectiveUpsert(
       localScene,
@@ -343,6 +360,7 @@ export function serializeOverlayIncremental(
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
   for (const nodeId of committedChanged) {
     if (plan.has(nodeId)) continue; // already handled via the overlay pass.
+    if (ctx.isWithheld?.(nodeId)) continue;
     emitEffectiveUpsert(
       localScene,
       registry,
@@ -394,7 +412,7 @@ function emitEffectiveUpsert(
   const node = localScene.getEffectiveNode(id);
   if (node === undefined) {
     // Hidden (or otherwise gone from the merged view) → REMOVE if emitted.
-    if (!registry.isInterned(id)) return;
+    if (!registry.isEmitted(id)) return;
     const removeId = registry.internedId(id);
     if (removeId === undefined) return;
     affectedParents.add(registry.parentOf.get(id) ?? null);
@@ -403,7 +421,7 @@ function emitEffectiveUpsert(
     return;
   }
   const parent = localScene.getEffectiveParentId(id) ?? null;
-  const wasEmitted = registry.isInterned(id);
+  const wasEmitted = registry.isEmitted(id);
   const oldParent = registry.parentOf.get(id) ?? null;
 
   records.push({ op: OPS.UPSERT, node, parentId: parent });
@@ -447,7 +465,7 @@ function emitUninternedEffectiveDescendants(
     orderedEffectiveChildEntries(localScene, parentId),
     (entry, parent) => {
       const effectiveParent = parent?.id ?? parentId;
-      if (!registry.isInterned(entry.id)) {
+      if (!registry.isEmitted(entry.id)) {
         records.push({
           op: OPS.UPSERT,
           node: entry.node,
@@ -475,7 +493,7 @@ function reconcileEffectiveChildOrder(
   records: RecordV2[],
   hasForeignRoots: boolean,
 ): void {
-  if (parent !== null && !registry.isInterned(parent)) {
+  if (parent !== null && !registry.isEmitted(parent)) {
     registry.childOrder.delete(parent);
     return;
   }
@@ -483,12 +501,12 @@ function reconcileEffectiveChildOrder(
   const actual = orderedEffectiveChildEntries(localScene, parent)
     .map((e) => e.id)
     .filter(
-      (id) => registry.isInterned(id) && registry.parentOf.get(id) === parent,
+      (id) => registry.isEmitted(id) && registry.parentOf.get(id) === parent,
     );
 
   const cached = registry.childOrder.get(parent) ?? [];
   const predicted = cached.filter(
-    (id) => registry.isInterned(id) && registry.parentOf.get(id) === parent,
+    (id) => registry.isEmitted(id) && registry.parentOf.get(id) === parent,
   );
   const predictedSet = new Set(predicted);
   for (const id of arrived ?? []) {

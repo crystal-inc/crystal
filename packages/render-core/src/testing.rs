@@ -2646,6 +2646,18 @@ pub fn configure_test_background(state: &mut crate::render::RenderState) {
     state.set_background(0xF6F7F8, 0xE0E0E0, 1);
 }
 
+/// Wait until the image decodes and resamples the last frames queued have
+/// finished, so the next `render` finds them ready. Preparation runs off the
+/// render thread on native; a test that asserts what a frame shows once its
+/// images are prepared calls this between frames instead of rendering until a
+/// worker happens to finish. Panics after five seconds.
+pub fn await_image_preparation(state: &mut crate::render::RenderState) {
+    assert!(
+        state.wait_for_image_preparation(std::time::Duration::from_secs(5)),
+        "image preparation did not finish"
+    );
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

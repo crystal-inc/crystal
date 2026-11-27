@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { createNode, type BaseNode } from '@repo/engine/nodes';
+import type { SourceImportIR } from '@repo/engine/import';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { finalizeSourceImport } from '../../src/import/finalizeSourceImport';
+
+function frame(id: string): BaseNode {
+  const node = createNode('frame', {
+    transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+  });
+  node.id = id;
+  node.name = id;
+  node.parentId = null;
+  return node;
+}
+
+function ir(user: string, library: string): SourceImportIR {
+  const page = (name: string, id: string, role?: 'library') => ({
+    meta: role ? { name, role } : { name },
+    nodes: [frame(id)],
+    rootIds: [id],
+    imageNodeAssets: new Map<string, string>(),
+  });
+  return {
+    pages: [page('Design', user), page('Internal', library, 'library')],
+    assets: new Map(),
+    warnings: [],
+  };
+}
+
+describe('finalizeSourceImport library pages', () => {
+  it("writes a library IR page to the document's library page and never onto a user page", async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib' });
+    const first = doc.getUserPages()[0]!.id;
+    const result = await finalizeSourceImport(doc, ir('a', 'lib-a'), {
+      label: 'Import',
+    });
+    const library = doc.getLibraryPage()!;
+    expect(library.name).toBe('Library components');
+    expect(result.rootIdsByPage.get(first)).toEqual(['a']);
+    expect(result.rootIdsByPage.get(library.id)).toEqual(['lib-a']);
+    expect(doc.getUserPages().map((p) => p.id)).toEqual([first]);
+    expect(doc.getUserPages()[0]!.sceneGraph.getNode('lib-a')).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('adds a second import to the same library page', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib-2' });
+    await finalizeSourceImport(doc, ir('a', 'lib-a'), { label: 'Import' });
+    await finalizeSourceImport(doc, ir('b', 'lib-b'), { label: 'Import' });
+    const libraries = doc.getPages().filter((p) => p.role === 'library');
+    expect(libraries).toHaveLength(1);
+    expect(libraries[0]!.sceneGraph.getRootIds()).toEqual(
+      expect.arrayContaining(['lib-a', 'lib-b']),
+    );
+    expect(libraries[0]!.name).toBe('Library components');
+    await doc.destroy();
+  });
+
+  it('undoes an import that created the library page in one step', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib-one-undo' });
+    await finalizeSourceImport(doc, ir('a', 'lib-a'), { label: 'Import' });
+    expect(doc.undo.peekUndoLabel()).toBe('Import');
+    doc.undo.undo();
+    expect(doc.getUserPages()[0]!.sceneGraph.getNode('a')).toBeUndefined();
+    expect(doc.getLibraryPage()?.sceneGraph.getNode('lib-a')).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(0);
+    await doc.destroy();
+  });
+
+  it('takes the library content back with an undone import', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib-undo' });
+    await finalizeSourceImport(doc, ir('a', 'lib-a'), { label: 'Import' });
+    const library = doc.getLibraryPage()!;
+    doc.undo.undo();
+    expect(library.sceneGraph.getNode('lib-a')).toBeUndefined();
+    doc.undo.redo();
+    expect(library.sceneGraph.getNode('lib-a')).toBeDefined();
+    await doc.destroy();
+  });
+});

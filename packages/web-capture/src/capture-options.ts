@@ -3,12 +3,12 @@ import type { CaptureLimits } from './capture-limits';
 
 /**
  * One element to capture: found by the picker's structural path, and — when `tag` is given —
- * refused unless it is still an element of the tag the picker reported.
+ * refused unless it is still an element of the tag the picker reported; or the first element a
+ * CSS `selector` matches in `<body>`.
  */
-export interface CaptureRoot {
-  path: string;
-  tag?: string;
-}
+export type CaptureRoot =
+  | { path: string; tag?: string }
+  | { selector: string };
 
 export interface PreparePageCaptureOptions {
   /**
@@ -27,6 +27,12 @@ export interface PreparePageCaptureOptions {
   signal?: AbortSignal;
   /** Diagnostics for recovered failures (a visual fallback that failed, an unexpected error). */
   log?: (event: string, details: Record<string, unknown>) => void;
+  /**
+   * Click scroll components' controls (dots, tabs, next/previous) to learn where each leads.
+   * `false` leaves the page untouched: scrollers are still captured by scrolling, without
+   * controls. Defaults to `true`.
+   */
+  probeControls?: boolean;
 }
 
 export interface CapturePageOptions extends PreparePageCaptureOptions {

@@ -68,6 +68,11 @@ mod input;
 mod paint_bounds;
 mod providers;
 mod raster;
+mod raster_prep;
+mod compose_reserve;
+mod frame_admission;
+use frame_admission::FrameAdmission;
+use compose_reserve::ComposeReserve;
 mod resource_budget;
 mod resource_needs;
 mod resource_occurrence;
@@ -79,12 +84,16 @@ mod program_effects;
 mod snapshot_variants;
 mod text_nodes;
 mod text_overrides;
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod animation_follow_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod text_read_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod text_delta_layout_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod tile_delta_projection_tests_metal;
+#[cfg(all(test, feature = "metal"))]
+mod reveal_tests_metal;
 mod tile_space;
 mod tiles;
 mod translation_membership;
@@ -104,6 +113,7 @@ pub mod resources;
 mod staleness;
 #[cfg(test)]
 mod region_scratch_tests;
+mod reveal_hold;
 mod scene_presentation;
 mod scene_reveal;
 mod settle;
@@ -318,6 +328,8 @@ pub struct RenderState {
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
     assets: AssetStore,
+    /// Decodes and resamples image sources off the render thread.
+    raster_prep: raster_prep::RasterPrep,
     /// BUDGETED SNAPSHOT POOL (8d.3): the ONE `makeImageSnapshot` cache. Effects
     /// bake INTO tiles since audit BLOK 4 / P4 (no per-leaf snapshots), so the one
     /// consumer is `SnapshotKey::Variant` — `snapshot_referenced_variants` bakes
@@ -339,6 +351,9 @@ pub struct RenderState {
     /// old and new positions from independently completed tiles.
     direct_modifier_paint: bool,
     scene_presentation: scene_presentation::ScenePresentation,
+    /// Tiles on screen held at their pre-reveal pixels until a revealed
+    /// subtree's tiles are all baked (`reveal_hold`).
+    reveal_hold: reveal_hold::RevealHold,
     scene_reveal_region: scene_reveal::SceneRevealRegion,
     /// One-entry cache owned by this renderer: an ordered, viewport-pruned direct
     /// paint plan retained for one translation gesture. Valid only for its exact
@@ -378,7 +393,17 @@ pub struct RenderState {
     animation_player: crate::render::animations::player::AnimationPlayer,
     animation_instances_pending: bool,
     growth_inputs_pending: bool,
+    /// The time this frame samples every animation at (clips, transitions,
+    /// fades, frame growth): its render start, or when the host can predict
+    /// it, the moment its pixels reach the screen.
     animation_frame_ms: f64,
+    /// The host's prediction of how long after render start the next frame
+    /// is shown; consumed by that frame.
+    animation_present_lead_ms: Option<f64>,
+    /// The last animation time sampled with a lead. A frame that loses the
+    /// prediction holds this instead of sampling an earlier moment.
+    animation_time_floor_ms: Option<f64>,
+    animation_frame_start_ms: f64,
     pub(crate) animation_clips:
         std::collections::HashMap<u32, crate::render::animations::AnimationClip>,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
@@ -434,6 +459,10 @@ pub struct RenderState {
     /// node finally lays out, its tile range is re-dirtied. Pruned with the
     /// visible working set alongside `text_layout`.
     deferred_text_ids: std::collections::HashSet<u32>,
+    /// Hidden text nodes a scene delta added or changed, to lay out ahead of
+    /// their reveal (`prelayout_staged_text`). Ids are checked when taken:
+    /// one removed, revealed or already laid out is dropped.
+    staged_text: text_nodes::StagedText,
     /// Authored content/geometry epoch, advanced by deltas and modifiers.
     /// Resource-driven grid changes and bake scale are separate hash inputs.
     content_epoch: u64,
@@ -496,6 +525,13 @@ pub struct RenderState {
     /// full fidelity — WITHOUT this, a pure pan or drag (no zoom-band crossing, so no
     /// settle reindex) would leave the degraded tiles cached indefinitely.
     was_interacting: bool,
+    /// What composing and submitting a frame has recently cost (ms). Tile paint
+    /// stops this much before the frame deadline, so the frame — compose
+    /// included — ends inside its budget instead of a refresh late.
+    compose_reserve: ComposeReserve,
+    /// What tiles and uploads have recently cost, and whether the last frame
+    /// owed tiles it did not paint (`frame_admission`).
+    admission: FrameAdmission,
     /// TEST-ONLY mirror of the LAST frame's `interacting` (fast-mode) decision (B1).
     /// Lets a native test assert the engage-gating logic directly — robust against
     /// tile-cache raster timing (the `save_layers` tally is only nonzero on frames
@@ -709,10 +745,16 @@ impl RenderState {
             pending: None,
             rebake_tiles: std::collections::HashMap::new(),
             assets: AssetStore::with_pin_registry(pin_registry),
+            raster_prep: {
+                let mut prep = raster_prep::RasterPrep::new();
+                prep.set_byte_limit(budget.cpu_decoded_limit_bytes());
+                prep
+            },
             snapshot_pool: SnapshotPool::new(),
             compositor_translation: None,
             direct_modifier_paint: false,
             scene_presentation: Default::default(),
+            reveal_hold: Default::default(),
             scene_reveal_region: Default::default(),
             direct_paint_plan: None,
             translated_subtrees: Default::default(),
@@ -729,6 +771,9 @@ impl RenderState {
             animation_instances_pending: false,
             growth_inputs_pending: false,
             animation_frame_ms: 0.,
+            animation_present_lead_ms: None,
+            animation_time_floor_ms: None,
+            animation_frame_start_ms: 0.,
             animation_clips: std::collections::HashMap::new(),
             chrome: ChromeState::default(),
             background: BackgroundSlot::default(),
@@ -740,6 +785,7 @@ impl RenderState {
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
             deferred_text_ids: std::collections::HashSet::new(),
+            staged_text: Default::default(),
             content_epoch: 0,
             content_hash_cache: staleness::ContentHashCache::default(),
             content_hash_recomputes_last: 0,
@@ -758,6 +804,8 @@ impl RenderState {
             viewport_motion: settle::MotionSettle::at_rest(),
             fast_mode_override: None,
             was_interacting: false,
+            compose_reserve: ComposeReserve::default(),
+            admission: FrameAdmission::default(),
             last_interacting_for_test: false,
             debug_tiles: false,
             bleed_scratches: BleedScratches::default(),
@@ -893,6 +941,10 @@ mod metatile_tests;
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 #[path = "image_needs_metal.rs"]
 mod image_needs_metal;
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+#[path = "frame_admission_tests_metal.rs"]
+mod frame_admission_tests_metal;
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 #[path = "resource_text_tests/mod.rs"]

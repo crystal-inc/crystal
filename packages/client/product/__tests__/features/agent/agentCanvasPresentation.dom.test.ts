@@ -356,6 +356,7 @@ describe('live canvas chrome', () => {
     });
     expect(waitForImageAsset).toHaveBeenCalledExactlyOnceWith('agent.jpg');
     expect(photo()?.clipId).toBe('photo-loading');
+    expect(photo()?.followNodeId).toBe('frame');
 
     ready(true);
     await vi.advanceTimersByTimeAsync(0);
@@ -1626,6 +1627,8 @@ it.each(['cancel', 'finish'] as const)('keeps the full world quad paired with it
   f.emit(f.activity('committed'));
   const full = tilted.flatMap(({ x, y }) => [x, y]);
   expect(f.outline()?.growthNodeId).toBe('frame');
+  // A drag of the frame carries its outline in the renderer before the drop.
+  expect(f.outline()?.followNodeId).toBe('frame');
   expect(f.outline()?.placement).toEqual({ kind: 'world', quad: full });
   const publish = vi.spyOn(f.source, 'setReveals');
   vi.advanceTimersByTime(120);
@@ -1682,6 +1685,7 @@ it('moves unassigned page work to the topmost board when a rotated growing edge 
   expect(frames).toHaveBeenCalledTimes(1);
   expect(f.working('frame')).toBeNull();
   expect(f.working('flipped')?.growthNodeId).toBe('flipped');
+  expect(f.working('flipped')?.followNodeId).toBe('flipped');
   // The rest of the growth costs one frame: its own end at 300 ms.
   vi.advanceTimersByTime(400);
   expect(frames).toHaveBeenCalledTimes(2);

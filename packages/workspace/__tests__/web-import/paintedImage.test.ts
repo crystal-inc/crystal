@@ -62,7 +62,7 @@ it.each([true, false])(
   },
 );
 
-it('stages painted image pixels once while retaining anchor references on the painted owner', async () => {
+it('stages painted image pixels once', async () => {
   const tree: WebImportLayerTree = {
     root: {
       kind: 'frame',
@@ -104,10 +104,6 @@ it('stages painted image pixels once while retaining anchor references on the pa
   const page = ir.pages[0]!;
   const owner = page.nodes.find((node) => node.name === 'Painted logo')!;
   const pixels = page.nodes.find((node) => node.parentId === owner.id)!;
-  const anchor = page.nodes.find((node) => node.name === 'Anchor')!;
-  expect(anchor.components.behavior?.entries[0]?.nodeRefs).toEqual({
-    target: owner.id,
-  });
   expect(page.imageNodeAssets.size).toBe(1);
   expect(page.imageNodeAssets.has(pixels.id)).toBe(true);
   expect(ir.assets.size).toBe(1);

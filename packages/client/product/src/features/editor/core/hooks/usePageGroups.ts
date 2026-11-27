@@ -14,7 +14,7 @@ export function usePageStrip(): { entries: readonly PageStripEntry[] } {
   const doc = useWorkspaceDoc();
   const entries = useSyncExternalStore(
     useCallback((callback) => doc.subscribePages(callback), [doc]),
-    useCallback(() => doc.getPageStripEntries(), [doc]),
+    useCallback(() => doc.getUserPageStripEntries(), [doc]),
   );
   return { entries };
 }

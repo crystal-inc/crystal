@@ -30,6 +30,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
+import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
 import { InputLatencyProbe, installInputLatencyProbe } from '../../src/render-core/latency';
 import { clip as animationClip } from './animations/_fixture';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
@@ -1906,6 +1907,30 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('binds a switched page before it polls, as a live frame does', () => {
+      const { core, calls } = recordingCore([RENDER_FULL]);
+      const sp = makeStateProvider(seedGraph());
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const graph2 = createStandaloneSceneGraph();
+      graph2.addNode(
+        createNode('ellipse', {
+          transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+        }),
+        null,
+      );
+      sp.setGraph(graph2);
+      calls.length = 0;
+
+      expect(engine.settleToFull()).toBe(true);
+
+      const firstApply = calls.find((c) => c.kind === 'applyDeltas');
+      expect(firstApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
+      engine.destroy();
+    });
+
     it('returns true immediately when the first frame is Full (one render)', () => {
       const { core, calls } = recordingCore([RENDER_FULL]);
       const graph = seedGraph();
@@ -3423,6 +3448,225 @@ describe('RenderCoreCanvasEngine', () => {
       return { engine, state, graph, image, snapshots, core, deltas };
     }
 
+    it('runs the systems over a landing before an export puts it on the wire', () => {
+      const { core } = exportRecordingCore(FAKE_PNG);
+      const events: string[] = [];
+      const applyDeltas = core.applyDeltas;
+      core.applyDeltas = (buffer) => {
+        events.push('delta');
+        return applyDeltas(buffer);
+      };
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      const observe: EngineSystem = {
+        name: 'observe-landing',
+        init() {},
+        destroy() {},
+        update(dirty?: DirtyFlags) {
+          if (dirty?.nodes.has(root.id)) events.push('systems');
+        },
+      };
+      engine.systems.register(observe);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const scope = engine.landings.beginLanding({ pageId: 'p1' });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      for (let i = 0; i < 3; i += 1)
+        graph.addNode(
+          createNode('rect', {
+            transform: { x: i, y: 0, width: 4, height: 4, rotation: 0 },
+          }),
+          root.id,
+        );
+      sp.fire();
+      flushFrames(1);
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      events.length = 0;
+      scope.end();
+
+      engine
+        .getExportChannel()!
+        .exportNode(root.id, { format: 'png', scale: 1 });
+
+      expect(engine.landings.isStaged(root.id)).toBe(false);
+      expect(events.indexOf('systems')).toBeGreaterThanOrEqual(0);
+      expect(events.indexOf('systems')).toBeLessThan(events.indexOf('delta'));
+      engine.destroy();
+    });
+
+    it('keeps a held landing off the canvas through an export', async () => {
+      const { core } = exportRecordingCore(FAKE_PNG);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const scope = engine.landings.beginLanding({
+        pageId: 'p1',
+        holdReveal: true,
+      });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      for (let i = 0; i < 3; i += 1)
+        graph.addNode(
+          createNode('rect', {
+            transform: { x: i, y: 0, width: 4, height: 4, rotation: 0 },
+          }),
+          root.id,
+        );
+      sp.fire();
+      flushFrames(1);
+      scope.end();
+      let ready: boolean | null = null;
+      scope.ready.then((value) => (ready = value));
+      for (let i = 0; i < 20 && ready === null; i += 1) {
+        flushFrames(1);
+        await Promise.resolve();
+      }
+      expect(ready).toBe(true);
+
+      void engine
+        .getExportChannel()!
+        .exportNode(graph.getRootIds()[0]!, { format: 'png', scale: 1 });
+
+      // The writer reveals it with changes of its own; an export never does.
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      scope.release();
+      for (let i = 0; i < 5; i += 1) flushFrames(1);
+      expect(engine.landings.isStaged(root.id)).toBe(false);
+      expect(await scope.settled).toBe('revealed');
+      engine.destroy();
+    });
+
+    it('renders no frame per exported id while a landing is held', async () => {
+      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const shown = [...graph.getRootIds()];
+      const scope = engine.landings.beginLanding({
+        pageId: 'p1',
+        holdReveal: true,
+      });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      sp.fire();
+      flushFrames(1);
+      scope.end();
+      for (let i = 0; i < 5; i += 1) flushFrames(1);
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      const rendersFor = async (ids: string[]): Promise<number> => {
+        const before = counts.renders;
+        await engine
+          .getExportChannel()!
+          .exportSelection(ids, { format: 'png', scale: 1 });
+        return counts.renders - before;
+      };
+
+      expect(shown.length).toBeGreaterThan(1);
+      expect(await rendersFor(shown)).toBe(await rendersFor(shown.slice(0, 1)));
+      engine.destroy();
+    });
+
+    it('answers a node a held landing keeps off the canvas as unavailable', async () => {
+      const { core, calls } = exportRecordingCore(FAKE_PNG);
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const scope = engine.landings.beginLanding({
+        pageId: 'p1',
+        holdReveal: true,
+      });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      sp.fire();
+      flushFrames(1);
+      scope.end();
+      for (let i = 0; i < 5; i += 1) flushFrames(1);
+
+      let result: { ok: boolean } | null = null;
+      engine
+        .getExportChannel()!
+        .exportNode(root.id, { format: 'png', scale: 1 })
+        .then((value) => (result = value));
+      for (let i = 0; i < 20; i += 1) {
+        flushFrames(1);
+        await Promise.resolve();
+      }
+
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).toHaveLength(0);
+      engine.destroy();
+    });
+
+    it('leaves a landing that does not hold the exported node to the frame loop', async () => {
+      const { core, counts } = exportRecordingCore(FAKE_PNG);
+      core.rasterExport = undefined;
+      let finish!: () => void;
+      core.exportTransport = {
+        submit: () => ({
+          id: 1,
+          result: new Promise((resolve) => {
+            finish = () =>
+              resolve({ kind: 'completed', bytes: new Uint8Array(FAKE_PNG) });
+          }),
+          cancel() {},
+        }),
+        dispose() {},
+      };
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const exported = graph.getRootIds()[0]!;
+      const pending = engine
+        .getExportChannel()!
+        .exportNode(exported, { format: 'png', scale: 1 });
+      for (let i = 0; i < 20 && finish === undefined; i += 1)
+        await Promise.resolve();
+      expect(finish).toBeDefined();
+      // A landing its writer finishes while the export is in flight.
+      const scope = engine.landings.beginLanding({ pageId: 'p1' });
+      const root = createNode('frame', {
+        transform: { x: 600, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      scope.claim([root.id]);
+      graph.addNode(root, null);
+      sp.fire();
+      flushFrames(1);
+      scope.end();
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      const renders = counts.renders;
+
+      finish();
+      expect(await pending).toMatchObject({ ok: true });
+
+      expect(engine.landings.isStaged(root.id)).toBe(true);
+      expect(counts.renders).toBe(renders);
+      engine.destroy();
+    });
+
     it('prepares a deferred image root before pinning its streamed scene and resources', async () => {
       let release!: (bytes: Uint8Array | null) => void;
       const bytes = new Promise<Uint8Array | null>((resolve) => {
@@ -4884,5 +5128,367 @@ describe('program pointer', () => {
     expect(pointers).toHaveLength(0);
     expect(calls.filter((c) => c.kind === 'render').length).toBeGreaterThan(0);
     engine.destroy();
+  });
+});
+
+describe('settling a landing', () => {
+  it('puts a staged landing on the wire with its geometry projected', () => {
+    const deltas: ArrayBuffer[] = [];
+    const core: RenderCoreHost = {
+      applyDeltas: (buffer) => {
+        deltas.push(buffer);
+        return 0;
+      },
+      setViewport: () => {},
+      setChrome: () => {},
+      setBackground: () => {},
+      setModifier: () => {},
+      setModifierBox: () => {},
+      setModifierCorner: () => {},
+      registerFont: () => {},
+      registerAnimationClip: () => {},
+      registerAsset: () => {},
+      cleanModifiers: () => {},
+      render: () => RENDER_FULL,
+      isContextLost: () => false,
+      layoutSnapshot: () => null,
+      samplePixel: () => null,
+      teardown: () => {},
+    };
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    const stopGraph = graph.subscribeAll(sp.fire);
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(8);
+
+      const root = createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+        children: { clipContent: false },
+      });
+      const text = createNode('text', {
+        transform: { x: 0, y: 0, width: 190, height: 64, rotation: 0 },
+        text: {
+          autoResize: 'auto-height',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: buildTextDocFragment([
+            { runs: [{ text: 'Landing', marks: [] }] },
+          ]),
+        },
+      });
+      for (let revision = 0; revision < 4; revision += 1)
+        metrics.register(text.id, revision, {
+          revision,
+          logicalSize: { width: 120, height: 120 },
+          firstLine: { blockSize: 48, baselineFromTop: 38 },
+        });
+      graph.batchUpdate(() => {
+        graph.addNode(root);
+        graph.addNode(text, root.id);
+        for (let i = 0; i < 450; i += 1)
+          graph.addNode(
+            createNode('rect', {
+              transform: { x: i, y: 0, width: 4, height: 4, rotation: 0 },
+            }),
+            root.id,
+          );
+      });
+      flushFrames(1);
+      const textShape = () => {
+        const pool = decodeDeltas(deltas);
+        return pool
+          .sortedIds()
+          .map((id) => pool.get(id))
+          .find((shape) => shape?.kind === 'text');
+      };
+      expect(textShape()).toBeUndefined();
+
+      // What an export does: settle, then read the mirror.
+      expect(engine.settleToFull()).toBe(true);
+      expect(textShape()?.h).toBe(120);
+    } finally {
+      stopGraph();
+      engine.destroy();
+    }
+  });
+});
+
+describe('settling a text-heavy page', () => {
+  it('measures the text owed to later frames before reporting drained', () => {
+    const deltas: ArrayBuffer[] = [];
+    const core: RenderCoreHost = {
+      applyDeltas: (buffer) => {
+        deltas.push(buffer);
+        return 0;
+      },
+      setViewport: () => {},
+      setChrome: () => {},
+      setBackground: () => {},
+      setModifier: () => {},
+      setModifierBox: () => {},
+      setModifierCorner: () => {},
+      registerFont: () => {},
+      registerAnimationClip: () => {},
+      registerAsset: () => {},
+      cleanModifiers: () => {},
+      render: () => RENDER_FULL,
+      isContextLost: () => false,
+      layoutSnapshot: () => null,
+      samplePixel: () => null,
+      teardown: () => {},
+    };
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.measureText = (request) => ({
+      revision: request.revision,
+      logicalSize: { width: 120, height: 120 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    // Well over one frame's measurement budget, so the page measures ahead.
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 40; i += 1)
+      graph.addNode(
+        createNode('text', {
+          transform: { x: 0, y: i * 70, width: 190, height: 64, rotation: 0 },
+          text: {
+            autoResize: 'auto-height',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: buildTextDocFragment([
+              { runs: [{ text: `Paragraph ${i} `.repeat(30), marks: [] }] },
+            ]),
+          },
+        }),
+        null,
+      );
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      expect(engine.settleToFull()).toBe(true);
+      const pool = decodeDeltas(deltas);
+      const heights = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .filter((shape) => shape?.kind === 'text')
+        .map((shape) => shape!.h);
+      expect(heights).toHaveLength(40);
+      expect(heights.every((h) => h === 120)).toBe(true);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('settles a page with far more text than the frames allow at the interactive budget', () => {
+    let renders = 0;
+    const deltas: ArrayBuffer[] = [];
+    const { core } = recordingCore();
+    core.applyDeltas = (buffer) => {
+      deltas.push(buffer);
+      return 0;
+    };
+    core.render = () => {
+      renders += 1;
+      return RENDER_FULL;
+    };
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.measureText = (request) => ({
+      revision: request.revision,
+      logicalSize: { width: 120, height: 120 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    // About 1.5 MB of text: far past SETTLE_MAX_FRAMES × one 4 KiB budget.
+    const graph = createStandaloneSceneGraph();
+    graph.batchUpdate(() => {
+      for (let i = 0; i < 600; i += 1)
+        graph.addNode(
+          createNode('text', {
+            transform: { x: 0, y: i * 70, width: 190, height: 64, rotation: 0 },
+            text: {
+              autoResize: 'auto-height',
+              verticalAlign: 'top',
+              textTruncation: 'none',
+              maxLines: null,
+              leadingTrim: 'none',
+              hangingPunctuation: false,
+              hangingList: false,
+              doc: buildTextDocFragment([
+                { runs: [{ text: `Paragraph ${i} `.repeat(200), marks: [] }] },
+              ]),
+            },
+          }),
+          null,
+        );
+    });
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      renders = 0;
+      expect(engine.settleToFull()).toBe(true);
+      expect(renders).toBeLessThanOrEqual(8);
+      const pool = decodeDeltas(deltas);
+      const heights = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .filter((shape) => shape?.kind === 'text')
+        .map((shape) => shape!.h);
+      expect(heights).toHaveLength(600);
+      expect(heights.every((h) => h === 120)).toBe(true);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('presents a page without measuring its owed text in one task', async () => {
+    let measured = 0;
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.measureText = (request) => {
+      measured += 1;
+      return {
+        revision: request.revision,
+        logicalSize: { width: 120, height: 120 },
+        firstLine: { blockSize: 48, baselineFromTop: 38 },
+      };
+    };
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 40; i += 1)
+      graph.addNode(
+        createNode('text', {
+          transform: { x: 0, y: i * 70, width: 190, height: 64, rotation: 0 },
+          text: {
+            autoResize: 'auto-height',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: buildTextDocFragment([
+              { runs: [{ text: `Paragraph ${i} `.repeat(30), marks: [] }] },
+            ]),
+          },
+        }),
+        null,
+      );
+    const { core } = recordingCore();
+    core.awaitPresentedScene = async () => ({
+      hostInstance: 'native-1',
+      sceneGeneration: '1',
+    });
+    const sp = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+      const before = measured;
+      const version = graph.getVersion();
+      expect(
+        await engine.awaitPresentedScene(new AbortController().signal),
+      ).toBe(true);
+      expect(measured).toBe(before);
+      expect(graph.getVersion()).toBe(version);
+    } finally {
+      engine.destroy();
+    }
+  });
+});
+
+describe('a followed animation', () => {
+  it('draws at its sent quad while the followed node is only referenced', async () => {
+    const { core } = recordingCore();
+    (core as { supportsAnimationFollow?: boolean }).supportsAnimationFollow =
+      true;
+    const sizes: number[] = [];
+    core.setChrome = (bytes) => sizes.push(bytes.byteLength);
+    const original = DeltaSerializerV2.prototype.internedId;
+    // Interned by a reference (an instance's variant), never placed by an UPSERT.
+    const interned = vi
+      .spyOn(DeltaSerializerV2.prototype, 'internedId')
+      .mockImplementation(function (this: DeltaSerializerV2, id: string) {
+        return id === 'referenced' ? 7 : original.call(this, id);
+      });
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const sp = makeStateProvider(seedGraph());
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    const lease = engine.canvasAnimations.acquire({
+      formatVersion: 2,
+      sourceFingerprint: 'follow-referenced',
+      sampleRateHz: 120,
+      images: [],
+      clips: [
+        {
+          id: 'static',
+          durationMs: 100,
+          introDurationMs: 0,
+          loop: false,
+          fill: 'both',
+          space: 'screen',
+          bounds: [0, 0, 8, 8],
+          clip: null,
+          primitives: [],
+          reducedMotion: { primitives: [] },
+        },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    flushFrames(4);
+    const show = (followNodeId?: string) => {
+      lease.set([
+        {
+          id: 'marker',
+          generation: 1,
+          clipId: 'static',
+          elapsedMs: 0,
+          placement: { kind: 'world', quad: [0, 0, 8, 0, 8, 8, 0, 8] },
+          tints: [],
+          reducedMotion: true,
+          ...(followNodeId !== undefined && { followNodeId }),
+        },
+      ]);
+      flushFrames(2);
+      return sizes.at(-1);
+    };
+    try {
+      const unfollowed = show();
+      expect(unfollowed).toBeDefined();
+      expect(show('referenced')).toBe(unfollowed);
+    } finally {
+      interned.mockRestore();
+      lease.dispose();
+      engine.destroy();
+    }
   });
 });

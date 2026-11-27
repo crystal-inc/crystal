@@ -28,15 +28,21 @@ impl ImageProvider for DecodedAssets<'_> {
     }
 }
 
-/// Export-local provider: reads the retained full-resolution CPU raster rather
+/// Export-local provider: reads the export's own retained CPU raster rather
 /// than the viewport-sized GPU working-set texture. This makes export pixels
-/// independent of pan/zoom/eviction and lets Skia sample at the requested scale.
+/// independent of pan/zoom/eviction. A raster export retains each source at the
+/// size it draws it (never above native), so the native size it reports is the
+/// source's, not the raster's.
 pub(super) struct ExportAssets<'a>(pub(super) &'a AssetStore);
 
 impl ImageProvider for ExportAssets<'_> {
     fn image(&self, asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
-        let image = self.0.get(&asset_id)?.cpu_source.as_ref()?;
-        Some((image, false, (image.width() as u32, image.height() as u32)))
+        let entry = self.0.get(&asset_id)?;
+        let image = entry.cpu_source.as_ref()?;
+        let native = entry
+            .export_native_px
+            .unwrap_or((image.width() as u32, image.height() as u32));
+        Some((image, false, native))
     }
 }
 
@@ -352,6 +358,7 @@ mod tests {
                 upload_px: (40, 30),
                 target_px: (40, 30),
                 last_used: 0,
+                export_native_px: None,
             },
         );
 

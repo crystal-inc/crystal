@@ -174,6 +174,7 @@ import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureSc
 import { EditorErrorBoundary } from '@/features/editor/ui/status/EditorErrorBoundary';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
+import { ImportJobGate } from '@/features/import-jobs/ui/ImportJobGate';
 import { WorkspaceSwitchChromeProvider } from '@/features/editor/templates/primary/shell/WorkspaceSwitchChrome';
 import { workspaceRefKey } from '@repo/workspace';
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
@@ -390,10 +391,21 @@ function ProductScreen({
               />
             }
           >
-            <EditorScreen
+            <ImportJobGate
               workspaceId={route.workspaceId}
-              conversationId={route.conversationId}
-            />
+              importing={
+                <EditorLoadingSurface
+                  workspaceId={route.workspaceId}
+                  reference={reference}
+                  onBack={backToDashboard}
+                />
+              }
+            >
+              <EditorScreen
+                workspaceId={route.workspaceId}
+                conversationId={route.conversationId}
+              />
+            </ImportJobGate>
           </WorkspaceRuntimeProvider>
         </EditorErrorBoundary>
       );

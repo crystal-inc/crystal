@@ -1100,7 +1100,7 @@ fn optional_instance_tracks_share_the_encoder_fixture_and_leave_the_next_record_
             CHROME_HEADER_SIZE + ANIMATION_INSTANCE_OFFSET_FLAGS,
             8 | 16 | 1,
         ),
-        (CHROME_HEADER_SIZE + ANIMATION_INSTANCE_OFFSET_FLAGS, 32),
+        (CHROME_HEADER_SIZE + ANIMATION_INSTANCE_OFFSET_FLAGS, 64),
         (
             placement + ANIMATION_PLACEMENT_TRANSITION_OFFSET_DURATION_MS,
             0,
@@ -1128,6 +1128,39 @@ fn optional_instance_tracks_share_the_encoder_fixture_and_leave_the_next_record_
         );
     }
     assert!(decode_chrome(&buf[..fade + 3]).is_err());
+}
+
+#[test]
+fn a_followed_node_shares_the_encoder_fixture_and_leaves_the_next_record_aligned() {
+    use crate::render::animations::player::Placement;
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    buf[CHROME_HEADER_OFFSET_ANIMATIONCOUNT..CHROME_HEADER_OFFSET_ANIMATIONCOUNT + 2]
+        .copy_from_slice(&2u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_ANIMATIONVERSION..CHROME_HEADER_OFFSET_ANIMATIONVERSION + 2]
+        .copy_from_slice(&(ANIMATION_VERSION as u16).to_le_bytes());
+    buf.extend_from_slice(include_bytes!(
+        "../../../tests/fixtures/animations/instance-follow.bin"
+    ));
+    let instances = decode_chrome(&buf).unwrap().animations;
+    assert_eq!(
+        (instances[0].id, instances[0].follow_node, instances[0].tints.as_slice()),
+        (9, Some(42), &[0x123456ff][..])
+    );
+    assert_eq!(
+        instances[0].placement,
+        Placement::World([10., 0., 20., 0., 20., 10., 10., 10.])
+    );
+    assert_eq!((instances[1].id, instances[1].follow_node), (10, None));
+
+    // A screen placement has no box to follow.
+    let flags = CHROME_HEADER_SIZE + ANIMATION_INSTANCE_OFFSET_FLAGS;
+    let mut screen = buf.clone();
+    screen[flags..flags + 4].copy_from_slice(
+        &(ANIMATION_INSTANCE_FLAG_FOLLOW_NODE | ANIMATION_INSTANCE_FLAG_SCREEN).to_le_bytes(),
+    );
+    assert!(decode_chrome(&screen).is_err());
+    let follow = CHROME_HEADER_SIZE + ANIMATION_INSTANCE_SIZE + 4;
+    assert!(decode_chrome(&buf[..follow + 3]).is_err());
 }
 
 #[test]

@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  captureFromBrowser,
-  INSERT_PAGE_VIEWPORT,
-} from '@/features/editor/core/browser/captureFromBrowser';
+import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBrowser';
+import { INSERT_PAGE_VIEWPORT } from '@/shared/web-capture/pageCaptureViewport';
 import type {
   BrowserCaptureRequest,
   BrowserCaptureResult,

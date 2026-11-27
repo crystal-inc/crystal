@@ -155,6 +155,7 @@ fn rotated_screen_animation_keeps_css_offset_and_size_through_camera_zoom() {
                     tints: vec![0x2563ebff],
                     reduced_motion: false,
                     labels: false,
+                    follow_node: None,
                 }],
                 0.,
             );

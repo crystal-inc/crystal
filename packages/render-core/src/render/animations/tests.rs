@@ -13,6 +13,7 @@ fn instance(id: u32, elapsed: f64) -> AnimationInstance {
         tints: vec![0xffffffff],
         reduced_motion: false,
         labels: false,
+        follow_node: None,
     }
 }
 fn clips(looping: bool) -> HashMap<u32, AnimationClip> {

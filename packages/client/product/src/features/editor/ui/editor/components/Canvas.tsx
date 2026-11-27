@@ -1,5 +1,6 @@
 import { AgentCanvasOverlay } from '@/features/agent/ui/AgentCanvasOverlay';
 import { EditorCanvasRoot } from './CanvasRoot';
+import { ImportSkeletonOverlay } from './ImportSkeletonOverlay';
 import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
@@ -15,6 +16,7 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
           <EditorImagePlacer />
           <TextEditorOverlay />
           <AgentCanvasOverlay />
+          <ImportSkeletonOverlay />
           <CommentLayer />
           {children}
         </EditorCanvasRoot>

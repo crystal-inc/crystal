@@ -76,6 +76,7 @@ export async function captureLocalScrollContent(
             plan.key,
             component.rootKey,
             true,
+            deps.probeControls !== false,
           ),
           deps.limits.maxEvaluateMs,
           'observe nested native scroll controls',

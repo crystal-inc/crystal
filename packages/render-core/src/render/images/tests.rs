@@ -415,6 +415,54 @@ fn fit_device_footprint_fill_matches_the_box_exactly() {
     assert_eq!((dw, dh), (200.0, 80.0));
 }
 
+// ── Export sizing: the device size an export paints a whole source at ─────
+
+fn export_image(fit: ImageFit) -> crate::scene::paint_data::ImageRef {
+    crate::scene::paint_data::ImageRef {
+        asset_id: 1,
+        fit,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn export_footprint_follows_every_fit() {
+    // A 400 × 100 box drawn at half size (200 × 50 device px) over a 1000 × 1000 source.
+    let footprint = |image| image_source_device_footprint(&image, (400.0, 100.0), (200.0, 50.0), (1000, 1000));
+    assert_eq!(footprint(export_image(ImageFit::Fill)), (200.0, 50.0));
+    assert_eq!(footprint(export_image(ImageFit::Contain)), (50.0, 50.0));
+    // Cover scales by the dominating edge; the overflow is clipped, not absent.
+    assert_eq!(footprint(export_image(ImageFit::Cover)), (200.0, 200.0));
+    // A crop showing the middle quarter of the source stretches that quarter
+    // across the box: the whole source sits at four times the box.
+    let mut crop = export_image(ImageFit::Crop);
+    crop.crop = Some([0.25, 0.0, 0.375, 0.0, 0.25, 0.375]);
+    assert_eq!(footprint(crop), (800.0, 200.0));
+    // A tile period is the native size × tile_scale in local units, here at
+    // half a device pixel per local unit.
+    let mut tile = export_image(ImageFit::Tile);
+    tile.tile_scale = Some(0.1);
+    assert_eq!(footprint(tile), (50.0, 50.0));
+}
+
+#[test]
+fn export_footprint_answers_native_when_it_cannot_measure() {
+    let image = export_image(ImageFit::Fill);
+    assert_eq!(image_source_device_footprint(&image, (0.0, 10.0), (0.0, 5.0), (640, 480)), (640.0, 480.0));
+    let mut crop = export_image(ImageFit::Crop);
+    crop.crop = Some([f32::NAN, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(image_source_device_footprint(&crop, (10.0, 10.0), (5.0, 5.0), (640, 480)), (640.0, 480.0));
+}
+
+#[test]
+fn export_raster_target_rounds_up_per_axis_and_never_exceeds_native() {
+    assert_eq!(export_raster_target((159.2, 119.9), (2000, 1500)), Some((160, 120)));
+    // Each axis on its own: a fill that squeezes one axis keeps the other sharp.
+    assert_eq!(export_raster_target((100.0, 1400.0), (1000, 1000)), Some((100, 1000)));
+    assert_eq!(export_raster_target((f32::INFINITY, 0.2), (300, 200)), Some((300, 1)));
+    assert_eq!(export_raster_target((10.0, 10.0), (0, 10)), None);
+}
+
 // ── (8e.2) upload-target downscale: texture sized to displayed footprint ──
 
 #[test]

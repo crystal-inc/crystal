@@ -17,7 +17,6 @@ it.each(['file:///tmp/private', 'https://u:p@example.com'])(
         {
           browser: { capturePage } as never,
           signal,
-          resolveFontFamily: () => 'Inter',
         },
       ),
     ).rejects.toMatchObject({ code: 'capture-refused' });
@@ -29,7 +28,6 @@ it('requires native capture instead of silently returning an empty reference', a
     captureLocalPage(request, {
       browser: {} as never,
       signal,
-      resolveFontFamily: () => 'Inter',
     }),
   ).rejects.toMatchObject({ code: 'unavailable' });
 });
@@ -47,7 +45,6 @@ it.each([
     captureLocalPage(request, {
       browser: { capturePage } as never,
       signal,
-      resolveFontFamily: () => 'Inter',
     }),
   ).rejects.toMatchObject({ code });
   expect(capturePage).toHaveBeenCalledWith({
@@ -116,7 +113,6 @@ it('converts captured layers in an ephemeral workspace and strips image sources'
     const result = await captureLocalPage(request, {
       browser: { capturePage } as never,
       signal,
-      resolveFontFamily: () => 'Inter',
     });
     expect(result.crystal).toContain('Reference photo');
     expect(result.crystal).not.toContain('src=');

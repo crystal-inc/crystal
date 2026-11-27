@@ -41,6 +41,17 @@ pub trait FrameTarget {
     /// target's Skia context. Per-frame painting stays platform-independent.
     fn initialize_renderer(&mut self, _state: &mut RenderState) {}
 
+    /// Start the idle GPU pipeline warm-up (`render::pipeline_warmup`) on a
+    /// context of the target's device, reading `gate` between its frames.
+    /// `false` when this target has none to run (offscreen targets, or the
+    /// process already ran it); the loop then never feeds the gate.
+    fn start_pipeline_warmup(
+        &mut self,
+        _gate: std::sync::Arc<crate::render::pipeline_warmup::WarmupGate>,
+    ) -> bool {
+        false
+    }
+
     /// Prepare the frame. Return `false` to skip it; the loop then answers
     /// read-backs off the current content rather than spin. Must not wait for
     /// the display: that belongs in `acquire_presentation`, after the CPU work.

@@ -4,7 +4,7 @@ import { collectAssets, fromWorkspace, pack, print, unpack } from '@repo/crystal
 import { save as hostSave } from '../../_setup/clientHost';
 import { createFakeWorkspaceCatalog, fakeProjectId, fakeTeamId } from '../workspace-catalog/_fakeCatalog';
 import { exportCrystalDocument } from '@/features/crystal-file/exportCrystal';
-import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
+import { createWorkspaceFromCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import { fileOf, seededWorkspace } from './_crystalFixtures';
 
 const created = new Set<string>();
@@ -33,7 +33,7 @@ describe('crystal export → import → export', () => {
       ${hasLayer ? '<Image id="original-image" layer="photo" src="original"/>' : ''}
       </Variant></ComponentSet><Instance id="i" of="v" ofSet="s" overrides={${JSON.stringify(overrides)}}/></Page></Crystal>`;
     const file = pack({ text, images: new Map(hasLayer ? [['original', new Uint8Array([1])]] : []), fonts: [] });
-    const result = await importCrystalFile(fileOf(file, 'older.crystal'), {
+    const result = await createWorkspaceFromCrystalFile(fileOf(file, 'older.crystal'), {
       catalog: createFakeWorkspaceCatalog().catalog,
       location: { kind: 'project', teamId: fakeTeamId, projectId: fakeProjectId },
       generateId: () => `legacy-override-${hasLayer}`,
@@ -80,7 +80,7 @@ describe('crystal export → import → export', () => {
     expect(unpacked.bundle.text).toBe(print(fromWorkspace(doc)));
 
     const fake = createFakeWorkspaceCatalog();
-    const result = await importCrystalFile(fileOf(saved!, 'Seed.crystal'), {
+    const result = await createWorkspaceFromCrystalFile(fileOf(saved!, 'Seed.crystal'), {
       catalog: fake.catalog,
       location: { kind: 'project', teamId: fakeTeamId, projectId: fakeProjectId },
       generateId: () => 'crystal-ws',

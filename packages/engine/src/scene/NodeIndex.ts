@@ -40,6 +40,7 @@ export interface NodeIndexBatch {
  *  these: a small floor, and one sixteenth of the scene. */
 const MIN_LAYERED_CHANGES = 1024;
 const LAYERED_CHANGES_DIVISOR = 16;
+const EMPTY_CHILDREN: readonly string[] = [];
 
 export class NodeIndex {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
@@ -131,6 +132,11 @@ export class NodeIndex {
    *  used by the `removeComponent('children')` guard). */
   childSetSize(parentId: string | null): number {
     return this.byParent.get(parentId)?.size ?? 0;
+  }
+
+  /** The DIRECT children tracked under `parentId`, unsorted. */
+  childSetOf(parentId: string | null): Iterable<string> {
+    return this.byParent.get(parentId) ?? EMPTY_CHILDREN;
   }
 
   // --- Reads ---

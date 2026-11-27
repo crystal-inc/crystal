@@ -15,7 +15,11 @@ import {
   observeLocalScrollComponents,
   type LocalScrollComponent,
 } from './local-scroll-components';
-import { captureLocalScrollScenes } from './local-scroll-scenes';
+import {
+  captureLocalScrollScenes,
+  planLocalScrollScenes,
+  type PlannedLocalScenes,
+} from './local-scroll-scenes';
 import { captureLocalScrollContent } from './local-scroll-content';
 import { attachLocalScrollFacts } from './attach-local-scroll-facts';
 
@@ -27,6 +31,8 @@ export interface EditableScrollPlan {
   readonly nextViewport?: { x: number; y: number };
   readonly nativeComponents?: readonly LocalScrollComponent[];
   readonly warnings?: readonly string[];
+  /** The sticky stories that get states; only they may give up their distance. */
+  readonly scenes?: PlannedLocalScenes;
   /** Releases the registry and restores any scroll movement; idempotent. */
   dispose(): Promise<void>;
 }
@@ -88,7 +94,12 @@ export async function planEditableScrollStates(
     const nativeComponents = regions.some((region) => !region.document)
       ? await step(
           'observe local scroll controls',
-          observeLocalScrollComponents(host, key),
+          observeLocalScrollComponents(
+            host,
+            key,
+            undefined,
+            deps.probeControls !== false,
+          ),
         )
       : [];
     let nextViewport: { x: number; y: number } | undefined;
@@ -120,6 +131,13 @@ export async function planEditableScrollStates(
         }
       }
     }
+    const scenes = regions.some((region) => region.pinnedRanges?.length)
+      ? await planLocalScrollScenes(
+          host,
+          { key, initial, regions, nativeComponents },
+          deps,
+        )
+      : undefined;
     if (!regions.length) await dispose();
     const nativeCount = regions.filter((region) => !region.document).length;
     const warnings =
@@ -135,6 +153,7 @@ export async function planEditableScrollStates(
       nextViewport,
       nativeComponents,
       warnings,
+      ...(scenes ? { scenes } : {}),
       dispose,
     };
   } catch (error) {
@@ -163,6 +182,7 @@ export async function captureEditableScrollStates(
     const content = await captureLocalScrollContent(host, base, deps, plan);
     return await captureLocalScrollScenes(host, content, deps, plan);
   } finally {
-    await plan.dispose();
+    // A caller-owned plan may be captured again; its owner disposes it.
+    if (!planned) await plan.dispose();
   }
 }

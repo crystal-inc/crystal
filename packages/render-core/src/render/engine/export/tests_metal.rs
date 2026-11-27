@@ -1410,14 +1410,12 @@
         let mut steps = 0usize;
         let mut widest_probe_step = 0usize;
         loop {
-            if let Some((_, job)) = state.export_queue.active() {
-                job.assets.reset_export_entry_mut_touches_for_test();
-            }
+            state.assets.reset_export_snapshot_touches_for_test();
             let frame = state.export_step(0.0, &clock);
             steps += 1;
             assert!(steps < 100_000, "export never completed");
-            if let Some((_, job)) = state.export_queue.active() {
-                let probes = job.assets.export_entry_mut_touches_for_test();
+            if state.export_queue.active().is_some() {
+                let probes = state.assets.export_snapshot_touches_for_test();
                 assert!(
                     probes <= EXPORT_WALK_POPS_PER_CHUNK,
                     "one spent-deadline step probed {probes} export-local assets; \
@@ -1494,15 +1492,19 @@
             dpr: 1.0,
             background_rgb: 0x00fa_fafa,
         });
-        // Enough for resource-id metadata plus either 8×8 asset, not both. The
-        // valid second asset can proceed only if the failed first decode refunds
-        // its reservation before the cursor advances.
+        // Enough for resource-id metadata plus one 8×8 asset's preparation peak,
+        // not two. The valid second asset can proceed only if the failed first
+        // decode charged nothing before the cursor advanced.
+        let peak = |encoded: usize| {
+            encoded + 3 * 256 + 256 / 3 + 256 + std::mem::size_of::<crate::render::engine::assets::AssetEntry>()
+        };
+        let valid_len = tiny_png(0x00FF00FF).len();
         state
             .export_queue
             .active_mut()
             .expect("accepted export")
             .1
-            .resource_snapshot_remaining_bytes = 1_300;
+            .resource_snapshot_remaining_bytes = 2 * 128 + peak(valid_len) + 16;
 
         // A budget with nothing to spend, so every deadline check inside every
         // phase is already past — the instrument the sibling unit tests use, and

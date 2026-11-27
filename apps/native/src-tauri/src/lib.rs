@@ -360,7 +360,8 @@ pub fn run() {
     let builder = tauri::Builder::default().append_invoke_initialization_script(
         "Object.defineProperties(window, {
             __CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__: { value: true },
-            __CRYSTAL_FRAME_GROWTH__: { value: true }
+            __CRYSTAL_FRAME_GROWTH__: { value: true },
+            __CRYSTAL_ANIMATION_FOLLOW__: { value: true }
         });",
     );
     #[cfg(target_os = "macos")]
@@ -671,7 +672,9 @@ pub fn run() {
             browser::browser_close,
             browser::browser_set_picking,
             browser::browser_clear_selection,
+            browser::browser_element_at,
             browser::browser_set_picker_busy,
+            browser::browser_resolve_host,
             browser::capture_session_open,
             browser::capture_session_evaluate,
             browser::capture_session_snapshot,

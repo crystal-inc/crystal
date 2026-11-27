@@ -1,100 +1,98 @@
-import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
+import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import {
+  applyAssetRestore,
   applyPatch,
-  diff,
   fromWorkspace,
+  holdsOnlyPages,
   MAX_CONTAINER_BYTES,
-  parse,
-  restoreAssets,
-  unpack,
+  rebaseAlongside,
+  rebaseOntoFreshDocument,
+  type CrystalDocument,
+  type CrystalPatch,
 } from '@repo/crystal-format';
-import { type ImportWarning } from '@repo/engine/import';
-import { type WorkspaceCatalog, type WorkspaceLocation } from '@repo/workspace';
+import type { ImportWarning } from '@repo/engine/import';
 import {
-  type CommittedWorkspace,
-  type RegisterImportedWorkspaceOptions,
-  registerImportedWorkspace,
-} from '@/features/workspace-catalog';
-
+  createFileWithImport,
+  importIntoNewFile,
+  type CreateFileDeps,
+  type ImportIntoNewFileDeps,
+  type NewFileImport,
+  type NewFileImportResult,
+} from '@/features/import-jobs/core/importIntoNewFile';
 import {
   applyRejectionWarnings,
-  countRoundedGeometry,
   CrystalImportError,
-  parseErrorMessage,
   roundedGeometryWarning,
 } from './crystalImportReport';
+import {
+  prepareCrystalImportInBackground,
+  type CrystalImportPreparation,
+} from './background/prepareCrystalImportInBackground';
 
-export interface CrystalImportResult {
-  readonly workspaceId: string;
-  readonly committed?: CommittedWorkspace;
-  readonly warnings: readonly ImportWarning[];
-  readonly dispose: () => void;
-}
-
-export interface ImportCrystalFileOptions {
-  readonly catalog: WorkspaceCatalog;
-  readonly location: WorkspaceLocation;
-  readonly generateId?: () => string;
-  readonly now?: () => number;
-  readonly hosted?: RegisterImportedWorkspaceOptions['hosted'];
-  readonly assertCurrent?: RegisterImportedWorkspaceOptions['assertCurrent'];
-  readonly beforeRegister?: () => Promise<void>;
-}
+export type CrystalImportResult = NewFileImportResult;
+export type ImportCrystalFileOptions = ImportIntoNewFileDeps;
+export type CreateCrystalWorkspaceOptions = CreateFileDeps;
 
 export function crystalWorkspaceName(fileName: string): string {
   return fileName.replace(/\.crystal$/i, '') || 'Imported design';
 }
 
 /**
- * Imports a `.crystal` container as a NEW workspace. The container and its
- * design text are validated first, so a refused file creates nothing; what
- * the workspace could not take is reported as warnings instead.
+ * Imports a `.crystal` container as a NEW workspace, as a web page is
+ * imported (`importIntoNewFile`): the file opens at once and the container is
+ * read in the background and written in. A file over the container limit is
+ * refused before any file exists; a container that cannot be read keeps the
+ * file, with a retry. What the workspace could not take goes to analytics.
  */
-export async function importCrystalFile(
+export function importCrystalFile(
   file: File,
   options: ImportCrystalFileOptions,
 ): Promise<CrystalImportResult> {
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  // Refused before it is read: `unpack` would reject it anyway, after the whole file sat in memory.
-  if (file.size > MAX_CONTAINER_BYTES) {
-    throw new CrystalImportError(
-      'container',
-      `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`,
-    );
-  }
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  options.assertCurrent?.();
-  const unpacked = unpack(bytes);
-  if (!unpacked.ok)
-    throw new CrystalImportError(
-      'container',
-      `Not a valid .crystal file: ${unpacked.error}`,
-    );
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  const parsed = parse(unpacked.bundle.text, { mode: 'strict' });
-  if (!parsed.ok)
-    throw new CrystalImportError(
-      'parse',
-      parseErrorMessage(parsed.diagnostics),
-      parsed.diagnostics,
-    );
-  // A workspace with no page is one the editor cannot open.
-  if (parsed.doc.pages.length === 0)
-    throw new CrystalImportError('parse', 'design.crystal has no pages');
+  return importIntoNewFile(crystalFileImport(file), options);
+}
 
-  const warnings: ImportWarning[] = [];
-  const rounded = roundedGeometryWarning(countRoundedGeometry(parsed.doc));
-  if (rounded) warnings.push(rounded);
-  await options.beforeRegister?.();
-  options.assertCurrent?.();
-  options.hosted?.runtime.scope.assertActive();
-  const { workspaceId, dispose, committed } = await registerImportedWorkspace({
-    ...options,
+/**
+ * Creates a NEW workspace holding a `.crystal` container, read before the
+ * workspace exists so a refused file creates nothing (a Duplicate, a prepared
+ * benchmark). What the workspace could not take is answered as warnings.
+ */
+export function createWorkspaceFromCrystalFile(
+  file: File,
+  options: CreateCrystalWorkspaceOptions,
+) {
+  return createFileWithImport(crystalFileImport(file), options);
+}
+
+function crystalFileImport(
+  file: File,
+): NewFileImport<CrystalImportPreparation> {
+  return {
+    source: 'crystal',
     workspaceName: crystalWorkspaceName(file.name),
-    populate: async (doc) => {
-      const missing = restoreAssets(doc, unpacked.bundle, parsed.doc);
+    // Refused before it is read: `unpack` would reject it anyway, after the whole file sat in memory.
+    admit: () => {
+      if (file.size > MAX_CONTAINER_BYTES)
+        throw new CrystalImportError(
+          'too-large',
+          `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`,
+        );
+    },
+    // Unpack, parse, the geometry count, the image plan and the diff from an
+    // empty document run in the background; each attempt reads the file again.
+    prepare: async (signal) =>
+      prepareCrystalImportInBackground(await file.arrayBuffer(), { signal }),
+    prepareFailure: (error) =>
+      error instanceof CrystalImportError
+        ? error.code === 'too-large'
+          ? 'too-large'
+          : 'invalid-page'
+        : 'conversion-failed',
+    write: async (doc, prepared, signal, { untouchedPages }) => {
+      const warnings: ImportWarning[] = [];
+      const rounded = roundedGeometryWarning(prepared.roundedGeometry);
+      if (rounded) warnings.push(rounded);
+      // Images are content-addressed: a retry re-adds the same keys, nothing more.
+      const missing = applyAssetRestore(doc, prepared, prepared.assets);
       for (const key of missing) {
         warnings.push({
           feature: 'Image',
@@ -103,18 +101,46 @@ export async function importCrystalFile(
       }
       const result = await applyPatch(
         doc,
-        diff(fromWorkspace(doc), parsed.doc),
+        intoFile(prepared.patchFromEmpty, fromWorkspace(doc), untouchedPages),
         {
           label: 'Import .crystal',
           authority: { kind: 'user' },
+          slices: abortableWriteSlices(signal),
         },
       );
       warnings.push(...applyRejectionWarnings(result.rejected));
+      return warnings;
     },
-  });
-  observeImportWarnings(
-    'crystal',
-    warnings.map((w) => ({ kind: w.feature })),
+  };
+}
+
+/**
+ * The design as a patch to the file as it now is: in place of a file nobody
+ * has touched, else beside what the file holds, dropping only the pages it
+ * was created with that are still untouched.
+ */
+function intoFile(
+  patchFromEmpty: CrystalPatch,
+  current: CrystalDocument,
+  untouchedPages: readonly string[],
+): CrystalPatch {
+  const untouched = new Set(untouchedPages);
+  if (
+    holdsOnlyPages(current) &&
+    current.pages.every((page) => untouched.has(page.id))
+  )
+    return rebaseOntoFreshDocument(patchFromEmpty, current);
+  const patch = rebaseAlongside(patchFromEmpty, current);
+  const added = new Set(
+    patch.flatMap((op) =>
+      op.op === 'page' && op.action === 'add' ? [op.id] : [],
+    ),
   );
-  return { workspaceId, warnings, dispose, committed };
+  if (added.size === 0) return patch;
+  return [
+    ...patch,
+    ...[...untouched]
+      .filter((id) => !added.has(id))
+      .map((id) => ({ op: 'page' as const, action: 'remove' as const, id })),
+  ];
 }
