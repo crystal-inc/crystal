@@ -1,104 +1,43 @@
+import type { ReactNode } from 'react';
 import type { WorkspaceLocation } from '@repo/workspace';
-import {
-  CommittedWorkspaceRecovery,
-  type ResourceOrigin,
-} from '@/features/workspace-catalog';
+import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
-import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
-import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
-import { notifyFailure } from '@/shared/notifyFailure';
-import { useImportPenpotFileMutation } from './mutations/useImportPenpotFileMutation';
+import { useNewFileImport } from '@/features/import-jobs/ui/useNewFileImport';
+import { importPenpotFile } from './importPenpotFile';
+
 interface Props {
   onImported(id: string): void;
   location: WorkspaceLocation;
   origin?: ResourceOrigin;
   disabled?: boolean;
+  children?: ReactNode;
 }
+
 export function ImportPenpotButton({
   onImported,
   location,
   origin,
   disabled = false,
+  children = 'Import .penpot',
 }: Props) {
-  const {
-    begin,
-    run,
-    failed,
-    pending,
-    incomplete,
-    busy,
-    isPending,
-    accept,
-    discardPending,
-    another,
-    triggerRef,
-  } = useImportPenpotFileMutation(
+  const importer = useNewFileImport({
     location,
     origin,
     onImported,
     disabled,
-    (error) => {
-      console.error('.penpot import error:', error);
-      notifyFailure(error, 'Import failed');
-    },
-  );
-  const pick = async () => {
-    const attempt = begin();
-    if (!attempt) return;
-    try {
-      const files = await pickFilesWithFeedback({
-        selection: 'single',
-        filters: [{ label: 'Penpot', extensions: ['penpot'] }],
-      });
-      attempt.assertOwned();
-      if (!files) {
-        discardPending();
-        return;
-      }
-      const file = await files[0].toFile();
-      attempt.assertOwned();
-      await run(attempt, file);
-    } catch (error) {
-      failed(attempt, error);
-    }
-  };
+    accept: { label: 'Penpot', extensions: ['penpot'] },
+    importer: importPenpotFile,
+  });
   return (
-    <>
-      <Button
-        icon={<FileUp aria-hidden='true' size={15} />}
-        ref={triggerRef}
-        disabled={disabled || busy || !!incomplete}
-        onClick={() => void pick()}
-      >
-        {isPending ? 'Importing…' : 'Import .penpot'}
-      </Button>
-      {busy ? (
-        <Button variant='ghost' onClick={discardPending}>
-          Cancel import
-        </Button>
-      ) : null}
-      {incomplete ? (
-        <CommittedWorkspaceRecovery
-          error={incomplete}
-          anotherLabel='Import another file'
-          onAnother={another}
-        />
-      ) : null}
-      {pending ? (
-        // An import's outcome: keeps a closed import menu showing it.
-        <div data-import-outcome className='flex flex-col gap-2'>
-          <ImportWarningsSummary />
-          <div className='flex items-center justify-end gap-2'>
-            <Button variant='ghost' onClick={discardPending}>
-              Dismiss
-            </Button>
-            <Button variant='primary' disabled={disabled} onClick={accept}>
-              Open file
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </>
+    <Button
+      icon={<FileUp aria-hidden='true' size={15} />}
+      disabled={disabled}
+      onClick={() => {
+        importer.pick();
+      }}
+    >
+      {children}
+    </Button>
   );
 }
