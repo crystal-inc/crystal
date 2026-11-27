@@ -27,6 +27,7 @@ import { ChevronRight, PlaySolid, Plus } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiAttachmentChip } from './AiAttachmentChip';
 import { AiAttachmentPreview } from './AiAttachmentPreview';
+import { caretLineEdges } from './composer/caretLineEdges';
 import { TOOLBAR_SURFACE_RADIUS } from '../toolbar/metrics';
 import { WORK_SURFACE_TRAY_RADIUS } from '@/shared/app-shell/metrics';
 
@@ -63,6 +64,11 @@ export interface AiChatInputProps {
   id: string;
   value: string;
   previousValue?: string;
+  /** ArrowUp / ArrowDown recall of sent prompts; answers whether it took the key. */
+  onRecallPrompt?(
+    direction: 'backward' | 'forward',
+    caret: Readonly<{ onFirstLine: boolean; onLastLine: boolean }>,
+  ): boolean;
   onValueChange(value: string): void;
   onSubmit?(value: string): void;
   autoFocus?: boolean;
@@ -98,6 +104,7 @@ export function AiChatInput({
   id,
   value,
   previousValue,
+  onRecallPrompt,
   onValueChange,
   onSubmit,
   autoFocus = false,
@@ -195,6 +202,31 @@ export function AiChatInput({
     }
 
     lastEscapeAtRef.current = null;
+    if (
+      onRecallPrompt &&
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey
+    ) {
+      const editable =
+        event.target instanceof Element
+          ? (event.target.closest('[contenteditable="true"], textarea') ??
+            event.target)
+          : null;
+      const caret = editable
+        ? caretLineEdges(editable)
+        : { onFirstLine: true, onLastLine: true };
+      if (
+        onRecallPrompt(
+          event.key === 'ArrowUp' ? 'backward' : 'forward',
+          caret,
+        )
+      )
+        event.preventDefault();
+      return;
+    }
     if (event.key === 'ArrowUp') {
       if (!value && previousValue) {
         event.preventDefault();

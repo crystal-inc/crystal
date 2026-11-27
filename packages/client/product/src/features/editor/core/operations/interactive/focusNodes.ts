@@ -38,7 +38,7 @@ export interface FocusNodesGeometrySource {
  * to `focusBounds`, which callers holding a rectangle already (a projected overlay, a measured
  * region) reach for directly.
  *
- * No-ops when:
+ * Answers whether it moved the camera. No-ops when:
  *   - `ids` is empty,
  *   - no node in `ids` resolves to a non-degenerate bounds,
  *   - canvas size is not yet measured (zero width or height).
@@ -47,10 +47,10 @@ export function focusNodes(
   ids: readonly string[],
   ports: CanvasViewStatePorts = mainCanvasViewState,
   geometry?: FocusNodesGeometrySource | null,
-): void {
-  if (ids.length === 0) return;
+): boolean {
+  if (ids.length === 0) return false;
   const graph = ports.scene.getState().graph;
-  if (!graph) return;
+  if (!graph) return false;
   const source = geometry?.state.getGraph() === graph ? geometry : null;
   const localScene = source?.getLocalScene();
   const effective = localScene?.isBasedOn(graph)
@@ -77,6 +77,7 @@ export function focusNodes(
     textProjection?.refusedKeys.size ||
     drawn?.rejectedInstanceId()
   )
-    return;
+    return false;
   focusBounds(bounds, ports);
+  return true;
 }

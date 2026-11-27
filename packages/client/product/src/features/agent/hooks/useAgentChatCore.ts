@@ -22,7 +22,6 @@ import {
   AGENT_STREAM_RECONNECTING_NOTICE,
   AGENT_CONNECTION_LOST_NOTICE,
   AGENT_RETRY_CONTEXT_UNAVAILABLE,
-  AGENT_TURN_STOPPING_NOTICE,
   agentFailureMessage,
   composerNotices,
   GENERIC_DELIVERY_FAILURE,
@@ -57,6 +56,12 @@ import {
   type AgentChatState,
 } from '../domain/agentChatView';
 import { activeAgentTurn } from '../domain/agentTimeline';
+import { isAgentOutgoingDelivered } from '../domain/agentOutgoing';
+import {
+  agentPromptHistory,
+  stepAgentPromptHistory,
+  type AgentPromptHistoryPosition,
+} from '../domain/agentPromptHistory';
 import { useAgentQueryCache } from '../queries/useAgentQueryCache';
 import { useAgentModels } from '../queries/useAgentModels';
 import { useAgentSessions } from '../queries/useAgentSessions';
@@ -128,11 +133,16 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const readAttachments = () => composer.store.getState().attachments;
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
+  const stopDraftRequested = useRef(false);
+  // Recall belongs to the conversation it walks; another chat starts afresh.
+  const recall = useRef<{
+    sessionId: string | null;
+    position: AgentPromptHistoryPosition | null;
+  }>({ sessionId: input.sessionId, position: null });
   const [submissionError, setSubmissionError] = useState<string | null>(
     input.initialError ?? null,
   );
 
-  const turns = buildAgentChatView(snapshot);
   const catalog = modelsQuery.data;
   const models = catalog?.models ?? [];
   const diagnostics = catalog?.diagnostics ?? [];
@@ -170,7 +180,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const executionLocation =
     session?.model.executionLocation ??
     models.find((model) => model.id === savedModelId)?.executionLocation;
-  const latest = turns.at(-1) ?? null;
   const activeTurn = activeAgentTurn(snapshot.timeline);
   const paused = activeTurn?.phase === 'paused';
   const activeTurnId = activeTurn?.turnId ?? snapshot.pending.at(-1)?.turnId;
@@ -178,13 +187,76 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     service.subscribeStatus,
     () => activeTurnId !== undefined && service.isStopping(activeTurnId),
   );
+  // Stop and Send answer at once; the server's own events replace them later.
+  const stopAtMs = useSyncExternalStore(service.subscribeStatus, () =>
+    activeTurnId === undefined
+      ? undefined
+      : service.stopIntent?.(activeTurnId)?.requestedAtMs,
+  );
+  const stopAction = useSyncExternalStore(service.subscribeStatus, () =>
+    activeTurnId === undefined
+      ? undefined
+      : service.stopIntent?.(activeTurnId)?.action,
+  );
+  const sentMessage = useSyncExternalStore(service.subscribeStatus, () =>
+    input.sessionId === null
+      ? undefined
+      : service.getOutgoing?.(input.sessionId),
+  );
+  const [draftMessage, setDraftMessage] = useState<{
+    text: string;
+    attachmentCount: number;
+    stopped?: boolean;
+  } | null>(null);
+  const stopped = stopping && !paused && stopAtMs !== undefined;
+  const outgoing =
+    input.sessionId === null
+      ? draftMessage && {
+          key: 'outgoing:draft',
+          text: draftMessage.text,
+          attachmentCount: draftMessage.attachmentCount,
+          steering: false,
+          ...(draftMessage.stopped ? { stopped: true } : {}),
+        }
+      : sentMessage &&
+        !isAgentOutgoingDelivered(sentMessage, snapshot.timeline)
+        ? {
+            key: `outgoing:${sentMessage.localId}`,
+            text: sentMessage.text,
+            attachmentCount: sentMessage.attachmentCount,
+            steering:
+              activeTurn !== null &&
+              !paused &&
+              !stopped &&
+              (sentMessage.turnId === undefined ||
+                sentMessage.turnId === activeTurn.turnId),
+            ...(sentMessage.stopped ? { stopped: true } : {}),
+          }
+        : undefined;
+  const turns = buildAgentChatView({
+    ...snapshot,
+    ...(outgoing ? { outgoing } : {}),
+    ...(stopped && activeTurnId !== undefined
+      ? {
+          stopped: {
+            turnId: activeTurnId,
+            phase:
+              stopAction === 'pauseTurn'
+                ? ('paused' as const)
+                : ('cancelled' as const),
+            atMs: stopAtMs,
+          },
+        }
+      : {}),
+  });
+  const latest = turns.at(-1) ?? null;
   const deviceConnection = useSyncExternalStore(service.subscribeStatus, () =>
     service.getConnectionStatus(input.sessionId, input.documentId),
   );
   const connectionLost =
     snapshot.connection === 'lost' || deviceConnection === 'lost';
   const running =
-    !paused && (activeTurn !== null || (latest?.pending ?? false));
+    (activeTurn !== null && !paused && !stopped) || (latest?.pending ?? false);
   const modelLocked = running || stopping || sending;
   const retryableTurnId =
     !running &&
@@ -259,8 +331,15 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           (candidate) => candidate.id === selectedModelId,
         );
         if (!model) throw new Error('AI_EXECUTION_UNAVAILABLE');
+        // A new chat has no session to hold the message yet; show it here.
+        stopDraftRequested.current = false;
+        setDraftMessage({
+          text: trimmed,
+          attachmentCount: selectedAttachments.length,
+        });
         const launch = captureAgentChatLaunch(service, input.documentId);
         await documentSync?.waitForReady(input.documentId);
+        if (stopDraftRequested.current) return false;
         const started = await startAgentChat(
           service,
           {
@@ -274,6 +353,11 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           },
           launch,
         );
+        if (stopDraftRequested.current) {
+          void service.cancelTurn(started.turnId).catch((error: unknown) =>
+            setSubmissionError(agentFailureMessage(error)),
+          );
+        }
         queryCache.rememberOpenedSessionModel(
           input.documentId,
           started.sessionId,
@@ -320,6 +404,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     } finally {
       sendingRef.current = false;
       setSending(false);
+      setDraftMessage(null);
     }
   };
 
@@ -340,7 +425,6 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             ? { onDeviceDocument: 'unavailable' as const }
             : {}),
     }),
-    ...(stopping ? [AGENT_TURN_STOPPING_NOTICE] : []),
     ...(connectionLost ? [AGENT_CONNECTION_LOST_NOTICE] : []),
     ...(!connectionLost &&
     (snapshot.connection === 'reconnecting' ||
@@ -378,17 +462,41 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     },
     actions: {
       setDraft,
+      recallPrompt(direction, caret) {
+        if (recall.current.sessionId !== input.sessionId)
+          recall.current = { sessionId: input.sessionId, position: null };
+        // A composer holding files is not empty; recall brings back text only.
+        if (attachments.length > 0) return false;
+        const recalled = recall.current.position?.recalled === draft;
+        if (
+          recalled &&
+          draft !== '' &&
+          !(direction === 'backward' ? caret.onFirstLine : caret.onLastLine)
+        )
+          return false;
+        const step = stepAgentPromptHistory({
+          direction,
+          entries: agentPromptHistory(turns),
+          position: recall.current.position,
+          currentPrompt: draft,
+        });
+        if (!step) return false;
+        recall.current = { sessionId: input.sessionId, position: step.position };
+        setDraft(step.prompt);
+        return true;
+      },
       async send(text) {
         const sentAttachments = attachments;
+        // The composer empties now; a refused message comes back into it.
+        const submission = composer.beginSubmission(text, sentAttachments);
         const accepted = await deliver(
           agentMessageText(text, sentAttachments, (reference) =>
             readCanvasReferenceLabel(workspace, reference),
           ),
           sentAttachments,
         );
-        if (accepted) {
-          composer.acceptSubmission(text, sentAttachments);
-        }
+        if (accepted) submission.commit();
+        else submission.rollback();
         return accepted;
       },
       syncDraftAttachments(references) {
@@ -459,6 +567,18 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         setDraft((current) => removeDraftAttachment(current, attachmentId));
       },
       stop() {
+        if (outgoing && !outgoing.steering) {
+          if (outgoing.stopped) return;
+          if (input.sessionId === null) {
+            stopDraftRequested.current = true;
+            setDraftMessage((message) =>
+              message ? { ...message, stopped: true } : null,
+            );
+          } else {
+            service.cancelOutgoing?.(input.sessionId);
+          }
+          return;
+        }
         if (!activeTurnId || stopping || paused) return;
         const canPause =
           session?.model.canPauseTurn || service.canPauseTurn?.(activeTurnId);

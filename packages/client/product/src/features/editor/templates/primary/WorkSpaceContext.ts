@@ -48,6 +48,8 @@ export interface WorkSpaceSessionItem {
   readonly id: string;
   readonly title: string;
   readonly running: boolean;
+  /** The last turn was stopped and can be resumed. */
+  readonly paused: boolean;
 }
 
 /** What the left work-space panel shows. */
@@ -223,6 +225,7 @@ export function useWorkSpaceValue({
       running:
         session.lastTurn !== null &&
         ACTIVE_STATUSES.has(session.lastTurn.status),
+      paused: session.lastTurn?.status === 'paused',
     }));
     return {
       leftOpen: open,

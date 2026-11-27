@@ -536,18 +536,6 @@ function agentToolRunningLabel({
   }
 }
 
-export function agentToolCardDetail({
-  status,
-}: Readonly<{ status: AgentToolCardStatus }>): string | null {
-  return status === 'failed' ? 'Failed.' : null;
-}
-
-export function agentToolCardDetailSeverity({
-  status,
-}: Readonly<{ status: AgentToolCardStatus }>): AiNoticeSeverity {
-  return status === 'failed' ? 'error' : 'info';
-}
-
 /** Why an agent turn ended `failed`, by the contract's closed code. */
 const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   Record<AgentTurnFailureCode, string>
@@ -733,12 +721,6 @@ export const AGENT_CONNECTION_LOST_NOTICE: AiNotice = {
   action: 'retry-connection',
 };
 
-export const AGENT_TURN_STOPPING_NOTICE: AiNotice = {
-  id: 'agent-turn:stopping',
-  severity: 'info',
-  message: 'Stopping the agent… Changes made so far remain.',
-};
-
 export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
   id: 'agent-stream:closed',
   severity: 'error',
@@ -748,7 +730,7 @@ export const AGENT_STREAM_CLOSED_NOTICE: AiNotice = {
 export const AGENT_TURN_ACTION_LABELS = {
   undo: 'Undo turn',
   retry: 'Retry',
-  selectLayers: 'Select changed layers',
+  showChanges: 'Show changes',
   zoomToFrame: AGENT_ZOOM_FRAME_LABEL,
 } as const;
 
