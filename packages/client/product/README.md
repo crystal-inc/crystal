@@ -696,6 +696,16 @@ exempt) are one `Geometry` warning. Duplicate and the prepared benchmarks copy
 through `createWorkspaceFromCrystalFile` instead: the container is read first,
 so a refused one creates nothing, and the file is handed out complete.
 
+Figma keeps the copies of library components a file uses on a canvas flagged
+`internalOnly`, which its UI never shows. `.fig` import puts that canvas's
+components on the document's library page (see `@repo/workspace`, Page roles)
+and leaves out its other roots (brushes, style samples), counted as one warning;
+a canvas with no components adds no page. Every place a user sees, picks, opens
+or counts pages reads `getUserPages()`, so the library page is never a tab, a
+pages-panel row, a preview or an active page. Its components are listed in the
+components panel and insertable, but offer no Go to main component, and zooming
+to a node on it does not navigate.
+
 `.fig` and `.penpot` write into the untouched pages only, adding their own
 pages beside any page the user already worked on. A `.penpot` archive is
 parsed in the background and converted on the editor's thread inside the job
