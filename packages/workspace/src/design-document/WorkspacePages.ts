@@ -31,7 +31,9 @@ import { writeInSlices, type WriteSlices } from '../operations/writeInSlices';
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from './pageKeys';
+import type { PageRole } from './pageRole';
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
@@ -60,7 +62,7 @@ export interface WorkspacePagesHost {
 export interface WorkspacePageRegistry {
   getPages(): readonly WorkspacePage[];
   getPage(id: string): WorkspacePage | undefined;
-  addPage(name: string, index?: string, id?: string): string;
+  addPage(name: string, index?: string, id?: string, role?: PageRole): string;
   setPageCanvasBackground(
     id: string,
     background: PageCanvasBackground | null,
@@ -191,6 +193,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
     name: string,
     index?: string,
     id: string = `page-${crypto.randomUUID()}`,
+    role?: PageRole,
   ): string {
     if (this.yPages.has(id))
       throw new Error(`[WorkspacePages] page "${id}" already exists`);
@@ -201,6 +204,7 @@ export class WorkspacePages implements WorkspacePageRegistry {
       yPage.set(SYS_INDEX, index ?? indexAfter(this.lastPageIndex()));
       yPage.set(SYS_VERSION, 1);
       yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
+      if (role) yPage.set(PAGE_ROLE, role);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.yPages.set(id, yPage);
     });

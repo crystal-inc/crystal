@@ -24,8 +24,10 @@ import {
 import {
   PAGE_CANVAS_BACKGROUND,
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
+  PAGE_ROLE,
 } from './pageKeys';
 import { parsePageCanvasBackground } from './pageCanvasBackground';
+import { parsePageRole } from './pageRole';
 
 export interface ClonePageIntoParams {
   yPages: Y.Map<Y.Map<unknown>>;
@@ -97,6 +99,8 @@ export function beginPageClone(
     source.get(PAGE_CANVAS_BACKGROUND),
   );
   if (background) yPage.set(PAGE_CANVAS_BACKGROUND, { ...background });
+  const role = parsePageRole(source.get(PAGE_ROLE));
+  if (role) yPage.set(PAGE_ROLE, role);
   if (idMap.size === 0) yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
   // Attach to the doc first so subsequent nested sets have a live parent.
   yPages.set(newPageId, yPage);
