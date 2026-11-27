@@ -1,6 +1,6 @@
 import type { TokenSetStatus } from '@repo/engine/tokens';
 import type { ProgramDefinition } from '@repo/paint';
-import type { CrystalAttrs, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../model/types';
+import type { CrystalAttrs, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalToken, CrystalTokenSet, CrystalPageRole } from '../model/types';
 
 /**
  * `diff` emits ops in this order, and `applyPatchToModel` / `applyPatch` rely on it:
@@ -32,7 +32,7 @@ import type { CrystalAttrs, CrystalNode, CrystalTextDoc, CrystalThemeGroup, Crys
  */
 export type CrystalPatchOp =
   | { readonly op: 'baseFontSize'; readonly value: number }
-  | { readonly op: 'page'; readonly action: 'add'; readonly id: string; readonly name: string; readonly index: number }
+  | { readonly op: 'page'; readonly action: 'add'; readonly id: string; readonly name: string; readonly index: number; readonly role?: CrystalPageRole }
   | { readonly op: 'page'; readonly action: 'remove'; readonly id: string }
   | { readonly op: 'page'; readonly action: 'rename'; readonly id: string; readonly name: string }
   | { readonly op: 'add'; readonly node: CrystalNode; readonly index: number }
