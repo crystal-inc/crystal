@@ -69,6 +69,7 @@ export async function capturePage(
         startedAt,
         deadline,
         ...(options.log ? { log: options.log } : {}),
+        ...(options.probeControls === false ? { probeControls: false } : {}),
       });
     },
   );
@@ -130,6 +131,7 @@ export async function preparePageCapture(
               startedAt,
               deadline,
               ...(options.log ? { log: options.log } : {}),
+              ...(options.probeControls === false ? { probeControls: false } : {}),
             });
           })();
           return work;
@@ -204,12 +206,14 @@ async function captureContent(
     startedAt,
     deadline,
     log,
+    probeControls,
   }: {
     limits: CaptureLimits;
     startedAt: number;
     /** Aborts when the capture's deadline passes or its caller cancels it. */
     deadline: AbortSignal;
     log?: CapturePageOptions['log'];
+    probeControls?: boolean;
   },
 ): Promise<CaptureResult> {
   const step = <T>(label: string, work: Promise<T>) =>
@@ -277,6 +281,7 @@ async function captureContent(
     }
     const deps = {
       limits,
+      ...(probeControls === false ? { probeControls } : {}),
       // An element's own box bounds its capture; the page height bounds a page capture.
       ...(rootKey ? { rootKey } : { pageHeight }),
       ...(log ? { log } : {}),

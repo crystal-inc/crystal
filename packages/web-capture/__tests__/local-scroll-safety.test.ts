@@ -189,3 +189,34 @@ it('discovers mounted root and descendant scrollers without replacing the page r
     await restoreCaptureScrollRegions(host, stateKey);
   }
 });
+
+it('captures a page whose controls change it without clicking them when probing is off', async () => {
+  const page = await openPage(`<!doctype html><style>
+    body{margin:0;height:1400px}.cards{display:flex;width:200px;height:100px;overflow:auto}
+    .cards>div{flex:none;width:200px}
+    </style><h1>Original route</h1><section>
+    <button type="button" aria-current="true">One</button><button type="button" aria-current="false">Two</button>
+    <div class="cards"><div>A</div><div>B</div></div></section><script>
+    const cards=document.querySelector('.cards'), buttons=[...document.querySelectorAll('[aria-current]')];
+    window.clicks=0;
+    buttons.forEach((button,index)=>button.onclick=()=>{
+      window.clicks+=1;
+      cards.scrollLeft=index*200;
+      document.querySelector('h1').textContent='Different route';
+    });</script>`);
+  pages.push(page);
+
+  const result = await capturePage(playwrightTestHost(page), {
+    viewport,
+    probeControls: false,
+  });
+
+  expect(result.layerTree.root).toBeDefined();
+  expect(
+    await page.evaluate(() => ({
+      clicks: (globalThis as unknown as { clicks: number }).clicks,
+      heading: document.querySelector('h1')!.textContent,
+      local: (document.querySelector('.cards') as HTMLElement).scrollLeft,
+    })),
+  ).toEqual({ clicks: 0, heading: 'Original route', local: 0 });
+});

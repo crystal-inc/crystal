@@ -50,6 +50,8 @@ export interface PageLayerExtractionV1 {
 
 export interface ExtractPageLayersDeps {
   readonly limits: CaptureLimits;
+  /** `false`: scroll components are observed without clicking their controls. */
+  readonly probeControls?: boolean;
   readonly pageHeight?: number;
   /** `globalThis` key holding the element to capture; absent = the whole document body. */
   readonly rootKey?: string;
