@@ -1,35 +1,26 @@
 /**
  * Import a live URL into a brand-new workspace.
  *
- * The file is created empty (named after the URL host) and opened at once;
- * capturing the page takes the longest, so it runs as a background job that
- * fills the file when ready (`importJobs`). The caller navigates to the
- * returned `workspaceId`, also when the server created the file but its setup
- * failed (`registerFileForJob`).
+ * The file is created empty (named after the URL host) and opened at once
+ * through the shared import path (`startImportJob`); capturing the page takes
+ * the longest, so it runs in the import's job, and the page lands on the
+ * canvas in a frame that holds its place rather than behind the file's
+ * loading surface.
  *
  * The capture step is injectable (`deps.render`) so tests run without a network
  * round-trip; production defaults to the typed oRPC capture client.
  */
-import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { holdImportPlace } from '@/features/editor/core/operations/landing/holdImportPlace';
 import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
-import type {
-  WorkspaceCatalog,
-  WorkspaceLocation,
-  WorkspaceRef,
-} from '@repo/workspace';
-import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import type { PageHostLookup } from '@/platform';
 import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
-import { runImportJob } from '@/features/import-jobs/core/importJobs';
-import { watchFileRemoval } from '@/features/import-jobs/core/watchFileRemoval';
-import { registerFileForJob } from '@/features/import-jobs/core/registerFileForJob';
 import {
-  reportImportFailure,
-  type FailureAt,
-} from '@/features/import-jobs/core/reportImportFailure';
+  startImportJob,
+  type FillAttempt,
+  type ImportJobDeps,
+} from '@/features/import-jobs/core/startImportJob';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { LANDING_WRITE_SLICES } from '@/features/editor/core/operations/landing/landingWriteSlices';
 import {
@@ -47,23 +38,11 @@ import {
   renderWebLayers,
 } from '@/features/web-import/api/captureClient';
 import {
-  type RegisterImportedWorkspaceOptions,
   type CommittedWorkspace,
   createHostedCatalogApi,
 } from '@/features/workspace-catalog';
 
-export interface ImportWebPageDeps {
-  beforeRegister?: () => void | Promise<void>;
-  hosted?: RegisterImportedWorkspaceOptions['hosted'];
-  assertCurrent?: () => void;
-  catalog: WorkspaceCatalog;
-  /** The project the import lands in — every workspace belongs to one. */
-  location: WorkspaceLocation;
-  /** Opens the created file to fill it, wherever the user is by then. */
-  documents: WorkspaceDocumentService;
-  reference(workspaceId: string): WorkspaceRef;
-  generateId?: () => string;
-  now?: () => number;
+export interface ImportWebPageDeps extends ImportJobDeps {
   /** Capture a URL. Defaults to the oRPC capture client; a device that captures pages itself
    *  passes its own (`nativeWebLayersRender`), whose tree is checked in the background. */
   render?: (url: string, signal?: AbortSignal) => Promise<CapturedPageSource>;
@@ -174,72 +153,31 @@ export async function importWebPage(
   // The capture's answer is large: it is taken undecoded (or, from a device,
   // unchecked) and parsed with the conversion, off this thread.
   const target = normalizeImportUrl(url);
-  // A page whose name does not exist fails here, before any file is made.
+  // A page whose name does not exist fails before any file is made.
   // The host bounds the lookup and answers `unknown` when it cannot tell.
   const lookup = deps.lookupHost?.(target).catch(() => 'unknown' as const);
-  // The worker loads while the page is captured.
-  prepareBackgroundTasks();
-  deps.assertCurrent?.();
-  deps.hosted?.runtime.scope.assertActive();
-  await deps.beforeRegister?.();
-  if ((await lookup) === 'unresolvable') throw new UnresolvablePageError();
-  deps.assertCurrent?.();
-  deps.hosted?.runtime.scope.assertActive();
-  const { workspaceId, dispose, committed } = await registerFileForJob({
-    hosted: deps.hosted,
-    assertCurrent: deps.assertCurrent,
-    catalog: deps.catalog,
-    location: deps.location,
-    generateId: deps.generateId,
-    now: deps.now,
-    workspaceName: fileNameFromUrl(target),
-    populate: async () => {},
-  });
-  const ref = deps.reference(workspaceId);
-  const hostedScope = deps.hosted?.runtime.scope;
-  // A device that captures pages itself brings its own `render`.
-  const engine = deps.render ? 'device' : 'crystal';
-  const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
-    (signal): signal is AbortSignal => signal !== undefined,
-  );
-  runImportJob(
-    workspaceId,
-    (signal, landed, hasLanded) =>
-      // Closing the file was all that followed the content landing.
-      hasLanded
-        ? Promise.resolve()
-        : reportImportFailure(signal, { source: 'web', engine }, (reached) =>
-            fillFromWebPage(
-              target,
-              render,
-              deps.documents,
-              ref,
-              signal,
-              () => hostedScope?.assertActive(),
-              reached,
-              landed,
-            ),
-          ),
+  const started = await startImportJob(
     {
-      signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
-      watchRemoval: watchFileRemoval({
-        workspaceId,
-        catalog: deps.catalog,
-        location: deps.location,
-        committed,
-      }),
+      source: 'web',
+      // A device that captures pages itself brings its own `render`.
+      engine: deps.render ? 'device' : 'crystal',
+      workspaceName: fileNameFromUrl(target),
+      admit: async () => {
+        if ((await lookup) === 'unresolvable')
+          throw new UnresolvablePageError();
+      },
+      // The page lands on the canvas, in a frame holding its place.
+      holdsFile: false,
+      fill: (attempt) =>
+        // Closing the file was all that followed the content landing.
+        attempt.hasLanded
+          ? Promise.resolve()
+          : fillFromWebPage(target, render, attempt),
     },
+    deps,
   );
   // Warnings are not shown for a web import; they go to analytics only.
-  return {
-    workspaceId,
-    warnings: [],
-    filledByJob: true,
-    // The file exists and is listed: releasing the warm doc leaves its job
-    // running. The job ends with its owner or its file (`runImportJob`).
-    dispose,
-    committed,
-  };
+  return { ...started, warnings: [], filledByJob: true };
 }
 
 /**
@@ -258,12 +196,7 @@ const HELD_PAGE_SIZE = { width: 1440, height: 3600 } as const;
 async function fillFromWebPage(
   target: string,
   render: (url: string, signal: AbortSignal) => Promise<CapturedPageSource>,
-  documents: WorkspaceDocumentService,
-  ref: WorkspaceRef,
-  signal: AbortSignal,
-  assertAuthority: () => void,
-  reached: (failure: FailureAt) => void,
-  landed: () => void,
+  { documents, ref, signal, assertAuthority, reached, landed }: FillAttempt,
 ): Promise<void | 'abandoned'> {
   reached(() => 'open-failed');
   const opened = await documents.open(ref, signal);

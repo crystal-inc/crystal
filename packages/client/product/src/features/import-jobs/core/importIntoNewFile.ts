@@ -1,53 +1,33 @@
 /**
- * Import a file (a `.fig`, a `.crystal`) into a brand-new workspace the way a
- * web page is imported: the file is created empty and the caller navigates
- * to it at once, while a job (`importJobs`) reads the input in the background
- * and writes it in. The file's route shows its loading surface until the
- * content is in; a failure keeps the file and offers a retry with the same
- * input. Warnings are never shown, only counted (`import.warning`). A file the
- * server created whose setup then failed (`CommittedWorkspaceError`) is
- * opened and filled the same way, rather than left empty.
+ * Import a file (a `.fig`, a `.penpot`, a `.crystal`) into a brand-new
+ * workspace through the shared import path (`startImportJob`): the file opens
+ * at once on its loading surface while the input is read in the background
+ * and written in. Warnings are never shown, only counted (`import.warning`).
+ * An importer is a small spec: read the input (`prepare`), then write it.
  */
 import type { ImportSource } from '@repo/api-contracts';
 import type { ImportWarning } from '@repo/engine/import';
-import type {
-  WorkspaceCatalog,
-  WorkspaceDoc,
-  WorkspaceLocation,
-  WorkspaceRef,
-} from '@repo/workspace';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { prepareBackgroundTasks } from '@/shared/background/runBackgroundTask';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
-import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import {
   registerImportedWorkspace,
   type CommittedWorkspace,
-  type RegisterImportedWorkspaceOptions,
 } from '@/features/workspace-catalog';
-import { runImportJob } from './importJobs';
-import { registerFileForJob } from './registerFileForJob';
 import { handOffToEditor } from '@/features/workspace-runtime/documentHandoff';
-import { watchFileRemoval } from './watchFileRemoval';
-import { reportImportFailure, type FailureAt } from './reportImportFailure';
+import type { FailureAt } from './reportImportFailure';
+import {
+  startImportJob,
+  type FillAttempt,
+  type ImportJobDeps,
+} from './startImportJob';
+
+export type ImportIntoNewFileDeps = ImportJobDeps;
 
 export type CreateFileDeps = Omit<
   ImportIntoNewFileDeps,
   'documents' | 'reference'
 >;
-
-export interface ImportIntoNewFileDeps {
-  readonly beforeRegister?: () => void | Promise<void>;
-  readonly hosted?: RegisterImportedWorkspaceOptions['hosted'];
-  readonly assertCurrent?: () => void;
-  readonly catalog: WorkspaceCatalog;
-  /** The project the import lands in — every workspace belongs to one. */
-  readonly location: WorkspaceLocation;
-  /** Opens the created file to fill it, wherever the user is by then. */
-  readonly documents: WorkspaceDocumentService;
-  reference(workspaceId: string): WorkspaceRef;
-  readonly generateId?: () => string;
-  readonly now?: () => number;
-}
 
 export interface NewFileImport<Prepared> {
   readonly source: ImportSource;
@@ -86,76 +66,26 @@ export async function importIntoNewFile<Prepared>(
   spec: NewFileImport<Prepared>,
   deps: ImportIntoNewFileDeps,
 ): Promise<NewFileImportResult> {
-  // The worker loads while the file is created.
-  prepareBackgroundTasks();
-  deps.assertCurrent?.();
-  deps.hosted?.runtime.scope.assertActive();
-  spec.admit?.();
-  await deps.beforeRegister?.();
-  deps.assertCurrent?.();
-  deps.hosted?.runtime.scope.assertActive();
-  // Unknown when setup failed before it: then no page counts as untouched.
-  let created: readonly CreatedPage[] = [];
-  const { workspaceId, dispose, committed } = await registerFileForJob({
-    hosted: deps.hosted,
-    assertCurrent: deps.assertCurrent,
-    catalog: deps.catalog,
-    location: deps.location,
-    generateId: deps.generateId,
-    now: deps.now,
-    workspaceName: spec.workspaceName,
-    populate: async (doc) => {
-      created = createdPages(doc);
-    },
-  });
-  const ref = deps.reference(workspaceId);
-  const hostedScope = deps.hosted?.runtime.scope;
-  const owners = [deps.documents.lifetime, hostedScope?.signal].filter(
-    (signal): signal is AbortSignal => signal !== undefined,
-  );
-  runImportJob(
-    workspaceId,
-    (signal, landed, hasLanded) =>
-      reportImportFailure(signal, { source: spec.source }, (reached) =>
-        fill(spec, deps.documents, ref, signal, {
-          created,
-          reached,
-          wrote: landed,
-          hasLanded,
-          assertAuthority: () => hostedScope?.assertActive(),
-        }),
-      ),
+  const started = await startImportJob(
     {
+      source: spec.source,
+      workspaceName: spec.workspaceName,
+      admit: spec.admit,
       holdsFile: true,
-      signal: owners.length > 0 ? AbortSignal.any(owners) : undefined,
-      watchRemoval: watchFileRemoval({
-        workspaceId,
-        catalog: deps.catalog,
-        location: deps.location,
-        committed,
-      }),
+      fill: (attempt) => fill(spec, attempt),
     },
+    deps,
   );
-  return { workspaceId, warnings: [], dispose, committed };
+  return { ...started, warnings: [] };
 }
 
 async function fill<Prepared>(
   spec: NewFileImport<Prepared>,
-  documents: WorkspaceDocumentService,
-  ref: WorkspaceRef,
-  signal: AbortSignal,
-  attempt: {
-    readonly created: readonly CreatedPage[];
-    reached(failure: FailureAt | null): void;
-    wrote(): void;
-    /** The content is in the file already: only save it and hand it out. */
-    readonly hasLanded: boolean;
-    assertAuthority(): void;
-  },
+  attempt: FillAttempt,
 ): Promise<void> {
-  const { reached, assertAuthority } = attempt;
+  const { documents, signal, reached } = attempt;
   reached(attempt.hasLanded ? null : () => 'open-failed');
-  const opened = await documents.open(ref, signal);
+  const opened = await documents.open(attempt.ref, signal);
   let handedOff = false;
   try {
     if (!attempt.hasLanded) {
@@ -164,11 +94,11 @@ async function fill<Prepared>(
       signal.throwIfAborted();
       reached(() => 'write-failed');
       // Write only for an owner still allowed to.
-      assertAuthority();
+      attempt.assertAuthority();
       const warnings = await spec.write(opened.doc, prepared, signal, {
-        untouchedPages: untouchedPages(opened.doc, attempt.created),
+        untouchedPages: attempt.untouchedPages(opened.doc),
       });
-      attempt.wrote();
+      attempt.landed();
       observeWarnings(spec.source, warnings);
       // Saving what landed can fail; a retry saves it again, never rewrites it.
       reached(null);
@@ -227,40 +157,6 @@ export async function createFileWithImport<Prepared>(
   });
   observeWarnings(spec.source, warnings);
   return { ...created, warnings };
-}
-
-/** A page as the file was created with it. */
-interface CreatedPage {
-  readonly id: string;
-  readonly name: string;
-  readonly background: string;
-}
-
-function createdPages(doc: WorkspaceDoc): readonly CreatedPage[] {
-  return doc.getPages().map((page) => ({
-    id: page.id,
-    name: page.name,
-    background: JSON.stringify(page.canvasBackground),
-  }));
-}
-
-/** The created pages still as created: same name and background, no content. */
-function untouchedPages(
-  doc: WorkspaceDoc,
-  created: readonly CreatedPage[],
-): readonly string[] {
-  const pages = new Map(doc.getPages().map((page) => [page.id, page]));
-  return created
-    .filter(({ id, name, background }) => {
-      const page = pages.get(id);
-      return (
-        page !== undefined &&
-        page.name === name &&
-        JSON.stringify(page.canvasBackground) === background &&
-        page.sceneGraph.getRootIds().length === 0
-      );
-    })
-    .map(({ id }) => id);
 }
 
 function observeWarnings(
