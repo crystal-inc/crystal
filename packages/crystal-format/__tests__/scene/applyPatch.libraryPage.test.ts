@@ -79,4 +79,20 @@ describe('library pages through applyPatch', () => {
     const result = await applyPatch(doc, [{ op: 'add', node: node('dot', library, 'v', 'rect'), index: 0 }], agent);
     expect(result.rejected).toEqual([]);
   });
+
+  it('refuses an agent turning a component set root on the library page into plain content', async () => {
+    const { library } = await withLibrary('lib-agent-unset');
+    const graph = doc.getPage(library)!.sceneGraph;
+    await doc.atomic('Import', () => {
+      const set = createNode('frame', { componentSet: { defaultVariantId: 'v', variantAxes: [] } });
+      set.id = 'set';
+      graph.addNode(set, null);
+    });
+    const attrs = fromWorkspace(doc).nodes.get('set')!.attrs;
+    const markers = Object.keys(attrs).filter((key) => key === 'axes' || key === 'defaultVariant');
+    expect(markers.length).toBeGreaterThan(0);
+    const result = await applyPatch(doc, [{ op: 'set', id: 'set', attrs: {}, unset: markers }], agent);
+    expect(result.rejected.map((r) => r.reason)).toEqual(['not-allowed']);
+    expect(graph.getNode('set')?.components.componentSet).toBeDefined();
+  });
 });

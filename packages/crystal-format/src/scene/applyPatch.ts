@@ -352,6 +352,9 @@ class Writer {
       }
       const child = graph.getChildren(op.id).find((c) => !canAcceptChildInGraph(graph, candidate, c));
       if (child) return this.reject(op, 'cannot-accept-child', `"${op.id}" cannot contain its child "${child.id}" after this change`, op.id);
+      if (node.parentId === null && this.refusesLibraryRoot(found.pageId, candidate)) {
+        return this.reject(op, 'not-allowed', 'an agent may place only component sets at the root of a library page', op.id);
+      }
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
     for (const key of dirty) {
