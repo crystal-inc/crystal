@@ -451,6 +451,8 @@ export function createNativeBrowserHost(
             capturePage(captureHost(sessionId), {
               viewport: { ...viewport, fullHeight: true },
               limits: CAPTURE_LIMITS,
+              // This client's import reads no scroll controls, so the page is never clicked.
+              probeControls: false,
               ...(signal ? { signal } : {}),
               ...(request.rootSelector
                 ? { root: { selector: request.rootSelector } }
@@ -517,6 +519,7 @@ export function createNativeBrowserHost(
         page = await preparePageCapture(captureHost(sessionId), {
           viewport: { ...viewport, fullHeight: true },
           limits: CAPTURE_LIMITS,
+          probeControls: false,
           ...(signal ? { signal } : {}),
         });
       } catch (error) {
