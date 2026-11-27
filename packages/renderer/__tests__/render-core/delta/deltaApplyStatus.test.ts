@@ -10,7 +10,7 @@ import {
 
 // Pins the render-core-audit P0 #19 status-code mapping — MUST stay in
 // lockstep with `DeltaError::code()` / `DeltaError::name()` in
-// `packages/render-core/src/scene/apply_delta_v2.rs`. A change on either side
+// `packages/render-core/src/scene/apply_delta_v2/error.rs`. A change on either side
 // without the other is a silent cross-language drift this test exists to catch
 // (the Rust side documents the same fixed numbers in the enum's doc comment).
 

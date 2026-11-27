@@ -618,7 +618,7 @@ export const FRAME_METRICS_BASE_BYTES = 156;
  *   288  u32   textNodesLaidOut
  *   292  u32   retainedTiles
  *   296  f64   vramRetainedEst      (upper estimate, not an additive pool)
- *   ── frame-timing residual closure (CRY-132): the five passes the renderer audit
+ *   ── frame-timing residual closure: the five passes the renderer audit
  *      flagged as untimed, then the leftover made explicit ──
  *   304  u32   overrideTextUs       (layout_override_text_nodes — no cull, no budget)
  *   308  u32   assetUpgradeUs       (upgrade_deferred_assets — first decode budget-exempt)

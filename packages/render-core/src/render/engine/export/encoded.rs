@@ -387,7 +387,7 @@ impl RenderState {
             return Some(ExportStart {
                 // Slice owns a crop region, not content: preserve complete root
                 // order and let the surface boundary perform the final crop.
-                // TODO(CRY-89): Composite document masks in this full-scene pass
+                // TODO: Composite document masks in this full-scene pass
                 // before the Slice crop, with PNG/JPG/SVG/PDF parity coverage.
                 roots: ExportRootSelection::Document,
                 // Editor drag/resize previews, selection, pan, zoom, and chrome

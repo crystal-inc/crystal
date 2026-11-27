@@ -93,7 +93,7 @@ describe('serializeNodeToSvg — geometry', () => {
   });
 
   it('writes the corner the shape is DRAWN with, not one SVG will re-clamp per axis', () => {
-    // CRY-127. `<rect rx ry>` carries SVG's OWN clamp, and it caps rx at half
+    // `<rect rx ry>` carries SVG's OWN clamp, and it caps rx at half
     // the width and ry at half the height INDEPENDENTLY. A circular corner that
     // the short edge cuts would therefore export as an ellipse stretched along
     // the long one: on 100 × 300 asking 200, a 50 × 150 ellipse where the canvas

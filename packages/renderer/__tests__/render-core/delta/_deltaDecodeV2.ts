@@ -356,7 +356,7 @@ export interface DecodedInstanceOverridesV2 {
 }
 
 /**
- * Flat shape pool mirroring `packages/render-core/src/scene/shapes_pool.rs`
+ * Flat shape pool mirroring `packages/render-core/src/scene/shapes_pool/`
  * (the v2-relevant parts): parent-link + ORDERED `byParent` index, recursive
  * remove, set-validated reorder, forward-referenced parents.
  */

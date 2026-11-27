@@ -163,7 +163,7 @@ HTML implicitly associates the wrapped input with the label — RTL's `getByLabe
 
 ### Custom render with providers
 
-Each `apps/web` DOM test goes through a `renderWithDoc` helper in `apps/web/__tests__/_test-utils.tsx`. It opens a fresh in-memory `WorkspaceDoc`, wraps the UI in `WorkspaceDocProvider`, returns the underlying `doc` plus a pre-configured `userEvent` instance. The `setup` callback seeds sets/modes before render.
+Each `@repo/product` DOM test goes through a `renderWithDoc` helper in `packages/client/product/__tests__/_test-utils.tsx`. It opens a fresh in-memory `WorkspaceDoc`, wraps the UI in `WorkspaceDocProvider`, returns the underlying `doc` plus a pre-configured `userEvent` instance. The `setup` callback seeds sets/modes before render.
 
 ```tsx
 const { user, doc } = await renderWithDoc(<EditTokenModal ... />, {

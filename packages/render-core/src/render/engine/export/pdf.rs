@@ -983,7 +983,7 @@ impl RenderState {
                 base: &mut text_layouts,
                 overrides: &mut override_text_layouts,
             };
-            // TODO(CRY-89): document masks join this full-scene composition
+            // TODO: document masks join this full-scene composition
             // before the final Slice page crop.
             return emit_projected_region_pdf_with_resource_limits(
                 projection,
@@ -1224,7 +1224,7 @@ impl RenderState {
                 base: &mut text_layouts,
                 overrides: &mut override_text_layouts,
             };
-            // TODO(CRY-89): document masks join this full-scene composition
+            // TODO: document masks join this full-scene composition
             // before the final Slice page crop.
             return emit_projected_region_pdf_with_resource_limits(
                 &projection,

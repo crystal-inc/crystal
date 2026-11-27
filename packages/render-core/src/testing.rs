@@ -2060,7 +2060,7 @@ fn draw_chrome_turned_box_labels(canvas: &skia_safe::Canvas, rotation_deg: f32) 
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
-/// CRY-84: the size badge on a NON-RIGHT-ANGLE turn. A 30°-rotated selection
+/// The size badge on a NON-RIGHT-ANGLE turn. A 30°-rotated selection
 /// with its name on the top edge and its "70 × 44" pill centred under the
 /// bottom one. EXPECT: a tilted blue box with white handles, blue tilted name
 /// text hanging off the top edge, and a filled blue pill with white text hanging
@@ -2070,7 +2070,7 @@ pub fn draw_chrome_size_badge_rotated(canvas: &skia_safe::Canvas, _w: f32, _h: f
     draw_chrome_turned_box_labels(canvas, 30.0);
 }
 
-/// CRY-84: the same pair at the QUADRANT BOUNDARY. At 45° the box's two axes sit
+/// The same pair at the QUADRANT BOUNDARY. At 45° the box's two axes sit
 /// symmetric about the diagonal — the angle at which a producer that resolves
 /// "which edge" by quadrant is one degree from changing its mind — so the name
 /// and the badge land on opposite diagonal edges. EXPECT the same two labels,

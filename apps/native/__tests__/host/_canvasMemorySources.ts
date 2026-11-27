@@ -102,7 +102,7 @@ export async function seedMemoryDocument(
     {
       content: {
         textContent:
-          'CRY-272 text payload — geometry remains explicitly unmeasured',
+          'Text payload — geometry remains explicitly unmeasured',
       },
     },
   );
