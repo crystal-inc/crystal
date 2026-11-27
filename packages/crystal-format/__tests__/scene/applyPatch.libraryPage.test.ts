@@ -40,6 +40,21 @@ describe('library pages through applyPatch', () => {
     expect(doc.getPage('lib')?.role).toBe('library');
   });
 
+  it("puts an added library page's content on the document's library page", async () => {
+    const { library } = await withLibrary('lib-merge');
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'page', action: 'add', id: 'lib-2', name: 'Library components', index: 2, role: 'library' },
+        { op: 'add', node: node('incoming', 'lib-2', null), index: 0 },
+      ],
+      { label: 'Import' },
+    );
+    expect(result.rejected).toEqual([]);
+    expect(doc.getPages().filter((p) => p.role === 'library').map((p) => p.id)).toEqual([library]);
+    expect(doc.getPage(library)!.sceneGraph.getNode('incoming')).toBeDefined();
+  });
+
   it('refuses an agent adding a library page', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'lib-agent-page' });
     const result = await applyPatch(doc, [{ op: 'page', action: 'add', id: 'lib', name: 'L', index: 1, role: 'library' }], agent);

@@ -150,7 +150,13 @@ export async function finalizeSourceImport(
   let userPage = 0;
   for (const irPage of ir.pages) {
     if (irPage.meta.role === 'library') {
-      pageIds.push(doc.ensureLibraryPage());
+      // The empty page is kept outside history, so undoing the import is one step.
+      let libraryId = doc.getLibraryPage()?.id;
+      if (!libraryId)
+        doc.writeOutsideHistory(() => {
+          libraryId = doc.ensureLibraryPage();
+        });
+      pageIds.push(libraryId!);
       continue;
     }
     const existing = existingPages[userPage];

@@ -57,6 +57,17 @@ describe('finalizeSourceImport library pages', () => {
     await doc.destroy();
   });
 
+  it('undoes an import that created the library page in one step', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib-one-undo' });
+    await finalizeSourceImport(doc, ir('a', 'lib-a'), { label: 'Import' });
+    expect(doc.undo.peekUndoLabel()).toBe('Import');
+    doc.undo.undo();
+    expect(doc.getUserPages()[0]!.sceneGraph.getNode('a')).toBeUndefined();
+    expect(doc.getLibraryPage()?.sceneGraph.getNode('lib-a')).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(0);
+    await doc.destroy();
+  });
+
   it('takes the library content back with an undone import', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-lib-undo' });
     await finalizeSourceImport(doc, ir('a', 'lib-a'), { label: 'Import' });

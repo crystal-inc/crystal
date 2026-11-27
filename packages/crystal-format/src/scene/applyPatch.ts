@@ -153,6 +153,8 @@ class Writer {
 
   private readonly workspace: WritableCrystalWorkspace;
   private readonly authority: ApplyAuthority;
+  /** Library pages a patch added that this document already had, to the one it keeps. */
+  private readonly pageAliases = new Map<string, string>();
   private readonly nodePages: (id: string) => readonly string[];
 
   constructor(workspace: WritableCrystalWorkspace, authority: ApplyAuthority) {
@@ -165,8 +167,13 @@ class Writer {
     this.rejected.push(id === undefined ? { op, reason, message } : { op, id, reason, message });
   }
 
+  /** A page a patch names, through the alias an added library page took. */
+  pageOf(pageId: string) {
+    return this.workspace.getPage(this.pageAliases.get(pageId) ?? pageId);
+  }
+
   graphOf(pageId: string): SceneGraphLike | undefined {
-    return this.workspace.getPage(pageId)?.sceneGraph;
+    return this.pageOf(pageId)?.sceneGraph;
   }
 
   /** The first page (in page order) whose graph holds `id`, as this transaction sees it. */
@@ -446,7 +453,7 @@ class Writer {
   private refusesLibraryRoot(pageId: string, node: BaseNode): boolean {
     return (
       this.authority.kind === 'agent' &&
-      this.workspace.getPage(pageId)?.role === 'library' &&
+      this.pageOf(pageId)?.role === 'library' &&
       !hasComponent(node, 'componentSet')
     );
   }
@@ -455,6 +462,13 @@ class Writer {
     if (op.action === 'add') {
       if (this.workspace.getPage(op.id)) return this.reject(op, 'id-collision', `page "${op.id}" already exists`, op.id);
       if (op.role && this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'an agent may not add a library page', op.id);
+      // A document keeps one library page: an added one's content goes to it.
+      const library = op.role === 'library' ? this.workspace.getPages().find((page) => page.role === 'library') : undefined;
+      if (library) {
+        this.pageAliases.set(op.id, library.id);
+        this.applied += 1;
+        return;
+      }
       const others = this.workspace.getPages().map((page) => page.id);
       this.workspace.addPage(op.name, { id: op.id, ...(op.role ? { role: op.role } : {}) });
       // `addPage` always appends; an earlier index is a reorder of the visible page list.
