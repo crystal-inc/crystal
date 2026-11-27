@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   DESIGN_AGENT_COMMITS,
+  inspectHydratedRootTypes,
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
 } from '../../../src/design-document/workspaceRoots';
 import { inspectRawWorkspaceUpdateProtection } from '../../../src/operations/candidate/rawWorkspaceUpdateProtection';
@@ -434,6 +435,64 @@ describe('raw workspace update protection', () => {
         authoritativeBefore,
       );
     } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it('judges pending structs a gap-filling update would integrate, so a root sequence cannot enter past a gap', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'raw-update-clock-gap',
+    });
+    const writer = new Y.Doc();
+    writer.clientID = 4242;
+    try {
+      writer.getMap<unknown>('pluginData').set('filler', 'value');
+      const filler = Y.encodeStateAsUpdate(writer);
+      const afterFiller = Y.encodeStateVector(writer);
+      writer.getArray<unknown>('images').push(['not-a-map']);
+      const pastGap = Y.encodeStateAsUpdate(writer, afterFiller);
+
+      // Sent without the history before it, the sequence cannot integrate:
+      // the authority keeps it pending, as it always has.
+      expect(inspectRawWorkspaceUpdateProtection(workspace, pastGap)).toEqual({
+        ok: true,
+      });
+      Y.applyUpdate(workspace.ydoc, pastGap);
+      const withPending = Y.encodeStateAsUpdate(workspace.ydoc);
+
+      // The update that fills the gap would integrate it, so it is refused
+      // for what it would land, and the authority is left as it was.
+      expect(inspectRawWorkspaceUpdateProtection(workspace, filler)).toEqual({
+        ok: false,
+        code: 'INCOMPATIBLE_WORKSPACE_ROOT',
+        protectedRoots: [],
+      });
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(withPending);
+      const reopened = new Y.Doc();
+      try {
+        Y.applyUpdate(reopened, withPending);
+        expect(() => inspectHydratedRootTypes(reopened)).not.toThrow();
+      } finally {
+        reopened.destroy();
+      }
+
+      // Another client's ordinary edit is not held up by that pending content.
+      const peer = new Y.Doc();
+      try {
+        Y.applyUpdate(peer, Y.encodeStateAsUpdate(workspace.ydoc));
+        const baseline = Y.encodeStateVector(peer);
+        peer.getMap<unknown>('pluginData').set('ordinary', 'edit');
+        expect(
+          inspectRawWorkspaceUpdateProtection(
+            workspace,
+            Y.encodeStateAsUpdate(peer, baseline),
+          ),
+        ).toEqual({ ok: true });
+      } finally {
+        peer.destroy();
+      }
+    } finally {
+      writer.destroy();
       await workspace.destroy();
     }
   });

@@ -102,6 +102,44 @@ interface DecodedUpdateRoots {
   readonly rootSequence: boolean;
 }
 
+/**
+ * The authority's pending structs of the clients this update writes for. Yjs
+ * keeps structs that start past a gap pending and integrates them when a later
+ * update fills the gap, so whether they land in a root is decided by the
+ * update that fills it — judged together with them, not on its own.
+ */
+function pendingStructsOf(
+  doc: Y.Doc,
+  clients: ReadonlySet<number>,
+): readonly Y.AbstractStruct[] {
+  const pending = doc.store.pendingStructs;
+  if (!pending) return [];
+  // Yjs keeps the pending structs as a v2-encoded update.
+  return Y.decodeUpdateV2(pending.update).structs.filter((struct) =>
+    clients.has(struct.id.client),
+  );
+}
+
+/** Both clock-sorted lists of one client as one, the update's entry winning a shared clock. */
+function mergeByClock<Entry extends { id: Y.ID }>(
+  primary: ReadonlyMap<number, readonly Entry[]>,
+  secondary: ReadonlyMap<number, readonly Entry[]>,
+): ReadonlyMap<number, readonly Entry[]> {
+  if (secondary.size === 0) return primary;
+  const merged = new Map<number, readonly Entry[]>(primary);
+  secondary.forEach((entries, clientId) => {
+    const own = primary.get(clientId) ?? [];
+    const clocks = new Set(own.map((entry) => entry.id.clock));
+    merged.set(
+      clientId,
+      [...own, ...entries.filter((entry) => !clocks.has(entry.id.clock))].sort(
+        (left, right) => left.id.clock - right.id.clock,
+      ),
+    );
+  });
+  return merged;
+}
+
 function decodedItemsByClient(
   structs: readonly Y.AbstractStruct[],
 ): ReadonlyMap<number, readonly Y.Item[]> {
@@ -235,18 +273,38 @@ function inspectDecodedUpdateRoots(
   for (const items of decodedItems.values()) {
     for (const item of items) inspectItem(item);
   }
-  // Root placement is judged only for structs Yjs would integrate now: a
-  // client's structs integrate contiguously from the clock the document
-  // already holds, and anything past a gap waits as pending.
-  decodedStructs.forEach((structs, clientId) => {
+  // Root placement is judged for every struct Yjs would integrate once this
+  // update applies: a client's structs integrate contiguously from the clock
+  // the document already holds, and anything past a gap waits as pending. An
+  // update that fills a gap integrates the authority's pending structs behind
+  // it, so those are judged with it — otherwise content refused here could
+  // enter by arriving first, past a gap, and being integrated by a later
+  // update that is judged on its own.
+  const pending = pendingStructsOf(doc, new Set(decodedStructs.keys()));
+  const pendingItems = decodedItemsByClient(pending);
+  const pendingCount = [...pendingItems.values()].reduce(
+    (count, items) => count + items.length,
+    0,
+  );
+  if (itemCount + pendingCount > maxInspections)
+    throw new Error('raw workspace update exceeds inspection bound');
+  const integrating = mergeByClock(
+    decodedStructs,
+    decodedStructsByClient(pending),
+  );
+  const resolvableItems = mergeByClock(decodedItems, pendingItems);
+  integrating.forEach((structs, clientId) => {
     let next = Y.getState(doc.store, clientId);
     for (const struct of structs) {
+      // A merged update marks history it does not carry with a Skip; it
+      // covers nothing, so what follows it still starts past a gap.
+      if (struct instanceof Y.Skip) continue;
       if (struct.id.clock > next) break;
       next = Math.max(next, structEnd(struct));
       if (
         !rootSequence &&
         struct instanceof Y.Item &&
-        insertsRootSequence(doc, decodedItems, struct)
+        insertsRootSequence(doc, resolvableItems, struct)
       )
         rootSequence = true;
     }
