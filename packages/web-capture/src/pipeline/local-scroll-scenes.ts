@@ -386,7 +386,13 @@ export async function captureLocalScrollScenes(
           );
         const scoped = await step(
           'observe nested local scroll controls',
-          observeLocalScrollComponentScope(host, plan.key, rootKey),
+          observeLocalScrollComponentScope(
+            host,
+            plan.key,
+            rootKey,
+            false,
+            deps.probeControls !== false,
+          ),
         );
         const retainedObservation = await observe(scoped.components);
         const localDeps = {

@@ -94,7 +94,12 @@ export async function planEditableScrollStates(
     const nativeComponents = regions.some((region) => !region.document)
       ? await step(
           'observe local scroll controls',
-          observeLocalScrollComponents(host, key),
+          observeLocalScrollComponents(
+            host,
+            key,
+            undefined,
+            deps.probeControls !== false,
+          ),
         )
       : [];
     let nextViewport: { x: number; y: number } | undefined;

@@ -21,6 +21,12 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   `extractPageLayers` → give the tracks their distance back →
   capture local pinned scenes (full-height page captures only) → embed source
   fonts. One `maxCaptureMs` deadline covers it all.
+- Observing a scroll component clicks its controls (dots, tabs, next/previous) to
+  learn where each leads, and a control that changes the page outside its
+  component fails the capture, so a probe never leaves the page in another
+  state. `probeControls: false` clicks nothing: scrollers are captured by
+  scrolling alone, without controls, and such a page captures. The app's own
+  captures pass it, because the import reads no controls.
 - A sticky story's scroll distance is time, not room, so the page is measured
   without it (`pipeline/collapse-scroll-tracks.ts`): its track is given its
   height less that distance, whatever the page made it of (a tall height, a

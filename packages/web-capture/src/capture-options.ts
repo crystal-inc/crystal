@@ -27,6 +27,12 @@ export interface PreparePageCaptureOptions {
   signal?: AbortSignal;
   /** Diagnostics for recovered failures (a visual fallback that failed, an unexpected error). */
   log?: (event: string, details: Record<string, unknown>) => void;
+  /**
+   * Click scroll components' controls (dots, tabs, next/previous) to learn where each leads.
+   * `false` leaves the page untouched: scrollers are still captured by scrolling, without
+   * controls. Defaults to `true`.
+   */
+  probeControls?: boolean;
 }
 
 export interface CapturePageOptions extends PreparePageCaptureOptions {
