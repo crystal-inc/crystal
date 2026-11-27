@@ -224,8 +224,9 @@ workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
 crystal-file          — .crystal export and import
 web-import            — the "import web page" flow (capture → @repo/workspace/web-import → new workspace)
-import-jobs           — imports that fill a file after it opened: the job registry,
-                        the loading-surface gate, the failure toast and its retry
+import-jobs           — the one import path (`startImportJob`) every importer runs
+                        through: the job registry, the loading-surface gate, the
+                        failure toast and its retry
 canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
@@ -649,9 +650,16 @@ native persistence barrier before capturing bytes. Hosted acquisition waits
 for authenticated authority; the helper never guesses a document store from
 an ID.
 
-**Importing a file into a new one.** `.fig` and `.crystal` (the Import menu, or
-a `.crystal` dropped on a file list) import as a web page does
-(`features/import-jobs`): a file over the format's size limit is refused
+**Importing a file into a new one.** Every importer — a web page, `.fig`,
+`.penpot`, `.crystal` — runs through one path (`features/import-jobs`,
+`startImportJob`): it creates the file, starts its job, reports a failure once
+as a closed code and keeps the file for a retry; an importer brings only how
+it fills the file. A foreign format is a small spec (`convertedFileImport`):
+convert the input to the source IR, then `finalizeSourceImport` it into the
+file's untouched pages; `.crystal` is the same path with no conversion (its
+own patch write), and a web page fills a frame holding its place on the canvas
+instead of the loading surface. For a file (the Import menu, or a `.crystal`
+dropped on a file list) a file over the format's size limit is refused
 before anything exists; otherwise the new file is created empty and opened at
 once (`useNewFileImport`: after the pick the menu shows nothing more, and a
 failure before the file opens is the same `Import failed` toast), and a job (`importJobs`) reads the input in the background and writes it
@@ -688,9 +696,10 @@ exempt) are one `Geometry` warning. Duplicate and the prepared benchmarks copy
 through `createWorkspaceFromCrystalFile` instead: the container is read first,
 so a refused one creates nothing, and the file is handed out complete.
 
-`.penpot` keeps its own flow: the archive is converted before the file is
-created, and an import with warnings shows the `ImportWarningsSummary` with
-**Dismiss** / **Open file**.
+`.fig` and `.penpot` write into the untouched pages only, adding their own
+pages beside any page the user already worked on. A `.penpot` archive is
+parsed in the background and converted on the editor's thread inside the job
+(its text is measured with a DOM canvas); the file is named after the archive.
 
 Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls
