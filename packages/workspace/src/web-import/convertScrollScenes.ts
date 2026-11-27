@@ -8,6 +8,7 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import { autoFitInset, componentLayerId } from '@repo/engine/scene';
+import type { Fill } from '@repo/paint';
 
 /** The gap kept between scene component sets stacked beside the page. */
 const SET_GAP = 160;
@@ -96,10 +97,15 @@ export function lowerCapturedScrollScenes(
       (variant): variant is BaseNode => variant !== undefined,
     );
     const defaultVariantId = completeVariants[data.initialIndex]!.id;
-    for (const variant of completeVariants)
+    const backdrop = sceneBackdrop(nodes, owner);
+    for (const variant of completeVariants) {
       variant.components.componentVariant = { coordinates: {} };
+      if (backdrop && !paintsFill(variant))
+        variant.components.fills = { fills: structuredClone(backdrop) };
+    }
     const family = createNode('frame', {
       componentSet: { defaultVariantId, variantAxes: [] },
+      fills: { fills: [] },
     });
     family.name = `${owner.name} scenes`;
     const byParent = new Map<string, BaseNode[]>();
@@ -186,6 +192,40 @@ export function placeScrollSceneSets(
     page.components.transform.x + page.components.transform.width + SET_GAP;
   for (const scene of scenes) fitSet(scene.family, scene.variants, x);
   placeSets(nodes, page, scenes);
+}
+
+function paintsFill(node: BaseNode): boolean {
+  return (node.components.fills?.fills ?? []).some(
+    (fill) => fill.visible && fill.opacity > 0,
+  );
+}
+
+/**
+ * The paint a scene shows through on the page: its owner's own, else the
+ * nearest ancestor's when it is solid (a gradient or image there is laid out
+ * for a larger box). A variant painting nothing carries it, so the set shows
+ * each screen as the page does.
+ */
+function sceneBackdrop(
+  nodes: readonly BaseNode[],
+  owner: BaseNode,
+): Fill[] | null {
+  const visible = (node: BaseNode) =>
+    (node.components.fills?.fills ?? []).filter(
+      (fill) => fill.visible && fill.opacity > 0,
+    );
+  if (paintsFill(owner)) return visible(owner);
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (
+    let node = owner.parentId ? byId.get(owner.parentId) : undefined;
+    node;
+    node = node.parentId ? byId.get(node.parentId) : undefined
+  ) {
+    const fills = visible(node);
+    if (fills.length === 0) continue;
+    return fills.every((fill) => fill.paint.type === 'solid') ? fills : null;
+  }
+  return null;
 }
 
 /** A box an import may shorten: a plain frame painting no image. */

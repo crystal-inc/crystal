@@ -478,3 +478,54 @@ it('a set of one screen hugs it', async () => {
     height: 500,
   });
 });
+
+it('gives each scene screen painting no background the one it shows on the page', async () => {
+  const dark = { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.2, a: 1 } };
+  const red = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
+  const backgroundsOf = async (
+    edit: (root: ReturnType<typeof pinnedScene>['root']) => void,
+  ) => {
+    const captured = pinnedScene();
+    edit(captured.root);
+    const ir = await convertWebLayersToSourceIR(captured, {
+      inferAutoLayout: false,
+    });
+    const nodes = ir.pages[0]!.nodes;
+    const family = nodes.find(
+      (node) =>
+        node.id === named(nodes, 'story').components.instance!.componentSetId,
+    )!;
+    return {
+      family,
+      screens: nodes
+        .filter((node) => node.parentId === family.id)
+        .map((node) =>
+          (node.components.fills?.fills ?? []).map((fill) => fill.paint),
+        ),
+    };
+  };
+  const story = (root: ReturnType<typeof pinnedScene>['root']) =>
+    (
+      root as {
+        children: {
+          name: string;
+          fills?: unknown[];
+          children?: { fills?: unknown[] }[];
+        }[];
+      }
+    ).children.find((node) => node.name === 'story')!;
+
+  const fromPage = await backgroundsOf((root) => {
+    (root as { fills?: unknown[] }).fills = [dark];
+  });
+  for (const paints of fromPage.screens)
+    expect(paints).toMatchObject([{ type: 'solid', color: dark.color }]);
+  expect(fromPage.family.components.fills).toEqual({ fills: [] });
+
+  const fromOwner = await backgroundsOf((root) => {
+    story(root).fills = [red];
+    story(root).children![1]!.fills = [dark];
+  });
+  expect(fromOwner.screens[0]).toMatchObject([{ color: red.color }]);
+  expect(fromOwner.screens[1]).toMatchObject([{ color: dark.color }]);
+});
