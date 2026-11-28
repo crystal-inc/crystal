@@ -368,12 +368,12 @@ export async function readNodeRuntimeCatalog(): Promise<NodeRuntimeCatalog> {
 }
 
 /**
- * Pin the runtime the workflow published for `version` — its catalog as built,
- * for both architectures — then verify it for this Mac's architecture.
+ * Pin the runtime the workflow published for `version`: its catalog as built.
+ * Both architectures are verified before the app's catalog changes; only this
+ * Mac's own architecture can also be run.
  */
 export async function syncNodeRuntimeCatalog(
   version: string,
-  verify: (arch: NodeArch) => Promise<void> = verifyPublishedNodeRuntime,
 ): Promise<NodeRuntimeCatalog> {
   if (!VERSION.test(version)) throw new Error('NODE_RUNTIME_VERSION_INVALID');
   const catalog = parseNodeRuntimeCatalog(
@@ -384,8 +384,10 @@ export async function syncNodeRuntimeCatalog(
   const architectures = catalog.artifacts.map((a) => a.architecture).sort();
   if (catalog.version !== version || architectures.join() !== 'aarch64,x86_64')
     throw new Error('NODE_RUNTIME_CATALOG_INVALID');
+  const host: NodeArch = process.arch === 'arm64' ? 'arm64' : 'x64';
+  for (const arch of ['arm64', 'x64'] as const)
+    await verifyRuntime(catalog, arch, { execute: arch === host });
   await writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
-  await verify(process.arch === 'arm64' ? 'arm64' : 'x64');
   return catalog;
 }
 
@@ -396,9 +398,16 @@ export async function syncNodeRuntimeCatalog(
  */
 export async function verifyPublishedNodeRuntime(
   arch: NodeArch,
+): Promise<void> {
+  await verifyRuntime(await readNodeRuntimeCatalog(), arch, { execute: true });
+}
+
+async function verifyRuntime(
+  catalog: NodeRuntimeCatalog,
+  arch: NodeArch,
+  options: Readonly<{ execute: boolean }>,
   exec: Run = run,
 ): Promise<void> {
-  const catalog = await readNodeRuntimeCatalog();
   const artifact = catalog.artifacts.find(
     (entry) => entry.architecture === catalogArchitecture(arch),
   );
@@ -430,7 +439,7 @@ export async function verifyPublishedNodeRuntime(
       `=anchor apple generic and certificate leaf[subject.OU] = "${catalog.team}"`,
       join(root, 'bin', 'node'),
     ]);
-    await checkRuntime(root, catalog.version, exec);
+    if (options.execute) await checkRuntime(root, catalog.version, exec);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
