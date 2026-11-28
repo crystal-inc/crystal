@@ -11,12 +11,10 @@
 //! verified in full — its pinned tree digest and Crystal's signature on `bin/node` — before its
 //! first launch and again whenever any of its files changes.
 //!
-//! TODO(node version bump): nothing removes an old `<version>/` tree yet, so every change of the
-//! catalog's version leaves the previous runtime (~135 MB) on disk. Add the cleanup together with
-//! the first bump. It must not delete a version another Crystal app on this Mac still runs — an
-//! older install, a dev slot, a rolled-back release — so remove a tree only under the same install
-//! lock and only when it is not the current one and is not in use (no running `bin/node` from it).
+//! A tree no app uses any more is removed once per app run, after this app's runtime is ready
+//! (see `cleanup` for when a tree counts as unused).
 mod catalog;
+mod cleanup;
 mod install;
 
 use crate::local_ai::downloads::{
@@ -54,6 +52,8 @@ struct Inner {
     follower: Mutex<Option<Arc<dyn Fn(Progress) + Send + Sync>>>,
     active: Mutex<Option<Arc<transfer::Stop>>>,
     stopped: std::sync::atomic::AtomicBool,
+    /// Old trees are swept once per app run.
+    swept: std::sync::atomic::AtomicBool,
     verified: VerifiedInstallations,
     /// The Developer ID team `bin/node` must be signed by; `None` only in tests.
     team: Option<String>,
@@ -99,6 +99,7 @@ impl NodeRuntime {
             follower: Mutex::new(None),
             active: Mutex::new(None),
             stopped: Default::default(),
+            swept: Default::default(),
             verified: Default::default(),
             team,
             official_source,
@@ -147,7 +148,45 @@ impl NodeRuntime {
     async fn prepare(&self, background: bool) -> Result<PathBuf, String> {
         let node = self.prepare_locked(background).await?;
         self.publish(Progress::Ready);
+        self.sweep();
         Ok(node)
+    }
+
+    /// Stamp the runtime as used and, once per app run, remove trees no app uses any more. Off
+    /// the caller's path: a helper launch never waits for it, and a failure only keeps old trees.
+    fn sweep(&self) {
+        use std::sync::atomic::Ordering;
+        let runtime = self.clone();
+        let first = !self.0.swept.swap(true, Ordering::AcqRel);
+        tauri::async_runtime::spawn_blocking(move || {
+            let inner = &runtime.0;
+            let (version, architecture) =
+                (&inner.runtime.version, &inner.runtime.artifact.architecture);
+            if let Err(error) = cleanup::mark_used(&inner.data, version, architecture) {
+                eprintln!("[crystal-native] node runtime could not record use: {error}");
+            }
+            if !first {
+                return;
+            }
+            let result =
+                crate::local_ai::downloads::processes::running_executables().and_then(|running| {
+                    cleanup::remove_unused(
+                        &inner.data,
+                        &inner.cache,
+                        (version, architecture),
+                        &runtime.archive(),
+                        &running,
+                        std::time::SystemTime::now(),
+                    )
+                });
+            match result {
+                Ok(removed) if !removed.is_empty() => {
+                    eprintln!("[crystal-native] node runtime removed unused {removed:?}")
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("[crystal-native] node runtime cleanup skipped: {error}"),
+            }
+        });
     }
 
     async fn prepare_locked(&self, background: bool) -> Result<PathBuf, String> {
