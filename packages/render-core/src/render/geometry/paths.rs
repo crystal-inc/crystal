@@ -72,14 +72,49 @@ fn add_sub_path(pb: &mut PathBuilder, sub_path: &SubPath, area_threshold: f32) {
         return;
     }
 
-    let kept = simplified_indices(&sub_path.effective_areas, area_threshold);
+    let kept = simplified_indices(&sub_path.effective_areas, area_threshold, sub_path.closed);
     // A degenerate filter result (< 1 vertex) can't draw — fall back to full.
     if kept.is_empty() {
         add_vertices(pb, &sub_path.vertices, sub_path.closed);
         return;
     }
-    let verts: Vec<PathVertex> = kept.iter().map(|&i| sub_path.vertices[i]).collect();
+    let verts = bridge_dropped_runs(sub_path, &kept);
     add_vertices(pb, &verts, sub_path.closed);
+}
+
+/// The kept vertices, with the handles that face a dropped run resized to a third
+/// of the new chord. The original handles were sized for the short segment to the
+/// dropped neighbour; kept as they are, the bridging curve flattens into the chord
+/// and a rounded shape shrinks. Their direction (the tangent) is kept, so the
+/// bridge leaves and meets each kept anchor as the original curve did.
+fn bridge_dropped_runs(sub_path: &SubPath, kept: &[usize]) -> Vec<PathVertex> {
+    let mut verts: Vec<PathVertex> = kept.iter().map(|&i| sub_path.vertices[i]).collect();
+    let (count, total) = (kept.len(), sub_path.vertices.len());
+    for k in 0..count {
+        let next = if k + 1 < count {
+            k + 1
+        } else if sub_path.closed {
+            0
+        } else {
+            break;
+        };
+        let gap = (kept[next] + total - kept[k]) % total;
+        if gap == 1 || (count == 1 && !sub_path.closed) {
+            continue;
+        }
+        let reach = (verts[next].x - verts[k].x).hypot(verts[next].y - verts[k].y) / 3.0;
+        verts[k].handle_out = verts[k].handle_out.map(|h| with_length(h, reach));
+        verts[next].handle_in = verts[next].handle_in.map(|h| with_length(h, reach));
+    }
+    verts
+}
+
+fn with_length((x, y): (f32, f32), length: f32) -> (f32, f32) {
+    let current = x.hypot(y);
+    if current <= f32::EPSILON {
+        return (x, y);
+    }
+    (x / current * length, y / current * length)
 }
 
 /// Emit `vertices` as one contour: moveTo the first, segment to each next, and
