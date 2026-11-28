@@ -375,8 +375,18 @@ fn fast_mode_fixtures() -> Vec<(&'static str, ShapesPool)> {
     let mut rects = ShapesPool::new();
     rects.upsert(frame(1, 4.0, 4.0, 24.0));
     rects.upsert(Shape { id: 2, parent: 1, kind: Kind::Rect, x: 2.0, y: 2.0, w: 20.0, h: 20.0, strokes: stroke(1.0), ..Shape::default() });
+    let mut per_side = ShapesPool::new();
+    per_side.upsert(frame(1, 4.0, 4.0, 24.0));
+    let ring = vec![
+        SubPath::new(true, vec![v(0.0, 0.0), v(20.0, 0.0), v(20.0, 20.0), v(0.0, 20.0)]),
+        SubPath::new(true, vec![v(0.5, 0.5), v(19.5, 0.5), v(19.5, 16.0), v(0.5, 16.0)]),
+    ];
+    let mut border = stroke(4.0);
+    border[0].border_contour = Some(PathData { fill_rule: FillRule::EvenOdd, sub_paths: ring });
+    per_side.upsert(Shape { id: 2, parent: 1, kind: Kind::Rect, x: 2.0, y: 2.0, w: 20.0, h: 20.0, strokes: border, ..Shape::default() });
     let mut all = fixtures();
     all.push(("rect-1px-stroke", rects));
+    all.push(("rect-per-side-stroke", per_side));
     all
 }
 
