@@ -1052,3 +1052,65 @@ it('retains ordinary file preview tokens and native-open metadata', async () => 
     canOpenExternally: true,
   });
 });
+
+it('delivers the current setup issues, then every change, and retries on request', async () => {
+  const space = {
+    component: 'node',
+    kind: 'insufficient-space',
+    shortfallBytes: 1024,
+  };
+  let changed: ((issues: unknown) => void) | undefined;
+  const invoke = vi.fn(async (command: string) => {
+    if (command === 'local_ai_setup_issues')
+      return {
+        issues: [space],
+        spaceShortfallBytes: 1024,
+        installingPercent: null,
+      };
+    if (command === 'local_ai_retry_setup')
+      return {
+        issues: [space],
+        spaceShortfallBytes: 1024,
+        installingPercent: null,
+      };
+    if (command === 'local_ai_resume_setup') return null;
+    throw new Error(`unexpected ${command}`);
+  });
+  const stop = vi.fn();
+  const host = createNativeLocalAiHost(
+    invoke,
+    () => ({ onmessage: () => {} }),
+    undefined,
+    undefined,
+    async (listener) => {
+      changed = listener;
+      return stop;
+    },
+  );
+  const listener = vi.fn();
+  const unsubscribe = await host.onSetupIssues!(listener);
+  expect(listener).toHaveBeenLastCalledWith({
+    issues: [space],
+    spaceShortfallBytes: 1024,
+    installingPercent: null,
+  });
+  changed!({ issues: [], spaceShortfallBytes: 0, installingPercent: 40 });
+  expect(listener).toHaveBeenLastCalledWith({
+    issues: [],
+    spaceShortfallBytes: 0,
+    installingPercent: 40,
+  });
+  expect(() => changed!({ issues: [{ component: 'node' }] })).toThrow();
+  await expect(host.retrySetup!()).resolves.toEqual({
+    issues: [space],
+    spaceShortfallBytes: 1024,
+    installingPercent: null,
+  });
+  expect(invoke).toHaveBeenCalledWith('local_ai_retry_setup', {});
+  host.resumeSetup!('online');
+  expect(invoke).toHaveBeenCalledWith('local_ai_resume_setup', {
+    cause: 'online',
+  });
+  unsubscribe();
+  expect(stop).toHaveBeenCalledOnce();
+});

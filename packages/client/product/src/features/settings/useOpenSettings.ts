@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigation } from '@/navigation/RouterProvider';
-import type { SettingsReturnRoute } from '@/navigation/routes';
+import type { SettingsReturnRoute, SettingsSection } from '@/navigation/routes';
 
 /** Every screen Settings can return to — and whose library and catalog it keeps meanwhile. */
 const RETURNABLE_SCREENS: ReadonlySet<string> = new Set<
@@ -19,16 +19,16 @@ const RETURNABLE_SCREENS: ReadonlySet<string> = new Set<
 ]);
 
 /** Menu and keyboard entry points preserve the same route to return to. */
-export function useOpenSettings() {
+export function useOpenSettings(section: SettingsSection = 'profile') {
   const { route, navigate } = useNavigation();
   return useCallback(() => {
-    if (route.screen === 'settings' && route.section === 'profile') return;
+    if (route.screen === 'settings' && route.section === section) return;
     const returnTo =
       route.screen === 'settings'
         ? route.returnTo
         : RETURNABLE_SCREENS.has(route.screen)
           ? (route as SettingsReturnRoute)
           : undefined;
-    navigate({ screen: 'settings', section: 'profile', returnTo });
-  }, [route, navigate]);
+    navigate({ screen: 'settings', section, returnTo });
+  }, [route, navigate, section]);
 }

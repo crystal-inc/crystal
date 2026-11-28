@@ -20,6 +20,7 @@ import {
 } from '@/features/ai-agent/domain/aiNotices';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import { EditorToolBars } from './EditorToolBars';
+import { useOpenSettings } from '@/features/settings/useOpenSettings';
 
 function ToolbarAiChatInput({
   autoFocus,
@@ -40,6 +41,7 @@ function ToolbarAiChatInput({
   onSelectModel(modelId: string): void;
   onSubmit(content: string, modelId?: string): boolean;
 }) {
+  const openAgentSettings = useOpenSettings('agents');
   const [value, setValue] = useState('');
   const notices = composerNotices({
     catalog: {
@@ -54,7 +56,10 @@ function ToolbarAiChatInput({
       <AiNotices
         scope='editor-ai-prompt-notice'
         notices={notices}
-        handlers={{ 'reload-models': onReloadModels }}
+        handlers={{
+          'reload-models': onReloadModels,
+          'set-up-agents': openAgentSettings,
+        }}
       />
       <AiChatInput
         id='editor-ai-prompt'

@@ -57,6 +57,11 @@ export interface ToastOptions {
   busy?: boolean;
   /** A toast shown again with the same id replaces it in place. */
   id?: string;
+  /**
+   * The toast closed: the user dismissed it or its button, it timed out, or the handle (or
+   * another toast with its id being dismissed) removed it. Replacing it in place is not closing.
+   */
+  onDismiss?: () => void;
 }
 
 /** The cancel handle `notify` returns — the imperative counterpart of an auto-dismiss timer. */
@@ -96,6 +101,7 @@ export function notify(message: string, opts: ToastOptions = {}): ToastHandle {
       }),
     {
       ...(opts.id === undefined ? {} : { id: opts.id }),
+      ...(opts.onDismiss === undefined ? {} : { onDismiss: opts.onDismiss }),
       toasterId: placement,
       duration: duration > 0 && Number.isFinite(duration) ? duration : Infinity,
       dismissible: false,

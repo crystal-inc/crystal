@@ -6,12 +6,13 @@ pub fn is_active(app: &tauri::AppHandle) -> bool {
     app.try_state::<DeviceStartupState>()
         .is_some_and(|state| state.0.load(Ordering::Acquire))
 }
-/// Admitted device integrations own provider preparation and discovery for Free and Pro.
+/// Admitted device integrations own helper launch and account discovery for Free and Pro.
 pub fn activate(app: &tauri::AppHandle) {
     app.state::<DeviceStartupState>()
         .0
         .store(true, Ordering::Release);
-    crate::local_ai::provider_tools::start_prefetch(app);
+    // Node and the provider CLIs are prepared from app launch (`local_ai::setup`), not here:
+    // they do not depend on the account, so signing in or up never waits for them.
     crate::local_ai::start_auth_discovery(app);
 }
 pub async fn deactivate(app: &tauri::AppHandle) -> Result<(), String> {

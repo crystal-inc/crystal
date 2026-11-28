@@ -9,6 +9,7 @@ import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { analyticsSymbolsPlugin } from '../../scripts/analytics-symbols.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
 import { watchWorkspaceSourcesPlugin } from '../../scripts/watch-workspace-sources.ts';
+import { buildAssetFileNames } from '../../scripts/build-asset-names.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -151,7 +152,9 @@ export default defineConfig({
   // a dependency's dynamic import (a Node-only branch, an on-demand module) is inlined.
   worker: {
     format: 'es',
-    rolldownOptions: { output: { codeSplitting: false } },
+    rolldownOptions: {
+      output: { codeSplitting: false, assetFileNames: buildAssetFileNames },
+    },
   },
   optimizeDeps: {
     // Product owns these dependencies; apps only depend on the product package.
@@ -167,13 +170,6 @@ export default defineConfig({
     exclude: ['harfbuzzjs', ...documentPreviewDependencies],
   },
   build: {
-    rollupOptions: {
-      output: {
-        assetFileNames: (assetInfo) =>
-          assetInfo.name?.endsWith('.wasm')
-            ? 'assets/[name].[hash].wasm'
-            : 'assets/[name].[hash][extname]',
-      },
-    },
+    rollupOptions: { output: { assetFileNames: buildAssetFileNames } },
   },
 });

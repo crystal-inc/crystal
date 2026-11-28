@@ -83,6 +83,7 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSBundle", "NSDictionary", "NSData", "NSProcessInfo", "NSURL", "NSString", "NSError", "NSValue", "NSUUID", "NSURLRequest", "NSKeyValueObserving", "NSNotification", "NSArray", "NSHTTPCookie", "NSDate", "NSNull"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
+liblzma = { version = "0.4.9", features = ["static"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 minidumper-child = "=0.7.0"
