@@ -127,7 +127,7 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         let eff = EffectiveLocal::from_shape(&shape);
         canvas.save();
         canvas.translate((shape.x, shape.y));
-        draw_shape_strokes(canvas, &shape, &eff, 1.0, false, true);
+        draw_shape_strokes(canvas, &shape, &eff, 1.0, false, crate::render::lod::EdgeAntiAlias::ALWAYS);
         canvas.restore();
     };
 

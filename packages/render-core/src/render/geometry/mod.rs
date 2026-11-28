@@ -86,6 +86,18 @@ pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
     }
 }
 
+/// The thinnest the silhouette can be anywhere, in local units: the short side
+/// of a box or an ellipse, and 0 for an authored contour, a polyline or a
+/// radial shape, whose parts can be thin however large their box is. A kind
+/// with no silhouette has no edge of its own: infinitely thick.
+pub(crate) fn silhouette_min_thickness(shape: &Shape, eff: &EffectiveLocal) -> f32 {
+    match geometry_definition(&shape.kind).builder {
+        GeometryBuilder::RoundedBox | GeometryBuilder::Ellipse | GeometryBuilder::Slice => eff.w.min(eff.h),
+        GeometryBuilder::Path | GeometryBuilder::Polyline | GeometryBuilder::Radial => 0.0,
+        GeometryBuilder::None => f32::INFINITY,
+    }
+}
+
 #[cfg(test)]
 pub use cache::clear_silhouette_cache_for_test;
 

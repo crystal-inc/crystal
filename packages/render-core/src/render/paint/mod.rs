@@ -1131,6 +1131,13 @@ struct PaintPass<'a> {
     program_content_root: Option<u32>,
 }
 
+impl PaintPass<'_> {
+    /// Which edges this pass draws anti-aliased (see `EdgeAntiAlias`).
+    fn edges(&self) -> crate::render::lod::EdgeAntiAlias {
+        crate::render::lod::EdgeAntiAlias::for_pass(self.fast_mode, self.factor)
+    }
+}
+
 mod filtered;
 
 pub(crate) use entry::paint_region_root_slice_with_effects;

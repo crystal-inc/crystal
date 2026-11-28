@@ -100,7 +100,7 @@ fn polyline(id: u32, parent: u32, pts: &[(f32, f32)], w: f32) -> Shape {
     path(id, parent, vec![SubPath::new(false, pts.iter().map(|p| v(p.0, p.1)).collect())], None, Some(w))
 }
 
-fn ellipse(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, fill: Option<u32>, stroke_w: Option<f32>) -> Shape {
+fn ellipse(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, stroke_w: f32) -> Shape {
     Shape {
         id,
         parent,
@@ -109,8 +109,7 @@ fn ellipse(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, fill: Option<u3
         y,
         w,
         h,
-        fills: fill.map(fills).unwrap_or_default(),
-        strokes: stroke_w.map(stroke).unwrap_or_default(),
+        strokes: stroke(stroke_w),
         ..Shape::default()
     }
 }
@@ -123,12 +122,12 @@ fn frame(id: u32, x: f32, y: f32, size: f32) -> Shape {
 fn globe(pool: &mut ShapesPool, base: u32, x: f32, y: f32) {
     pool.upsert(frame(base, x, y, 24.0));
     let mut id = base + 1;
-    let mut add = |pool: &mut ShapesPool, s: Shape| {
+    let add = |pool: &mut ShapesPool, s: Shape| {
         pool.upsert(s);
     };
-    add(pool, ellipse(id, base, 2.0, 2.0, 20.0, 20.0, None, Some(2.0)));
+    add(pool, ellipse(id, base, 2.0, 2.0, 20.0, 20.0, 2.0));
     id += 1;
-    add(pool, ellipse(id, base, 8.0, 2.0, 8.0, 20.0, None, Some(1.5)));
+    add(pool, ellipse(id, base, 8.0, 2.0, 8.0, 20.0, 1.5));
     id += 1;
     add(pool, line(id, base, (2.0, 12.0), (22.0, 12.0), 1.5));
     id += 1;
@@ -226,6 +225,10 @@ fn fixtures() -> Vec<(&'static str, ShapesPool)> {
 }
 
 fn render_alpha(pool: &ShapesPool, scale: f32, dpr: f32) -> Vec<u8> {
+    render_alpha_mode(pool, scale, dpr, false)
+}
+
+fn render_alpha_mode(pool: &ShapesPool, scale: f32, dpr: f32, fast_mode: bool) -> Vec<u8> {
     let vp = Viewport { tx: 0.0, ty: 0.0, scale, dpr, surface_w: 512.0, surface_h: 512.0 };
     let mut surface = surfaces::raster_n32_premul((512, 512)).expect("surface");
     paint_tile(
@@ -240,7 +243,7 @@ fn render_alpha(pool: &ShapesPool, scale: f32, dpr: f32) -> Vec<u8> {
         &crate::render::text::EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
         crate::render::lod::lod_flags_for(scale),
-        false,
+        fast_mode,
         None,
     );
     let info = skia_safe::ImageInfo::new((512, 512), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Premul, None);
@@ -354,3 +357,44 @@ fn lod_cost() {
         println!();
     }
 }
+
+/// While moving, thin strokes and line art keep their pixels instead of breaking apart.
+#[test]
+fn fast_mode_keeps_thin_features_whole() {
+    for (name, pool) in fast_mode_fixtures() {
+        for dpr in [1.0f32, 2.0] {
+            for scale in [1.0f32, 0.75, 0.5, 0.35, 0.25] {
+                let (lost, _, _) = compare(&render_alpha_mode(&pool, scale, dpr, false), &render_alpha_mode(&pool, scale, dpr, true));
+                assert!(lost <= 0.03, "{name} at scale {scale} dpr {dpr} lost {:.0}% of its ink while moving", lost * 100.0);
+            }
+        }
+    }
+}
+
+fn fast_mode_fixtures() -> Vec<(&'static str, ShapesPool)> {
+    let mut rects = ShapesPool::new();
+    rects.upsert(frame(1, 4.0, 4.0, 24.0));
+    rects.upsert(Shape { id: 2, parent: 1, kind: Kind::Rect, x: 2.0, y: 2.0, w: 20.0, h: 20.0, strokes: stroke(1.0), ..Shape::default() });
+    let mut all = fixtures();
+    all.push(("rect-1px-stroke", rects));
+    all
+}
+
+#[test]
+#[ignore]
+fn fast_mode_measure() {
+    let all = fast_mode_fixtures();
+    for dpr in [1.0f32, 2.0] {
+        for (name, pool) in &all {
+            print!("{name:>16} dpr {dpr}:");
+            for s in [2.0f32, 1.0, 0.75, 0.5, 0.35, 0.25] {
+                let rest = render_alpha_mode(pool, s, dpr, false);
+                let fast = render_alpha_mode(pool, s, dpr, true);
+                let (lost, _, _) = compare(&rest, &fast);
+                print!(" {s}:{:.0}%", lost * 100.0);
+            }
+            println!();
+        }
+    }
+}
+
