@@ -55,7 +55,7 @@ describe('<Toaster> + notify()', () => {
       'polite',
     );
     expect(status.textContent).toContain('Update ready');
-    expect(status.className).toContain('rounded-md');
+    expect(status.className).toContain('rounded-[12px]');
     expect(
       status.closest('[data-sonner-toaster]')?.getAttribute('data-x-position'),
     ).toBe('right');

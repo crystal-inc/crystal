@@ -107,10 +107,22 @@ export function useWorkspaceProjects(documentId: string): {
       : [],
     available,
     pending: available && (query.isFetching || pendingActions > 0),
-    error: (mutationError ?? query.error)?.message ?? null,
+    // Only what the user just did is theirs to read here: a list that cannot be read means local
+    // AI is unreachable, which the chat already says once.
+    error: mutationError ? projectActionMessage(mutationError) : null,
     attach: (directory) => run({ action: 'attach', directory }),
     pickProject: () => run({ action: 'pick' }),
     detach: (projectId) => run({ action: 'detach', projectId }),
     refresh,
   };
+}
+
+/**
+ * A failed project action as a sentence: the ones this hook throws already are; a host failure
+ * arrives as a bare code (`PROVIDER_STORAGE_FAILED`), which means nothing to the reader.
+ */
+function projectActionMessage(error: Error): string {
+  return /^[A-Z0-9_:.-]+$/.test(error.message.trim())
+    ? 'Couldn’t update the project. Try again.'
+    : error.message;
 }

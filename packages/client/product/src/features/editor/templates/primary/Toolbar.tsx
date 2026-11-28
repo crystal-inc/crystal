@@ -13,7 +13,11 @@ import {
 } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
-import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
+import {
+  AiChatInput,
+  AiNotices,
+  aiNoticesDescriptionId,
+} from '@/features/editor/ui/ai';
 import {
   composerNotices,
   type AgentModelCatalogStatus,
@@ -63,15 +67,10 @@ function ToolbarAiChatInput({
       />
       <AiChatInput
         id='editor-ai-prompt'
-        descriptionId={
-          notices.length > 0
-            ? notices
-                .map((notice) =>
-                  aiNoticeDomId('editor-ai-prompt-notice', notice.id),
-                )
-                .join(' ')
-            : undefined
-        }
+        descriptionId={aiNoticesDescriptionId(
+          'editor-ai-prompt-notice',
+          notices,
+        )}
         actionLeading={
           <AiModelSelect
             value={modelId}

@@ -8,7 +8,10 @@ import {
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
-import { AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai/AiNotices';
+import {
+  AiNotices,
+  aiNoticesDescriptionId,
+} from '@/features/editor/ui/ai/AiNotices';
 import { composerNotices } from '@/features/ai-agent/domain/aiNotices';
 import { modelPickerChoices } from '@/features/ai-agent/domain/modelPickerChoices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
@@ -262,15 +265,10 @@ function PromptInput() {
         onValueChange={draft.setText}
         onSubmit={submit}
         submitDisabled={submitDisabled}
-        descriptionId={
-          notices.length > 0
-            ? notices
-                .map((notice) =>
-                  aiNoticeDomId('dashboard-ai-prompt-notice', notice.id),
-                )
-                .join(' ')
-            : undefined
-        }
+        descriptionId={aiNoticesDescriptionId(
+          'dashboard-ai-prompt-notice',
+          notices,
+        )}
         actionLeading={
           <AiModelSelect
             models={models}
