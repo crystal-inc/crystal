@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { createNativeLocalMcpHost } from '../../src/host/localMcpHost';
+import {
+  createNativeLocalMcpHost,
+  startNativeMcpHost,
+} from '../../src/host/localMcpHost';
 
 it('returns a strict scoped authorization through native IPC without an installation secret', async () => {
   const binding = {
@@ -45,4 +48,28 @@ it('returns a strict scoped authorization through native IPC without an installa
   await expect(
     host.authorizeLocalHost!(binding, scope, expiresAt),
   ).rejects.toThrow();
+});
+
+it('keeps the relay reachable when the first native start fails', async () => {
+  const connection = { origin: 'http://127.0.0.1:7365', clients: [] };
+  const invoke = vi
+    .fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>()
+    // The Node runtime is still installing when device services start.
+    .mockRejectedValueOnce('PROVIDER_DOWNLOAD_RESPONSE_INVALID')
+    .mockResolvedValue(connection);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const host = await startNativeMcpHost({
+    invoke,
+    apiOrigin: 'http://localhost:5172',
+    hostOrigin: 'tauri://localhost',
+  });
+  warn.mockRestore();
+  expect(host).toBeDefined();
+  // A host session resolves the relay before it registers, so it retries the
+  // native start rather than staying disconnected for the whole lifetime.
+  expect(await host!.resolveRelayOrigin!()).toBe(connection.origin);
+  expect(invoke).toHaveBeenLastCalledWith('local_mcp_start', {
+    apiOrigin: 'http://localhost:5172',
+    hostOrigin: 'tauri://localhost',
+  });
 });
