@@ -428,7 +428,7 @@ fn limited_startup_defers_both_until_a_connector_is_selected() {
     codex.url = "http://127.0.0.1:1/not-requested".into();
     let (url, requests, server) = serve(bytes, false, None);
     claude.url = url;
-    let available = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+    let available = disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
         Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(available)));
@@ -460,7 +460,7 @@ fn startup_prepares_the_provider_the_user_works_with_when_both_do_not_fit() {
     let (url, requests, server) = serve(bytes, false, None);
     claude.url = url;
     let available =
-        storage::RESERVE_BYTES + claude.download_bytes + claude.installation_budget() + 1;
+        disk::RESERVE_BYTES + claude.download_bytes + claude.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     manager.usage = || vec![Provider::Claude];
     for tool in manager.tools.values_mut() {
@@ -491,7 +491,7 @@ fn startup_reports_a_used_provider_that_does_not_fit_with_the_bytes_to_free() {
     claude.url = "http://127.0.0.1:1/not-requested".into();
     let missing = 10 * 1024 * 1024;
     let available =
-        storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() - missing;
+        disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() - missing;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     manager.usage = || vec![Provider::Codex];
     for tool in manager.tools.values_mut() {
@@ -528,7 +528,7 @@ fn selected_connector_interrupts_unselected_prefetch_when_capacity_drops() {
     let (release, receive) = std::sync::mpsc::channel();
     let (url, _, claude_server) = serve(bytes, false, Some(receive));
     claude.url = url;
-    let limited = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+    let limited = disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let capacity = Arc::new(AtomicU64::new(u64::MAX));
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
@@ -672,7 +672,7 @@ fn concurrent_explicit_requests_cannot_reserve_the_same_free_bytes_twice() {
         socket.write_all(&codex_bytes).unwrap();
     });
     claude.url = "http://127.0.0.1:1/not-requested".into();
-    let capacity = storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+    let capacity = disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     for tool in manager.tools.values_mut() {
         Arc::get_mut(tool).unwrap().capacity = Some(Arc::new(AtomicU64::new(capacity)));
@@ -744,7 +744,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
             }));
         }
         let limited =
-            storage::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+            disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
         let capacity = Arc::new(AtomicU64::new(u64::MAX));
         let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
         for tool in manager.tools.values_mut() {
@@ -787,7 +787,7 @@ fn a_valid_partial_resumes_with_space_for_only_the_remaining_bytes_and_staging()
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     artifact.url = format!("http://{}/artifact", listener.local_addr().unwrap());
     let capacity =
-        storage::RESERVE_BYTES + artifact.installation_budget() + (bytes.len() - prefix) as u64 + 1;
+        disk::RESERVE_BYTES + artifact.installation_budget() + (bytes.len() - prefix) as u64 + 1;
     let manager = Installation::for_test(root.path(), artifact.clone(), capacity);
     private_directory(&manager.partial_directory()).unwrap();
     fs::write(manager.partial_path(), &bytes[..prefix]).unwrap();
@@ -814,7 +814,7 @@ fn selecting_a_connector_during_staged_verification_counts_only_future_writes() 
     let release_version = root.path().join("release-version");
     let bytes = format!("#!/bin/sh\n/usr/bin/touch '{}'\nwhile [ ! -f '{}' ]; do /bin/sleep 0.01; done\nprintf 'fixture (Claude Code)\\n'\n", entered.display(), release_version.display()).into_bytes();
     let mut claude = raw_claude_fixture(&bytes);
-    let initial_capacity = storage::RESERVE_BYTES
+    let initial_capacity = disk::RESERVE_BYTES
         + codex.download_bytes
         + codex.installation_budget()
         + claude.download_bytes
@@ -948,7 +948,7 @@ fn an_update_that_does_not_fit_is_not_an_issue_while_a_working_copy_exists() {
     let (mut newer, _) = codex_version_fixture(current, "0.161.0");
     newer.url = "http://127.0.0.1:1/not-requested".into();
     manager.select_startup_update(newer).unwrap();
-    capacity.store(storage::RESERVE_BYTES, Ordering::Release);
+    capacity.store(disk::RESERVE_BYTES, Ordering::Release);
     let short = tauri::async_runtime::block_on(manager.prefetch(Arc::new(|_, _| {})));
     assert_eq!(short, Vec::new(), "the user can work: nothing to report");
     assert!(manager.used_installed());
@@ -1142,7 +1142,7 @@ fn upcoming_catalog_also_prepares_unchanged_missing_current_tools() {
     artifact.url = url;
     let claude = raw_claude_fixture(b"#!/bin/sh\nprintf 'fixture (Claude Code)\\n'\n");
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [artifact.clone(), claude]);
-    let capacity = Arc::new(AtomicU64::new(storage::RESERVE_BYTES));
+    let capacity = Arc::new(AtomicU64::new(disk::RESERVE_BYTES));
     for tool in manager.tools.values_mut() {
         Arc::get_mut(tool).unwrap().capacity = Some(capacity.clone());
     }
@@ -1183,7 +1183,7 @@ fn selected_current_tool_interrupts_same_provider_future_reservation_without_res
     let (url, _, current_server) = serve(bytes, false, None);
     current.url = url;
     let limited =
-        storage::RESERVE_BYTES + current.download_bytes + current.installation_budget() + 1;
+        disk::RESERVE_BYTES + current.download_bytes + current.installation_budget() + 1;
     let capacity = Arc::new(AtomicU64::new(u64::MAX));
     let mut manager =
         ProviderTools::for_test_artifacts(root.path(), [current, raw_claude_fixture(b"unused")]);

@@ -1,7 +1,9 @@
-use super::storage::private_directory;
 use super::{
-    admission, catalog, download, notify_auth_ready, registry, releases, retention, storage,
-    update, Artifact, Installation, Listener, Progress, Provider, ProviderListener,
+    catalog, notify_auth_ready, registry, releases, retention, storage, update, Artifact,
+    Installation, Listener, Provider, ProviderListener,
+};
+use crate::local_ai::downloads::{
+    admission, disk, disk::private_directory, transfer, Progress,
 };
 use semver::Version;
 use std::{
@@ -323,7 +325,7 @@ impl ProviderTools {
         if tool.executable().exists() {
             return 0;
         }
-        download::remaining_bytes(&tool.artifact.source(), &tool.partial_path())
+        transfer::remaining_bytes(&tool.artifact.source(), &tool.partial_path())
             .saturating_add(tool.artifact.installation_budget())
     }
     fn room_for(tool: &Installation, bytes: u64, background: bool) -> bool {
@@ -331,16 +333,16 @@ impl ProviderTools {
             private_directory(path).is_ok()
                 && tool
                     .capacity()
-                    .map_or_else(|| storage::admission_bytes(path, background), Ok)
-                    .is_ok_and(|free| free >= bytes.saturating_add(storage::RESERVE_BYTES))
+                    .map_or_else(|| disk::admission_bytes(path, background), Ok)
+                    .is_ok_and(|free| free >= bytes.saturating_add(disk::RESERVE_BYTES))
         })
     }
     fn shortfall(tool: &Installation, bytes: u64) -> u64 {
         match tool.capacity() {
             Some(capacity) => bytes
-                .saturating_add(storage::RESERVE_BYTES)
+                .saturating_add(disk::RESERVE_BYTES)
                 .saturating_sub(capacity),
-            None => storage::shortfall(&[&tool.data, &tool.cache], bytes),
+            None => disk::shortfall(&[&tool.data, &tool.cache], bytes),
         }
     }
     /// Whether every provider the user is signed in to is installed; nothing to resume otherwise.
@@ -357,7 +359,6 @@ impl ProviderTools {
             [tool.data.clone(), tool.cache.clone()],
         )
     }
-    /// Bytes to free before `provider`'s installation fits, judged as a user request.
     /// Bytes of `provider`'s archive already on disk, and its full size; all of it once installed.
     pub fn download_progress(&self, provider: Provider) -> (u64, u64) {
         let tool = self.target(provider);
@@ -365,9 +366,10 @@ impl ProviderTools {
         if tool.executable().exists() {
             return (source.bytes, source.bytes);
         }
-        let remaining = download::remaining_bytes(&source, &tool.partial_path());
+        let remaining = transfer::remaining_bytes(&source, &tool.partial_path());
         (source.bytes.saturating_sub(remaining), source.bytes)
     }
+    /// Bytes to free before `provider`'s installation fits, judged as a user request.
     pub fn space_shortfall(&self, provider: Provider) -> u64 {
         let tool = self.target(provider);
         Self::shortfall(&tool, Self::missing_bytes(&tool))

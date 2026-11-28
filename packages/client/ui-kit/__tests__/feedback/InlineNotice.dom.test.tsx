@@ -64,6 +64,7 @@ it('renders a notice that is its own action as one button', async () => {
   let opened = false;
   render(
     <InlineNotice
+      appearance='tile'
       severity='info'
       live='off'
       onClick={() => {

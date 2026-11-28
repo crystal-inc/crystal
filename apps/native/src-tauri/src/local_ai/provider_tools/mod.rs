@@ -9,9 +9,7 @@ mod storage;
 pub(crate) mod update;
 mod usage;
 
-// Shared download machinery, under the names this owner has always used.
-pub use crate::local_ai::downloads::Progress;
-use crate::local_ai::downloads::{admission, transfer as download, verified};
+use crate::local_ai::downloads::{admission, disk, locks, transfer, verified, Progress};
 
 use catalog::Artifact;
 pub use catalog::Provider;
@@ -25,7 +23,7 @@ use std::{
         Arc, Mutex,
     },
 };
-use storage::{private_directory, require_space, Staging};
+use disk::{private_directory, require_space, Staging};
 use tauri::{ipc::Channel, State};
 
 type Listener = Arc<dyn Fn(Progress) + Send + Sync>;
@@ -46,10 +44,10 @@ struct Installation {
     next_listener: AtomicU64,
     stopped: Arc<AtomicBool>,
     admission: Arc<admission::Admission>,
-    active: Mutex<Option<Arc<download::Stop>>>,
+    active: Mutex<Option<Arc<transfer::Stop>>>,
     capacity: Option<Arc<AtomicU64>>,
     verify_signer: bool,
-    pin: Mutex<Option<shared_store::Lock>>,
+    pin: Mutex<Option<locks::Lock>>,
 }
 struct Subscription<'a> {
     owner: &'a Installation,
@@ -163,7 +161,7 @@ impl Installation {
         self.partial_directory().join("artifact")
     }
     async fn install(&self, id: u64, background: bool) -> Result<PathBuf, String> {
-        let stop = Arc::new(download::Stop::new());
+        let stop = Arc::new(transfer::Stop::new());
         *self.active.lock().unwrap() = Some(stop.clone());
         if self.stopped.load(Ordering::Acquire) {
             return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
@@ -206,7 +204,7 @@ impl Installation {
             .admission
             .reserve(
                 self.artifact.identity(),
-                download::remaining_bytes(&self.artifact.source(), &self.partial_path())
+                transfer::remaining_bytes(&self.artifact.source(), &self.partial_path())
                     .saturating_add(self.artifact.installation_budget()),
                 &parent,
                 &self.cache,
@@ -221,7 +219,7 @@ impl Installation {
         private_directory(&cache)?;
         retention::mark(&cache, &self.artifact)?;
         let archive = self.partial_path();
-        download::download(
+        transfer::download(
             &self.artifact.source(),
             &archive,
             self.capacity(),
@@ -245,7 +243,7 @@ impl Installation {
             let executable = storage::stage(&archive, &staging.0, &artifact, |output, bytes| {
                 use std::io::Write;
                 staging_reservation.consume(bytes.len() as u64, || {
-                    output.write_all(bytes).map_err(storage::io_error)
+                    output.write_all(bytes).map_err(disk::io_error)
                 })
             })?;
             storage::validate(&executable, &artifact, verify_signer)?;
@@ -255,10 +253,10 @@ impl Installation {
             }
             retention::mark(&staging.0, &artifact)?;
             // Stage beside the destination: rename is atomic on the same volume.
-            fs::rename(&staging.0, destination).map_err(storage::io_error)?;
+            fs::rename(&staging.0, destination).map_err(disk::io_error)?;
             fs::File::open(&parent)
                 .and_then(|file| file.sync_all())
-                .map_err(storage::io_error)?;
+                .map_err(disk::io_error)?;
             let _ = fs::remove_dir_all(cache);
             Ok(())
         })
