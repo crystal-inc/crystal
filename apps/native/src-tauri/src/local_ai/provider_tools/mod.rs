@@ -1,6 +1,4 @@
-mod admission;
 mod catalog;
-mod download;
 mod manager;
 mod providers;
 mod registry;
@@ -9,12 +7,15 @@ mod retention;
 pub(crate) mod shared_store;
 mod storage;
 pub(crate) mod update;
-mod verified;
+mod usage;
+
+// Shared download machinery, under the names this owner has always used.
+pub use crate::local_ai::downloads::Progress;
+use crate::local_ai::downloads::{admission, transfer as download, verified};
 
 use catalog::Artifact;
 pub use catalog::Provider;
-pub use manager::ProviderTools;
-use serde::Serialize;
+pub use manager::{ProviderTools, Shortage};
 use std::{
     collections::HashMap,
     fs,
@@ -27,19 +28,9 @@ use std::{
 use storage::{private_directory, require_space, Staging};
 use tauri::{ipc::Channel, State};
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(tag = "phase", rename_all = "camelCase")]
-pub enum Progress {
-    Downloading {
-        #[serde(rename = "receivedBytes")]
-        received_bytes: u64,
-        #[serde(rename = "totalBytes")]
-        total_bytes: u64,
-    },
-    Verifying,
-    Ready,
-}
 type Listener = Arc<dyn Fn(Progress) + Send + Sync>;
+/// Progress of several providers prepared together, each event naming its provider.
+pub type ProviderListener = Arc<dyn Fn(Provider, Progress) + Send + Sync>;
 
 /// One application-profile owner. The async gate deduplicates installation;
 /// listeners belong to pending requests, and are removed even on cancellation.
@@ -215,7 +206,7 @@ impl Installation {
             .admission
             .reserve(
                 self.artifact.identity(),
-                download::remaining_bytes(&self.artifact, &self.partial_path())
+                download::remaining_bytes(&self.artifact.source(), &self.partial_path())
                     .saturating_add(self.artifact.installation_budget()),
                 &parent,
                 &self.cache,
@@ -231,7 +222,7 @@ impl Installation {
         retention::mark(&cache, &self.artifact)?;
         let archive = self.partial_path();
         download::download(
-            &self.artifact,
+            &self.artifact.source(),
             &archive,
             self.capacity(),
             &reservation,
@@ -285,20 +276,38 @@ impl Installation {
     }
 }
 
-/// Startup only delegates to this owner; download waiting and errors stay here.
-pub fn start_prefetch(app: &tauri::AppHandle) {
-    use tauri::Manager;
+/// Tells the editor a provider became ready, then passes every event on to `progress`.
+fn ready_listener(app: &tauri::AppHandle, progress: ProviderListener) -> ProviderListener {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let ready_app = app.clone();
-        app.state::<ProviderTools>()
-            .startup(Arc::new(move |progress| {
-                if matches!(progress, Progress::Ready) {
-                    notify_auth_ready(&ready_app);
-                }
-            }))
-            .await;
-    });
+    Arc::new(move |provider, event| {
+        if matches!(event, Progress::Ready) {
+            notify_auth_ready(&app);
+        }
+        progress(provider, event);
+    })
+}
+
+/// Startup preparation (see `setup`): optional updates, then the providers worth preparing.
+/// Returns the providers the user works with that could not be prepared, and why.
+pub async fn startup(
+    app: &tauri::AppHandle,
+    progress: ProviderListener,
+) -> Vec<(Provider, Shortage)> {
+    use tauri::Manager;
+    app.state::<ProviderTools>()
+        .startup(ready_listener(app, progress))
+        .await
+}
+
+/// Prepare whatever is still missing, after startup (see `setup`).
+pub async fn prefetch(
+    app: &tauri::AppHandle,
+    progress: ProviderListener,
+) -> Vec<(Provider, Shortage)> {
+    use tauri::Manager;
+    app.state::<ProviderTools>()
+        .prefetch(ready_listener(app, progress))
+        .await
 }
 
 /// Helper startup checks an already-installed tool without downloading. A
@@ -354,6 +363,7 @@ pub async fn local_ai_prepare_provider(
             }),
         )
         .await?;
+    crate::local_ai::setup::provider_ready(&app, provider);
     notify_auth_ready(&app);
     Ok(())
 }

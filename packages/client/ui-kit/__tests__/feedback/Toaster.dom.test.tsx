@@ -70,6 +70,35 @@ describe('<Toaster> + notify()', () => {
     await waitFor(() => expect(screen.queryByText('Update ready')).toBeNull());
   });
 
+  it('tells the caller once its toast is closed, not when it is replaced in place', async () => {
+    const user = userEvent.setup();
+    const onDismiss = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      notify('Installing… 10%', {
+        id: 'setup',
+        durationMs: 0,
+        dismissible: true,
+        onDismiss,
+      });
+    });
+    await screen.findByText('Installing… 10%');
+    act(() => {
+      notify('Installing… 40%', {
+        id: 'setup',
+        durationMs: 0,
+        dismissible: true,
+        onDismiss,
+      });
+    });
+    await screen.findByText('Installing… 40%');
+    expect(onDismiss).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole('button', { name: 'Dismiss notification' }),
+    );
+    await waitFor(() => expect(onDismiss).toHaveBeenCalledOnce());
+  });
+
   it('dismiss() from the handle removes the toast', async () => {
     render(<Toaster />);
     let handle!: { dismiss(): void };

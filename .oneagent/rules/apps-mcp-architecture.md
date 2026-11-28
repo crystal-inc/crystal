@@ -8,9 +8,9 @@ applyTo: "apps/mcp/**"
 # Local MCP
 
 The macOS app includes `dist/mcp.mjs` beside its local AI executor and uses the
-same bundled Node executable. Clients launch `mcp.mjs --stdio --connection
-<connection.json>` as a local subprocess. Only MCP messages are written to
-stdout. No separate Node installation is required.
+same Node runtime, which the app installs on first launch. Clients launch
+`mcp.mjs --stdio --connection <connection.json>` as a local subprocess. Only MCP
+messages are written to stdout. No separate Node installation is required.
 
 The desktop or a stdio helper owns a loopback relay, starting at
 `http://127.0.0.1:23589/mcp`. An occupied port is reused only after authenticating
@@ -38,7 +38,10 @@ installation's connection. Installed local clients are:
 - Claude Code: `~/.claude.json`, respecting `CLAUDE_CONFIG_DIR`.
 - Cursor: `~/.cursor/mcp.json`.
 
-Each entry contains the bundled Node command and the stdio arguments. The
+Each entry contains the app's Node runtime command and the stdio arguments. An
+entry is recognized by its arguments, so starting the server rewrites the
+command when the runtime moved (an app that still shipped Node pointed it into
+its bundle). The
 installation key stays in the app's private `mcp/client-token` file and is never
 sent as a bearer. Clients verify a fresh challenge and derive a bearer scoped to
 one relay lifetime. The guarded transport covers normal requests, background
@@ -75,7 +78,7 @@ endpoint is deployed by this setup.
 
 The built-in AI panel uses a separate private stdio shim bundled with the Local
 AI helper. Each native Claude Code or Codex agent turn launches it with the
-bundled Node executable. A short-lived capability in environment variables
+app's Node runtime. A short-lived capability in environment variables
 connects it to that turn's Crystal tool host; the token is never put in argv.
 Local documents use the helper's loopback endpoint. Hosted device turns relay
 tools to the server's scoped turn endpoint, retaining server document authority,

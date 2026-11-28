@@ -148,6 +148,7 @@ import {
 import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
+import { LocalAiSetupNotices } from '@/features/ai-agent/setup/LocalAiSetupNotices';
 import { AuthServicesProvider } from '@/features/auth';
 import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
@@ -972,6 +973,7 @@ function MountedProduct({
         <AgentSessionProvider service={services.agent}>
           <ProductEditorLifetime auth={auth} documents={documents}>
             {services.agent ? <AgentDiscoveryStartup /> : null}
+            <LocalAiSetupNotices />
             <WorkspaceCatalogProvider service={services.workspaceCatalog}>
               <WorkspacePreviewRuntimeProvider
                 service={services.workspacePreview}

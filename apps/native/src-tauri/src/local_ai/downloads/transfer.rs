@@ -1,8 +1,7 @@
 use super::{
     admission::Reservation,
-    catalog::Artifact,
-    storage::{file_digest, io_error, require_space},
-    Progress,
+    disk::{file_digest, io_error, require_space},
+    Progress, Source,
 };
 use futures_util::{
     future::{select, Either},
@@ -56,23 +55,23 @@ struct Partial {
     etag: Option<String>,
 }
 impl Partial {
-    fn new(artifact: &Artifact, etag: Option<String>) -> Self {
+    fn new(source: &Source<'_>, etag: Option<String>) -> Self {
         Self {
-            url: artifact.url.clone(),
-            version: artifact.version.clone(),
-            architecture: artifact.architecture.clone(),
-            sha256: artifact.download_sha256.clone(),
-            total_bytes: artifact.download_bytes,
+            url: source.url.to_owned(),
+            version: source.version.to_owned(),
+            architecture: source.architecture.to_owned(),
+            sha256: source.sha256.to_owned(),
+            total_bytes: source.bytes,
             received_bytes: 0,
             etag,
         }
     }
-    fn matches(&self, artifact: &Artifact) -> bool {
-        self.url == artifact.url
-            && self.version == artifact.version
-            && self.architecture == artifact.architecture
-            && self.sha256 == artifact.download_sha256
-            && self.total_bytes == artifact.download_bytes
+    fn matches(&self, source: &Source<'_>) -> bool {
+        self.url == source.url
+            && self.version == source.version
+            && self.architecture == source.architecture
+            && self.sha256 == source.sha256
+            && self.total_bytes == source.bytes
     }
     fn save(&self, data: &fs::File, path: &Path) -> Result<(), String> {
         // Commit metadata only after its prefix is durable.
@@ -92,7 +91,7 @@ fn strong_etag(response: &reqwest::Response) -> Option<String> {
         .filter(|s| s.starts_with('"') && s.ends_with('"'))
         .map(str::to_owned)
 }
-fn checkpoint(artifact: &Artifact, destination: &Path) -> Option<Partial> {
+fn checkpoint(source: &Source<'_>, destination: &Path) -> Option<Partial> {
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
@@ -107,27 +106,27 @@ fn checkpoint(artifact: &Artifact, destination: &Path) -> Option<Partial> {
     let metadata = fs::symlink_metadata(destination).ok()?;
     (metadata.is_file()
         && metadata.len() >= partial.received_bytes
-        && metadata.len() <= artifact.download_bytes
-        && partial.received_bytes <= artifact.download_bytes
-        && partial.matches(artifact))
+        && metadata.len() <= source.bytes
+        && partial.received_bytes <= source.bytes
+        && partial.matches(source))
     .then_some(partial)
 }
 
-pub fn remaining_bytes(artifact: &Artifact, path: &Path) -> u64 {
-    let reusable = checkpoint(artifact, path)
+pub fn remaining_bytes(source: &Source<'_>, path: &Path) -> u64 {
+    let reusable = checkpoint(source, path)
         .filter(|partial| {
-            partial.received_bytes == artifact.download_bytes
+            partial.received_bytes == source.bytes
                 || partial
                     .etag
                     .as_ref()
                     .is_some_and(|etag| etag.starts_with('"') && etag.ends_with('"'))
         })
         .map_or(0, |partial| partial.received_bytes);
-    artifact.download_bytes.saturating_sub(reusable)
+    source.bytes.saturating_sub(reusable)
 }
 
 pub async fn download(
-    artifact: &Artifact,
+    source: &Source<'_>,
     destination: &Path,
     capacity: Option<u64>,
     reservation: &Reservation,
@@ -137,7 +136,10 @@ pub async fn download(
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
+        // A stalled connection (the network dropped mid-transfer) fails after this much silence
+        // and the next attempt resumes from the bytes on disk. No limit on the whole transfer: a
+        // slow link that keeps making progress must be able to finish a large download.
+        .read_timeout(Duration::from_secs(30))
         .build()
         .map_err(|_| "PROVIDER_DOWNLOAD_FAILED")?;
     // Only transient transport/server errors retry. Disk, integrity and protocol
@@ -145,7 +147,7 @@ pub async fn download(
     for attempt in 0..3 {
         match transfer(
             &client,
-            artifact,
+            source,
             destination,
             capacity,
             reservation,
@@ -167,7 +169,7 @@ pub async fn download(
 }
 async fn transfer(
     client: &reqwest::Client,
-    artifact: &Artifact,
+    source: &Source<'_>,
     destination: &Path,
     capacity: Option<u64>,
     reservation: &Reservation,
@@ -175,13 +177,13 @@ async fn transfer(
     notify: &impl Fn(Progress),
 ) -> Result<(), String> {
     let metadata_path = destination.with_extension("json");
-    let mut partial = checkpoint(artifact, destination);
+    let mut partial = checkpoint(source, destination);
     if partial
         .as_ref()
-        .is_some_and(|p| p.received_bytes == artifact.download_bytes)
+        .is_some_and(|p| p.received_bytes == source.bytes)
     {
         notify(Progress::Verifying);
-        if digest(destination).await? == artifact.download_sha256 {
+        if digest(destination).await? == source.sha256 {
             return Ok(());
         }
         partial = None;
@@ -191,7 +193,7 @@ async fn transfer(
         .filter(|p| p.etag.is_some())
         .map_or(0, |p| p.received_bytes);
     let mut request = client
-        .get(&artifact.url)
+        .get(source.url)
         .header(reqwest::header::ACCEPT_ENCODING, "identity");
     if offset > 0 {
         request = request
@@ -205,11 +207,7 @@ async fn transfer(
         .run(request.send())
         .await?
         .map_err(|_| "PROVIDER_DOWNLOAD_FAILED")?;
-    let exact_range = format!(
-        "bytes {offset}-{}/{}",
-        artifact.download_bytes - 1,
-        artifact.download_bytes
-    );
+    let exact_range = format!("bytes {offset}-{}/{}", source.bytes - 1, source.bytes);
     let resume = offset > 0
         && response.status() == reqwest::StatusCode::PARTIAL_CONTENT
         && strong_etag(&response) == partial.as_ref().unwrap().etag
@@ -218,13 +216,13 @@ async fn transfer(
             .get(reqwest::header::CONTENT_RANGE)
             .and_then(|v| v.to_str().ok())
             == Some(exact_range.as_str())
-        && response.content_length() == Some(artifact.download_bytes - offset);
+        && response.content_length() == Some(source.bytes - offset);
     if !resume && offset > 0 && response.status() != reqwest::StatusCode::OK {
         // A mismatched range is never appended, even if its body looks plausible.
         response = stop
             .run(
                 client
-                    .get(&artifact.url)
+                    .get(source.url)
                     .header(reqwest::header::ACCEPT_ENCODING, "identity")
                     .send(),
             )
@@ -238,9 +236,7 @@ async fn transfer(
     }
     if !resume
         && (response.status() != reqwest::StatusCode::OK
-            || response
-                .content_length()
-                .is_some_and(|n| n != artifact.download_bytes))
+            || response.content_length().is_some_and(|n| n != source.bytes))
     {
         return Err("PROVIDER_DOWNLOAD_RESPONSE_INVALID".into());
     }
@@ -254,16 +250,16 @@ async fn transfer(
     let mut partial = if resume {
         partial.unwrap()
     } else {
-        Partial::new(artifact, strong_etag(&response))
+        Partial::new(source, strong_etag(&response))
     };
     if fs::symlink_metadata(destination).is_ok_and(|m| !m.is_file()) {
         return Err("PROVIDER_UNSAFE_STORAGE".into());
     }
     let mut file = reservation.reset(
-        artifact
-            .download_bytes
+        source
+            .bytes
             .saturating_sub(partial.received_bytes)
-            .saturating_add(artifact.installation_budget()),
+            .saturating_add(source.installation_budget),
         || {
             let file = fs::OpenOptions::new()
                 .custom_flags(libc::O_NOFOLLOW)
@@ -284,7 +280,7 @@ async fn transfer(
     partial.save(&file, &metadata_path)?;
     notify(Progress::Downloading {
         received_bytes: partial.received_bytes,
-        total_bytes: artifact.download_bytes,
+        total_bytes: source.bytes,
     });
     let mut committed_bytes = partial.received_bytes;
     let mut committed_at = Instant::now();
@@ -295,7 +291,7 @@ async fn transfer(
             let received_bytes = partial
                 .received_bytes
                 .checked_add(bytes.len() as u64)
-                .filter(|received| *received <= artifact.download_bytes)
+                .filter(|received| *received <= source.bytes)
                 .ok_or("PROVIDER_INTEGRITY_FAILED")?;
             require_space(
                 destination.parent().ok_or("PROVIDER_UNSAFE_STORAGE")?,
@@ -316,11 +312,11 @@ async fn transfer(
                 committed_at = Instant::now();
                 notify(Progress::Downloading {
                     received_bytes,
-                    total_bytes: artifact.download_bytes,
+                    total_bytes: source.bytes,
                 });
             }
         }
-        if partial.received_bytes != artifact.download_bytes {
+        if partial.received_bytes != source.bytes {
             return Err("PROVIDER_DOWNLOAD_FAILED".into());
         }
         Ok::<(), String>(())
@@ -332,12 +328,12 @@ async fn transfer(
         partial.save(&file, &metadata_path)?;
         notify(Progress::Downloading {
             received_bytes: partial.received_bytes,
-            total_bytes: artifact.download_bytes,
+            total_bytes: source.bytes,
         });
     }
     result?;
     notify(Progress::Verifying);
-    if digest(destination).await? != artifact.download_sha256 {
+    if digest(destination).await? != source.sha256 {
         fs::remove_file(destination).map_err(io_error)?;
         fs::remove_file(metadata_path).map_err(io_error)?;
         return Err("PROVIDER_INTEGRITY_FAILED".into());

@@ -45,6 +45,23 @@ export type ProviderPreparationProgress =
   | { phase: 'verifying' }
   | { phase: 'ready' };
 
+/** A startup preparation step the user can unblock. Unknown kinds are ignored. */
+export interface LocalAiSetupIssue {
+  component: 'node' | 'codex' | 'claude';
+  kind: 'insufficient-space' | (string & {});
+  /** Bytes to free before the step fits; `0` when the platform could not measure it. */
+  shortfallBytes: number;
+}
+
+/** Every setup issue, and the space to free for all those short of it together. */
+export interface LocalAiSetupState {
+  issues: readonly LocalAiSetupIssue[];
+  /** `0` when no step lacks space, or the platform could not measure it. */
+  spaceShortfallBytes: number;
+  /** How far the user's retry has got (0–100), while it runs; `null` otherwise. */
+  installingPercent: number | null;
+}
+
 export interface LocalAiHost {
   /** Platform file access; web must transfer selected Files rather than expose native paths. */
   localFile?(request: import('@repo/api-contracts').LocalFileRequest): Promise<
@@ -92,6 +109,20 @@ export interface LocalAiHost {
   ): Promise<import('@repo/api-contracts').CodeProjectResult>;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
+  /** The current setup issues at once, then every change; resolves to the unsubscribe. */
+  onSetupIssues?(
+    listener: (state: LocalAiSetupState) => void,
+  ): Promise<() => void>;
+  /**
+   * Try every step with an issue again, as a user request. Resolves to the state once the attempt
+   * ends (an attempt that fails the same way emits no change), or `null` when it could not run.
+   */
+  retrySetup?(): Promise<LocalAiSetupState | null>;
+  /**
+   * Setup might succeed now: the window gained focus (throttled) or the network came back (at
+   * once). The platform skips it when nothing is missing; fire-and-forget.
+   */
+  resumeSetup?(cause: 'focus' | 'online'): void;
 
   connectProvider?(
     provider: ManagedProvider,
@@ -665,7 +696,10 @@ export interface ClientHost {
   measureAgentGeometry?(
     request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,
     provider: TextLayoutMetricsProvider,
-    loadFonts: (usages: readonly UsedFontUsage[], signal: AbortSignal) => Promise<SceneFonts>,
+    loadFonts: (
+      usages: readonly UsedFontUsage[],
+      signal: AbortSignal,
+    ) => Promise<SceneFonts>,
     signal: AbortSignal,
     observer?: LocalAgentEditorWorkObserver,
   ): Promise<LocalAgentGeometryResult | null>;
