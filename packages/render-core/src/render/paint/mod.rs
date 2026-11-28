@@ -133,6 +133,8 @@ mod walk;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lod_fidelity_tests;
 
 pub use cull::relevant_ids_for_tile;
 pub(crate) use cull::relevant_from_ids;
