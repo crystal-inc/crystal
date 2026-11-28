@@ -34,7 +34,8 @@ installation's connection. Installed local clients are:
 Each entry contains the app's Node runtime command and the stdio arguments. An
 entry is recognized by its arguments, so starting the server rewrites the
 command when the runtime moved (an app that still shipped Node pointed it into
-its bundle). The
+its bundle). That bundle path, `local-ai/bin/node`, now launches the installed
+runtime, so such an entry keeps working until it is rewritten. The
 installation key stays in the app's private `mcp/client-token` file and is never
 sent as a bearer. Clients verify a fresh challenge and derive a bearer scoped to
 one relay lifetime. The guarded transport covers normal requests, background

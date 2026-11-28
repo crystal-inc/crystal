@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  chmod,
   cp,
   mkdir,
   readFile,
@@ -20,6 +21,46 @@ export interface LocalAiArtifactManifest {
   readonly protocolVersion: 1;
   readonly targetArch: 'arm64' | 'x64';
   readonly assets: Readonly<Record<string, string>>;
+}
+
+/**
+ * Where the app installs Crystal's Node runtime (`node_runtime`, in the per-user store every
+ * Crystal app shares), as a shell path. The version and the architecture come from the pinned
+ * catalog, so the launcher below always names the runtime this build installs.
+ */
+async function installedNodePath(targetArch: 'arm64' | 'x64'): Promise<string> {
+  const catalog = JSON.parse(
+    await readFile(
+      fileURLToPath(
+        new URL(
+          '../../src-tauri/src/local_ai/node_runtime/catalog.json',
+          import.meta.url,
+        ),
+      ),
+      'utf8',
+    ),
+  ) as { version: string; artifacts: { architecture: string }[] };
+  const architecture = targetArch === 'arm64' ? 'aarch64' : 'x86_64';
+  if (!catalog.artifacts.some((a) => a.architecture === architecture))
+    throw new Error('NODE_RUNTIME_ARCHITECTURE_MISSING');
+  return `$HOME/Library/Application Support/com.crystal.design/runtimes/node/${catalog.version}/${architecture}/bin/node`;
+}
+
+/**
+ * Builds that shipped Node registered external MCP clients (Claude Code, Codex, Cursor) with
+ * `local-ai/bin/node` inside the app bundle as their command. That path now launches the
+ * installed runtime, so those registrations keep working as soon as the runtime is installed;
+ * the first MCP start then rewrites them to the runtime itself.
+ */
+function legacyNodeLauncher(node: string): string {
+  return `#!/bin/sh
+node="${node}"
+if [ ! -x "$node" ]; then
+  echo "Crystal is still installing its Node runtime. Open Crystal while online, then try again." >&2
+  exit 1
+fi
+exec "$node" "$@"
+`;
 }
 
 /**
@@ -92,6 +133,15 @@ export async function prepareLocalAi(
   );
   for (const [source, name] of mcpArtifacts) {
     if (source) await cp(source, join(destination, name));
+  }
+  if (input.mcpArtifact) {
+    const launcher = join(destination, 'bin', 'node');
+    await mkdir(join(destination, 'bin'));
+    await writeFile(
+      launcher,
+      legacyNodeLauncher(await installedNodePath(input.targetArch)),
+    );
+    await chmod(launcher, 0o755);
   }
   const manifest: LocalAiArtifactManifest = {
     protocolVersion: 1,

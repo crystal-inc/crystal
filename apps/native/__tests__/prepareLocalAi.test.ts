@@ -5,6 +5,7 @@ import {
   writeFile,
   rm,
   readdir,
+  stat,
 } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -73,9 +74,11 @@ it('packages executor, internal MCP shim and external MCP with hashes, and no No
           .map(([name, digest]) => [name, `sha256:${digest}`]),
       ),
     });
-    // The app installs the helpers' Node runtime itself; nothing of it is packaged.
+    // The app installs the helpers' Node runtime itself; nothing of it is packaged. `bin/node`
+    // only launches that runtime, for MCP registrations written by builds that shipped Node.
     expect((await readdir(destination)).sort()).toEqual([
       'assets',
+      'bin',
       'executor.mjs',
       'manifest.json',
       'mcp-shim.mjs',
@@ -87,6 +90,11 @@ it('packages executor, internal MCP shim and external MCP with hashes, and no No
     ).toEqual(manifest);
     expect(await readFile(join(destination, 'mcp.mjs'), 'utf8')).toBe(
       await readFile(mcpArtifact, 'utf8'),
+    );
+    const launcher = join(destination, 'bin', 'node');
+    expect((await stat(launcher)).mode & 0o777).toBe(0o755);
+    expect(await readFile(launcher, 'utf8')).toMatch(
+      /^#!\/bin\/sh\nnode="\$HOME\/Library\/Application Support\/com\.crystal\.design\/runtimes\/node\/[^/]+\/aarch64\/bin\/node"\n[\s\S]*exec "\$node" "\$@"\n$/,
     );
   } finally {
     await rm(root, { recursive: true, force: true });
