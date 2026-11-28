@@ -209,7 +209,9 @@ export function createNativeHost(
   const nativeInvokeTimingListeners = new Set<
     (sample: NativeInvokeTimingSample) => void
   >();
-  const queueAdmissionListeners = new Set<(sample: NativeQueueAdmission) => void>();
+  const queueAdmissionListeners = new Set<
+    (sample: NativeQueueAdmission) => void
+  >();
   let nativeTimingToken: symbol | null = null;
   const trace = import.meta.env.DEV
     ? {
@@ -327,7 +329,8 @@ export function createNativeHost(
             : invoke('create_canvas_output', { id: outputId });
         const host = createTauriRenderCoreHost({
           outputId,
-          recordAgentFonts: options.enableLocalAi === true && viewId === 'main-canvas',
+          recordAgentFonts:
+            options.enableLocalAi === true && viewId === 'main-canvas',
           invoke: (command, args) => {
             const send = () =>
               invoke(command, args as Parameters<typeof invoke>[1], {
@@ -353,8 +356,12 @@ export function createNativeHost(
             ? {
                 nativeTimingToken: () => nativeTimingToken,
                 onNativeQueueAdmission: (sample) => {
-                  if (outputId === 'main-canvas' && queueAdmissionListeners.size)
-                    for (const listener of queueAdmissionListeners) listener(sample);
+                  if (
+                    outputId === 'main-canvas' &&
+                    queueAdmissionListeners.size
+                  )
+                    for (const listener of queueAdmissionListeners)
+                      listener(sample);
                 },
                 onNativeInvokeTiming: (sample) => {
                   for (const listener of nativeInvokeTimingListeners) {
@@ -410,7 +417,9 @@ export function createNativeHost(
       : {}),
     ...(options.enableLocalAi
       ? {
-          async measureAgentGeometry(...args: Parameters<NonNullable<ClientHost['measureAgentGeometry']>>) {
+          async measureAgentGeometry(
+            ...args: Parameters<NonNullable<ClientHost['measureAgentGeometry']>>
+          ) {
             return (await loadGeometryWorker())(...args);
           },
           retainAgentGeometry(provider: TextLayoutMetricsProvider | null) {
@@ -432,6 +441,10 @@ export function createNativeHost(
             (onmessage) => new Channel<unknown>(onmessage),
             (url) => openUrl(url),
             (listener) => listen('crystal://provider-tools-ready', listener),
+            (listener) =>
+              listen<unknown>('crystal://local-ai-setup-issues', (event) =>
+                listener(event.payload),
+              ),
           ),
           localAgent: createNativeLocalAgentHost(
             (command, args) => invoke(command, args),
@@ -445,8 +458,12 @@ export function createNativeHost(
       ? {}
       : {
           performanceDiagnostics: {
-            ...(options.enableNativeDiagnostics && import.meta.env.VITE_E2E === 'true'
-              ? { sampleDisplayClock: () => invoke<number>('sample_display_clock') }
+            ...(options.enableNativeDiagnostics &&
+            import.meta.env.VITE_E2E === 'true'
+              ? {
+                  sampleDisplayClock: () =>
+                    invoke<number>('sample_display_clock'),
+                }
               : {}),
             subscribeNativeQueueAdmission(listener) {
               queueAdmissionListeners.add(listener);

@@ -20,7 +20,6 @@ use super::protocol::{validate_frame, FrameDecoder, MAX_FRAME_BYTES};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Manifest {
     protocol_version: u8,
-    runtime_version: String,
     target_arch: String,
     assets: HashMap<String, String>,
 }
@@ -53,6 +52,7 @@ struct ProcessLaunch {
     root: PathBuf,
     data: PathBuf,
     providers: super::provider_tools::ProviderTools,
+    node: super::node_runtime::NodeRuntime,
 }
 
 pub struct LocalAiProcessState {
@@ -90,9 +90,9 @@ pub(crate) fn verify_manifest(root: &Path) -> Result<(), String> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(root.join("manifest.json")).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?)
         .map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
     let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    // The Node runtime is not part of this artifact; `node_runtime` installs and verifies it.
     if manifest.protocol_version != 1 || manifest.target_arch != arch ||
-       manifest.runtime_version.strip_prefix('v').and_then(|version| version.split('.').next()).and_then(|major| major.parse::<u32>().ok()).is_none_or(|major| major < 22) ||
-       !manifest.assets.contains_key("bin/node") || !manifest.assets.contains_key("executor.mjs") ||
+       !manifest.assets.contains_key("executor.mjs") ||
        !manifest.assets.contains_key("mcp-shim.mjs") {
         return Err("LOCAL_AI_ARTIFACT_INCOMPATIBLE".into());
     }
@@ -276,9 +276,14 @@ fn read_stdout(inner: Arc<Mutex<Inner>>, lifecycle: Arc<Mutex<()>>, generation: 
 }
 
 impl LocalAiProcessState {
-    pub fn new(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
+    pub fn new(
+        root: PathBuf,
+        data: PathBuf,
+        providers: super::provider_tools::ProviderTools,
+        node: super::node_runtime::NodeRuntime,
+    ) -> Self {
         Self {
-            launch: Arc::new(ProcessLaunch { root, data, providers }),
+            launch: Arc::new(ProcessLaunch { root, data, providers, node }),
             inner: Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 0, child: None, stdin: None, pending: HashMap::new(), principal: None })),
             lifecycle: Arc::new(Mutex::new(())),
             next_request: AtomicU64::new(1),
@@ -287,10 +292,13 @@ impl LocalAiProcessState {
     }
 
     async fn ensure(&self) -> Result<(), String> {
+        if lock(&self.inner).child.is_some() { return Ok(()); }
+        // A first launch waits for the Node runtime the startup prefetch is installing.
+        let node = self.launch.node.ready().await?;
         let launch = self.launch.clone();
         let inner = self.inner.clone();
         let lifecycle = self.lifecycle.clone();
-        tauri::async_runtime::spawn_blocking(move || launch.ensure(&inner, &lifecycle))
+        tauri::async_runtime::spawn_blocking(move || launch.ensure(&inner, &lifecycle, &node))
             .await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?
     }
 
@@ -437,17 +445,27 @@ impl LocalAiProcessState {
 
 }
 
+#[cfg(test)]
+impl LocalAiProcessState {
+    /// A helper whose fixture `bin/node` stands in for the installed Node runtime.
+    fn for_test(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
+        let node = super::node_runtime::NodeRuntime::installed_at(root.join("bin/node"));
+        Self::new(root, data, providers, node)
+    }
+}
+
 impl ProcessLaunch {
-    fn ensure(&self, inner: &Arc<Mutex<Inner>>, lifecycle: &Arc<Mutex<()>>) -> Result<(), String> {
+    fn ensure(&self, inner: &Arc<Mutex<Inner>>, lifecycle: &Arc<Mutex<()>>, node: &Path) -> Result<(), String> {
         let _lifecycle = lifecycle.lock().unwrap_or_else(|error| error.into_inner());
         if lock(inner).child.is_some() { return Ok(()); }
         verify_manifest(&self.root)?;
         fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
         fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
         let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
-        let bin = self.root.join("bin");
+        // The runtime's `bin` holds `node`, `npm` and `npx`, ahead of anything the user installed.
+        let bin = super::node_runtime::NodeRuntime::bin_directory(node);
         let path = format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
-        let mut command = Command::new(bin.join("node"));
+        let mut command = Command::new(node);
         command.arg(self.root.join("executor.mjs"))
             .arg("--app-data").arg(&self.data)
             .env_clear().env("HOME", &home).env("PATH", path)
@@ -522,7 +540,7 @@ mod tests {
         let ready = directory.path().join("ready");
         let closed = directory.path().join("closed");
         let forced = directory.path().join("forced");
-        let helper = LocalAiProcessState::new(directory.path().into(), directory.path().join("data"),
+        let helper = LocalAiProcessState::for_test(directory.path().into(), directory.path().join("data"),
             super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
         let mut child = Command::new("/bin/sh")
             .arg("-c").arg("trap 'printf forced > \"$3\"; exit 0' TERM; printf ready > \"$1\"; while IFS= read -r line; do :; done; exec 1>&-; /bin/sleep 2.2; printf closed > \"$2\"")
@@ -554,7 +572,7 @@ mod tests {
         let ready = directory.path().join("ready");
         let retiring = directory.path().join("retiring");
         let release = directory.path().join("release");
-        let helper = LocalAiProcessState::new(directory.path().into(), directory.path().join("data"),
+        let helper = LocalAiProcessState::for_test(directory.path().into(), directory.path().join("data"),
             super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
         let mut child = Command::new("/bin/sh")
             .arg("-c").arg("trap 'exit 1' TERM; printf ready > \"$1\"; while IFS= read -r line; do :; done; printf retiring > \"$2\"; while [ ! -f \"$3\" ]; do /bin/sleep 0.01; done")
@@ -584,7 +602,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let ready = directory.path().join("ready");
         let forced = directory.path().join("forced");
-        let helper = Arc::new(LocalAiProcessState::new(directory.path().into(), directory.path().join("data"),
+        let helper = Arc::new(LocalAiProcessState::for_test(directory.path().into(), directory.path().join("data"),
             super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache"))));
         let mut child = Command::new("/bin/sh")
             .arg("-c").arg("trap 'printf forced > \"$2\"' TERM; printf ready > \"$1\"; while :; do /bin/sleep 0.02; done")
@@ -611,22 +629,45 @@ mod tests {
     fn manifest_ignores_finder_metadata_but_no_other_stray_file() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("runtime");
-        fs::create_dir_all(root.join("bin")).unwrap();
-        fs::create_dir_all(root.join("npm")).unwrap();
+        fs::create_dir_all(root.join("assets")).unwrap();
         fs::write(root.join("executor.mjs"), "").unwrap();
-        fs::write(root.join("bin/node"), "node").unwrap();
-        let assets: HashMap<_, _> = ["bin/node", "executor.mjs"].into_iter().map(|name| {
+        fs::write(root.join("mcp-shim.mjs"), "").unwrap();
+        fs::write(root.join("assets/phosphor-glyphs.json"), "{}").unwrap();
+        let assets: HashMap<_, _> = ["executor.mjs", "mcp-shim.mjs", "assets/phosphor-glyphs.json"].into_iter().map(|name| {
             (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1, "runtimeVersion": "v24.21.0",
+            "protocolVersion": 1,
             "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
             "assets": assets,
         })).unwrap()).unwrap();
         fs::write(root.join(".DS_Store"), "finder").unwrap();
-        fs::write(root.join("npm/.DS_Store"), "finder").unwrap();
+        fs::write(root.join("assets/.DS_Store"), "finder").unwrap();
         assert_eq!(verify_manifest(&root), Ok(()));
-        fs::write(root.join("npm/extra.js"), "planted").unwrap();
+        fs::write(root.join("assets/extra.js"), "planted").unwrap();
+        assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_INVALID".to_string()));
+    }
+
+    #[test]
+    fn the_artifact_no_longer_carries_a_node_runtime() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("runtime");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("executor.mjs"), "").unwrap();
+        fs::write(root.join("mcp-shim.mjs"), "").unwrap();
+        let assets: HashMap<_, _> = ["executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
+            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+        }).collect();
+        let manifest = |assets: &HashMap<&str, String>| serde_json::to_vec(&json!({
+            "protocolVersion": 1,
+            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+            "assets": assets,
+        })).unwrap();
+        fs::write(root.join("manifest.json"), manifest(&assets)).unwrap();
+        assert_eq!(verify_manifest(&root), Ok(()));
+        // A node left beside the helper (an unlisted file) is refused, never launched.
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("bin/node"), "node").unwrap();
         assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_INVALID".to_string()));
     }
 
@@ -643,11 +684,11 @@ mod tests {
             (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1, "runtimeVersion": "v24.21.0",
+            "protocolVersion": 1,
             "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
             "assets": assets,
         })).unwrap()).unwrap();
-        let helper = Arc::new(LocalAiProcessState::new(root, directory.path().join("data"),
+        let helper = Arc::new(LocalAiProcessState::for_test(root, directory.path().join("data"),
             super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache"))));
         let ready = directory.path().join("ready");
         let retiring = directory.path().join("retiring");
@@ -707,15 +748,15 @@ mod tests {
             (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1, "runtimeVersion": "v24.21.0",
+            "protocolVersion": 1,
             "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
             "assets": assets,
         })).unwrap()).unwrap();
-        let helper = LocalAiProcessState::new(root, directory.path().join("data"),
+        let helper = LocalAiProcessState::for_test(root, directory.path().join("data"),
             super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
         let (sender, receiver) = mpsc::channel();
         lock(&helper.inner).pending.insert("probe".into(), Pending::Single(sender));
-        helper.launch.ensure(&helper.inner, &helper.lifecycle).unwrap();
+        helper.launch.ensure(&helper.inner, &helper.lifecycle, &helper.launch.root.join("bin/node")).unwrap();
         let response = receiver.recv_timeout(Duration::from_secs(5)).expect("helper protocol response").unwrap();
         helper.shutdown();
         assert_eq!(response, json!({"kind":"ok"}));
@@ -733,7 +774,7 @@ mod tests {
             (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1, "runtimeVersion": "v24.21.0",
+            "protocolVersion": 1,
             "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
             "assets": assets,
         })).unwrap()).unwrap();
@@ -772,10 +813,10 @@ mod tests {
         let root = fake_runtime(directory.path(), &format!(
             "#!/bin/sh\nread -r input\nprintf '%s' \"$input\" > '{}'\nread -r more\n", capture.display()
         ));
-        let helper = LocalAiProcessState::new(root, directory.path().join("data"),
+        let helper = LocalAiProcessState::for_test(root, directory.path().join("data"),
             super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
         helper.note_principal(Some("alice".into()));
-        helper.launch.ensure(&helper.inner, &helper.lifecycle).unwrap();
+        helper.launch.ensure(&helper.inner, &helper.lifecycle, &helper.launch.root.join("bin/node")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while !capture.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(20)); }
         let first: Value = serde_json::from_slice(&fs::read(&capture).expect("helper received a frame")).unwrap();
@@ -893,7 +934,7 @@ mod tests {
     #[test]
     fn a_large_write_does_not_hold_up_routing() {
         let root = tempfile::tempdir().unwrap();
-        let helper = Arc::new(LocalAiProcessState::new(
+        let helper = Arc::new(LocalAiProcessState::for_test(
             root.path().into(), root.path().join("data"),
             super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
         ));
@@ -970,7 +1011,7 @@ mod tests {
     #[test]
     fn host_execution_and_settlement_do_not_wait_for_provider_verification() {
         let root = tempfile::tempdir().unwrap();
-        let helper = LocalAiProcessState::new(
+        let helper = LocalAiProcessState::for_test(
             root.path().into(), root.path().join("data"),
             super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
         );
@@ -1030,7 +1071,7 @@ mod tests {
         // agent-rpc request, so the helper must hold the current bindings first.
         let root = tempfile::tempdir().unwrap();
         let written = root.path().join("written");
-        let helper = Arc::new(LocalAiProcessState::new(
+        let helper = Arc::new(LocalAiProcessState::for_test(
             root.path().into(), root.path().join("data"),
             super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
         ));
@@ -1081,7 +1122,7 @@ mod tests {
             root.path().join("tools"),
             root.path().join("cache"),
         );
-        let helper = Arc::new(LocalAiProcessState::new(
+        let helper = Arc::new(LocalAiProcessState::for_test(
             root.path().into(),
             root.path().join("data"),
             providers,

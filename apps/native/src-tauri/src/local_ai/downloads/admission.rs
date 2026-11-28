@@ -1,6 +1,6 @@
 use super::{
-    download::Stop,
-    storage::{admission_bytes, RESERVE_BYTES},
+    disk::{admission_bytes, RESERVE_BYTES},
+    transfer::Stop,
 };
 use std::{
     collections::HashMap,
@@ -17,7 +17,7 @@ struct ReservedDownload {
 struct State {
     reservations: HashMap<String, ReservedDownload>,
 }
-/// Reserve future writes across both providers. Actual on-disk partials and
+/// Reserve future writes across every managed download. Actual on-disk partials and
 /// retained installations are already reflected in the filesystem's free space.
 #[derive(Default)]
 pub struct Admission {

@@ -13,6 +13,7 @@ import {
   runNativeProcess as run,
 } from '../build/native.ts';
 import type { MacosAppSigning } from '../build/macosSigning.ts';
+import { verifyPublishedNodeRuntime } from '../build/nodeRuntime.ts';
 import { z } from 'zod';
 import {
   releaseFileNames,
@@ -102,6 +103,11 @@ export async function distributeMacos(
     args: readonly string[],
   ) => runReleaseStep(phase, () => run({ command, args, cwd: tauriRoot }));
   try {
+    // The app installs its helpers' Node runtime on first launch. Never release
+    // a catalog whose runtime is unpublished, altered or unable to run here.
+    await runReleaseStep('node-runtime', () =>
+      verifyPublishedNodeRuntime(process.arch === 'arm64' ? 'arm64' : 'x64'),
+    );
     await runNativeLifecycle('release', {
       repoRoot,
       run,
@@ -115,12 +121,6 @@ export async function distributeMacos(
     if (!infoPlist.includes(`<string>${version}</string>`))
       throw new Error('Unexpected release bundle version');
     if (signing.kind === 'developer-id') {
-      // Signing can change Node's bytes. Exercise the final, signed private runtime.
-      await execute(
-        'runtime-check',
-        join(app, 'Contents/Resources/local-ai/bin/node'),
-        ['--version'],
-      );
       const zip = join(staging, 'Crystal.notarization.zip');
       await execute('notarization-archive', '/usr/bin/ditto', [
         '-c',
@@ -167,14 +167,6 @@ export async function distributeMacos(
       '--strict',
       app,
     ]);
-    await execute(
-      'node-jit',
-      join(app, 'Contents/Resources/local-ai/bin/node'),
-      [
-        '-e',
-        'const f = new Function("return 42"); if (f() !== 42) process.exit(1)',
-      ],
-    );
     if (updaterConfig) {
       // Archive only after the app's final signature and stapled ticket are ready.
       await runReleaseStep('updater-archive', () =>

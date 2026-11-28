@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '../utils/cn';
+import type { IconComponent } from '../icons';
 import {
   noticeActionClassName,
   noticePresentation,
@@ -21,13 +22,20 @@ export interface InlineNoticeAction {
 export interface InlineNoticeProps {
   id?: string;
   severity: InlineNoticeSeverity;
-  /** Field captions and loading text keep their layout without a card or icon. */
+  /**
+   * `surface`: the quick-action tile's shape, a grey borderless well. `plain`: field captions and
+   * loading text keep their layout without a card or icon.
+   */
   appearance?: 'surface' | 'plain';
   /** Field descriptions are non-live; severity still owns their visual weight. */
   live?: 'polite' | 'assertive' | 'off';
   children: ReactNode;
   /** One follow-up the reader can take right here — retry, reload, … */
   action?: InlineNoticeAction;
+  /** The whole notice is the action (a `surface` notice only): it renders as one button. */
+  onClick?: () => void;
+  /** Replaces the severity icon, for a notice that offers something rather than warns. */
+  icon?: IconComponent;
   className?: string;
 }
 
@@ -45,10 +53,12 @@ export function InlineNotice({
   live,
   children,
   action,
+  onClick,
+  icon,
   className,
 }: InlineNoticeProps): React.JSX.Element {
   const {
-    icon: Icon,
+    icon: SeverityIcon,
     accent,
     role: defaultRole,
   } = noticePresentation[severity];
@@ -60,31 +70,49 @@ export function InlineNotice({
         : live === 'assertive'
           ? 'alert'
           : defaultRole;
+  const Icon = icon ?? SeverityIcon;
+  const surface = appearance === 'surface';
+  const Root = surface && onClick ? 'button' : 'div';
   return (
-    <div
+    <Root
       id={id}
-      role={role}
-      aria-live={live}
-      aria-atomic={live === 'off' ? undefined : true}
+      role={Root === 'button' ? undefined : role}
+      aria-live={Root === 'button' ? undefined : live}
+      aria-atomic={Root === 'button' || live === 'off' ? undefined : true}
+      {...(Root === 'button'
+        ? { type: 'button' as const, onClick }
+        : {})}
       className={cn(
-        'flex min-w-0 items-start',
-        appearance === 'surface'
-          ? 'gap-2.5 rounded-lg border border-[var(--panel-separator)] bg-[var(--panel-input-bg)]/50 px-3 py-2.5 text-label leading-5 text-[var(--foreground)]'
+        'flex min-w-0',
+        surface
+          ? // The quick-action tile's shape: a grey, borderless well a step darker than the surface.
+            'min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--notice-surface,var(--panel-input-bg))] px-4 py-3 text-left text-[13px] font-medium leading-5 text-[var(--foreground)]'
           : cn(
-              'text-caption leading-4',
+              'items-start text-caption leading-4',
               severity === 'info' ? 'text-[var(--foreground-muted)]' : accent,
             ),
+        Root === 'button' &&
+          'cursor-pointer transition-colors hover:bg-[var(--notice-surface-hover,var(--panel-separator))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--foreground)]/30',
         className,
       )}
     >
-      {appearance === 'surface' ? (
+      {surface ? (
         <Icon
           aria-hidden='true'
-          size={14}
-          className={cn('mt-[3px] shrink-0', accent)}
+          size={18}
+          strokeWidth={1.5}
+          className={cn(
+            'shrink-0',
+            severity === 'info' ? 'text-[var(--foreground-muted)]' : accent,
+          )}
         />
       ) : null}
-      <div className='flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-1'>
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1',
+          surface ? 'items-center' : 'items-start',
+        )}
+      >
         <div
           className={cn(
             'min-w-0 [overflow-wrap:anywhere]',
@@ -103,6 +131,6 @@ export function InlineNotice({
           </button>
         ) : null}
       </div>
-    </div>
+    </Root>
   );
 }

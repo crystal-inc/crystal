@@ -58,3 +58,22 @@ it('keeps severity defaults and supports a polite recovery notice', async () => 
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(recovered).toBe(true);
 });
+
+it('renders a notice that is its own action as one button', async () => {
+  const user = userEvent.setup();
+  let opened = false;
+  render(
+    <InlineNotice
+      severity='info'
+      live='off'
+      onClick={() => {
+        opened = true;
+      }}
+    >
+      Set up your agents
+    </InlineNotice>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Set up your agents' }));
+  expect(opened).toBe(true);
+  expect(screen.queryByRole('status')).toBeNull();
+});

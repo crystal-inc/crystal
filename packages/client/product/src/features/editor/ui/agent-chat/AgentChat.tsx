@@ -82,6 +82,7 @@ import {
   type AgentChatActivityBlock,
 } from '@/features/agent/domain/agentChatBlocks';
 import './AgentChat.css';
+import { useOpenSettingsIfRouted } from '@/features/settings/useOpenSettings';
 
 /** Layout for an agent session; data and behavior come through the provider. */
 export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
@@ -358,7 +359,8 @@ function Turn({
                   key={block.key}
                   item={block}
                   showRunning={
-                    showRunning && (heldLabel === null || block.kind !== 'activity')
+                    showRunning &&
+                    (heldLabel === null || block.kind !== 'activity')
                   }
                   currentKey={currentKey}
                 />
@@ -424,7 +426,11 @@ function currentToolStatus(
       };
     if (block.kind === 'tool' && block.key === current.key) {
       if (liveBlock?.kind !== 'activity-group' && block.status === 'running')
-        return { key: block.key, label: activityLabel(block), completed: false };
+        return {
+          key: block.key,
+          label: activityLabel(block),
+          completed: false,
+        };
       if (current.label === block.label)
         return {
           key: block.key,
@@ -581,9 +587,7 @@ function WorkBlock({
   }
   const last = block.items.at(-1)!;
   const label =
-    last.kind === 'notice'
-      ? last.notice.message
-      : activityLabel(last);
+    last.kind === 'notice' ? last.notice.message : activityLabel(last);
   const liveLabel =
     heldLabel ??
     (current && findAgentChatItem(block.items, current.key)
@@ -641,7 +645,11 @@ function UserMessage({
 }
 
 function activityLabel(
-  { label, status, statusLabel }: Pick<
+  {
+    label,
+    status,
+    statusLabel,
+  }: Pick<
     Extract<AgentChatItemView, { kind: 'tool' | 'child' }>,
     'label' | 'status' | 'statusLabel'
   >,
@@ -881,10 +889,7 @@ function ToolCard({
           {preview || photoCredits(item).length > 0 || detail ? (
             <>
               {preview}
-              <PhotoCredits
-                item={item}
-                showThumbnails={!preview && !loading}
-              />
+              <PhotoCredits item={item} showThumbnails={!preview && !loading} />
               {detail}
             </>
           ) : null}
@@ -1105,6 +1110,7 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 }
 
 function Composer() {
+  const openAgentSettings = useOpenSettingsIfRouted('agents');
   const { state, actions, meta, composerRef } = useAgentChatContext();
   const [pendingModel, setPendingModel] = useState<{
     sessionId: string;
@@ -1146,6 +1152,7 @@ function Composer() {
         notices={state.notices}
         handlers={{
           'reload-models': actions.reloadModels,
+          'set-up-agents': openAgentSettings,
           'retry-connection': actions.retryConnection,
           dismiss: actions.dismissNotice,
         }}
@@ -1180,7 +1187,9 @@ function Composer() {
         onSubmit={(text) => void actions.send(text)}
         action={state.paused ? 'resume' : state.running ? 'stop' : 'send'}
         onStop={actions.stop}
-        onResume={state.sending || state.modelLocked ? undefined : actions.resume}
+        onResume={
+          state.sending || state.modelLocked ? undefined : actions.resume
+        }
         cancelOnDoubleEscape={state.running}
         submitDisabled={
           state.sending ||
