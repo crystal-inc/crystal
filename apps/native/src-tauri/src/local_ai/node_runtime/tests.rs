@@ -53,6 +53,7 @@ fn runtime_for(
         follower: std::sync::Mutex::new(None),
         active: Mutex::new(None),
         stopped: Default::default(),
+        swept: Default::default(),
         verified: Default::default(),
         team: None,
         official_source: false,
@@ -210,6 +211,7 @@ fn installs_the_catalog_runtime_with_its_signature_verified() {
         follower: std::sync::Mutex::new(None),
         active: Mutex::new(None),
         stopped: Default::default(),
+        swept: Default::default(),
         verified: Default::default(),
         team,
         official_source: false,
@@ -239,4 +241,145 @@ fn installs_the_catalog_runtime_with_its_signature_verified() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+mod sweeping {
+    use super::super::cleanup::{mark_used, remove_unused, RETENTION};
+    use std::{
+        collections::HashSet,
+        fs,
+        path::{Path, PathBuf},
+        time::{Duration, SystemTime},
+    };
+
+    const ARCH: &str = "aarch64";
+
+    fn tree(data: &Path, version: &str) -> PathBuf {
+        let root = data.join(version).join(ARCH);
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("bin/node"), b"node").unwrap();
+        root
+    }
+
+    fn later() -> SystemTime {
+        SystemTime::now() + RETENTION + Duration::from_secs(60)
+    }
+
+    fn sweep(
+        data: &Path,
+        cache: &Path,
+        running: &HashSet<PathBuf>,
+        now: SystemTime,
+    ) -> Vec<PathBuf> {
+        let current = cache.join("current");
+        remove_unused(data, cache, ("24.2.0", ARCH), &current, running, now).unwrap()
+    }
+
+    #[test]
+    fn removes_an_old_version_nobody_used_for_the_window_and_keeps_the_current_one() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let old = tree(&data, "24.1.0");
+        let current = tree(&data, "24.2.0");
+        mark_used(&data, "24.1.0", ARCH).unwrap();
+        mark_used(&data, "24.2.0", ARCH).unwrap();
+        // Within the window: another app may still use it.
+        assert!(sweep(&data, &cache, &HashSet::new(), SystemTime::now()).is_empty());
+        assert!(old.exists());
+        assert_eq!(sweep(&data, &cache, &HashSet::new(), later()), vec![old]);
+        assert!(
+            !data.join("24.1.0").exists(),
+            "emptied version directory removed"
+        );
+        assert!(!data.join(".used/24.1.0-aarch64").exists());
+        assert!(
+            current.join("bin/node").is_file(),
+            "the current runtime always stays"
+        );
+        assert!(data.join(".used/24.2.0-aarch64").exists());
+    }
+
+    #[test]
+    fn a_tree_without_a_stamp_is_unused() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let old = tree(&data, "24.1.0");
+        let removed = sweep(&data, &cache, &HashSet::new(), SystemTime::now());
+        assert_eq!(removed, vec![old]);
+    }
+
+    #[test]
+    fn keeps_a_tree_a_process_runs_from() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let old = tree(&data, "24.1.0");
+        let running = HashSet::from([fs::canonicalize(old.join("bin/node")).unwrap()]);
+        assert!(sweep(&data, &cache, &running, later()).is_empty());
+        assert!(old.join("bin/node").is_file());
+    }
+
+    /// The real process inventory: a live process started from the tree keeps it.
+    #[test]
+    fn a_live_process_keeps_its_tree_until_it_exits() {
+        use crate::local_ai::downloads::processes::running_executables;
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let old = tree(&data, "24.1.0");
+        fs::copy("/bin/sleep", old.join("bin/node")).unwrap();
+        let mut child = std::process::Command::new(old.join("bin/node"))
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let removed = sweep(&data, &cache, &running_executables().unwrap(), later());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(removed.is_empty());
+        assert!(old.join("bin/node").is_file());
+        let removed = sweep(&data, &cache, &running_executables().unwrap(), later());
+        assert_eq!(removed, vec![old]);
+    }
+
+    #[test]
+    fn keeps_a_tree_another_app_is_installing() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let old = tree(&data, "24.1.0");
+        let _installing =
+            crate::local_ai::downloads::locks::lock(&data, "install-24.1.0-aarch64", libc::LOCK_EX)
+                .unwrap()
+                .unwrap();
+        // `flock` locks belong to the open file, so a second open in this process contends too.
+        assert!(sweep(&data, &cache, &HashSet::new(), later()).is_empty());
+        assert!(old.exists());
+    }
+
+    #[test]
+    fn never_touches_links_or_store_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let outside = root.path().join("outside");
+        fs::create_dir_all(outside.join(ARCH)).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        std::os::unix::fs::symlink(&outside, data.join("24.0.0")).unwrap();
+        fs::create_dir_all(data.join("24.1.0/.staging-1")).unwrap();
+        assert!(sweep(&data, &cache, &HashSet::new(), later()).is_empty());
+        assert!(outside.join(ARCH).exists());
+        assert!(data.join("24.1.0/.staging-1").exists());
+    }
+
+    #[test]
+    fn drops_only_stale_downloads_that_are_not_the_current_one() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        fs::create_dir_all(&cache).unwrap();
+        for name in ["current", "current.json", "aarch64-old", "aarch64-old.json"] {
+            fs::write(cache.join(name), b"partial").unwrap();
+        }
+        assert!(sweep(&data, &cache, &HashSet::new(), SystemTime::now()).is_empty());
+        let mut removed = sweep(&data, &cache, &HashSet::new(), later());
+        removed.sort();
+        let expected = vec![cache.join("aarch64-old"), cache.join("aarch64-old.json")];
+        assert_eq!(removed, expected);
+        assert!(cache.join("current").exists() && cache.join("current.json").exists());
+    }
 }

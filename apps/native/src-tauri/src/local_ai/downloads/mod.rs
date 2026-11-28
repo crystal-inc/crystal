@@ -4,10 +4,11 @@
 //! CLIs (`provider_tools`) and the helper's Node runtime (`node_runtime`). Each owner keeps its
 //! own catalog, storage layout and verification policy; this module only knows how to fetch a
 //! pinned archive, account for the disk it will use, coordinate with other running apps and
-//! remember a completed verification.
+//! remember a completed verification, and tell which executables are running.
 pub mod admission;
 pub mod disk;
 pub mod locks;
+pub mod processes;
 pub mod signature;
 pub mod transfer;
 pub mod verified;
