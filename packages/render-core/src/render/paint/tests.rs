@@ -493,6 +493,23 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
 }
 
 #[test]
+fn line_art_keeps_quarter_pixel_parts_while_other_leaves_drop_below_a_pixel() {
+    let visited = |kind: Kind, size: f32| {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape { kind, ..rect(1, 0, 10.0, 10.0, size, size, 0xFF0000FF) });
+        crate::metrics::reset_frame_metrics();
+        paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        crate::metrics::frame_metrics().paint_walk_nodes
+    };
+    for kind in [Kind::Path, Kind::Line, Kind::Arrow] {
+        assert_eq!(visited(kind.clone(), 0.5), 1, "{kind:?} half a pixel wide still paints");
+        assert_eq!(visited(kind, 0.2), 0, "below a quarter pixel it is dropped");
+    }
+    assert_eq!(visited(Kind::Rect, 0.5), 0, "a half-pixel rect is still dropped");
+    assert_eq!(visited(Kind::Rect, 1.0), 1);
+}
+
+#[test]
 fn resizing_a_subpixel_leaf_paints_its_live_box() {
     for parent in [ROOT_PARENT, 1] {
         let mut pool = ShapesPool::new();

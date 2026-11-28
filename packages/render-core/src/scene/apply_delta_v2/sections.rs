@@ -14,7 +14,7 @@ use crate::scene::paint_data::{
     EndpointKind, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
     PathData, PathVertex, PointsData, ProgramUse, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
 };
-use crate::scene::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
+use crate::scene::path_simplify::populate_effective_areas;
 use crate::scene::shape::RadialShapeData;
 
 /// Parse the TRAILING gradient-transform gate: a `hasTransform u8` flag and,
@@ -315,14 +315,10 @@ pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     // recomputes). Gated on the TOTAL vertex count across sub-paths: below
     // `SIMPLIFY_MIN_VERTICES` the overhead isn't worth it, so the weights stay
     // EMPTY (the paint filter then uses the full vertex list — byte-identical).
-    // Computed in the mirror, never crossing back into the engine; the stored
+    // A sub-path below `SIMPLIFY_MIN_SUB_PATH_VERTICES` keeps every vertex too,
+    // so a compound path's small parts never collapse. Computed in the mirror, never crossing back into the engine; the stored
     // vertices are untouched (simplification is a draw-time filter only).
-    let total_vertices: usize = sub_paths.iter().map(|sp| sp.vertices.len()).sum();
-    if total_vertices > SIMPLIFY_MIN_VERTICES {
-        for sp in &mut sub_paths {
-            sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
-        }
-    }
+    populate_effective_areas(&mut sub_paths);
 
     Ok(PathData {
         fill_rule,
