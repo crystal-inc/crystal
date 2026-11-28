@@ -12,7 +12,7 @@ export function TokenSearchRow({
   readonly action?: ReactNode;
 }) {
   return (
-    <div className='flex items-center gap-3'>
+    <div className='flex items-center gap-1.5'>
       <TokenSearchInput query={query} onQueryChange={onQueryChange} />
       {action}
     </div>

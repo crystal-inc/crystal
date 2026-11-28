@@ -177,6 +177,7 @@ function AgentsListContent() {
                   document={document}
                   sessionId={session.id}
                   running={session.running}
+                  paused={session.paused}
                 />
               }
               onClick={() => selectSession(session.id)}

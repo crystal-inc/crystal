@@ -120,7 +120,7 @@ export function ComponentItem({
             aria-label={`Insert ${entry.label}`}
             title='Insert instance'
             onClick={() => onInsert(entry)}
-            className='flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[var(--page-tab-resource-icon)] opacity-0 transition hover:bg-app-control-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+            className='flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-[var(--page-tab-resource-icon)] opacity-0 transition hover:bg-app-control-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
           >
             <Plus aria-hidden size={14} strokeWidth={1.5} />
           </button>
@@ -130,11 +130,11 @@ export function ComponentItem({
         ? createPortal(
             <div
               aria-hidden
-              className='pointer-events-none fixed z-[70] flex h-8 max-w-56 items-center gap-2 rounded-[8px] bg-app-surface px-2 opacity-95 shadow-[0_0_1px_rgb(0_0_0/0.16),0_8px_24px_-4px_rgb(0_0_0/0.24)]'
+              className='pointer-events-none fixed z-[70] flex h-7 max-w-56 items-center gap-2 rounded-[6px] bg-app-surface px-2 opacity-95 shadow-[0_0_1px_rgb(0_0_0/0.16),0_8px_24px_-4px_rgb(0_0_0/0.24)]'
               style={{ left: drag.ghost.x + 8, top: drag.ghost.y + 8 }}
             >
               <Thumbnail src={thumbnail} />
-              <span className='truncate text-label font-[420] text-foreground'>
+              <span className='truncate text-[13px] font-[450] text-foreground'>
                 {entry.label}
               </span>
             </div>,

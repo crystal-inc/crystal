@@ -26,10 +26,9 @@ import {
 } from 'react';
 import {
   StockImageWireSchema,
-  type AgentPhotoAttribution,
 } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
-import { ChevronDown, Replace } from '@repo/ui-kit/icons';
+import { ChevronDown, Eye, Replace } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   AGENT_LOOK_IMAGE_ALT,
@@ -812,17 +811,27 @@ function ChildCard({
   );
 }
 
-function pexelsPhotoUrl(raw: string): string | null {
+function stockPhotoSource(raw: string) {
   try {
     const url = new URL(raw);
-    return url.protocol === 'https:' &&
+    if (url.protocol !== 'https:' || url.username || url.password || url.port)
+      return null;
+    if (
       (url.hostname === 'pexels.com' || url.hostname === 'www.pexels.com') &&
       url.pathname.startsWith('/photo/')
-      ? url.href
-      : null;
+    ) {
+      return { url: url.href, provider: 'pexels' as const };
+    }
+    if (
+      url.hostname === 'commons.wikimedia.org' &&
+      url.pathname.startsWith('/wiki/File:')
+    ) {
+      return { url: url.href, provider: 'commons' as const };
+    }
   } catch {
     return null;
   }
+  return null;
 }
 
 function InspectionImages({
@@ -856,11 +865,12 @@ function ToolCard({
   showRunning?: boolean;
   inlineDetails?: boolean;
 }) {
-  const { actions, meta, resolveArtifact } = useAgentChatContext();
+  const { meta, resolveArtifact } = useAgentChatContext();
   const [open, setOpen] = useState(
     item.detailSeverity !== undefined && (timeline || item.status !== 'failed'),
   );
-  const label = activityLabel(item, timeline);
+  // Failed tools appear only in an ended turn's history, so the failure is named in place.
+  const label = activityLabel(item, timeline || item.status === 'failed');
   const detail = item.detail?.trim() ? (
     <InlineNotice
       severity={item.detailSeverity ?? 'info'}
@@ -873,28 +883,37 @@ function ToolCard({
     </InlineNotice>
   ) : null;
   const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);
+  const credits = item.name === 'search_images' ? photoCredits(item) : [];
   const render = (preview: ReactNode, loading = false) => {
-    if (item.name === 'search_images')
+    if (item.name === 'search_images') {
+      const searchLabel =
+        credits.length > 0 && credits.every((photo) => photo.provider === 'commons')
+          ? label.replace(/ on Pexels/, ' on Wikimedia Commons')
+          : label;
       return (
         <AgentChatActivity
-          name={label}
-          label={label}
-          labelContent={<ImageSearchLabel label={label} />}
+          name={searchLabel}
+          label={searchLabel}
+          labelContent={<ImageSearchLabel label={searchLabel} />}
           active={
             showRunning && item.status === 'running' && item.key === currentKey
           }
           content='preview'
           timeline={timeline}
         >
-          {preview || photoCredits(item).length > 0 || detail ? (
+          {preview || credits.length > 0 || detail ? (
             <>
               {preview}
-              <PhotoCredits item={item} showThumbnails={!preview && !loading} />
+              <PhotoCredits
+                credits={credits}
+                showThumbnails={!preview && !loading}
+              />
               {detail}
             </>
           ) : null}
         </AgentChatActivity>
       );
+    }
     const imageInspection =
       AGENT_IMAGE_TOOLS.includes(item.name) || item.lookAssetRefs.length > 0;
     if (AGENT_IMAGE_TOOLS.includes(item.name)) {
@@ -918,24 +937,14 @@ function ToolCard({
         </AgentChatActivity>
       );
     }
-    const canSelectLayers = !inlineDetails && item.changedIds.length > 0;
+    // Changed layers are shown once, for the whole turn (`TurnActions`).
     const expandable =
       Boolean(preview || (item.status === 'failed' && detail)) ||
-      (!imageInspection && (Boolean(detail) || canSelectLayers));
+      (!imageInspection && Boolean(detail));
     const details = expandable ? (
       <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
         {open || inlineDetails ? preview : null}
         {detail}
-        {canSelectLayers ? (
-          <button
-            type='button'
-            aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`}
-            className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
-            onClick={() => actions.selectLayers(item.changedIds)}
-          >
-            {AGENT_TURN_ACTION_LABELS.selectLayers}
-          </button>
-        ) : null}
       </div>
     ) : null;
     return (
@@ -981,69 +990,65 @@ function ToolCard({
   return render(sources.length ? <InspectionImages sources={sources} /> : null);
 }
 
-function photoCredits(
-  item: Extract<AgentChatItemView, { kind: 'tool' }>,
-): readonly Readonly<AgentPhotoAttribution>[] {
-  return (
-    item.photoAttributions?.length
-      ? item.photoAttributions
-      : item.photoAttribution
-        ? [item.photoAttribution]
-        : []
-  ).filter((photo) => pexelsPhotoUrl(photo.pageUrl) !== null);
+function photoCredits(item: Extract<AgentChatItemView, { kind: 'tool' }>) {
+  const photos = item.photoAttributions?.length
+    ? item.photoAttributions
+    : item.photoAttribution
+      ? [item.photoAttribution]
+      : [];
+  return photos.flatMap((photo) => {
+    const source = stockPhotoSource(photo.pageUrl);
+    return source ? [{ ...photo, ...source }] : [];
+  });
 }
 
 function PhotoCredits({
-  item,
+  credits,
   showThumbnails,
 }: {
-  item: Extract<AgentChatItemView, { kind: 'tool' }>;
+  credits: ReturnType<typeof photoCredits>;
   showThumbnails: boolean;
 }) {
-  const credits = photoCredits(item);
   if (credits.length === 0) return null;
   return (
     <>
       <ol className='list-decimal space-y-1 pl-5 text-label leading-5 text-foreground-secondary'>
-        {credits.map((photo, index) => {
-          const url = pexelsPhotoUrl(photo.pageUrl);
+        {credits.map(({ url, provider, credit, thumbnailUrl }, index) => {
           const thumbnail =
-            showThumbnails && photo.thumbnailUrl
-              ? StockImageWireSchema.shape.thumbnailUrl.safeParse(
-                  photo.thumbnailUrl,
-                )
+            provider === 'pexels' && showThumbnails && thumbnailUrl
+              ? StockImageWireSchema.shape.thumbnailUrl.safeParse(thumbnailUrl)
               : null;
-          return url ? (
-            <li key={`${url}:${index}`}>
+          return (
+            <li key={url + ':' + index}>
               <ExternalBrowserLink
                 href={url}
                 className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
               >
                 by{' '}
-                {photo.credit
-                  .replace(/^Photo by /, '')
-                  .replace(/ on Pexels$/, '')}
+                {credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}
               </ExternalBrowserLink>
               {thumbnail?.success ? (
                 <PexelsThumbnail
                   key={thumbnail.data}
                   src={thumbnail.data}
-                  alt={`Pexels result ${index + 1}`}
+                  alt={'Pexels result ' + (index + 1)}
                 />
               ) : null}
             </li>
-          ) : null;
+          );
         })}
       </ol>
-      <p className='text-label leading-5 text-app-label-muted'>
-        Free for commercial use ·{' '}
-        <ExternalBrowserLink
-          href='https://www.pexels.com/license/'
-          className='underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
-        >
-          Pexels License
-        </ExternalBrowserLink>
-      </p>
+      {credits.some((photo) => photo.provider === 'pexels') ? (
+        <p className='text-label leading-5 text-app-label-muted'>
+          Free for commercial use ·{' '}
+          <ExternalBrowserLink
+            href='https://www.pexels.com/license/'
+            className='underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
+          >
+            Pexels License
+          </ExternalBrowserLink>
+        </p>
+      ) : null}
     </>
   );
 }
@@ -1092,20 +1097,39 @@ const TURN_ACTION_CLASS =
 
 function TurnActions({ turn }: { turn: AgentChatTurnView }) {
   const { actions, meta } = useAgentChatContext();
-  if (
-    turn.outcome?.action !== 'retry-turn' ||
-    meta.retryableTurnId !== turn.turnId
-  )
-    return null;
+  const retry =
+    turn.outcome?.action === 'retry-turn' &&
+    meta.retryableTurnId === turn.turnId;
+  // What a finished turn built, selected and framed on the canvas in one go.
+  const changedIds = turn.changedIds ?? [];
+  const showChanges =
+    changedIds.length > 0 &&
+    turn.phase !== 'running' &&
+    turn.phase !== 'queued';
+  if (!retry && !showChanges) return null;
   return (
-    <button
-      type='button'
-      className={TURN_ACTION_CLASS}
-      onClick={() => void actions.retryTurn(turn.turnId)}
-    >
-      <Replace aria-hidden='true' size={13} strokeWidth={1.7} />
-      {AI_NOTICE_ACTION_LABELS['retry-turn']}
-    </button>
+    <div className='flex flex-wrap items-center gap-x-4 gap-y-1'>
+      {showChanges ? (
+        <button
+          type='button'
+          className={TURN_ACTION_CLASS}
+          onClick={() => actions.selectLayers(changedIds)}
+        >
+          <Eye aria-hidden='true' size={13} strokeWidth={1.7} />
+          {AGENT_TURN_ACTION_LABELS.showChanges}
+        </button>
+      ) : null}
+      {retry ? (
+        <button
+          type='button'
+          className={TURN_ACTION_CLASS}
+          onClick={() => void actions.retryTurn(turn.turnId)}
+        >
+          <Replace aria-hidden='true' size={13} strokeWidth={1.7} />
+          {AI_NOTICE_ACTION_LABELS['retry-turn']}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -1177,6 +1201,7 @@ function Composer() {
         onDraftAttachmentsChange={actions.syncDraftAttachments}
         value={state.draft}
         onValueChange={actions.setDraft}
+        onRecallPrompt={actions.recallPrompt}
         descriptionId={
           state.notices.length > 0
             ? state.notices

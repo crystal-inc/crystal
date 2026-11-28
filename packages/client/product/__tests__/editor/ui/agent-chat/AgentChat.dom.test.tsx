@@ -481,10 +481,9 @@ describe('AgentChat compounds', () => {
           <AgentChat.ToolCard item={{ ...item, changedIds: ['layer-1'] }} />
         </AgentChat.Provider>,
       );
-      await user.click(
-        screen.getByRole('button', { name: 'Select changed layers: Guidance' }),
-      );
-      expect(actions.selectLayers).toHaveBeenCalledWith(['layer-1']);
+      expect(
+        screen.queryByRole('button', { name: 'Select changed layers: Guidance' }),
+      ).toBeNull();
     },
   );
 
@@ -2346,6 +2345,36 @@ describe('AgentChat compounds', () => {
     expect(screen.getAllByRole('link', { name: 'Pexels' })).toHaveLength(1);
   });
 
+  it('shows a Wikimedia result with its source and license', async () => {
+    const user = userEvent.setup();
+    const pageUrl = 'https://commons.wikimedia.org/wiki/File:Design.jpg';
+    render(
+      <AgentChat.Provider value={value()}>
+        <AgentChat.ToolCard item={{
+          kind: 'tool',
+          key: 'search',
+          name: 'search_images',
+          label: 'Searched images on Pexels',
+          status: 'completed',
+          statusLabel: null,
+          detail: null,
+          changedIds: [],
+          lookAssetRefs: [],
+          photoAttribution: {
+            credit: 'Photo by Author on Wikimedia Commons · CC0 1.0',
+            pageUrl,
+          },
+          subagents: [],
+        }} />
+      </AgentChat.Provider>,
+    );
+    await user.click(screen.getByText('Searched images on Wikimedia Commons'));
+    expect(
+      screen.getByRole('link', { name: 'by Author on Wikimedia Commons · CC0 1.0' }).getAttribute('href'),
+    ).toBe(pageUrl);
+    expect(screen.queryByRole('link', { name: 'Pexels License' })).toBeNull();
+  });
+
   it('shows a failed image search only inside its disclosure', async () => {
     const user = userEvent.setup();
     render(
@@ -2371,7 +2400,7 @@ describe('AgentChat compounds', () => {
     const summary = screen
       .getByRole('link', { name: 'Pexels' })
       .closest('summary')!;
-    expect(summary.textContent).toBe('Searching images on Pexels');
+    expect(summary.textContent).toBe('Searching images on Pexels (Failed)');
     expect(screen.queryByText('Failed.')).toBeNull();
     await user.click(summary);
     expect(screen.getByText('Failed.')).toBeTruthy();
@@ -2726,10 +2755,11 @@ describe('AgentChat compounds', () => {
           />
         </AgentChat.Provider>,
       );
-      const row = screen.getByRole('group', { name: 'Viewed an image' });
+      const name = detail ? 'Viewed an image (Failed)' : 'Viewed an image';
+      const row = screen.getByRole('group', { name });
       const summary = row.querySelector('summary');
       if (detail) {
-        expect(summary?.textContent).toBe('Viewed an image');
+        expect(summary?.textContent).toBe(name);
         expect(row.hasAttribute('open')).toBe(false);
         await user.click(summary!);
         expect(screen.getByRole('alert').textContent).toBe(detail);
@@ -3333,8 +3363,25 @@ describe('tool grouping and search disclosure', () => {
     items,
   });
 
+  it('shows one action for all changed layers after the turn ends', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const finished = {
+      ...turn([]),
+      phase: 'completed' as const,
+      changedIds: ['hero', 'footer'],
+    };
+    render(
+      <AgentChat.Provider value={chat}>
+        <AgentChat.Turn turn={finished} />
+      </AgentChat.Provider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(chat.actions.selectLayers).toHaveBeenCalledWith(['hero', 'footer']);
+  });
+
   it.each(['tool row', 'work summary'] as const)(
-    'keeps the %s neutral and exposes an edit error on expansion',
+    'labels a failed %s and exposes the error on expansion',
     async (presentation) => {
       const user = userEvent.setup();
       const item = {
@@ -3358,10 +3405,10 @@ describe('tool grouping and search disclosure', () => {
         await user.click(
           screen.getByRole('group', { name: 'Agent activity' }).querySelector('summary')!,
         );
-      const row = screen.getByRole('group', { name: 'Editing' });
+      const row = screen.getByRole('group', { name: 'Editing (Failed)' });
       if (presentation === 'tool row') {
         expect(row.hasAttribute('open')).toBe(false);
-        expect(row.querySelector('summary')?.textContent).toBe('Editing');
+        expect(row.querySelector('summary')?.textContent).toBe('Editing (Failed)');
         await user.click(row.querySelector('summary')!);
       } else {
         expect(row.querySelector('summary')).toBeNull();
@@ -3547,7 +3594,7 @@ describe('tool grouping and search disclosure', () => {
     expect(
       screen.getByRole('link', { name: 'Pexels' }).closest('summary')
         ?.textContent,
-    ).toBe('Searching images on Pexels');
+    ).toBe('Searching images on Pexels (Failed)');
   });
 
   it.each([1, 2])(

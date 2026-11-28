@@ -452,6 +452,52 @@ describe('useAgentChatCore', () => {
     h.fake.service.dispose();
   });
 
+  it('stops a first message before document readiness without creating a session', async () => {
+    let release!: () => void;
+    documentSync.current = {
+      waitForReady: () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    };
+    const h = setup({ initialDraft: 'Make a card' });
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = h.result.current.actions.send('Make a card');
+    });
+    act(() => h.result.current.actions.stop());
+    await act(async () => {
+      release();
+      expect(await sent).toBe(false);
+    });
+    expect(h.fake.service.createSession).not.toHaveBeenCalled();
+    expect(h.result.current.state.draft).toBe('Make a card');
+    h.fake.service.dispose();
+  });
+
+  it('cancels the first turn when Stop is pressed before its ID is available', async () => {
+    let resolveSend!: (value: { turnId: string }) => void;
+    const h = setup({ initialDraft: 'Make a card' });
+    vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveSend = resolve; }),
+    );
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = h.result.current.actions.send('Make a card');
+    });
+    await waitFor(() => expect(h.fake.service.sendMessage).toHaveBeenCalled());
+    act(() => h.result.current.actions.stop());
+    await act(async () => {
+      resolveSend({ turnId: 'first-turn' });
+      expect(await sent).toBe(true);
+    });
+    expect(h.fake.service.cancelTurn).toHaveBeenCalledWith('first-turn');
+    expect(h.onOpenSession).toHaveBeenCalledWith('s1');
+    h.fake.service.dispose();
+  });
+
   it('keeps edits typed while a send is pending', async () => {
     let resolveSend!: (value: { turnId: string }) => void;
     const h = setup({ sessionId: 's-existing', initialDraft: 'first' }, [
@@ -551,7 +597,6 @@ describe('useAgentChatCore', () => {
       await sent;
     });
     expect(h.result.current.state.attachments.map((item) => item.url)).toEqual([
-      'https://first.example/',
       'https://second.example/',
     ]);
     h.fake.service.dispose();

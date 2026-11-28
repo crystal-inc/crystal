@@ -17,6 +17,14 @@ interface ComposerDraftState {
   readonly attachments: readonly AiAttachmentRef[];
 }
 
+function referencedAttachmentIds(text: string): Set<string> {
+  return new Set(
+    splitAgentDraft(text).flatMap((part) =>
+      typeof part !== 'string' && 'id' in part ? [part.id] : [],
+    ),
+  );
+}
+
 function createComposerDraft(initialText: string, storageKey?: string) {
   const saved = storageKey ? readSavedAgentDraft(storageKey) : undefined;
   const store = createStore<ComposerDraftState>(() => ({
@@ -83,6 +91,60 @@ function createComposerDraft(initialText: string, storageKey?: string) {
       if (provisional) provisional.baseText = prefix + provisional.baseText;
       this.setText(current ? prefix + current : text);
     },
+    /**
+     * Empty the composer the moment a draft is submitted, before the server has
+     * taken it. The saved copy stays until `commit`, so a reload in between keeps
+     * the text; `rollback` puts a refused draft back, beside anything typed since.
+     */
+    beginSubmission(
+      text: string,
+      attachments: readonly AiAttachmentRef[],
+    ): { commit(): void; rollback(): void } {
+      const before = store.getState();
+      if (retired || before.text.trim() !== text.trim())
+        return {
+          commit: () => this.acceptSubmission(text, attachments),
+          rollback() {},
+        };
+      store.setState({ text: '', attachments: [] });
+      let settled = false;
+      return {
+        commit: () => {
+          if (settled || retired) return;
+          settled = true;
+          const current = store.getState();
+          if (current.text === '') persist('');
+          const references = referencedAttachmentIds(current.text);
+          const present = new Set(current.attachments.map((file) => file.id));
+          const reused = before.attachments.filter(
+            (file) => references.has(file.id) && !present.has(file.id),
+          );
+          if (reused.length > 0) {
+            setAttachments([...reused, ...current.attachments]);
+          } else {
+            for (const file of before.attachments)
+              if (!present.has(file.id)) releasePreview(file.id);
+          }
+        },
+        rollback: () => {
+          if (settled || retired) return;
+          settled = true;
+          const current = store.getState();
+          if (current.text === '' && current.attachments.length === 0) {
+            store.setState({ text: before.text, attachments: before.attachments });
+            return;
+          }
+          this.restoreFailedPrompt(before.text);
+          const present = new Set(current.attachments.map((file) => file.id));
+          store.setState({
+            attachments: [
+              ...before.attachments.filter((file) => !present.has(file.id)),
+              ...current.attachments,
+            ],
+          });
+        },
+      };
+    },
     /** Retire a submitted draft as one unit; a newer draft owns both its text and files. */
     acceptSubmission(text: string, attachments: readonly AiAttachmentRef[]) {
       if (retired) return;
@@ -93,11 +155,7 @@ function createComposerDraft(initialText: string, storageKey?: string) {
           (file, index) => file.id === attachments[index]?.id,
         );
       const sameText = current.text.trim() === text.trim();
-      const referencedIds = new Set(
-        splitAgentDraft(current.text).flatMap((part) =>
-          typeof part !== 'string' && 'id' in part ? [part.id] : [],
-        ),
-      );
+      const referencedIds = referencedAttachmentIds(current.text);
       const nextAttachments = !sameAttachments
         ? current.attachments
         : sameText
