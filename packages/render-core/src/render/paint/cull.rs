@@ -42,8 +42,8 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 // prune), so a skipped leaf is never visited → `paint_walk_nodes` drops too.
 //
 // NORMAL ZOOM: at scale ≥ 0.5× (and dpr ≥ 1) a node must be < ~2 world px to be
-// sub-pixel — far below any real content size, so the skip never fires at normal
-// working zoom and the goldens (rendered at scale 1) stay byte-identical.
+// sub-pixel (line art < ~0.5 world px) — far below any real content size, so the
+// skip rarely fires at normal working zoom.
 const SUB_PX_THRESHOLD: f32 = 1.0;
 
 // Line art (paths, lines, arrows) is drawn from many small strokes and contours

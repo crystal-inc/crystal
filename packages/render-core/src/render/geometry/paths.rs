@@ -102,11 +102,22 @@ fn bridge_dropped_runs(sub_path: &SubPath, kept: &[usize]) -> Vec<PathVertex> {
         if gap == 1 || (count == 1 && !sub_path.closed) {
             continue;
         }
-        let reach = (verts[next].x - verts[k].x).hypot(verts[next].y - verts[k].y) / 3.0;
-        verts[k].handle_out = verts[k].handle_out.map(|h| with_length(h, reach));
-        verts[next].handle_in = verts[next].handle_in.map(|h| with_length(h, reach));
+        let chord = (verts[next].x - verts[k].x, verts[next].y - verts[k].y);
+        let reach = chord.0.hypot(chord.1) / 3.0;
+        verts[k].handle_out = verts[k].handle_out.and_then(|h| toward(h, chord, reach));
+        verts[next].handle_in = verts[next].handle_in.and_then(|h| toward(h, (-chord.0, -chord.1), reach));
     }
     verts
+}
+
+/// The handle at `length` along its own tangent, or none (a straight segment)
+/// when that tangent turns away from the chord it now has to span: a dropped
+/// run that turned sharply would otherwise bulge past the original contour.
+fn toward(handle: (f32, f32), chord: (f32, f32), length: f32) -> Option<(f32, f32)> {
+    if handle.0 * chord.0 + handle.1 * chord.1 <= 0.0 {
+        return None;
+    }
+    Some(with_length(handle, length))
 }
 
 fn with_length((x, y): (f32, f32), length: f32) -> (f32, f32) {
@@ -149,4 +160,30 @@ fn add_segment(pb: &mut PathBuilder, from: &PathVertex, to: &PathVertex) {
         (to.x + in_x, to.y + in_y),
         (to.x, to.y),
     );
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+    use crate::scene::paint_data::VertexType;
+
+    fn curved(x: f32, y: f32, handle_in: (f32, f32), handle_out: (f32, f32)) -> PathVertex {
+        PathVertex { x, y, handle_in: Some(handle_in), handle_out: Some(handle_out), vertex_type: VertexType::Mirrored }
+    }
+
+    #[test]
+    fn a_bridged_handle_spans_a_third_of_the_new_chord() {
+        let sp = SubPath::new(false, vec![curved(0.0, 0.0, (-1.0, 0.0), (1.0, 0.0)), curved(5.0, 1.0, (-1.0, 0.0), (1.0, 0.0)), curved(9.0, 0.0, (-1.0, 0.0), (1.0, 0.0))]);
+        let verts = bridge_dropped_runs(&sp, &[0, 2]);
+        assert_eq!(verts[0].handle_out, Some((3.0, 0.0)));
+        assert_eq!(verts[1].handle_in, Some((-3.0, 0.0)));
+    }
+
+    #[test]
+    fn a_handle_turned_away_from_the_new_chord_straightens_the_segment() {
+        let sp = SubPath::new(false, vec![curved(0.0, 0.0, (1.0, 0.0), (-1.0, 0.0)), curved(5.0, 4.0, (-1.0, 0.0), (1.0, 0.0)), curved(9.0, 0.0, (1.0, 0.0), (-1.0, 0.0))]);
+        let verts = bridge_dropped_runs(&sp, &[0, 2]);
+        assert_eq!(verts[0].handle_out, None);
+        assert_eq!(verts[1].handle_in, None);
+    }
 }

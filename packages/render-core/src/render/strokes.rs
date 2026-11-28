@@ -144,8 +144,10 @@ pub fn draw_shape_strokes_dashed(
         // site below (not precomputed as a native mode) so linear-burn — which
         // rides a custom blender, not a `SkBlendMode` — is honored on every
         // route: per-side fill, alignment arms, arrowheads, and the outside layer.
+        // A per-side ring carries only its widest side's width; its other sides can be hairlines.
+        let thickness = if stroke.border_contour.is_some() { 0.0 } else { stroke.width };
         let mut paint =
-            skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, edges.for_thickness(stroke.width));
+            skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, edges.for_thickness(thickness));
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
 
         // PER-SIDE stroke (task 4.7): the engine transported a precomputed

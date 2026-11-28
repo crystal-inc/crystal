@@ -825,7 +825,7 @@ pub(super) fn paint_body(
                 &eff,
                 body_opacity,
                 pass.screen_scale,
-                !pass.fast_mode,
+                pass.edges().for_thickness(0.0),
             );
         }
     } else {
