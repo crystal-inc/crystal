@@ -74,7 +74,11 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 - `web architecture` (`apps-web-architecture.md`) — the browser composition root: installs the browser `ClientHost` and renders `ProductApp`
 - `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the shared editor over a native Metal `RenderHost` behind a transparent webview
 
-When launching or previewing the native desktop app, read **Previewing a native dev app** in `apps/native/README.md` and select the exact slot bundle ID (`com.crystal.design.dev.s<slot>`).
+The user launches Crystal and decides whether its UI and behaviour are acceptable.
+Finish implementation with automated checks; launch or reopen the app only when
+the user explicitly asks. When asked to launch or preview the native desktop app,
+read **Previewing a native dev app** in `apps/native/README.md` and select the exact
+slot bundle ID (`com.crystal.design.dev.s<slot>`).
 
 `apps/server` has NO rule here by design (see Agent config sync above) — its README lives in the private submodule and is read in place.
 

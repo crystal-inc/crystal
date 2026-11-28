@@ -53,6 +53,7 @@ export function TokenSections(props: TokenSectionsProps) {
           label={section.label}
           count={section.count}
           labelSize='label'
+          bodyClassName='px-3 pb-3.5'
           open={props.searching || !collapsed.has(section.type)}
           onOpenChange={(open) => setOpen(section.type, open)}
           action={
@@ -69,7 +70,7 @@ export function TokenSections(props: TokenSectionsProps) {
             />
           }
         >
-          <div className='flex flex-col gap-1'>
+          <div className='flex flex-col gap-3'>
             {section.groups.map((block) => (
               <TokenGroupBlockView
                 key={block.prefix}
@@ -90,7 +91,7 @@ export function TokenSections(props: TokenSectionsProps) {
       ))}
       <button
         type='button'
-        className='mx-3 my-2 flex h-7 items-center gap-1.5 rounded-md px-2 text-label text-app-label-muted transition-colors hover:bg-surface-hover hover:text-foreground'
+        className='mx-3 mt-2 flex h-7 self-start items-center gap-1.5 rounded-md px-2 text-label text-app-label-muted transition-colors hover:bg-surface-hover hover:text-foreground'
         onClick={(event) =>
           props.onCreate({
             type: null,
