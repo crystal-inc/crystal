@@ -11,7 +11,7 @@ use skia_safe::{Canvas, Matrix, Paint, Rect};
 use crate::render::effects::{
     draw_effects_at, fused_leaf_blur_sigma, push_effect_layers_at, EffectScope,
 };
-use crate::render::geometry::silhouette;
+use crate::render::geometry::{silhouette, silhouette_min_thickness};
 use crate::render::images::{draw_image, ImageDraw};
 use crate::render::instances::{draw_instance, subtree_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
@@ -903,9 +903,9 @@ pub(super) fn paint_body(
             &eff,
             body_opacity,
             flatten_gradient,
-            // FAST-MODE (B1): edge AA off while moving; on at rest so goldens stay
-            // byte-identical.
-            !pass.fast_mode,
+            // FAST-MODE (B1): edge AA off while moving, except on thin features;
+            // on at rest so goldens stay byte-identical.
+            pass.edges().for_thickness(silhouette_min_thickness(s, &eff)),
             pass.path_simplify_area,
             fused_blur,
             super::fills::ProgramScope {
@@ -982,14 +982,14 @@ pub(super) fn paint_body(
         // note), and BEFORE the frame clip below: a frame's own stroke
         // straddles its outline, so clipping it to its own bounds would
         // halve it.
-        // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
+        // FAST-MODE (B1): stroke edge AA off while moving, except thin strokes.
         draw_shape_strokes(
             canvas,
             s,
             &eff,
             body_opacity,
             flatten_gradient,
-            !pass.fast_mode,
+            pass.edges(),
         );
         for _ in 0..frost_layers {
             canvas.restore();

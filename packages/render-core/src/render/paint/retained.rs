@@ -655,7 +655,7 @@ impl Program {
                         &eff,
                         scope.body_opacity,
                         flatten,
-                        !pass.fast_mode,
+                        pass.edges().for_thickness(crate::render::geometry::silhouette_min_thickness(s, &eff)),
                     ),
                     gradient: !flatten
                         && matches!(

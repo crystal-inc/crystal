@@ -175,6 +175,40 @@ pub fn path_simplify_threshold(flags: LodFlags, factor: f32) -> f32 {
     path_simplify_device_area() / (factor * factor)
 }
 
+// ── Edge anti-aliasing while moving (fast mode) ──────────────────────────────
+// During a pan/zoom/drag the paint skips edge anti-aliasing to keep frames
+// cheap. That only costs jagged edges on a feature several device pixels wide;
+// a thinner one (a hairline stroke, the strokes and dots of an illustration)
+// drawn aliased keeps only the pixels its centre crosses and breaks into
+// fragments. So a feature thinner than `ALIASED_MIN_DEVICE_PX` keeps its AA.
+const ALIASED_MIN_DEVICE_PX: f32 = 4.0;
+
+/// Which edges a paint pass draws anti-aliased.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeAntiAlias {
+    /// Local thickness from which a feature may be drawn aliased.
+    aliased_from: f32,
+}
+
+impl EdgeAntiAlias {
+    /// Every edge anti-aliased: a settled bake, an export, a snapshot.
+    pub const ALWAYS: Self = Self { aliased_from: f32::INFINITY };
+
+    /// The pass's rule at the world→device `factor`.
+    pub fn for_pass(fast_mode: bool, factor: f32) -> Self {
+        if fast_mode && factor > 0.0 {
+            Self { aliased_from: ALIASED_MIN_DEVICE_PX / factor }
+        } else {
+            Self::ALWAYS
+        }
+    }
+
+    /// Whether a feature `thickness` local units thick is drawn anti-aliased.
+    pub fn for_thickness(self, thickness: f32) -> bool {
+        thickness.is_nan() || thickness < self.aliased_from
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     /// Measurement-only override of `PATH_SIMPLIFY_DEVICE_AREA` (0 disables it).
@@ -189,6 +223,21 @@ fn path_simplify_device_area() -> f32 {
         return value;
     }
     PATH_SIMPLIFY_DEVICE_AREA
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::EdgeAntiAlias;
+
+    #[test]
+    fn only_thin_features_keep_anti_aliasing_while_moving() {
+        let moving = EdgeAntiAlias::for_pass(true, 0.5);
+        assert!(moving.for_thickness(1.0), "half a device pixel stays smooth");
+        assert!(moving.for_thickness(7.9));
+        assert!(!moving.for_thickness(8.0), "four device pixels may go aliased");
+        assert!(EdgeAntiAlias::for_pass(false, 0.5).for_thickness(1000.0));
+        assert_eq!(EdgeAntiAlias::for_pass(true, 0.0), EdgeAntiAlias::ALWAYS);
+    }
 }
 
 #[cfg(test)]
