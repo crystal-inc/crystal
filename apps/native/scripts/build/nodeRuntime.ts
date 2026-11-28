@@ -9,13 +9,24 @@
  * `get-task-allow`, disabled library validation and DYLD variables, which would
  * let any process of the user attach to a helper holding device keys.
  *
- *   pnpm --filter native node-runtime build --arch arm64 --identity "Developer ID Application: …"
- *   pnpm --filter native node-runtime verify --arch arm64
+ * Updating Node is one number: run the "Node runtime" workflow of
+ * crystal-inc/crystal-releases with the version. It builds and signs both
+ * architectures with this script, publishes them as release
+ * `node-runtime-<version>` together with the catalog that pins them, and never
+ * replaces a published release. Then, here:
  *
- * `build` writes the archive and its catalog entry; publish the archive as a
- * release asset of crystal-inc/crystal-releases and paste the entry into
- * `src-tauri/src/local_ai/node_runtime/catalog.json`. `verify` checks the
- * published asset against that catalog; a release runs it before packaging.
+ *   pnpm --filter native node-runtime sync --version 24.23.0
+ *
+ * copies that catalog into `src-tauri/src/local_ai/node_runtime/catalog.json`
+ * and verifies the published runtime for this Mac's architecture. Entries are
+ * never written by hand, so the app never pins an unpublished runtime.
+ *
+ *   node-runtime build --version <v> --arch arm64|x64 --identity "Developer ID Application: …"
+ *   node-runtime verify --arch arm64|x64
+ *
+ * `build` is what the workflow runs; `verify` checks the pinned runtime and runs
+ * before every app release. The script needs only Node itself (no dependencies),
+ * so the workflow runs it straight from a source checkout.
  */
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -34,23 +45,10 @@ import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { z } from 'zod';
 
 const execFile = promisify(execFileCallback);
 
 export type NodeArch = 'arm64' | 'x64';
-
-/** The official release the runtime is built from (nodejs.org SHASUMS256.txt). */
-export const OFFICIAL_NODE = {
-  version: '24.22.3',
-  archives: {
-    arm64: 'ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd',
-    x64: '977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7',
-  },
-} as const satisfies {
-  version: string;
-  archives: Record<NodeArch, string>;
-};
 
 const nativeRoot = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const catalogPath = join(
@@ -58,25 +56,106 @@ const catalogPath = join(
   'src-tauri/src/local_ai/node_runtime/catalog.json',
 );
 
-const artifactSchema = z
-  .object({
-    architecture: z.enum(['aarch64', 'x86_64']),
-    url: z.string().url(),
-    download_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    download_bytes: z.number().int().positive(),
-    tree_sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    installed_bytes: z.number().int().positive(),
-  })
-  .strict();
-export type NodeRuntimeArtifact = z.infer<typeof artifactSchema>;
-const catalogSchema = z
-  .object({
-    schema: z.literal(1),
-    version: z.string(),
-    team: z.string(),
-    artifacts: z.array(artifactSchema),
-  })
-  .strict();
+export const RELEASES =
+  'https://github.com/crystal-inc/crystal-releases/releases/download';
+export const releaseTag = (version: string) => `node-runtime-${version}`;
+const VERSION = /^\d+\.\d+\.\d+$/u;
+const HEX64 = /^[0-9a-f]{64}$/u;
+
+export interface NodeRuntimeArtifact {
+  readonly architecture: 'aarch64' | 'x86_64';
+  readonly url: string;
+  readonly download_sha256: string;
+  readonly download_bytes: number;
+  readonly tree_sha256: string;
+  readonly installed_bytes: number;
+}
+export interface NodeRuntimeCatalog {
+  readonly schema: 1;
+  readonly version: string;
+  readonly team: string;
+  readonly artifacts: readonly NodeRuntimeArtifact[];
+}
+
+function record(value: unknown, keys: readonly string[]) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    Object.keys(value).sort().join() !== [...keys].sort().join()
+  )
+    throw new Error('NODE_RUNTIME_CATALOG_INVALID');
+  return value as Record<string, unknown>;
+}
+const positive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+/** The catalog the app embeds; `node_runtime/catalog.rs` reads the same shape. */
+export function parseNodeRuntimeCatalog(value: unknown): NodeRuntimeCatalog {
+  const catalog = record(value, ['schema', 'version', 'team', 'artifacts']);
+  const { version, team, artifacts } = catalog;
+  if (
+    catalog.schema !== 1 ||
+    typeof version !== 'string' ||
+    !VERSION.test(version) ||
+    typeof team !== 'string' ||
+    !/^[A-Z0-9]{10}$/u.test(team) ||
+    !Array.isArray(artifacts)
+  )
+    throw new Error('NODE_RUNTIME_CATALOG_INVALID');
+  return {
+    schema: 1,
+    version,
+    team,
+    artifacts: artifacts.map((entry: unknown): NodeRuntimeArtifact => {
+      const artifact = record(entry, [
+        'architecture',
+        'url',
+        'download_sha256',
+        'download_bytes',
+        'tree_sha256',
+        'installed_bytes',
+      ]);
+      const { architecture, url, download_sha256, tree_sha256 } = artifact;
+      const { download_bytes, installed_bytes } = artifact;
+      if (
+        (architecture !== 'aarch64' && architecture !== 'x86_64') ||
+        typeof url !== 'string' ||
+        !url.startsWith(`${RELEASES}/${releaseTag(version)}/`) ||
+        typeof download_sha256 !== 'string' ||
+        !HEX64.test(download_sha256) ||
+        typeof tree_sha256 !== 'string' ||
+        !HEX64.test(tree_sha256) ||
+        !positive(download_bytes) ||
+        !positive(installed_bytes)
+      )
+        throw new Error('NODE_RUNTIME_CATALOG_INVALID');
+      return {
+        architecture,
+        url,
+        download_sha256,
+        download_bytes,
+        tree_sha256,
+        installed_bytes,
+      };
+    }),
+  };
+}
+
+/** An official archive's digest from that release's `SHASUMS256.txt` on nodejs.org. */
+export function officialArchiveDigest(shasums: string, file: string): string {
+  for (const line of shasums.split('\n')) {
+    const match = /^([0-9a-f]{64}) {2}(\S+)$/u.exec(line.trim());
+    if (match?.[1] && match[2] === file) return match[1];
+  }
+  throw new Error(`NODE_RUNTIME_OFFICIAL_ARCHIVE_MISSING ${file}`);
+}
+
+async function fetchText(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`NODE_RUNTIME_DOWNLOAD_FAILED ${url}`);
+  return response.text();
+}
 
 const catalogArchitecture = (arch: NodeArch) =>
   arch === 'arm64' ? 'aarch64' : 'x86_64';
@@ -217,21 +296,26 @@ async function pack(root: string, archive: string, exec: Run) {
 
 export async function buildNodeRuntime(
   input: Readonly<{
+    version: string;
     arch: NodeArch;
     identity: string;
     outputDirectory: string;
-    baseUrl: string;
     exec?: Run;
   }>,
 ): Promise<NodeRuntimeArtifact> {
   const exec = input.exec ?? run;
-  const { version } = OFFICIAL_NODE;
+  const { version } = input;
+  if (!VERSION.test(version)) throw new Error('NODE_RUNTIME_VERSION_INVALID');
   const work = await mkdtemp(join(tmpdir(), 'crystal-node-runtime-'));
   try {
     const name = `node-v${version}-darwin-${input.arch}`;
+    const dist = `https://nodejs.org/dist/v${version}`;
     const official = await download(
-      `https://nodejs.org/dist/v${version}/${name}.tar.gz`,
-      OFFICIAL_NODE.archives[input.arch],
+      `${dist}/${name}.tar.gz`,
+      officialArchiveDigest(
+        await fetchText(`${dist}/SHASUMS256.txt`),
+        `${name}.tar.gz`,
+      ),
     );
     await writeFile(join(work, 'official.tar.gz'), official);
     await exec('/usr/bin/tar', [
@@ -264,7 +348,7 @@ export async function buildNodeRuntime(
     const bytes = await readFile(archive);
     const artifact: NodeRuntimeArtifact = {
       architecture: catalogArchitecture(input.arch),
-      url: `${input.baseUrl}/${archiveName(version, input.arch)}`,
+      url: `${RELEASES}/${releaseTag(version)}/${archiveName(version, input.arch)}`,
       download_sha256: sha256(bytes),
       download_bytes: bytes.length,
       tree_sha256: tree.sha256,
@@ -277,8 +361,32 @@ export async function buildNodeRuntime(
   }
 }
 
-export async function readNodeRuntimeCatalog() {
-  return catalogSchema.parse(JSON.parse(await readFile(catalogPath, 'utf8')));
+export async function readNodeRuntimeCatalog(): Promise<NodeRuntimeCatalog> {
+  return parseNodeRuntimeCatalog(
+    JSON.parse(await readFile(catalogPath, 'utf8')),
+  );
+}
+
+/**
+ * Pin the runtime the workflow published for `version` — its catalog as built,
+ * for both architectures — then verify it for this Mac's architecture.
+ */
+export async function syncNodeRuntimeCatalog(
+  version: string,
+  verify: (arch: NodeArch) => Promise<void> = verifyPublishedNodeRuntime,
+): Promise<NodeRuntimeCatalog> {
+  if (!VERSION.test(version)) throw new Error('NODE_RUNTIME_VERSION_INVALID');
+  const catalog = parseNodeRuntimeCatalog(
+    JSON.parse(
+      await fetchText(`${RELEASES}/${releaseTag(version)}/catalog.json`),
+    ),
+  );
+  const architectures = catalog.artifacts.map((a) => a.architecture).sort();
+  if (catalog.version !== version || architectures.join() !== 'aarch64,x86_64')
+    throw new Error('NODE_RUNTIME_CATALOG_INVALID');
+  await writeFile(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
+  await verify(process.arch === 'arm64' ? 'arm64' : 'x64');
+  return catalog;
 }
 
 /**
@@ -335,25 +443,34 @@ if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
     const index = rest.indexOf(`--${name}`);
     return index >= 0 ? rest[index + 1] : undefined;
   };
-  const arch = z.enum(['arm64', 'x64']).parse(option('arch') ?? process.arch);
+  const arch = option('arch') ?? process.arch;
+  const version = option('version') ?? '';
+  const identity = option('identity') ?? '';
   const work =
-    command === 'build'
-      ? buildNodeRuntime({
-          arch,
-          identity: z
-            .string()
-            .startsWith('Developer ID Application:')
-            .parse(option('identity')),
-          outputDirectory: resolve(option('out') ?? 'node-runtime'),
-          baseUrl:
-            option('base-url') ??
-            `https://github.com/crystal-inc/crystal-releases/releases/download/node-runtime-${OFFICIAL_NODE.version}`,
-        }).then((artifact) => console.log(JSON.stringify(artifact, null, 2)))
-      : command === 'verify'
-        ? verifyPublishedNodeRuntime(arch)
-        : Promise.reject(
-            new Error('usage: node-runtime build|verify --arch arm64|x64'),
-          );
+    arch !== 'arm64' && arch !== 'x64'
+      ? Promise.reject(new Error('NODE_RUNTIME_ARCH_INVALID'))
+      : command === 'build'
+        ? identity.startsWith('Developer ID Application:')
+          ? buildNodeRuntime({
+              version,
+              arch,
+              identity,
+              outputDirectory: resolve(option('out') ?? 'node-runtime'),
+            }).then((artifact) =>
+              console.log(JSON.stringify(artifact, null, 2)),
+            )
+          : Promise.reject(new Error('NODE_RUNTIME_IDENTITY_INVALID'))
+        : command === 'verify'
+          ? verifyPublishedNodeRuntime(arch)
+          : command === 'sync'
+            ? syncNodeRuntimeCatalog(version).then((catalog) =>
+                console.log(`Pinned Node ${catalog.version}.`),
+              )
+            : Promise.reject(
+                new Error(
+                  'usage: node-runtime build|verify|sync [--version <v>] [--arch arm64|x64]',
+                ),
+              );
   work.catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

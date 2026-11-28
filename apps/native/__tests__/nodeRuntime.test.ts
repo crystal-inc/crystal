@@ -17,9 +17,10 @@ import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import {
   assembleRuntime,
+  officialArchiveDigest,
+  parseNodeRuntimeCatalog,
   readNodeRuntimeCatalog,
   treeDigest,
-  OFFICIAL_NODE,
 } from '../scripts/build/nodeRuntime';
 
 async function snapshot(root: string): Promise<Record<string, string>> {
@@ -67,9 +68,8 @@ it('computes the tree digest the app pins (node_runtime/install.rs pins the same
   }
 });
 
-it('pins the runtime the publishing script builds, for both architectures', async () => {
+it('pins a published runtime release, for both architectures', async () => {
   const catalog = await readNodeRuntimeCatalog();
-  expect(catalog.version).toBe(OFFICIAL_NODE.version);
   expect(catalog.team).toBe('KJPZQMTCQU');
   expect(
     catalog.artifacts.map((artifact) => artifact.architecture).sort(),
@@ -77,7 +77,7 @@ it('pins the runtime the publishing script builds, for both architectures', asyn
   for (const artifact of catalog.artifacts)
     expect(artifact.url).toMatch(
       new RegExp(
-        `^https://github\\.com/crystal-inc/crystal-releases/releases/download/node-runtime-${OFFICIAL_NODE.version}/crystal-node-${OFFICIAL_NODE.version}-darwin-(arm64|x64)\\.tar\\.xz$`,
+        `^https://github\\.com/crystal-inc/crystal-releases/releases/download/node-runtime-${catalog.version}/crystal-node-${catalog.version}-darwin-(arm64|x64)\\.tar\\.xz$`,
       ),
     );
 });
@@ -158,3 +158,31 @@ it('keeps global npm installs and configuration outside the verified runtime whi
     await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('reads an official archive digest from the release SHASUMS256.txt', () => {
+  const shasums = [
+    `${'a'.repeat(64)}  node-v24.23.0-darwin-arm64.tar.gz`,
+    `${'b'.repeat(64)}  node-v24.23.0-darwin-arm64.tar.xz`,
+    `${'c'.repeat(64)}  node-v24.23.0-darwin-x64.tar.gz`,
+    '',
+  ].join('\n');
+  expect(
+    officialArchiveDigest(shasums, 'node-v24.23.0-darwin-x64.tar.gz'),
+  ).toBe('c'.repeat(64));
+  expect(() =>
+    officialArchiveDigest(shasums, 'node-v24.23.0-linux-x64.tar.gz'),
+  ).toThrow('NODE_RUNTIME_OFFICIAL_ARCHIVE_MISSING');
+});
+
+it('refuses a catalog whose entries do not belong to its own release', async () => {
+  const catalog = await readNodeRuntimeCatalog();
+  expect(parseNodeRuntimeCatalog(structuredClone(catalog))).toEqual(catalog);
+  const other = structuredClone(catalog) as { version: string };
+  other.version = '24.99.0';
+  expect(() => parseNodeRuntimeCatalog(other)).toThrow(
+    'NODE_RUNTIME_CATALOG_INVALID',
+  );
+  expect(() => parseNodeRuntimeCatalog({ ...catalog, extra: true })).toThrow(
+    'NODE_RUNTIME_CATALOG_INVALID',
+  );
+});
