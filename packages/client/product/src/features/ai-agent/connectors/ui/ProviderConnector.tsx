@@ -17,6 +17,7 @@ export function ProviderConnector({
   onConnected,
   onPrepared,
   summary,
+  disabled = false,
   className,
 }: {
   prepare: NonNullable<LocalAiHost['prepareProvider']>;
@@ -25,6 +26,8 @@ export function ProviderConnector({
   onConnected?(): void;
   onPrepared?(): void;
   summary?: ReactNode;
+  /** Agents can't be reached: the row shows, but nothing opens. */
+  disabled?: boolean;
   className?: string;
 }) {
   const { provider, name, apiKeyLabel, methods } = definition;
@@ -52,6 +55,12 @@ export function ProviderConnector({
     connect,
     onConnected,
   });
+  if (disabled)
+    return (
+      <div className={cn('text-caption text-foreground-muted', className)}>
+        {summary ?? `Connect ${name}`}
+      </div>
+    );
   return (
     <details
       className={cn('text-caption text-foreground-muted', className)}
@@ -112,7 +121,7 @@ export function ProviderConnector({
               </InlineNotice>
             ) : null}
             {connectionError ? (
-              <InlineNotice appearance='surface' severity='error'>
+              <InlineNotice appearance='plain' severity='error'>
                 {connectionError}
               </InlineNotice>
             ) : null}
@@ -169,7 +178,7 @@ export function ProviderConnector({
         ) : null}
         {error ? (
           <InlineNotice
-            appearance='surface'
+            appearance='plain'
             severity='error'
             action={{ label: 'Try again', onClick: () => void start() }}
           >
