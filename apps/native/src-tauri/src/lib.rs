@@ -478,16 +478,33 @@ pub fn run() {
                     provider_cache,
                 );
                 app.manage(provider_tools.clone());
+                // The helpers' Node runtime is installed on demand, not shipped in the bundle.
+                // It shares disk admission with the provider CLIs it downloads beside.
+                let (node_data, node_cache) = local_ai::node_runtime::roots(
+                    app.path().data_dir()?,
+                    app.path().cache_dir()?,
+                );
+                let node_runtime = local_ai::node_runtime::NodeRuntime::new(
+                    node_data,
+                    node_cache,
+                    provider_tools.admission(),
+                );
+                app.manage(node_runtime.clone());
+                app.manage(local_ai::setup::SetupIssues::default());
+                // Prepare Node and the provider CLIs at launch, before anyone signs in.
+                local_ai::setup::start(app.handle());
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
                     provider_tools,
+                    node_runtime.clone(),
                 ));
                 app.manage(local_mcp::LocalMcpState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("mcp"),
                     app.config().identifier.clone(),
                     app.config().main_binary_name.clone(),
+                    node_runtime,
                 ));
                 app.manage(startup::DeviceStartupState::default());
             }
@@ -791,6 +808,12 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::provider_tools::local_ai_prepare_provider,
             #[cfg(target_os = "macos")]
+            local_ai::setup::local_ai_setup_issues,
+            #[cfg(target_os = "macos")]
+            local_ai::setup::local_ai_retry_setup,
+            #[cfg(target_os = "macos")]
+            local_ai::setup::local_ai_resume_setup,
+            #[cfg(target_os = "macos")]
             local_ai::local_ai_execute,
             #[cfg(target_os = "macos")]
             local_ai::local_agent_rpc,
@@ -901,6 +924,8 @@ pub fn run() {
                 app_handle.state::<local_mcp::LocalMcpState>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_ai::node_runtime::NodeRuntime>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::LocalAiProcessState>().shutdown();
                 let state = app_handle.state::<AppState>();

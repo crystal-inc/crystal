@@ -4,6 +4,7 @@ import type { AgentModelSummary } from '@repo/api-contracts';
 import {
   agentFailureMessage,
   composerNotices,
+  modelCatalogNotice,
   GENERIC_DELIVERY_FAILURE,
   GENERIC_TURN_FAILURE,
   localModelsNote,
@@ -95,5 +96,63 @@ describe('relevance', () => {
         [{ code: 'agent.device-required', message: 'Device required' }],
       ),
     ).toBe('Available in the Crystal macOS app.');
+  });
+});
+
+describe('model catalog', () => {
+  const missing = (
+    id: string,
+    reason: AgentModelSummary['unavailableReason'],
+  ): AgentModelSummary => ({
+    id,
+    displayName: id,
+    executionLocation: 'device',
+    availability: 'unavailable',
+    unavailableReason: reason,
+  });
+
+  it('offers to set up agents when no device CLI is installed or signed in yet', () => {
+    expect(
+      modelCatalogNotice({
+        status: 'ready',
+        models: [
+          missing('device:codex', 'agent.executable-missing'),
+          missing('device:claude', 'agent.provider-not-authenticated'),
+        ],
+        diagnostics: [
+          {
+            code: 'agent.executable-missing',
+            message: 'Codex is not installed',
+          },
+        ],
+      }),
+    ).toEqual(
+      expect.objectContaining({
+        id: 'catalog:set-up',
+        severity: 'info',
+        message: 'Set up your agents',
+        action: 'set-up-agents',
+      }),
+    );
+  });
+
+  it('still warns when something is actually wrong', () => {
+    expect(
+      modelCatalogNotice({
+        status: 'ready',
+        models: [
+          missing('device:codex', 'agent.executable-missing'),
+          missing('device:claude', 'agent.process-startup-failed'),
+        ],
+        diagnostics: [],
+      }),
+    ).toEqual(
+      expect.objectContaining({ id: 'catalog:empty', severity: 'warning' }),
+    );
+    expect(
+      modelCatalogNotice({ status: 'error', models: [], diagnostics: [] }),
+    ).toEqual(
+      expect.objectContaining({ id: 'catalog:error', action: 'reload-models' }),
+    );
   });
 });

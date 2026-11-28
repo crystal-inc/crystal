@@ -10,6 +10,7 @@ const tools = vi.hoisted(() => ({
   sign: vi.fn(),
   write: vi.fn(),
   remove: vi.fn(),
+  nodeRuntime: vi.fn(),
 }));
 vi.mock('node:child_process', () => ({ execFileSync: () => 'a'.repeat(40) }));
 vi.mock('node:fs/promises', () => ({
@@ -40,6 +41,9 @@ vi.mock('../scripts/release/createMacosUpdaterArchive.ts', () => ({
 vi.mock('../scripts/release/updaterSigning.ts', () => ({
   signUpdaterArchive: tools.sign,
 }));
+vi.mock('../scripts/build/nodeRuntime.ts', () => ({
+  verifyPublishedNodeRuntime: tools.nodeRuntime,
+}));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -48,7 +52,7 @@ afterEach(() => {
 });
 
 it.runIf(process.platform === 'darwin').each([false, true])(
-  'announces final packaging steps before execution and reports cleanup on runtime failure (%s)',
+  'announces final packaging steps before execution and stops before packaging without a published Node runtime (%s)',
   async (failRuntime) => {
     for (const [key, value] of Object.entries({
       CRYSTAL_RELEASE_VERSION: '1.2.3',
@@ -65,17 +69,19 @@ it.runIf(process.platform === 'darwin').each([false, true])(
       messages.push(message);
     });
     const phases = [
-      'runtime-check',
       'notarization-archive',
       'gatekeeper',
       'sign-dmg',
       'verify-app',
-      'node-jit',
     ];
     const failure = new Error('private runtime path and child output');
     let index = 0;
     tools.run.mockImplementation(async () => {
       expect(messages.at(-1)).toBe(`Release step: ${phases[index++]} started`);
+    });
+    tools.nodeRuntime.mockImplementation(async (arch: string) => {
+      expect(arch).toBe(process.arch === 'arm64' ? 'arm64' : 'x64');
+      expect(messages.at(-1)).toBe('Release step: node-runtime started');
       if (failRuntime) throw failure;
     });
     for (const [tool, phase] of [
@@ -95,12 +101,13 @@ it.runIf(process.platform === 'darwin').each([false, true])(
     if (failRuntime) {
       await expect(release).rejects.toBe(failure);
       expect(messages).toEqual([
-        'Release step: runtime-check started',
-        'Release step: runtime-check failed',
+        'Release step: node-runtime started',
+        'Release step: node-runtime failed',
         'Release step: cleanup started',
         'Release step: cleanup finished',
       ]);
-      expect(tools.run).toHaveBeenCalledTimes(1);
+      expect(tools.lifecycle).not.toHaveBeenCalled();
+      expect(tools.run).not.toHaveBeenCalled();
       expect(tools.archive).not.toHaveBeenCalled();
       expect(tools.sign).not.toHaveBeenCalled();
       expect(tools.write).not.toHaveBeenCalled();
@@ -108,8 +115,8 @@ it.runIf(process.platform === 'darwin').each([false, true])(
     }
     await release;
     expect(messages).toEqual([
-      'Release step: runtime-check started',
-      'Release step: runtime-check finished',
+      'Release step: node-runtime started',
+      'Release step: node-runtime finished',
       'Release step: notarization-archive started',
       'Release step: notarization-archive finished',
       'Release step: gatekeeper started',
@@ -118,8 +125,6 @@ it.runIf(process.platform === 'darwin').each([false, true])(
       'Release step: sign-dmg finished',
       'Release step: verify-app started',
       'Release step: verify-app finished',
-      'Release step: node-jit started',
-      'Release step: node-jit finished',
       'Release step: updater-archive started',
       'Release step: updater-archive finished',
       'Release step: updater-sign started',

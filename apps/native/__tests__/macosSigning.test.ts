@@ -16,7 +16,7 @@ it.each<ProvisionedMacosAppSigning>([
     credentials,
   },
 ])(
-  'updates the Node digest between nested signing and the containing app ($kind)',
+  'signs the plugin host before the containing app, with only the app holding credentials ($kind)',
   async (signing) => {
     const app = '/tmp/Crystal.app';
     const operations: string[] = [];
@@ -55,53 +55,26 @@ it.each<ProvisionedMacosAppSigning>([
           );
         }
       },
-      refreshManifest: async (bundle) => {
-        expect(bundle).toBe(app);
-        operations.push('refresh');
-      },
     });
     expect(credentialsFile).toBeDefined();
     expect(existsSync(credentialsFile!)).toBe(false);
+    // The helpers' Node runtime is installed by the app, not signed into it.
     expect(operations).toEqual([
       `${app}/Contents/XPCServices/CrystalPluginHost.xpc`,
-      `${app}/Contents/Resources/local-ai/bin/node`,
-      'refresh',
       app,
     ]);
   },
 );
 
-it('stops before signing the containing app when its runtime digest cannot be refreshed', async () => {
-  const signed: string[] = [];
-  await expect(
-    signMacosApp({
-      app: '/tmp/Crystal.app',
-      repoRoot: '/workspace/crystal',
-      signing: {
-        kind: 'development',
-        identity: 'Apple Development: Crystal',
-        credentials,
-      },
-      run: async (step) => {
-        if (step.args.includes('--sign')) signed.push(step.args.at(-1)!);
-      },
-      refreshManifest: async () => {
-        throw new Error('invalid manifest');
-      },
-    }),
-  ).rejects.toThrow('invalid manifest');
-  expect(signed).not.toContain('/tmp/Crystal.app');
-});
-
-it('announces each signing boundary and stops with a private manifest failure', async () => {
+it('announces each signing boundary and stops with a private failure', async () => {
   const messages: string[] = [];
   const phases = [
     'provision-profile',
     'clear-attributes',
     'sign-plugin-host',
-    'sign-node',
+    'sign-app',
   ];
-  const failure = new Error('private manifest path and content');
+  const failure = new Error('private app path and signing output');
   let index = 0;
   await expect(
     signMacosApp({
@@ -114,13 +87,9 @@ it('announces each signing boundary and stops with a private manifest failure', 
       },
       reportProgress: (message) => messages.push(message),
       run: async () => {
-        expect(messages.at(-1)).toBe(
-          `Release step: ${phases[index++]} started`,
-        );
-      },
-      refreshManifest: async () => {
-        expect(messages.at(-1)).toBe('Release step: runtime-manifest started');
-        throw failure;
+        const phase = phases[index++];
+        expect(messages.at(-1)).toBe(`Release step: ${phase} started`);
+        if (phase === 'sign-app') throw failure;
       },
     }),
   ).rejects.toBe(failure);
@@ -131,10 +100,8 @@ it('announces each signing boundary and stops with a private manifest failure', 
     'Release step: clear-attributes finished',
     'Release step: sign-plugin-host started',
     'Release step: sign-plugin-host finished',
-    'Release step: sign-node started',
-    'Release step: sign-node finished',
-    'Release step: runtime-manifest started',
-    'Release step: runtime-manifest failed',
+    'Release step: sign-app started',
+    'Release step: sign-app failed',
   ]);
   expect(index).toBe(4);
 });

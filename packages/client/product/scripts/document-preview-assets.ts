@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import type { Plugin } from 'vite';
 
 export const documentPreviewDependencies = [
@@ -17,44 +17,27 @@ export const documentPreviewPrebundle = [
   '@extend-ai/react-pptx > regl',
 ];
 
-/** Serve PDF fallback fonts locally; Vite bundles each engine's WASM and worker assets. */
+/**
+ * Ship PDFium's licence beside its WASM; Vite bundles each engine's WASM and
+ * worker assets. PDF fallback fonts are not shipped: `PdfEngine` fetches them
+ * from the CDN when a previewed document needs them.
+ */
 export function documentPreviewAssets(): Plugin {
   const root = resolve(import.meta.dirname, '..');
   const productRequire = createRequire(resolve(root, 'package.json'));
-  const engineRequire = createRequire(
-    productRequire.resolve('@embedpdf/engines'),
-  );
-  const prefix = '/preview-assets/pdf-fonts/';
-  const assets = async () => {
-    const families = ['jp', 'kr', 'sc', 'tc', 'arabic', 'hebrew', 'latin'];
-    const entries = await Promise.all(
-      families.map(async (family) => {
-        const directory = resolve(
-          dirname(engineRequire.resolve(`@embedpdf/fonts-${family}`)),
-          '../fonts',
-        );
-        const names = await readdir(directory);
-        const fonts = names
-          .filter((name) => /\.(ttf|otf)$/.test(name))
-          .map(
-            (name) => [`${family}/${name}`, resolve(directory, name)] as const,
-          );
-        return [
-          ...fonts,
-          [`${family}/LICENSE`, resolve(directory, '../LICENSE')] as const,
-        ];
-      }),
-    );
-    const paths = new Map<string, string>(entries.flat());
+  const prefix = '/preview-assets/';
+  const assets = () => {
     const pdfium = dirname(productRequire.resolve('@embedpdf/pdfium'));
-    for (const name of ['LICENSE', 'LICENSE.pdfium'])
-      paths.set(`pdfium/${name}`, resolve(pdfium, '../', name));
-    return paths;
+    return new Map<string, string>(
+      ['LICENSE', 'LICENSE.pdfium'].map(
+        (name) => [`pdfium/${name}`, resolve(pdfium, '../', name)] as const,
+      ),
+    );
   };
   return {
     name: 'crystal-document-preview-assets',
-    async configureServer(server) {
-      const paths = await assets();
+    configureServer(server) {
+      const paths = assets();
       server.middlewares.use(async (request, response, next) => {
         const url = (request.url ?? '').split('?')[0]!;
         if (!url.startsWith(prefix)) return next();
@@ -66,14 +49,7 @@ export function documentPreviewAssets(): Plugin {
         }
         try {
           const bytes = await readFile(file);
-          response.setHeader(
-            'Content-Type',
-            file.endsWith('.ttf')
-              ? 'font/ttf'
-              : file.endsWith('.otf')
-                ? 'font/otf'
-                : 'text/plain',
-          );
+          response.setHeader('Content-Type', 'text/plain');
           response.end(bytes);
         } catch {
           response.statusCode = 404;
@@ -82,7 +58,7 @@ export function documentPreviewAssets(): Plugin {
       });
     },
     async generateBundle() {
-      for (const [name, path] of await assets())
+      for (const [name, path] of assets())
         this.emitFile({
           type: 'asset',
           fileName: `${prefix.slice(1)}${name}`,
