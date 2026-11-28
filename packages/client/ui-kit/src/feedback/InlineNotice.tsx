@@ -23,16 +23,16 @@ export interface InlineNoticeProps {
   id?: string;
   severity: InlineNoticeSeverity;
   /**
-   * `surface`: a quiet card. `plain`: field captions and loading text keep their layout without
-   * a card or icon. `tile`: the quick-action tile's shape, for notices that sit among quick actions.
+   * `surface`: the quick-action tile's shape, a grey borderless well. `plain`: field captions and
+   * loading text keep their layout without a card or icon.
    */
-  appearance?: 'surface' | 'plain' | 'tile';
+  appearance?: 'surface' | 'plain';
   /** Field descriptions are non-live; severity still owns their visual weight. */
   live?: 'polite' | 'assertive' | 'off';
   children: ReactNode;
   /** One follow-up the reader can take right here — retry, reload, … */
   action?: InlineNoticeAction;
-  /** The whole notice is the action (a `tile` notice only): it renders as one button. */
+  /** The whole notice is the action (a `surface` notice only): it renders as one button. */
   onClick?: () => void;
   /** Replaces the severity icon, for a notice that offers something rather than warns. */
   icon?: IconComponent;
@@ -71,8 +71,8 @@ export function InlineNotice({
           ? 'alert'
           : defaultRole;
   const Icon = icon ?? SeverityIcon;
-  const tile = appearance === 'tile';
-  const Root = tile && onClick ? 'button' : 'div';
+  const surface = appearance === 'surface';
+  const Root = surface && onClick ? 'button' : 'div';
   return (
     <Root
       id={id}
@@ -84,21 +84,19 @@ export function InlineNotice({
         : {})}
       className={cn(
         'flex min-w-0',
-        tile
+        surface
           ? // The quick-action tile's shape: a grey, borderless well a step darker than the surface.
-            'min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--notice-tile,var(--panel-input-bg))] px-4 py-3 text-left text-[13px] font-medium leading-5 text-[var(--foreground)]'
-          : appearance === 'surface'
-            ? 'items-start gap-2.5 rounded-lg border border-[var(--panel-separator)] bg-[var(--panel-input-bg)]/50 px-3 py-2.5 text-label leading-5 text-[var(--foreground)]'
-            : cn(
-                'items-start text-caption leading-4',
-                severity === 'info' ? 'text-[var(--foreground-muted)]' : accent,
-              ),
+            'min-h-12 w-full items-center gap-3 rounded-2xl bg-[var(--notice-surface,var(--panel-input-bg))] px-4 py-3 text-left text-[13px] font-medium leading-5 text-[var(--foreground)]'
+          : cn(
+              'items-start text-caption leading-4',
+              severity === 'info' ? 'text-[var(--foreground-muted)]' : accent,
+            ),
         Root === 'button' &&
-          'cursor-pointer transition-colors hover:bg-[var(--notice-tile-hover,var(--panel-separator))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--foreground)]/30',
+          'cursor-pointer transition-colors hover:bg-[var(--notice-surface-hover,var(--panel-separator))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--foreground)]/30',
         className,
       )}
     >
-      {tile ? (
+      {surface ? (
         <Icon
           aria-hidden='true'
           size={18}
@@ -108,17 +106,11 @@ export function InlineNotice({
             severity === 'info' ? 'text-[var(--foreground-muted)]' : accent,
           )}
         />
-      ) : appearance === 'surface' ? (
-        <Icon
-          aria-hidden='true'
-          size={14}
-          className={cn('mt-[3px] shrink-0', accent)}
-        />
       ) : null}
       <div
         className={cn(
           'flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1',
-          tile ? 'items-center' : 'items-start',
+          surface ? 'items-center' : 'items-start',
         )}
       >
         <div
