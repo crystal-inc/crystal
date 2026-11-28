@@ -2,7 +2,7 @@
 //! File locks extend the existing in-process gates across independently running apps.
 use super::{catalog::Artifact, storage};
 use crate::local_ai::downloads::locks::lock;
-pub use crate::local_ai::downloads::locks::Lock;
+use crate::local_ai::downloads::locks::Lock;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 

@@ -2,8 +2,9 @@
 use super::{
     catalog::{Artifact, Provider},
     shared_store,
-    storage::{io_error, validate_owned_ancestors},
+    storage::validate_owned_ancestors,
 };
+use crate::local_ai::downloads::disk::io_error;
 use std::{
     collections::HashSet,
     fs,

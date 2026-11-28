@@ -974,9 +974,9 @@
   --dashboard-surface: #ffffff; /* color.bg.surface */
   --dashboard-control: #e8e8e8; /* color.bg.control */
   --dashboard-well: #f4f4f4; /* color.bg.well */
-  /* Notices on the dashboard take the quick actions' well, so an error reads as one of them. */
-  --notice-surface: var(--dashboard-well);
-  --notice-surface-hover: var(--dashboard-control);
+  /* Tile notices on the dashboard take the quick actions' well, so an error reads as one of them. */
+  --notice-tile: var(--dashboard-well);
+  --notice-tile-hover: var(--dashboard-control);
   --dashboard-raised: #ffffff; /* color.bg.raised */
   --dashboard-mark: #f2f3f5;
   --dashboard-raised-hover: #f4f4f4;

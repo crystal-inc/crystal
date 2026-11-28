@@ -21,7 +21,7 @@ mod install;
 
 use crate::local_ai::downloads::{
     admission::Admission,
-    disk::{private_directory, require_space, Staging},
+    disk::{io_error, private_directory, require_space, Staging},
     locks, transfer,
     verified::VerifiedInstallations,
     Progress,
@@ -245,7 +245,7 @@ impl NodeRuntime {
         }
         // A tree that fails verification is never repaired in place: replace it whole.
         if fs::symlink_metadata(&destination).is_ok() {
-            fs::remove_dir_all(&destination).map_err(crate::local_ai::downloads::disk::io_error)?;
+            fs::remove_dir_all(&destination).map_err(io_error)?;
         }
         let archive = self.archive();
         let source = runtime.source();
@@ -286,9 +286,7 @@ impl NodeRuntime {
                 |output, bytes| {
                     use std::io::Write;
                     reservation.consume(bytes.len() as u64, || {
-                        output
-                            .write_all(bytes)
-                            .map_err(crate::local_ai::downloads::disk::io_error)
+                        output.write_all(bytes).map_err(io_error)
                     })
                 },
             )?;
@@ -302,11 +300,10 @@ impl NodeRuntime {
                 return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
             }
             // Stage beside the destination: rename is atomic on the same volume.
-            fs::rename(&staging.0, &destination)
-                .map_err(crate::local_ai::downloads::disk::io_error)?;
+            fs::rename(&staging.0, &destination).map_err(io_error)?;
             fs::File::open(&parent)
                 .and_then(|file| file.sync_all())
-                .map_err(crate::local_ai::downloads::disk::io_error)?;
+                .map_err(io_error)?;
             let _ = fs::remove_file(&archive);
             let _ = fs::remove_file(archive.with_extension("json"));
             Ok(())

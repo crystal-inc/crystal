@@ -39,7 +39,7 @@ src/
 ├── feedback/
 │   ├── notify.ts               — framework-neutral notification publisher
 │   ├── Toaster.tsx             — notification viewport
-│   └── InlineNotice.tsx        — in-flow info / warning / error line (icon + message + optional action); `role="alert"` for errors, `role="status"` otherwise
+│   └── InlineNotice.tsx        — in-flow info / warning / error line (icon + message + optional action); `role="alert"` for errors, `role="status"` otherwise; appearances `surface` (quiet card), `plain` (field caption) and `tile` (the quick-action tile shape, optionally one button with `onClick`)
 ├── layout/
 │   ├── Row.tsx                 — labeled row primitive
 │   ├── Section.tsx             — collapsible section

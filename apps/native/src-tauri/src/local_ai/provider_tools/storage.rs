@@ -13,11 +13,7 @@ use std::{
     time::Duration,
 };
 
-// The provider layout uses the shared disk helpers under its own names.
-pub use crate::local_ai::downloads::disk::{
-    admission_bytes, file_digest, io_error, private_directory, require_space, shortfall, Staging,
-    RESERVE_BYTES,
-};
+use crate::local_ai::downloads::disk::{file_digest, io_error};
 
 /// One layout owner for installation and conservative receipt-based retention.
 pub fn installation_directory(data: &Path, artifact: &Artifact) -> PathBuf {
