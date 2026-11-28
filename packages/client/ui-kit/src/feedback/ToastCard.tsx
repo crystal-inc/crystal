@@ -19,16 +19,16 @@ export function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
   return (
     <div
       className={cn(
-        'flex gap-2.5 px-3 text-label leading-5 shadow-lg backdrop-blur-md',
+        'flex gap-2.5 px-3 text-label leading-5 backdrop-blur-md',
         inlineAction ? 'items-center' : 'items-start',
         toast.button || toast.dismissible
           ? 'pointer-events-auto'
           : 'pointer-events-none',
         corner
-          ? 'w-70 max-w-[calc(100vw-2rem)] rounded-md py-3.5 leading-5'
-          : 'max-w-sm rounded-lg py-2.5',
-        'bg-[var(--color-surface-elevated)] text-[var(--foreground)]',
-        'border border-[var(--glass-border)]',
+          ? // The app's floating cards (the dashboard's menus): `bg.raised`, `radius.xl`, the
+            // raised shadow and no border, 13/400 — themed by the app through `--toast-*`.
+            'w-70 max-w-[calc(100vw-2rem)] rounded-[12px] py-3 text-[13px] font-normal leading-5 bg-[var(--toast-bg,var(--color-surface-elevated))] shadow-[var(--toast-shadow,0_10px_15px_-3px_rgb(0_0_0/0.1))] text-[var(--toast-text,var(--foreground))]'
+          : 'max-w-sm rounded-lg py-2.5 shadow-lg bg-[var(--color-surface-elevated)] text-[var(--foreground)] border border-[var(--glass-border)]',
       )}
     >
       {toast.busy ? (

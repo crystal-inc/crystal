@@ -24,9 +24,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import {
-  StockImageWireSchema,
-} from '@repo/api-contracts';
+import { StockImageWireSchema } from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
 import { ChevronDown, Eye, Replace } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
@@ -46,7 +44,11 @@ import type {
   AgentChatTurnView,
   AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
-import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
+import {
+  AiChatInput,
+  AiNotices,
+  aiNoticesDescriptionId,
+} from '@/features/editor/ui/ai';
 import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
 import { AgentChatProjects } from './AgentChatProjects';
@@ -887,7 +889,8 @@ function ToolCard({
   const render = (preview: ReactNode, loading = false) => {
     if (item.name === 'search_images') {
       const searchLabel =
-        credits.length > 0 && credits.every((photo) => photo.provider === 'commons')
+        credits.length > 0 &&
+        credits.every((photo) => photo.provider === 'commons')
           ? label.replace(/ on Pexels/, ' on Wikimedia Commons')
           : label;
       return (
@@ -1024,8 +1027,7 @@ function PhotoCredits({
                 href={url}
                 className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
               >
-                by{' '}
-                {credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}
+                by {credit.replace(/^Photo by /, '').replace(/ on Pexels$/, '')}
               </ExternalBrowserLink>
               {thumbnail?.success ? (
                 <PexelsThumbnail
@@ -1202,13 +1204,10 @@ function Composer() {
         value={state.draft}
         onValueChange={actions.setDraft}
         onRecallPrompt={actions.recallPrompt}
-        descriptionId={
-          state.notices.length > 0
-            ? state.notices
-                .map((notice) => aiNoticeDomId('agent-chat-notice', notice.id))
-                .join(' ')
-            : undefined
-        }
+        descriptionId={aiNoticesDescriptionId(
+          'agent-chat-notice',
+          state.notices,
+        )}
         onSubmit={(text) => void actions.send(text)}
         action={state.paused ? 'resume' : state.running ? 'stop' : 'send'}
         onStop={actions.stop}
