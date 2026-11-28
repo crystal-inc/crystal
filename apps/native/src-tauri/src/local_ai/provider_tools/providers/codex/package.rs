@@ -1,5 +1,6 @@
 //! Preserve the official package layout and qualify the entire runtime payload.
-use crate::local_ai::provider_tools::{catalog::Artifact, storage};
+use crate::local_ai::downloads::disk;
+use crate::local_ai::provider_tools::catalog::Artifact;
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -53,7 +54,7 @@ pub(crate) fn stage(
     mut write: impl FnMut(&mut fs::File, &[u8]) -> Result<(), String>,
 ) -> Result<PathBuf, String> {
     let mut archive = tar::Archive::new(GzDecoder::new(
-        fs::File::open(archive).map_err(storage::io_error)?,
+        fs::File::open(archive).map_err(disk::io_error)?,
     ));
     let mut paths = std::collections::HashSet::new();
     let mut total = 0u64;
@@ -79,15 +80,15 @@ pub(crate) fn stage(
         }
         let destination = staging.join(&path);
         if kind.is_dir() {
-            storage::private_directory(&destination)?;
+            disk::private_directory(&destination)?;
             continue;
         }
-        storage::private_directory(destination.parent().ok_or("PROVIDER_UNSAFE_ARCHIVE")?)?;
+        disk::private_directory(destination.parent().ok_or("PROVIDER_UNSAFE_ARCHIVE")?)?;
         let mut output = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&destination)
-            .map_err(storage::io_error)?;
+            .map_err(disk::io_error)?;
         let mut buffer = [0; 64 * 1024];
         loop {
             let count = entry
@@ -98,7 +99,7 @@ pub(crate) fn stage(
             }
             write(&mut output, &buffer[..count])?;
         }
-        output.sync_all().map_err(storage::io_error)?;
+        output.sync_all().map_err(disk::io_error)?;
         let executable = entry
             .header()
             .mode()
@@ -109,7 +110,7 @@ pub(crate) fn stage(
             &destination,
             fs::Permissions::from_mode(if executable { 0o755 } else { 0o644 }),
         )
-        .map_err(storage::io_error)?;
+        .map_err(disk::io_error)?;
     }
     check_metadata(staging, artifact)?;
     let inventory = Inventory {
@@ -124,10 +125,10 @@ pub(crate) fn stage(
         .write(true)
         .create_new(true)
         .open(staging.join(INVENTORY))
-        .map_err(storage::io_error)?;
+        .map_err(disk::io_error)?;
     // Metadata is part of the same staging reservation as the package files.
     write(&mut file, &bytes)?;
-    file.sync_all().map_err(storage::io_error)?;
+    file.sync_all().map_err(disk::io_error)?;
     Ok(staging.join(artifact.executable_relative_path()))
 }
 
@@ -138,10 +139,10 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     }
     let mut bytes = Vec::new();
     fs::File::open(path)
-        .map_err(storage::io_error)?
+        .map_err(disk::io_error)?
         .take(LIMIT + 1)
         .read_to_end(&mut bytes)
-        .map_err(storage::io_error)?;
+        .map_err(disk::io_error)?;
     serde_json::from_slice(&bytes).map_err(|_| invalid())
 }
 fn check_metadata(root: &Path, artifact: &Artifact) -> Result<(), String> {
@@ -177,8 +178,8 @@ fn collect(root: &Path, artifact: &Artifact) -> Result<BTreeMap<String, Entry>, 
     let mut pending = vec![PathBuf::new()];
     let mut bytes = 0u64;
     while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(root.join(&directory)).map_err(storage::io_error)? {
-            let entry = entry.map_err(storage::io_error)?;
+        for entry in fs::read_dir(root.join(&directory)).map_err(disk::io_error)? {
+            let entry = entry.map_err(disk::io_error)?;
             let path = directory.join(entry.file_name());
             if path == Path::new(INVENTORY) || path == Path::new(".managed-artifact.json") {
                 continue;
@@ -186,7 +187,7 @@ fn collect(root: &Path, artifact: &Artifact) -> Result<BTreeMap<String, Entry>, 
             if !safe_path(&path) {
                 return Err(invalid());
             }
-            let metadata = fs::symlink_metadata(entry.path()).map_err(storage::io_error)?;
+            let metadata = fs::symlink_metadata(entry.path()).map_err(disk::io_error)?;
             let value = if metadata.is_dir() && !metadata.file_type().is_symlink() {
                 pending.push(path.clone());
                 Entry {
@@ -198,7 +199,7 @@ fn collect(root: &Path, artifact: &Artifact) -> Result<BTreeMap<String, Entry>, 
                 bytes = bytes.checked_add(metadata.len()).ok_or_else(invalid)?;
                 Entry {
                     bytes: metadata.len(),
-                    digest: Some(storage::file_digest(&entry.path())?),
+                    digest: Some(disk::file_digest(&entry.path())?),
                     executable: metadata.permissions().mode() & 0o111 != 0,
                 }
             } else {
@@ -242,7 +243,7 @@ pub(crate) fn signed_paths(root: &Path) -> Result<Vec<PathBuf>, String> {
         let file = root.join(&path);
         let mut magic = [0; 4];
         fs::File::open(&file)
-            .map_err(storage::io_error)?
+            .map_err(disk::io_error)?
             .read_exact(&mut magic)
             .ok();
         // The upstream voice runtime.json also has an executable permission bit.

@@ -26,6 +26,8 @@ export type {
   LocalFileDragEvent,
   LocalFileReference,
   LocalAiHost,
+  LocalAiSetupIssue,
+  LocalAiSetupState,
   LocalAgentHost,
   LocalAgentUpdate,
   ManagedProvider,

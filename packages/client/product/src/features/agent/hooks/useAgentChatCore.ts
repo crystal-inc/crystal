@@ -63,7 +63,7 @@ import {
   type AgentPromptHistoryPosition,
 } from '../domain/agentPromptHistory';
 import { useAgentQueryCache } from '../queries/useAgentQueryCache';
-import { useAgentModels } from '../queries/useAgentModels';
+import { modelCatalogStatus, useAgentModels } from '../queries/useAgentModels';
 import { useAgentSessions } from '../queries/useAgentSessions';
 import {
   useAgentTimeline,
@@ -146,11 +146,8 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const catalog = modelsQuery.data;
   const models = catalog?.models ?? [];
   const diagnostics = catalog?.diagnostics ?? [];
-  const catalogStatus: AgentModelCatalogStatus = catalog
-    ? 'ready'
-    : modelsQuery.isError
-      ? 'error'
-      : 'loading';
+  const catalogStatus: AgentModelCatalogStatus =
+    modelCatalogStatus(modelsQuery);
   const available = modelPickerChoices(models);
   const session =
     sessionsQuery.data?.find(
@@ -316,11 +313,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     context: AgentEditorContext = editorContext(text),
   ): Promise<boolean> => {
     const trimmed = text.trim();
-    if (
-      trimmed.length === 0 ||
-      sendingRef.current ||
-      (paused && stopping)
-    )
+    if (trimmed.length === 0 || sendingRef.current || (paused && stopping))
       return false;
     sendingRef.current = true;
     setSending(true);
@@ -591,11 +584,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
         );
       },
       resume() {
-        if (
-          activeTurn?.phase !== 'paused' ||
-          stopping ||
-          sendingRef.current
-        )
+        if (activeTurn?.phase !== 'paused' || stopping || sendingRef.current)
           return;
         if (modelChanged) {
           const continuation =

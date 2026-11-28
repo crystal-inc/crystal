@@ -133,6 +133,8 @@ mod walk;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lod_fidelity_tests;
 
 pub use cull::relevant_ids_for_tile;
 pub(crate) use cull::relevant_from_ids;
@@ -1127,6 +1129,13 @@ struct PaintPass<'a> {
     /// without its own opacity, blend and program effects, which apply to the
     /// output instead.
     program_content_root: Option<u32>,
+}
+
+impl PaintPass<'_> {
+    /// Which edges this pass draws anti-aliased (see `EdgeAntiAlias`).
+    fn edges(&self) -> crate::render::lod::EdgeAntiAlias {
+        crate::render::lod::EdgeAntiAlias::for_pass(self.fast_mode, self.factor)
+    }
 }
 
 mod filtered;

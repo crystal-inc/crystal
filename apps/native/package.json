@@ -12,6 +12,7 @@
     "dev:ios": "vite",
     "native": "node --env-file-if-exists=.env.local --import tsx scripts/build/native.ts",
     "prepare:local-ai": "node --import tsx scripts/build/localAi.ts",
+    "node-runtime": "node --import tsx scripts/build/nodeRuntime.ts",
     "dev:native": "pnpm native dev",
     "build:native": "pnpm build:macos",
     "build:e2e:native": "pnpm native e2e",

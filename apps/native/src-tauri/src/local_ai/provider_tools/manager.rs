@@ -1,7 +1,9 @@
-use super::storage::private_directory;
 use super::{
-    admission, catalog, download, notify_auth_ready, registry, releases, retention, storage,
-    update, Artifact, Installation, Listener, Progress, Provider,
+    catalog, notify_auth_ready, registry, releases, retention, storage, update, Artifact,
+    Installation, Listener, Provider, ProviderListener,
+};
+use crate::local_ai::downloads::{
+    admission, disk, disk::private_directory, transfer, Progress,
 };
 use semver::Version;
 use std::{
@@ -34,6 +36,14 @@ impl Drop for PendingUpdate {
         self.tool.pending_updates.fetch_sub(1, Ordering::AcqRel);
     }
 }
+/// Why a provider the user works with could not be prepared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortage {
+    /// Bytes to free (`0` when the volume could not be measured).
+    Space(u64),
+    /// The download failed after its own short retries.
+    Network,
+}
 /// Profile owner; baseline copies and selected revisions share one installer.
 #[derive(Clone)]
 pub struct ProviderTools {
@@ -44,6 +54,8 @@ pub struct ProviderTools {
     minimum_versions: HashMap<Provider, String>,
     upcoming: Arc<Mutex<Upcoming>>,
     startup_checked: Arc<AtomicBool>,
+    /// Providers the user already works with (see `usage`); tests state it.
+    pub(super) usage: fn() -> Vec<Provider>,
 }
 impl ProviderTools {
     pub fn new(data: PathBuf, cache: PathBuf) -> Self {
@@ -51,6 +63,7 @@ impl ProviderTools {
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
+            usage: super::usage::detect,
             minimum_versions: registry::PROVIDERS
                 .iter()
                 .map(|policy| (policy.provider, policy.minimum_version.to_owned()))
@@ -307,54 +320,145 @@ impl ProviderTools {
         listener(Progress::Ready);
         Ok(executable)
     }
-    pub async fn prefetch(&self, listener: Listener) {
-        // With no connector choice, prepare all or defer all. Do not spend
-        // the user's limited capacity on an arbitrary first provider.
-        let targets: Vec<_> = registry::PROVIDERS
+    /// What installing `tool` still costs: the rest of its download and its unpacked tree.
+    fn missing_bytes(tool: &Installation) -> u64 {
+        if tool.executable().exists() {
+            return 0;
+        }
+        transfer::remaining_bytes(&tool.artifact.source(), &tool.partial_path())
+            .saturating_add(tool.artifact.installation_budget())
+    }
+    fn room_for(tool: &Installation, bytes: u64, background: bool) -> bool {
+        [&tool.data, &tool.cache].into_iter().all(|path| {
+            private_directory(path).is_ok()
+                && tool
+                    .capacity()
+                    .map_or_else(|| disk::admission_bytes(path, background), Ok)
+                    .is_ok_and(|free| free >= bytes.saturating_add(disk::RESERVE_BYTES))
+        })
+    }
+    fn shortfall(tool: &Installation, bytes: u64) -> u64 {
+        match tool.capacity() {
+            Some(capacity) => bytes
+                .saturating_add(disk::RESERVE_BYTES)
+                .saturating_sub(capacity),
+            None => disk::shortfall(&[&tool.data, &tool.cache], bytes),
+        }
+    }
+    /// Whether every provider the user is signed in to is installed; nothing to resume otherwise.
+    pub fn used_installed(&self) -> bool {
+        (self.usage)()
+            .into_iter()
+            .all(|provider| self.active(provider).executable().exists())
+    }
+    /// Bytes `provider`'s installation still takes (the reserve aside), and where it writes.
+    pub fn space_needed(&self, provider: Provider) -> (u64, [PathBuf; 2]) {
+        let tool = self.target(provider);
+        (
+            Self::missing_bytes(&tool),
+            [tool.data.clone(), tool.cache.clone()],
+        )
+    }
+    /// Bytes of `provider`'s archive already on disk, and its full size; all of it once installed.
+    pub fn download_progress(&self, provider: Provider) -> (u64, u64) {
+        let tool = self.target(provider);
+        let source = tool.artifact.source();
+        if tool.executable().exists() {
+            return (source.bytes, source.bytes);
+        }
+        let remaining = transfer::remaining_bytes(&source, &tool.partial_path());
+        (source.bytes.saturating_sub(remaining), source.bytes)
+    }
+    /// Bytes to free before `provider`'s installation fits, judged as a user request.
+    pub fn space_shortfall(&self, provider: Provider) -> u64 {
+        let tool = self.target(provider);
+        Self::shortfall(&tool, Self::missing_bytes(&tool))
+    }
+    /// Prepare the providers the user is signed in to (see `usage`), as an important use of the
+    /// disk, in registry order while they fit; one that does not, or whose download fails, is
+    /// returned with the reason. Any other provider waits until the user picks it. A provider
+    /// that already has a working copy is only being UPDATED: that is attempted when it fits and
+    /// is never an issue, since nothing the user can do is blocked by it.
+    pub async fn prefetch(&self, listener: ProviderListener) -> Vec<(Provider, Shortage)> {
+        let signed_in = (self.usage)();
+        let mut short = Vec::new();
+        let mut selected = Vec::new();
+        let mut needed = 0u64;
+        for policy in registry::PROVIDERS {
+            if !signed_in.contains(&policy.provider) {
+                continue;
+            }
+            let tool = self.target(policy.provider);
+            let working = self.active(policy.provider).executable().exists();
+            let cost = Self::missing_bytes(&tool);
+            if Self::room_for(&tool, needed.saturating_add(cost), false) {
+                needed = needed.saturating_add(cost);
+                selected.push((tool, working));
+            } else if !working {
+                short.push((
+                    tool.artifact.provider,
+                    Shortage::Space(Self::shortfall(&tool, needed.saturating_add(cost))),
+                ));
+            }
+        }
+        let results =
+            futures_util::future::join_all(selected.into_iter().map(|(tool, working)| {
+                let provider = tool.artifact.provider;
+                let each = listener.clone();
+                let listener: Listener = Arc::new(move |progress| each(provider, progress));
+                async move {
+                    (
+                        provider,
+                        working,
+                        self.prepare_selected(tool, listener, false).await,
+                    )
+                }
+            }))
+            .await;
+        for (provider, working, result) in results {
+            if let Err(error) = result {
+                eprintln!("[crystal-native] provider startup preparation deferred: {error}");
+                if working {
+                    continue;
+                }
+                if error.contains("PROVIDER_INSUFFICIENT_SPACE") {
+                    short.push((provider, Shortage::Space(self.space_shortfall(provider))));
+                } else if error.contains("PROVIDER_DOWNLOAD_FAILED") {
+                    short.push((provider, Shortage::Network));
+                }
+            }
+        }
+        short
+    }
+    /// Tests of the background installer (the path update prefetch takes): every provider, as
+    /// an interruptible background preparation, all of them only when they fit.
+    #[cfg(test)]
+    pub(super) async fn prefetch_all_in_background(&self, listener: Listener) {
+        let tools: Vec<_> = registry::PROVIDERS
             .iter()
             .map(|policy| self.target(policy.provider))
             .collect();
-        let tools: Vec<_> = targets
-            .iter()
-            .filter(|tool| !tool.executable().exists())
-            .collect();
         let needed = tools.iter().fold(0u64, |sum, tool| {
-            sum.saturating_add(download::remaining_bytes(
-                &tool.artifact,
-                &tool.partial_path(),
-            ))
-            .saturating_add(tool.artifact.installation_budget())
+            sum.saturating_add(Self::missing_bytes(tool))
         });
-        for tool in &tools {
-            if private_directory(&tool.data).is_err()
-                || private_directory(&tool.cache).is_err()
-                || !tool
-                    .capacity()
-                    .map_or_else(|| storage::admission_bytes(&tool.data, true), Ok)
-                    .is_ok_and(|free| free >= needed.saturating_add(storage::RESERVE_BYTES))
-                || !tool
-                    .capacity()
-                    .map_or_else(|| storage::admission_bytes(&tool.cache, true), Ok)
-                    .is_ok_and(|free| free >= needed.saturating_add(storage::RESERVE_BYTES))
-            {
-                return;
-            }
+        if !tools.iter().all(|tool| Self::room_for(tool, needed, true)) {
+            return;
         }
         for result in futures_util::future::join_all(
-            targets
+            tools
                 .into_iter()
                 .map(|tool| self.prepare_selected(tool, listener.clone(), true)),
         )
         .await
         {
             if let Err(error) = result {
-                eprintln!("[crystal-native] provider startup preparation deferred: {error}");
+                eprintln!("[crystal-native] provider background preparation deferred: {error}");
             }
         }
     }
-    pub(super) async fn startup(&self, listener: Listener) {
+    pub(super) async fn startup(&self, listener: ProviderListener) -> Vec<(Provider, Shortage)> {
         if self.startup_checked.swap(true, Ordering::AcqRel) {
-            return;
+            return Vec::new();
         }
         let current: Vec<_> = registry::PROVIDERS
             .iter()
@@ -372,7 +476,7 @@ impl ProviderTools {
                 eprintln!("[crystal-native] optional provider startup update deferred: {error}");
             }
         }
-        self.prefetch(listener).await;
+        self.prefetch(listener).await
     }
     /// Preparation shares the current installer's disk, retry and verification owner.
     /// Future application catalogs do not change the running application's selection.
@@ -512,6 +616,10 @@ impl ProviderTools {
             }
         });
     }
+    /// Disk admission shared with every other managed download of this app.
+    pub fn admission(&self) -> Arc<admission::Admission> {
+        self.admission.clone()
+    }
     pub fn shutdown(&self) {
         // Registration checks the same lock, so app shutdown also covers a
         // future catalog accepted concurrently with the update installer.
@@ -535,6 +643,7 @@ impl ProviderTools {
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
+            usage: Vec::new,
             minimum_versions: HashMap::new(),
             data: root.join("data"),
             cache: root.join("cache"),

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "version": "24.22.3",
+  "team": "KJPZQMTCQU",
+  "artifacts": [
+    {
+      "architecture": "aarch64",
+      "url": "https://github.com/crystal-inc/crystal-releases/releases/download/node-runtime-24.22.3/crystal-node-24.22.3-darwin-arm64.tar.xz",
+      "download_sha256": "8c3e816624f26b0cc95a1622ea2fd851f827c2f7570814c84ad6db6b235f1ab7",
+      "download_bytes": 26027720,
+      "tree_sha256": "c8846606e20167bc21f6aa89a08dd67757a6b820843a648b6e48b4b812bbeae9",
+      "installed_bytes": 134078973
+    },
+    {
+      "architecture": "x86_64",
+      "url": "https://github.com/crystal-inc/crystal-releases/releases/download/node-runtime-24.22.3/crystal-node-24.22.3-darwin-x64.tar.xz",
+      "download_sha256": "1cbe4049cda368ceb872e42d22b3ce92ee38c9fe30064e8fc08a11001be561e6",
+      "download_bytes": 28493432,
+      "tree_sha256": "242f83c1d5fb52afa9856e3566e79fd3a3500826bfce1ba96ccaf7a82f5b32ef",
+      "installed_bytes": 137960893
+    }
+  ]
+}

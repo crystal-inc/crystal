@@ -1,4 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { Plus } from '@repo/ui-kit/icons';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import {
   AI_NOTICE_ACTION_LABELS,
@@ -38,10 +39,38 @@ export function AiNotices({
     <div className={`flex flex-col gap-2 ${className ?? ''}`}>
       {notices.map((notice) => {
         const handler = notice.action ? handlers[notice.action] : undefined;
+        const id = aiNoticeDomId(scope, notice.id);
+        const text = (
+          <>
+            <TextWithLinks
+              text={notice.message}
+              external={notice.severity === 'error'}
+            />
+            {notice.detail ? (
+              <span className='block text-[12px] font-normal leading-4 text-[var(--foreground-muted)]'>
+                {notice.detail}
+              </span>
+            ) : null}
+          </>
+        );
+        // A notice that IS its action (setting something up) is one target, like a quick action.
+        if (notice.action === 'set-up-agents' && handler)
+          return (
+            <InlineNotice
+              key={notice.id}
+              id={id}
+              severity={notice.severity}
+              live='off'
+              icon={Plus}
+              onClick={handler}
+            >
+              {text}
+            </InlineNotice>
+          );
         return (
-          <InlineNotice appearance='surface'
+          <InlineNotice
             key={notice.id}
-            id={aiNoticeDomId(scope, notice.id)}
+            id={id}
             severity={notice.severity}
             action={
               notice.action && handler
@@ -52,10 +81,7 @@ export function AiNotices({
                 : undefined
             }
           >
-            <TextWithLinks
-              text={notice.message}
-              external={notice.severity === 'error'}
-            />
+            {text}
           </InlineNotice>
         );
       })}

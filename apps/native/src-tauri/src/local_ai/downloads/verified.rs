@@ -88,14 +88,14 @@ fn fingerprint(root: &Path) -> Option<Vec<Identity>> {
 }
 
 #[derive(Default)]
-pub(super) struct VerifiedInstallations {
+pub struct VerifiedInstallations {
     verdicts: Mutex<HashMap<PathBuf, (String, Vec<Identity>)>>,
 }
 
 impl VerifiedInstallations {
     /// Runs `verify` unless the installation rooted at `root` (holding `executable`, verified for
     /// the artifact `identity`) already passed it and has not changed since.
-    pub(super) fn check(
+    pub fn check(
         &self,
         executable: &Path,
         root: &Path,

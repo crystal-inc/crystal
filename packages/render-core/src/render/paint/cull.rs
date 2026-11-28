@@ -22,9 +22,9 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 // or thick stroke is NOT skipped — its painted extent is what counts, not the
 // bare transform box.
 //
-// THRESHOLD: 1.0 device pixel — the standard "smaller than a pixel" cut. A node
-// whose largest painted dimension is below one device pixel paints, at most, a
-// fraction of a single pixel and is dropped.
+// THRESHOLD: 1.0 device pixel — the standard "smaller than a pixel" cut — and a
+// quarter pixel for line art, whose sub-pixel parts (an icon's strokes, dots and
+// details) together still form a visible picture.
 //
 // LEAF-ONLY (containment safety — the load-bearing correctness argument): the
 // skip fires ONLY for a node with NO children. Under the D10 transform model a
@@ -42,9 +42,32 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 // prune), so a skipped leaf is never visited → `paint_walk_nodes` drops too.
 //
 // NORMAL ZOOM: at scale ≥ 0.5× (and dpr ≥ 1) a node must be < ~2 world px to be
-// sub-pixel — far below any real content size, so the skip never fires at normal
-// working zoom and the goldens (rendered at scale 1) stay byte-identical.
+// sub-pixel (line art < ~0.5 world px) — far below any real content size, so the
+// skip rarely fires at normal working zoom.
 const SUB_PX_THRESHOLD: f32 = 1.0;
+
+// Line art (paths, lines, arrows) is drawn from many small strokes and contours
+// that read together as one picture, so a quarter-pixel part still shows.
+const LINE_ART_SUB_PX_THRESHOLD: f32 = 0.25;
+
+#[cfg(test)]
+thread_local! {
+    /// Measurement-only override of `SUB_PX_THRESHOLD` (0 disables the skip).
+    pub(crate) static SUB_PX_THRESHOLD_OVERRIDE: std::cell::Cell<Option<f32>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[inline]
+fn sub_px_threshold(kind: &Kind) -> f32 {
+    #[cfg(test)]
+    if let Some(value) = SUB_PX_THRESHOLD_OVERRIDE.with(std::cell::Cell::get) {
+        return value;
+    }
+    match kind {
+        Kind::Path | Kind::Line | Kind::Arrow => LINE_ART_SUB_PX_THRESHOLD,
+        _ => SUB_PX_THRESHOLD,
+    }
+}
 
 /// Whether `s` is a LEAF (no children) whose painted device footprint is below
 /// one device pixel at the given world→device `factor` — the 8c.2 sub-pixel skip
@@ -60,14 +83,15 @@ pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, m
     }
     // Both the live body and the variant root are contained by the full
     // painted footprint. A visible-sized box already rules out subpixel culling.
+    let threshold = sub_px_threshold(&s.kind);
     let (w, h) = modifiers.effective_size(s);
     let size = w.max(h);
-    if size * factor >= SUB_PX_THRESHOLD {
+    if size * factor >= threshold {
         return false;
     }
     if let Some(variant) = s.instance_variant.filter(|_| matches!(s.kind, Kind::Instance)).and_then(|id| pool.get(id)) {
         let (w, h) = modifiers.effective_size(variant);
-        if w.max(h) * factor >= SUB_PX_THRESHOLD {
+        if w.max(h) * factor >= threshold {
             return false;
         }
     }
@@ -75,7 +99,7 @@ pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, m
     // variant casts a large shadow is not a sub-pixel leaf.
     let reach = crate::render::instances::subtree_painted_outset(pool, s, modifiers, layouts);
     let painted = size + 2.0 * reach;
-    painted * factor < SUB_PX_THRESHOLD
+    painted * factor < threshold
 }
 
 // ── Gradient perceptibility (per-EFFECT device-size LOD) ─────────────────────
