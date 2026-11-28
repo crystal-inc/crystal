@@ -59,7 +59,6 @@ export function AiNotices({
             <InlineNotice
               key={notice.id}
               id={id}
-              appearance='tile'
               severity={notice.severity}
               live='off'
               icon={Plus}
@@ -70,7 +69,6 @@ export function AiNotices({
           );
         return (
           <InlineNotice
-            appearance='tile'
             key={notice.id}
             id={id}
             severity={notice.severity}
