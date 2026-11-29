@@ -11,8 +11,9 @@
 //! verified in full — its pinned tree digest and Crystal's signature on `bin/node` — before its
 //! first launch and again whenever any of its files changes.
 //!
-//! A tree no app uses any more is removed once per app run, after this app's runtime is ready
-//! (see `cleanup` for when a tree counts as unused).
+//! Trees of other versions are removed whenever this app hands out its verified runtime, by the
+//! rules of its kind: the production app at once, development apps after a window of disuse
+//! (see `cleanup`).
 mod catalog;
 mod cleanup;
 mod install;
@@ -20,7 +21,9 @@ mod install;
 use crate::local_ai::downloads::{
     admission::Admission,
     disk::{io_error, private_directory, require_space, Staging},
-    locks, transfer,
+    locks,
+    retention::{AppKind, Running},
+    transfer,
     verified::VerifiedInstallations,
     Progress,
 };
@@ -52,8 +55,8 @@ struct Inner {
     follower: Mutex<Option<Arc<dyn Fn(Progress) + Send + Sync>>>,
     active: Mutex<Option<Arc<transfer::Stop>>>,
     stopped: std::sync::atomic::AtomicBool,
-    /// Old trees are swept once per app run.
-    swept: std::sync::atomic::AtomicBool,
+    /// The production app and development apps keep other versions differently (`cleanup`).
+    kind: AppKind,
     verified: VerifiedInstallations,
     /// The Developer ID team `bin/node` must be signed by; `None` only in tests.
     team: Option<String>,
@@ -69,7 +72,7 @@ struct Inner {
 pub struct NodeRuntime(Arc<Inner>);
 
 impl NodeRuntime {
-    pub fn new(data: PathBuf, cache: PathBuf, admission: Arc<Admission>) -> Self {
+    pub fn new(data: PathBuf, cache: PathBuf, admission: Arc<Admission>, kind: AppKind) -> Self {
         #[allow(unused_mut)]
         let mut runtime = catalog::current();
         #[allow(unused_mut)]
@@ -99,7 +102,7 @@ impl NodeRuntime {
             follower: Mutex::new(None),
             active: Mutex::new(None),
             stopped: Default::default(),
-            swept: Default::default(),
+            kind,
             verified: Default::default(),
             team,
             official_source,
@@ -111,7 +114,12 @@ impl NodeRuntime {
 
     #[cfg(test)]
     pub fn installed_at(node: PathBuf) -> Self {
-        let runtime = Self::new(PathBuf::new(), PathBuf::new(), Default::default());
+        let runtime = Self::new(
+            PathBuf::new(),
+            PathBuf::new(),
+            Default::default(),
+            AppKind::Development,
+        );
         let mut inner = Arc::try_unwrap(runtime.0).ok().expect("unshared");
         inner.installed = Some(node);
         Self(Arc::new(inner))
@@ -152,33 +160,29 @@ impl NodeRuntime {
         Ok(node)
     }
 
-    /// Stamp the runtime as used and, once per app run, remove trees no app uses any more. Off
-    /// the caller's path: a helper launch never waits for it, and a failure only keeps old trees.
+    /// Stamp the runtime as used and remove the trees this app's kind no longer keeps, whenever
+    /// the runtime is handed out: a tree a helper still ran from last time goes on a later launch.
+    /// Off the caller's path: a helper launch never waits for it, and a failure only keeps trees.
     fn sweep(&self) {
-        use std::sync::atomic::Ordering;
         let runtime = self.clone();
-        let first = !self.0.swept.swap(true, Ordering::AcqRel);
         tauri::async_runtime::spawn_blocking(move || {
             let inner = &runtime.0;
             let (version, architecture) =
                 (&inner.runtime.version, &inner.runtime.artifact.architecture);
-            if let Err(error) = cleanup::mark_used(&inner.data, version, architecture) {
+            if let Err(error) = cleanup::mark_used(&inner.data, inner.kind, version, architecture) {
                 eprintln!("[crystal-native] node runtime could not record use: {error}");
             }
-            if !first {
-                return;
-            }
-            let result =
-                crate::local_ai::downloads::processes::running_executables().and_then(|running| {
-                    cleanup::remove_unused(
-                        &inner.data,
-                        &inner.cache,
-                        (version, architecture),
-                        &runtime.archive(),
-                        &running,
-                        std::time::SystemTime::now(),
-                    )
-                });
+            let result = Running::now().and_then(|running| {
+                cleanup::remove_unused(
+                    &inner.data,
+                    &inner.cache,
+                    inner.kind,
+                    (version, architecture),
+                    &runtime.archive(),
+                    &running,
+                    std::time::SystemTime::now(),
+                )
+            });
             match result {
                 Ok(removed) if !removed.is_empty() => {
                     eprintln!("[crystal-native] node runtime removed unused {removed:?}")

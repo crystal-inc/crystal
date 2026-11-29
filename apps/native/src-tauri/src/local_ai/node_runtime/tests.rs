@@ -53,7 +53,7 @@ fn runtime_for(
         follower: std::sync::Mutex::new(None),
         active: Mutex::new(None),
         stopped: Default::default(),
-        swept: Default::default(),
+        kind: AppKind::Development,
         verified: Default::default(),
         team: None,
         official_source: false,
@@ -211,7 +211,7 @@ fn installs_the_catalog_runtime_with_its_signature_verified() {
         follower: std::sync::Mutex::new(None),
         active: Mutex::new(None),
         stopped: Default::default(),
-        swept: Default::default(),
+        kind: AppKind::Development,
         verified: Default::default(),
         team,
         official_source: false,
@@ -245,14 +245,15 @@ fn installs_the_catalog_runtime_with_its_signature_verified() {
 
 mod sweeping {
     use super::super::cleanup::{mark_used, remove_unused, RETENTION};
+    use crate::local_ai::downloads::retention::{AppKind, Running};
     use std::{
-        collections::HashSet,
         fs,
         path::{Path, PathBuf},
         time::{Duration, SystemTime},
     };
 
     const ARCH: &str = "aarch64";
+    use AppKind::{Development, Release};
 
     fn tree(data: &Path, version: &str) -> PathBuf {
         let root = data.join(version).join(ARCH);
@@ -265,38 +266,68 @@ mod sweeping {
         SystemTime::now() + RETENTION + Duration::from_secs(60)
     }
 
+    fn nothing() -> Running {
+        Running::of([])
+    }
+
     fn sweep(
         data: &Path,
         cache: &Path,
-        running: &HashSet<PathBuf>,
+        kind: AppKind,
+        running: &Running,
         now: SystemTime,
     ) -> Vec<PathBuf> {
         let current = cache.join("current");
-        remove_unused(data, cache, ("24.2.0", ARCH), &current, running, now).unwrap()
+        remove_unused(data, cache, kind, ("24.2.0", ARCH), &current, running, now).unwrap()
     }
 
     #[test]
-    fn removes_an_old_version_nobody_used_for_the_window_and_keeps_the_current_one() {
+    fn the_production_app_removes_other_versions_as_soon_as_its_own_is_ready() {
         let root = tempfile::tempdir().unwrap();
         let (data, cache) = (root.path().join("data"), root.path().join("cache"));
         let old = tree(&data, "24.1.0");
         let current = tree(&data, "24.2.0");
-        mark_used(&data, "24.1.0", ARCH).unwrap();
-        mark_used(&data, "24.2.0", ARCH).unwrap();
-        // Within the window: another app may still use it.
-        assert!(sweep(&data, &cache, &HashSet::new(), SystemTime::now()).is_empty());
-        assert!(old.exists());
-        assert_eq!(sweep(&data, &cache, &HashSet::new(), later()), vec![old]);
+        // The previous release used the old version a moment ago.
+        mark_used(&data, Release, "24.1.0", ARCH).unwrap();
+        mark_used(&data, Release, "24.2.0", ARCH).unwrap();
+        let removed = sweep(&data, &cache, Release, &nothing(), SystemTime::now());
+        assert_eq!(removed, vec![old]);
         assert!(
             !data.join("24.1.0").exists(),
             "emptied version directory removed"
         );
-        assert!(!data.join(".used/24.1.0-aarch64").exists());
+        assert!(!data.join(".used/release/24.1.0-aarch64").exists());
         assert!(
             current.join("bin/node").is_file(),
             "the current runtime always stays"
         );
-        assert!(data.join(".used/24.2.0-aarch64").exists());
+    }
+
+    #[test]
+    fn the_production_app_keeps_what_a_dev_slot_used_recently() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let dev = tree(&data, "24.1.0");
+        mark_used(&data, Development, "24.1.0", ARCH).unwrap();
+        assert!(sweep(&data, &cache, Release, &nothing(), SystemTime::now()).is_empty());
+        assert_eq!(
+            sweep(&data, &cache, Release, &nothing(), later()),
+            vec![dev]
+        );
+    }
+
+    #[test]
+    fn a_dev_app_keeps_every_version_any_app_used_within_the_window() {
+        let root = tempfile::tempdir().unwrap();
+        let (data, cache) = (root.path().join("data"), root.path().join("cache"));
+        let release = tree(&data, "24.0.0");
+        let dev = tree(&data, "24.1.0");
+        mark_used(&data, Release, "24.0.0", ARCH).unwrap();
+        mark_used(&data, Development, "24.1.0", ARCH).unwrap();
+        assert!(sweep(&data, &cache, Development, &nothing(), SystemTime::now()).is_empty());
+        let mut removed = sweep(&data, &cache, Development, &nothing(), later());
+        removed.sort();
+        assert_eq!(removed, vec![release, dev]);
     }
 
     #[test]
@@ -304,7 +335,7 @@ mod sweeping {
         let root = tempfile::tempdir().unwrap();
         let (data, cache) = (root.path().join("data"), root.path().join("cache"));
         let old = tree(&data, "24.1.0");
-        let removed = sweep(&data, &cache, &HashSet::new(), SystemTime::now());
+        let removed = sweep(&data, &cache, Development, &nothing(), SystemTime::now());
         assert_eq!(removed, vec![old]);
     }
 
@@ -313,15 +344,17 @@ mod sweeping {
         let root = tempfile::tempdir().unwrap();
         let (data, cache) = (root.path().join("data"), root.path().join("cache"));
         let old = tree(&data, "24.1.0");
-        let running = HashSet::from([fs::canonicalize(old.join("bin/node")).unwrap()]);
-        assert!(sweep(&data, &cache, &running, later()).is_empty());
+        let running = Running::of([fs::canonicalize(old.join("bin/node")).unwrap()]);
+        for kind in [Release, Development] {
+            assert!(sweep(&data, &cache, kind, &running, later()).is_empty());
+        }
         assert!(old.join("bin/node").is_file());
     }
 
-    /// The real process inventory: a live process started from the tree keeps it.
+    /// The real process inventory: a live process started from the tree keeps it, and the next
+    /// sweep after it exited removes it.
     #[test]
     fn a_live_process_keeps_its_tree_until_it_exits() {
-        use crate::local_ai::downloads::processes::running_executables;
         let root = tempfile::tempdir().unwrap();
         let (data, cache) = (root.path().join("data"), root.path().join("cache"));
         let old = tree(&data, "24.1.0");
@@ -330,12 +363,24 @@ mod sweeping {
             .arg("30")
             .spawn()
             .unwrap();
-        let removed = sweep(&data, &cache, &running_executables().unwrap(), later());
+        let removed = sweep(
+            &data,
+            &cache,
+            Release,
+            &Running::now().unwrap(),
+            SystemTime::now(),
+        );
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(removed.is_empty());
         assert!(old.join("bin/node").is_file());
-        let removed = sweep(&data, &cache, &running_executables().unwrap(), later());
+        let removed = sweep(
+            &data,
+            &cache,
+            Release,
+            &Running::now().unwrap(),
+            SystemTime::now(),
+        );
         assert_eq!(removed, vec![old]);
     }
 
@@ -349,7 +394,7 @@ mod sweeping {
                 .unwrap()
                 .unwrap();
         // `flock` locks belong to the open file, so a second open in this process contends too.
-        assert!(sweep(&data, &cache, &HashSet::new(), later()).is_empty());
+        assert!(sweep(&data, &cache, Release, &nothing(), later()).is_empty());
         assert!(old.exists());
     }
 
@@ -362,21 +407,26 @@ mod sweeping {
         fs::create_dir_all(&data).unwrap();
         std::os::unix::fs::symlink(&outside, data.join("24.0.0")).unwrap();
         fs::create_dir_all(data.join("24.1.0/.staging-1")).unwrap();
-        assert!(sweep(&data, &cache, &HashSet::new(), later()).is_empty());
+        assert!(sweep(&data, &cache, Release, &nothing(), later()).is_empty());
         assert!(outside.join(ARCH).exists());
         assert!(data.join("24.1.0/.staging-1").exists());
     }
 
     #[test]
-    fn drops_only_stale_downloads_that_are_not_the_current_one() {
+    fn drops_only_abandoned_downloads_that_are_not_the_current_one() {
         let root = tempfile::tempdir().unwrap();
         let (data, cache) = (root.path().join("data"), root.path().join("cache"));
         fs::create_dir_all(&cache).unwrap();
         for name in ["current", "current.json", "aarch64-old", "aarch64-old.json"] {
             fs::write(cache.join(name), b"partial").unwrap();
         }
-        assert!(sweep(&data, &cache, &HashSet::new(), SystemTime::now()).is_empty());
-        let mut removed = sweep(&data, &cache, &HashSet::new(), later());
+        let now = SystemTime::now();
+        // Being written: kept by either kind.
+        assert!(sweep(&data, &cache, Release, &nothing(), now).is_empty());
+        // Idle for two hours: the production app drops it, a dev app keeps it for the window.
+        let idle = now + Duration::from_secs(2 * 60 * 60);
+        assert!(sweep(&data, &cache, Development, &nothing(), idle).is_empty());
+        let mut removed = sweep(&data, &cache, Release, &nothing(), idle);
         removed.sort();
         let expected = vec![cache.join("aarch64-old"), cache.join("aarch64-old.json")];
         assert_eq!(removed, expected);
