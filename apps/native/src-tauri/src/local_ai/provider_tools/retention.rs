@@ -4,7 +4,7 @@ use super::{
     shared_store,
     storage::validate_owned_ancestors,
 };
-use crate::local_ai::downloads::{disk::io_error, processes::running_executables};
+use crate::local_ai::downloads::{disk::io_error, retention::Running};
 use std::{
     collections::HashSet,
     fs,
@@ -178,14 +178,12 @@ pub fn cleanup(data: &Path, cache: &Path, in_flight: &[Artifact]) -> Result<(), 
         .chain(&state.future)
         .chain(in_flight)
         .collect();
-    let active = running_executables()?;
+    let running = Running::now()?;
     let mut protected_slots: HashSet<_> = protected.iter().filter_map(|a| slot(data, a)).collect();
     for provider in [Provider::Codex, Provider::Claude] {
         for version in children(&data.join(provider.id())) {
             for directory in children(&version) {
-                if fs::canonicalize(&directory)
-                    .is_ok_and(|real| active.iter().any(|p| p.starts_with(&real)))
-                {
+                if running.runs_from(&directory) {
                     protected_slots.insert(directory);
                 }
             }

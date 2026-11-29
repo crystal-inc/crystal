@@ -1,24 +1,34 @@
-//! Removing runtime trees no Crystal app on this Mac still uses.
+//! Removing runtime trees no Crystal app on this Mac needs any more.
 //!
-//! The store is shared by every Crystal app of the user — releases, dev slots, a rolled-back
-//! install — and each may pin another version. So a tree goes only when all of these hold: it is
-//! not the runtime this app runs, no app used it for `RETENTION` (each app stamps the tree it uses
-//! whenever it hands a helper the runtime, `mark_used`), nothing is running from it, and nobody is
-//! installing it (its install lock is free; we hold it while removing). Two apps pinning
-//! different versions therefore both keep theirs, and an app returning after the window
-//! re-downloads its runtime instead of finding a half-removed one.
+//! The store is shared by every Crystal app of the user, and each may pin another version. A tree
+//! is never removed while it is the runtime this app runs, while anything runs from it, or while
+//! someone installs it (its install lock is held; we hold it while removing). Beyond that, the
+//! app's kind decides (`downloads::retention::AppKind`):
+//!
+//! - **Release**: once its own runtime is verified, every other version goes — at the next helper
+//!   launch at the latest when a process still ran from it. An older release returning later
+//!   downloads its runtime again.
+//! - **Development** (dev slots, E2E builds): a tree goes only after no app used it for
+//!   `RETENTION`, because several such apps on one Mac pin different versions and would otherwise
+//!   remove each other's runtime on every start.
+//!
+//! Each app stamps the version it uses whenever it hands a helper the runtime (`mark_used`), per
+//! kind; a release also keeps what a development app used within the window, so a developer's
+//! production app never takes a dev slot's runtime away.
 use crate::local_ai::downloads::{
     disk::{io_error, private_directory},
     locks,
+    retention::{modified_within, AppKind, Running},
 };
 use std::{
-    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
 
 pub const RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// A partial download untouched this long is no longer being written.
+const ABANDONED_DOWNLOAD: Duration = Duration::from_secs(60 * 60);
 const USED: &str = ".used";
 
 /// Version and architecture names as the catalog writes them; anything else in the store
@@ -45,40 +55,61 @@ fn directories(path: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-fn stamp(data: &Path, version: &str, architecture: &str) -> PathBuf {
-    data.join(USED).join(format!("{version}-{architecture}"))
+fn stamp(data: &Path, kind: AppKind, version: &str, architecture: &str) -> PathBuf {
+    let directory = data.join(USED);
+    let directory = match kind {
+        AppKind::Release => directory.join("release"),
+        AppKind::Development => directory,
+    };
+    directory.join(format!("{version}-{architecture}"))
 }
 
-/// Record that this app uses `version`/`architecture` now. Kept outside the tree, whose every
-/// file is covered by its pinned digest.
-pub fn mark_used(data: &Path, version: &str, architecture: &str) -> Result<(), String> {
+/// Record that an app of `kind` uses `version`/`architecture` now. Kept outside the tree, whose
+/// every file is covered by its pinned digest.
+pub fn mark_used(
+    data: &Path,
+    kind: AppKind,
+    version: &str,
+    architecture: &str,
+) -> Result<(), String> {
+    let path = stamp(data, kind, version, architecture);
     private_directory(&data.join(USED))?;
-    let file = fs::File::create(stamp(data, version, architecture)).map_err(io_error)?;
+    private_directory(path.parent().unwrap_or(data))?;
+    let file = fs::File::create(path).map_err(io_error)?;
     file.set_modified(SystemTime::now()).map_err(io_error)
 }
 
-fn recently_used(data: &Path, version: &str, architecture: &str, now: SystemTime) -> bool {
-    fs::metadata(stamp(data, version, architecture))
-        .and_then(|m| m.modified())
-        // A stamp from the future (a clock set back) counts as recent.
-        .is_ok_and(|used| now.duration_since(used).map_or(true, |age| age < RETENTION))
+/// Whether the sweep of an app of `kind` keeps a version for its recent use.
+fn kept_for_use(
+    data: &Path,
+    kind: AppKind,
+    version: &str,
+    architecture: &str,
+    now: SystemTime,
+) -> bool {
+    let recent = |by| modified_within(&stamp(data, by, version, architecture), now, RETENTION);
+    match kind {
+        AppKind::Release => recent(AppKind::Development),
+        AppKind::Development => recent(AppKind::Development) || recent(AppKind::Release),
+    }
 }
 
-/// Remove unused trees other than `current`, and partial downloads nobody resumed for the
-/// window. Returns what went.
+/// Remove trees other than `current` that the policy of `kind` no longer keeps, and partial
+/// downloads of other versions nobody is writing. Returns what went.
 pub fn remove_unused(
     data: &Path,
     cache: &Path,
+    kind: AppKind,
     current: (&str, &str),
     current_archive: &Path,
-    running: &HashSet<PathBuf>,
+    running: &Running,
     now: SystemTime,
 ) -> Result<Vec<PathBuf>, String> {
     let mut removed = Vec::new();
     for (version, version_directory) in directories(data) {
         for (architecture, tree) in directories(&version_directory) {
             if (version.as_str(), architecture.as_str()) == current
-                || recently_used(data, &version, &architecture, now)
+                || kept_for_use(data, kind, &version, &architecture, now)
             {
                 continue;
             }
@@ -87,22 +118,22 @@ pub fn remove_unused(
             let Some(_lock) = locks::lock(data, &lock, libc::LOCK_EX | libc::LOCK_NB)? else {
                 continue;
             };
-            let Ok(real) = fs::canonicalize(&tree) else {
-                continue;
-            };
-            if running
-                .iter()
-                .any(|executable| executable.starts_with(&real))
-            {
+            if running.runs_from(&tree) {
                 continue;
             }
             fs::remove_dir_all(&tree).map_err(io_error)?;
-            let _ = fs::remove_file(stamp(data, &version, &architecture));
+            for by in [AppKind::Release, AppKind::Development] {
+                let _ = fs::remove_file(stamp(data, by, &version, &architecture));
+            }
             removed.push(tree);
         }
         // Only an emptied version directory goes (another architecture or a staging keeps it).
         let _ = fs::remove_dir(&version_directory);
     }
+    let abandoned = match kind {
+        AppKind::Release => ABANDONED_DOWNLOAD,
+        AppKind::Development => RETENTION,
+    };
     for entry in fs::read_dir(cache)
         .into_iter()
         .flatten()
@@ -110,11 +141,8 @@ pub fn remove_unused(
     {
         let path = entry.path();
         let ours = path == current_archive || path == current_archive.with_extension("json");
-        let stale = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age >= RETENTION));
-        if !ours && stale && entry.file_type().is_ok_and(|t| t.is_file()) {
+        let written = modified_within(&path, now, abandoned);
+        if !ours && !written && entry.file_type().is_ok_and(|t| t.is_file()) {
             fs::remove_file(&path).map_err(io_error)?;
             removed.push(path);
         }

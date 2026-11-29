@@ -488,6 +488,7 @@ pub fn run() {
                     node_data,
                     node_cache,
                     provider_tools.admission(),
+                    local_ai::downloads::retention::AppKind::of(&app.config().identifier),
                 );
                 app.manage(node_runtime.clone());
                 app.manage(local_ai::setup::SetupIssues::default());
