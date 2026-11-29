@@ -20,6 +20,7 @@ import {
   officialArchiveDigest,
   parseNodeRuntimeCatalog,
   readNodeRuntimeCatalog,
+  readNodeRuntimeVersion,
   treeDigest,
 } from '../scripts/build/nodeRuntime';
 
@@ -68,8 +69,10 @@ it('computes the tree digest the app pins (node_runtime/install.rs pins the same
   }
 });
 
-it('pins a published runtime release, for both architectures', async () => {
+it('pins the published runtime of the one Node version, for both architectures', async () => {
   const catalog = await readNodeRuntimeCatalog();
+  // `node_runtime/version` is the source; the catalog is what `sync` wrote for it.
+  expect(catalog.version).toBe(await readNodeRuntimeVersion());
   expect(catalog.team).toBe('KJPZQMTCQU');
   expect(
     catalog.artifacts.map((artifact) => artifact.architecture).sort(),
