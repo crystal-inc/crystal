@@ -9,19 +9,20 @@
  * `get-task-allow`, disabled library validation and DYLD variables, which would
  * let any process of the user attach to a helper holding device keys.
  *
- * Updating Node is one number: run the "Node runtime" workflow of
- * crystal-inc/crystal-releases with the version. It builds and signs both
- * architectures with this script, publishes them as release
- * `node-runtime-<version>` together with the catalog that pins them, and never
- * replaces a published release. Then, here:
+ * The Node version has one source: `src-tauri/src/local_ai/node_runtime/version`.
+ * To update Node, change that line on a branch and run the "Build Node runtime"
+ * workflow of crystal-inc/crystal-releases on that branch. It reads the version
+ * from the file, builds and signs both architectures with this script and
+ * publishes them as release `node-runtime-<version>` together with the catalog
+ * that pins them; a published release is never replaced. Then, on the branch:
  *
- *   pnpm --filter native node-runtime sync --version 24.23.0
+ *   pnpm --filter native node-runtime sync
  *
- * copies that catalog into `src-tauri/src/local_ai/node_runtime/catalog.json`
- * and verifies the published runtime for this Mac's architecture. Entries are
- * never written by hand, so the app never pins an unpublished runtime.
+ * verifies the published runtime (both architectures) and writes its catalog to
+ * `node_runtime/catalog.json`. Catalog entries are never written by hand, so the
+ * app never pins an unpublished runtime.
  *
- *   node-runtime build --version <v> --arch arm64|x64 --identity "Developer ID Application: …"
+ *   node-runtime build --arch arm64|x64 --identity "Developer ID Application: …"
  *   node-runtime verify --arch arm64|x64
  *
  * `build` is what the workflow runs; `verify` checks the pinned runtime and runs
@@ -54,6 +55,10 @@ const nativeRoot = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const catalogPath = join(
   nativeRoot,
   'src-tauri/src/local_ai/node_runtime/catalog.json',
+);
+const versionPath = join(
+  nativeRoot,
+  'src-tauri/src/local_ai/node_runtime/version',
 );
 
 export const RELEASES =
@@ -149,6 +154,13 @@ export function officialArchiveDigest(shasums: string, file: string): string {
     if (match?.[1] && match[2] === file) return match[1];
   }
   throw new Error(`NODE_RUNTIME_OFFICIAL_ARCHIVE_MISSING ${file}`);
+}
+
+/** The Node version the app runs on: the one line of `node_runtime/version`. */
+export async function readNodeRuntimeVersion(): Promise<string> {
+  const version = (await readFile(versionPath, 'utf8')).trim();
+  if (!VERSION.test(version)) throw new Error('NODE_RUNTIME_VERSION_INVALID');
+  return version;
 }
 
 async function fetchText(url: string): Promise<string> {
@@ -368,14 +380,13 @@ export async function readNodeRuntimeCatalog(): Promise<NodeRuntimeCatalog> {
 }
 
 /**
- * Pin the runtime the workflow published for `version`: its catalog as built.
+ * Pin the runtime the workflow published for `node_runtime/version`: its catalog
+ * as built.
  * Both architectures are verified before the app's catalog changes; only this
  * Mac's own architecture can also be run.
  */
-export async function syncNodeRuntimeCatalog(
-  version: string,
-): Promise<NodeRuntimeCatalog> {
-  if (!VERSION.test(version)) throw new Error('NODE_RUNTIME_VERSION_INVALID');
+export async function syncNodeRuntimeCatalog(): Promise<NodeRuntimeCatalog> {
+  const version = await readNodeRuntimeVersion();
   const catalog = parseNodeRuntimeCatalog(
     JSON.parse(
       await fetchText(`${RELEASES}/${releaseTag(version)}/catalog.json`),
@@ -453,31 +464,32 @@ if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
     return index >= 0 ? rest[index + 1] : undefined;
   };
   const arch = option('arch') ?? process.arch;
-  const version = option('version') ?? '';
   const identity = option('identity') ?? '';
   const work =
     arch !== 'arm64' && arch !== 'x64'
       ? Promise.reject(new Error('NODE_RUNTIME_ARCH_INVALID'))
       : command === 'build'
         ? identity.startsWith('Developer ID Application:')
-          ? buildNodeRuntime({
-              version,
-              arch,
-              identity,
-              outputDirectory: resolve(option('out') ?? 'node-runtime'),
-            }).then((artifact) =>
-              console.log(JSON.stringify(artifact, null, 2)),
+          ? readNodeRuntimeVersion().then((version) =>
+              buildNodeRuntime({
+                version,
+                arch,
+                identity,
+                outputDirectory: resolve(option('out') ?? 'node-runtime'),
+              }).then((artifact) =>
+                console.log(JSON.stringify(artifact, null, 2)),
+              ),
             )
           : Promise.reject(new Error('NODE_RUNTIME_IDENTITY_INVALID'))
         : command === 'verify'
           ? verifyPublishedNodeRuntime(arch)
           : command === 'sync'
-            ? syncNodeRuntimeCatalog(version).then((catalog) =>
+            ? syncNodeRuntimeCatalog().then((catalog) =>
                 console.log(`Pinned Node ${catalog.version}.`),
               )
             : Promise.reject(
                 new Error(
-                  'usage: node-runtime build|verify|sync [--version <v>] [--arch arm64|x64]',
+                  'usage: node-runtime build|verify|sync [--arch arm64|x64]',
                 ),
               );
   work.catch((error: unknown) => {
