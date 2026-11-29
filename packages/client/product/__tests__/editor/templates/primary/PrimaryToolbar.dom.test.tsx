@@ -544,7 +544,7 @@ describe('PrimaryToolbar', () => {
     const handOption = menu.querySelector<HTMLButtonElement>(
       '[aria-label="Hand"]',
     );
-    expect(moveOption?.classList.contains('rounded-[12px]')).toBe(true);
+    expect(moveOption?.classList.contains('rounded-[6px]')).toBe(true);
 
     // Picking a sub-tool REPLACES the group's choice rather than adding to it,
     // and that is what `menuitemradio` promises a screen reader. Which one is
