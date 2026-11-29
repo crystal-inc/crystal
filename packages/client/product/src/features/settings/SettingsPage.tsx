@@ -45,7 +45,6 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
       <div className='flex flex-col gap-8' data-settings-section='profile'>
         {cloud ? <ProfileScreen /> : null}
         {cloud ? <AccountSettings /> : <LocalAccountSettings />}
-        <AnalyticsPrivacySettings />
       </div>
       {agents ? (
         <div data-settings-section='agents'>
@@ -54,6 +53,9 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
       ) : null}
       <div data-settings-section='appearance'>
         <AppearanceSettings />
+      </div>
+      <div>
+        <AnalyticsPrivacySettings />
       </div>
       <div>{cloud ? <AccountDangerZone /> : <LocalAccountDangerZone />}</div>
     </SettingsColumn>

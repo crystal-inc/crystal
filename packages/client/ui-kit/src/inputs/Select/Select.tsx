@@ -17,6 +17,7 @@ import { OverflowFadeText } from '../../layout/OverflowFadeText';
 import { FloatingContainer } from '../../containers/FloatingContainer';
 import { menuItemClassName } from '../../overlays/menuItemClassName';
 import {
+  MENU_ROW_RADIUS_CLASS_NAME,
   MENU_SURFACE_PADDING_CLASS_NAME,
   MENU_SURFACE_RADIUS,
 } from '../../overlays/menuSurfaceMetrics';
@@ -364,9 +365,10 @@ export function Select(props: SelectProps): JSX.Element {
                     )
                   : cn(
                       'flex w-full items-center gap-1.5 pr-2 text-left outline-none transition-colors',
+                      MENU_ROW_RADIUS_CLASS_NAME,
                       menuSurface === 'floating'
-                        ? 'min-h-8 rounded-lg py-1.5 text-section-label font-medium text-app-inverted-foreground hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30'
-                        : 'h-7 rounded-[5px] text-label',
+                        ? 'min-h-8 py-1.5 text-section-label font-medium text-app-inverted-foreground hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30'
+                        : 'h-7 text-label',
                       menuSurface === 'floating'
                         ? isSelected || active
                           ? 'bg-app-inverted-foreground/10'
