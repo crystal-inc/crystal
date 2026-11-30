@@ -533,10 +533,6 @@ export function chainStateHash(previous: string, updateHash: string): string {
   return `sha256:${sha256(`${previous}\0${updateHash}`)}`;
 }
 
-function advanceStateHash(previous: string, update: Uint8Array): string {
-  return chainStateHash(previous, hashUpdate(update));
-}
-
 /** Only the cached replay diff: a state vector alone cannot prove known deletions. */
 function hasUpdateContent(
   update: Uint8Array,
@@ -1229,7 +1225,9 @@ export function createWorkspaceRealtimeClient(
       throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
     }
     if (frame.serverSeq !== head.serverSequence + 1) return 'gap';
-    if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
+    // Hashed once: the chain and the replay identity read the same digest.
+    const updateHash = hashUpdate(update);
+    if (chainStateHash(head.stateHash, updateHash) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     const commit = {
@@ -1242,7 +1240,7 @@ export function createWorkspaceRealtimeClient(
       applyCanonicalUpdate(update, author);
       seenUpdates.set(frame.updateId, {
         serverSequence: frame.serverSeq,
-        updateHash: hashUpdate(update),
+        updateHash,
         stateHash: frame.stateHash,
       });
       publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
