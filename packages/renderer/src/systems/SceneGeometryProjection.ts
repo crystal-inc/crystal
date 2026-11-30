@@ -509,6 +509,16 @@ interface SettledPage {
   >;
 }
 
+/** A flow child of a Flex container: its place is that container's output, not its input. */
+function placedInFlexFlow(read: GeometryReadView, id: string): boolean {
+  const parentId = read.getParentId(id);
+  if (!parentId || !read.getNode(parentId)?.components.children?.flexLayout)
+    return false;
+  return (
+    read.getNode(id)?.components.layoutChild?.participation !== 'absolute'
+  );
+}
+
 /** Widenings after which an incremental projection simply opens every container. */
 const MAX_DESCENT_WIDENINGS = 16;
 
@@ -528,6 +538,8 @@ function openContainerDescent(
   invalidations: readonly GeometryInvalidationFact[],
 ): {
   readonly follows: (edge: GeometryDependencyEdge) => boolean;
+  /** False for a container its Flex parent only places: it keeps its settled layout. */
+  readonly resolves: (id: string) => boolean;
   readonly openResized: (
     read: GeometryReadView,
     affectedIds: ReadonlySet<string>,
@@ -550,6 +562,11 @@ function openContainerDescent(
       everything ||
       open.has(edge.from.nodeId) ||
       read.getParentId(edge.to.nodeId) !== edge.from.nodeId,
+    resolves: (id) =>
+      everything ||
+      open.has(id) ||
+      read.getChildIds(id).length === 0 ||
+      !placedInFlexFlow(read, id),
     openResized(base, affectedIds, patches, settled) {
       if (everything) return [];
       const opened: string[] = [];
@@ -575,16 +592,38 @@ function openContainerDescent(
   };
 }
 
-/** `read`, except that nodes outside `affectedIds` read at their settled geometry. */
+/**
+ * `read`, except that nodes outside `affectedIds` read at their settled
+ * geometry, and an affected container that is not `resolved` keeps its settled
+ * size: its parent places it again, but its own layout is not re-solved.
+ */
 function settledOutsideRead(
   read: GeometryReadView,
   settled: ReadonlyMap<string, LocalSceneComponentPatch>,
   affectedIds: ReadonlySet<string>,
+  resolved: (id: string) => boolean,
 ): GeometryReadView {
   const settledRead = patchedGeometryRead(read, settled);
+  const sizes = new Map<string, LocalSceneComponentPatch>();
+  const sizedRead = createPatchedGeometryViews(read)(sizes);
   return {
-    getNode: (id) =>
-      affectedIds.has(id) ? read.getNode(id) : settledRead.getNode(id),
+    getNode: (id) => {
+      if (!affectedIds.has(id)) return settledRead.getNode(id);
+      if (resolved(id)) return read.getNode(id);
+      const transform = settled.get(id)?.transform;
+      if (transform?.width === undefined && transform?.height === undefined)
+        return read.getNode(id);
+      if (!sizes.has(id))
+        sizes.set(id, {
+          transform: {
+            ...(transform.width === undefined ? {} : { width: transform.width }),
+            ...(transform.height === undefined
+              ? {}
+              : { height: transform.height }),
+          },
+        });
+      return sizedRead.getNode(id);
+    },
     getParentId: (id) => read.getParentId(id),
     getChildIds: (parentId) => read.getChildIds(parentId),
     getRootIds: () => read.getRootIds(),
@@ -1016,13 +1055,21 @@ export class SceneGeometryProjection {
     )
       options.plannedWorklist.tasks = worklist;
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
+    // A container its Flex parent only places keeps its own settled layout.
+    const resolvedId = (id: string) =>
+      affectedIds.has(id) && (descent === null || descent.resolves(id));
     // What a node this projection does not re-solve reads as: the geometry it
     // was last settled at. The whole closure re-solved every node an edit could
     // reach, so it never looked; a narrowed one must not read a stale canonical
     // box for a sibling or a child it left alone.
     const outsideRead =
       descent !== null && options.settledPatches !== undefined
-        ? settledOutsideRead(read, options.settledPatches, affectedIds)
+        ? settledOutsideRead(
+            read,
+            options.settledPatches,
+            affectedIds,
+            resolvedId,
+          )
         : read;
     // How far an invalidation spread: the work every later stage scales with.
     devTrace('scene-geometry.worklist', () => ({
@@ -1060,7 +1107,23 @@ export class SceneGeometryProjection {
     };
     const stageViews = createPatchedGeometryViews(outsideRead);
     const sourceRevision = read.getRevision?.();
-    let patches: SceneGeometryPlan = options.initialPatches ?? new Map();
+    // A narrowed projection reads every other node at its settled geometry, so
+    // it resumes, and answers, only the nodes it re-solves.
+    const resumeAffected = (
+      plan: SceneGeometryPlan,
+      ids: Iterable<string>,
+    ): SceneGeometryPlan => {
+      let resumed: Map<string, NodeComponentOverride> | undefined;
+      for (const id of ids) {
+        const patch = options.initialPatches!.get(id);
+        if (patch && !plan.has(id)) (resumed ??= new Map(plan)).set(id, patch);
+      }
+      return resumed ?? plan;
+    };
+    const narrowed = outsideRead !== read && options.initialPatches !== undefined;
+    let patches: SceneGeometryPlan = narrowed
+      ? resumeAffected(new Map(), affectedIds)
+      : (options.initialPatches ?? new Map());
     let passes = 0;
     let executedTaskCount = 0;
     let changingStages: string[] = [];
@@ -1197,6 +1260,7 @@ export class SceneGeometryProjection {
             baseRead: read,
             read: stageRead,
             affectedIds,
+            ...(outsideRead !== read ? { resolves: resolvedId } : {}),
             orderedAffectedIds: orderedAffected,
             previousContainerSizes,
             constraintBaselines: options.constraintBaselines,
@@ -1349,7 +1413,11 @@ export class SceneGeometryProjection {
             compareIds,
             descent!.follows,
           );
-          for (const { nodeId } of worklist) affectedIds.add(nodeId);
+          const grown = worklist
+            .map(({ nodeId }) => nodeId)
+            .filter((nodeId) => !affectedIds.has(nodeId));
+          for (const nodeId of grown) affectedIds.add(nodeId);
+          if (narrowed) patches = resumeAffected(patches, grown);
           orders.clear();
           descentPasses += 1;
           continue;
@@ -1358,13 +1426,16 @@ export class SceneGeometryProjection {
           passes,
           widenings: descentPasses,
           nodes: affectedIds.size,
+          resolved: [...affectedIds].filter(resolvedId).length,
         }));
         return {
           patches: resizedGeometryPlan(read, patches),
           passes,
           diagnostics: Object.freeze(passDiagnostics),
           stageDurations: collectStageDurations(stageMs),
-          ...(outsideRead !== read ? { solvedIds: affectedIds } : {}),
+          ...(outsideRead !== read
+            ? { solvedIds: new Set([...affectedIds].filter(resolvedId)) }
+            : {}),
         };
       }
       const sameSize = priorPlans.get(patches.size);

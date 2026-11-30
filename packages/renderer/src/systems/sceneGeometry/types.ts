@@ -230,6 +230,8 @@ export interface GeometryStageContext {
   readonly baseRead: GeometryReadView;
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
+  /** False for an affected container its parent only places: it keeps its settled layout. */
+  readonly resolves?: (id: string) => boolean;
   /**
    * `affectedIds` in hierarchy order (depth, then the environment's id order),
    * computed once per projection. Read it through `orderedAffectedIds`.
