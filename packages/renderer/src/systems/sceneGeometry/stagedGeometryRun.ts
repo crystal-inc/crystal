@@ -209,8 +209,8 @@ const MAX_PASSES = 3;
 /**
  * One landing's geometry, prepared off-screen in deadline-bounded steps: a
  * projection over the landing's members alone (its subtree is self-contained,
- * see `core/arrivalStaging`), then publication in chunks. A result the
- * ordinary path would keep private, or any diagnostic, answers `fallback`.
+ * see `core/arrivalStaging`), then publication in chunks. What the ordinary
+ * path would keep private stays private; any diagnostic answers `fallback`.
  */
 export class StagedGeometryRun {
   private readonly host: StagedRunHost;
@@ -351,10 +351,26 @@ export class StagedGeometryRun {
       this.pause,
     );
     if (result.diagnostics.length > 0) return 'fallback';
+    // Every member's inputs, and what the run read around them, must be
+    // owned: any of them can be a contributor of a written field.
+    // A landing this view did not author keeps it all private, as the ordinary path does.
+    let authored = result.patches.size > 0;
+    if (authored) {
+      const answers: PermitAnswers = new Map();
+      for (const id of this.order) {
+        if (this.pause()) yield;
+        if (!this.host.owns([id], true, answers)) {
+          authored = false;
+          break;
+        }
+      }
+      if (authored && !this.host.owns(this.read.context, false, answers))
+        authored = false;
+    }
     const writes: [string, LocalSceneComponentPatch][] = [];
     const unowned = new Map<string, LocalSceneComponentPatch>();
     const isPrivate = (id: string) => (field: GeometryTransformField) =>
-      taint?.isTainted(id, field) === true;
+      !authored || taint?.isTainted(id, field) === true;
     for (const [id, patch] of result.patches) {
       if (this.pause()) yield;
       const node = this.host.getNode(id);
@@ -362,16 +378,6 @@ export class StagedGeometryRun {
       const split = this.host.splitWrites(node, patch, isPrivate(id));
       if (split.owned) writes.push([id, split.owned]);
       if (split.unowned) unowned.set(id, split.unowned);
-    }
-    if (writes.length > 0) {
-      // Every member's inputs, and what the run read around them, must be
-      // owned: any of them can be a contributor of a written field.
-      const answers: PermitAnswers = new Map();
-      for (const id of this.order) {
-        if (this.pause()) yield;
-        if (!this.host.owns([id], true, answers)) return 'fallback';
-      }
-      if (!this.host.owns(this.read.context, false, answers)) return 'fallback';
     }
     this.publishing = true;
     if (!(yield* this.publish(writes))) return 'fallback';

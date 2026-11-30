@@ -220,3 +220,41 @@ describe('a staged landing publishing over several frames', () => {
     }
   });
 });
+
+describe('a staged landing this view did not author', () => {
+  it('settles in bounded steps, keeping what the ordinary path keeps private', () => {
+    const unauthored = (f: ReturnType<typeof owner>) =>
+      Object.assign(f.context.state, { getGeometryPublicationPermit: () => null });
+    const staged = owner();
+    const reference = owner();
+    unauthored(staged);
+    unauthored(reference);
+    try {
+      arriveColumns(reference.graph);
+      settle(reference, drain(reference.graph));
+
+      const members = arriveColumns(staged.graph);
+      drain(staged.graph);
+      const arrived = canonical(staged.graph);
+      let frame = 0;
+      let steps = 0;
+      let status = staged.system.stagedGeometry.step(1, ['board'], members, ++frame);
+      for (let i = 0; status === 'more' && i < 100_000; i += 1) {
+        status = staged.system.stagedGeometry.step(1, ['board'], members, ++frame);
+        steps += 1;
+      }
+      // Bounded steps rather than the ordinary path's one frame.
+      expect(status).toBe('done');
+      expect(steps).toBeGreaterThan(1);
+      settle(staged, drain(staged.graph));
+      // Nothing is published; the view shows what the ordinary path shows.
+      expect(canonical(staged.graph)).toEqual(arrived);
+      expect(canonical(staged.graph)).toEqual(canonical(reference.graph));
+      expect(effective(staged)).toEqual(effective(reference));
+      expect(effective(staged)).not.toEqual(arrived);
+    } finally {
+      staged.close();
+      reference.close();
+    }
+  });
+});
