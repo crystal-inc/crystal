@@ -522,3 +522,49 @@ describe('author-aware realtime apply', () => {
     await client.dispose();
   });
 });
+
+describe('a large live write', () => {
+  it('integrates over several tasks, publishes its head at the end, and holds later frames behind it', async () => {
+    const doc = await openDoc();
+    const live = await connect(doc, 'user-1');
+    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+    const before = Y.encodeStateVector(peer.ydoc);
+    peer.ydoc.transact(() => {
+      const graph = peer.getPages()[0]!.sceneGraph;
+      for (let i = 0; i < 600; i += 1)
+        graph.addNode({
+          ...createNode('rect', { transform: { x: i, y: i } }),
+          id: `big-${i}`,
+          name: `A fairly long layer name for row ${i} of the generated table`,
+        });
+    }, 'peer');
+    const big = Y.encodeStateAsUpdate(peer.ydoc, before);
+    const afterBig = Y.encodeStateVector(peer.ydoc);
+    peer.ydoc.transact(() => {
+      peer.getPages()[0]!.sceneGraph.addNode({ ...createNode('rect', {}), id: 'after' });
+    }, 'peer');
+    const next = Y.encodeStateAsUpdate(peer.ydoc, afterBig);
+    await peer.destroy();
+    expect(big.byteLength).toBeGreaterThan(64 * 1024);
+
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const counts: number[] = [];
+    const stop = graph.subscribeAll(() => counts.push(graph.getAllNodes().size));
+    const first = inlineHead(doc, big, AGENT_FOR_USER_1);
+    live.socket.message(first);
+    live.socket.message(inlineHead(doc, next, AGENT_FOR_USER_1, 7, first.stateHash));
+    // Nothing is published before the whole write is in.
+    expect(live.head.store.getSnapshot().serverSequence).toBe(5);
+    await vi.waitFor(() => expect(live.head.store.getSnapshot().serverSequence).toBe(7));
+    stop();
+    expect(counts.length).toBeGreaterThan(2);
+    for (let i = 0; i < 600; i += 1) expect(graph.getNode(`big-${i}`)).toBeDefined();
+    expect(graph.getNode('after')).toBeDefined();
+    expect(live.socket.sent.map((v) => JSON.parse(v).kind)).not.toContain('resync');
+    doc.undo.undo();
+    expect(graph.getNode('after')).toBeUndefined();
+    doc.undo.undo();
+    expect(graph.getNode('big-0')).toBeUndefined();
+    expect(graph.getNode('big-599')).toBeUndefined();
+  });
+});

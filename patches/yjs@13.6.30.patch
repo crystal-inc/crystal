@@ -1,3 +1,12 @@
+diff --git a/dist/src/index.d.ts b/dist/src/index.d.ts
+index 46fffb5df9daceec611c56a8d33a9d12bc397316..0c0435c59dd984e4829daca6cb009047a39c4cde 100644
+--- a/dist/src/index.d.ts
++++ b/dist/src/index.d.ts
+@@ -1,2 +1,2 @@
+-export { Doc, Transaction, YArray as Array, YMap as Map, YText as Text, YXmlText as XmlText, YXmlHook as XmlHook, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlEvent, YMapEvent, YArrayEvent, YTextEvent, YEvent, Item, AbstractStruct, GC, Skip, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentAny, ContentString, ContentType, AbstractType, getTypeChildren, createRelativePositionFromTypeIndex, createRelativePositionFromJSON, createAbsolutePositionFromRelativePosition, compareRelativePositions, AbsolutePosition, RelativePosition, ID, createID, compareIDs, getState, Snapshot, createSnapshot, createDeleteSet, createDeleteSetFromStructStore, cleanupYTextFormatting, snapshot, emptySnapshot, findRootTypeKey, findIndexSS, getItem, getItemCleanStart, getItemCleanEnd, typeListToArraySnapshot, typeMapGetSnapshot, typeMapGetAllSnapshot, createDocFromSnapshot, iterateDeletedStructs, applyUpdate, applyUpdateV2, readUpdate, readUpdateV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, UndoManager, decodeSnapshot, encodeSnapshot, decodeSnapshotV2, encodeSnapshotV2, decodeStateVector, logUpdate, logUpdateV2, decodeUpdate, decodeUpdateV2, relativePositionToJSON, isDeleted, isParentOf, equalSnapshots, PermanentUserData, tryGc, transact, AbstractConnector, logType, mergeUpdates, mergeUpdatesV2, parseUpdateMeta, parseUpdateMetaV2, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, encodeRelativePosition, decodeRelativePosition, diffUpdate, diffUpdateV2, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, obfuscateUpdate, obfuscateUpdateV2, UpdateEncoderV1, UpdateEncoderV2, UpdateDecoderV1, UpdateDecoderV2, equalDeleteSets, mergeDeleteSets, snapshotContainsUpdate } from "./internals.js";
++export { Doc, Transaction, YArray as Array, YMap as Map, YText as Text, YXmlText as XmlText, YXmlHook as XmlHook, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlEvent, YMapEvent, YArrayEvent, YTextEvent, YEvent, Item, AbstractStruct, GC, Skip, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentAny, ContentString, ContentType, AbstractType, getTypeChildren, createRelativePositionFromTypeIndex, createRelativePositionFromJSON, createAbsolutePositionFromRelativePosition, compareRelativePositions, AbsolutePosition, RelativePosition, ID, createID, compareIDs, getState, Snapshot, createSnapshot, createDeleteSet, createDeleteSetFromStructStore, cleanupYTextFormatting, snapshot, emptySnapshot, findRootTypeKey, findIndexSS, getItem, getItemCleanStart, getItemCleanEnd, typeListToArraySnapshot, typeMapGetSnapshot, typeMapGetAllSnapshot, createDocFromSnapshot, iterateDeletedStructs, applyUpdate, applyUpdateV2, readUpdate, readUpdateV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, UndoManager, decodeSnapshot, encodeSnapshot, decodeSnapshotV2, encodeSnapshotV2, decodeStateVector, logUpdate, logUpdateV2, decodeUpdate, decodeUpdateV2, relativePositionToJSON, isDeleted, isParentOf, equalSnapshots, PermanentUserData, tryGc, transact, AbstractConnector, logType, mergeUpdates, mergeUpdatesV2, parseUpdateMeta, parseUpdateMetaV2, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, encodeRelativePosition, decodeRelativePosition, diffUpdate, diffUpdateV2, createUpdateSplitter, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, obfuscateUpdate, obfuscateUpdateV2, UpdateEncoderV1, UpdateEncoderV2, UpdateDecoderV1, UpdateDecoderV2, equalDeleteSets, mergeDeleteSets, snapshotContainsUpdate } from "./internals.js";
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
 diff --git a/dist/src/utils/StructStore.d.ts b/dist/src/utils/StructStore.d.ts
 index 174cf9a82eedba586a797a7c9a4cd78f053767d4..cce1e1b64869d89fe9bdc446ac507b3960b412f8 100644
 --- a/dist/src/utils/StructStore.d.ts
@@ -11,8 +20,20 @@ index 174cf9a82eedba586a797a7c9a4cd78f053767d4..cce1e1b64869d89fe9bdc446ac507b39
  import { GC } from "../structs/GC.js";
  import { Item } from "../structs/Item.js";
  import { ID } from "./ID.js";
+diff --git a/dist/src/utils/updates.d.ts b/dist/src/utils/updates.d.ts
+index a3b0f4bff8be492c895e229ac2f2379fb0887b07..44e6a47ac76b4966e260e0abcc988f8449540db6 100644
+--- a/dist/src/utils/updates.d.ts
++++ b/dist/src/utils/updates.d.ts
+@@ -86,4 +86,7 @@ import { UpdateEncoderV2 } from "./UpdateEncoder.js";
+ import { UpdateEncoderV1 } from "./UpdateEncoder.js";
+ import { DSEncoderV1 } from "./UpdateEncoder.js";
+ import { DSEncoderV2 } from "./UpdateEncoder.js";
++export function createUpdateSplitter(update: Uint8Array): {
++    next(minStructs: number, isBoundary: (struct: Item | GC) => boolean): Uint8Array | null;
++};
+ //# sourceMappingURL=updates.d.ts.map
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb1a1d9a2f 100644
+index d50f7262ce53030e935954a20ee7104fba9c8ea0..0564abe9ed5def3c93d81f8269e1942c84a78028 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -266,7 +287,62 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
      }
    });
  };
-@@ -9279,9 +9411,11 @@ class ContentAny {
+@@ -4319,6 +4451,54 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+  */
+ const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
+ 
++/**
++ * Read a V1 update in parts, in order, without decoding it whole first. Each
++ * part holds at least `minStructs` structs (unless the update ends) and stops
++ * before the first struct after that for which `isBoundary` answers true, so a
++ * caller can keep its own units (a scene node and its fields) in one part. The
++ * delete set rides the last part. Applying every part in order equals
++ * applying the update.
++ *
++ * @param {Uint8Array} update
++ */
++const createUpdateSplitter = (update) => {
++  const decoder = new UpdateDecoderV1(decoding__namespace.createDecoder(update));
++  const reader = new LazyStructReader(decoder, false);
++  let done = false;
++  return {
++    /**
++     * @param {number} minStructs
++     * @param {function(Item|GC):boolean} isBoundary
++     * @return {Uint8Array|null}
++     */
++    next (minStructs, isBoundary) {
++      if (done) return null
++      const encoder = new UpdateEncoderV1();
++      const writer = new LazyStructWriter(encoder);
++      let count = 0;
++      while (reader.curr) {
++        const curr = reader.curr;
++        if (count === 0 && curr.constructor === Skip) {
++          reader.next();
++          continue
++        }
++        if (count >= minStructs && curr.constructor !== Skip && isBoundary(curr)) break
++        writeStructToLazyStructWriter(writer, curr, 0);
++        count++;
++        reader.next();
++      }
++      finishLazyStructWriting(writer);
++      if (reader.curr) {
++        writeDeleteSet(encoder, createDeleteSet());
++      } else {
++        done = true;
++        writeDeleteSet(encoder, readDeleteSet(decoder));
++      }
++      return encoder.toUint8Array()
++    }
++  }
++};
++
+ /**
+  * @param {LazyStructWriter} lazyWriter
+  */
+@@ -9279,9 +9459,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -280,14 +356,22 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb
    }
    return new ContentAny(cs)
  };
-@@ -10431,4 +10565,4 @@ exports.tryGc = tryGc;
+@@ -10389,6 +10571,7 @@ exports.decodeStateVector = decodeStateVector;
+ exports.decodeUpdate = decodeUpdate;
+ exports.decodeUpdateV2 = decodeUpdateV2;
+ exports.diffUpdate = diffUpdate;
++exports.createUpdateSplitter = createUpdateSplitter;
+ exports.diffUpdateV2 = diffUpdateV2;
+ exports.emptySnapshot = emptySnapshot;
+ exports.encodeRelativePosition = encodeRelativePosition;
+@@ -10431,4 +10614,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9b4227814 100644
+index 192cbd07886886b31a9ff797d806cddcf01b578a..0fbd573d51357bb35c29fb605f31b3a3d85b2869 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -538,7 +622,62 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
      }
    });
  };
-@@ -9242,9 +9374,11 @@ class ContentAny {
+@@ -4282,6 +4414,54 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+  */
+ const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
+ 
++/**
++ * Read a V1 update in parts, in order, without decoding it whole first. Each
++ * part holds at least `minStructs` structs (unless the update ends) and stops
++ * before the first struct after that for which `isBoundary` answers true, so a
++ * caller can keep its own units (a scene node and its fields) in one part. The
++ * delete set rides the last part. Applying every part in order equals
++ * applying the update.
++ *
++ * @param {Uint8Array} update
++ */
++const createUpdateSplitter = (update) => {
++  const decoder = new UpdateDecoderV1(decoding.createDecoder(update));
++  const reader = new LazyStructReader(decoder, false);
++  let done = false;
++  return {
++    /**
++     * @param {number} minStructs
++     * @param {function(Item|GC):boolean} isBoundary
++     * @return {Uint8Array|null}
++     */
++    next (minStructs, isBoundary) {
++      if (done) return null
++      const encoder = new UpdateEncoderV1();
++      const writer = new LazyStructWriter(encoder);
++      let count = 0;
++      while (reader.curr) {
++        const curr = reader.curr;
++        if (count === 0 && curr.constructor === Skip) {
++          reader.next();
++          continue
++        }
++        if (count >= minStructs && curr.constructor !== Skip && isBoundary(curr)) break
++        writeStructToLazyStructWriter(writer, curr, 0);
++        count++;
++        reader.next();
++      }
++      finishLazyStructWriting(writer);
++      if (reader.curr) {
++        writeDeleteSet(encoder, createDeleteSet());
++      } else {
++        done = true;
++        writeDeleteSet(encoder, readDeleteSet(decoder));
++      }
++      return encoder.toUint8Array()
++    }
++  }
++};
++
+ /**
+  * @param {LazyStructWriter} lazyWriter
+  */
+@@ -9242,9 +9422,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -552,11 +691,13 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9
    }
    return new ContentAny(cs)
  };
-@@ -10292,4 +10426,4 @@ if (glo[importIdentifier] === true) {
+@@ -10291,5 +10473,5 @@ if (glo[importIdentifier] === true) {
+ }
  glo[importIdentifier] = true;
  
- export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
+-export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
 -//# sourceMappingURL=yjs.mjs.map
++export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, createUpdateSplitter, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
 +// The upstream source map does not describe this patched bundle.
 diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
 index adc18268447282290d7a3032ead69938f583180b..ded0a50ca772ef9f53bb5951a7021706a4690388 100644

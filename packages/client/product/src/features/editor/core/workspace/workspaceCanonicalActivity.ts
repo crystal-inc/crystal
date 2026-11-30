@@ -75,10 +75,28 @@ export function observeWorkspaceCanonicalApply(
   commit: WorkspaceCanonicalCommit,
   apply: () => void,
 ): void {
-  if (!observers.has(document)) {
-    apply();
-    return;
-  }
+  const observation = beginWorkspaceCanonicalApply(document, commit);
+  observation.step(apply);
+  observation.finish();
+}
+
+/** One canonical commit applied in one or more synchronous steps, presented once. */
+export interface WorkspaceCanonicalApply {
+  step(apply: () => void): void;
+  finish(): void;
+}
+
+/**
+ * The presentation of a commit whose bytes integrate over several steps (a
+ * large write applied in parts): `before` now, the nodes every step changed,
+ * and `applied` once, after the last step.
+ */
+export function beginWorkspaceCanonicalApply(
+  document: WorkspaceDoc,
+  commit: WorkspaceCanonicalCommit,
+): WorkspaceCanonicalApply {
+  if (!observers.has(document))
+    return { step: (apply) => apply(), finish: () => {} };
   const tracing =
     commit.author?.kind === 'agent' && getDevTraceStore() !== null;
   const started = tracing ? performance.now() : 0;
@@ -91,68 +109,79 @@ export function observeWorkspaceCanonicalApply(
     }),
   );
   const afterBefore = tracing ? performance.now() : 0;
+  let applyMs = 0;
   const changed = new Map<string, { pageId: string; nodeId: string }>();
   const record = (target: { pageId: string; nodeId: string }) => {
     if (changed.size < ACTIVITY_SAMPLE.maxInstances)
       changed.set(componentNodeAddressKey(target), target);
   };
   const pages = document.getPages();
-  // Inactive Compact pages can still be loading in the background.
-  const releases = pages
-    .filter((page) => page.isSceneGraphLoaded)
-    .map((page) =>
-      page.sceneGraph.subscribeAll((ids) => {
-        for (const id of ids) record({ pageId: page.id, nodeId: id });
-      }),
-    );
-  releases.push(
-    document.componentRegistry.subscribeComponentIndex((change) => {
-      for (const address of document.componentRegistry.affectedInstances(
-        change,
-        ACTIVITY_SAMPLE,
-      ))
-        record(address);
-    }),
-  );
-  try {
-    measureDevWork('workspace.canonical.apply', apply);
-  } finally {
-    for (const release of releases) release();
-  }
-  const afterApply = tracing ? performance.now() : 0;
-  const existingPages = new Set(pages.map((page) => page.id));
-  for (const page of document.getPages()) {
-    if (existingPages.has(page.id) || !page.isSceneGraphLoaded) continue;
-    for (const nodeId of page.sceneGraph.getAllNodes().keys()) {
-      if (changed.size >= ACTIVITY_SAMPLE.maxInstances) break;
-      record({ pageId: page.id, nodeId });
-    }
-  }
-  const targets = [...changed.values()];
-  const beforeApplied = tracing ? performance.now() : 0;
-  measureDevWork(
-    'workspace.canonical.applied-observers',
-    () =>
-      publishWorkspaceCanonicalActivity(document, {
-        ...commit,
-        phase: 'applied',
-        nodeIds: [...new Set(targets.map((target) => target.nodeId))],
-        targets,
-        delivery: 'live',
-      }),
-    () => ({ targets: targets.length, pages: pages.length }),
-  );
-  if (tracing) {
-    const finished = performance.now();
-    devTrace('design-agent.canonical-apply', () => ({
-      serverSequence: commit.serverSequence,
-      generation: commit.generation,
-      pageCount: pages.length,
-      targetCount: targets.length,
-      beforeObserversMs: afterBefore - started,
-      applyAndCollectMs: afterApply - afterBefore,
-      collectNewPagesMs: beforeApplied - afterApply,
-      appliedObserversMs: finished - beforeApplied,
-    }));
-  }
+  return {
+    step(apply) {
+      // Only the commit's own steps are recorded, not edits made between them.
+      const stepStarted = tracing ? performance.now() : 0;
+      // Inactive Compact pages can still be loading in the background.
+      const releases = document
+        .getPages()
+        .filter((page) => page.isSceneGraphLoaded)
+        .map((page) =>
+          page.sceneGraph.subscribeAll((ids) => {
+            for (const id of ids) record({ pageId: page.id, nodeId: id });
+          }),
+        );
+      releases.push(
+        document.componentRegistry.subscribeComponentIndex((change) => {
+          for (const address of document.componentRegistry.affectedInstances(
+            change,
+            ACTIVITY_SAMPLE,
+          ))
+            record(address);
+        }),
+      );
+      try {
+        measureDevWork('workspace.canonical.apply', apply);
+      } finally {
+        for (const release of releases) release();
+      }
+      if (tracing) applyMs += performance.now() - stepStarted;
+    },
+    finish() {
+      const afterApply = tracing ? performance.now() : 0;
+      const existingPages = new Set(pages.map((page) => page.id));
+      for (const page of document.getPages()) {
+        if (existingPages.has(page.id) || !page.isSceneGraphLoaded) continue;
+        for (const nodeId of page.sceneGraph.getAllNodes().keys()) {
+          if (changed.size >= ACTIVITY_SAMPLE.maxInstances) break;
+          record({ pageId: page.id, nodeId });
+        }
+      }
+      const targets = [...changed.values()];
+      const beforeApplied = tracing ? performance.now() : 0;
+      measureDevWork(
+        'workspace.canonical.applied-observers',
+        () =>
+          publishWorkspaceCanonicalActivity(document, {
+            ...commit,
+            phase: 'applied',
+            nodeIds: [...new Set(targets.map((target) => target.nodeId))],
+            targets,
+            delivery: 'live',
+          }),
+        () => ({ targets: targets.length, pages: pages.length }),
+      );
+      if (tracing) {
+        const finished = performance.now();
+        devTrace('design-agent.canonical-apply', () => ({
+          serverSequence: commit.serverSequence,
+          generation: commit.generation,
+          pageCount: pages.length,
+          targetCount: targets.length,
+          beforeObserversMs: afterBefore - started,
+          applyAndCollectMs: applyMs,
+          collectNewPagesMs: beforeApplied - afterApply,
+          appliedObserversMs: finished - beforeApplied,
+        }));
+      }
+    },
+  };
 }

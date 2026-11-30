@@ -112,6 +112,10 @@ export {
   WorkspaceSchemaVersionError,
 } from './design-document/workspaceSchema';
 export { WorkspacePage } from './design-document/WorkspacePage';
+export {
+  createWorkspaceUpdateParts,
+  type WorkspaceUpdateParts,
+} from './design-document/workspaceUpdateParts';
 export { CommentStore, COMMENTS_ORIGIN } from './comments/CommentStore';
 export {
   CommentValidationError,

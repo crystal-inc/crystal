@@ -4,6 +4,7 @@ import {
   type ReconnectBackoff,
 } from '@/shared/sync/retryBackoff';
 import {
+  beginWorkspaceCanonicalApply,
   observeWorkspaceCanonicalApply,
   type WorkspaceCanonicalCommit,
 } from './workspaceCanonicalActivity';
@@ -13,7 +14,10 @@ import {
   type CollaborationState,
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
+import { getCurrentCanvasEngine } from '../engine/currentCanvasEngine';
+import type { LandingHandle } from '@repo/renderer';
 import {
+  createWorkspaceUpdateParts,
   inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
   type RawWorkspaceUpdateProtectionResultV1,
@@ -501,6 +505,14 @@ function defaultSetTimer(callback: () => void, delay: number): () => void {
 }
 
 /** Connected states in which local edits keep flowing. */
+/** A live write this large is integrated over several tasks, a part per budget. */
+const PARTED_APPLY_MIN_BYTES = 64 * 1024;
+/** Main-thread time one task may spend integrating parts of a live write. */
+const PART_BUDGET_MS = 4;
+/** What one part should cost; part sizes follow the cost measured so far. */
+const PART_TARGET_MS = 2;
+const PART_STRUCTS = { initial: 256, min: 16, max: 4096 } as const;
+
 function isLive(connectivity: WorkspaceConnectivityV1): boolean {
   return connectivity === 'online' || connectivity === 'degraded';
 }
@@ -1212,6 +1224,126 @@ export function createWorkspaceRealtimeClient(
     options.document.undo.stopCapturing();
   };
 
+  /** The live write being integrated in parts, if any. */
+  let partedApply: { readonly done: Promise<void>; finishNow(): void } | null =
+    null;
+
+  /**
+   * Integrate one verified live write in parts across tasks, each within a
+   * budget, presented as one commit and published as applied after the last.
+   * Parts end at scene-node boundaries, so no part shows a half-written node.
+   */
+  const applyCanonicalInParts = (
+    update: Uint8Array,
+    author: RealtimeAuthor | undefined,
+    commit: WorkspaceCanonicalCommit,
+    applied: () => void,
+  ): { readonly done: Promise<void>; finishNow(): void } => {
+    const me = options.currentUserId?.() ?? null;
+    const agent =
+      author?.kind === 'agent' && me !== null && author.onBehalfOf === me;
+    const origin = agent
+      ? agentOriginFor(options.document, author.runId, 'Agent')
+      : REMOTE_WORKSPACE_ORIGIN;
+    if (agent) {
+      rememberPreApplySelection(options.document);
+      options.document.undo.stopCapturing();
+    }
+    const observation = beginWorkspaceCanonicalApply(options.document, commit);
+    const parts = createWorkspaceUpdateParts(options.document.ydoc, update);
+    // The canvas stages what the write adds as one landing, shown once it is all in.
+    const landings = new Map<string, LandingHandle>();
+    const claim = (step: () => void) => {
+      const touched = new Map<string, string[]>();
+      const stops = options.document
+        .getPages()
+        .filter((page) => page.isSceneGraphLoaded)
+        .map((page) =>
+          page.sceneGraph.subscribeAll((ids) => {
+            const list = touched.get(page.id) ?? [];
+            for (const id of ids) list.push(id);
+            touched.set(page.id, list);
+          }),
+        );
+      try {
+        step();
+      } finally {
+        for (const stop of stops) stop();
+      }
+      const engine = getCurrentCanvasEngine();
+      for (const [pageId, ids] of touched) {
+        let landing = landings.get(pageId);
+        if (!landing && engine?.landings) {
+          landing = engine.landings.beginLanding({ pageId });
+          landings.set(pageId, landing);
+        }
+        landing?.claim(ids);
+      }
+    };
+    let minStructs: number = PART_STRUCTS.initial;
+    let finished = false;
+    let settle!: () => void;
+    let fail!: (error: unknown) => void;
+    const done = new Promise<void>((resolve, reject) => {
+      settle = resolve;
+      fail = reject;
+    });
+    const end = () => {
+      finished = true;
+      if (partedApply?.done === done) partedApply = null;
+    };
+    const run = (budgetMs: number): void => {
+      if (finished) return;
+      try {
+        const deadline = performance.now() + budgetMs;
+        for (;;) {
+          if (disposed) {
+            end();
+            for (const landing of landings.values()) landing.cancel();
+            settle();
+            return;
+          }
+          const started = performance.now();
+          const part = parts.next(minStructs);
+          if (part === null) {
+            end();
+            if (agent) options.document.undo.stopCapturing();
+            for (const landing of landings.values()) landing.end();
+            observation.finish();
+            applied();
+            settle();
+            return;
+          }
+          claim(() =>
+            observation.step(() =>
+              Y.applyUpdate(options.document.ydoc, part, origin),
+            ),
+          );
+          const ms = performance.now() - started;
+          // At most double: a cheap part says little about the next one.
+          if (ms > 0)
+            minStructs = Math.min(
+              PART_STRUCTS.max,
+              minStructs * 2,
+              Math.max(
+                PART_STRUCTS.min,
+                Math.round((minStructs * PART_TARGET_MS) / ms),
+              ),
+            );
+          if (performance.now() >= deadline) break;
+        }
+        setTimeout(() => run(PART_BUDGET_MS), 0);
+      } catch (error) {
+        end();
+        for (const landing of landings.values()) landing.cancel();
+        fail(error);
+      }
+    };
+    const handle = { done, finishNow: () => run(Infinity) };
+    queueMicrotask(() => run(PART_BUDGET_MS));
+    return handle;
+  };
+
   const applyAuthoritativeUpdate = (
     frame: AuthoritativeUpdateFrame,
     author?: RealtimeAuthor,
@@ -1236,14 +1368,22 @@ export function createWorkspaceRealtimeClient(
       stateHash: frame.stateHash,
       author,
     };
-    const apply = () => {
-      applyCanonicalUpdate(update, author);
+    const applied = () => {
       seenUpdates.set(frame.updateId, {
         serverSequence: frame.serverSeq,
         updateHash,
         stateHash: frame.stateHash,
       });
       publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    };
+    // A large live write must not hold one task: frames after it wait for it.
+    if (live && update.byteLength >= PARTED_APPLY_MIN_BYTES) {
+      partedApply = applyCanonicalInParts(update, author, commit, applied);
+      return 'applied';
+    }
+    const apply = () => {
+      applyCanonicalUpdate(update, author);
+      applied();
     };
     if (live) observeWorkspaceCanonicalApply(options.document, commit, apply);
     else apply();
@@ -1830,7 +1970,7 @@ export function createWorkspaceRealtimeClient(
 
   const handleHeadAdvanced = (
     frame: Extract<ServerFrame, { kind: 'headAdvanced' }>,
-  ): void => {
+  ): void | Promise<void> => {
     const head = options.head.store.getSnapshot();
     if (frame.documentId !== documentId) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_IDENTITY_MISMATCH');
@@ -1878,7 +2018,7 @@ export function createWorkspaceRealtimeClient(
         frame.author,
         liveAfterSequence !== null && frame.serverSeq > liveAfterSequence,
       );
-      return;
+      return partedApply?.done;
     }
     const target: ReconcileTarget = {
       serverSeq: frame.serverSeq,
@@ -2090,6 +2230,8 @@ export function createWorkspaceRealtimeClient(
   };
 
   const handleFrame = (frame: ServerFrame): void | Promise<void> => {
+    // A reconnect reads the head a parted write publishes when it ends.
+    partedApply?.finishNow();
     switch (frame.kind) {
       case 'snapshotPointer':
         return handleSnapshotPointer(frame);
@@ -2099,8 +2241,7 @@ export function createWorkspaceRealtimeClient(
         handleBootstrap(frame);
         return;
       case 'headAdvanced':
-        handleHeadAdvanced(frame);
-        return;
+        return handleHeadAdvanced(frame);
       case 'updateAccepted':
         handleAcceptedUpdate(frame);
         return;
