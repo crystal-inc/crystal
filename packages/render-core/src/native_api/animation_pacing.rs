@@ -1,7 +1,8 @@
 //! The one decision of when the autonomous loop may start a frame. Fresh state
 //! (input, modifiers, a commit) and clock-driven pixels may pipeline behind one
 //! unresolved drawable; owed continuations (unfinished tiles, settles) wait until
-//! none is queued. No frame ever starts behind two: the render thread keeps
+//! none is queued. No frame starts behind two, or three while the display
+//! shows a frame three refreshes after its submission: the render thread keeps
 //! receiving (and coalescing) every mutation while it waits, so the frame it
 //! then renders shows the newest state.
 use super::{messages::Msg, present_clock::PresentClock, PresentedFrameCallback};
@@ -77,7 +78,14 @@ struct Credits {
     unresolved: BTreeMap<u64, Instant>,
     /// A refused demand waiting for a wake.
     waiting: Option<FrameDemand>,
+    /// Smoothed time from submission to display, in ms.
+    display_latency_ms: Option<f64>,
+    /// Drawables queued at once to show a frame on every refresh.
+    display_depth: usize,
 }
+
+/// Drawables a `CAMetalLayer` hands out: the deepest queue there can be.
+const MAX_DISPLAY_DEPTH: usize = 3;
 
 impl Credits {
     fn submit(&mut self, ordinal: u64, at: Instant) {
@@ -95,6 +103,28 @@ impl Credits {
         }
     }
 
+    /// A frame shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
+    fn displayed_after(&mut self, latency_ms: f64, interval_ms: f64) {
+        if !(latency_ms.is_finite() && interval_ms > 0.) {
+            return;
+        }
+        let smoothed = self
+            .display_latency_ms
+            .map_or(latency_ms, |previous| previous * 0.75 + latency_ms * 0.25);
+        self.display_latency_ms = Some(smoothed);
+        // Submissions land a few ms after a refresh, displays exactly on one.
+        let refreshes = (smoothed / interval_ms - 0.25).ceil().max(0.) as usize;
+        self.display_depth = refreshes.min(MAX_DISPLAY_DEPTH);
+    }
+
+    /// Submissions a frame of this kind may start behind.
+    fn window(&self, demand: FrameDemand) -> usize {
+        match demand {
+            FrameDemand::Continuation => demand.window(),
+            _ => demand.window().max(self.display_depth),
+        }
+    }
+
     fn admission(
         &self,
         demand: FrameDemand,
@@ -103,7 +133,7 @@ impl Credits {
     ) -> FrameAdmission {
         // The render thread submits in ordinal order. A frame can start once
         // the oldest of the newest `window` submissions expires or resolves.
-        let Some(at) = self.unresolved.values().rev().nth(demand.window() - 1) else {
+        let Some(at) = self.unresolved.values().rev().nth(self.window(demand) - 1) else {
             return FrameAdmission::Ready(demand);
         };
         let deadline = *at + stale_after;
@@ -246,7 +276,16 @@ impl Drop for Submission {
             }
         }
 
+        let interval = pacing.present_clock().interval();
         let mut credits = pacing.credits();
+        if let (Some(shown), Some(submitted), Some(interval)) = (
+            self.shown_at.filter(|_| self.displayed),
+            credits.unresolved.get(&self.ordinal).copied(),
+            interval,
+        ) {
+            let latency = shown.saturating_duration_since(submitted).as_secs_f64() * 1000.;
+            credits.displayed_after(latency, interval);
+        }
         credits.resolve(self.ordinal, self.displayed);
         let wake = credits.waiting.is_some_and(|demand| {
             credits
@@ -378,6 +417,48 @@ mod tests {
                 FrameAdmission::Ready(demand)
             );
         }
+    }
+
+    /// A display one refresh slower than the queue gets one more drawable queued; owed work never pipelines.
+    #[test]
+    fn the_queue_follows_how_long_the_display_takes() {
+        let start = Instant::now();
+        let stale = Duration::from_millis(100);
+        let mut credits = Credits::default();
+        credits.submit(1, start);
+        credits.submit(2, start);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Shown three refreshes after submission (composited): queue three.
+        for _ in 0..8 {
+            credits.displayed_after(47.5, 16.67);
+        }
+        for demand in [FrameDemand::Clock, FrameDemand::Fresh] {
+            assert_eq!(credits.admission(demand, start, stale), FrameAdmission::Ready(demand));
+        }
+        assert!(matches!(
+            credits.admission(FrameDemand::Continuation, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        credits.submit(3, start);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Shown two refreshes after submission again: back to two.
+        for _ in 0..12 {
+            credits.displayed_after(30.5, 16.67);
+        }
+        credits.resolve(3, false);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Never deeper than the layer's drawables.
+        credits.displayed_after(400., 16.67);
+        assert!(credits.window(FrameDemand::Clock) <= MAX_DISPLAY_DEPTH);
     }
 
     #[test]
