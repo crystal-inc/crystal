@@ -2461,8 +2461,11 @@ export class SceneGeometrySystem implements EngineSystem {
             const after = geometryRootOf(structure, id);
             if (after !== undefined) roots.add(after);
           }
-          forest.replaceRoots(structure, roots, (rootId) =>
-            this.takePreparedDependencies(rootId, structure),
+          forest.replaceRoots(
+            structure,
+            roots,
+            (rootId) => this.takePreparedDependencies(rootId, structure),
+            dirty.nodes,
           );
         } else
           this.dependencyForest = GeometryDependencyForest.build(structure);
@@ -3120,8 +3123,11 @@ export class SceneGeometrySystem implements EngineSystem {
       if (root !== undefined) roots.add(root);
     }
     if (roots.size === 0) return;
-    forest.replaceRoots(structure, roots, (rootId) =>
-      this.takePreparedDependencies(rootId, structure),
+    forest.replaceRoots(
+      structure,
+      roots,
+      (rootId) => this.takePreparedDependencies(rootId, structure),
+      new Set(rootIds),
     );
   }
 
