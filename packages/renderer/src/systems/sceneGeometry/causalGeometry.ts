@@ -298,6 +298,7 @@ export function fieldQuantity(field: GeometryTransformField): GeometryQuantity {
 }
 
 const NO_LAYOUT_STROKE = JSON.stringify(null);
+const NO_CAUSES: readonly InputRevision[] = [];
 
 function layoutDependsOnChildren(node: BaseNode | undefined): boolean {
   return (
@@ -467,9 +468,12 @@ export class GeometryInputLedger {
   }
 
   causes(ref: GeometryQuantityRef): readonly InputRevision[] {
-    return [...(this.nodes.get(ref.nodeId)?.values() ?? [])].filter(
-      (input) => input.quantity === ref.quantity,
-    );
+    const inputs = this.nodes.get(ref.nodeId);
+    if (!inputs) return NO_CAUSES;
+    let found: InputRevision[] | undefined;
+    for (const input of inputs.values())
+      if (input.quantity === ref.quantity) (found ??= []).push(input);
+    return found ?? NO_CAUSES;
   }
   settle(
     causes: ReadonlySet<InputRevision>,
@@ -584,6 +588,9 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
     let causes = this.inputsCache.get(scope.inputs);
     if (!causes) {
       const collected = new Set<InputRevision>();
+      // A container's inputs name each child several times over one produced
+      // set; a union needs each set once.
+      const merged = new Set<ReadonlySet<InputRevision>>();
       for (const input of scope.inputs) {
         if (
           this.deferred.has(input.nodeId) ||
@@ -591,8 +598,11 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
         )
           collected.add(UNATTRIBUTED);
         for (const cause of this.ledger.causes(input)) collected.add(cause);
-        for (const cause of this.produced.get(refKey(input)) ?? [])
-          collected.add(cause);
+        const produced = this.produced.get(refKey(input));
+        if (produced && !merged.has(produced)) {
+          merged.add(produced);
+          for (const cause of produced) collected.add(cause);
+        }
         if (collected.size > MAX_CONTRIBUTORS) {
           collected.clear();
           collected.add(UNATTRIBUTED);
