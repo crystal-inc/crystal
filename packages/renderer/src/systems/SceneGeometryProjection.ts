@@ -1,4 +1,10 @@
-import { generateId, createCacheScope, devTrace, measureDevWork } from '@repo/shared';
+import {
+  generateId,
+  createCacheScope,
+  devTrace,
+  measureDevWork,
+  PersistentMap,
+} from '@repo/shared';
 import {
   getAllRegistered,
   type RegisteredFont,
@@ -1879,7 +1885,11 @@ export class SceneGeometrySystem implements EngineSystem {
   private refeedingBackground = false;
   private background: OwnedLocalScene | null = null;
   /** Sparse pending effective outputs, bounded by live canonical node fields. */
-  private privatePatches = new Map<string, LocalSceneComponentPatch>();
+  /** Writes in place; a projection reads a snapshot, which later writes never reach. */
+  private readonly privatePatches = new PersistentMap<
+    string,
+    LocalSceneComponentPatch
+  >();
   private publishing = false;
   private version = -1;
   private geometryDeferred = false;
@@ -2506,9 +2516,9 @@ export class SceneGeometrySystem implements EngineSystem {
             ? undefined
             : resumeGeometryPlan(
                 graphGeometryRead(readGraph),
-                withoutIds(this.privatePatches, sourceChanged),
+                withoutIds(this.privatePatches.snapshot(), sourceChanged),
               ),
-          settledPatches: this.privatePatches,
+          settledPatches: this.privatePatches.snapshot(),
           outputTracking: outputs,
           constraintBaselines: this.pendingConstraints.read(),
           measureStages: this.measureStages,
@@ -2611,8 +2621,11 @@ export class SceneGeometrySystem implements EngineSystem {
       }
       this.pendingConstraints.capture(
         graph,
-        patchedGeometryRead(graphGeometryRead(readGraph), this.privatePatches),
-        this.privatePatches,
+        patchedGeometryRead(
+          graphGeometryRead(readGraph),
+          this.privatePatches.snapshot(),
+        ),
+        this.privatePatches.snapshot(),
         previousSizes,
         candidates,
       );
@@ -2701,7 +2714,9 @@ export class SceneGeometrySystem implements EngineSystem {
     dirty: DirtyFlags | undefined,
   ): ReadonlySet<string> | null {
     const publish = new Map<string, LocalSceneComponentPatch>();
-    const next = new Map(this.privatePatches);
+    // What each examined patch was before this frame, for the overlay diff below.
+    const previous = this.privatePatches.snapshot();
+    const next = this.privatePatches;
     // Everything below can only change a private patch whose canonical node
     // changed this frame or that this projection evaluated. A whole-scene
     // frame examines every patch; an incremental one only those, so its cost
@@ -2827,8 +2842,7 @@ export class SceneGeometrySystem implements EngineSystem {
             ? withResizedGeometry(node, sourcePatch)
             : sourcePatch;
           if (next.has(id)) next.set(id, patch);
-          if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
-            continue;
+          if (geometryValueEqual(previous.get(id) ?? {}, patch)) continue;
           this.background!.replaceOverride(id, patch);
           changed.set(id, patch);
         }
@@ -2836,7 +2850,6 @@ export class SceneGeometrySystem implements EngineSystem {
     } finally {
       this.refeedingBackground = false;
     }
-    this.privatePatches = next;
     if (whole) this.privateSizing.clear();
     for (const id of whole ? next.keys() : examined) {
       const node = next.has(id) ? graph.getNode(id) : undefined;
@@ -2948,7 +2961,7 @@ export class SceneGeometrySystem implements EngineSystem {
     return this.projection.premeasureText(
       patchedGeometryRead(
         graphGeometryRead(this.geometryReadGraph(graph)),
-        this.privatePatches,
+        this.privatePatches.snapshot(),
       ),
       editing ? ids.filter((id) => id !== editing) : ids,
       this.settlingText ? MAX_TEXT_MEASUREMENT_BYTES_PER_PASS : undefined,
@@ -3257,7 +3270,7 @@ export class SceneGeometrySystem implements EngineSystem {
           this.context.localScene?.forOwner(this.backgroundOwner, {
             role: 'derived-background',
           }) ?? null;
-        const next = new Map(this.privatePatches);
+        const next = this.privatePatches;
         // The landing is not on the wire yet: its slices read these.
         this.refeedingBackground = true;
         try {
@@ -3270,7 +3283,6 @@ export class SceneGeometrySystem implements EngineSystem {
         } finally {
           this.refeedingBackground = false;
         }
-        this.privatePatches = next;
         for (const id of plan.keys()) {
           const node = graph.getNode(id);
           if (node) this.privateSizing.set(id, privateSizingModes(node));
@@ -3422,7 +3434,7 @@ export class SceneGeometrySystem implements EngineSystem {
       version: graph.getVersion(),
       components,
       fonts: getAllRegistered(),
-      privatePatches: new Map(this.privatePatches),
+      privatePatches: this.privatePatches.snapshot(),
       privateSizing: new Map(this.privateSizing),
     });
   }

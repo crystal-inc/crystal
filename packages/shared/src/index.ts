@@ -2,6 +2,7 @@ export { base64ToBytes } from './utils/base64ToBytes';
 export { bytesToBase64 } from './utils/bytesToBase64';
 export { generateId, setIdGenerator } from './utils/id';
 export { deepFreeze } from './utils/deepFreeze';
+export { PersistentMap } from './utils/persistentMap';
 export {
   decodeDataUrl,
   encodeImageDataUrl,

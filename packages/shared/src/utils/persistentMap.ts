@@ -47,6 +47,12 @@ export class PersistentMap<K, V> {
     }
   }
 
+  clear(): void {
+    this.base = new Map();
+    this.changes = new Map();
+    this.count = 0;
+  }
+
   delete(key: K): boolean {
     if (!this.has(key)) return false;
     this.count -= 1;
