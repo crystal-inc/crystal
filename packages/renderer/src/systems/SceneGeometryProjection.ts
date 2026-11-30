@@ -1057,7 +1057,9 @@ export class SceneGeometryProjection {
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
     // A container its Flex parent only places keeps its own settled layout.
     const resolvedId = (id: string) =>
-      affectedIds.has(id) && (descent === null || descent.resolves(id));
+      affectedIds.has(id) &&
+      options.offCanvas?.(id) !== true &&
+      (descent === null || descent.resolves(id));
     // What a node this projection does not re-solve reads as: the geometry it
     // was last settled at. The whole closure re-solved every node an edit could
     // reach, so it never looked; a narrowed one must not read a stale canonical
@@ -2392,10 +2394,16 @@ export class SceneGeometrySystem implements EngineSystem {
           );
     // A full projection already covers the owed tail. An incremental one must
     // reopen text quantities before considering a translation-only shortcut.
-    const invalidations =
+    const withTail =
       dirtyInvalidations === undefined || owedTextIds.length === 0
         ? dirtyInvalidations
         : [...dirtyInvalidations, ...textContentInvalidations(reopenedTextIds)];
+    // A subtree off the canvas (one being removed) is not laid out again.
+    const staging = this.context.staging;
+    const invalidations =
+      withTail === undefined || !staging
+        ? withTail
+        : withTail.filter(({ nodeId }) => !staging.isStaged(nodeId));
     // Geometry dependencies follow topology, text membership, Flex configuration,
     // and child participation. An edit that changes none of those — a drag, a
     // fill, typing into a text — keeps the same graph instead of rebuilding
@@ -2590,6 +2598,9 @@ export class SceneGeometrySystem implements EngineSystem {
                 withoutIds(this.privatePatches.snapshot(), sourceChanged),
               ),
           settledPatches: this.privatePatches.snapshot(),
+          ...(this.context.staging
+            ? { offCanvas: (id: string) => this.context.staging!.isStaged(id) }
+            : {}),
           outputTracking: outputs,
           constraintBaselines: this.pendingConstraints.read(),
           measureStages: this.measureStages,

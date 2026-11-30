@@ -704,4 +704,56 @@ describe('ArrivalStaging', () => {
       harness.dispose();
     });
   });
+
+  it('takes a departing subtree off the canvas at once while it is removed', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const root = addSite(graph, 40);
+    const children = [...graph.getChildIds(root)];
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(true);
+
+    const departure = harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [root],
+    });
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(false);
+    expect(harness.staging.isStaged(children[0]!)).toBe(true);
+
+    // Removed children first, over several frames: the root stays off.
+    for (const id of children.slice(0, 20)) graph.removeNode(id);
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(false);
+    for (const id of children.slice(20)) graph.removeNode(id);
+    graph.removeNode(root);
+    harness.frame();
+    departure.end();
+    harness.frame();
+    expect(onWire(harness, root)).toBe(false);
+    expect(harness.staging.isStaged(root)).toBe(false);
+    harness.dispose();
+  });
+
+  it('shows again what a departure did not remove', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const root = addSite(graph, 10);
+    harness.frame();
+    const departure = harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [root],
+    });
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(false);
+    departure.end();
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(true);
+    expect(harness.staging.isStaged(root)).toBe(false);
+    // Another page's departure leaves this canvas alone.
+    harness.staging.port.beginDeparture({ pageId: 'other', rootIds: [root] });
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(true);
+    harness.dispose();
+  });
 });

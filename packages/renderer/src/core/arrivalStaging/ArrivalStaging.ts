@@ -4,7 +4,9 @@ import type { DirtyFlags } from '../../types';
 import type {
   ArrivalStagingRead,
   BeginLandingOptions,
+  BeginDepartureOptions,
   LandingHandle,
+  DepartureHandle,
   LandingOutcome,
   LandingPhase,
   LandingPort,
@@ -102,6 +104,13 @@ export interface StagedArrivalWire {
 }
 
 interface Landing {
+interface Departure {
+  readonly roots: Set<string>;
+  readonly members: Set<string>;
+}
+
+const INERT_DEPARTURE: DepartureHandle = { end: () => {} };
+
   readonly id: number;
   readonly source: LandingSource;
   readonly label?: string;
@@ -175,6 +184,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly releasedThisFrame = new Set<string>();
   private readonly memberOf = new Map<string, Landing>();
   private readonly progressListeners = new Set<
+  /** Subtrees a writer is removing: off the canvas until it ends. */
+  private readonly departures = new Set<Departure>();
     (progress: LandingProgress) => void
   >();
   private readonly revealListeners = new Set<
@@ -205,6 +216,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     this.port = {
       beginLanding: (opts) => this.beginLanding(opts),
       isStaged: (id) => this.isStaged(id),
+      beginDeparture: (opts) => this.beginDeparture(opts),
       subscribe: (listener) => {
         this.progressListeners.add(listener);
         return () => this.progressListeners.delete(listener);
@@ -219,12 +231,18 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   }
 
   isStaged(id: string): boolean {
-    return this.memberOf.size > 0 && this.memberOf.has(id);
+    if (this.memberOf.size > 0 && this.memberOf.has(id)) return true;
+    for (const departure of this.departures)
+      if (departure.members.has(id)) return true;
+    return false;
   }
 
   isWireHidden(id: string): boolean {
     const landing = this.memberOf.get(id);
-    return landing !== undefined && landing.roots.has(id);
+    if (landing !== undefined && landing.roots.has(id)) return true;
+    for (const departure of this.departures)
+      if (departure.roots.has(id)) return true;
+    return false;
   }
 
   stagedRoots(): readonly string[] {
@@ -471,7 +489,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const landings = [...this.landings];
     this.landings.length = 0;
     this.memberOf.clear();
-    if (landings.length > 0) this._revision += 1;
+    if (landings.length > 0 || this.departures.size > 0) this._revision += 1;
+    this.departures.clear();
     for (const landing of landings) this.finish(landing, 'superseded');
   }
 
@@ -495,6 +514,45 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       landing.ended = true;
       this.finish(landing, 'revealed');
     } else {
+  beginDeparture(options: BeginDepartureOptions): DepartureHandle {
+    const graph = this.host.getGraph();
+    if (graph === null || options.pageId !== this.host.getActivePageId())
+      return INERT_DEPARTURE;
+    const departure: Departure = { roots: new Set(), members: new Set() };
+    const stack: string[] = [];
+    for (const id of options.rootIds) {
+      if (graph.getNode(id) === undefined) continue;
+      departure.roots.add(id);
+      stack.push(id);
+    }
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (departure.members.has(id)) continue;
+      departure.members.add(id);
+      stack.push(...graph.getChildIds(id));
+    }
+    if (departure.roots.size === 0) return INERT_DEPARTURE;
+    this.departures.add(departure);
+    this.showAsIs([...departure.roots]);
+    return {
+      end: () => {
+        if (!this.departures.delete(departure)) return;
+        const current = this.host.getGraph();
+        this.showAsIs(
+          [...departure.roots].filter((id) => current?.getNode(id) !== undefined),
+        );
+      },
+    };
+  }
+
+  /** Encode these roots again with the next push, as staging now shows them. */
+  private showAsIs(roots: readonly string[]): void {
+    this._revision += 1;
+    if (roots.length === 0) return;
+    this.owed.push(...roots);
+    this.host.requestFrame();
+  }
+
       this.landings.push(landing);
       this.notify(landing);
     }

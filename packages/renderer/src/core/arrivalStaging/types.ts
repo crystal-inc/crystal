@@ -67,6 +67,22 @@ export interface LandingHandle {
   onProgress(listener: (progress: LandingProgress) => void): () => void;
 }
 
+export interface BeginDepartureOptions {
+  /** The page the writer removes from; another page yields an inert handle. */
+  readonly pageId: string;
+  /** The topmost nodes the writer removes; each goes with its whole subtree. */
+  readonly rootIds: Iterable<string>;
+}
+
+/**
+ * A DEPARTURE is the reverse of a landing: a large removal the writer applies
+ * over several tasks. Its subtrees leave the canvas at once and stay off it
+ * while they are removed; whatever is left at `end()` shows again.
+ */
+export interface DepartureHandle {
+  end(): void;
+}
+
 /** The product-facing port, published by the engine like `sceneReveal`. */
 export interface LandingPort {
   /**
@@ -74,6 +90,8 @@ export interface LandingPort {
    * is open is staged together and revealed once, after `end()`.
    */
   beginLanding(options: BeginLandingOptions): LandingHandle;
+  /** Take subtrees the writer is about to remove off the canvas now. */
+  beginDeparture(options: BeginDepartureOptions): DepartureHandle;
   /** Whether a node exists in the document but is not on the canvas yet. */
   isStaged(id: string): boolean;
   /** Every landing's progress, explicit and detected. */

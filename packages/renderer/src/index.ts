@@ -390,7 +390,9 @@ export { projectPlannedEditIntents } from './interactions/projectPlannedEditInte
 
 export type { SceneReveal, SceneRevealPort } from './render-core/SceneReveal';
 export type {
+  BeginDepartureOptions,
   BeginLandingOptions,
+  DepartureHandle,
   LandingHandle,
   LandingOutcome,
   LandingPhase,

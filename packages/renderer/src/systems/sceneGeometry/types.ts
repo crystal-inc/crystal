@@ -100,6 +100,8 @@ export interface GeometryProjectionOptions {
   };
   /** Quantity-level facts; permutations and duplicates are canonicalized. */
   readonly invalidations?: readonly GeometryInvalidationFact[];
+  /** Nodes off the canvas (a departing subtree): never laid out again. */
+  readonly offCanvas?: (id: string) => boolean;
   /** Deterministic scheduler work cap, independent from wall-clock time. */
   readonly maxTasks?: number;
   /**

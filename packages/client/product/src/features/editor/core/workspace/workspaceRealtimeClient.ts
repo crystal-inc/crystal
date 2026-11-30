@@ -15,11 +15,12 @@ import {
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import { getCurrentCanvasEngine } from '../engine/currentCanvasEngine';
-import type { LandingHandle } from '@repo/renderer';
+import type { DepartureHandle, LandingHandle } from '@repo/renderer';
 import {
   createWorkspaceUpdateParts,
   inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
+  removesManyNodes,
   type RawWorkspaceUpdateProtectionResultV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
@@ -1251,7 +1252,8 @@ export function createWorkspaceRealtimeClient(
     }
     const observation = beginWorkspaceCanonicalApply(options.document, commit);
     const parts = createWorkspaceUpdateParts(options.document.ydoc, update);
-    // The canvas stages what the write adds as one landing, shown once it is all in.
+    // The canvas stages what the write adds as one landing, shown once it is
+    // all in, and takes what it removes off at once while it is removed.
     const landings = new Map<string, LandingHandle>();
     const claim = (step: () => void) => {
       const touched = new Map<string, string[]>();
@@ -1271,7 +1273,10 @@ export function createWorkspaceRealtimeClient(
         for (const stop of stops) stop();
       }
       const engine = getCurrentCanvasEngine();
-      for (const [pageId, ids] of touched) {
+      for (const [pageId, touchedIds] of touched) {
+        const graph = options.document.getPage(pageId)?.sceneGraph;
+        const ids = touchedIds.filter((id) => graph?.getNode(id) !== undefined);
+        if (ids.length === 0) continue;
         let landing = landings.get(pageId);
         if (!landing && engine?.landings) {
           landing = engine.landings.beginLanding({ pageId });
@@ -1283,6 +1288,11 @@ export function createWorkspaceRealtimeClient(
     let minStructs: number = PART_STRUCTS.initial;
     let finished = false;
     let settle!: () => void;
+    const departures: DepartureHandle[] = [];
+    const releaseCanvas = (landingsEnd: (landing: LandingHandle) => void) => {
+      for (const landing of landings.values()) landingsEnd(landing);
+      for (const departure of departures.splice(0)) departure.end();
+    };
     let fail!: (error: unknown) => void;
     const done = new Promise<void>((resolve, reject) => {
       settle = resolve;
@@ -1299,7 +1309,7 @@ export function createWorkspaceRealtimeClient(
         for (;;) {
           if (disposed) {
             end();
-            for (const landing of landings.values()) landing.cancel();
+            releaseCanvas((landing) => landing.cancel());
             settle();
             return;
           }
@@ -1308,20 +1318,30 @@ export function createWorkspaceRealtimeClient(
           if (part === null) {
             end();
             if (agent) options.document.undo.stopCapturing();
-            for (const landing of landings.values()) landing.end();
+            releaseCanvas((landing) => landing.end());
             observation.finish();
             applied();
             settle();
             return;
           }
-          claim(() =>
-            observation.step(() =>
-              Y.applyUpdate(options.document.ydoc, part, origin),
-            ),
-          );
+          for (const [pageId, rootIds] of part.removedRoots ?? []) {
+            const departure = getCurrentCanvasEngine()?.landings?.beginDeparture({
+              pageId,
+              rootIds,
+            });
+            if (departure) departures.push(departure);
+          }
+          const update = part.update;
+          if (update)
+            claim(() =>
+              observation.step(() =>
+                Y.applyUpdate(options.document.ydoc, update, origin),
+              ),
+            );
           const ms = performance.now() - started;
-          // At most double: a cheap part says little about the next one.
-          if (ms > 0)
+          // At most double: a cheap part says little about the next one, and
+          // a part that only prepared says nothing about applying.
+          if (update && ms > 0)
             minStructs = Math.min(
               PART_STRUCTS.max,
               minStructs * 2,
@@ -1335,7 +1355,7 @@ export function createWorkspaceRealtimeClient(
         setTimeout(() => run(PART_BUDGET_MS), 0);
       } catch (error) {
         end();
-        for (const landing of landings.values()) landing.cancel();
+        releaseCanvas((landing) => landing.cancel());
         fail(error);
       }
     };
@@ -1377,7 +1397,11 @@ export function createWorkspaceRealtimeClient(
       publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     };
     // A large live write must not hold one task: frames after it wait for it.
-    if (live && update.byteLength >= PARTED_APPLY_MIN_BYTES) {
+    if (
+      live &&
+      (update.byteLength >= PARTED_APPLY_MIN_BYTES ||
+        removesManyNodes(options.document.ydoc, update))
+    ) {
       partedApply = applyCanonicalInParts(update, author, commit, applied);
       return 'applied';
     }

@@ -114,6 +114,8 @@ export {
 export { WorkspacePage } from './design-document/WorkspacePage';
 export {
   createWorkspaceUpdateParts,
+  removesManyNodes,
+  type WorkspaceUpdatePart,
   type WorkspaceUpdateParts,
 } from './design-document/workspaceUpdateParts';
 export { CommentStore, COMMENTS_ORIGIN } from './comments/CommentStore';
