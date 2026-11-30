@@ -1,5 +1,6 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
-import { fromWorkspace } from '@repo/crystal-format';
+import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
+import { acquireProjection } from '@/features/canvas-autocomplete/projection/docProjection';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
@@ -43,6 +44,8 @@ type Registered = {
   holds: number;
   pinned: boolean;
   releaseRequests?: () => void;
+  /** The live projection hosted reads answer from, held while editor requests are served. */
+  projection?: ReturnType<typeof acquireProjection>;
   status: LocalAgentDocumentStatus;
 };
 
@@ -123,7 +126,14 @@ export function createLocalAgentDocuments(
             const projectionStarted = performance.now();
             note({ stage: 'snapshot', state: 'started', execution: 'sync', elapsedMs: 0 });
             const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } =
-              measureDevWork('agent.hosted.snapshot-project', () => fromWorkspace(entry.doc));
+              measureDevWork('agent.hosted.snapshot-project', () => {
+                // Held only while requests are served, so releasing them releases it.
+                if (entry.releaseRequests) entry.projection ??= acquireProjection(entry.doc);
+                const live = entry.projection?.projection.current();
+                if (!live) return fromWorkspace(entry.doc);
+                // A live projection that cannot prove it shows this revision falls back to a full one.
+                return CrystalProjection.revisionOf(live) === revision ? live : fromWorkspace(entry.doc);
+              });
             const snapshot: Extract<LocalAgentEditorResult, { op: 'hosted-snapshot' }> = {
               op: request.op,
               head,
@@ -185,6 +195,8 @@ export function createLocalAgentDocuments(
       });
     entry.releaseRequests = () => {
       entry.releaseRequests = undefined;
+      entry.projection?.release();
+      entry.projection = undefined;
       const held = editorRequests.get(host);
       if (!held || --held.documents > 0) return;
       editorRequests.delete(host);

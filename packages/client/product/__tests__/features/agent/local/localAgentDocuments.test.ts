@@ -5,6 +5,8 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { ProgramDefinition } from '@repo/paint';
 import { HostedAgentDocumentProjectionSchema } from '@repo/api-contracts';
+import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
+import { createTestNode } from '@repo/engine/testing';
 import type { LocalAgentHost } from '@/platform';
 import { createLocalAgentDocuments, hostedAgentLibraryId } from '@/features/agent/local/localAgentDocuments';
 import { bindWorkspaceEditAuthority, createWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
@@ -136,6 +138,47 @@ async function hostedSnapshot() {
     revoke();
   }
 }
+
+it('answers repeated Hosted reads from one live projection and releases it with the editor', async () => {
+  const attach = vi.spyOn(CrystalProjection, 'attach');
+  const destroy = vi.spyOn(CrystalProjection.prototype, 'destroy');
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+  });
+  const host = fakeHost();
+  const endpoint = 'https://crystal.test';
+  bindWorkspaceDocumentRef(doc, {
+    workspaceId: doc.id,
+    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+  });
+  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
+    authorizationVersion: 'v1',
+    capabilities: { canView: true, canEdit: true },
+  }));
+  retain(documents, doc);
+  const unregister = documents.register(doc, host, vi.fn());
+  try {
+    const [request] = host.handleEditorRequests.mock.calls[0]!;
+    const scope = { op: 'hosted-snapshot' as const, documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) };
+    const signal = new AbortController().signal;
+    const first = await request(scope, signal);
+    if (first.op !== 'hosted-snapshot') throw new Error('Expected a Hosted snapshot');
+    const graph = doc.getPages()[0]!.sceneGraph;
+    await doc.atomic('add', () => { graph.addNode({ ...createTestNode('rect'), id: 'agent-rect' }); });
+    const second = await request({ ...scope, knownRevision: first.revision }, signal);
+    if (second.op !== 'hosted-snapshot' || !second.document) throw new Error('Expected a Hosted snapshot');
+    const full = fromWorkspace(doc);
+    expect(new Map(second.document.nodes)).toEqual(new Map(Array.from(full.nodes, ([id, node]) => [id, { ...node }])));
+    expect(second.document.childOrder).toEqual(Array.from(full.childOrder, ([id, ids]) => [id, [...ids]]));
+    expect(attach).toHaveBeenCalledTimes(1);
+  } finally {
+    await unregister();
+    revoke();
+  }
+  expect(destroy).toHaveBeenCalledTimes(1);
+  attach.mockRestore();
+  destroy.mockRestore();
+});
 
 it('projects no programs key for a document without programs', async () => {
   const projection = await hostedSnapshot();
