@@ -39,7 +39,8 @@ type EditorDiagnosticPhase = 'webview-received' | 'work-stage' | 'handler-aborte
 
 type NativeInvoke = (
   command: string,
-  args?: Record<string, unknown>,
+  args?: Record<string, unknown> | Uint8Array,
+  options?: { headers: Record<string, string> },
 ) => Promise<unknown>;
 type NativeChannel = { onmessage: (value: unknown) => void };
 type ChannelFactory = (onmessage: (value: unknown) => void) => NativeChannel;
@@ -212,11 +213,14 @@ export function createNativeLocalAgentHost(
       answer: 'result' in answer ? 'result' : answer.error.code,
     });
     devTrace('design-agent.local-editor-response-posting', metadata);
-    void invoke('local_agent_editor_response', {
-      requestToken,
-      ...(libraryId ? { libraryId } : {}),
-      result: 'result' in answer ? answer.result : null,
-      error: 'error' in answer ? answer.error : null,
+    // Raw JSON bytes: an argument object is rebuilt as a value tree on the app's main thread.
+    const json = JSON.stringify('result' in answer ? answer.result : answer.error);
+    void invoke('local_agent_editor_response', new TextEncoder().encode(json), {
+      headers: {
+        'x-crystal-request-token': requestToken,
+        'x-crystal-answer': 'result' in answer ? 'result' : 'error',
+        ...(libraryId ? { 'x-crystal-library-id': libraryId } : {}),
+      },
     })
       .then(() => {
         devTrace('design-agent.local-editor-response-posted', metadata);

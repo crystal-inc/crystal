@@ -447,7 +447,7 @@ export function createNativeHost(
               ),
           ),
           localAgent: createNativeLocalAgentHost(
-            (command, args) => invoke(command, args),
+            (command, args, options) => invoke(command, args, options),
             (onmessage) => new Channel<unknown>(onmessage),
           ),
         }

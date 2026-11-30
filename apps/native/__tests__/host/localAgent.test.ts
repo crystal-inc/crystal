@@ -559,9 +559,20 @@ const GEOMETRY_RESULT = {
 } as const;
 
 function editorResponses(invoke: ReturnType<typeof nativeBridge>['invoke']) {
+  // The answer travels as raw JSON bytes with its routing in headers.
   return invoke.mock.calls
     .filter(([command]) => command === 'local_agent_editor_response')
-    .map(([, args]) => args);
+    .map(([, body, options]) => {
+      const headers = (options as { headers: Record<string, string> }).headers;
+      const value: unknown = JSON.parse(new TextDecoder().decode(body as Uint8Array));
+      const answer = headers['x-crystal-answer'];
+      return {
+        requestToken: headers['x-crystal-request-token'],
+        ...(headers['x-crystal-library-id'] ? { libraryId: headers['x-crystal-library-id'] } : {}),
+        result: answer === 'result' ? value : null,
+        error: answer === 'error' ? value : null,
+      };
+    });
 }
 
 it('an editor request mid-stream keeps the sequence and the subscription', async () => {

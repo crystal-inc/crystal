@@ -17,11 +17,19 @@ it.each([
 ] as const)('preserves %s from the authenticated API through native IPC to the agent', async (code, status, expected) => {
   let subscription!: { onmessage(value: unknown): void };
   let sequence = 0;
-  const host = createNativeLocalAgentHost(async (command, args) => {
-    if (command === 'local_agent_document_subscribe') subscription = args!.channel as typeof subscription;
+  const host = createNativeLocalAgentHost(async (command, args, options) => {
+    if (command === 'local_agent_document_subscribe')
+      subscription = (args as Record<string, unknown>).channel as typeof subscription;
     if (command === 'local_agent_editor_response') {
-      const error = args!.error === null ? null : LocalAgentEditorErrorSchema.parse(args!.error);
-      broker.respond(String(args!.requestToken), args!.result, error);
+      // The answer is raw JSON bytes; its routing travels in headers.
+      const headers = options!.headers;
+      const value: unknown = JSON.parse(new TextDecoder().decode(args as Uint8Array));
+      const isError = headers['x-crystal-answer'] === 'error';
+      broker.respond(
+        headers['x-crystal-request-token']!,
+        isError ? null : value,
+        isError ? LocalAgentEditorErrorSchema.parse(value) : null,
+      );
     }
   }, onmessage => ({ onmessage }));
   host.subscribeAgentUpdates(() => {});
