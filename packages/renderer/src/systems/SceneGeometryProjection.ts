@@ -2027,6 +2027,7 @@ export class SceneGeometrySystem implements EngineSystem {
     Map<string, PreparedDependencyRoot>
   >();
   private unsubscribeDependencyPreparer: (() => void) | null = null;
+  private unsubscribeRevealed: (() => void) | null = null;
   private readonly dependencyPreparer: LandingPreparer = {
     prepare: (landingId, roots, _members, deadline) =>
       this.prepareDependencies(landingId, roots, deadline),
@@ -2165,6 +2166,9 @@ export class SceneGeometrySystem implements EngineSystem {
       }) ?? null;
     this.unsubscribeDependencyPreparer =
       context.staging?.addPreparer(this.dependencyPreparer) ?? null;
+    this.unsubscribeRevealed =
+      context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
+      null;
     this.rebind(context.state.getGraph());
   }
 
@@ -3104,6 +3108,23 @@ export class SceneGeometrySystem implements EngineSystem {
     return true;
   }
 
+  /** A revealed landing joins the index: no frame saw it arrive, and an unindexed removal projects the page. */
+  private indexRevealed(rootIds: readonly string[]): void {
+    const graph = this.graph;
+    const forest = this.dependencyForest;
+    if (graph === null || forest === null || this.dependencyGraph !== forest.index) return;
+    const structure = graphGeometryRead(this.dependencyStructureGraph(graph, graph));
+    const roots = new Set<string>();
+    for (const id of rootIds) {
+      const root = geometryRootOf(structure, id);
+      if (root !== undefined) roots.add(root);
+    }
+    if (roots.size === 0) return;
+    forest.replaceRoots(structure, roots, (rootId) =>
+      this.takePreparedDependencies(rootId, structure),
+    );
+  }
+
   /** The subtree of `rootId` indexed ahead, when it still stands in `read`. */
   private takePreparedDependencies(
     rootId: string,
@@ -3245,6 +3266,8 @@ export class SceneGeometrySystem implements EngineSystem {
     this.stagedRuns.clear();
     this.unsubscribeDependencyPreparer?.();
     this.unsubscribeDependencyPreparer = null;
+    this.unsubscribeRevealed?.();
+    this.unsubscribeRevealed = null;
     this.unsubscribeSourceConsumers?.();
     this.unsubscribeSourceConsumers = null;
     this.settledPagesUnsubscribe?.();

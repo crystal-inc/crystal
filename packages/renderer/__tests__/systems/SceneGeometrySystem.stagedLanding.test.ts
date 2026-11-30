@@ -258,3 +258,60 @@ describe('a staged landing this view did not author', () => {
     }
   });
 });
+
+describe('a revealed landing', () => {
+  it('is indexed, so removing it later projects only what it touched', () => {
+    let reveal: (rootIds: readonly string[]) => void = () => {};
+    const staging = {
+      isStaged: () => false,
+      stagedRoots: () => [],
+      revision: 0,
+      onRevealed: (listener: (rootIds: readonly string[]) => void) => {
+        reveal = listener;
+        return () => {};
+      },
+      addPreparer: () => () => {},
+    };
+    const f = owner(undefined, staging);
+    try {
+      // An ordinary page beside it, settled and indexed.
+      f.graph.addNode(
+        createNode('frame', { transform: { x: -500, y: 0, width: 100, height: 100 } }),
+      );
+      settle(f, drain(f.graph));
+      const members = arriveColumns(f.graph);
+      f.system.update({
+        ...drain(f.graph),
+        nodes: new Set(),
+        nodeTouches: new Map(),
+        stagedNodes: members,
+        isEmpty: false,
+      });
+      let status = f.system.stagedGeometry.step(1, ['board'], members, 1);
+      for (let i = 0; status === 'more' && i < 100_000; i += 1)
+        status = f.system.stagedGeometry.step(1, ['board'], members, i + 2);
+      expect(status).toBe('done');
+      reveal(['board']);
+
+      const scopes: string[] = [];
+      const project = f.projection.project.bind(f.projection);
+      f.projection.project = (read, options, graph) => {
+        scopes.push(options?.invalidations === undefined ? 'full' : 'incremental');
+        return project(read, options, graph);
+      };
+      f.graph.removeNode('board');
+      f.system.update(drain(f.graph));
+      expect(scopes).toEqual(['incremental']);
+      settle(f, drain(f.graph));
+      // What it settled is what a fresh projection of the same page settles.
+      const fresh = owner(Y.encodeStateAsUpdate(f.doc));
+      try {
+        expect(effective(f)).toEqual(effective(fresh));
+      } finally {
+        fresh.close();
+      }
+    } finally {
+      f.close();
+    }
+  });
+});

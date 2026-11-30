@@ -302,7 +302,11 @@ function fixtureGesture(): GesturePresence {
     overrides: new Map(),
   };
 }
-export function fixture(seed: Uint8Array, stages?: readonly GeometryStage[]) {
+export function fixture(
+  seed: Uint8Array,
+  stages?: readonly GeometryStage[],
+  staging?: SharedEngineContext['staging'],
+) {
   const doc = new Y.Doc();
   doc.clientID = 220;
   Y.applyUpdate(doc, seed);
@@ -344,6 +348,7 @@ export function fixture(seed: Uint8Array, stages?: readonly GeometryStage[]) {
     insertionIndexVersion: 0,
     interactionTasks: new InteractionTaskScope(),
     lodFlags: { ...FULL_DETAIL },
+    ...(staging ? { staging } : {}),
   };
   const projection = new SceneGeometryProjection({
       textLayoutMetrics: null,

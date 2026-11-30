@@ -6,10 +6,13 @@ import type { DirtyFlags } from '../../../src/types';
 import { drain, fixture } from './_fixedFreeGeometryFixture';
 
 /** A geometry fixture whose graph's own writes are authored, with a live component index. */
-export function owner(seed?: Uint8Array) {
+export function owner(
+  seed?: Uint8Array,
+  staging?: Parameters<typeof fixture>[2],
+) {
   const doc = new Y.Doc();
   doc.clientID = 219;
-  const f = fixture(seed ?? Y.encodeStateAsUpdate(doc));
+  const f = fixture(seed ?? Y.encodeStateAsUpdate(doc), undefined, staging);
   doc.destroy();
   // The graph's own writes (its constructor origin) are authored here.
   const components = createTestComponentIndex(f.graph, '');
