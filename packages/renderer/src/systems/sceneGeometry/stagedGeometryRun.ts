@@ -1,13 +1,15 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import { flexArrivalAllocation } from './flexArrivalAllocation';
 import type { LocalSceneComponentPatch } from '@repo/engine/scene';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
-import type {
-  GeometryOutputScope,
-  GeometryOutputTracking,
-  GeometryProjectionOptions,
-  GeometryProjectionResult,
-  GeometryReadView,
-  GeometryTransformField,
+import {
+  markCurrentFlexFractionalTransform,
+  type GeometryOutputScope,
+  type GeometryOutputTracking,
+  type GeometryProjectionOptions,
+  type GeometryProjectionResult,
+  type GeometryReadView,
+  type GeometryTransformField,
 } from './types';
 import { fieldQuantity, outputKey } from './causalGeometry';
 
@@ -328,6 +330,22 @@ export class StagedGeometryRun {
     this.publishing = false;
     const prepared = this.host.prepare();
     this.read = new PinnedGeometryRead(prepared.read, this.members);
+    // A root in a Flex parent is laid out within the extent the parent hands it.
+    const initialPatches = new Map(prepared.options.initialPatches ?? []);
+    for (const id of this.order) {
+      const parentId = this.read.getParentId(id);
+      if (parentId == null || this.members.has(parentId)) continue;
+      const node = this.read.getNode(id);
+      const allocation = flexArrivalAllocation(this.read, id);
+      if (node === undefined || allocation === null) continue;
+      initialPatches.set(
+        id,
+        markCurrentFlexFractionalTransform({
+          ...initialPatches.get(id),
+          transform: { ...node.components.transform, ...allocation },
+        }),
+      );
+    }
     // An instance's resolution is one unpausable walk: start each in the first
     // half of a step. The pinned read keeps them for the projection.
     for (const id of this.instanceIds) {
@@ -345,6 +363,7 @@ export class StagedGeometryRun {
       this.read,
       {
         ...prepared.options,
+        ...(initialPatches.size > 0 ? { initialPatches } : {}),
         scopeIds: this.order,
         ...(taint ? { outputTracking: taint } : {}),
       },

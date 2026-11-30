@@ -2167,7 +2167,10 @@ export class SceneGeometrySystem implements EngineSystem {
     this.unsubscribeDependencyPreparer =
       context.staging?.addPreparer(this.dependencyPreparer) ?? null;
     this.unsubscribeRevealed =
-      context.staging?.onRevealed((rootIds) => this.indexRevealed(rootIds)) ??
+      context.staging?.onRevealed((rootIds) => {
+        this.indexRevealed(rootIds);
+        this.relayRevealedFlexParents(rootIds);
+      }) ??
       null;
     this.rebind(context.state.getGraph());
   }
@@ -3109,6 +3112,28 @@ export class SceneGeometrySystem implements EngineSystem {
       if (!entry.step(structure, deadline)) return false;
     }
     return true;
+  }
+
+  /**
+   * A landing in a Flex parent was settled within the extent the parent hands
+   * it; its parent now lays it out among its siblings. Only the parent is
+   * re-solved: the landing's own geometry joins as it was settled.
+   */
+  private relayRevealedFlexParents(rootIds: readonly string[]): void {
+    const graph = this.graph;
+    const tracker = this.context.dirtyTracker;
+    if (graph === null || !tracker) return;
+    for (const id of rootIds) {
+      const node = graph.getNode(id);
+      const parent = node?.parentId ? graph.getNode(node.parentId) : undefined;
+      if (
+        parent?.components.children?.flexLayout &&
+        node!.components.layoutChild?.participation !== 'absolute'
+      )
+        if (tracker.markNodeComponents)
+          tracker.markNodeComponents(parent.id, ['children']);
+        else tracker.markNode(parent.id);
+    }
   }
 
   /** A revealed landing joins the index: no frame saw it arrive, and an unindexed removal projects the page. */

@@ -315,3 +315,133 @@ describe('a revealed landing', () => {
     }
   });
 });
+
+describe('a landing in a Flex parent', () => {
+  const column = (width: number, extra = {}) =>
+    createNode('frame', {
+      transform: { x: 0, y: 0, width, height: 10 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'vertical',
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+          distribution: { mode: 'packed', gap: 12 },
+          padding: { top: 20, right: 24, bottom: 20, left: 16 },
+          ...extra,
+        },
+      },
+    });
+  const fill = { ...DEFAULT_FLEX_ITEM_LAYOUT, sizing: { horizontal: 'fill' as const, vertical: 'hug' as const } };
+  /** A screen with one settled section; returns the section an agent adds, parents first. */
+  function screen(graph: SceneGraph): void {
+    graph.batchUpdate(() => {
+      const page = column(800);
+      page.id = 'screen';
+      graph.addNode(page, null);
+      const first = createNode('rect', {
+        transform: { x: 0, y: 0, width: 40, height: 50 },
+        layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, sizing: { horizontal: 'fill', vertical: 'fixed' } },
+      });
+      first.id = 'first';
+      graph.addNode(first, 'screen');
+    });
+  }
+  function section(graph: SceneGraph): Set<string> {
+    const ids = new Set<string>();
+    graph.batchUpdate(() => {
+      const root = column(100);
+      root.components.layoutChild = { ...fill };
+      root.id = 'section';
+      graph.addNode(root, 'screen');
+      ids.add('section');
+      for (let r = 0; r < 6; r += 1) {
+        const row = column(30, { direction: 'horizontal', sizing: { horizontal: 'fixed', vertical: 'hug' } });
+        row.components.layoutChild = { ...fill };
+        row.id = `row.${r}`;
+        graph.addNode(row, 'section');
+        ids.add(row.id);
+        for (let c = 0; c < 3; c += 1) {
+          const cell = createNode('rect', {
+            transform: { x: 0, y: 0, width: 10, height: 18 + r },
+            layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, sizing: { horizontal: 'fill', vertical: 'fixed' } },
+          });
+          cell.id = `cell.${r}.${c}`;
+          graph.addNode(cell, row.id);
+          ids.add(cell.id);
+        }
+      }
+    });
+    return ids;
+  }
+
+  it('is laid out within the extent its parent hands it, and the reveal re-lays the parent alone', () => {
+    let reveal: (rootIds: readonly string[]) => void = () => {};
+    const staging = {
+      isStaged: () => false,
+      stagedRoots: () => [],
+      revision: 0,
+      onRevealed: (listener: (rootIds: readonly string[]) => void) => {
+        reveal = listener;
+        return () => {};
+      },
+      addPreparer: () => () => {},
+    };
+    const staged = owner(undefined, staging);
+    const reference = owner();
+    const marked = new Map<string, Set<string>>();
+    Object.assign(staged.context, {
+      dirtyTracker: {
+        markNode: (id: string) => marked.set(id, new Set()),
+        markNodeComponents: (id: string, keys: readonly string[]) =>
+          marked.set(id, new Set([...(marked.get(id) ?? []), ...keys])),
+      },
+    });
+    try {
+      for (const f of [staged, reference]) {
+        screen(f.graph);
+        settle(f, drain(f.graph));
+      }
+      section(reference.graph);
+      settle(reference, drain(reference.graph));
+
+      const members = section(staged.graph);
+      staged.system.update({
+        ...drain(staged.graph),
+        nodes: new Set(),
+        nodeTouches: new Map(),
+        stagedNodes: members,
+        isEmpty: false,
+      });
+      let status = staged.system.stagedGeometry.step(1, ['section'], members, 1);
+      for (let i = 0; status === 'more' && i < 100_000; i += 1)
+        status = staged.system.stagedGeometry.step(1, ['section'], members, i + 2);
+      expect(status).toBe('done');
+      // Settled within the parent's content width before anything shows it.
+      expect(effective(staged).find(([id]) => id === 'section')![1].width).toBe(800 - 24 - 16);
+      reveal(['section']);
+      expect([...marked]).toEqual([['screen', new Set(['children'])]]);
+
+      const projected = new Set<string>();
+      const project = staged.projection.project.bind(staged.projection);
+      staged.projection.project = (read, options, graph) => {
+        const result = project(read, options, graph);
+        for (const id of result.patches.keys()) projected.add(id);
+        return result;
+      };
+      settle(staged, {
+        ...drain(staged.graph),
+        nodes: new Set(['screen']),
+        nodeTouches: new Map([['screen', new Set(['children' as const])]]),
+        isEmpty: false,
+      });
+      expect(canonical(staged.graph)).toEqual(canonical(reference.graph));
+      expect(effective(staged)).toEqual(effective(reference));
+      // The section's own content was not laid out again.
+      expect([...projected].filter((id) => id.startsWith('cell.') || id.startsWith('row.'))).toEqual([]);
+    } finally {
+      staged.close();
+      reference.close();
+    }
+  });
+});

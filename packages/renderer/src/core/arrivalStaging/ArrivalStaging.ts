@@ -25,6 +25,18 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
  * harness: an arrival below it must itself fit one frame.
  */
 export const LANDING_MIN_NODES = 400;
+/**
+ * The same for content added into a Flex parent (a section an agent adds to a
+ * screen), weighed in nodes: geometry, delta and spatial cost about 0.15 ms a
+ * node on a desktop, so this is about 10 ms of work. Its siblings move when it
+ * shows, so it is the arrival most worth showing at once.
+ */
+export const FLEX_LANDING_MIN_WEIGHT = 64;
+/**
+ * What one instance weighs against that, in nodes: its tree is resolved for
+ * every reader (about 1.4 ms each, measured on 30 component rows).
+ */
+const INSTANCE_WEIGHT = 10;
 /** The label a paste's landing carries, so the product can say what is coming. */
 export const PASTE_LANDING_LABEL = 'Paste';
 /** TypeScript time a frame may spend sending staged nodes to render-core. */
@@ -156,6 +168,7 @@ type MutableDirty = DirtyFlags & {
 export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   private readonly host: ArrivalStagingHost;
   private readonly threshold: number;
+  private readonly flexThreshold: number;
   private readonly fixedSliceNodes: number | null;
   private readonly landings: Landing[] = [];
   /** Members this frame's release showed, which detection must not stage again. */
@@ -187,6 +200,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   ) {
     this.host = host;
     this.threshold = options.threshold ?? LANDING_MIN_NODES;
+    this.flexThreshold = Math.min(this.threshold, FLEX_LANDING_MIN_WEIGHT);
     this.fixedSliceNodes = options.sliceNodes ?? null;
     this.port = {
       beginLanding: (opts) => this.beginLanding(opts),
@@ -696,7 +710,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const scope = this.openScope();
     const claims = scope !== null && scope.claimed.size > 0;
     if (admission === 'claimed' && !claims) return false;
-    if (dirty.nodes.size < (claims ? 1 : this.threshold)) return false;
+    // Instances weigh more than a node: the fewest nodes that can reach it.
+    const fewest = claims ? 1 : Math.ceil(this.flexThreshold / INSTANCE_WEIGHT);
+    if (dirty.nodes.size < fewest) return false;
     if (!this.host.canAdmit()) return false;
     const candidates = new Set<string>();
     for (const id of dirty.nodes) {
@@ -710,7 +726,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         continue;
       if (graph.getNode(id) !== undefined) candidates.add(id);
     }
-    if (candidates.size < (claims ? 1 : this.threshold)) return false;
+    if (candidates.size < fewest) return false;
     const editing = this.host.getEditingNodeId();
     const claimed: Admission[] = [];
     const others: Admission[] = [];
@@ -738,11 +754,25 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     let grew = scope !== null && this.stage(scope, claimed, scope);
     if (admission === 'claimed') return grew;
     const detected = this.withShownConsumersOut(others, null);
-    const total = detected.reduce(
-      (sum, { members }) => sum + members.length,
-      0,
-    );
-    if (detected.length > 0 && total >= this.threshold) {
+    let total = 0;
+    let inFlex = 0;
+    for (const { root, members } of detected) {
+      const parentId = graph.getNode(root)?.parentId;
+      const flex =
+        parentId != null &&
+        graph.getNode(parentId)?.components.children?.flexLayout !== undefined;
+      for (const member of members) {
+        const weight = graph.getNode(member)?.components.instance
+          ? INSTANCE_WEIGHT
+          : 1;
+        total += 1;
+        if (flex) inFlex += weight;
+      }
+    }
+    if (
+      detected.length > 0 &&
+      (total >= this.threshold || inFlex >= this.flexThreshold)
+    ) {
       const landing = this.createLanding(
         'detected',
         undefined,
@@ -1094,9 +1124,33 @@ function subtreeOrder(
 }
 
 /**
+ * Whether a Flex flow child's box is settled by its own content alone, given
+ * the cross extent its parent hands it: the parent's cross size is fixed, so
+ * no sibling and no content moves it, nothing wraps, nothing aligns to the
+ * child's baseline, and the child does not share the main axis by Fill. The
+ * staged run takes that cross extent from the parent (`flexArrivalAllocation`);
+ * the reveal re-lays the parent alone.
+ */
+function flexAllocationIsKnown(parent: BaseNode, root: BaseNode): boolean {
+  const flex = parent.components.children!.flexLayout!;
+  const horizontal = flex.direction === 'horizontal';
+  const transform = root.components.transform;
+  const item = root.components.layoutChild?.sizing;
+  return (
+    !flex.wrap &&
+    !(horizontal && flex.alignment.vertical === 'baseline') &&
+    flex.sizing[horizontal ? 'vertical' : 'horizontal'] === 'fixed' &&
+    (item?.[horizontal ? 'horizontal' : 'vertical'] ?? 'fixed') !== 'fill' &&
+    transform.rotation % 360 === 0 &&
+    !transform.skew
+  );
+}
+
+/**
  * The subtree under a new arrival root, parents first, or `null` when Phase 1
- * cannot stage it: its parent's geometry depends on it (a Flex flow child, an
- * auto-fitting parent), it sits in a component set, it holds the node being
+ * cannot stage it: its parent's geometry depends on it in a way the reveal
+ * cannot settle alone (a Flex flow child whose allocation is not known
+ * ahead, an auto-fitting parent), it sits in a component set, it holds the node being
  * text-edited, or a node already on the canvas moved into it. A component set
  * it holds is new with it; who draws from it is the caller's check.
  */
@@ -1111,7 +1165,8 @@ export function stageableSubtree(
     if (parent === undefined) return null;
     if (
       parent.components.children?.flexLayout &&
-      root.components.layoutChild?.participation !== 'absolute'
+      root.components.layoutChild?.participation !== 'absolute' &&
+      !flexAllocationIsKnown(parent, root)
     )
       return null;
     if (isAutoFittingContainer(parent)) return null;
