@@ -903,6 +903,14 @@ export class GeometryDependencyForest {
       changedIds === undefined
         ? []
         : all.filter((rootId) => this.canUpdateRoot(read, rootId, prepared));
+    // Another root can index a moved node before its old root processes it.
+    const priorParents = new Map<string, string>();
+    if (incremental.length > 1 && changedIds) {
+      for (const id of changedIds) {
+        const parent = this.parentByNodeId.get(id);
+        if (parent != null) priorParents.set(id, parent);
+      }
+    }
     const roots = all.filter((rootId) => !incremental.includes(rootId));
     // Remove every touched subtree first, so a node moving between two of
     // them is not deleted again after its new subtree added it.
@@ -917,7 +925,8 @@ export class GeometryDependencyForest {
       }
       this.membersByRoot.delete(rootId);
     }
-    for (const rootId of incremental) this.updateRoot(read, rootId, changedIds!);
+    for (const rootId of incremental)
+      this.updateRoot(read, rootId, changedIds!, priorParents);
     for (const rootId of roots) {
       if (!read.getNode(rootId) || read.getParentId(rootId) != null) {
         this.ordinalByRoot.delete(rootId);
@@ -994,6 +1003,7 @@ export class GeometryDependencyForest {
     read: GeometryReadView,
     rootId: string,
     changedIds: ReadonlySet<string>,
+    priorParents: ReadonlyMap<string, string>,
   ): void {
     const oldMembers = this.membersByRoot.get(rootId)!;
     const ordinal = this.ordinalByRoot.get(rootId)!;
@@ -1006,7 +1016,7 @@ export class GeometryDependencyForest {
     for (const id of oldMembers) {
       if (present.has(id)) continue;
       // Gone from this subtree: its old parent loses a child.
-      touch(this.parentByNodeId.get(id));
+      touch(priorParents.get(id) ?? this.parentByNodeId.get(id));
       if (this.rootByNodeId.get(id) === rootId) {
         this.outgoing.deleteNode(id);
         this.depthByNodeId.delete(id);

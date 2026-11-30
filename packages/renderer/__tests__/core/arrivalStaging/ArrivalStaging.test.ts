@@ -721,6 +721,7 @@ describe('ArrivalStaging', () => {
     expect(wireVisible(harness, root)).toBe(false);
     expect(harness.staging.isStaged(children[0]!)).toBe(true);
 
+    const stagingRevision = harness.staging.revision;
     // Removed children first, over several frames: the root stays off.
     for (const id of children.slice(0, 20)) graph.removeNode(id);
     harness.frame();
@@ -732,6 +733,7 @@ describe('ArrivalStaging', () => {
     harness.frame();
     expect(onWire(harness, root)).toBe(false);
     expect(harness.staging.isStaged(root)).toBe(false);
+    expect(harness.staging.revision).toBe(stagingRevision);
     harness.dispose();
   });
 
@@ -740,6 +742,11 @@ describe('ArrivalStaging', () => {
     const harness = createStagingHarness(graph, { threshold: 1000 });
     const root = addSite(graph, 10);
     harness.frame();
+    const revisions: number[] = [];
+    const unsubscribe = harness.staging.port.subscribeStaging(() => {
+      revisions.push(harness.staging.revision);
+    });
+    const before = harness.staging.revision;
     const departure = harness.staging.port.beginDeparture({
       pageId: 'page',
       rootIds: [root],
@@ -750,6 +757,8 @@ describe('ArrivalStaging', () => {
     harness.frame();
     expect(wireVisible(harness, root)).toBe(true);
     expect(harness.staging.isStaged(root)).toBe(false);
+    expect(revisions).toEqual([before + 1, before + 2]);
+    unsubscribe();
     // Another page's departure leaves this canvas alone.
     harness.staging.port.beginDeparture({ pageId: 'other', rootIds: [root] });
     harness.frame();

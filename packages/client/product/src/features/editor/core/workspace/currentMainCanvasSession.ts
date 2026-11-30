@@ -9,6 +9,19 @@ export const mainCanvasSession = createPublishedCapability<{
   space: ReturnType<typeof createEditorSpace>;
 }>('main-canvas-session');
 
+/** Mounted canvas sessions for this exact document acquisition. */
+export function getLiveDocumentCanvasSessions(
+  document: WorkspaceDoc,
+): CanvasSession[] {
+  const sessions: CanvasSession[] = [];
+  for (const view of mainCanvasSession.read()?.space.getViews() ?? []) {
+    const session = view.canvasSession?.();
+    if (session?.document === document && session.binding.isCurrent())
+      sessions.push(session);
+  }
+  return sessions;
+}
+
 /** A shared canonical editing slot belongs to the focused live view's local editor. */
 export function canMainAdoptEditingSession(document: WorkspaceDoc): boolean {
   const session = mainCanvasSession.read()?.session;

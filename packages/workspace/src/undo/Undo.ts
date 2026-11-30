@@ -232,13 +232,21 @@ export class Undo {
    * enters history only on `commit`, as one entry on top (see
    * `HistoryManager.holdAction`).
    */
-  holdAction(writeOrigin: object): HeldHistoryAction {
+  holdAction(
+    writeOrigin: object,
+    { includeExcluded = true }: { includeExcluded?: boolean } = {},
+  ): HeldHistoryAction {
     if (this.held.has(writeOrigin))
       throw new Error('This origin already holds an action');
     const action = this.history.holdAction(writeOrigin);
     const release = () => this.held.delete(writeOrigin);
     const owned: HeldHistoryAction = {
-      record: (batch) => action.record(batch),
+      record: (batch) =>
+        action.record(
+          includeExcluded || this.excluded.size === 0
+            ? batch
+            : this.withoutExcluded(batch),
+        ),
       commit: () => {
         release();
         return action.commit();

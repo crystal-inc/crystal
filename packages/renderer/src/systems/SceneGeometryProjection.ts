@@ -3234,8 +3234,8 @@ export class SceneGeometrySystem implements EngineSystem {
   /** A revealed landing joins the index: no frame saw it arrive, and an unindexed removal projects the page. */
   private indexRevealed(rootIds: readonly string[]): void {
     const graph = this.graph;
-    const forest = this.dependencyForest;
-    if (graph === null || forest === null || this.dependencyGraph !== forest.index) return;
+    if (graph === null || this.dependencyGraph === null || this.geometryDeferred)
+      return;
     const structure = graphGeometryRead(this.dependencyStructureGraph(graph, graph));
     const roots = new Set<string>();
     for (const id of rootIds) {
@@ -3243,12 +3243,14 @@ export class SceneGeometrySystem implements EngineSystem {
       if (root !== undefined) roots.add(root);
     }
     if (roots.size === 0) return;
-    forest.replaceRoots(
-      structure,
-      roots,
-      (rootId) => this.takePreparedDependencies(rootId, structure),
-      new Set(rootIds),
-    );
+    const forest =
+      this.dependencyForest ?? GeometryDependencyForest.adopt(this.dependencyGraph);
+    if (forest === null) return;
+    forest.replaceRoots(structure, roots, (rootId) =>
+      this.takePreparedDependencies(rootId, structure),
+    new Set(rootIds));
+    this.dependencyForest = forest;
+    this.dependencyGraph = forest.index;
   }
 
   /** The subtree of `rootId` indexed ahead, when it still stands in `read`. */

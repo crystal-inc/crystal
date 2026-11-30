@@ -96,6 +96,8 @@ export interface LandingPort {
   isStaged(id: string): boolean;
   /** Every landing's progress, explicit and detected. */
   subscribe(listener: (progress: LandingProgress) => void): () => void;
+  /** Changes to canvas staging, independent of landing progress. */
+  subscribeStaging(listener: () => void): () => void;
   /** The landings in flight now. */
   current(): readonly LandingProgress[];
   /** Changes whenever the staged set gains or loses a landing. */
@@ -105,6 +107,11 @@ export interface LandingPort {
 /** What systems, interactions and chrome read: one predicate, one answer. */
 export interface ArrivalStagingRead {
   isStaged(id: string): boolean;
+  /** Arrival membership changes can add or remove a label candidate. */
+  readonly arrivalRevision?: number;
+  isArriving?(id: string): boolean;
+  /** While a departure is active, hides its existing labels without rebuilding them. */
+  readonly departureFilter?: ((id: string) => boolean) | undefined;
   /** Roots of the landings in flight. */
   stagedRoots(): readonly string[];
   /** Changes whenever the staged set gains or loses a landing. */

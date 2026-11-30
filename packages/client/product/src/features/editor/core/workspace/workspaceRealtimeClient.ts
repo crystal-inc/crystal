@@ -4,7 +4,6 @@ import {
   type ReconnectBackoff,
 } from '@/shared/sync/retryBackoff';
 import {
-  beginWorkspaceCanonicalApply,
   observeWorkspaceCanonicalApply,
   type WorkspaceCanonicalCommit,
 } from './workspaceCanonicalActivity';
@@ -14,13 +13,14 @@ import {
   type CollaborationState,
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
-import { getCurrentCanvasEngine } from '../engine/currentCanvasEngine';
-import type { DepartureHandle, LandingHandle } from '@repo/renderer';
 import {
-  createWorkspaceUpdateParts,
+  applyWorkspaceUpdateInParts,
+  needsPartedWorkspaceApply,
+  type PartedWorkspaceApply,
+} from './applyWorkspaceUpdateInParts';
+import {
   inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
-  removesManyNodes,
   type RawWorkspaceUpdateProtectionResultV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
@@ -506,14 +506,6 @@ function defaultSetTimer(callback: () => void, delay: number): () => void {
 }
 
 /** Connected states in which local edits keep flowing. */
-/** A live write this large is integrated over several tasks, a part per budget. */
-const PARTED_APPLY_MIN_BYTES = 64 * 1024;
-/** Main-thread time one task may spend integrating parts of a live write. */
-const PART_BUDGET_MS = 4;
-/** What one part should cost; part sizes follow the cost measured so far. */
-const PART_TARGET_MS = 2;
-const PART_STRUCTS = { initial: 256, min: 16, max: 4096 } as const;
-
 function isLive(connectivity: WorkspaceConnectivityV1): boolean {
   return connectivity === 'online' || connectivity === 'degraded';
 }
@@ -1226,8 +1218,7 @@ export function createWorkspaceRealtimeClient(
   };
 
   /** The live write being integrated in parts, if any. */
-  let partedApply: { readonly done: Promise<void>; finishNow(): void } | null =
-    null;
+  let partedApply: PartedWorkspaceApply | null = null;
 
   /**
    * Integrate one verified live write in parts across tasks, each within a
@@ -1239,129 +1230,36 @@ export function createWorkspaceRealtimeClient(
     author: RealtimeAuthor | undefined,
     commit: WorkspaceCanonicalCommit,
     applied: () => void,
-  ): { readonly done: Promise<void>; finishNow(): void } => {
+  ): PartedWorkspaceApply => {
     const me = options.currentUserId?.() ?? null;
     const agent =
       author?.kind === 'agent' && me !== null && author.onBehalfOf === me;
     const origin = agent
       ? agentOriginFor(options.document, author.runId, 'Agent')
       : REMOTE_WORKSPACE_ORIGIN;
-    if (agent) {
-      rememberPreApplySelection(options.document);
-      options.document.undo.stopCapturing();
+    // The commit owns one undo entry even when its parts span the capture window.
+    const history = agent
+      ? options.document.undo.holdAction(origin, { includeExcluded: false })
+      : null;
+    if (agent) rememberPreApplySelection(options.document);
+    try {
+      const handle = applyWorkspaceUpdateInParts({
+        document: options.document,
+        update,
+        origin,
+        commit,
+        isCancelled: () => disposed,
+        settled: () => {
+          if (partedApply === handle) partedApply = null;
+          history?.commit();
+        },
+        applied,
+      });
+      return handle;
+    } catch (error) {
+      history?.discard();
+      throw error;
     }
-    const observation = beginWorkspaceCanonicalApply(options.document, commit);
-    const parts = createWorkspaceUpdateParts(options.document.ydoc, update);
-    // The canvas stages what the write adds as one landing, shown once it is
-    // all in, and takes what it removes off at once while it is removed.
-    const landings = new Map<string, LandingHandle>();
-    const claim = (step: () => void) => {
-      const touched = new Map<string, string[]>();
-      const stops = options.document
-        .getPages()
-        .filter((page) => page.isSceneGraphLoaded)
-        .map((page) =>
-          page.sceneGraph.subscribeAll((ids) => {
-            const list = touched.get(page.id) ?? [];
-            for (const id of ids) list.push(id);
-            touched.set(page.id, list);
-          }),
-        );
-      try {
-        step();
-      } finally {
-        for (const stop of stops) stop();
-      }
-      const engine = getCurrentCanvasEngine();
-      for (const [pageId, touchedIds] of touched) {
-        const graph = options.document.getPage(pageId)?.sceneGraph;
-        const ids = touchedIds.filter((id) => graph?.getNode(id) !== undefined);
-        if (ids.length === 0) continue;
-        let landing = landings.get(pageId);
-        if (!landing && engine?.landings) {
-          landing = engine.landings.beginLanding({ pageId });
-          landings.set(pageId, landing);
-        }
-        landing?.claim(ids);
-      }
-    };
-    let minStructs: number = PART_STRUCTS.initial;
-    let finished = false;
-    let settle!: () => void;
-    const departures: DepartureHandle[] = [];
-    const releaseCanvas = (landingsEnd: (landing: LandingHandle) => void) => {
-      for (const landing of landings.values()) landingsEnd(landing);
-      for (const departure of departures.splice(0)) departure.end();
-    };
-    let fail!: (error: unknown) => void;
-    const done = new Promise<void>((resolve, reject) => {
-      settle = resolve;
-      fail = reject;
-    });
-    const end = () => {
-      finished = true;
-      if (partedApply?.done === done) partedApply = null;
-    };
-    const run = (budgetMs: number): void => {
-      if (finished) return;
-      try {
-        const deadline = performance.now() + budgetMs;
-        for (;;) {
-          if (disposed) {
-            end();
-            releaseCanvas((landing) => landing.cancel());
-            settle();
-            return;
-          }
-          const started = performance.now();
-          const part = parts.next(minStructs);
-          if (part === null) {
-            end();
-            if (agent) options.document.undo.stopCapturing();
-            releaseCanvas((landing) => landing.end());
-            observation.finish();
-            applied();
-            settle();
-            return;
-          }
-          for (const [pageId, rootIds] of part.removedRoots ?? []) {
-            const departure = getCurrentCanvasEngine()?.landings?.beginDeparture({
-              pageId,
-              rootIds,
-            });
-            if (departure) departures.push(departure);
-          }
-          const update = part.update;
-          if (update)
-            claim(() =>
-              observation.step(() =>
-                Y.applyUpdate(options.document.ydoc, update, origin),
-              ),
-            );
-          const ms = performance.now() - started;
-          // At most double: a cheap part says little about the next one, and
-          // a part that only prepared says nothing about applying.
-          if (update && ms > 0)
-            minStructs = Math.min(
-              PART_STRUCTS.max,
-              minStructs * 2,
-              Math.max(
-                PART_STRUCTS.min,
-                Math.round((minStructs * PART_TARGET_MS) / ms),
-              ),
-            );
-          if (performance.now() >= deadline) break;
-        }
-        setTimeout(() => run(PART_BUDGET_MS), 0);
-      } catch (error) {
-        end();
-        releaseCanvas((landing) => landing.cancel());
-        fail(error);
-      }
-    };
-    const handle = { done, finishNow: () => run(Infinity) };
-    queueMicrotask(() => run(PART_BUDGET_MS));
-    return handle;
   };
 
   const applyAuthoritativeUpdate = (
@@ -1397,11 +1295,7 @@ export function createWorkspaceRealtimeClient(
       publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     };
     // A large live write must not hold one task: frames after it wait for it.
-    if (
-      live &&
-      (update.byteLength >= PARTED_APPLY_MIN_BYTES ||
-        removesManyNodes(options.document.ydoc, update))
-    ) {
+    if (live && needsPartedWorkspaceApply(options.document, update)) {
       partedApply = applyCanonicalInParts(update, author, commit, applied);
       return 'applied';
     }
@@ -2926,6 +2820,7 @@ export function createWorkspaceRealtimeClient(
     async dispose() {
       if (disposed) return;
       disposed = true;
+      partedApply?.finishNow();
       outgoingReadinessController.abort();
       detachCollaboration();
       detachCollaborationHead();

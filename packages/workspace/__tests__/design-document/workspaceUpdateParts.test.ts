@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '../../src/testing';
-import { createWorkspaceUpdateParts } from '../../src/design-document/workspaceUpdateParts';
+import {
+  createWorkspaceUpdateParts,
+  removesManyNodes,
+} from '../../src/design-document/workspaceUpdateParts';
 
 function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
   return doc.getPages().map((page) => ({
@@ -120,4 +123,99 @@ describe('workspace update parts', () => {
       for (const doc of [base, writer, whole, parted]) await doc.destroy();
     }
   });
+
+  it('counts and orders same-id nodes separately on each page', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-shared-ids' });
+    try {
+      const pageIds = [base.getPages()[0]!.id, base.addPage('Second page')];
+      for (const pageId of pageIds) {
+        const graph = base.getPage(pageId)!.sceneGraph;
+        graph.batchUpdate(() => {
+          for (let i = 0; i < 32; i += 1) {
+            const node = createNode('frame', {});
+            node.id = `node-${i}`;
+            graph.addNode(node, i === 0 ? null : 'node-0');
+          }
+        });
+      }
+      const seed = Y.encodeStateAsUpdate(base.ydoc);
+      const writer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'parts-shared-ids-writer' },
+        seed,
+      );
+      try {
+        const before = Y.encodeStateVector(writer.ydoc);
+        writer.ydoc.transact(() => {
+          for (const pageId of pageIds)
+            writer.getPage(pageId)!.sceneGraph.removeNode('node-0');
+        });
+        const update = Y.encodeStateAsUpdate(writer.ydoc, before);
+        expect(removesManyNodes(base.ydoc, update)).toBe(true);
+
+        const parts = createWorkspaceUpdateParts(base.ydoc, update);
+        let removedRoots: ReadonlyMap<string, readonly string[]> | undefined;
+        let applied = 0;
+        for (let part = parts.next(32); part; part = parts.next(32)) {
+          if (part.removedRoots) removedRoots = part.removedRoots;
+          if (!part.update) continue;
+          Y.applyUpdate(base.ydoc, part.update);
+          applied += 1;
+          for (const pageId of pageIds) {
+            const graph = base.getPage(pageId)!.sceneGraph;
+            if (!graph.getNode('node-0')) expect(graph.getAllNodes().size).toBe(0);
+          }
+        }
+        expect(removedRoots).toEqual(new Map(pageIds.map((pageId) => [pageId, ['node-0']])));
+        expect(applied).toBeGreaterThan(2);
+        expect(shape(base)).toEqual(shape(writer));
+      } finally {
+        await writer.destroy();
+      }
+    } finally {
+      await base.destroy();
+    }
+  });
+  it('starts a large departure at the effective root of a parent cycle', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-cycle' });
+    try {
+      const graph = base.getPages()[0]!.sceneGraph;
+      graph.batchUpdate(() => {
+        for (let i = 0; i < 64; i += 1) {
+          const node = createNode('frame', {});
+          node.id = i === 0 ? 'cycle-a' : i === 1 ? 'cycle-b' : `child-${i}`;
+          graph.addNode(node, i === 0 ? null : i === 1 ? 'cycle-a' : 'cycle-b');
+        }
+        graph.moveNode('cycle-a', 'cycle-b');
+      });
+      expect(graph.getRootIds()).toEqual(['cycle-a']);
+      const writer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'parts-cycle-writer' },
+        Y.encodeStateAsUpdate(base.ydoc),
+      );
+      try {
+        const before = Y.encodeStateVector(writer.ydoc);
+        const writerPage = writer.getPages()[0]!;
+        writerPage.sceneGraph.removeNode('cycle-a');
+        const parts = createWorkspaceUpdateParts(
+          base.ydoc,
+          Y.encodeStateAsUpdate(writer.ydoc, before),
+        );
+        let roots: readonly string[] | undefined;
+        for (let part = parts.next(32); part; part = parts.next(32)) {
+          if (part.removedRoots)
+            roots = part.removedRoots.get(writerPage.id);
+          if (!part.update) continue;
+          Y.applyUpdate(base.ydoc, part.update);
+          if (!graph.getNode('cycle-a')) expect(graph.getAllNodes().size).toBe(0);
+        }
+        expect(roots).toEqual(['cycle-a']);
+        expect(shape(base)).toEqual(shape(writer));
+      } finally {
+        await writer.destroy();
+      }
+    } finally {
+      await base.destroy();
+    }
+  });
+
 });

@@ -14,6 +14,13 @@ import {
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
+import {
+  publishOwnedCanvasEngine,
+  type CanvasEngineResetPort,
+} from '@/features/editor/core/engine/currentCanvasEngine';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { peerRectUpdate } from './_agentUpdates';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
@@ -524,6 +531,73 @@ describe('author-aware realtime apply', () => {
 });
 
 describe('a large live write', () => {
+  it('stages a remote removal only in the live views of its document', async () => {
+    const doc = await openDoc('receiving-document');
+    const page = doc.getPages()[0]!;
+    page.sceneGraph.batchUpdate(() => {
+      const frame = { ...createNode('frame', {}), id: 'shared-frame' };
+      page.sceneGraph.addNode(frame);
+      for (let i = 0; i < 63; i += 1)
+        page.sceneGraph.addNode({ ...createNode('rect', {}), id: `child-${i}` }, frame.id);
+    });
+    const other = await openDoc('other-document');
+    other.addPage('Same page ID', { id: page.id });
+    other.getPage(page.id)!.sceneGraph.addNode({ ...createNode('frame', {}), id: 'shared-frame' });
+    const live = await connect(doc, 'user-1');
+    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+    docs.push(peer);
+    const before = Y.encodeStateVector(peer.ydoc);
+    peer.getPages()[0]!.sceneGraph.removeNode('shared-frame');
+    const update = Y.encodeStateAsUpdate(peer.ydoc, before);
+
+    const space = createEditorSpace();
+    const releases: (() => void)[] = [];
+    const view = (document: WorkspaceDoc, viewId: string) => {
+      const signal = new AbortController().signal;
+      const end = vi.fn();
+      const beginDeparture = vi.fn(() => ({ end }));
+      const engine = {
+        id: viewId,
+        landings: { beginDeparture },
+      } as unknown as CanvasEngineResetPort;
+      const session = {
+        document,
+        binding: { isCurrent: () => true },
+        getEngine: () => engine,
+      } as unknown as CanvasSession;
+      releases.push(space.register({
+        descriptor: { viewId, paneId: viewId, resource: { kind: 'canvas', key: page.id } },
+        signal,
+        canvasSession: () => session,
+        commands: {},
+        release: () => {},
+      }));
+      return { session, engine, beginDeparture, end };
+    };
+    const main = view(other, 'main');
+    const side = view(doc, 'side');
+    const second = view(doc, 'second');
+    releases.push(mainCanvasSession.publish({ session: main.session, space }));
+    releases.push(publishOwnedCanvasEngine(main.engine));
+    try {
+      live.socket.message(inlineHead(doc, update, AGENT_FOR_USER_1));
+      await vi.waitFor(() =>
+        expect(live.head.store.getSnapshot().serverSequence).toBe(6),
+      );
+      expect(main.beginDeparture).not.toHaveBeenCalled();
+      for (const matching of [side, second]) {
+        expect(matching.beginDeparture).toHaveBeenCalledExactlyOnceWith({
+          pageId: page.id,
+          rootIds: ['shared-frame'],
+        });
+        expect(matching.end).toHaveBeenCalledOnce();
+      }
+    } finally {
+      for (const release of releases.reverse()) release();
+      await live.client.dispose();
+    }
+  });
+
   it('integrates over several tasks, publishes its head at the end, and holds later frames behind it', async () => {
     const doc = await openDoc();
     const live = await connect(doc, 'user-1');
@@ -549,14 +623,26 @@ describe('a large live write', () => {
 
     const graph = doc.getPages()[0]!.sceneGraph;
     const counts: number[] = [];
-    const stop = graph.subscribeAll(() => counts.push(graph.getAllNodes().size));
-    const first = inlineHead(doc, big, AGENT_FOR_USER_1);
-    live.socket.message(first);
-    live.socket.message(inlineHead(doc, next, AGENT_FOR_USER_1, 7, first.stateHash));
-    // Nothing is published before the whole write is in.
-    expect(live.head.store.getSnapshot().serverSequence).toBe(5);
-    await vi.waitFor(() => expect(live.head.store.getSnapshot().serverSequence).toBe(7));
-    stop();
+    const now = Date.now.bind(Date);
+    let elapsed = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + elapsed);
+    const stop = graph.subscribeAll(() => {
+      counts.push(graph.getAllNodes().size);
+      // Each successive part arrives beyond the normal history capture window.
+      elapsed += 750;
+    });
+    try {
+      const first = inlineHead(doc, big, AGENT_FOR_USER_1);
+      live.socket.message(first);
+      live.socket.message(inlineHead(doc, next, AGENT_FOR_USER_1, 7, first.stateHash));
+      expect(live.head.store.getSnapshot().serverSequence).toBe(5);
+      await vi.waitFor(() =>
+        expect(live.head.store.getSnapshot().serverSequence).toBe(7),
+      );
+    } finally {
+      stop();
+      clock.mockRestore();
+    }
     expect(counts.length).toBeGreaterThan(2);
     for (let i = 0; i < 600; i += 1) expect(graph.getNode(`big-${i}`)).toBeDefined();
     expect(graph.getNode('after')).toBeDefined();

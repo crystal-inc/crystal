@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import { NODES, readHierarchyParent } from '@repo/engine/scene';
+import { NODES, projectParentLinks, readHierarchyParent } from '@repo/engine/scene';
 import { PAGES } from './workspaceRoots';
 
 /** Fewer removed nodes than this are removed with the update itself. */
@@ -103,10 +103,11 @@ function pageNodeMaps(ydoc: Y.Doc): Map<unknown, string> {
 }
 
 interface RemovedNode {
-  readonly pageId: string;
   readonly item: Y.Item;
   readonly parentId: unknown;
 }
+
+type RemovedNodesByPage = Map<string, Map<string, RemovedNode>>;
 
 interface RemovalPlan {
   /** The next removal part, or `null` once the removal is spent. */
@@ -122,9 +123,9 @@ function planRemoval(
   nodeMaps: ReadonlyMap<unknown, string>,
   ds: DeleteSet,
 ): RemovalPlan {
-  const removed = new Map<string, RemovedNode>();
+  const removed: RemovedNodesByPage = new Map();
   const scan = scanRemovedNodes(ydoc, nodeMaps, ds, removed, Infinity);
-  let order: string[] | null = null;
+  let order: Y.Item[] | null = null;
   let roots: Map<string, string[]> | null = null;
   let start = 0;
   return {
@@ -132,9 +133,10 @@ function planRemoval(
       if (order === null) {
         // Read about as many structs as a part would apply.
         for (let read = 0; read < minStructs; read += SCAN_STEP) {
-          if (scan.next().done) {
+          const progress = scan.next();
+          if (progress.done) {
+            if (progress.value < REMOVAL_PARTS_MIN_NODES) return null;
             [order, roots] = removalOrder(removed);
-            if (order.length < REMOVAL_PARTS_MIN_NODES) order = [];
             break;
           }
         }
@@ -142,9 +144,7 @@ function planRemoval(
       }
       if (start >= order.length) return null;
       const size = Math.max(1, Math.ceil(minStructs / STRUCTS_PER_REMOVED_NODE));
-      const items = order
-        .slice(start, start + size)
-        .map((id) => removed.get(id)!.item);
+      const items = order.slice(start, start + size);
       const first = start === 0;
       start += size;
       return {
@@ -169,10 +169,11 @@ function* scanRemovedNodes(
   ydoc: Y.Doc,
   nodeMaps: ReadonlyMap<unknown, string>,
   ds: DeleteSet,
-  removed: Map<string, RemovedNode>,
+  removed: RemovedNodesByPage,
   limit: number,
 ): Generator<void, number, void> {
   let read = 0;
+  let count = 0;
   for (const [client, ranges] of ds.clients) {
     const structs = ydoc.store.clients.get(client);
     if (!structs) continue;
@@ -194,43 +195,49 @@ function* scanRemovedNodes(
         const nodes = struct.parent as Y.Map<unknown>;
         if (nodes._map.get(struct.parentSub) !== struct) continue;
         const node = (struct.content as Y.ContentType).type as Y.Map<unknown>;
-        removed.set(struct.parentSub, {
-          pageId,
+        let page = removed.get(pageId);
+        if (!page) {
+          page = new Map();
+          removed.set(pageId, page);
+        }
+        if (page.has(struct.parentSub)) continue;
+        page.set(struct.parentSub, {
           item: struct,
           parentId: readHierarchyParent(node),
         });
-        if (removed.size >= limit) return removed.size;
+        if (++count >= limit) return count;
       }
     }
   }
-  return removed.size;
+  return count;
 }
 
-/** Removed ids children first, and per page the topmost of them. */
+/** Removed items children first, and the topmost node ids on each page. */
 function removalOrder(
-  removed: ReadonlyMap<string, RemovedNode>,
-): [string[], Map<string, string[]>] {
-  const depths = new Map<string, number>();
-  const depthOf = (id: string): number => {
-    const known = depths.get(id);
-    if (known !== undefined) return known;
-    depths.set(id, 0); // a cycle ends here
-    const parentId = removed.get(id)!.parentId;
-    const depth =
-      typeof parentId === 'string' && removed.has(parentId)
-        ? depthOf(parentId) + 1
-        : 0;
-    depths.set(id, depth);
-    return depth;
-  };
-  const order = [...removed.keys()].sort((a, b) => depthOf(b) - depthOf(a));
+  removed: RemovedNodesByPage,
+): [Y.Item[], Map<string, string[]>] {
+  const order: Y.Item[] = [];
   const roots = new Map<string, string[]>();
-  for (const id of order) {
-    if (depthOf(id) !== 0) continue;
-    const pageId = removed.get(id)!.pageId;
-    const list = roots.get(pageId) ?? [];
-    list.push(id);
-    roots.set(pageId, list);
+  for (const [pageId, nodes] of removed) {
+    const parents = projectParentLinks(nodes);
+    const pendingChildren = new Map<string, number>();
+    const pageRoots: string[] = [];
+    for (const [id, parentId] of parents) {
+      if (parentId === null) pageRoots.push(id);
+      else pendingChildren.set(parentId, (pendingChildren.get(parentId) ?? 0) + 1);
+    }
+    // A parent follows its last removed child, including projected cycle cuts.
+    const ready = [...nodes.keys()].filter((id) => !pendingChildren.has(id));
+    for (let next = 0; next < ready.length; next += 1) {
+      const id = ready[next]!;
+      order.push(nodes.get(id)!.item);
+      const parentId = parents.get(id);
+      if (parentId == null) continue;
+      const remaining = pendingChildren.get(parentId)! - 1;
+      if (remaining === 0) ready.push(parentId);
+      else pendingChildren.set(parentId, remaining);
+    }
+    roots.set(pageId, pageRoots);
   }
   return [order, roots];
 }

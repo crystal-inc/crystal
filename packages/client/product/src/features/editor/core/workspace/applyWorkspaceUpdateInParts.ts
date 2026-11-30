@@ -1,0 +1,191 @@
+import * as Y from 'yjs';
+import type { DepartureHandle, LandingHandle, LandingPort } from '@repo/renderer';
+import {
+  createWorkspaceUpdateParts,
+  removesManyNodes,
+  type WorkspaceDoc,
+} from '@repo/workspace';
+import { getLiveDocumentCanvasSessions } from './currentMainCanvasSession';
+import {
+  beginWorkspaceCanonicalApply,
+  type WorkspaceCanonicalCommit,
+} from './workspaceCanonicalActivity';
+
+/** A live write this large is integrated over several tasks, a part per budget. */
+const PARTED_APPLY_MIN_BYTES = 64 * 1024;
+/** Main-thread time one task may spend integrating parts of a live write. */
+const PART_BUDGET_MS = 4;
+/** What one part should cost; part sizes follow the cost measured so far. */
+const PART_TARGET_MS = 2;
+const PART_STRUCTS = { initial: 256, min: 16, max: 4096 } as const;
+
+export function needsPartedWorkspaceApply(
+  document: WorkspaceDoc,
+  update: Uint8Array,
+): boolean {
+  return (
+    update.byteLength >= PARTED_APPLY_MIN_BYTES ||
+    removesManyNodes(document.ydoc, update)
+  );
+}
+
+export interface PartedWorkspaceApply {
+  readonly done: Promise<void>;
+  finishNow(): void;
+}
+
+/** Integrates a live write across tasks, presenting its canonical commit once. */
+export function applyWorkspaceUpdateInParts({
+  document,
+  update,
+  origin,
+  commit,
+  isCancelled,
+  settled,
+  applied,
+}: {
+  document: WorkspaceDoc;
+  update: Uint8Array;
+  origin: object;
+  commit: WorkspaceCanonicalCommit;
+  isCancelled?: () => boolean;
+  settled?: () => void;
+  applied?: () => void;
+}): PartedWorkspaceApply {
+  const parts = createWorkspaceUpdateParts(document.ydoc, update);
+  const observation = beginWorkspaceCanonicalApply(document, commit);
+  // The canvas stages what the write adds as one landing, shown once it is
+  // all in, and takes what it removes off at once while it is removed.
+  const landings = new Map<string, Map<LandingPort, LandingHandle>>();
+  const canvasPorts = () =>
+    getLiveDocumentCanvasSessions(document).flatMap((session) => {
+      const port = session.getEngine()?.landings;
+      return port ? [port] : [];
+    });
+  const departures: DepartureHandle[] = [];
+  const releaseCanvas = (landingsEnd: (landing: LandingHandle) => void) => {
+    for (const page of landings.values())
+      for (const landing of page.values()) landingsEnd(landing);
+    for (const departure of departures.splice(0)) departure.end();
+  };
+  const claim = (step: () => void) => {
+    const ports = canvasPorts();
+    if (ports.length === 0) {
+      step();
+      return;
+    }
+    const touched = new Map<string, string[]>();
+    const stops = document
+      .getPages()
+      .filter((page) => page.isSceneGraphLoaded)
+      .map((page) =>
+        page.sceneGraph.subscribeAll((ids) => {
+          const list = touched.get(page.id) ?? [];
+          for (const id of ids) list.push(id);
+          touched.set(page.id, list);
+        }),
+      );
+    try {
+      step();
+    } finally {
+      for (const stop of stops) stop();
+    }
+    for (const [pageId, touchedIds] of touched) {
+      const current = document.getPage(pageId);
+      if (!current?.isSceneGraphLoaded) continue;
+      const graph = current.sceneGraph;
+      const ids = touchedIds.filter((id) => graph?.getNode(id) !== undefined);
+      if (ids.length === 0) continue;
+      let page = landings.get(pageId);
+      if (!page) {
+        page = new Map();
+        landings.set(pageId, page);
+      }
+      for (const port of ports) {
+        let landing = page.get(port);
+        if (!landing) {
+          landing = port.beginLanding({ pageId });
+          if (landing.inert) continue;
+          page.set(port, landing);
+        }
+        landing.claim(ids);
+      }
+    }
+  };
+  let minStructs: number = PART_STRUCTS.initial;
+  let finished = false;
+  let scheduled: ReturnType<typeof setTimeout> | undefined;
+  let settle!: () => void;
+  let fail!: (error: unknown) => void;
+  const done = new Promise<void>((resolve, reject) => {
+    settle = resolve;
+    fail = reject;
+  });
+  const end = () => {
+    if (finished) return;
+    finished = true;
+    if (scheduled !== undefined) clearTimeout(scheduled);
+    settled?.();
+  };
+  const run = (budgetMs: number): void => {
+    if (finished) return;
+    try {
+      const deadline = performance.now() + budgetMs;
+      for (;;) {
+        if (isCancelled?.()) {
+          end();
+          releaseCanvas((landing) => landing.cancel());
+          settle();
+          return;
+        }
+        const started = performance.now();
+        const part = parts.next(minStructs);
+        if (part === null) {
+          end();
+          releaseCanvas((landing) => landing.end());
+          observation.finish();
+          applied?.();
+          settle();
+          return;
+        }
+        if (part.removedRoots) {
+          const ports = canvasPorts();
+          for (const [pageId, rootIds] of part.removedRoots)
+            for (const port of ports)
+              departures.push(port.beginDeparture({ pageId, rootIds }));
+        }
+        const update = part.update;
+        if (update)
+          claim(() =>
+            observation.step(() =>
+              Y.applyUpdate(document.ydoc, update, origin),
+            ),
+          );
+        const ms = performance.now() - started;
+        // At most double: a cheap part says little about the next one, and
+        // a part that only prepared says nothing about applying.
+        if (update && ms > 0)
+          minStructs = Math.min(
+            PART_STRUCTS.max,
+            minStructs * 2,
+            Math.max(
+              PART_STRUCTS.min,
+              Math.round((minStructs * PART_TARGET_MS) / ms),
+            ),
+          );
+        if (performance.now() >= deadline) break;
+      }
+      scheduled = setTimeout(() => run(PART_BUDGET_MS), 0);
+    } catch (error) {
+      try {
+        end();
+        releaseCanvas((landing) => landing.cancel());
+      } finally {
+        fail(error);
+      }
+    }
+  };
+  const handle = { done, finishNow: () => run(Infinity) };
+  queueMicrotask(() => run(PART_BUDGET_MS));
+  return handle;
+}

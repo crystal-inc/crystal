@@ -13,6 +13,7 @@ import {
   createTestComponentIndex,
 } from '@repo/engine/testing';
 import { ContainerLabelPreparation } from '../../../src/render-core/chrome/ContainerLabelPreparation';
+import { ArrivalStaging } from '../../../src/core/arrivalStaging/ArrivalStaging';
 import {
   prepareContainerLabels,
   layoutPreparedContainerLabels,
@@ -543,6 +544,60 @@ describe('label source/pose prototype', () => {
 });
 
 describe('label topology follows changes, not the page', () => {
+  it('hides labels on the first frame of departure and restores them on release without reposing', () => {
+    const f = fixture();
+    const staging = new ArrivalStaging({
+      getGraph: () => f.graph,
+      getActivePageId: () => 'page',
+      isEmitted: () => true,
+      canAdmit: () => true,
+      getEditingNodeId: () => null,
+      isGestureActive: () => true,
+      isGeometrySettled: () => true,
+      requestFrame: () => {},
+      markNodesDirty: () => {},
+    });
+    Object.assign(f.ctx, { staging });
+    try {
+      const before = f.owner.read();
+      const boxes = vi.spyOn(worldBoxModule, 'effectiveWorldBox');
+      const departure = staging.port.beginDeparture({
+        pageId: 'page',
+        rootIds: [f.section.id],
+      });
+      expect(f.owner.read().labels).toEqual(
+        before.labels.filter(({ id }) => !staging.isStaged(id)),
+      );
+      departure.end();
+      expect(f.owner.read().labels).toBe(before.labels);
+      expect(boxes).not.toHaveBeenCalled();
+    } finally {
+      f.owner.dispose();
+      staging.dispose();
+      f.graph.destroy();
+    }
+  });
+
+  it('removes a labelled subtree while keeping the surviving label poses', () => {
+    const f = fixture();
+    try {
+      const before = f.owner.read();
+      expect(before.labels.some(({ id }) => id === f.section.id)).toBe(true);
+      const boxes = vi.spyOn(worldBoxModule, 'effectiveWorldBox');
+      f.graph.removeNode(f.section.id);
+      expect(f.owner.read().labels.map(({ id }) => id)).toEqual(
+        before.labels
+          .filter(({ id }) => f.graph.getNode(id) !== undefined)
+          .map(({ id }) => id),
+      );
+      expect(boxes).not.toHaveBeenCalled();
+      f.equalOracle();
+    } finally {
+      f.owner.dispose();
+      f.graph.destroy();
+    }
+  });
+
   afterEach(() => vi.restoreAllMocks());
   it('applies committed and overlay edits without walking the page', () => {
     const f = fixture();

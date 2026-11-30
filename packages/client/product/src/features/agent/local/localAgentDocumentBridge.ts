@@ -1,6 +1,10 @@
 import * as Y from 'yjs';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { LocalAgentHost } from '@/platform';
+import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
+import {
+  applyWorkspaceUpdateInParts,
+  needsPartedWorkspaceApply,
+} from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
 /**
@@ -50,6 +54,13 @@ const isTooLarge = (error: unknown): boolean =>
 /** A Yjs update that carries nothing: the helper is not behind. */
 const EMPTY_UPDATE_BYTES = 2;
 
+type AgentWrite = Extract<LocalAgentUpdate, { kind: 'update' }>;
+
+interface LocalAgentDocumentBridge {
+  (): Promise<void>;
+  pendingUpdates(): Promise<void> | undefined;
+}
+
 /**
  * Keeps the editor's document and the helper's replica in sync while attached.
  *
@@ -75,7 +86,7 @@ export function attachLocalAgentDocument(
     hosted?: true;
     onStatus?: (status: LocalAgentSyncStatus) => void;
   } = {},
-): () => Promise<void> {
+): LocalAgentDocumentBridge {
   const documentId = doc.id;
   let detached = false;
   let closed = false;
@@ -89,6 +100,8 @@ export function attachLocalAgentDocument(
   let legacyHistoryRetained = false;
   let status: LocalAgentSyncStatus | undefined;
   let lastPresentedSequence = 0;
+  let incoming: Promise<void> | undefined;
+  let catchingUp: { failure?: { error: unknown } } | undefined;
 
   const report = (next: LocalAgentSyncStatus): void => {
     if (status === next) return;
@@ -129,10 +142,14 @@ export function attachLocalAgentDocument(
     reopenQueued = false;
     if (detached || terminal) return;
     outOfSync = true;
+    const attempt: NonNullable<typeof catchingUp> = {};
     try {
       if (options.hosted) {
         await host.openDocument(documentId, new Uint8Array(), options.libraryId, { hosted: true });
       } else {
+        if (incoming) await incoming;
+        if (detached) return;
+        catchingUp = attempt;
         let helperState: Uint8Array | null;
         try {
           helperState = await host.syncDocument(
@@ -144,7 +161,9 @@ export function attachLocalAgentDocument(
           if (errorCode(error) !== 'NOT_OPEN') throw error;
           helperState = null;
         }
+        if (incoming) await incoming;
         if (detached) return;
+        if (attempt.failure) throw attempt.failure.error;
         if (helperState === null)
           await host.openDocument(documentId, snapshot(), options.libraryId);
         else {
@@ -153,11 +172,14 @@ export function attachLocalAgentDocument(
             await host.pushEditorUpdate(documentId, missing, options.libraryId);
         }
       }
+      if (attempt.failure) throw attempt.failure.error;
       attempts = 0;
       outOfSync = false;
       report(legacyHistoryRetained ? 'legacy-history-retained' : 'in-sync');
     } catch (error) {
       fail(error, true);
+    } finally {
+      catchingUp = undefined;
     }
   };
 
@@ -191,6 +213,49 @@ export function attachLocalAgentDocument(
   };
   if (!options.hosted) doc.ydoc.on('update', onUpdate);
 
+  const failIncoming = (error: unknown) => {
+    if (catchingUp) catchingUp.failure = { error };
+    else fail(error, false);
+  };
+
+  const applyIncoming = (
+    { commit, update }: AgentWrite,
+    present: boolean,
+  ): Promise<void> | undefined => {
+    try {
+      const apply = () => Y.applyUpdate(doc.ydoc, update, LOCAL_AGENT_ORIGIN);
+      if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
+        apply();
+      } else if (needsPartedWorkspaceApply(doc, update)) {
+        return applyWorkspaceUpdateInParts({
+          document: doc,
+          update,
+          origin: LOCAL_AGENT_ORIGIN,
+          commit,
+          applied: () => { lastPresentedSequence = commit.serverSequence; },
+        }).done.catch(failIncoming);
+      } else {
+        observeWorkspaceCanonicalApply(doc, commit, apply);
+        lastPresentedSequence = commit.serverSequence;
+      }
+    } catch (error) {
+      failIncoming(error);
+    }
+    return undefined;
+  };
+
+  const receive = (message: AgentWrite) => {
+    const present = !detached && !outOfSync;
+    const next = incoming
+      ? incoming.then(() => applyIncoming(message, present))
+      : applyIncoming(message, present);
+    if (!next) return;
+    incoming = next;
+    next.then(() => {
+      if (incoming === next) incoming = undefined;
+    });
+  };
+
   const listen = () =>
     host.subscribeAgentUpdates((message) => {
       if (
@@ -213,20 +278,7 @@ export function attachLocalAgentDocument(
         return;
       }
       if (options.hosted) return;
-      try {
-        const apply = () =>
-          Y.applyUpdate(doc.ydoc, message.update, LOCAL_AGENT_ORIGIN);
-        const { commit } = message;
-        if (
-          !detached && !outOfSync && commit &&
-          commit.serverSequence > lastPresentedSequence
-        ) {
-          observeWorkspaceCanonicalApply(doc, commit, apply);
-          lastPresentedSequence = commit.serverSequence;
-        } else apply();
-      } catch (error) {
-        fail(error, false);
-      }
+      receive(message);
     });
 
   void enqueue(async () => {
@@ -235,7 +287,7 @@ export function attachLocalAgentDocument(
     await catchUp();
   });
 
-  return () => {
+  const detach = () => {
     if (closing) return closing;
     detached = true;
     doc.ydoc.off('update', onUpdate);
@@ -248,8 +300,10 @@ export function attachLocalAgentDocument(
       } finally {
         closed = true;
         unsubscribe?.();
+        if (incoming) await incoming;
       }
     });
     return closing;
   };
+  return Object.assign(detach, { pendingUpdates: () => incoming });
 }

@@ -9,14 +9,17 @@ afterEach(cleanup);
 
 function sessionWithLandings() {
   const listeners = new Set<(progress: LandingProgress) => void>();
-  let revision = 0;
+  const stagingListeners = new Set<() => void>();
   const landings = {
     subscribe: (listener: (progress: LandingProgress) => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    subscribeStaging: (listener: () => void) => {
+      stagingListeners.add(listener);
+      return () => stagingListeners.delete(listener);
+    },
     isStaged: () => false,
-    revision: () => revision,
   } as unknown as LandingPort;
   const session = {
     getEngine: () => ({ landings }),
@@ -24,7 +27,8 @@ function sessionWithLandings() {
   } as unknown as CanvasSession;
   const progress = (stagedSetChanged: boolean) =>
     act(() => {
-      if (stagedSetChanged) revision += 1;
+      if (stagedSetChanged)
+        for (const listener of stagingListeners) listener();
       for (const listener of listeners)
         listener({
           id: 1,

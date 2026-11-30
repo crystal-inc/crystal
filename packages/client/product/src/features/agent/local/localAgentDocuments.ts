@@ -39,7 +39,7 @@ type Registered = {
   readonly libraryId: string;
   readonly lifetime: AbortController;
   readonly hosted?: HostedDocumentHandler;
-  detach?: () => Promise<void>;
+  detach?: ReturnType<typeof attachLocalAgentDocument>;
   closing?: Promise<void>;
   holds: number;
   pinned: boolean;
@@ -184,6 +184,11 @@ export function createLocalAgentDocuments(
               note({ stage: 'images', state: lifetime.aborted ? 'cancelled' : 'failed', execution: 'async', elapsedMs: performance.now() - started, itemCount: 1 });
               throw error;
             }
+          }
+          const pending = entry.detach?.pendingUpdates();
+          if (pending) {
+            await pending;
+            lifetime.throwIfAborted();
           }
           return handler((documentId) => {
             const current = registered.get(documentId);

@@ -3,10 +3,10 @@ import { hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../types';
 import type {
   ArrivalStagingRead,
-  BeginLandingOptions,
   BeginDepartureOptions,
-  LandingHandle,
+  BeginLandingOptions,
   DepartureHandle,
+  LandingHandle,
   LandingOutcome,
   LandingPhase,
   LandingPort,
@@ -103,7 +103,6 @@ export interface StagedArrivalWire {
   takeReveal(): readonly string[];
 }
 
-interface Landing {
 interface Departure {
   readonly roots: Set<string>;
   readonly members: Set<string>;
@@ -111,6 +110,7 @@ interface Departure {
 
 const INERT_DEPARTURE: DepartureHandle = { end: () => {} };
 
+interface Landing {
   readonly id: number;
   readonly source: LandingSource;
   readonly label?: string;
@@ -183,11 +183,12 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   /** Members this frame's release showed, which detection must not stage again. */
   private readonly releasedThisFrame = new Set<string>();
   private readonly memberOf = new Map<string, Landing>();
-  private readonly progressListeners = new Set<
   /** Subtrees a writer is removing: off the canvas until it ends. */
   private readonly departures = new Set<Departure>();
+  private readonly progressListeners = new Set<
     (progress: LandingProgress) => void
   >();
+  private readonly stagingListeners = new Set<() => void>();
   private readonly revealListeners = new Set<
     (rootIds: readonly string[]) => void
   >();
@@ -201,6 +202,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   /** Released outside a frame's admission: encoded with the next push. */
   private readonly owed: string[] = [];
   private _revision = 0;
+  private _arrivalRevision = 0;
 
   readonly port: LandingPort;
 
@@ -215,11 +217,15 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     this.fixedSliceNodes = options.sliceNodes ?? null;
     this.port = {
       beginLanding: (opts) => this.beginLanding(opts),
-      isStaged: (id) => this.isStaged(id),
       beginDeparture: (opts) => this.beginDeparture(opts),
+      isStaged: (id) => this.isStaged(id),
       subscribe: (listener) => {
         this.progressListeners.add(listener);
         return () => this.progressListeners.delete(listener);
+      },
+      subscribeStaging: (listener) => {
+        this.stagingListeners.add(listener);
+        return () => this.stagingListeners.delete(listener);
       },
       current: () => this.landings.map((landing) => this.progress(landing)),
       revision: () => this._revision,
@@ -230,18 +236,38 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return this._revision;
   }
 
-  isStaged(id: string): boolean {
-    if (this.memberOf.size > 0 && this.memberOf.has(id)) return true;
+  get arrivalRevision(): number {
+    return this._arrivalRevision;
+  }
+
+  isArriving(id: string): boolean {
+    return this.memberOf.has(id);
+  }
+
+  get departureFilter(): ((id: string) => boolean) | undefined {
+    return this.departures.size === 0 ? undefined : this.isDeparting;
+  }
+
+  private readonly isDeparting = (id: string): boolean => {
     for (const departure of this.departures)
       if (departure.members.has(id)) return true;
     return false;
+  };
+
+  isStaged(id: string): boolean {
+    return this.isArriving(id) || this.isDeparting(id);
   }
 
   isWireHidden(id: string): boolean {
     const landing = this.memberOf.get(id);
     if (landing !== undefined && landing.roots.has(id)) return true;
-    for (const departure of this.departures)
+    for (const departure of this.departures) {
       if (departure.roots.has(id)) return true;
+      if (!departure.members.has(id)) continue;
+      const parent = this.host.getGraph()?.getNode(id)?.parentId;
+      if (parent === null || (parent !== undefined && !departure.members.has(parent)))
+        return true;
+    }
     return false;
   }
 
@@ -489,15 +515,67 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const landings = [...this.landings];
     this.landings.length = 0;
     this.memberOf.clear();
-    if (landings.length > 0 || this.departures.size > 0) this._revision += 1;
+    const hadStaging = landings.length > 0 || this.departures.size > 0;
     this.departures.clear();
+    if (hadStaging) this.stagingChanged(landings.length > 0);
     for (const landing of landings) this.finish(landing, 'superseded');
   }
 
   dispose(): void {
     this.reset();
     this.progressListeners.clear();
+    this.stagingListeners.clear();
     this.revealListeners.clear();
+  }
+
+  beginDeparture(options: BeginDepartureOptions): DepartureHandle {
+    const graph = this.host.getGraph();
+    if (graph === null || options.pageId !== this.host.getActivePageId())
+      return INERT_DEPARTURE;
+    const departure: Departure = { roots: new Set(), members: new Set() };
+    const stack: string[] = [];
+    for (const id of options.rootIds) {
+      if (graph.getNode(id) === undefined) continue;
+      departure.roots.add(id);
+      stack.push(id);
+    }
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (departure.members.has(id)) continue;
+      departure.members.add(id);
+      for (const child of graph.getChildIds(id)) stack.push(child);
+    }
+    if (departure.roots.size === 0) return INERT_DEPARTURE;
+    this.departures.add(departure);
+    this.showAsIs([...departure.roots]);
+    return {
+      end: () => {
+        if (!this.departures.delete(departure)) return;
+        const current = this.host.getGraph();
+        if (current === null) return;
+        const survivors: string[] = [];
+        for (const id of departure.members)
+          if (current.getNode(id) !== undefined && !this.isStaged(id))
+            survivors.push(id);
+        if (survivors.length === 0) return;
+        this.showAsIs(survivors);
+        this.host.markNodesDirty(survivors);
+      },
+    };
+  }
+
+  /** Encode these nodes again with their current staging visibility. */
+  private showAsIs(ids: readonly string[]): void {
+    for (const id of ids) this.owed.push(id);
+    this.stagingChanged(false);
+    this.host.requestFrame();
+  }
+
+  private stagingChanged(arrival: boolean): void {
+    if (arrival) this._arrivalRevision += 1;
+    this._revision += 1;
+    for (const listener of [...this.stagingListeners])
+      safeCall(listener, undefined);
   }
 
   beginLanding(options: BeginLandingOptions): LandingHandle {
@@ -514,45 +592,6 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       landing.ended = true;
       this.finish(landing, 'revealed');
     } else {
-  beginDeparture(options: BeginDepartureOptions): DepartureHandle {
-    const graph = this.host.getGraph();
-    if (graph === null || options.pageId !== this.host.getActivePageId())
-      return INERT_DEPARTURE;
-    const departure: Departure = { roots: new Set(), members: new Set() };
-    const stack: string[] = [];
-    for (const id of options.rootIds) {
-      if (graph.getNode(id) === undefined) continue;
-      departure.roots.add(id);
-      stack.push(id);
-    }
-    while (stack.length > 0) {
-      const id = stack.pop()!;
-      if (departure.members.has(id)) continue;
-      departure.members.add(id);
-      stack.push(...graph.getChildIds(id));
-    }
-    if (departure.roots.size === 0) return INERT_DEPARTURE;
-    this.departures.add(departure);
-    this.showAsIs([...departure.roots]);
-    return {
-      end: () => {
-        if (!this.departures.delete(departure)) return;
-        const current = this.host.getGraph();
-        this.showAsIs(
-          [...departure.roots].filter((id) => current?.getNode(id) !== undefined),
-        );
-      },
-    };
-  }
-
-  /** Encode these roots again with the next push, as staging now shows them. */
-  private showAsIs(roots: readonly string[]): void {
-    this._revision += 1;
-    if (roots.length === 0) return;
-    this.owed.push(...roots);
-    this.host.requestFrame();
-  }
-
       this.landings.push(landing);
       this.notify(landing);
     }
@@ -866,7 +905,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         landing.members.add(member);
       }
     }
-    this._revision += 1;
+    this.stagingChanged(true);
     this.notify(landing);
     this.host.requestFrame();
     return true;
@@ -1019,7 +1058,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (this.memberOf.get(id) === landing) this.memberOf.delete(id);
     const index = this.landings.indexOf(landing);
     if (index >= 0) this.landings.splice(index, 1);
-    this._revision += 1;
+    this.stagingChanged(true);
   }
 
   private drop(landing: Landing, outcome: LandingOutcome): void {

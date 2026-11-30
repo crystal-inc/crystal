@@ -117,3 +117,35 @@ it.prop([fc.boolean(), fc.array(op, { minLength: 1, maxLength: 40 })], { numRuns
     }
   },
 );
+
+it.prop([fc.boolean()])('a batch exchanging subtrees between page roots removes both old parent edges', (reverse) => {
+  const graph = createStandaloneSceneGraph();
+  try {
+    const add = (id: string, parentId: string | null) => {
+      const node = createNode('frame', {
+        children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+      });
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    for (const id of ['a', 'b']) {
+      add(id, null);
+      add(id + '-from', id);
+      add(id + '-to', id);
+      add(id + '-child', id + '-from');
+    }
+    const read = graphGeometryRead(graph);
+    const forest = GeometryDependencyForest.build(read);
+    graph.batchUpdate(() => {
+      graph.moveNode('a-child', 'b-to');
+      graph.moveNode('b-child', 'a-to');
+    });
+    const roots = reverse ? ['b', 'a'] : ['a', 'b'];
+    forest.replaceRoots(read, roots, undefined, new Set(['a-child', 'b-child']));
+    const members = (root: string) => [root, ...graph.getDescendants(root).map((node) => node.id)];
+    const fresh = buildGeometryDependencyIndex(read);
+    expect(shape(forest.index, roots, members)).toEqual(shape(fresh, roots, members));
+  } finally {
+    graph.destroy();
+  }
+});
