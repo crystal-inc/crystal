@@ -702,26 +702,23 @@ export class ChromeProducer {
       // gesture preview: the sets its carried nodes touch now, plus the ones
       // the previous frame's preview touched (they return to rest when the
       // gesture ends). Walking the page for every frame of a gesture cost each
-      // of those frames the size of the document. Structural changes keep
-      // walking the page, as before.
+      // of those frames the size of the document. A structural change refreshes
+      // the known sets; only a whole-scene frame walks the page.
       const previous = this.componentSetOutlineMap;
       const classified =
-        dirty !== undefined &&
-        !dirty.nodes.has(ALL_SENTINEL) &&
-        [...dirty.nodes].every(
-          (id) => (dirty.nodeTouches.get(id)?.size ?? 0) > 0,
-        );
+        dirty !== undefined && !dirty.nodes.has(ALL_SENTINEL);
       // The override map itself answers "is this node previewed"; copying its
       // keys would cost the size of the gesture on every frame.
       const previewIds: IdLookup =
         presence.getLocalPresence()?.overrides ?? NO_PREVIEW_IDS;
       let incremental: ComponentSetOutlines | null = null;
       if (previous !== null && dirty !== undefined && classified) {
-        incremental = updateComponentSetOutlines(
-          previous,
-          dirty.nodes,
-          inputs,
-        );
+        const structuralIds = new Set<string>();
+        for (const id of dirty.nodes)
+          if ((dirty.nodeTouches.get(id)?.size ?? 0) === 0) structuralIds.add(id);
+        incremental = updateComponentSetOutlines(previous, dirty.nodes, inputs, {
+          structuralIds,
+        });
         if (incremental !== null && dirty.presence) {
           for (const ids of new Set([previewIds, this.outlinePreviewIds.current])) {
             if (incremental === null || ids.size === 0) continue;

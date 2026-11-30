@@ -27,7 +27,7 @@ interface OutlineInputs {
 }
 
 /**
- * Every Component Set's outline, keyed by set id in page order. A set with
+ * Every Component Set's outline, keyed by set id (in no promised order). A set with
  * fewer than two variants, or without measurable geometry, maps to `null`, so
  * the key set is exactly the page's Component Sets.
  */
@@ -40,7 +40,7 @@ export function collectComponentSetOutlinesChrome(
   return outlineRects(collectComponentSetOutlines(inputs));
 }
 
-/** The drawn outlines of `outlines`, in page order. */
+/** The drawn outlines of `outlines`. */
 export function outlineRects(outlines: ComponentSetOutlines): FlatChromeRect[] {
   const rects: FlatChromeRect[] = [];
   for (const rect of outlines.values()) if (rect !== null) rects.push(rect);
@@ -66,37 +66,48 @@ export function collectComponentSetOutlines(
  * `previous` with the outlines a change to `changedIds` can move recomputed.
  * A set's outline follows its own box, its variants' boxes and every
  * ancestor's transform, so a set is refreshed when it, an ancestor or a
- * descendant changed. `null` when the change can add or remove a Component
- * Set (the caller then walks the page): the key set must stay exact.
+ * descendant changed. A structural change (a node added, removed, moved or
+ * retyped: one of `structuralIds`, or one the graph no longer holds) refreshes
+ * every known set, since it may take a variant from one; a set it adds is
+ * itself among the changed ids. The key set stays exact without a page walk.
  */
 export function updateComponentSetOutlines(
   previous: ComponentSetOutlines,
   changedIds: ReadonlySet<string> | ReadonlyMap<string, unknown>,
   inputs: OutlineInputs,
-  /**
-   * A gesture preview moves nodes without adding, removing or retyping one, so
-   * its ids need no structural check, and an id the graph does not hold (a
-   * preview of a node removed since) places nothing.
-   */
-  { previewOnly = false }: { previewOnly?: boolean } = {},
-): ComponentSetOutlines | null {
+  {
+    previewOnly = false,
+    structuralIds,
+  }: {
+    /**
+     * A gesture preview moves nodes without adding, removing or retyping one,
+     * so its ids need no structural check, and an id the graph does not hold
+     * (a preview of a node removed since) places nothing.
+     */
+    previewOnly?: boolean;
+    /** Changed ids whose change may be structural (no precise touches). */
+    structuralIds?: ReadonlySet<string>;
+  } = {},
+): ComponentSetOutlines {
   const { graph } = inputs;
   const stale = new Set<string>();
   // Each ancestor is visited once however many changed nodes share it, so
   // this costs the changed ids plus their distinct ancestry, never a set's
   // whole subtree.
   const walked = new Set<string>();
+  let structural = false;
   for (const id of changedIds.keys()) {
     const node = graph.getNode(id);
     if (!node) {
-      if (previewOnly) continue;
-      return null;
+      if (!previewOnly) structural = true;
+      continue;
     }
-    if (
-      !previewOnly &&
-      hasComponent(node, 'componentSet') !== previous.has(id)
-    )
-      return null;
+    if (!previewOnly) {
+      if (hasComponent(node, 'componentSet') !== previous.has(id)) {
+        structural = true;
+        stale.add(id);
+      } else if (structuralIds?.has(id)) structural = true;
+    }
     // A set above the change: its variants (and so its fit) may have moved.
     for (
       let parentId = node.parentId;
@@ -110,6 +121,10 @@ export function updateComponentSetOutlines(
   // A set at or below the change: its world placement may have moved.
   for (const setId of previous.keys()) {
     if (stale.has(setId)) continue;
+    if (structural) {
+      stale.add(setId);
+      continue;
+    }
     const seen = new Set<string>();
     for (
       let id: string | null = setId;
@@ -128,8 +143,12 @@ export function updateComponentSetOutlines(
   const frame =
     inputs.transformFrame ?? createEffectiveTransformFrame(localPresence);
   const next = new Map(previous);
-  for (const setId of stale)
-    next.set(setId, componentSetOutline(setId, inputs, frame));
+  for (const setId of stale) {
+    const node = graph.getNode(setId);
+    if (node && hasComponent(node, 'componentSet'))
+      next.set(setId, componentSetOutline(setId, inputs, frame));
+    else next.delete(setId);
+  }
   return next;
 }
 

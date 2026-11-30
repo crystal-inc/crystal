@@ -8,7 +8,11 @@ import type {
   GesturePresence,
   PresenceProvider,
 } from '../../../src/core/PresenceProvider';
-import { collectComponentSetOutlinesChrome } from '../../../src/render-core/chrome/collectComponentSetOutlinesChrome';
+import {
+  collectComponentSetOutlines,
+  collectComponentSetOutlinesChrome,
+  updateComponentSetOutlines,
+} from '../../../src/render-core/chrome/collectComponentSetOutlinesChrome';
 
 function presenceProvider(local: GesturePresence | null): PresenceProvider {
   return {
@@ -131,3 +135,37 @@ describe('persistent Component Set outlines during a variant drag', () => {
     }
   });
 });
+
+describe('Component Set outlines after a removal', () => {
+  it.each([['first'], ['interior'], ['first', 'interior'], ['set']])(
+    'refresh the known sets alone and match a page walk (removing %s)',
+    (...removed) => {
+      const { graph, set } = fittedSet();
+      const other = createTestNode('frame', {
+        transform: { x: 500, y: 0, width: 50, height: 50, rotation: 0 },
+      });
+      graph.addNode(other);
+      try {
+        const inputs = {
+          graph,
+          presence: presenceProvider(null),
+          worldTransformCache: new WorldTransformCache(),
+        };
+        const before = collectComponentSetOutlines(inputs);
+        const ids = removed.map((id) => (id === 'set' ? set.id : id));
+        for (const id of ids) graph.removeNode(id);
+        inputs.worldTransformCache.clear?.();
+        const updated = updateComponentSetOutlines(
+          before,
+          new Set(ids),
+          inputs,
+        );
+        expect(updated).not.toBeNull();
+        expect(updated).toEqual(collectComponentSetOutlines(inputs));
+      } finally {
+        graph.destroy();
+      }
+    },
+  );
+});
+

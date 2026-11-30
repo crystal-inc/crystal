@@ -62,6 +62,8 @@ interface Topology {
   readonly candidates: Candidate[];
   readonly forest: ReadonlyMap<string, Dependency>;
   readonly componentSources: ReadonlyMap<string, ComponentNodeAddress>;
+  /** The component sets the examined instances draw from. */
+  readonly sourceSetIds: ReadonlySet<string>;
 }
 /**
  * The committed ids that can carry a label or a component source, in page
@@ -188,19 +190,49 @@ export class ContainerLabelPreparation {
       topology.page !== page ||
       topology.tokens !== tokens ||
       topology.tokenVersion !== tokenVersion ||
-      topology.componentRevision !== componentRevision ||
+      (topology.componentRevision !== componentRevision &&
+        this.componentChangeMatters(topology)) ||
       topology.stagingRevision !== (ctx.staging?.revision ?? 0) ||
       (!this.sources.notifyingComponents && topology.hasInstances) ||
       local ||
       changed === null
     ) {
       topology = this.buildTopology(sources, version, tokens, tokenVersion);
-    } else if (topology.version !== version || overlayChanged) {
-      topology =
-        this.patchTopology(topology, version, changedIds, fullUpdates) ??
-        this.buildTopology(sources, version, tokens, tokenVersion);
+    } else {
+      if (topology.componentRevision !== componentRevision) {
+        topology = { ...topology, componentRevision };
+        this.topology.current = topology;
+      }
+      if (topology.version !== version || overlayChanged)
+        topology =
+          this.patchTopology(topology, version, changedIds, fullUpdates) ??
+          this.buildTopology(sources, version, tokens, tokenVersion);
     }
     return this.readPose(topology, components, page);
+  }
+
+  /**
+   * Whether the component index changed what the topology resolved: a source
+   * its instances draw from. The registry also reports every node added or
+   * removed (with the sets above it); one outside those sources changes no
+   * label, and an instance that came or went is the committed path's.
+   */
+  private componentChangeMatters(topology: Topology): boolean {
+    const changes = this.sources.takeComponentChanges();
+    if (changes === 'all') return true;
+    const sources = topology.sourceSetIds;
+    for (const change of changes) {
+      if (change.nodeIds === undefined) {
+        if (change.pageId === topology.page || topology.hasInstances)
+          return true;
+        continue;
+      }
+      for (const setId of change.componentSetIds)
+        if (sources.has(setId)) return true;
+      for (const id of change.nodeIds)
+        if (sources.has(id) || topology.componentSources.has(id)) return true;
+    }
+    return false;
   }
 
   /** Subscribe to the overlay's changes, with their ids. */
@@ -285,6 +317,7 @@ export class ContainerLabelPreparation {
       forest = new Map<string, Dependency>();
     const componentSources = new Map<string, ComponentNodeAddress>();
     const instances = new Set<string>();
+    const sourceSetIds = new Set<string>();
     const ensureBranch = (id: string) => {
       let current: string | null = id;
       const added: Dependency[] = [];
@@ -321,6 +354,7 @@ export class ContainerLabelPreparation {
       if (hasComponent(concrete, 'instance')) {
         hasInstances = true;
         instances.add(id);
+        sourceSetIds.add(concrete.components.instance.componentSetId);
         const source = components.resolveComponentSet({
           pageId: page,
           nodeId: concrete.components.instance.componentSetId,
@@ -363,10 +397,13 @@ export class ContainerLabelPreparation {
       candidates,
       forest,
       componentSources,
+      sourceSetIds,
     };
     this.topology.current = topology;
     this.pose.current = null;
     this.poseStale.clear();
+    // Built from the index as it is now: what changed before is in it.
+    this.sources.takeComponentChanges();
     return topology;
   }
 
@@ -397,11 +434,18 @@ export class ContainerLabelPreparation {
     };
     const replaced: Candidate[] = [];
     const stale: string[] = [];
+    let instances = topology.instances;
     for (const id of changedIds) {
       const dependency = topology.forest.get(id);
       const concrete = effective.getNode(id);
-      if (topology.instances.has(id) || topology.componentSources.has(id))
-        return null;
+      if (topology.componentSources.has(id)) return null;
+      // A removed instance nothing depends on just leaves the topology.
+      if (!concrete && !dependency && instances.has(id)) {
+        if (instances === topology.instances) instances = new Set(instances);
+        (instances as Set<string>).delete(id);
+        continue;
+      }
+      if (topology.instances.has(id)) return null;
       if (!concrete) {
         if (dependency) return null;
         continue;
@@ -432,14 +476,14 @@ export class ContainerLabelPreparation {
     }
     if (stale.length === 0) {
       // Nothing a label depends on changed: the topology stands as it is.
-      const kept = { ...topology, version };
+      const kept = { ...topology, version, instances };
       this.topology.current = kept;
       if (this.pose.current) this.pose.current = { ...this.pose.current, topology: kept };
       return kept;
     }
     for (const candidate of replaced)
       topology.candidates[candidate.ordinal] = candidate;
-    const patched: Topology = { ...topology, version, graph };
+    const patched: Topology = { ...topology, version, graph, instances };
     this.topology.current = patched;
     for (const id of stale) this.poseStale.add(id);
     return patched;

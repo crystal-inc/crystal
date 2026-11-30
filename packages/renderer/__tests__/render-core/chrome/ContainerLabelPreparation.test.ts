@@ -3,6 +3,7 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import {
   LocalScene,
   componentLayerId,
+  type ComponentIndexChange,
   type ComponentIndexReader,
   type LocalSceneChange,
 } from '@repo/engine/scene';
@@ -582,6 +583,75 @@ describe('label topology follows changes, not the page', () => {
       }),
     );
     expect(reposed().value.labels.length).toBe(before.labels.length + 1);
+    f.owner.dispose();
+  });
+});
+
+describe('labels over instances', () => {
+  it('keep their topology when an instance leaves and follow a source edit', () => {
+    const f = fixture();
+    const set = {
+      ...createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+        transform: { width: 300, height: 200 },
+      }),
+      id: 'variant',
+    };
+    f.graph.addNode(set);
+    f.graph.addNode(variant, set.id);
+    // Inside a frame, the instances carry no label of their own.
+    const holder = createTestNode('frame', {
+      transform: { x: 1000, y: 0, width: 1300, height: 300 },
+    });
+    f.graph.addNode(holder);
+    const instances = [0, 1, 2].map((i) => {
+      const node = createTestNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        transform: { x: i * 400, y: 0, width: 300, height: 200 },
+      });
+      f.graph.addNode(node, holder.id);
+      return node.id;
+    });
+    const listeners = new Set<(change: ComponentIndexChange) => void>();
+    const emit = (change: ComponentIndexChange) => {
+      for (const listener of listeners) listener(change);
+    };
+    f.live.components = {
+      ...createTestComponentIndex(f.graph, 'page'),
+      subscribeComponentIndex: (listener: (change: ComponentIndexChange) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    } as ComponentIndexReader;
+    f.equalOracle();
+    const builds = vi.spyOn(
+      f.owner as unknown as { buildTopology: () => unknown },
+      'buildTopology',
+    );
+    f.graph.removeNode(instances[1]!);
+    // As the registry reports a removal: the node and the sets above it.
+    emit({
+      pageId: 'page',
+      nodeIds: new Set([instances[1]!]),
+      componentSetIds: new Set(),
+    });
+    f.equalOracle();
+    expect(builds).not.toHaveBeenCalled();
+    // An edit of the source the instances draw from rebuilds.
+    f.graph.updateComponent(variant.id, 'transform', { width: 360 });
+    emit({
+      pageId: 'page',
+      nodeIds: new Set([variant.id]),
+      componentSetIds: new Set(['set']),
+    });
+    f.equalOracle();
+    expect(builds).toHaveBeenCalledTimes(1);
     f.owner.dispose();
   });
 });

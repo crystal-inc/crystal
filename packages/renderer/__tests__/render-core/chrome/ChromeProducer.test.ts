@@ -3543,7 +3543,11 @@ describe('ContainerLabelPreparation source lifetime', () => {
     graph.updateNode(id, { name: 'Renamed' });
     const renamed = preparation.read();
     expect(renamed.labels[0]?.node.name).toBe('Renamed');
+    // A set on another page that nothing here draws from changes no label.
     notify?.({ pageId: 'foreign', componentSetIds: new Set(['source']) });
+    expect(preparation.read()).toBe(renamed);
+    // A change of this page's index that names no nodes may change any.
+    notify?.({ pageId: 'page', componentSetIds: new Set() });
     expect(preparation.read()).not.toBe(renamed);
     preparation.dispose();
     expect(release).toHaveBeenCalledTimes(1);
