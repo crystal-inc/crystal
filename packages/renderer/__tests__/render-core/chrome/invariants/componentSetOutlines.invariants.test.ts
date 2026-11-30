@@ -205,4 +205,3 @@ it.prop([fc.array(op, { minLength: 1, maxLength: 24 })], {
     graph.destroy();
   }
 });
-

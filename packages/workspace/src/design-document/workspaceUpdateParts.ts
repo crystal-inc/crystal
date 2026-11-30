@@ -20,9 +20,8 @@ export interface WorkspaceUpdatePart {
 export interface WorkspaceUpdateParts {
   /**
    * The next part, or `null` once the update is spent. A part holds at least
-   * `minStructs` structs (or reads that many while preparing a removal) and
-   * never splits a scene node from its own fields: it ends just before a node
-   * entry in a page's node map.
+   * `minStructs` structs (or reads that many while preparing a removal). It
+   * can end before a new node or between contiguous edits to distinct nodes.
    */
   next(minStructs: number): WorkspaceUpdatePart | null;
 }
@@ -30,10 +29,9 @@ export interface WorkspaceUpdateParts {
 /**
  * A V1 update of a workspace document read in parts that apply in order to the
  * same state the whole update gives, so a large remote write can be integrated
- * over several tasks. Node entries of pages already in `ydoc` are the boundaries;
- * a page that arrives with the update is not split. A large removal is applied
- * node by node before the last part, every child before its parent, so no part
- * leaves a node without its parent; the last part repeats it in full.
+ * over several tasks. Boundaries belong to pages already in `ydoc`. A large
+ * delete-only tail removes children before their parents and then applies its
+ * original delete set. A mixed tail applies its structs and deletes together.
  */
 export function createWorkspaceUpdateParts(
   ydoc: Y.Doc,
@@ -46,12 +44,21 @@ export function createWorkspaceUpdateParts(
     nodeMapIds.add(`${id.client}:${id.clock}`);
   }
   const splitter = Y.createUpdateSplitter(update);
-  const isBoundary = (struct: Y.Item | Y.GC): boolean => {
-    if (!(struct instanceof Y.Item) || struct.parentSub === null) return false;
-    const parent = struct.parent as unknown;
-    return (
-      parent instanceof Y.ID && nodeMapIds.has(`${parent.client}:${parent.clock}`)
-    );
+  const isBoundary = (struct: Y.Item | Y.GC, previous: Y.Item | Y.GC): boolean => {
+    if (!(struct instanceof Y.Item)) return false;
+    const parent = struct.parent;
+    if (
+      struct.parentSub !== null &&
+      parent instanceof Y.ID &&
+      nodeMapIds.has(`${parent.client}:${parent.clock}`)
+    )
+      return true;
+
+    if (!(previous instanceof Y.Item)) return false;
+    const node = existingNodeOwner(ydoc.store, nodeMaps, struct);
+    if (!node) return false;
+    const previousNode = existingNodeOwner(ydoc.store, nodeMaps, previous);
+    return previousNode !== undefined && previousNode !== node;
   };
   // One part read ahead: the last one carries the delete set.
   let ahead: Uint8Array | null | undefined;
@@ -72,11 +79,40 @@ export function createWorkspaceUpdateParts(
       if (part === null) return null;
       ahead = splitter.next(minStructs, isBoundary);
       if (ahead !== null) return { update: part };
+      // The first V1 field counts struct blocks. Tail structs may move a child
+      // out of a subtree, so only a delete-only tail can remove parents early.
+      if (part[0] !== 0) return { update: part };
       last = part;
       removal = planRemoval(ydoc, nodeMaps, Y.decodeUpdate(part).ds);
       return this.next(minStructs);
     },
   };
+}
+
+/** Resolve a wire item to the existing node that owns its type or field. */
+function existingNodeOwner(
+  store: Y.Doc['store'],
+  nodeMaps: ReadonlyMap<unknown, string>,
+  struct: Y.Item,
+): Y.Item | undefined {
+  const parent = struct.parent;
+  const reference =
+    parent instanceof Y.ID ? parent : (struct.origin ?? struct.rightOrigin);
+  if (!reference || reference.clock >= Y.getState(store, reference.client)) return;
+  const item = Y.getItem(store, reference);
+  if (!(item instanceof Y.Item)) return;
+  let type = item.parent;
+  if (parent instanceof Y.ID) {
+    if (!(item.content instanceof Y.ContentType)) return;
+    type = item.content.type;
+  }
+  while (type instanceof Y.AbstractType) {
+    const owner = type._item;
+    if (!owner) return;
+    if (nodeMaps.has(owner.parent)) return owner;
+    type = owner.parent;
+  }
+  return undefined;
 }
 
 /** Whether applying `update` removes enough nodes to be removed in parts. */

@@ -422,4 +422,3 @@ describe('Yjs transaction cleanup', () => {
     }
   });
 });
-

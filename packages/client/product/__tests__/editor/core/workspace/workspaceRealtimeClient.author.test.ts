@@ -10,6 +10,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   createWorkspaceRealtimeClient,
+  type WorkspaceRealtimeClientOptions,
   type WorkspaceRealtimeSocket,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
@@ -99,6 +100,7 @@ async function connect(
   doc: WorkspaceDoc,
   currentUserId: string | null,
   fetch?: typeof globalThis.fetch,
+  options?: Pick<WorkspaceRealtimeClientOptions, 'enqueueLargeUpdate' | 'setTimer'>,
 ) {
   const socket = new FakeSocket();
   const head = createWorkspaceHeadController(doc.id);
@@ -113,6 +115,7 @@ async function connect(
     scheduleReconnect: () => () => undefined,
     currentUserId: () => currentUserId,
     fetch,
+    ...options,
   });
   const started = client.start();
   socket.open();
@@ -154,11 +157,16 @@ function inlineHead(
 /** A replay server holding one row at seq 6; `inline: false` serves it as a binary read. */
 function replayServer(
   bytes: Uint8Array,
-  item: Readonly<{ author?: unknown; header?: string; inline: boolean }>,
+  item: Readonly<{
+    author?: unknown;
+    header?: string;
+    inline: boolean;
+    updateId?: string;
+  }>,
 ) {
   const stateHash = nextStateHash(digest('a'), bytes);
-  return vi.fn(async (input: string) => {
-    const url = new URL(input);
+  return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
     if (/\/updates\/6$/.test(url.pathname))
       return new Response(new Uint8Array(bytes), {
         headers:
@@ -176,7 +184,7 @@ function replayServer(
           {
             serverSeq: 6,
             generation: 3,
-            updateId: 'replayed-6',
+            updateId: item.updateId ?? 'replayed-6',
             updateHash: `sha256:${sha256(bytes)}`,
             stateHash,
             byteLength: bytes.byteLength,
@@ -190,6 +198,60 @@ function replayServer(
       { headers: { 'content-type': 'application/json' } },
     );
   });
+}
+
+async function largePeerInsert(doc: WorkspaceDoc): Promise<Uint8Array> {
+  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
+    doc.captureSnapshot(),
+  );
+  try {
+    const before = Y.encodeStateVector(peer.ydoc);
+    const graph = peer.getPages()[0]!.sceneGraph;
+    graph.batchUpdate(() => {
+      for (let i = 0; i < 600; i += 1)
+        graph.addNode({ ...createNode('rect', {}), id: `replayed-${i}` });
+    });
+    return Y.encodeStateAsUpdate(peer.ydoc, before);
+  } finally {
+    await peer.destroy();
+  }
+}
+
+const replayHead = (documentId: string, update: Uint8Array) => ({
+  kind: 'headAdvanced',
+  documentId,
+  generation: 3,
+  serverSeq: 6,
+  stateHash: nextStateHash(digest('a'), update),
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function observeFirstReplayPart(doc: WorkspaceDoc) {
+  const graph = doc.getPages()[0]!.sceneGraph;
+  const firstPart = deferred<number>();
+  const now = performance.now.bind(performance);
+  let firstPartObserved = false;
+  const clock = vi
+    .spyOn(performance, 'now')
+    .mockImplementation(() => now() + (firstPartObserved ? 5 : 0));
+  const stop = graph.subscribeAll(() => {
+    firstPartObserved = true;
+    firstPart.resolve(graph.getAllNodes().size);
+  });
+  return {
+    firstPart: firstPart.promise,
+    dispose() {
+      stop();
+      clock.mockRestore();
+    },
+  };
 }
 
 describe('author-aware realtime apply', () => {
@@ -531,6 +593,192 @@ describe('author-aware realtime apply', () => {
 });
 
 describe('a large live write', () => {
+  it('integrates an HTTP replay in parts without publishing its head or undo early', async () => {
+    const doc = await openDoc();
+    const bytes = await largePeerInsert(doc);
+    expect(bytes.byteLength).toBeGreaterThan(64 * 1024);
+    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const { client, head, socket } = await connect(doc, 'user-1', fetch);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const observed = observeFirstReplayPart(doc);
+    const activity: string[] = [];
+    const stopActivity = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+      activity.push(`${event.phase}:${event.serverSequence}`);
+    });
+    const frame = replayHead(doc.id, bytes);
+    try {
+      socket.message(frame);
+      expect(await observed.firstPart).toBeLessThan(600);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      expect(doc.undo.undoEntries()).toHaveLength(0);
+
+      socket.message(frame);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().serverSequence).toBe(6),
+      );
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(activity).toEqual(['before:6', 'applied:6']);
+      expect(graph.getAllNodes().size).toBe(600);
+      expect(doc.undo.undoEntries()).toHaveLength(1);
+      expect(doc.undo.peekUndoLabel()).toBe('Agent');
+      await doc.undo.undoAsync();
+      expect(graph.getAllNodes().size).toBe(0);
+      await doc.undo.redoAsync();
+      expect(graph.getAllNodes().size).toBe(600);
+    } finally {
+      stopActivity();
+      observed.dispose();
+      await client.dispose();
+    }
+  });
+
+  it('aborts the old replay on socket loss and reconnects from the complete verified row', async () => {
+    const doc = await openDoc();
+    const bytes = await largePeerInsert(doc);
+    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const { client, head, socket } = await connect(doc, 'user-1', fetch);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const observed = observeFirstReplayPart(doc);
+    const frame = replayHead(doc.id, bytes);
+    const helloFrames = () =>
+      socket.sent
+        .map((data) => JSON.parse(data))
+        .filter((message) => message.kind === 'hello');
+    try {
+      socket.message(frame);
+      expect(await observed.firstPart).toBeLessThan(600);
+      const updatesBeforeLoss = socket.updateFrames().length;
+      socket.serverClose();
+      expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+
+      const reconnect = client.retryConnection();
+      reconnect.catch(() => {});
+      socket.open();
+      expect(helloFrames()).toHaveLength(1);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      await vi.waitFor(() => expect(helloFrames()).toHaveLength(2));
+      expect(helloFrames().at(-1)).toMatchObject({
+        cursor: { generation: 3, serverSeq: 6, stateHash: frame.stateHash },
+        stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      });
+      expect(graph.getAllNodes().size).toBe(600);
+      expect(doc.undo.undoEntries()).toHaveLength(1);
+      doc.ydoc.transact(
+        () => doc.ydoc.getMap('meta').set('while-reconnecting', 1),
+        doc,
+      );
+      expect(socket.updateFrames()).toHaveLength(updatesBeforeLoss);
+      socket.message({
+        kind: 'missingUpdates',
+        documentId: doc.id,
+        generation: 3,
+        access: 'editor',
+        currentServerSeq: 6,
+        stateHash: frame.stateHash,
+        updates: [],
+      });
+      await reconnect;
+      expect(socket.updateFrames()).toHaveLength(updatesBeforeLoss + 1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      observed.dispose();
+      await client.dispose();
+    }
+  });
+
+  it('keeps access revoked when a kick arrives during an HTTP replay', async () => {
+    const doc = await openDoc();
+    const bytes = await largePeerInsert(doc);
+    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const { client, head, socket } = await connect(doc, 'user-1', fetch);
+    const observed = observeFirstReplayPart(doc);
+    try {
+      socket.message(replayHead(doc.id, bytes));
+      expect(await observed.firstPart).toBeLessThan(600);
+      socket.message({
+        kind: 'kicked',
+        documentId: doc.id,
+        generation: 3,
+        reason: 'forbidden',
+      });
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        connectivity: 'revoked',
+      });
+      expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    } finally {
+      observed.dispose();
+      await client.dispose();
+    }
+  });
+
+  it('holds a late upload receipt until its HTTP replay has settled', async () => {
+    const doc = await openDoc();
+    type Upload = NonNullable<WorkspaceRealtimeClientOptions['enqueueLargeUpdate']>;
+    const upload = deferred<Awaited<ReturnType<Upload>>>();
+    const enqueueLargeUpdate = vi.fn<Upload>(() => upload.promise);
+    let startReplay: (() => void) | undefined;
+    const setTimer = (callback: () => void, delayMs: number) => {
+      if (delayMs === 10_000) startReplay = callback;
+      return () => {
+        if (startReplay === callback) startReplay = undefined;
+      };
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>((input, init) => {
+      const { bytes, updateId } = enqueueLargeUpdate.mock.calls[0]![0];
+      return replayServer(bytes, { inline: false, updateId })(input, init);
+    });
+    const { client, head, socket } = await connect(doc, 'user-1', fetch, {
+      enqueueLargeUpdate,
+      setTimer,
+    });
+    const applying = deferred<void>();
+    let replayObserved = false;
+    const stop = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+      if (event.phase === 'before') {
+        replayObserved = true;
+        applying.resolve();
+      }
+    });
+    const now = performance.now.bind(performance);
+    let taskTime = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
+      if (replayObserved) taskTime += 5;
+      return now() + taskTime;
+    });
+    try {
+      doc.ydoc.transact(
+        () => doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+        doc,
+      );
+      const { bytes, updateId } = enqueueLargeUpdate.mock.calls[0]![0];
+      const frame = replayHead(doc.id, bytes);
+      socket.message(frame);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(startReplay).toBeDefined();
+      startReplay!();
+      await applying.promise;
+      upload.resolve({
+        generation: 3,
+        serverSeq: 6,
+        stateHash: frame.stateHash,
+        updateId,
+      });
+      await Promise.resolve();
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().serverSequence).toBe(6),
+      );
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+      clock.mockRestore();
+      await client.dispose();
+    }
+  });
+
   it('stages a remote removal only in the live views of its document', async () => {
     const doc = await openDoc('receiving-document');
     const page = doc.getPages()[0]!;

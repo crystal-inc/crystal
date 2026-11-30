@@ -124,6 +124,108 @@ describe('workspace update parts', () => {
     }
   });
 
+  it('keeps the existing fields of each node together in a large edit', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-existing' });
+    const graph = base.getPages()[0]!.sceneGraph;
+    const ids = Array.from({ length: 420 }, (_, index) => `frame-${index}`);
+    graph.batchUpdate(() => {
+      for (const id of ids) {
+        const node = createNode('frame', { transform: { x: 0 } });
+        node.id = id;
+        node.name = 'Before';
+        graph.addNode(node);
+      }
+    });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-existing-writer' },
+      seed,
+    );
+    const whole = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-existing-whole' },
+      seed,
+    );
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      const target = writer.getPages()[0]!.sceneGraph;
+      const name = 'After '.repeat(30);
+      target.batchUpdate(() => {
+        for (const id of ids) {
+          target.updateNode(id, { name });
+          target.updateComponent(id, 'transform', { x: 100 });
+        }
+      });
+      const update = Y.encodeStateAsUpdate(writer.ydoc, before);
+      expect(update.byteLength).toBeGreaterThan(64 * 1024);
+      Y.applyUpdate(whole.ydoc, update);
+
+      const parts = createWorkspaceUpdateParts(base.ydoc, update);
+      let applied = 0;
+      for (let part = parts.next(31); part; part = parts.next(31)) {
+        if (!part.update) continue;
+        Y.applyUpdate(base.ydoc, part.update);
+        applied += 1;
+        for (const id of ids) {
+          const node = graph.getNode(id)!;
+          const edited = node.name === name;
+          expect(node.components.transform.x === 100, id).toBe(edited);
+        }
+      }
+      expect(applied).toBeGreaterThan(3);
+      expect(shape(base)).toEqual(shape(whole));
+      expect(Y.encodeStateAsUpdate(base.ydoc)).toEqual(Y.encodeStateAsUpdate(whole.ydoc));
+    } finally {
+      for (const doc of [base, writer, whole]) await doc.destroy();
+    }
+  });
+
+  it('keeps a surviving child attached when a write moves it and deletes its old parent', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-mixed-removal' });
+    const graph = base.getPages()[0]!.sceneGraph;
+    graph.batchUpdate(() => {
+      const add = (id: string, parentId: string | null) => {
+        const node = createNode('frame', {});
+        node.id = id;
+        graph.addNode(node, parentId);
+      };
+      add('old-parent', null);
+      add('new-parent', null);
+      add('survivor', 'old-parent');
+      for (let i = 0; i < 80; i += 1) add(`removed-${i}`, 'old-parent');
+    });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-mixed-removal-writer' },
+      seed,
+    );
+    const whole = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-mixed-removal-whole' },
+      seed,
+    );
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      const target = writer.getPages()[0]!.sceneGraph;
+      target.batchUpdate(() => {
+        target.moveNode('survivor', 'new-parent');
+        target.removeNode('old-parent');
+      });
+      const update = Y.encodeStateAsUpdate(writer.ydoc, before);
+      Y.applyUpdate(whole.ydoc, update);
+
+      const parts = createWorkspaceUpdateParts(base.ydoc, update);
+      for (let part = parts.next(32); part; part = parts.next(32)) {
+        if (!part.update) continue;
+        Y.applyUpdate(base.ydoc, part.update);
+        const parentId = graph.getNode('survivor')?.parentId;
+        expect(parentId).toBe(graph.getNode('old-parent') ? 'old-parent' : 'new-parent');
+      }
+      expect(shape(base)).toEqual(shape(whole));
+      expect(Y.encodeStateAsUpdate(base.ydoc)).toEqual(Y.encodeStateAsUpdate(whole.ydoc));
+    } finally {
+      for (const doc of [base, writer, whole]) await doc.destroy();
+    }
+  });
+
   it('counts and orders same-id nodes separately on each page', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-shared-ids' });
     try {

@@ -21,7 +21,7 @@ index 174cf9a82eedba586a797a7c9a4cd78f053767d4..cce1e1b64869d89fe9bdc446ac507b39
  import { Item } from "../structs/Item.js";
  import { ID } from "./ID.js";
 diff --git a/dist/src/utils/updates.d.ts b/dist/src/utils/updates.d.ts
-index a3b0f4bff8be492c895e229ac2f2379fb0887b07..47e32ec2ba446c50020bebc26c55542fa58beb83 100644
+index a3b0f4bff8be492c895e229ac2f2379fb0887b07..952f5e143eafbc66f67ecf2056a9a9afa3e6484d 100644
 --- a/dist/src/utils/updates.d.ts
 +++ b/dist/src/utils/updates.d.ts
 @@ -86,4 +86,7 @@ import { UpdateEncoderV2 } from "./UpdateEncoder.js";
@@ -29,12 +29,12 @@ index a3b0f4bff8be492c895e229ac2f2379fb0887b07..47e32ec2ba446c50020bebc26c55542f
  import { DSEncoderV1 } from "./UpdateEncoder.js";
  import { DSEncoderV2 } from "./UpdateEncoder.js";
 +export function createUpdateSplitter(update: Uint8Array): {
-+    next(minStructs: number, isBoundary: (struct: Item | GC) => boolean): Uint8Array | null;
++    next(minStructs: number, isBoundary: (struct: Item | GC, previous: Item | GC) => boolean): Uint8Array | null;
 +};
  //# sourceMappingURL=updates.d.ts.map
 \ No newline at end of file
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b795a28a6 100644
+index d50f7262ce53030e935954a20ee7104fba9c8ea0..87b7ace6664ca9895d0c21a66e757172aab43164 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -265,7 +265,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3246,22 +3375,51 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+@@ -3246,21 +3375,50 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
   * @param {StructStore} store
   */
  const tryMergeDeleteSet = (ds, store) => {
@@ -327,15 +327,15 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b
 +    if (removed > 0) structs.splice(w + 1, removed);
    });
  };
- 
-@@ -4319,6 +4477,54 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -4319,6 +4477,58 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
- 
+-
++
 +/**
 + * Read a V1 update in parts, in order, without decoding it whole first. Each
 + * part holds at least `minStructs` structs (unless the update ends) and stops
-+ * before the first struct after that for which `isBoundary` answers true, so a
++ * before the first boundary between two non-Skip structs after that, so a
 + * caller can keep its own units (a scene node and its fields) in one part. The
 + * delete set rides the last part. Applying every part in order equals
 + * applying the update.
@@ -349,7 +349,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b
 +  return {
 +    /**
 +     * @param {number} minStructs
-+     * @param {function(Item|GC):boolean} isBoundary
++     * @param {function(Item|GC, Item|GC):boolean} isBoundary
 +     * @return {Uint8Array|null}
 +     */
 +    next (minStructs, isBoundary) {
@@ -357,13 +357,17 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b
 +      const encoder = new UpdateEncoderV1();
 +      const writer = new LazyStructWriter(encoder);
 +      let count = 0;
++      let previous = null;
 +      while (reader.curr) {
 +        const curr = reader.curr;
 +        if (count === 0 && curr.constructor === Skip) {
 +          reader.next();
 +          continue
 +        }
-+        if (count >= minStructs && curr.constructor !== Skip && isBoundary(curr)) break
++        if (curr.constructor !== Skip) {
++          if (previous !== null && count >= minStructs && isBoundary(curr, previous)) break
++          previous = curr;
++        }
 +        writeStructToLazyStructWriter(writer, curr, 0);
 +        count++;
 +        reader.next();
@@ -383,7 +387,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9279,9 +9485,11 @@ class ContentAny {
+@@ -9279,9 +9489,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -397,7 +401,7 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b
    }
    return new ContentAny(cs)
  };
-@@ -10389,6 +10597,7 @@ exports.decodeStateVector = decodeStateVector;
+@@ -10389,6 +10601,7 @@ exports.decodeStateVector = decodeStateVector;
  exports.decodeUpdate = decodeUpdate;
  exports.decodeUpdateV2 = decodeUpdateV2;
  exports.diffUpdate = diffUpdate;
@@ -405,14 +409,14 @@ index d50f7262ce53030e935954a20ee7104fba9c8ea0..6d6cd89200ff4ba5705ab1242b85587b
  exports.diffUpdateV2 = diffUpdateV2;
  exports.emptySnapshot = emptySnapshot;
  exports.encodeRelativePosition = encodeRelativePosition;
-@@ -10431,4 +10640,4 @@ exports.tryGc = tryGc;
+@@ -10431,4 +10644,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index 192cbd07886886b31a9ff797d806cddcf01b578a..ab9d6dc22a3c3c28790321f4ba0f6f793b361103 100644
+index 192cbd07886886b31a9ff797d806cddcf01b578a..fa84f8738f697cede66620e1c09473166475091b 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
@@ -640,7 +644,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..ab9d6dc22a3c3c28790321f4ba0f6f79
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3209,22 +3338,51 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
+@@ -3209,21 +3338,50 @@ const tryGcDeleteSet = (ds, store, gcFilter) => {
   * @param {StructStore} store
   */
  const tryMergeDeleteSet = (ds, store) => {
@@ -702,15 +706,15 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..ab9d6dc22a3c3c28790321f4ba0f6f79
 +    if (removed > 0) structs.splice(w + 1, removed);
    });
  };
- 
-@@ -4282,6 +4440,54 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
+@@ -4282,6 +4440,58 @@ const diffUpdateV2 = (update, sv, YDecoder = UpdateDecoderV2, YEncoder = UpdateE
   */
  const diffUpdate = (update, sv) => diffUpdateV2(update, sv, UpdateDecoderV1, UpdateEncoderV1);
- 
+-
++
 +/**
 + * Read a V1 update in parts, in order, without decoding it whole first. Each
 + * part holds at least `minStructs` structs (unless the update ends) and stops
-+ * before the first struct after that for which `isBoundary` answers true, so a
++ * before the first boundary between two non-Skip structs after that, so a
 + * caller can keep its own units (a scene node and its fields) in one part. The
 + * delete set rides the last part. Applying every part in order equals
 + * applying the update.
@@ -724,7 +728,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..ab9d6dc22a3c3c28790321f4ba0f6f79
 +  return {
 +    /**
 +     * @param {number} minStructs
-+     * @param {function(Item|GC):boolean} isBoundary
++     * @param {function(Item|GC, Item|GC):boolean} isBoundary
 +     * @return {Uint8Array|null}
 +     */
 +    next (minStructs, isBoundary) {
@@ -732,13 +736,17 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..ab9d6dc22a3c3c28790321f4ba0f6f79
 +      const encoder = new UpdateEncoderV1();
 +      const writer = new LazyStructWriter(encoder);
 +      let count = 0;
++      let previous = null;
 +      while (reader.curr) {
 +        const curr = reader.curr;
 +        if (count === 0 && curr.constructor === Skip) {
 +          reader.next();
 +          continue
 +        }
-+        if (count >= minStructs && curr.constructor !== Skip && isBoundary(curr)) break
++        if (curr.constructor !== Skip) {
++          if (previous !== null && count >= minStructs && isBoundary(curr, previous)) break
++          previous = curr;
++        }
 +        writeStructToLazyStructWriter(writer, curr, 0);
 +        count++;
 +        reader.next();
@@ -758,7 +766,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..ab9d6dc22a3c3c28790321f4ba0f6f79
  /**
   * @param {LazyStructWriter} lazyWriter
   */
-@@ -9242,9 +9448,11 @@ class ContentAny {
+@@ -9242,9 +9452,11 @@ class ContentAny {
   */
  const readContentAny = decoder => {
    const len = decoder.readLen();
@@ -772,7 +780,7 @@ index 192cbd07886886b31a9ff797d806cddcf01b578a..ab9d6dc22a3c3c28790321f4ba0f6f79
    }
    return new ContentAny(cs)
  };
-@@ -10291,5 +10499,5 @@ if (glo[importIdentifier] === true) {
+@@ -10291,5 +10503,5 @@ if (glo[importIdentifier] === true) {
  }
  glo[importIdentifier] = true;
  

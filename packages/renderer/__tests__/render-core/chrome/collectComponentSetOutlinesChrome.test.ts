@@ -168,4 +168,3 @@ describe('Component Set outlines after a removal', () => {
     },
   );
 });
-
