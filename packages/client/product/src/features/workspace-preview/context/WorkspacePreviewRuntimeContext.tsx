@@ -61,12 +61,7 @@ export const useWorkspacePreviewRuntime =
   workspacePreviewRuntimeAcquisition.useValue;
 
 /**
- * Withholds its subtree until a preview runtime is published.
- *
- * The runtime is derived from the catalog and appears after it, so consumers
- * that require one — the collections that draw workspace cards, and the
- * editor's checkpoint lifecycle — declare that here rather than each one having
- * to survive the gap.
+ * Waits for the runtime at the preview image or checkpoint lifecycle.
  */
 export const RequireWorkspacePreviewRuntime =
   workspacePreviewRuntimeAcquisition.Require;

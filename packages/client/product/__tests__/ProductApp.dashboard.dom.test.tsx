@@ -64,6 +64,7 @@ const discoveryServices: AgentSessionService[] = [];
 function renderProduct(
   path: string,
   discover?: AgentSessionService['listModels'],
+  createPreviewRenderer?: ReturnType<typeof createTestProductServices>['workspacePreview']['createRenderer'],
 ) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
@@ -87,7 +88,10 @@ function renderProduct(
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
           },
-          workspacePreview: localServices.workspacePreview,
+          workspacePreview: {
+            ...localServices.workspacePreview,
+            ...(createPreviewRenderer && { createRenderer: createPreviewRenderer }),
+          },
         },
       })}
     />,
@@ -167,12 +171,26 @@ describe('ProductApp dashboard routing', () => {
     },
   );
 
-  it('mounts the mandatory preview runtime for the ready catalog', async () => {
+  it('mounts the preview runtime for the ready catalog', async () => {
     const { catalog } = renderProduct('/');
 
     await waitFor(() =>
       expect(catalog.previews.subscribe).toHaveBeenCalledOnce(),
     );
+  });
+
+  it('keeps dashboard navigation available when thumbnail preparation fails', async () => {
+    const createPreviewRenderer = vi.fn(() => {
+      throw new Error('Thumbnail renderer unavailable');
+    });
+    renderProduct('/', undefined, createPreviewRenderer);
+
+    await waitFor(() => expect(createPreviewRenderer).toHaveBeenCalled());
+    const navigation = screen.getByRole('navigation', { name: 'Dashboard navigation' });
+    expect(screen.queryByText('File previews could not load')).toBeNull();
+    fireEvent.click(within(navigation).getByRole('button', { name: /^Drafts/ }));
+    await waitFor(() => expect(window.location.pathname).toBe('/drafts'));
+    expect(screen.getByRole('navigation', { name: 'Dashboard navigation' })).toBe(navigation);
   });
 
   it.each([

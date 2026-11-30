@@ -141,10 +141,7 @@ import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 
-import {
-  RequireWorkspacePreviewRuntime,
-  WorkspacePreviewRuntimeProvider,
-} from '@/features/workspace-preview';
+import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
@@ -612,14 +609,6 @@ function WorkspaceDashboard({
 }) {
   const { navigate } = useNavigation();
   const backToDashboard = () => navigate({ screen: 'dashboard' });
-  // Catalog and preview storage are dashboard PRECONDITIONS — every screen
-  // below reads them through hooks that require them, so they are stated here
-  // rather than in front of the router. An unavailable IndexedDB — private
-  // browsing, an exhausted quota — then reports in place of the screens it
-  // actually stops, instead of replacing the whole product, editor included.
-  // The waiting and failure copy is passed in here because it is dashboard UI:
-  // the same gates carry no slots where the editor mounts a side effect on the
-  // acquisition rather than a screen.
   return (
     <RequireWorkspaceCatalog
       pending={
@@ -640,56 +629,36 @@ function WorkspaceDashboard({
         />
       )}
     >
-      <RequireWorkspacePreviewRuntime
-        pending={
-          <EditorLoadingScreen
-            message='Loading workspace previews…'
-            onBack={backToDashboard}
-          />
-        }
-        failed={(error) => (
-          <EditorFailureScreen
-            title='File previews could not load'
-            message={
-              describeLocalStorageFailure(error) ??
-              'Your files are safe. Try again, and if this keeps happening, restart Crystal.'
-            }
-            onBack={backToDashboard}
-            action={RELOAD_ACTION}
-          />
-        )}
-      >
-        <ReactProfilerBoundary id='dashboard'>
-          <WorkspaceAppShell
-            route={route}
-            actions={<DashboardBarActions route={route} />}
-            current={!settings}
-            bar={
-              settings ? (
-                <SettingsBar returnTo={settings.returnTo} />
-              ) : undefined
-            }
-          >
-            {settings ? (
-              <SettingsPage section={settings.section} />
-            ) : (
-              <DashboardRouteContent route={route} />
-            )}
-          </WorkspaceAppShell>
-          {E2EWorkspaceLauncher ? (
-            <div className='fixed bottom-0 left-0 z-[100]'>
-              <Suspense fallback={null}>
-                <E2EWorkspaceLauncher />
-              </Suspense>
-            </div>
-          ) : null}
-        </ReactProfilerBoundary>
-      </RequireWorkspacePreviewRuntime>
+      <ReactProfilerBoundary id='dashboard'>
+        <WorkspaceAppShell
+          route={route}
+          actions={<DashboardBarActions route={route} />}
+          current={!settings}
+          bar={
+            settings ? (
+              <SettingsBar returnTo={settings.returnTo} />
+            ) : undefined
+          }
+        >
+          {settings ? (
+            <SettingsPage section={settings.section} />
+          ) : (
+            <DashboardRouteContent route={route} />
+          )}
+        </WorkspaceAppShell>
+        {E2EWorkspaceLauncher ? (
+          <div className='fixed bottom-0 left-0 z-[100]'>
+            <Suspense fallback={null}>
+              <E2EWorkspaceLauncher />
+            </Suspense>
+          </div>
+        ) : null}
+      </ReactProfilerBoundary>
     </RequireWorkspaceCatalog>
   );
 }
 
-/** The dashboard's gates have no retry of their own: opening again is a reload. */
+/** Reopen the catalog by reloading its owner. */
 const RELOAD_ACTION = {
   label: 'Try again',
   onClick: () => window.location.reload(),
