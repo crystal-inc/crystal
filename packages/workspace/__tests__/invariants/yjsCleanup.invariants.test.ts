@@ -384,4 +384,42 @@ describe('Yjs transaction cleanup', () => {
       peer.destroy();
     }
   });
+
+  it('merges the structs a received delete leaves exactly as upstream does', () => {
+    const writer = new Y.Doc();
+    writer.clientID = 1;
+    const receiver = new Y.Doc();
+    receiver.clientID = 3;
+    try {
+      const nodes = writer.getMap<Y.Map<number>>('nodes');
+      writer.transact(() => {
+        for (let i = 0; i < 12; i++) {
+          const node = new Y.Map<number>();
+          nodes.set('n' + i, node);
+          for (let f = 0; f < 3; f++) node.set('f' + f, i * 10 + f);
+        }
+      });
+      Y.applyUpdate(receiver, Y.encodeStateAsUpdate(writer));
+      const updates: Uint8Array[] = [];
+      writer.on('update', (update: Uint8Array) => updates.push(update));
+      writer.transact(() => {
+        for (const i of [1, 2, 3, 7, 8, 11]) nodes.delete('n' + i);
+      });
+      Y.applyUpdate(receiver, updates[0]!);
+      const layout = receiver.store.clients
+        .get(1)!
+        .map((s) => `${s.id.clock}+${s.length}${s.deleted ? 'd' : ''}`)
+        .join(' ');
+      // Captured from unmodified Yjs 13.6.30.
+      expect(layout).toBe(
+        '0+1 1+1 2+1 3+1 4+1d 5+3d 8+1d 9+3d 12+1d 13+3d 16+1 17+1 18+1 19+1 ' +
+          '20+1 21+1 22+1 23+1 24+1 25+1 26+1 27+1 28+1d 29+3d 32+1d 33+3d ' +
+          '36+1 37+1 38+1 39+1 40+1 41+1 42+1 43+1 44+1d 45+3d',
+      );
+    } finally {
+      writer.destroy();
+      receiver.destroy();
+    }
+  });
 });
+
