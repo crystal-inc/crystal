@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   createInstanceNode,
@@ -10,6 +10,8 @@ import {
   DEFAULT_FLEX_LAYOUT,
 } from '@repo/engine/layout';
 import type { SceneGraph } from '@repo/engine/scene';
+import { ArrivalStaging } from '../../src/core/arrivalStaging/ArrivalStaging';
+import type { StagedGeometryPort } from '../../src/core/arrivalStaging/types';
 import { allDirty, drain } from './invariants/_fixedFreeGeometryFixture';
 import {
   canonical,
@@ -257,6 +259,70 @@ describe('a staged landing this view did not author', () => {
       reference.close();
     }
   });
+});
+
+describe('a departing landing', () => {
+  it.each(['active', 'ended'])(
+    'leaves unrelated geometry alone when deleting a leaf before reveal with an %s departure',
+    (departureState) => {
+      let graph: SceneGraph | null = null;
+      let geometry: StagedGeometryPort | null = null;
+      const emitted = new Set<string>();
+      const staging = new ArrivalStaging({
+        getGraph: () => graph,
+        getActivePageId: () => 'page',
+        isEmitted: (id) => emitted.has(id),
+        canAdmit: () => true,
+        getEditingNodeId: () => null,
+        isGestureActive: () => false,
+        isGeometrySettled: () => true,
+        requestFrame: () => {},
+        markNodesDirty: () => {},
+        getGeometry: () => geometry,
+      });
+      const f = owner(undefined, staging);
+      graph = f.graph;
+      geometry = f.system.stagedGeometry;
+      try {
+        for (const id of arrive(f.graph)) emitted.add(id);
+        settle(f, drain(f.graph));
+
+        const landing = staging.port.beginLanding({ pageId: 'page' });
+        arriveColumns(f.graph);
+        landing.claim(['board']);
+        landing.end();
+        const arrival = staging.admit(drain(f.graph));
+        const leaf = 'row.0.0';
+        expect(arrival.stagedNodes?.has(leaf)).toBe(true);
+        expect(staging.takeSlice()).toEqual([]);
+        expect(staging.takeReveal()).toEqual([]);
+        f.system.update(arrival);
+
+        const departure = staging.port.beginDeparture({
+          pageId: 'page',
+          rootIds: ['board'],
+        });
+        f.graph.removeNode(leaf);
+        if (departureState === 'ended') departure.end();
+        const removal = staging.admit(drain(f.graph));
+        expect(removal.nodes.has(leaf)).toBe(true);
+        expect(removal.removedLandingNodes?.has(leaf)).toBe(true);
+        expect(staging.isStaged(leaf)).toBe(departureState === 'active');
+
+        const readChildren = vi.spyOn(f.graph, 'getChildIds');
+        try {
+          f.system.update(removal);
+          expect(readChildren).not.toHaveBeenCalledWith('page');
+        } finally {
+          readChildren.mockRestore();
+        }
+        departure.end();
+      } finally {
+        f.close();
+        staging.dispose();
+      }
+    },
+  );
 });
 
 describe('a revealed landing', () => {

@@ -350,7 +350,11 @@ export function geometryInvalidationsForDirty(
       // A deleted node has no quantities left; what changes is the flow of
       // the container it left. A node no index ever placed stays unknown.
       const parentId = formerFlowParent?.(nodeId);
-      if (parentId === undefined) return undefined;
+      if (parentId === undefined) {
+        // A node removed before its landing joined the index never reserved flow.
+        if (formerFlowParent && dirty.removedLandingNodes?.has(nodeId)) continue;
+        return undefined;
+      }
       if (parentId !== null && graph.getNode(parentId))
         facts.push(...departureInvalidations(parentId));
       continue;

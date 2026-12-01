@@ -318,8 +318,9 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (graph === null) return flags;
     const dirty = flags as MutableDirty;
     let touched = false;
-    if (this.memberOf.size > 0)
-      touched = this.maintain(graph, dirty) || touched;
+    const removedLandingNodes = this.memberOf.size > 0 ? new Set<string>() : undefined;
+    if (removedLandingNodes)
+      touched = this.maintain(graph, dirty, removedLandingNodes) || touched;
     touched = this.detect(graph, dirty, admission) || touched;
     this.closeEndedScopes();
     const cancelled = this.landings.filter(
@@ -377,6 +378,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       ...flags,
       isEmpty: flags.isEmpty && dirty.nodes.size === 0,
       ...(diverted.size > 0 ? { stagedNodes: diverted } : {}),
+      ...(removedLandingNodes?.size ? { removedLandingNodes } : {}),
     };
   }
 
@@ -675,7 +677,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   }
 
   /** Apply this frame's changes to the staged set. True when `dirty` changed. */
-  private maintain(graph: StagingGraph, dirty: MutableDirty): boolean {
+  private maintain(
+    graph: StagingGraph,
+    dirty: MutableDirty,
+    removedLandingNodes: Set<string>,
+  ): boolean {
     const escalate = new Set<Landing>();
     for (const id of dirty.nodes) {
       if (id === ALL_SENTINEL) continue;
@@ -689,6 +695,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
           this.memberOf.delete(id);
           landing.members.delete(id);
           landing.roots.delete(id);
+          removedLandingNodes.add(id);
           continue;
         }
         const parentId = node.parentId;
@@ -737,7 +744,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (this.host.isEmitted(id)) escalate.add(parentLanding);
       else this.adopt(graph, parentLanding, id);
     }
-    let changed = false;
+    let changed = removedLandingNodes.size > 0;
     for (const landing of [...this.landings]) {
       if (landing.roots.size > 0 || !landing.ended) continue;
       // Every root removed (an undo, a peer's delete): nothing left to show.

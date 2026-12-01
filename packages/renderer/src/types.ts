@@ -381,6 +381,8 @@ export interface DirtyFlags {
   /** Ids that changed this flush but belong to a staged landing: accounted
    * for, and deliberately kept from the systems (`core/arrivalStaging`). */
   readonly stagedNodes?: ReadonlySet<string>;
+  /** Deleted while a landing still owned the node. It may never have entered the geometry index. */
+  readonly removedLandingNodes?: ReadonlySet<string>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;
