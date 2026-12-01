@@ -500,7 +500,9 @@ pub(super) fn paint_tile_batch_with_effects(
         return TileBatchPaint::Complete;
     }
 
-    let plan = RegionPaintPlan::new(&relevant, pool);
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, pool, modifiers, origin, (tiles_w as u32, tiles_h as u32), bucket, factor,
+    );
     prepare_region_with_bleed(scratch, bucket, true);
     let next_unit = paint_region_root_slice(
         scratch.canvas(),
@@ -2008,7 +2010,9 @@ fn paint_filtered_batch(
     let (w, h) = batch.dimensions();
     let bucket = region.bucket;
     let relevant = region.into_relevant(pool);
-    let plan = RegionPaintPlan::new(&relevant, pool);
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, pool, modifiers, batch.origin(), (w as u32, h as u32), bucket, viewport.factor(),
+    );
     // A resumable target belongs to this job: another bleed bake cannot overwrite
     // its partially painted prefix while this job is waiting for GPU admission.
     prepare_region_with_bleed(&mut scratch, bucket, true);

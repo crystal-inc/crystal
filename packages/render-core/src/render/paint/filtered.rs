@@ -1,7 +1,7 @@
 //! Shared source preparation and ordered composition for an injected filter
 //! executor. No retained scene cache: all pictures/scopes belong to this slice.
 use super::{
-    walk::{paint_subtree, paint_subtree_scope, ActivePath, PaintWalkError, RootPaintScope},
+    walk::{paint_subtree_scope, ActivePath, PaintWalkError, RootPaintScope},
     PaintPass,
 };
 use crate::render::effects::gaussian::{GaussianPlan, Page};
@@ -86,6 +86,7 @@ impl UnitScope {
         pass: &PaintPass<'_>,
         id: u32,
         active: &mut ActivePath,
+        root_scope: RootPaintScope,
     ) -> Result<(), PaintWalkError> {
         self.active(active)?;
         for step in &self.steps {
@@ -94,7 +95,7 @@ impl UnitScope {
         }
         let mut result = Ok(());
         self.apply(canvas, |canvas| {
-            result = paint_subtree(canvas, pass, id, &self.world, 1.0, self.steps.len(), active);
+            result = paint_subtree_scope(canvas, pass, id, &self.world, 1.0, self.steps.len(), active, root_scope).map(|_| ());
         });
         self.leave(active);
         result

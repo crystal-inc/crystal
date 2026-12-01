@@ -378,7 +378,7 @@ fn scene_in_passthrough_frame(shape_count: u32) -> (ShapesPool, HashSet<u32>) {
 }
 
 #[test]
-fn region_plan_flattens_only_empty_passthrough_containers() {
+fn region_plan_preserves_compositing_containers() {
     let (mut pool, relevant) = scene_in_passthrough_frame(128);
     assert_eq!(RegionPaintPlan::new(&relevant, &pool).unit_count(), 128);
 
@@ -386,6 +386,107 @@ fn region_plan_flattens_only_empty_passthrough_containers() {
     compositing_frame.opacity = 0.8;
     pool.upsert(compositing_frame);
     assert_eq!(RegionPaintPlan::new(&relevant, &pool).unit_count(), 1);
+}
+
+#[test]
+fn a_solid_frame_does_not_make_its_effect_children_one_paint_unit() {
+    let (mut pool, relevant) = scene_in_passthrough_frame(128);
+    set_frame_background(&mut pool);
+
+    assert_eq!(RegionPaintPlan::new(&relevant, &pool).unit_count(), 129);
+
+    let mut compositing = pool.get(1).expect("frame").clone();
+    compositing.opacity = 0.8;
+    pool.upsert(compositing);
+    assert_eq!(RegionPaintPlan::new(&relevant, &pool).unit_count(), 1);
+}
+
+fn set_frame_background(pool: &mut ShapesPool) {
+    let mut frame = pool.get(1).expect("frame").clone();
+    frame.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: Paint::Solid { rgba: 0x29496fff },
+    }];
+    pool.upsert(frame);
+}
+
+#[test]
+fn a_solid_frame_clipped_outside_the_metatile_has_no_paint_units() {
+    let (mut pool, relevant) = scene_in_passthrough_frame(128);
+    set_frame_background(&mut pool);
+    let mut frame = pool.get(1).expect("frame").clone();
+    frame.x = -1_000.0;
+    frame.w = 32.0;
+    pool.upsert(frame);
+    let mut child = pool.get(2).expect("child").clone();
+    child.x = 1_064.0;
+    pool.upsert(child);
+
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
+    );
+    assert_eq!(plan.unit_count(), 0);
+}
+
+#[test]
+fn a_solid_frame_does_not_schedule_children_behind_an_empty_clipping_frame() {
+    let (mut pool, mut relevant) = scene_in_passthrough_frame(128);
+    set_frame_background(&mut pool);
+    let inner = 130;
+    relevant.insert(inner);
+    pool.upsert(Shape {
+        id: inner,
+        parent: 1,
+        kind: crate::scene::shape::Kind::Frame,
+        x: -1_000.0,
+        w: 32.0,
+        h: 32.0,
+        clip_content: true,
+        blend_mode: BlendMode::PassThrough,
+        ..Shape::default()
+    });
+    for id in 2..inner {
+        let mut child = pool.get(id).expect("child").clone();
+        child.parent = inner;
+        child.x += 1_064.0;
+        pool.upsert(child);
+    }
+
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
+    );
+    assert_eq!(plan.unit_count(), 1);
+}
+
+#[test]
+fn clipping_a_solid_frame_uses_the_render_walk_transform_order() {
+    let (mut pool, mut relevant) = scene_in_passthrough_frame(1);
+    set_frame_background(&mut pool);
+    let mut frame = pool.get(1).expect("frame").clone();
+    frame.parent = 5;
+    frame.x = -128.0;
+    frame.w = 32.0;
+    pool.upsert(frame);
+    let offset = (1_u64 << 34) as f32;
+    for (id, parent, x) in [(3, 0, offset), (4, 3, -offset), (5, 4, 256.0)] {
+        relevant.insert(id);
+        pool.upsert(Shape {
+            id,
+            parent,
+            kind: crate::scene::shape::Kind::Frame,
+            x,
+            w: 32.0,
+            h: 32.0,
+            blend_mode: BlendMode::PassThrough,
+            ..Shape::default()
+        });
+    }
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
+    );
+    assert_eq!(plan.unit_count(), 2);
 }
 
 #[test]
@@ -405,6 +506,34 @@ fn region_plan_handles_deep_passthrough_hierarchy_iteratively() {
         });
     }
     assert_eq!(RegionPaintPlan::new(&relevant, &pool).unit_count(), 1);
+}
+
+#[test]
+fn region_plan_bounds_reopened_scopes_in_deep_solid_hierarchies() {
+    let mut pool = ShapesPool::new();
+    let relevant: HashSet<_> = (1..=10_000).collect();
+    for id in (1..=10_000).rev() {
+        pool.upsert(Shape {
+            id,
+            parent: id - 1,
+            kind: crate::scene::shape::Kind::Frame,
+            w: 1_024.0,
+            h: 1_024.0,
+            clip_content: true,
+            blend_mode: BlendMode::PassThrough,
+            fills: vec![Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: Paint::Solid { rgba: 0x29496fff },
+            }],
+            ..Shape::default()
+        });
+    }
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
+    );
+    assert!((2..=32).contains(&plan.unit_count()));
 }
 
 #[test]
@@ -1428,6 +1557,15 @@ fn reports_chunked_gpu_time_for_dense_effect_roots() {
 
 #[test]
 fn slicing_passthrough_frame_children_preserves_recursive_walk_pixels() {
+    assert_passthrough_frame_slices_match_recursive_paint(false);
+}
+
+#[test]
+fn slicing_solid_passthrough_frame_preserves_recursive_walk_pixels() {
+    assert_passthrough_frame_slices_match_recursive_paint(true);
+}
+
+fn assert_passthrough_frame_slices_match_recursive_paint(filled: bool) {
     let Some(metal) = crate::platform::metal::make_context() else {
         eprintln!("SKIP: no Metal device");
         return;
@@ -1445,7 +1583,21 @@ fn slicing_passthrough_frame_children_preserves_recursive_walk_pixels() {
         ..Viewport::default()
     };
     let modifiers = Modifiers::new();
-    let (pool, relevant) = scene_in_passthrough_frame(28);
+    let (mut pool, relevant) = scene_in_passthrough_frame(28);
+    if filled {
+        set_frame_background(&mut pool);
+        // A child crosses both edges of the rounded clipping frame.
+        let mut frame = pool.get(1).expect("frame").clone();
+        frame.x = 0.375;
+        frame.y = -0.625;
+        frame.corner_radius = [32.0; 4];
+        pool.upsert(frame);
+        let mut child = pool.get(2).expect("child").clone();
+        child.x = -5.0;
+        child.y = -7.0;
+        child.effects[0].radius = 150.0;
+        pool.upsert(child);
+    }
     let side = 2 * TILE_SIZE as i32 + 2 * MARGIN;
     let mut baseline_scratch = make_surface(&mut ctx, side, side);
     let mut baseline_outputs = make_tile_surfaces(&mut ctx);
@@ -1486,20 +1638,45 @@ fn slicing_passthrough_frame_children_preserves_recursive_walk_pixels() {
 
     let mut chunked_scratch = make_surface(&mut ctx, side, side);
     let mut chunked_outputs = make_tile_surfaces(&mut ctx);
-    let mut timer = crate::platform::metal::MetalGpuTimer::new();
-    timer.set_enabled(true);
-    encode_chunked_metatile(
-        &mut ctx,
-        &queue,
-        &mut timer,
-        &mut chunked_scratch,
-        &mut chunked_outputs,
-        &pool,
-        &relevant,
-        &viewport,
-        &modifiers,
-        5,
-    );
+    if filled {
+        use crate::render::effects::executor::EffectExecutor;
+        use crate::render::paint::paint_region_root_slice_with_effects;
+
+        let plan = RegionPaintPlan::for_tile(
+            &relevant, &pool, &modifiers, (0, 0), (GROUP_W, GROUP_H), MARGIN, viewport.factor(),
+        );
+        let mut executor = crate::platform::metal::gaussian::GaussianExecutor::new(
+            queue.clone(), crate::budget::VramBudget::desktop(),
+        ).expect("Metal filter executor");
+        prepare_region_with_bleed(&mut chunked_scratch, MARGIN, true);
+        let mut next = 0;
+        while next < plan.unit_count() {
+            executor.begin_frame();
+            let consumed = paint_region_root_slice_with_effects(
+                chunked_scratch.canvas(), (0, 0), GROUP_W, GROUP_H, MARGIN,
+                &pool, &modifiers, &viewport, &EmptyImageProvider, &EmptyInstanceProvider,
+                &EmptyTextLayoutProvider, &crate::render::programs::NoPrograms,
+                LodFlags::default(), false, Some(&plan), next..next + 5, 8, false,
+                &mut ctx, &mut executor,
+            );
+            assert!(consumed > next);
+            next = consumed;
+            ctx.flush_and_submit();
+        }
+        copy_region_with_bleed(
+            &mut chunked_scratch, MARGIN, GROUP_W, GROUP_H, |col, row, image, src| {
+                copy_bleed_cell(image, src, &mut chunked_outputs[(row * GROUP_W + col) as usize]);
+            },
+        );
+        force_completion(chunked_outputs.last_mut().expect("chunked tile"));
+    } else {
+        let mut timer = crate::platform::metal::MetalGpuTimer::new();
+        timer.set_enabled(true);
+        encode_chunked_metatile(
+            &mut ctx, &queue, &mut timer, &mut chunked_scratch, &mut chunked_outputs,
+            &pool, &relevant, &viewport, &modifiers, 5,
+        );
+    }
 
     let mut max_error = 0u8;
     let mut channels_over_2 = 0usize;
