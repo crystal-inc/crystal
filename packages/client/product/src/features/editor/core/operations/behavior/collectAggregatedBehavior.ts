@@ -15,6 +15,10 @@ import {
   type SceneTarget,
 } from '@repo/engine/scene';
 import type { SceneDependencies } from '@/features/editor/core/engine/sceneDependencies';
+import {
+  finishSelectionWork,
+  walkSelectionSubtree,
+} from '../walkSelectionSubtree';
 
 /** One node — concrete or an instance layer — carrying one listed entry. */
 export interface BehaviorOwner {
@@ -83,15 +87,20 @@ function ownEntries(node: BaseNode): readonly BehaviorEntry[] {
   return node.components.behavior?.entries ?? [];
 }
 
-function contribute(
+function* contribute(
   out: Contribution[],
-  target: ResolvedSceneTarget | { readonly target: SceneTarget; readonly node: BaseNode },
+  target:
+    | ResolvedSceneTarget
+    | { readonly target: SceneTarget; readonly node: BaseNode },
   parentKey: string,
   inherited: boolean,
   dependencies: SceneDependencies | undefined,
-): void {
+): Generator<void, void> {
+  const entries = ownEntries(target.node);
+  if (entries.length === 0) return;
   dependencies?.nodes.add(target.node.id);
-  for (const entry of ownEntries(target.node)) {
+  for (const entry of entries) {
+    yield;
     if (entry.navigate) dependencies?.nodes.add(entry.navigate.frameId);
     out.push({
       entry,
@@ -107,13 +116,14 @@ function contribute(
   }
 }
 
-function contributeInstanceLayers(
+function* contributeInstanceLayers(
   out: Contribution[],
   input: CollectAggregatedBehaviorInput,
   instanceId: string,
   within?: SceneTarget,
-): void {
+): Generator<void, void> {
   const { dependencies } = input;
+  dependencies?.nodes.add(instanceId);
   dependencies?.subtreeRoots.add(instanceId);
   dependencies?.instances.add(instanceId);
   recordComponentSource(
@@ -127,6 +137,7 @@ function contributeInstanceLayers(
     instanceId,
   });
   for (const layer of tree?.layers ?? []) {
+    yield;
     // Every set the resolved tree renders — an instance nested in the source
     // renders another set, whose own edits change these layers too.
     dependencies?.nodes.add(layer.sourceNode.id);
@@ -140,7 +151,7 @@ function contributeInstanceLayers(
         : undefined;
     recordComponentSource(dependencies, activeVariant?.parentId ?? undefined);
     if (within && !isLayerWithin(layer.target, within)) continue;
-    contribute(
+    yield* contribute(
       out,
       layer,
       `${instanceId}|${layer.parentTarget ? sceneTargetKey(layer.parentTarget) : ''}`,
@@ -171,35 +182,34 @@ function isLayerWithin(layer: SceneTarget, ancestor: SceneTarget): boolean {
   );
 }
 
-function contributeDescendants(
+function* contributeDescendants(
   out: Contribution[],
   input: CollectAggregatedBehaviorInput,
   nodeId: string,
-): void {
-  const node = input.graph.getNode(nodeId);
-  if (!node) return;
-  if (hasComponent(node, 'instance')) {
-    contributeInstanceLayers(out, input, nodeId);
-    return;
-  }
-  for (const childId of input.graph.getChildIds(nodeId)) {
-    const child = input.graph.getNode(childId);
-    if (!child) continue;
-    contribute(
-      out,
-      { target: nodeSceneTarget(childId), node: child },
-      nodeId,
-      false,
-      input.dependencies,
-    );
-    contributeDescendants(out, input, childId);
+): Generator<void, void> {
+  for (const node of walkSelectionSubtree(input.graph, [nodeId], (node) =>
+    hasComponent(node, 'instance') ? 'leaf' : 'branch',
+  )) {
+    yield;
+    if (!node) continue;
+    if (node.id !== nodeId) {
+      yield* contribute(
+        out,
+        { target: nodeSceneTarget(node.id), node },
+        node.parentId ?? '',
+        false,
+        input.dependencies,
+      );
+    }
+    if (hasComponent(node, 'instance'))
+      yield* contributeInstanceLayers(out, input, node.id);
   }
 }
 
-function groupRows(
+function* groupRows(
   contributions: readonly Contribution[],
   graph: SceneGraphLike,
-): readonly AggregatedBehaviorRow[] {
+): Generator<void, readonly AggregatedBehaviorRow[]> {
   const rows: {
     key: string;
     kind: BehaviorKind;
@@ -212,6 +222,7 @@ function groupRows(
   const grouped = new Map<string, (typeof rows)[number]>();
   const seen = new Set<string>();
   for (const { entry, owner, parentKey, inherited } of contributions) {
+    yield;
     // One owner lists one entry once, however many roots reach it.
     const ownerKey = `${sceneTargetKey(owner.target)}|${entry.id}`;
     if (seen.has(ownerKey)) continue;
@@ -261,14 +272,24 @@ function groupRows(
 export function collectAggregatedBehavior(
   input: CollectAggregatedBehaviorInput,
 ): readonly AggregatedBehaviorRow[] {
+  return finishSelectionWork(collectAggregatedBehaviorSteps(input));
+}
+
+export function* collectAggregatedBehaviorSteps(
+  input: CollectAggregatedBehaviorInput,
+): Generator<void, readonly AggregatedBehaviorRow[]> {
   const out: Contribution[] = [];
-  const roots = outermostRoots(input.graph, input.rootIds);
-  for (const id of roots) input.dependencies?.subtreeRoots.add(id);
+  const roots = yield* outermostRoots(input.graph, input.rootIds);
+  for (const id of roots) {
+    input.dependencies?.subtreeRoots.add(id);
+    input.dependencies?.structureSubtrees.add(id);
+    yield;
+  }
   if (input.includeRoots) {
     for (const id of roots) {
       const node = input.graph.getNode(id);
       if (node) {
-        contribute(
+        yield* contribute(
           out,
           { target: nodeSceneTarget(id), node },
           node.parentId ?? '',
@@ -278,54 +299,67 @@ export function collectAggregatedBehavior(
       }
     }
   }
-  for (const id of roots) contributeDescendants(out, input, id);
-  return groupRows(out, input.graph);
+  for (const id of roots) yield* contributeDescendants(out, input, id);
+  return yield* groupRows(out, input.graph);
 }
 
 /** Roots in order, without any that sits inside another root's subtree. */
-function outermostRoots(
+function* outermostRoots(
   graph: SceneGraphLike,
   rootIds: readonly string[],
-): readonly string[] {
+): Generator<void, readonly string[]> {
   const all = new Set(rootIds);
-  return [...all].filter((id) => {
+  const roots: string[] = [];
+  for (const id of all) {
+    yield;
     let parentId = graph.getNode(id)?.parentId ?? null;
     const visited = new Set<string>();
-    while (parentId !== null && !visited.has(parentId)) {
-      if (all.has(parentId)) return false;
+    while (parentId !== null && !visited.has(parentId) && !all.has(parentId)) {
+      yield;
       visited.add(parentId);
       parentId = graph.getNode(parentId)?.parentId ?? null;
     }
-    return true;
-  });
+    if (parentId === null || !all.has(parentId)) roots.push(id);
+  }
+  return roots;
 }
 
 /**
  * The same aggregation for one selected instance layer: its own entries, then
  * the layers inside it — all inherited from the component, so all read-only.
  */
-export function collectInstanceLayerBehavior(input: {
+interface CollectInstanceLayerBehaviorInput {
   readonly pageId: string;
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly layer: ResolvedSceneTarget;
   readonly dependencies?: SceneDependencies;
-}): readonly AggregatedBehaviorRow[] {
+}
+
+export function collectInstanceLayerBehavior(
+  input: CollectInstanceLayerBehaviorInput,
+): readonly AggregatedBehaviorRow[] {
+  return finishSelectionWork(collectInstanceLayerBehaviorSteps(input));
+}
+
+export function* collectInstanceLayerBehaviorSteps(
+  input: CollectInstanceLayerBehaviorInput,
+): Generator<void, readonly AggregatedBehaviorRow[]> {
   const { layer } = input;
   if (layer.target.kind !== 'instance-layer') return [];
   const out: Contribution[] = [];
-  contribute(
+  yield* contribute(
     out,
     layer,
     `${layer.target.instanceId}|${layer.parentTarget ? sceneTargetKey(layer.parentTarget) : ''}`,
     true,
     input.dependencies,
   );
-  contributeInstanceLayers(
+  yield* contributeInstanceLayers(
     out,
     { ...input, rootIds: [], includeRoots: false },
     layer.target.instanceId,
     layer.target,
   );
-  return groupRows(out, input.graph);
+  return yield* groupRows(out, input.graph);
 }

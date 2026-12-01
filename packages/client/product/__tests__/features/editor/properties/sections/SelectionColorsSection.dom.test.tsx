@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 async function setup({ gradient = false } = {}) {
-  return renderWithDoc(<SelectionColorsSection />, {
+  const rendered = await renderWithDoc(<SelectionColorsSection />, {
     setup: (doc) => {
       const page = attachLiveTestScene(doc);
       const graph = page.sceneGraph;
@@ -122,6 +122,10 @@ async function setup({ gradient = false } = {}) {
       useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]);
     },
   });
+  await screen.findByRole('button', {
+    name: `Edit selection color ${gradient ? 'Gradient' : 'FF0000'}`,
+  });
+  return rendered;
 }
 
 describe('Selection colors inspector', () => {
@@ -345,7 +349,9 @@ describe('Selection colors inspector', () => {
         .setSelection([nodeSceneTarget('merged-text')]);
     });
     await user.click(
-      screen.getByRole('button', { name: 'Edit selection color FF0000' }),
+      await screen.findByRole('button', {
+        name: 'Edit selection color FF0000',
+      }),
     );
     let hex = screen.getByRole('textbox', { name: 'Hex color' });
     await user.clear(hex);

@@ -8,7 +8,7 @@ import { useSelectedScene, useScenePageId } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
-  collectSelectionColors,
+  collectSelectionColorSteps,
   type SelectionColor,
 } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
 import {
@@ -21,6 +21,12 @@ import { remainingSelectionColors } from '@/features/editor/core/operations/sele
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useWorkspacePresence } from '@/features/editor/core/workspace/collaboration/useWorkspacePresence';
 import { offersSelectionColors } from '@/features/editor/core/operations/selection-colors/offersSelectionColors';
+import {
+  createInspectorWork,
+  useInspectorWork,
+} from '@/features/editor/core/hooks/inspectorWork';
+
+const NO_COLORS: readonly SelectionColor[] = [];
 
 /** Derived color rows; the active edit owns a snapshot of their exact slots. */
 export function useSelectionColors() {
@@ -31,18 +37,23 @@ export function useSelectionColors() {
   const pageId = useScenePageId();
   const session = useRef<SelectionColorEditSession | null>(null);
   const tokenEditor = useTokenEditor();
-  const colors = useMemo(
+  const colorWork = useMemo(
     () =>
-      graph && pageId
-        ? collectSelectionColors({
+      createInspectorWork(
+        function* () {
+          if (!graph || !pageId) return NO_COLORS;
+          return yield* collectSelectionColorSteps({
             pageId,
             graph,
             components: doc.componentIndex,
             targets: addresses,
-          })
-        : [],
+          });
+        },
+        () => `${graph?.getVersion()}:${doc.componentRegistry.getRevision()}`,
+      ),
     [doc, graph, pageId, addresses],
   );
+  const colors = useInspectorWork(colorWork) ?? NO_COLORS;
   useMountEffect(() => () => session.current?.cancel());
   const report = (error: unknown) =>
     notify(

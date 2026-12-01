@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import {
-  collectAggregatedBehavior,
-  collectInstanceLayerBehavior,
+  collectAggregatedBehaviorSteps,
+  collectInstanceLayerBehaviorSteps,
   type AggregatedBehaviorRow,
 } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
 import { removeBehaviorEntry } from '@/features/editor/core/operations/behavior/removeBehaviorEntry';
@@ -13,6 +13,9 @@ import { createSceneDependencies } from '../engine/sceneDependencies';
 import { createSceneDependencyTracker } from './sceneDependencies';
 import { useSceneGraph, useScenePageId } from './useSelectedScene';
 import { useSelectionActions } from './useSelection';
+import { createInspectorWork, useInspectorWork } from './inspectorWork';
+
+const NO_BEHAVIOR: readonly AggregatedBehaviorRow[] = [];
 
 /**
  * Behavior listed for the selection as a whole, like Selection colors: a
@@ -22,6 +25,7 @@ import { useSelectionActions } from './useSelection';
  */
 export function useAggregatedBehavior(selection: PropertyPanelSelection): {
   readonly rows: readonly AggregatedBehaviorRow[];
+  readonly pending: boolean;
   /** The last refused removal, shown inline until the next success. */
   readonly failure: string | null;
   /** Jump: select the row's owners. */
@@ -39,7 +43,8 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
   // What the COMMITTED rows read. A render collects into its own set; only a
   // committed render adopts it, so a discarded render cannot replace it.
   const tracker = useMemo(
-    () => createSceneDependencyTracker(doc, graph, { ignorePositionOnly: true }),
+    () =>
+      createSceneDependencyTracker(doc, graph, { ignorePositionOnly: true }),
     [graph, doc],
   );
   const revision = useSyncExternalStore(
@@ -48,45 +53,51 @@ export function useAggregatedBehavior(selection: PropertyPanelSelection): {
     tracker.getRevision,
   );
 
-  const collected = useMemo(() => {
+  const aggregation = useMemo(() => {
     void revision;
-    const dependencies = createSceneDependencies();
-    const stamp = tracker.stamp();
-    const collect = (): readonly AggregatedBehaviorRow[] => {
-      if (!graph || !pageId) return [];
-      const single = targets.length === 1 ? targets[0] : undefined;
-      if (single?.target.kind === 'instance-layer') {
-        return collectInstanceLayerBehavior({
-          pageId,
-          graph,
-          components: doc.componentIndex,
-          layer: single,
-          dependencies,
-        });
-      }
-      return collectAggregatedBehavior({
-        pageId,
-        graph,
-        components: doc.componentIndex,
-        rootIds: nodeIds,
-        includeRoots: targets.length > 1 || !editable,
-        dependencies,
-      });
-    };
-    return { rows: collect(), dependencies, stamp };
+    return createInspectorWork(
+      function* () {
+        const dependencies = createSceneDependencies();
+        const stamp = tracker.stamp();
+        let rows = NO_BEHAVIOR;
+        if (graph && pageId) {
+          const single = targets.length === 1 ? targets[0] : undefined;
+          const scope = {
+            pageId,
+            graph,
+            components: doc.componentIndex,
+            dependencies,
+          };
+          rows =
+            single?.target.kind === 'instance-layer'
+              ? yield* collectInstanceLayerBehaviorSteps({
+                  ...scope,
+                  layer: single,
+                })
+              : yield* collectAggregatedBehaviorSteps({
+                  ...scope,
+                  rootIds: nodeIds,
+                  includeRoots: targets.length > 1 || !editable,
+                });
+        }
+        return { rows, dependencies, stamp };
+      },
+      () => `${graph?.getVersion()}:${doc.componentRegistry.getRevision()}`,
+    );
     // `selectionKey` is the exact ordered address of `targets` / `nodeIds`;
     // re-resolved target objects for the same addresses carry nothing the
     // tracker does not already cover, so their identity must not recompute.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracker, revision, doc, graph, pageId, selectionKey, editable]);
-  useLayoutEffect(
-    () => tracker.adopt(collected.dependencies, collected.stamp),
-    [tracker, collected],
-  );
-  const { rows } = collected;
+  const collected = useInspectorWork(aggregation);
+  useLayoutEffect(() => {
+    if (collected) tracker.adopt(collected.dependencies, collected.stamp);
+  }, [tracker, collected]);
+  const rows = collected?.rows ?? NO_BEHAVIOR;
 
   return {
     rows,
+    pending: collected === undefined,
     failure: command.failure,
     select(row) {
       setSelection(row.owners.map((owner) => owner.target));

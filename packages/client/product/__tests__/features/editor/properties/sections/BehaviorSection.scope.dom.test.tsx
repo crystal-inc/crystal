@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createBehaviorEntry } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -25,12 +25,14 @@ vi.mock(
       >();
     return {
       ...actual,
-      collectAggregatedBehavior: vi.fn(actual.collectAggregatedBehavior),
+      collectAggregatedBehaviorSteps: vi.fn(
+        actual.collectAggregatedBehaviorSteps,
+      ),
     };
   },
 );
 
-const collect = vi.mocked(collector.collectAggregatedBehavior);
+const collect = vi.mocked(collector.collectAggregatedBehaviorSteps);
 
 afterEach(() => {
   cleanup();
@@ -41,17 +43,24 @@ afterEach(() => {
 describe('BehaviorSection — scoped recomputation', () => {
   it('recomputes the aggregate only for a change inside the selected subtree', async () => {
     const { doc } = await renderWithDoc(
-      <PropertyPanelSelectionHarness ids={['page']} component={BehaviorSection} />,
+      <PropertyPanelSelectionHarness
+        ids={['page']}
+        component={BehaviorSection}
+      />,
       {
         setup: (doc) => {
           const graph = attachLiveTestScene(doc).sceneGraph;
           seedBehaviorScene(graph);
-          graph.addNode({ ...createTestNode('rect'), id: 'outside', name: 'outside' });
+          graph.addNode({
+            ...createTestNode('rect'),
+            id: 'outside',
+            name: 'outside',
+          });
         },
       },
     );
     const graph = doc.getPages()[0]!.sceneGraph;
-    expect(screen.getByRole('group', { name: 'Lift ×3' })).toBeTruthy();
+    expect(await screen.findByRole('group', { name: 'Lift ×3' })).toBeTruthy();
     const settled = collect.mock.calls.length;
 
     act(() => graph.updateComponent('outside', 'transform', { x: 300 }));
@@ -72,12 +81,14 @@ describe('BehaviorSection — scoped recomputation', () => {
         'page',
       ),
     );
+    expect(await screen.findByRole('group', { name: 'Lift ×4' })).toBeTruthy();
     expect(collect.mock.calls.length).toBeGreaterThan(settled);
-    expect(screen.getByRole('group', { name: 'Lift ×4' })).toBeTruthy();
 
     const afterAdd = collect.mock.calls.length;
     act(() => graph.updateNode('bounce-layer', { name: 'Surface 2' }));
-    expect(collect.mock.calls.length).toBeGreaterThan(afterAdd);
+    await waitFor(() =>
+      expect(collect.mock.calls.length).toBeGreaterThan(afterAdd),
+    );
   });
 
   it('recomputes when a source nested inside the rendered component changes', async () => {
@@ -94,13 +105,12 @@ describe('BehaviorSection — scoped recomputation', () => {
       },
     );
     const graph = doc.getPages()[0]!.sceneGraph;
-    expect(screen.getByText('—')).toBeTruthy();
+    expect(await screen.findByText('—')).toBeTruthy();
     const settled = collect.mock.calls.length;
 
     act(() => graph.addNode(behaviorLayerUnderInnerSource('Pulse'), 'varB'));
 
+    expect(await screen.findByRole('group', { name: 'Pulse' })).toBeTruthy();
     expect(collect.mock.calls.length).toBeGreaterThan(settled);
-    expect(screen.getByRole('group', { name: 'Pulse' })).toBeTruthy();
   });
 });
-

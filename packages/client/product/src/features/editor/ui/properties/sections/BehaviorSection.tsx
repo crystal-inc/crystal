@@ -30,7 +30,10 @@ export function BehaviorSection({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const aggregate = useAggregatedBehavior(selection);
   const ownEntries = own.editable ? own.entries : [];
-  const empty = ownEntries.length === 0 && aggregate.rows.length === 0;
+  const empty =
+    !aggregate.pending &&
+    ownEntries.length === 0 &&
+    aggregate.rows.length === 0;
   const failure = own.failure ?? aggregate.failure;
 
   return (

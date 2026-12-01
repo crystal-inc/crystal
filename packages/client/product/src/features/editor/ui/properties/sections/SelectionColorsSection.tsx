@@ -104,20 +104,20 @@ function SelectionColorsContent({
     open?.entry.occurrences.some((original) =>
       selectionColorOccurrenceMatches(original, occurrence),
     ) ?? false;
-  const liveEntry = binding.colors.find((entry) =>
-    entry.occurrences.some(isEdited),
-  );
+  const liveEntry = open
+    ? binding.colors.find((entry) => entry.occurrences.some(isEdited))
+    : undefined;
   const colors = open
-    ? [...binding.colorsForPinned(open.entry)]
-    : [...binding.colors];
-  if (open)
-    colors.splice(Math.max(0, open.rowIndex), 0, {
-      ...open.entry,
-      kind: liveEntry?.kind ?? open.entry.kind,
-      boundPath: liveEntry?.boundPath ?? null,
-      paint: open.paint,
-      opacity: open.opacity,
-    });
+    ? binding
+        .colorsForPinned(open.entry)
+        .toSpliced(Math.max(0, open.rowIndex), 0, {
+          ...open.entry,
+          kind: liveEntry?.kind ?? open.entry.kind,
+          boundPath: liveEntry?.boundPath ?? null,
+          paint: open.paint,
+          opacity: open.opacity,
+        })
+    : binding.colors;
   return (
     <Properties.Section label='Selection colors'>
       <div ref={rows}>
