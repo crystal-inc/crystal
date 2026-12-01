@@ -278,13 +278,17 @@ function resolveCanvasState(
     const frameId = target.kind === 'node' ? target.nodeId : target.instanceId;
     const source = graph.getNode(frameId);
     if (!source) return null;
+    // Plain frames have no spacing chrome. A component occurrence can inherit
+    // it from its variant, so its effective layout still needs resolution.
+    if (!source.components.instance && !source.components.children?.flexLayout)
+      return null;
     let node = source;
     let worldAffine = nodeWorldAffine(graph, source.id);
     let parentLayout = source.parentId
       ? (graph.getNode(source.parentId)?.components.children?.flexLayout ??
         null)
       : null;
-    let children: BaseNode[];
+    let readChildren: () => BaseNode[];
     const childQuads: AutoLayoutCanvasQuad[] = [];
     if (source.components.instance) {
       // The existing occurrence API resolves one instance tree. Reuse that one
@@ -302,31 +306,29 @@ function resolveCanvasState(
         parentLayout = parent.node.components.children?.flexLayout ?? null;
       node = resolved.node;
       worldAffine = resolved.worldAffine;
-      const directLayers = hierarchy.logicalChildrenOf(resolved);
-      children = directLayers.map((layer) => layer.node);
-      if (!selected && node.components.children?.flexLayout) {
+      readChildren = () => {
+        const children: BaseNode[] = [];
+        const directLayers = hierarchy.logicalChildrenOf(resolved);
         for (const layer of directLayers) {
-          if (layer.node.components.appearance.visible)
+          children.push(layer.node);
+          if (!selected && layer.node.components.appearance.visible)
             childQuads.push(childBorderQuad(layer.node, layer.worldAffine));
         }
-      }
+        return children;
+      };
     } else {
       if (target.kind !== 'node') return null;
-      children = graph.getChildIds(node.id).flatMap((id) => {
-        const child = graph.getNode(id);
-        if (!child) return [];
-
-        if (
-          !selected &&
-          node.components.children?.flexLayout &&
-          child.components.appearance.visible
-        ) {
-          childQuads.push(
-            childBorderQuad(child, nodeWorldAffine(graph, child.id)),
-          );
+      readChildren = () => {
+        const children: BaseNode[] = [];
+        for (const id of graph.getChildIds(source.id)) {
+          const child = graph.getNode(id);
+          if (!child) continue;
+          children.push(child);
+          if (!selected && child.components.appearance.visible)
+            childQuads.push(childBorderQuad(child, nodeWorldAffine(graph, id)));
         }
-        return [child];
-      });
+        return children;
+      };
     }
     if (
       !node.components.children?.flexLayout ||
@@ -360,6 +362,7 @@ function resolveCanvasState(
       if (local.x < 0 || local.y < 0 || local.x > width || local.y > height)
         return null;
     }
+    const children = readChildren();
     const authored = createRuntimeFlexState(
       node,
       children,

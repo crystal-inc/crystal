@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FLEX_LAYOUT,
   DEFAULT_FLEX_ITEM_LAYOUT,
@@ -16,6 +16,30 @@ import { makeHarness } from '../../interactions/_selectionHarness';
 import { resolveAutoLayoutCanvasState } from '../../../src/render-core/chrome/autoLayoutCanvasState';
 
 describe('Auto Layout hovered child boundaries', () => {
+  it('does not read children of a plain frame on selection or hover', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 100, y: 50, width: 240, height: 120 },
+    });
+    graph.batchUpdate(() => {
+      graph.addNode(frame);
+      for (let index = 0; index < 1_000; index++)
+        graph.addNode(createTestNode('rect'), frame.id);
+    });
+    const { ctx } = makeHarness(graph);
+    const target = { kind: 'node' as const, nodeId: frame.id };
+    const childReads = vi.spyOn(graph, 'getChildIds');
+
+    ctx.state.select([target]);
+    expect(resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })).toBeNull();
+    expect(childReads).not.toHaveBeenCalledWith(frame.id);
+
+    ctx.state.select([]);
+    ctx.state.setHovered(target);
+    expect(resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })).toBeNull();
+    expect(childReads).not.toHaveBeenCalledWith(frame.id);
+  });
+
   it('outlines each visible direct child, including transformed and absolute children', () => {
     const graph = createStandaloneSceneGraph();
     const parent = createTestNode('frame', {
