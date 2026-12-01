@@ -3,7 +3,7 @@ import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projec
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
-import { useReducer, useRef, type CSSProperties } from 'react';
+import { useReducer, useRef, useState, type CSSProperties } from 'react';
 import { motion, useTransform } from 'framer-motion';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
@@ -60,6 +60,7 @@ import { LocalPagePreviewBaking } from '@/features/editor/core/page-previews/Loc
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { PendingPromptBridge } from './PendingPromptBridge';
+import { hasPendingEditorPrompt } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { WorkSpaceComponentsForFile } from './WorkSpaceComponents';
 import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
@@ -257,6 +258,13 @@ function PrimaryEditorBody({
   const mainIsBrowser =
     editorSpace?.mainContent?.adapter.descriptor.resource.kind === 'browser';
   const doc = useWorkspaceDoc();
+  // Keep the entry page after the bridge consumes its prompt so the toolbar
+  // stays closed while that page is still empty.
+  const [dashboardPromptPageId] = useState(() =>
+    hasPendingEditorPrompt(doc.id)
+      ? (activePageId ?? pages[0]?.id ?? null)
+      : null,
+  );
   const modelQuery = useAgentModels();
   const modelDiscovery = modelQuery.data;
   const modelCatalogStatus: AgentModelCatalogStatus = modelDiscovery
@@ -731,7 +739,10 @@ function PrimaryEditorBody({
                           >
                             <PrimaryToolbar
                               key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
-                              forceAiOpen={showEmptyCanvasIntro}
+                              forceAiOpen={
+                                showEmptyCanvasIntro &&
+                                activePageId !== dashboardPromptPageId
+                              }
                               availableModels={availableModels}
                               agentAvailabilityDiagnostics={
                                 agentAvailabilityDiagnostics
