@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, nodeSurfaceImageUses } from '@repo/engine/nodes';
+import { FILLS, NODES, SceneSchemaError, STROKES } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
+import { bindWorkspaceRoots } from '../../src/design-document/workspaceRoots';
 import {
   createWorkspaceUpdateParts,
   removesManyNodes,
@@ -68,6 +70,161 @@ describe('workspace update parts', () => {
       for (const doc of [base, writer, whole, parted]) await doc.destroy();
     }
   });
+
+  it('projects only complete fill and stroke rows until their replacements arrive', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-paint-base' });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-paint-writer' }, seed);
+    const whole = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-paint-whole' }, seed);
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      const page = writer.getPages()[0]!;
+      const nodes = bindWorkspaceRoots(writer.ydoc).pages.get(page.id)!.get(NODES) as Y.Map<
+        Y.Map<unknown>
+      >;
+      const ids = Array.from({ length: 12 }, (_, index) => `painted-${index}`);
+      const paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } as const;
+      const fill = { paint, visible: true, opacity: 1 };
+      writer.ydoc.transact(() => {
+        for (const id of ids) {
+          const node = createNode('rect', {
+            fills: { fills: [fill] },
+            strokes: {
+              strokes: [
+                {
+                  ...fill,
+                  referenceId: 'changing-paint',
+                  position: 'inside',
+                  weight: { kind: 'uniform', value: 1 },
+                },
+                {
+                  ...fill,
+                  referenceId: 'changing-weight',
+                  position: 'inside',
+                  paint: { type: 'image', imageHash: 'weight-asset', scaleMode: 'fill' },
+                  weight: { kind: 'uniform', value: 1 },
+                },
+              ],
+            },
+          });
+          node.id = id;
+          page.sceneGraph.addNode(node);
+        }
+        // A later pass of the same transaction overwrites the initial paint and weight.
+        for (const id of ids) {
+          for (const collection of [FILLS, STROKES]) {
+            const rows = nodes.get(id)!.get(collection) as Y.Array<Y.Map<unknown>>;
+            rows.get(0).set('paint', {
+              type: 'image',
+              imageHash: `${collection}-asset`,
+              scaleMode: 'fill',
+            });
+          }
+          const strokes = nodes.get(id)!.get(STROKES) as Y.Array<Y.Map<unknown>>;
+          strokes.get(1).set('weight', { kind: 'uniform', value: 2 });
+        }
+      });
+      const update = Y.encodeStateAsUpdate(writer.ydoc, before);
+      Y.applyUpdate(whole.ydoc, update);
+
+      const graph = base.getPages()[0]!.sceneGraph;
+      const parts = createWorkspaceUpdateParts(base.ydoc, update);
+      let sawPendingFill = false;
+      let sawPendingStrokePaint = false;
+      let sawPendingStrokeWeight = false;
+      for (let part = parts.next(40); part; part = parts.next(40)) {
+        if (!part.update) continue;
+        Y.applyUpdate(base.ydoc, part.update);
+        for (const node of graph.getAllNodes().values()) {
+          const uses = nodeSurfaceImageUses(node);
+          const fills = node.components.fills?.fills ?? [];
+          const strokes = node.components.strokes?.strokes ?? [];
+          const strokePaint = strokes.find((stroke) => stroke.referenceId === 'changing-paint');
+          const strokeWeight = strokes.find((stroke) => stroke.referenceId === 'changing-weight');
+          if (!fills.length) sawPendingFill = true;
+          if (!strokePaint) sawPendingStrokePaint = true;
+          if (!strokeWeight) sawPendingStrokeWeight = true;
+          expect(uses?.get('fills-asset')).toBe(fills.length ? 'required' : undefined);
+          expect(uses?.get('strokes-asset')).toBe(strokePaint ? 'required' : undefined);
+          expect(uses?.get('weight-asset')).toBe(strokeWeight ? 'required' : undefined);
+          if (strokeWeight) expect(strokeWeight.weight).toEqual({ kind: 'uniform', value: 2 });
+        }
+      }
+
+      expect(sawPendingFill).toBe(true);
+      expect(sawPendingStrokePaint).toBe(true);
+      expect(sawPendingStrokeWeight).toBe(true);
+      const wholeGraph = whole.getPages()[0]!.sceneGraph;
+      const expectedUses = new Map([
+        ['fills-asset', 'required'],
+        ['strokes-asset', 'required'],
+        ['weight-asset', 'required'],
+      ]);
+      for (const id of ids) {
+        const node = graph.getNode(id)!;
+        const expected = wholeGraph.getNode(id)!;
+        expect(node.components.fills).toEqual(expected.components.fills);
+        expect(node.components.strokes).toEqual(expected.components.strokes);
+        expect(nodeSurfaceImageUses(node)).toEqual(expectedUses);
+      }
+      expect(Y.encodeStateAsUpdate(base.ydoc)).toEqual(Y.encodeStateAsUpdate(whole.ydoc));
+    } finally {
+      for (const doc of [base, writer, whole]) await doc.destroy();
+    }
+  });
+
+  it.each(['missing', 'malformed'])(
+    'still rejects a persisted stroke with a %s weight',
+    async (kind) => {
+      const base = await WorkspaceTesting.open({ workspaceId: `parts-weight-${kind}` });
+      const writer = new Y.Doc();
+      try {
+        const page = base.getPages()[0]!;
+        const node = createNode('rect', {
+          strokes: {
+            strokes: [
+              {
+                paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+                position: 'inside',
+                weight: { kind: 'uniform', value: 1 },
+                opacity: 1,
+                visible: true,
+              },
+            ],
+          },
+        });
+        page.sceneGraph.addNode(node);
+        Y.applyUpdate(writer, Y.encodeStateAsUpdate(base.ydoc));
+        const nodes = bindWorkspaceRoots(writer).pages.get(page.id)!.get(NODES) as Y.Map<
+          Y.Map<unknown>
+        >;
+        const strokes = nodes.get(node.id)!.get(STROKES) as Y.Array<Y.Map<unknown>>;
+        const corruptRow = new Y.Map<unknown>();
+        for (const [key, value] of strokes.get(0)) {
+          if (key !== 'weight') corruptRow.set(key, value);
+        }
+        if (kind === 'malformed') corruptRow.set('weight', 2);
+        strokes.delete(0);
+        strokes.insert(0, [corruptRow]);
+
+        const update = Y.encodeStateAsUpdate(writer);
+        const reopen = WorkspaceTesting.openFromUpdate(
+          { workspaceId: `parts-weight-${kind}-reopen` },
+          update,
+        ).then(async (reopened) => {
+          try {
+            reopened.getPages()[0]!.sceneGraph.getNode(node.id);
+          } finally {
+            await reopened.destroy();
+          }
+        });
+        await expect(reopen).rejects.toThrow(SceneSchemaError);
+      } finally {
+        writer.destroy();
+        await base.destroy();
+      }
+    },
+  );
 
   it('removes a large subtree children first, naming its topmost nodes on the first part', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-remove-base' });
