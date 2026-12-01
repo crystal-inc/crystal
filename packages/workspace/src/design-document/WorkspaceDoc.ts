@@ -1456,6 +1456,10 @@ export class WorkspaceDoc {
     await this.compactPersistence?.flush();
     await this.persistence?.flush();
   }
+  /** A large received write still appends durably while its checkpoint waits. */
+  deferJournalCompaction(): (() => void) | undefined {
+    return this.persistence?.deferCompaction?.();
+  }
   /** @internal The atomic owner places the durable decision before publication. */
   beginPersistenceAtomic(operationId: string): void {
     this.persistence?.beginAtomic(operationId);

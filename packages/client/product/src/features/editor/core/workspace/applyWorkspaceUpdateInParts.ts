@@ -54,6 +54,7 @@ export function applyWorkspaceUpdateInParts({
 }): PartedWorkspaceApply {
   const parts = createWorkspaceUpdateParts(document.ydoc, update);
   const observation = beginWorkspaceCanonicalApply(document, commit);
+  const releaseCompaction = document.deferJournalCompaction();
   // The canvas stages what the write adds as one landing, shown once it is
   // all in, and takes what it removes off at once while it is removed.
   const landings = new Map<string, Map<LandingPort, LandingHandle>>();
@@ -125,7 +126,11 @@ export function applyWorkspaceUpdateInParts({
     if (finished) return;
     finished = true;
     if (scheduled !== undefined) clearTimeout(scheduled);
-    settled?.();
+    try {
+      settled?.();
+    } finally {
+      releaseCompaction?.();
+    }
   };
   const run = (budgetMs: number): void => {
     if (finished) return;

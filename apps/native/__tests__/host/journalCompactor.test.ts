@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { WorkspaceJournal } from '@repo/workspace/persistence';
 import { createJournalCompactor } from '../../src/host/local-library/journalCompactor';
-function fixture() {
+function fixture(budget = { maxUpdates: 2, maxBytes: 1024 }) {
   const journal: WorkspaceJournal = {
     append: vi.fn(async (input) => ({
       libraryId: 'lib',
@@ -28,14 +28,11 @@ function fixture() {
   return {
     journal,
     compact,
-    compactor: createJournalCompactor(journal, compact, {
-      maxUpdates: 2,
-      maxBytes: 1024,
-    }),
+    compactor: createJournalCompactor(journal, compact, budget),
   };
 }
-const append = (operationId: string) => ({
-  streamId: 'doc',
+const append = (operationId: string, streamId = 'doc') => ({
+  streamId,
   operationId,
   update: new Uint8Array([1]),
 });
@@ -69,12 +66,89 @@ it('retains new work arriving during a checkpoint and schedules its next prefix'
   compactor.appended(append('one'));
   compactor.appended(append('two'));
   await vi.waitFor(() => expect(compact).toHaveBeenCalledTimes(1));
+  const resume = compactor.hold('doc');
   compactor.appended(append('three'));
   compactor.appended(append('four'));
   release(new Uint8Array([9]));
   await compactor.drain();
+  expect(journal.checkpoint).toHaveBeenCalledTimes(1);
+  resume();
+  await compactor.drain();
   expect(journal.checkpoint).toHaveBeenCalledTimes(2);
   await compactor.close();
+});
+it('defers a stream through 129 acknowledgements without holding another stream', async () => {
+  const { journal, compact, compactor } = fixture({
+    maxUpdates: 128,
+    maxBytes: 1024,
+  });
+  const first = compactor.hold('doc');
+  const last = compactor.hold('doc');
+  for (let index = 0; index < 129; index++) {
+    const input = append(String(index));
+    await journal.append(input);
+    compactor.appended(input);
+  }
+  await compactor.drain();
+  expect(journal.append).toHaveBeenCalledTimes(129);
+  expect(compact).not.toHaveBeenCalled();
+
+  compactor.appended({
+    ...append('other', 'other-doc'),
+    update: new Uint8Array(1024),
+  });
+  await compactor.drain();
+  expect(journal.load).toHaveBeenCalledExactlyOnceWith('other-doc');
+
+  first();
+  first();
+  await compactor.drain();
+  expect(compact).toHaveBeenCalledTimes(1);
+  last();
+  last();
+  await compactor.drain();
+  expect(journal.load).toHaveBeenCalledTimes(2);
+  expect(journal.load).toHaveBeenLastCalledWith('doc');
+  expect(journal.checkpoint).toHaveBeenLastCalledWith(
+    'doc',
+    '2',
+    new Uint8Array([9]),
+  );
+  await compactor.close();
+});
+it('skips a checkpoint held after scheduling and starts another eligible stream', async () => {
+  const { journal, compactor } = fixture();
+  compactor.appended(append('one'));
+  compactor.appended(append('two'));
+  const resume = compactor.hold('doc');
+  compactor.appended(append('three', 'other-doc'));
+  compactor.appended(append('four', 'other-doc'));
+
+  await compactor.drain();
+  expect(journal.load).toHaveBeenCalledExactlyOnceWith('other-doc');
+  resume();
+  await compactor.drain();
+  expect(journal.load).toHaveBeenCalledTimes(2);
+  expect(journal.load).toHaveBeenLastCalledWith('doc');
+  await compactor.close();
+});
+it('does not open a checkpoint still queued when the compactor closes', async () => {
+  const { journal, compactor } = fixture();
+  compactor.appended(append('one'));
+  compactor.appended(append('two'));
+
+  await compactor.close();
+  expect(journal.load).not.toHaveBeenCalled();
+});
+it('closes without waiting on a hold and ignores a late release', async () => {
+  const { compact, compactor } = fixture();
+  const resume = compactor.hold('doc');
+  compactor.appended(append('one'));
+  compactor.appended(append('two'));
+  await compactor.close();
+  resume();
+  await compactor.drain();
+  expect(compact).not.toHaveBeenCalled();
 });
 it('a failed optional checkpoint never fails an acknowledged edit or loops', async () => {
   const { journal, compact, compactor } = fixture();

@@ -43,6 +43,8 @@ export interface WorkspaceJournal {
     snapshot: Uint8Array,
   ): Promise<void>;
   resolveReceipt(operationId: string): Promise<WorkspaceWriteReceipt | null>;
+  /** Keep appending this stream while its current write finishes integrating. */
+  deferCompaction?(streamId: string): () => void;
   flush(): Promise<void>;
 }
 export class WorkspaceWriteError extends Error {
@@ -71,6 +73,7 @@ export interface WorkspacePersistenceProvider {
   ): void;
   prepareCommit?(mode: 'atomic' | 'direct'): Promise<void>;
   assertCanCaptureBytes?(bytes: number): void;
+  deferCompaction?(): (() => void) | undefined;
   readonly durability: 'browser' | 'disk';
   flush(): Promise<void>;
   beginAtomic(operationId: string): void;

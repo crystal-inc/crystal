@@ -151,6 +151,9 @@ export class JournalPersistence implements WorkspacePersistenceProvider {
   whenSynced(): Promise<void> {
     return this.hydrated;
   }
+  deferCompaction(): (() => void) | undefined {
+    return this.journal.deferCompaction?.(this.streamId);
+  }
   getSnapshot = (): WorkspaceWriteStatus => this.snapshot;
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);

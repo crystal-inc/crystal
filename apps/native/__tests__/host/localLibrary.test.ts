@@ -73,6 +73,36 @@ describe('native local-library handle lifetime', () => {
       ),
     ).toHaveLength(1);
   });
+  it('closing a borrower releases its compaction hold on the shared journal', async () => {
+    const { invoke, host } = fixture();
+    await host.verifyAccount(auth('account-a'));
+    const borrower = await host.open('account-a');
+    const remaining = await host.open('account-a');
+    const release = borrower.journal.deferCompaction?.('doc');
+    expect(release).toBeTypeOf('function');
+    const compactionLoads = () =>
+      invoke.mock.calls.filter(
+        ([command, input]) =>
+          command === 'local_library_io' &&
+          decodeLibraryFrame(input).header.operation === 'load_start',
+      );
+
+    for (let index = 0; index < 129; index++) {
+      await remaining.journal.append({
+        streamId: 'doc',
+        operationId: `edit-${index}`,
+        update: new Uint8Array([1]),
+      });
+    }
+    expect(compactionLoads()).toHaveLength(0);
+
+    await borrower.close();
+    await vi.waitFor(() => expect(compactionLoads()).toHaveLength(1));
+    release?.();
+    await remaining.journal.flush();
+    await remaining.close();
+    expect(compactionLoads()).toHaveLength(1);
+  });
   it('does not treat an account string as native verification', async () => {
     const { host, invoke } = fixture();
     await expect(host.open('account-a')).rejects.toThrow();

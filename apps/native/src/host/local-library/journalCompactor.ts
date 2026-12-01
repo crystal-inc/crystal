@@ -8,17 +8,25 @@ export function createJournalCompactor(
   budget = { maxUpdates: 128, maxBytes: 8 * 1024 * 1024 },
 ) {
   const streams = new Map<string, { updates: number; bytes: number }>();
+  const holds = new Map<string, number>();
   let job: Promise<void> | null = null;
   let closed = false;
   const eligible = (value: { updates: number; bytes: number }) =>
     value.updates >= budget.maxUpdates || value.bytes >= budget.maxBytes;
   function schedule() {
     if (closed || job) return;
-    const next = [...streams].find(([, value]) => eligible(value));
+    const next = [...streams].find(
+      ([streamId, value]) => !holds.has(streamId) && eligible(value),
+    );
     if (!next) return;
     const [streamId, state] = next;
     const captured = { ...state };
     job = Promise.resolve().then(async () => {
+      if (closed || holds.has(streamId)) {
+        job = null;
+        if (!closed) schedule();
+        return;
+      }
       let succeeded = false;
       try {
         const prefix = await journal.load(streamId);
@@ -39,6 +47,23 @@ export function createJournalCompactor(
     while (job) await job;
   }
   return {
+    /** Appends stay durable while the next checkpoint waits for every holder. */
+    hold(streamId: string): () => void {
+      if (closed) return () => {};
+      holds.set(streamId, (holds.get(streamId) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released || closed) return;
+        released = true;
+        const remaining = holds.get(streamId)! - 1;
+        if (remaining > 0) {
+          holds.set(streamId, remaining);
+          return;
+        }
+        holds.delete(streamId);
+        schedule();
+      };
+    },
     appended(input: Parameters<WorkspaceJournal['append']>[0]) {
       if (closed) return;
       const state = streams.get(input.streamId) ?? { updates: 0, bytes: 0 };
@@ -50,6 +75,7 @@ export function createJournalCompactor(
     drain,
     async close() {
       closed = true;
+      holds.clear();
       await drain();
       streams.clear();
     },

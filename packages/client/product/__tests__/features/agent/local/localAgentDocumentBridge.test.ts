@@ -187,6 +187,8 @@ it('integrates a large local agent deletion in parts and drains later writes bef
   });
   const counts: number[] = [];
   const unsubscribe = graph.subscribeAll(() => counts.push(graph.getAllNodes().size));
+  const releaseCompaction = vi.fn(() => expect(graph.getNode('bulk')).toBeUndefined());
+  const deferCompaction = vi.spyOn(doc, 'deferJournalCompaction').mockReturnValue(releaseCompaction);
   try {
     await flush();
     const writerGraph = writer.getPage(doc.getPages()[0]!.id)!.sceneGraph;
@@ -213,7 +215,10 @@ it('integrates a large local agent deletion in parts and drains later writes bef
     expect(graph.getNode('bulk')).toBeDefined();
     expect(graph.getNode('after-bulk')).toBeUndefined();
     expect(detach.pendingUpdates()).toBeDefined();
+    expect(deferCompaction).toHaveBeenCalledOnce();
+    expect(releaseCompaction).not.toHaveBeenCalled();
     await detach();
+    expect(releaseCompaction).toHaveBeenCalledOnce();
     expect(phases).toEqual(['before:1', 'applied:1', 'before:2', 'applied:2']);
     expect(counts.some((count) => count > 0 && count < 180)).toBe(true);
     expect(graph.getNode('bulk')).toBeUndefined();

@@ -1,10 +1,18 @@
+import { createSameOriginModuleWorker } from '@repo/product/platform';
 import type { CompactJournal } from './journalCompactor';
+import checkpointWorkerUrl from './checkpoint.worker.ts?worker&url';
+
+const DEV_WORKER_MODULE = './checkpoint.worker.ts';
+
 /** The worker owns these loaded persisted buffers; the live Y.Doc is never captured. */
 export const compactInWorker: CompactJournal = (prefix) =>
   new Promise((resolve, reject) => {
-    const worker = new Worker(
-      new URL('./checkpoint.worker.ts', import.meta.url),
-      { type: 'module' },
+    const worker = createSameOriginModuleWorker(
+      new URL(
+        import.meta.env.DEV ? DEV_WORKER_MODULE : checkpointWorkerUrl,
+        import.meta.url,
+      ),
+      'journal-checkpoint',
     );
     const timeout = setTimeout(
       () => finish(new Error('CHECKPOINT_WORKER_TIMEOUT')),
