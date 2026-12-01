@@ -28,6 +28,7 @@ import {
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { selectionColorStopId } from '@/features/editor/core/operations/selection-colors/selectionColorStopId';
+import { SelectionColorRows } from './SelectionColorRows';
 
 interface OpenColor {
   readonly entry: SelectionColor;
@@ -121,8 +122,15 @@ function SelectionColorsContent({
   return (
     <Properties.Section label='Selection colors'>
       <div ref={rows}>
-        <Properties.Stack gap='1'>
-          {colors.map((entry, index) => {
+        <SelectionColorRows
+          colors={colors}
+          pinnedIndex={
+            open
+              ? Math.max(0, Math.min(open.rowIndex, colors.length - 1))
+              : null
+          }
+        >
+          {(entry, index) => {
             const label =
               entry.boundPath ??
               (entry.paint.type === 'solid'
@@ -215,8 +223,8 @@ function SelectionColorsContent({
                 </div>
               </Properties.Field>
             );
-          })}
-        </Properties.Stack>
+          }}
+        </SelectionColorRows>
       </div>
       {open && (
         <EditorColorPickerPopover
