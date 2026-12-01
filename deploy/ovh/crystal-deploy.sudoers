@@ -1,7 +1,0 @@
-# /etc/sudoers.d/crystal-deploy — lets the CI deploy user run crystal-deploy,
-# and nothing else, as root. Install and validate as root:
-#   install -m 0440 -o root -g root crystal-deploy.sudoers /etc/sudoers.d/crystal-deploy
-#   visudo -cf /etc/sudoers.d/crystal-deploy
-# The script validates its own arguments (a 40-hex sha, --skip-backup,
-# --rollback); sudo's env_reset keeps the caller's environment out of it.
-deploy ALL=(root) NOPASSWD: /usr/local/sbin/crystal-deploy
