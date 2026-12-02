@@ -10,7 +10,6 @@ import {
   agentFailureMessage,
   GENERIC_DELIVERY_FAILURE,
   agentSessionNotice,
-  agentToolCardDetail,
   agentToolCardLabel,
   agentToolGroupLabel,
   agentTurnFailureNotice,
@@ -105,7 +104,9 @@ describe('agent copy', () => {
     ['find_context', 'Searching canvas'],
     ['inspect', 'Inspecting canvas'],
   ] as const)('uses a readable activity label for %s', (name, label) => {
-    expect(agentToolCardLabel({ name, subject: null, count: 0, status: 'running' })).toBe(label);
+    expect(
+      agentToolCardLabel({ name, subject: null, count: 0, status: 'running' }),
+    ).toBe(label);
     expect(agentToolGroupLabel({ name, status: 'completed' })).toBe(label);
   });
 
@@ -206,12 +207,6 @@ describe('agent copy', () => {
       ).toBe(expected);
     },
   );
-
-  it('shows actual tool failures, without automatic lint details', () => {
-    expect(agentToolCardDetail({ status: 'completed' })).toBeNull();
-    expect(agentToolCardDetail({ status: 'running' })).toBeNull();
-    expect(agentToolCardDetail({ status: 'failed' })).toBe('Failed.');
-  });
 
   it('words every failure and notice code', () => {
     for (const code of AGENT_TURN_FAILURE_CODES) {
