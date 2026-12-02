@@ -15,7 +15,7 @@ import {
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
   applyWorkspaceUpdateInParts,
-  needsPartedWorkspaceApply,
+  partedWorkspaceUpdate,
   type PartedWorkspaceApply,
 } from './applyWorkspaceUpdateInParts';
 import {
@@ -23,6 +23,7 @@ import {
   inspectRawWorkspaceUpdateProtection,
   type RawWorkspaceUpdateProtectionResultV1,
   type WorkspaceDoc,
+  type WorkspaceUpdateParts,
 } from '@repo/workspace';
 import {
   RealtimeAuthorSchema,
@@ -802,6 +803,8 @@ export function createWorkspaceRealtimeClient(
   let heldBootstrap: [Uint8Array, number, Uint8Array] | null = null;
   let disposed = false;
   let disposal: Promise<void> | null = null;
+  /** A stop is waiting for the accepted row being integrated in parts. */
+  let stopping = false;
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
   let rejectConnection: ((error: unknown) => void) | null = null;
@@ -1228,7 +1231,7 @@ export function createWorkspaceRealtimeClient(
    * Parts end at scene-node boundaries, so no part shows a half-written node.
    */
   const applyCanonicalInParts = (
-    update: Uint8Array,
+    parts: WorkspaceUpdateParts,
     commit: WorkspaceCanonicalCommit,
     applied: () => void,
   ): PartedWorkspaceApply => {
@@ -1250,7 +1253,7 @@ export function createWorkspaceRealtimeClient(
     try {
       const handle = applyWorkspaceUpdateInParts({
         document: options.document,
-        update,
+        parts,
         origin,
         commit,
         settled: () => {
@@ -1272,8 +1275,9 @@ export function createWorkspaceRealtimeClient(
     live: boolean,
     applied: () => void,
   ): void | Promise<void> => {
-    if (live && needsPartedWorkspaceApply(options.document, update)) {
-      partedApply = applyCanonicalInParts(update, commit, applied);
+    const parts = live ? partedWorkspaceUpdate(options.document, update) : null;
+    if (parts) {
+      partedApply = applyCanonicalInParts(parts, commit, applied);
       return partedApply.done;
     }
     const apply = () => {
@@ -1621,6 +1625,7 @@ export function createWorkspaceRealtimeClient(
     const head = options.head.store.getSnapshot();
     if (
       disposed ||
+      stopping ||
       !handshakeAccepted ||
       !outgoingReady ||
       holdOutgoingUntilReconciled ||
@@ -2171,9 +2176,18 @@ export function createWorkspaceRealtimeClient(
   };
 
   const handleFrame = (frame: ServerFrame): void | Promise<void> => {
-    // Close only after any row already accepted from this socket has settled.
-    if (frame.kind === 'kicked' || frame.kind === 'rejected')
-      partedApply?.finishNow();
+    // A stop takes effect once the row already accepted from this connection
+    // has integrated, in its parts. The socket is not heard meanwhile, so its
+    // close is not taken for a transient loss.
+    if ((frame.kind === 'kicked' || frame.kind === 'rejected') && partedApply) {
+      clearSocketListeners();
+      stopping = true;
+      const stop = (): void | Promise<void> => {
+        stopping = false;
+        if (!disposed) return handleFrame(frame);
+      };
+      return partedApply.done.then(stop, stop);
+    }
     switch (frame.kind) {
       case 'snapshotPointer':
         return handleSnapshotPointer(frame);
@@ -2707,7 +2721,9 @@ export function createWorkspaceRealtimeClient(
           // A terminal stop jumps the queue: the server closes right after it,
           // and a close seen first would be retried as a transient loss.
           if (parsed.kind === 'kicked' || parsed.kind === 'rejected') {
-            void handleFrame(parsed);
+            handleFrame(parsed)?.catch((error: unknown) => {
+              if (!disposed) failProtocol(error);
+            });
             return;
           }
           const process = (): void | Promise<void> => {

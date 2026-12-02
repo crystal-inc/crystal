@@ -80,10 +80,34 @@ export function observeWorkspaceCanonicalApply(
   observation.finish();
 }
 
+/** Hears the nodes a page's graph reports changed during a step. */
+export type WorkspaceStepChanges = (pageId: string, nodeIds: Iterable<string>) => void;
+
 /** One canonical commit applied in one or more synchronous steps, presented once. */
 export interface WorkspaceCanonicalApply {
-  step(apply: () => void): void;
+  /** `changes`, when given, hears what the step changes, through the same listeners. */
+  step(apply: () => void, changes?: WorkspaceStepChanges): void;
   finish(): void;
+}
+
+/** Run `apply`, reporting what each loaded page's graph says it changed. */
+function withPageChanges(
+  document: WorkspaceDoc,
+  changes: WorkspaceStepChanges,
+  apply: () => void,
+  more: (() => void)[] = [],
+): void {
+  // Inactive Compact pages can still be loading in the background.
+  const releases = document
+    .getPages()
+    .filter((page) => page.isSceneGraphLoaded)
+    .map((page) => page.sceneGraph.subscribeAll((ids) => changes(page.id, ids)));
+  releases.push(...more);
+  try {
+    apply();
+  } finally {
+    for (const release of releases) release();
+  }
 }
 
 /**
@@ -96,7 +120,11 @@ export function beginWorkspaceCanonicalApply(
   commit: WorkspaceCanonicalCommit,
 ): WorkspaceCanonicalApply {
   if (!observers.has(document))
-    return { step: (apply) => apply(), finish: () => {} };
+    return {
+      step: (apply, changes) =>
+        changes ? withPageChanges(document, changes, apply) : apply(),
+      finish: () => {},
+    };
   const tracing =
     commit.author?.kind === 'agent' && getDevTraceStore() !== null;
   const started = tracing ? performance.now() : 0;
@@ -117,32 +145,26 @@ export function beginWorkspaceCanonicalApply(
   };
   const pages = document.getPages();
   return {
-    step(apply) {
+    step(apply, changes) {
       // Only the commit's own steps are recorded, not edits made between them.
       const stepStarted = tracing ? performance.now() : 0;
-      // Inactive Compact pages can still be loading in the background.
-      const releases = document
-        .getPages()
-        .filter((page) => page.isSceneGraphLoaded)
-        .map((page) =>
-          page.sceneGraph.subscribeAll((ids) => {
-            for (const id of ids) record({ pageId: page.id, nodeId: id });
+      withPageChanges(
+        document,
+        (pageId, ids) => {
+          for (const id of ids) record({ pageId, nodeId: id });
+          changes?.(pageId, ids);
+        },
+        () => measureDevWork('workspace.canonical.apply', apply),
+        [
+          document.componentRegistry.subscribeComponentIndex((change) => {
+            for (const address of document.componentRegistry.affectedInstances(
+              change,
+              ACTIVITY_SAMPLE,
+            ))
+              record(address);
           }),
-        );
-      releases.push(
-        document.componentRegistry.subscribeComponentIndex((change) => {
-          for (const address of document.componentRegistry.affectedInstances(
-            change,
-            ACTIVITY_SAMPLE,
-          ))
-            record(address);
-        }),
+        ],
       );
-      try {
-        measureDevWork('workspace.canonical.apply', apply);
-      } finally {
-        for (const release of releases) release();
-      }
       if (tracing) applyMs += performance.now() - stepStarted;
     },
     finish() {

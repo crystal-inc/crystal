@@ -3,7 +3,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
 import {
   applyWorkspaceUpdateInParts,
-  needsPartedWorkspaceApply,
+  partedWorkspaceUpdate,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
@@ -224,12 +224,16 @@ export function attachLocalAgentDocument(
   ): Promise<void> | undefined => {
     try {
       const apply = () => Y.applyUpdate(doc.ydoc, update, LOCAL_AGENT_ORIGIN);
+      const parts =
+        !present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence
+          ? null
+          : partedWorkspaceUpdate(doc, update);
       if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
         apply();
-      } else if (needsPartedWorkspaceApply(doc, update)) {
+      } else if (parts) {
         return applyWorkspaceUpdateInParts({
           document: doc,
-          update,
+          parts,
           origin: LOCAL_AGENT_ORIGIN,
           commit,
           applied: () => { lastPresentedSequence = commit.serverSequence; },

@@ -2,7 +2,7 @@ import { bindLocalAgentTestDocument } from './_localAgentDocument';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { createWorkspaceUpdateParts, type WorkspaceDoc } from '@repo/workspace';
 import type { ProgramDefinition } from '@repo/paint';
 import { HostedAgentDocumentProjectionSchema } from '@repo/api-contracts';
 import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
@@ -150,7 +150,7 @@ it('waits for a sliced Hosted write and labels its complete document with the ap
   });
   const apply = applyWorkspaceUpdateInParts({
     document: doc,
-    update: Y.encodeStateAsUpdate(writer.ydoc, vector),
+    parts: createWorkspaceUpdateParts(doc.ydoc, Y.encodeStateAsUpdate(writer.ydoc, vector)),
     origin: {},
     commit: next,
     applied: () => head.publishApplied(next),

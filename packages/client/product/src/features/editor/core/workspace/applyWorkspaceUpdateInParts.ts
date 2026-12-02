@@ -1,9 +1,9 @@
-import * as Y from 'yjs';
 import type { DepartureHandle, LandingHandle, LandingPort } from '@repo/renderer';
 import {
   createWorkspaceUpdateParts,
-  workspaceUpdateNeedsSlicing,
+  workspaceUpdatePartsIfLarge,
   type WorkspaceDoc,
+  type WorkspaceUpdateParts,
 } from '@repo/workspace';
 import { getLiveDocumentCanvasSessions } from './currentMainCanvasSession';
 import {
@@ -23,19 +23,28 @@ const PART_TARGET_MS = 2;
 // took 18 ms including scene observers, before the next task could adapt.
 const PART_STRUCTS = { initial: 32, min: 16, max: 4096 } as const;
 
-export function needsPartedWorkspaceApply(
+/**
+ * The parts of a live write large enough to integrate across tasks, or `null`
+ * to apply it whole. A small update is decoded here, once, for its parts.
+ */
+export function partedWorkspaceUpdate(
   document: WorkspaceDoc,
   update: Uint8Array,
-): boolean {
-  return (
-    update.byteLength >= PARTED_APPLY_MIN_BYTES ||
-    workspaceUpdateNeedsSlicing(document.ydoc, update, PARTED_APPLY_MIN_STRUCTS)
-  );
+): WorkspaceUpdateParts | null {
+  return update.byteLength >= PARTED_APPLY_MIN_BYTES
+    ? createWorkspaceUpdateParts(document.ydoc, update)
+    : workspaceUpdatePartsIfLarge(document.ydoc, update, PARTED_APPLY_MIN_STRUCTS);
 }
 
 export interface PartedWorkspaceApply {
   readonly done: Promise<void>;
-  finishNow(): void;
+}
+
+/** A document destroyed while a write it accepted was still integrating. */
+export class WorkspaceDestroyedDuringApplyError extends Error {
+  constructor() {
+    super('WORKSPACE_DESTROYED_DURING_APPLY');
+  }
 }
 
 // Consumers that need a whole write wait through publication of its applied head.
@@ -47,25 +56,26 @@ export function pendingWorkspaceUpdate(
   return activeApplies.get(document)?.values().next().value;
 }
 
-/** Integrates a live write across tasks, presenting its canonical commit once. */
+/**
+ * Integrates a live write across tasks, presenting its canonical commit once.
+ * The caller owns the document until `done` settles; destroying it earlier
+ * stops the write and rejects `done`.
+ */
 export function applyWorkspaceUpdateInParts({
   document,
-  update,
+  parts,
   origin,
   commit,
-  isCancelled,
   settled,
   applied,
 }: {
   document: WorkspaceDoc;
-  update: Uint8Array;
+  parts: WorkspaceUpdateParts;
   origin: object;
   commit: WorkspaceCanonicalCommit;
-  isCancelled?: () => boolean;
   settled?: () => void;
   applied?: () => void;
 }): PartedWorkspaceApply {
-  const parts = createWorkspaceUpdateParts(document.ydoc, update);
   const observation = beginWorkspaceCanonicalApply(document, commit);
   const releaseCompaction = document.deferJournalCompaction();
   // The canvas stages what the write adds as one landing, shown once it is
@@ -82,33 +92,12 @@ export function applyWorkspaceUpdateInParts({
       for (const landing of page.values()) landingsEnd(landing);
     for (const departure of departures.splice(0)) departure.end();
   };
-  const claim = (step: () => void) => {
-    const ports = canvasPorts();
-    if (ports.length === 0) {
-      step();
-      return;
-    }
-    const touched = new Map<string, string[]>();
-    const stops = document
-      .getPages()
-      .filter((page) => page.isSceneGraphLoaded)
-      .map((page) =>
-        page.sceneGraph.subscribeAll((ids) => {
-          const list = touched.get(page.id) ?? [];
-          for (const id of ids) list.push(id);
-          touched.set(page.id, list);
-        }),
-      );
-    try {
-      step();
-    } finally {
-      for (const stop of stops) stop();
-    }
+  const claim = (ports: readonly LandingPort[], touched: ReadonlyMap<string, string[]>) => {
     for (const [pageId, touchedIds] of touched) {
       const current = document.getPage(pageId);
       if (!current?.isSceneGraphLoaded) continue;
       const graph = current.sceneGraph;
-      const ids = touchedIds.filter((id) => graph?.getNode(id) !== undefined);
+      const ids = touchedIds.filter((id) => graph.getNode(id) !== undefined);
       if (ids.length === 0) continue;
       let page = landings.get(pageId);
       if (!page) {
@@ -142,78 +131,95 @@ export function applyWorkspaceUpdateInParts({
     active.delete(done);
     if (active.size === 0) activeApplies.delete(document);
   };
-  void done.then(releaseIntegration, releaseIntegration);
+  done.then(releaseIntegration, releaseIntegration);
   const end = () => {
     if (finished) return;
     finished = true;
     if (scheduled !== undefined) clearTimeout(scheduled);
+    document.ydoc.off('destroy', onDestroy);
     try {
       settled?.();
     } finally {
       releaseCompaction?.();
     }
   };
+  const abort = (error: unknown) => {
+    try {
+      end();
+      releaseCanvas((landing) => landing.cancel());
+    } finally {
+      fail(error);
+    }
+  };
+  function onDestroy() {
+    if (!finished) abort(new WorkspaceDestroyedDuringApplyError());
+  }
+  document.ydoc.on('destroy', onDestroy);
   const run = (budgetMs: number): void => {
     if (finished) return;
     try {
       const deadline = performance.now() + budgetMs;
-      for (;;) {
-        if (isCancelled?.()) {
-          end();
-          releaseCanvas((landing) => landing.cancel());
-          settle();
-          return;
-        }
-        const started = performance.now();
-        const part = parts.next(minStructs);
-        if (part === null) {
-          end();
-          releaseCanvas((landing) => landing.end());
-          observation.finish();
-          applied?.();
-          settle();
-          return;
-        }
-        if (part.removedRoots) {
-          const ports = canvasPorts();
-          for (const [pageId, rootIds] of part.removedRoots)
-            for (const port of ports)
-              departures.push(port.beginDeparture({ pageId, rootIds }));
-        }
-        const update = part.update;
-        if (update)
-          claim(() =>
-            observation.step(() =>
-              Y.applyUpdate(document.ydoc, update, origin),
-            ),
-          );
-        const ms = performance.now() - started;
-        // At most double: a cheap part says little about the next one, and
-        // a part that only prepared says nothing about applying.
-        if (update && ms > 0)
-          minStructs = Math.min(
-            PART_STRUCTS.max,
-            minStructs * 2,
-            Math.max(
-              PART_STRUCTS.min,
-              Math.round((minStructs * PART_TARGET_MS) / ms),
-            ),
-          );
-        if (performance.now() >= deadline) break;
+      const ports = canvasPorts();
+      const touched = new Map<string, string[]>();
+      let spent = false;
+      // One presentation step per task, however many parts fit in it.
+      observation.step(
+        () => {
+          for (;;) {
+            const started = performance.now();
+            const part = parts.next(minStructs);
+            if (part === null) {
+              spent = true;
+              return;
+            }
+            if (part.removedRoots)
+              for (const [pageId, rootIds] of part.removedRoots)
+                for (const port of ports)
+                  departures.push(port.beginDeparture({ pageId, rootIds }));
+            if (part.apply) {
+              part.apply(origin);
+              const ms = performance.now() - started;
+              // At most double: a cheap part says little about the next one.
+              if (ms > 0)
+                minStructs = Math.min(
+                  PART_STRUCTS.max,
+                  minStructs * 2,
+                  Math.max(
+                    PART_STRUCTS.min,
+                    Math.round((minStructs * PART_TARGET_MS) / ms),
+                  ),
+                );
+            }
+            if (performance.now() >= deadline) return;
+          }
+        },
+        ports.length === 0
+          ? undefined
+          : (pageId, ids) => {
+              let list = touched.get(pageId);
+              if (!list) {
+                list = [];
+                touched.set(pageId, list);
+              }
+              for (const id of ids) list.push(id);
+            },
+      );
+      if (ports.length > 0) claim(ports, touched);
+      if (spent) {
+        end();
+        releaseCanvas((landing) => landing.end());
+        observation.finish();
+        applied?.();
+        settle();
+        return;
       }
       scheduled = setTimeout(() => run(PART_BUDGET_MS), 0);
     } catch (error) {
-      try {
-        end();
-        releaseCanvas((landing) => landing.cancel());
-      } finally {
-        fail(error);
-      }
+      abort(error);
     }
   };
-  const handle = { done, finishNow: () => run(Infinity) };
   // The work that admitted the update and the first integration slice need
   // separate turns, just like successive slices of the same update.
   scheduled = setTimeout(() => run(PART_BUDGET_MS), 0);
-  return handle;
+  return { done };
 }

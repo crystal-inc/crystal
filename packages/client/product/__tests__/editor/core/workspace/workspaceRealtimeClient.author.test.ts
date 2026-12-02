@@ -793,10 +793,15 @@ describe('a large live write', () => {
         generation: 3,
         reason: 'forbidden',
       });
-      expect(head.store.getSnapshot()).toMatchObject({
-        serverSequence: 6,
-        connectivity: 'revoked',
-      });
+      // The accepted row keeps integrating in its parts; the stop follows it.
+      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeLessThan(600);
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 6,
+          connectivity: 'revoked',
+        }),
+      );
+      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBe(600);
       expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     } finally {
       observed.dispose();
