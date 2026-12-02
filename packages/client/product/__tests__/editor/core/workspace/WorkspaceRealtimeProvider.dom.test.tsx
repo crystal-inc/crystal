@@ -8,6 +8,8 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
+import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceDoc } from '@repo/workspace';
 import * as Y from 'yjs';
 import {
@@ -42,6 +44,7 @@ const docs: WorkspaceDoc[] = [];
 
 afterEach(async () => {
   cleanup();
+  clearAllToasts();
   await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
   vi.unstubAllGlobals();
 });
@@ -797,35 +800,38 @@ describe('established hosted-view loss classification', () => {
         };
       };
       render(
-        <WorkspaceRealtimeProvider
-          documentId={doc.id}
-          endpoint='wss://crystal.test/realtime/workspace'
-          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
-          {...(ending === 'local-default' ? {} : { readAccess })}
-          subscribeAccessChanges={(callback) => {
-            refresh = callback;
-            return () => undefined;
-          }}
-          openDocument={async () => doc}
-          createClient={(input) => {
-            options = input;
-            return {
-              start: async () => {
-                if (ending !== 'unproven')
-                  input.head.publishApplied({
-                    generation: 1,
-                    serverSequence: 0,
-                    stateHash: `sha256:${'a'.repeat(64)}`,
-                  });
-              },
-              dispose: async () => undefined,
-              retryConnection: async () => undefined,
-            };
-          }}
-          failed={(error) => <p role='alert'>{error.name}</p>}
-        >
-          <Probe />
-        </WorkspaceRealtimeProvider>,
+        <>
+          <Toaster />
+          <WorkspaceRealtimeProvider
+            documentId={doc.id}
+            endpoint='wss://crystal.test/realtime/workspace'
+            webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+            {...(ending === 'local-default' ? {} : { readAccess })}
+            subscribeAccessChanges={(callback) => {
+              refresh = callback;
+              return () => undefined;
+            }}
+            openDocument={async () => doc}
+            createClient={(input) => {
+              options = input;
+              return {
+                start: async () => {
+                  if (ending !== 'unproven')
+                    input.head.publishApplied({
+                      generation: 1,
+                      serverSequence: 0,
+                      stateHash: `sha256:${'a'.repeat(64)}`,
+                    });
+                },
+                dispose: async () => undefined,
+                retryConnection: async () => undefined,
+              };
+            }}
+            failed={(error) => <p role='alert'>{error.name}</p>}
+          >
+            <Probe />
+          </WorkspaceRealtimeProvider>
+        </>,
       );
       if (ending === 'initial-denial') {
         expect((await screen.findByRole('alert')).textContent).toBe(
@@ -895,36 +901,39 @@ it('offline access feedback makes no durability promise after the actual freeze 
     },
   };
   render(
-    <DocumentSyncProvider session={session} createDocumentSync={() => sync}>
-      <WorkspaceRealtimeProvider
-        documentId={doc.id}
-        endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
-        openDocument={async () => doc}
-        readAccess={async () => {
-          if (unavailable) throw new TypeError('Failed to fetch');
-          return {
-            authorizationVersion: 'edit',
-            capabilities: { canView: true, canEdit: true },
-          };
-        }}
-        createClient={(input) => {
-          options = input;
-          return {
-            start: async () =>
-              input.head.publishApplied({
-                generation: 1,
-                serverSequence: 0,
-                stateHash: `sha256:${'a'.repeat(64)}`,
-              }),
-            dispose: async () => {},
-            retryConnection: async () => {},
-          };
-        }}
-      >
-        <Probe />
-      </WorkspaceRealtimeProvider>
-    </DocumentSyncProvider>,
+    <>
+      <Toaster />
+      <DocumentSyncProvider session={session} createDocumentSync={() => sync}>
+        <WorkspaceRealtimeProvider
+          documentId={doc.id}
+          endpoint='wss://crystal.test/realtime/workspace'
+          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+          openDocument={async () => doc}
+          readAccess={async () => {
+            if (unavailable) throw new TypeError('Failed to fetch');
+            return {
+              authorizationVersion: 'edit',
+              capabilities: { canView: true, canEdit: true },
+            };
+          }}
+          createClient={(input) => {
+            options = input;
+            return {
+              start: async () =>
+                input.head.publishApplied({
+                  generation: 1,
+                  serverSequence: 0,
+                  stateHash: `sha256:${'a'.repeat(64)}`,
+                }),
+              dispose: async () => {},
+              retryConnection: async () => {},
+            };
+          }}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+      </DocumentSyncProvider>
+    </>,
   );
   await screen.findByTestId('doc');
   await expect(
@@ -940,7 +949,9 @@ it('offline access feedback makes no durability promise after the actual freeze 
     await options.refreshAccess!('reconnect').catch(() => {});
   });
   expect(
-    screen.getByText('Offline changes cannot sync until access is checked.'),
+    await screen.findByText(
+      'Offline changes cannot sync until access is checked.',
+    ),
   ).toBeTruthy();
   expect(screen.queryByText(/stay on this device/)).toBeNull();
   expect(screen.getByTestId('doc')).toBeTruthy();
@@ -1245,40 +1256,43 @@ it('does not call an editable file view-only while it re-checks access', async (
   let recheck: ((access: typeof edit) => void) | null = null;
   let refresh!: () => void;
   render(
-    <DocumentSyncProvider
-      session={session}
-      createDocumentSync={() => connectedSync()}
-    >
-      <WorkspaceRealtimeProvider
-        documentId={doc.id}
-        endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
-        openDocument={async () => doc}
-        readAccess={() =>
-          recheck === null && !refresh
-            ? Promise.resolve(edit)
-            : new Promise((resolve) => {
-                recheck = resolve;
-              })
-        }
-        subscribeAccessChanges={(callback) => {
-          refresh = callback;
-          return () => {};
-        }}
-        createClient={(input) => ({
-          start: async () =>
-            input.head.publishApplied({
-              generation: 1,
-              serverSequence: 0,
-              stateHash: `sha256:${'a'.repeat(64)}`,
-            }),
-          dispose: async () => {},
-          retryConnection: async () => {},
-        })}
+    <>
+      <Toaster />
+      <DocumentSyncProvider
+        session={session}
+        createDocumentSync={() => connectedSync()}
       >
-        <Probe />
-      </WorkspaceRealtimeProvider>
-    </DocumentSyncProvider>,
+        <WorkspaceRealtimeProvider
+          documentId={doc.id}
+          endpoint='wss://crystal.test/realtime/workspace'
+          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+          openDocument={async () => doc}
+          readAccess={() =>
+            recheck === null && !refresh
+              ? Promise.resolve(edit)
+              : new Promise((resolve) => {
+                  recheck = resolve;
+                })
+          }
+          subscribeAccessChanges={(callback) => {
+            refresh = callback;
+            return () => {};
+          }}
+          createClient={(input) => ({
+            start: async () =>
+              input.head.publishApplied({
+                generation: 1,
+                serverSequence: 0,
+                stateHash: `sha256:${'a'.repeat(64)}`,
+              }),
+            dispose: async () => {},
+            retryConnection: async () => {},
+          })}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+      </DocumentSyncProvider>
+    </>,
   );
   await screen.findByTestId('doc');
   await waitFor(() =>
@@ -1300,33 +1314,36 @@ it('says view-only once the server answers that the file is view-only', async ()
   const doc = await createDoc('access-view-only');
   const session = await authenticatedSession();
   render(
-    <DocumentSyncProvider
-      session={session}
-      createDocumentSync={() => connectedSync()}
-    >
-      <WorkspaceRealtimeProvider
-        documentId={doc.id}
-        endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
-        openDocument={async () => doc}
-        readAccess={async () => ({
-          authorizationVersion: 'view',
-          capabilities: { canView: true, canEdit: false },
-        })}
-        createClient={(input) => ({
-          start: async () =>
-            input.head.publishApplied({
-              generation: 1,
-              serverSequence: 0,
-              stateHash: `sha256:${'a'.repeat(64)}`,
-            }),
-          dispose: async () => {},
-          retryConnection: async () => {},
-        })}
+    <>
+      <Toaster />
+      <DocumentSyncProvider
+        session={session}
+        createDocumentSync={() => connectedSync()}
       >
-        <Probe />
-      </WorkspaceRealtimeProvider>
-    </DocumentSyncProvider>,
+        <WorkspaceRealtimeProvider
+          documentId={doc.id}
+          endpoint='wss://crystal.test/realtime/workspace'
+          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+          openDocument={async () => doc}
+          readAccess={async () => ({
+            authorizationVersion: 'view',
+            capabilities: { canView: true, canEdit: false },
+          })}
+          createClient={(input) => ({
+            start: async () =>
+              input.head.publishApplied({
+                generation: 1,
+                serverSequence: 0,
+                stateHash: `sha256:${'a'.repeat(64)}`,
+              }),
+            dispose: async () => {},
+            retryConnection: async () => {},
+          })}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+      </DocumentSyncProvider>
+    </>,
   );
   await screen.findByTestId('doc');
   expect(await screen.findByText(/View only/)).toBeTruthy();
