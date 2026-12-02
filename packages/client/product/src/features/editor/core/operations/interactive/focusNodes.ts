@@ -2,7 +2,7 @@ import {
   mainCanvasViewState,
   type CanvasViewStatePorts,
 } from '../../engine/canvasStateBinding';
-import { getUnionWorldBounds } from '@repo/engine/geometry';
+import { getUnionWorldBounds, type ViewportState } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import {
@@ -38,7 +38,8 @@ export interface FocusNodesGeometrySource {
  * to `focusBounds`, which callers holding a rectangle already (a projected overlay, a measured
  * region) reach for directly.
  *
- * Answers whether it moved the camera. No-ops when:
+ * Answers the viewport the camera animates to, or `null` when it did not move
+ * it. No-ops when:
  *   - `ids` is empty,
  *   - no node in `ids` resolves to a non-degenerate bounds,
  *   - canvas size is not yet measured (zero width or height).
@@ -47,10 +48,10 @@ export function focusNodes(
   ids: readonly string[],
   ports: CanvasViewStatePorts = mainCanvasViewState,
   geometry?: FocusNodesGeometrySource | null,
-): boolean {
-  if (ids.length === 0) return false;
+): ViewportState | null {
+  if (ids.length === 0) return null;
   const graph = ports.scene.getState().graph;
-  if (!graph) return false;
+  if (!graph) return null;
   const source = geometry?.state.getGraph() === graph ? geometry : null;
   const localScene = source?.getLocalScene();
   const effective = localScene?.isBasedOn(graph)
@@ -77,7 +78,6 @@ export function focusNodes(
     textProjection?.refusedKeys.size ||
     drawn?.rejectedInstanceId()
   )
-    return false;
-  focusBounds(bounds, ports);
-  return true;
+    return null;
+  return focusBounds(bounds, ports);
 }

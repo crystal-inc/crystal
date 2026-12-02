@@ -31,6 +31,9 @@ import { withBrowserMcpExecution } from '../application/browserMcpExecution';
 import { CodeProjectWorkspaceAttachment } from '@/features/editor/core/code-projects/CodeProjectWorkspaceAttachment';
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
 import type { BrowserExecute } from '@repo/api-contracts';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { withEditorMcpTools } from '../application/editorMcpTools';
+import { createEditorMcpTools } from '../application/createEditorMcpTools';
 
 // Reopening the same document id still creates a new native execution lifetime.
 const documentLifetimes = new WeakMap<WorkspaceDoc, number>();
@@ -117,6 +120,7 @@ function ConnectedWorkspace({
   const agent = useOptionalAgentSessionService();
   const sync = useDocumentSync();
   const readEditorContext = useMcpEditorContext(document);
+  const canvas = useOptionalCanvasSession();
   useMountEffect(() => {
     const initial = session.getSnapshot();
     if (
@@ -257,46 +261,49 @@ function ConnectedWorkspace({
       session,
       onStatus: (phase, detail) =>
         devTrace('design-agent.mcp-host', () => ({ phase, detail })),
-      execution: withBrowserMcpExecution(
-        withProjectMcpExecution(
-          {
-            async execute(name, args, context) {
-              try {
-                return await request(
-                  {
-                    action: name === '__describe' ? 'describe' : 'call',
-                    connectionId: context.connectionId,
+      execution: withEditorMcpTools(
+        withBrowserMcpExecution(
+          withProjectMcpExecution(
+            {
+              async execute(name, args, context) {
+                try {
+                  return await request(
+                    {
+                      action: name === '__describe' ? 'describe' : 'call',
+                      connectionId: context.connectionId,
+                      documentId: document.id,
+                      ...(name === '__describe'
+                        ? {}
+                        : { name, args, callId: crypto.randomUUID() }),
+                    },
+                    context.signal,
+                  );
+                } catch (error) {
+                  return toolError(
+                    error instanceof McpToolError
+                      ? error.message
+                      : 'The tool could not complete. Inspect the document before repeating a write.',
+                  );
+                }
+              },
+              async releaseConnection(connectionId) {
+                try {
+                  await request({
+                    action: 'release',
+                    connectionId,
                     documentId: document.id,
-                    ...(name === '__describe'
-                      ? {}
-                      : { name, args, callId: crypto.randomUUID() }),
-                  },
-                  context.signal,
-                );
-              } catch (error) {
-                return toolError(
-                  error instanceof McpToolError
-                    ? error.message
-                    : 'The tool could not complete. Inspect the document before repeating a write.',
-                );
-              }
+                  });
+                } finally {
+                  activity.disconnect(connectionId);
+                }
+              },
             },
-            async releaseConnection(connectionId) {
-              try {
-                await request({
-                  action: 'release',
-                  connectionId,
-                  documentId: document.id,
-                });
-              } finally {
-                activity.disconnect(connectionId);
-              }
-            },
-          },
-          document.id,
-          getClientHost().localAi,
+            document.id,
+            getClientHost().localAi,
+          ),
+          browser,
         ),
-        browser,
+        createEditorMcpTools({ document, session: canvas }),
       ),
     });
     const dispose = () => {
@@ -325,3 +332,5 @@ function ConnectedWorkspace({
   });
   return null;
 }
+
+/** Who captures a web page for `import` here: the server when entitled, else this device. */

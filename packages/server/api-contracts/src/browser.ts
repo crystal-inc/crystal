@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import type { CanonicalJsonValue } from '@repo/shared';
+import { mcpToolDescriptor } from './mcp-host/toolDescriptor';
 
 const viewId = z.string().min(1).max(1024);
 export const BrowserScreenshotOptionsSchema = z.strictObject({
@@ -177,15 +177,9 @@ export const BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS = 120_000;
 
 export const BROWSER_DESCRIPTION =
   'Open a URL, list browser tabs, take screenshots, reload, or place a web page on the canvas. Use place_on_canvas with a url or a viewId to bring a web page, or one element of it (element.selector, or element.point in a tab), onto the current canvas page as editable layers, instead of reading it and rebuilding it; it returns the canvas pageId and the placed rootIds, without an image. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. New tabs open in the right pane of the active Space by default, or in a new Space if none is active. Use placement to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
-const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
+export const BROWSER_TOOL = mcpToolDescriptor(
+  'browser',
+  BROWSER_DESCRIPTION,
   BrowserInputSchema,
-  { target: 'draft-7' },
+  false,
 );
-export const BROWSER_TOOL = {
-  name: 'browser',
-  description: BROWSER_DESCRIPTION,
-  inputJsonSchema: inputJsonSchema as Readonly<
-    Record<string, CanonicalJsonValue>
-  >,
-  readOnly: false,
-};
