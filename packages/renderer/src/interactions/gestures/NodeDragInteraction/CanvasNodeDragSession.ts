@@ -343,6 +343,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly departureProjection = this.terminalScope.slot<{
     graph: SceneGraphLike;
     sourceParents: string;
+    includeFixed: boolean;
     reads: SceneReadRecorder;
     projection: AutoLayoutDepartureProjection | null;
   } | null>(null);
@@ -438,8 +439,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     )
       this.settledAutoLayout.current = null;
     const departure = this.departureProjection.current;
-    if (departure && (ids === null || departure.reads.touches(ids, parentOf)))
+    if (departure && (ids === null || departure.reads.touches(ids, parentOf))) {
       this.departureProjection.current = null;
+      if (departure.projection) this.snap.clearGuides();
+    }
     const translation = this.translation.current;
     if (
       translation &&
@@ -1208,6 +1211,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
               ],
             }
           : undefined,
+        departure,
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
@@ -1303,6 +1307,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           active.pendingParents.clear();
         }
       });
+      if (recheckDeparture && this.currentDeparture(active) !== departure)
+        return this.applySample(sample, false);
     }
 
     const arrival =
@@ -1328,7 +1334,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         worldPoint,
         targetParentId,
         graph,
-        targetParentId === sameParent ? delta : null,
+        targetParentId === sameParent ? { x: dx, y: dy } : null,
       );
     } else {
       const reorder = active.reorderIntent;
@@ -1354,7 +1360,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         beforeArrival !== this.context.localScene.getRevision()
           ? this.currentDeparture(active)
           : departure;
-      if (current && current !== departure && recheckDeparture) {
+      if (current !== departure && recheckDeparture) {
         return this.applySample(sample, false);
       }
       const currentArrival =
@@ -1446,8 +1452,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       }
     }
     const key = [...sourceParents].sort().join('\0');
+    const includeFixed = active.lastSample?.modifiers.snapBypass === false;
     const prepared = this.departureProjection.current;
-    if (prepared?.graph === graph && prepared.sourceParents === key) {
+    if (
+      prepared?.graph === graph &&
+      prepared.sourceParents === key &&
+      prepared.includeFixed === includeFixed
+    ) {
       return prepared.projection;
     }
     const reads = new SceneReadRecorder();
@@ -1456,12 +1467,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         ? projectAutoLayoutDeparture(
             reads.record(this.effectiveGraph()),
             sourceParents,
+            { includeFixed },
           )
         : null;
     reads.stop();
     this.departureProjection.current = {
       graph,
       sourceParents: key,
+      includeFixed,
       reads,
       projection,
     };
@@ -1710,6 +1723,25 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       guides.length > 0
         ? this.context.getPlugin<SnapGuideStore>('snap')
         : undefined;
+    const departure = guideStore && this.departureProjection.current?.projection;
+    const sourcesAreCurrent = departure
+      ? () => {
+          this.sceneChanges.drain();
+          return this.departureProjection.current?.projection === departure;
+        }
+      : undefined;
+    const setGuides = guideStore
+      ? (aligned: SnapLine[]) => {
+          if (
+            departure &&
+            this.departureProjection.current?.projection !== departure
+          ) {
+            guideStore.clearGuides();
+          } else {
+            guideStore.setGuides(aligned, sourcesAreCurrent);
+          }
+        }
+      : undefined;
     const graph = this.effectiveGraph();
     // A concurrent edit keeps the compiled translation unless it touched a
     // carried node or its ancestry (see `noteSceneChange`).
@@ -1785,11 +1817,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         );
         const presence = this.context.presence.getLocalPresence();
         if (presence) this.autoFitPreview.update(presence, graph);
-        if (guideStore) {
+        if (setGuides) {
           measureDevWork(
             'drag.guide-bounds',
             () =>
-              guideStore.setGuides(
+              setGuides(
                 reconcileSnapGuides(frame.bounds, guides),
               ),
             () => ({
@@ -1846,7 +1878,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       const presence = this.context.presence.getLocalPresence();
       if (presence) this.autoFitPreview.update(presence, graph);
     }
-    if (!guideStore) return;
+    if (!setGuides) return;
     measureDevWork(
       'drag.guide-bounds',
       () => {
@@ -1870,13 +1902,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           hasRoots = true;
         }
         if (hasRoots)
-          guideStore.setGuides(
+          setGuides(
             reconcileSnapGuides(
               { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
               guides,
             ),
           );
-        else guideStore.clearGuides();
+        else guideStore?.clearGuides();
       },
       () => ({
         roots: active.sourceRootIds.length,

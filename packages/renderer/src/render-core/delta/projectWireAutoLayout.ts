@@ -3,6 +3,7 @@ import { devTrace } from '@repo/shared';
 import { projectedComponentIndex } from '../../rendering/helpers/projectedComponentIndex';
 import {
   resolveInstanceTreeResult,
+  visitSceneHierarchy,
   type ResolveInstanceTreeResult,
   type LocalScene,
   type SceneGraph,
@@ -163,10 +164,26 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     nodes.get(id) ?? effective(effectiveNode(id) ?? fallback);
   for (const node of inputNodes) effectiveOf(node.id, node);
 
-  // Containers settle innermost-first (input order is parents first).
-  const containers = inputNodes
-    .filter((node) => node.components.children?.flexLayout !== undefined)
-    .reverse();
+  // Incremental records and departure branches can arrive in either order.
+  // Settle innermost-first so the reverse sweep can push allocations down.
+  const nested = new Map<string, BaseNode[]>();
+  for (const [id, node] of inputById) {
+    if (node.components.children?.flexLayout) nested.set(id, []);
+  }
+  const roots: BaseNode[] = [];
+  for (const id of nested.keys()) {
+    const node = effectiveNode(id)!;
+    const parentId = node.parentId;
+    const siblings = parentId == null ? undefined : nested.get(parentId);
+    if (siblings) siblings.push(node);
+    else roots.push(node);
+  }
+  const containers: BaseNode[] = [];
+  visitSceneHierarchy(
+    roots,
+    (node) => nested.get(node.id),
+    (node) => containers.push(node),
+  );
   // Each container's effective children. Nothing in this call mutates the
   // hierarchy, so every pass reads the same list; call-local scratch.
   const childrenOf = new Map<string, readonly BaseNode[]>();

@@ -61,6 +61,7 @@ import {
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 export type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { coreBlendMode } from './coreBlendWire';
+import { collectFlexAllocationBranches } from './flexAllocationBranches';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 import {
@@ -1636,36 +1637,17 @@ export class DeltaSerializerV2 {
     return expanded;
   }
 
-  /** A transient occurrence-size change is also a layout input for each
-   * enclosing physical Flex container. Re-emit the complete direct island so
-   * sibling placement and Hug container geometry stay atomic on the mirror. */
+  /** Re-emit the affected Flex branches so sibling positions and nested Fill
+   * allocations change in the same frame as the triggering edit. */
   private withOuterAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
   ): ReadonlySet<string> {
-    let expanded: Set<string> | undefined;
-    const expandedIslands = new Set<string>();
-    const addIsland = (containerId: string): void => {
-      if (expandedIslands.has(containerId)) return;
-      expandedIslands.add(containerId);
-      expanded ??= new Set(changedIds);
-      expanded.add(containerId);
-      for (const childId of this.graph.getChildIds(containerId)) {
-        expanded.add(childId);
-      }
-    };
-    for (const changedId of changedIds) {
-      let child = this.graph.getNode(changedId);
-      if (child?.components.children?.flexLayout !== undefined) {
-        addIsland(child.id);
-      }
-      while (child?.parentId !== null && child?.parentId !== undefined) {
-        const parent = this.graph.getNode(child.parentId);
-        if (parent?.components.children?.flexLayout === undefined) break;
-        addIsland(parent.id);
-        child = parent;
-      }
-    }
-    return expanded ?? changedIds;
+    return this.withAutoLayoutDependents(
+      changedIds,
+      (id) => this.graph.getNode(id),
+      (_id, node) => node?.parentId,
+      (id) => this.graph.getChildren(id),
+    );
   }
 
   /** Overlay counterpart of `withOuterAutoLayoutDependents`, reading the
@@ -1673,30 +1655,44 @@ export class DeltaSerializerV2 {
   private withEffectiveAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
   ): ReadonlySet<string> {
-    const expanded = new Set(changedIds);
-    const expandedIslands = new Set<string>();
-    const addIsland = (parentId: string): void => {
-      if (expandedIslands.has(parentId)) return;
-      expandedIslands.add(parentId);
-      expanded.add(parentId);
-      for (const entry of this.localScene.getEffectiveChildEntries(parentId)) {
-        expanded.add(entry.id);
-      }
-    };
+    return this.withAutoLayoutDependents(
+      changedIds,
+      (id) => this.localScene.getEffectiveNode(id),
+      (id) => this.localScene.getEffectiveParentId(id),
+      (id) =>
+        this.localScene.getEffectiveChildEntries(id).map(({ node }) => node),
+    );
+  }
+
+  private withAutoLayoutDependents(
+    changedIds: ReadonlySet<string>,
+    getNode: (id: string) => BaseNode | undefined,
+    parentOf: (id: string, node: BaseNode | undefined) => string | null | undefined,
+    childrenOf: (id: string) => readonly BaseNode[],
+  ): ReadonlySet<string> {
+    const containers = new Map<string, BaseNode>();
     for (const changedId of changedIds) {
-      let childId: string | null | undefined = changedId;
-      const child = this.localScene.getEffectiveNode(changedId);
-      if (child?.components.children?.flexLayout !== undefined) {
-        addIsland(child.id);
+      const child = getNode(changedId);
+      if (child?.components.children?.flexLayout)
+        containers.set(child.id, child);
+      let id = parentOf(changedId, child);
+      while (id != null) {
+        if (containers.has(id)) break;
+        const parent = getNode(id);
+        if (!parent?.components.children?.flexLayout) break;
+        containers.set(id, parent);
+        id = parentOf(id, parent);
       }
-      while (childId !== null && childId !== undefined) {
-        const parentId = this.localScene.getEffectiveParentId(childId);
-        if (parentId === null || parentId === undefined) break;
-        const parent = this.localScene.getEffectiveNode(parentId);
-        if (parent?.components.children?.flexLayout === undefined) break;
-        addIsland(parentId);
-        childId = parentId;
-      }
+    }
+    if (containers.size === 0) return changedIds;
+
+    const expanded = new Set(changedIds);
+    for (const { container, children } of collectFlexAllocationBranches(
+      containers.values(),
+      childrenOf,
+    ).values()) {
+      expanded.add(container.id);
+      for (const child of children) expanded.add(child.id);
     }
     return expanded;
   }
