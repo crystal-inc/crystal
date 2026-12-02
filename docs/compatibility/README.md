@@ -59,8 +59,8 @@ source into this public repo. The table is an ownership map, not a new runner.
    approves retirement and queued/offline work has a recovery route. Lack of
    recent telemetry does not prove there are no offline clients.
 
-Server deploy rollback only switches code; `deploy/ovh/crystal-deploy.sh`
-explicitly does not undo database migrations. Check that the previous backend
+Server deploy rollback only switches code; the deploy installer (in the
+private server repository) explicitly does not undo database migrations. Check that the previous backend
 can run against the expanded schema. If not, define a forward fix or a reviewed
 restore procedure, including writes made after the backup. Never automatically
 run destructive down migrations to make old code start.
