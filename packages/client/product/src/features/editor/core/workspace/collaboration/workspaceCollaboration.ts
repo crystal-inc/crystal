@@ -438,6 +438,12 @@ export class WorkspaceCollaboration {
   >();
   // Terminal markers are bounded; very old frames are rejected by participant/snapshot clocks too.
   private readonly retired = this.caches.boundedMap<string, true>(2048);
+  // Owner: this document session. The state admitted for one local
+  // `sequence`; every local change bumps it, disconnect clears the scope.
+  private readonly admittedLocal = this.caches.slot<{
+    sequence: number;
+    state: CollaborationState;
+  } | null>(null);
   private snapshot: readonly CollaborationParticipant[] = [];
   private roster: readonly CollaboratorIdentity[] = [];
   private epoch: string | null = null;
@@ -491,6 +497,20 @@ export class WorkspaceCollaboration {
     }
   }
   getLocalState(): CollaborationState {
+    const state = this.admitLocalState();
+    this.admittedLocal.current = { sequence: this.sequence, state };
+    return state;
+  }
+  /** The state already admitted for the current local sequence, or a fresh
+   * admission when none is: reading a view's admitted gesture must not build
+   * and admit the whole envelope again, nor accept wire revisions twice. */
+  private currentLocalState(): CollaborationState {
+    const admitted = this.admittedLocal.current;
+    return admitted?.sequence === this.sequence
+      ? admitted.state
+      : this.getLocalState();
+  }
+  private admitLocalState(): CollaborationState {
     const snapshots = [...this.views.values()]
       .flatMap((view) => {
         const state = view.localSnapshot();
@@ -639,7 +659,7 @@ export class WorkspaceCollaboration {
   ): () => void {
     const token = {};
     this.commitScopes.set(token, association);
-    const view = this.getLocalState().views.find(
+    const view = this.currentLocalState().views.find(
       (view) => view.viewId === association.viewId,
     );
     if (view?.gesture?.id === association.gestureId)
@@ -723,7 +743,7 @@ export class WorkspaceCollaboration {
   ): CollaborationGestureAssociation | null {
     if (association) {
       this.pendingCommits.set(updateId, association);
-      const view = this.getLocalState().views.find(
+      const view = this.currentLocalState().views.find(
         (view) => view.viewId === association.viewId,
       );
       const gesture = view?.gesture;

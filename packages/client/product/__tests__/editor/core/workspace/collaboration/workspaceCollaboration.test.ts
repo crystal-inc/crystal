@@ -13,7 +13,10 @@ import {
 } from '@/features/editor/core/workspace/collaboration/workspaceCollaboration';
 import { encodeCombinedPreview } from '@/features/editor/core/workspace/collaboration/previewCodec';
 import {
+  CollaborationServerFrameSchema,
+  CollaborationStateSchema,
   MAX_COLLABORATION_STATE_BYTES,
+  type CollaborationState,
   type CollaborationServerFrame,
 } from '@repo/api-contracts';
 
@@ -274,6 +277,70 @@ describe('workspace collaboration ownership and causal projection', () => {
     expect(view.getLocalPresence()).toBeNull();
     expect(doc.getLocalState().views[0]?.gesture?.id).toBe('local-drag');
     doc.dispose();
+  });
+
+  it('reads the admitted gesture at commit without admitting the envelope again', () => {
+    const doc = createWorkspaceCollaboration('doc');
+    const view = doc.getView('main');
+    const sent: CollaborationState[] = [];
+    doc.attachTransport((state) => sent.push(state));
+    const parse = vi.spyOn(CollaborationStateSchema, 'safeParse');
+    const build = vi.spyOn(view, 'localSnapshot');
+    try {
+      view.publishLocalViewState({
+        pageId: 'page-1',
+        cursor: { x: 1, y: 1 },
+        selectedNodeIds: ['node'],
+      });
+      view.setLocalPresence({
+        gestureId: 'drag',
+        kind: 'drag',
+        nodeIds: ['node'],
+        overrides: new Map([
+          ['node', { transform: { x: 3, y: 4, width: 20, height: 20, rotation: 0 } }],
+        ]),
+      });
+      // One admission per local change.
+      expect([parse.mock.calls.length, build.mock.calls.length]).toEqual([2, 2]);
+      parse.mockClear();
+      build.mockClear();
+
+      const end = view.beginAuthoredCommit('drag');
+      doc.captureQueuedUpdate('update');
+      expect([parse.mock.calls.length, build.mock.calls.length]).toEqual([0, 0]);
+      end();
+      expect(doc.getLocalState().views[0]?.gesture).toEqual(sent.at(-1)?.views[0]?.gesture);
+    } finally {
+      parse.mockRestore();
+      build.mockRestore();
+      doc.dispose();
+    }
+  });
+
+  it('admits the state at commit when nothing published it yet', () => {
+    const doc = createWorkspaceCollaboration('doc');
+    const view = doc.getView('main');
+    view.publishLocalViewState({ pageId: 'page-1', cursor: null, selectedNodeIds: [] });
+    view.setLocalPresence({ gestureId: 'drag', kind: 'drag', nodeIds: [], overrides: new Map() });
+    const end = view.beginAuthoredCommit('drag');
+    expect(doc.queuedGesture('main', 'drag')?.id).toBe('drag');
+    end();
+    doc.dispose();
+  });
+
+  it('validates every incoming frame at the boundary', () => {
+    const doc = createWorkspaceCollaboration('doc');
+    const parse = vi.spyOn(CollaborationServerFrameSchema, 'parse');
+    try {
+      doc.receive(snapshot());
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(() =>
+        doc.receive({ ...snapshot(2), participants: [{ connectionId: 'x' }] } as never),
+      ).toThrow();
+    } finally {
+      parse.mockRestore();
+      doc.dispose();
+    }
   });
 
   it('retracts peers and stops publishing when connection or view is retired', () => {
