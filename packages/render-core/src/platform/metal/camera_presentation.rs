@@ -5,7 +5,7 @@
 use std::mem::size_of_val;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -45,11 +45,9 @@ unsafe impl Sync for Texture {}
 
 struct ReadyFrame {
     texture: Arc<Texture>,
-    scope: SnapshotScope,
-    pose: CameraPose,
+    snapshot: SceneSnapshot,
     background: BackgroundState,
     fixed_chrome: bool,
-    ordinal: u64,
 }
 
 fn compatible_camera_projection(source: CameraPose, next: CameraPose, fixed_chrome: bool) -> bool {
@@ -61,6 +59,186 @@ fn compatible_camera_projection(source: CameraPose, next: CameraPose, fixed_chro
         || (!fixed_chrome
             && pixel_grid_presence(source_scale) <= 0.
             && pixel_grid_presence(next_scale) <= 0.)
+}
+
+#[derive(Clone, Copy)]
+struct SceneSnapshot {
+    scope: SnapshotScope,
+    ordinal: u64,
+    pose: CameraPose,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ProjectionRequest {
+    scope: SnapshotScope,
+    revision: u64,
+    pose: CameraPose,
+}
+
+impl ProjectionRequest {
+    fn latest(camera: &CameraPresentation) -> Option<Self> {
+        let (scope, revision, pose) = camera.latest()?;
+        Some(Self {
+            scope,
+            revision,
+            pose,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct OutputPose {
+    ordinal: u64,
+    scope: SnapshotScope,
+    pose: CameraPose,
+}
+
+#[derive(Clone, Copy)]
+struct ProjectionSubmission {
+    request: ProjectionRequest,
+    snapshot_ordinal: u64,
+    output: OutputPose,
+    retried: bool,
+}
+
+impl ProjectionSubmission {
+    fn matches(self, request: ProjectionRequest, snapshot_ordinal: u64) -> bool {
+        self.request == request && self.snapshot_ordinal == snapshot_ordinal
+    }
+}
+
+enum ProjectionStatus {
+    Pending,
+    Shown,
+    Skipped,
+}
+
+#[derive(Default)]
+struct OutputHistory {
+    exact: Option<SceneSubmission>,
+    last_output: Option<OutputPose>,
+    last_projection: Option<(ProjectionSubmission, ProjectionStatus)>,
+    next_output: u64,
+}
+
+impl OutputHistory {
+    fn next_pose(&mut self, scope: SnapshotScope, pose: CameraPose) -> OutputPose {
+        self.next_output += 1;
+        OutputPose {
+            ordinal: self.next_output,
+            scope,
+            pose,
+        }
+    }
+
+    fn note_scene_submission(&mut self, frame: SceneSnapshot) {
+        self.exact = Some(SceneSubmission {
+            frame,
+            at: Instant::now(),
+        });
+        self.last_output = Some(self.next_pose(frame.scope, frame.pose));
+    }
+
+    fn note_projection_submission(
+        &mut self,
+        request: ProjectionRequest,
+        snapshot_ordinal: u64,
+    ) -> ProjectionSubmission {
+        let retried = self
+            .last_projection
+            .as_ref()
+            .is_some_and(|(previous, status)| {
+                previous.matches(request, snapshot_ordinal)
+                    && matches!(status, ProjectionStatus::Skipped)
+            });
+        let submission = ProjectionSubmission {
+            request,
+            snapshot_ordinal,
+            output: self.next_pose(request.scope, request.pose),
+            retried,
+        };
+        self.last_projection = Some((submission, ProjectionStatus::Pending));
+        submission
+    }
+
+    fn note_projection_result(&mut self, submission: ProjectionSubmission, shown: bool) {
+        let Some((latest, status)) = &mut self.last_projection else {
+            return;
+        };
+        if latest.request.scope != submission.request.scope {
+            return;
+        }
+        if shown
+            && self
+                .last_output
+                .is_none_or(|last| last.ordinal < submission.output.ordinal)
+        {
+            self.last_output = Some(submission.output);
+        }
+        if latest.output.ordinal == submission.output.ordinal {
+            *status = if shown {
+                ProjectionStatus::Shown
+            } else {
+                ProjectionStatus::Skipped
+            };
+        }
+    }
+
+    fn scene_submission(&self, scope: SnapshotScope) -> Option<SceneSubmission> {
+        self.exact
+            .filter(|submission| submission.frame.scope == scope)
+    }
+
+    fn accepts_snapshot(&self, snapshot: SceneSnapshot) -> bool {
+        self.scene_submission(snapshot.scope)
+            .is_none_or(|exact| snapshot.ordinal >= exact.frame.ordinal)
+    }
+
+    fn projection(
+        &self,
+        snapshot: SceneSnapshot,
+        request: ProjectionRequest,
+        fixed_chrome: bool,
+    ) -> Option<[f32; 3]> {
+        // An exact frame can submit even when the snapshot ring cannot copy it.
+        // A later camera pose must never bring back pixels from before that frame.
+        if !self.accepts_snapshot(snapshot) {
+            return None;
+        }
+        let (scope, pose) = (request.scope, request.pose);
+        let mut last_output = self.last_output.filter(|last| last.scope == scope);
+        if let Some((previous, status)) = &self.last_projection {
+            match status {
+                // Retry a skipped drawable once through the normal pacing path.
+                // A newer input or snapshot gets its own attempt.
+                ProjectionStatus::Skipped
+                    if previous.retried && previous.matches(request, snapshot.ordinal) =>
+                {
+                    return None;
+                }
+                ProjectionStatus::Pending
+                    if previous.request.scope == scope
+                        && last_output
+                            .is_none_or(|last| last.ordinal < previous.output.ordinal) =>
+                {
+                    last_output = Some(previous.output);
+                }
+                _ => {}
+            }
+        }
+        let last_pose = last_output.map(|last| last.pose);
+        if last_pose == Some(pose)
+            || !compatible_camera_projection(snapshot.pose, pose, fixed_chrome)
+        {
+            return None;
+        }
+        // Equality with the source only means a copy is enough. After a
+        // projected frame, that copy is needed to restore the previous pose.
+        if pose == snapshot.pose && last_pose.is_some() {
+            return Some([1., 0., 0.]);
+        }
+        pose.projection_from(snapshot.pose)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -127,35 +305,85 @@ struct Shared {
     stopped: AtomicBool,
     enabled: AtomicBool,
     drawable_claimed: Arc<AtomicBool>,
-    ready: Mutex<Option<Arc<ReadyFrame>>>,
-    scene_submission: Mutex<Option<SceneSubmission>>,
+    frames: Mutex<PublishedFrames>,
     snapshots: Mutex<SnapshotPool>,
     observer: Mutex<Option<CameraDisplayObserver>>,
     admission: OnceLock<CameraAdmission>,
 }
 
+#[derive(Default)]
+struct PublishedFrames {
+    ready: Option<Arc<ReadyFrame>>,
+    output: OutputHistory,
+}
+
+impl PublishedFrames {
+    fn note_snapshot(&mut self, snapshot: ReadyFrame) -> bool {
+        if !self.output.accepts_snapshot(snapshot.snapshot)
+            || self
+                .ready
+                .as_ref()
+                .is_some_and(|frame| frame.snapshot.ordinal >= snapshot.snapshot.ordinal)
+        {
+            return false;
+        }
+        self.ready = Some(Arc::new(snapshot));
+        true
+    }
+}
+
 #[derive(Clone, Copy)]
 struct SceneSubmission {
-    scope: SnapshotScope,
-    pose: CameraPose,
+    frame: SceneSnapshot,
     at: Instant,
 }
 
-impl Shared {
-    fn ready_frame(&self, scope: SnapshotScope) -> Option<Arc<ReadyFrame>> {
-        self.ready
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .filter(|frame| frame.scope == scope)
-            .cloned()
-    }
+struct CameraProjection {
+    source: Arc<ReadyFrame>,
+    transform: [f32; 3],
+    last_exact_at: Option<Instant>,
+}
 
-    fn scene_submission(&self, scope: SnapshotScope) -> Option<SceneSubmission> {
-        self.scene_submission
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .filter(|submission| submission.scope == scope)
+impl Shared {
+    fn project(&self, request: ProjectionRequest) -> Option<CameraProjection> {
+        let scope = request.scope;
+        let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        let source = frames
+            .ready
+            .as_ref()
+            .filter(|frame| frame.snapshot.scope == scope)?;
+        let transform = frames
+            .output
+            .projection(source.snapshot, request, source.fixed_chrome)?;
+        Some(CameraProjection {
+            source: Arc::clone(source),
+            transform,
+            last_exact_at: frames.output.scene_submission(scope).map(|scene| scene.at),
+        })
+    }
+}
+
+struct ProjectionReceipt {
+    shared: Weak<Shared>,
+    submission: ProjectionSubmission,
+    shown: bool,
+}
+
+impl Drop for ProjectionReceipt {
+    fn drop(&mut self) {
+        let Some(shared) = self.shared.upgrade() else {
+            return;
+        };
+        {
+            let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            if shared.camera.snapshot_scope() != Some(self.submission.request.scope) {
+                return;
+            }
+            frames
+                .output
+                .note_projection_result(self.submission, self.shown);
+        }
+        shared.camera.wake();
     }
 }
 
@@ -179,7 +407,7 @@ impl Drop for DrawableClaim {
 pub(super) struct CameraPresenter {
     shared: Arc<Shared>,
     ordinal: u64,
-    active_frame: Option<SnapshotScope>,
+    active_frame: Option<(SnapshotScope, u64)>,
 }
 
 impl CameraPresenter {
@@ -222,7 +450,11 @@ impl CameraPresenter {
             .enabled
             .load(Ordering::Acquire)
             .then(|| self.shared.camera.snapshot_scope())
-            .flatten();
+            .flatten()
+            .map(|scope| {
+                self.ordinal += 1;
+                (scope, self.ordinal)
+            });
     }
 
     pub(super) fn set_observer(&self, observer: CameraDisplayObserver) {
@@ -264,7 +496,7 @@ impl CameraPresenter {
         source: &ProtocolObject<dyn MTLTexture>,
         (view, background, fixed_chrome): (Viewport, BackgroundState, bool),
     ) {
-        let Some(scope) = self.active_frame else {
+        let Some((scope, ordinal)) = self.active_frame else {
             return;
         };
         if self.shared.camera.snapshot_scope() != Some(scope) {
@@ -279,8 +511,11 @@ impl CameraPresenter {
         if !encode_copy(&command, source, &texture.0) {
             return;
         }
-        self.ordinal += 1;
-        let (ordinal, pose) = (self.ordinal, CameraPose::from_viewport(view));
+        let snapshot = SceneSnapshot {
+            scope,
+            ordinal,
+            pose: CameraPose::from_viewport(view),
+        };
         let shared = Arc::clone(&self.shared);
         let on_complete = block2::RcBlock::new(
             move |command: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
@@ -290,16 +525,13 @@ impl CameraPresenter {
                 {
                     return;
                 }
-                let mut ready = shared.ready.lock().unwrap_or_else(|e| e.into_inner());
-                if ready.as_ref().is_none_or(|frame| frame.ordinal < ordinal) {
-                    *ready = Some(Arc::new(ReadyFrame {
-                        texture: Arc::clone(&texture),
-                        scope,
-                        pose,
-                        background,
-                        fixed_chrome,
-                        ordinal,
-                    }));
+                let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+                if frames.note_snapshot(ReadyFrame {
+                    texture: Arc::clone(&texture),
+                    snapshot,
+                    background,
+                    fixed_chrome,
+                }) {
                     shared.camera.wake();
                 }
             },
@@ -310,18 +542,25 @@ impl CameraPresenter {
     }
 
     pub(super) fn note_scene_submission(&self, viewport: Viewport) {
-        let Some(scope) = self.active_frame else {
+        let Some((scope, ordinal)) = self.active_frame else {
             return;
         };
-        *self
-            .shared
-            .scene_submission
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(SceneSubmission {
+        if self.shared.camera.snapshot_scope() != Some(scope) {
+            return;
+        }
+        let mut frames = self.shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+        frames.output.note_scene_submission(SceneSnapshot {
             scope,
+            ordinal,
             pose: CameraPose::from_viewport(viewport),
-            at: Instant::now(),
         });
+        if frames
+            .ready
+            .as_ref()
+            .is_some_and(|frame| frame.snapshot.ordinal < ordinal)
+        {
+            frames.ready = None;
+        }
         self.shared.camera.wake();
     }
 }
@@ -373,7 +612,7 @@ impl Presentation {
         shared: &Arc<Shared>,
         scope: SnapshotScope,
         observer: Option<PresentedFrameCallback>,
-    ) -> Option<u64> {
+    ) -> Option<()> {
         // SAFETY: the presenter only acquires drawables. The shared claim
         // serializes this with the scene renderer's drawable operations.
         let layer = unsafe { self.layer.as_raw_unchecked() };
@@ -383,13 +622,15 @@ impl Presentation {
         }
         // Core Animation can wait for a drawable. Use the pose at acquisition,
         // including a cancellation or a resize that arrived during that wait.
-        let frame = shared.ready_frame(scope)?;
-        let (revision, pose, projection) = shared.camera.projection_for(scope, frame.pose)?;
-        if !compatible_camera_projection(frame.pose, pose, frame.fixed_chrome)
-            || shared.scene_submission(scope).is_some_and(|exact| pose == exact.pose)
-        {
+        let request = ProjectionRequest::latest(&shared.camera)?;
+        if request.scope != scope {
             return None;
         }
+        let CameraProjection {
+            source: frame,
+            transform: projection,
+            ..
+        } = shared.project(request)?;
         let target = drawable.texture();
         if target.width() != frame.texture.0.width() || target.height() != frame.texture.0.height()
         {
@@ -408,7 +649,7 @@ impl Presentation {
             let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
             [channel(16), channel(8), channel(0), 1.]
         };
-        let grid = camera_grid(&frame.background, &pose.viewport());
+        let grid = camera_grid(&frame.background, &request.pose.viewport());
         let uniform = [
             [scale, x, y, 0.],
             rgba(frame.background.bg_color),
@@ -430,24 +671,43 @@ impl Presentation {
             encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
         }
         encoder.endEncoding();
-        if shared.camera.latest().map(|(owner, revision, _)| (owner, revision))
-            != Some((frame.scope, revision))
-        {
+        if ProjectionRequest::latest(&shared.camera) != Some(request) {
             return None;
         }
+        let snapshot_ordinal = frame.snapshot.ordinal;
         let retain_frame =
             block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
                 // The ring cannot recycle this sampled input before GPU completion.
                 let _retained = &frame;
             });
         unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
-        present_observed(&command, drawable, observer);
-        Some(revision)
+        let submission = shared
+            .frames
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .output
+            .note_projection_submission(request, snapshot_ordinal);
+        let mut receipt = ProjectionReceipt {
+            shared: Arc::downgrade(shared),
+            submission,
+            shown: false,
+        };
+        present_observed(
+            &command,
+            drawable,
+            Some(Box::new(move |time| {
+                receipt.shown = true;
+                drop(receipt);
+                if let Some(observer) = observer {
+                    observer(time);
+                }
+            })),
+        );
+        Some(())
     }
 }
 
 fn run(shared: Arc<Shared>, presentation: &Presentation) {
-    let mut last_input = None;
     let mut pending = None;
     let device = presentation.queue.device();
     while !shared.stopped.load(Ordering::Acquire) {
@@ -460,41 +720,25 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
                     .prepare(&device);
             });
         } else {
-            shared
-                .ready
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take();
+            *shared.frames.lock().unwrap_or_else(|e| e.into_inner()) = PublishedFrames::default();
             *shared.snapshots.lock().unwrap_or_else(|e| e.into_inner()) = SnapshotPool::default();
         }
-        let Some((scope, sequence, pose)) = shared.camera.latest() else {
-            thread::park();
-            continue;
-        };
-        let input = (scope, sequence);
-        if last_input == Some(input) {
-            thread::park();
-            continue;
-        }
-        let Some(frame) = shared.ready_frame(scope) else {
+        let Some(request) = ProjectionRequest::latest(&shared.camera) else {
             pending = None;
             thread::park();
             continue;
         };
-        let scene = shared.scene_submission(scope);
-        if scene.is_some_and(|exact| exact.pose == pose)
-            || pose.projection_from(frame.pose).is_none()
-            || !compatible_camera_projection(frame.pose, pose, frame.fixed_chrome)
-        {
-            last_input = Some(input);
+        let Some(projection) = shared.project(request) else {
             pending = None;
+            thread::park();
             continue;
-        }
-        drop(frame);
+        };
+        let last_exact_at = projection.last_exact_at;
+        drop(projection);
         let offered = *pending.get_or_insert_with(Instant::now);
         let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
-        if let Some(scene) = scene {
-            deadline = deadline.max(scene.at + FRESH_FRAME_HEAD_START);
+        if let Some(last_exact_at) = last_exact_at {
+            deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
         }
         if let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
             thread::park_timeout(remaining);
@@ -523,13 +767,10 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
             },
             None => observer,
         };
-        let presented = autoreleasepool(|_| presentation.present(&shared, scope, observer));
+        let presented = autoreleasepool(|_| presentation.present(&shared, request.scope, observer));
         drop(claim);
         match presented {
-            Some(revision) => {
-                last_input = Some((scope, revision));
-                pending = None;
-            }
+            Some(()) => pending = None,
             None => thread::park_timeout(FRESH_FRAME_HEAD_START),
         }
     }
@@ -538,6 +779,202 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skips_snapshots_older_than_the_last_exact_submission() {
+        let scope = ((1, 21), 0);
+        let pose = |x| CameraPose::new([x, 0., 1., 600., 800., 2.]).unwrap();
+        let mut output = OutputHistory::default();
+        output.note_scene_submission(SceneSnapshot {
+            scope,
+            ordinal: 2,
+            pose: pose(20.),
+        });
+        let snapshot = |ordinal| SceneSnapshot {
+            scope,
+            ordinal,
+            pose: pose(0.),
+        };
+        let next = ProjectionRequest {
+            scope,
+            revision: 1,
+            pose: pose(10.),
+        };
+
+        // Frame 2 can present exactly even when its snapshot slot was unavailable.
+        assert_eq!(output.projection(snapshot(1), next, false), None);
+        assert!(output.projection(snapshot(2), next, false).is_some());
+        assert!(output.projection(snapshot(3), next, false).is_some());
+    }
+
+    #[test]
+    fn returns_to_an_identity_pose_after_projecting_away() {
+        let scope = ((1, 21), 0);
+        let pose = |x| CameraPose::new([x, 0., 1., 600., 800., 2.]).unwrap();
+        let exact = SceneSnapshot {
+            scope,
+            ordinal: 1,
+            pose: pose(0.),
+        };
+        let mut output = OutputHistory::default();
+        let request = |revision, x| ProjectionRequest {
+            scope,
+            revision,
+            pose: pose(x),
+        };
+        output.note_scene_submission(exact);
+        assert_eq!(output.projection(exact, request(1, 0.), false), None);
+        assert!(output.projection(exact, request(2, 20.), false).is_some());
+
+        let away = output.note_projection_submission(request(2, 20.), exact.ordinal);
+        output.note_projection_result(away, true);
+        assert_eq!(
+            output.projection(exact, request(3, 0.), false),
+            Some([1., 0., 0.])
+        );
+        output.note_projection_submission(request(3, 0.), exact.ordinal);
+        assert_eq!(output.projection(exact, request(3, 0.), false), None);
+    }
+
+    #[test]
+    fn skipped_projection_retries_once_per_request_and_snapshot() {
+        let scope = ((1, 21), 0);
+        let request = |revision, x| ProjectionRequest {
+            scope,
+            revision,
+            pose: CameraPose::new([x, 0., 1., 600., 800., 2.]).unwrap(),
+        };
+        let exact = SceneSnapshot {
+            scope,
+            ordinal: 1,
+            pose: request(1, 0.).pose,
+        };
+        let mut output = OutputHistory::default();
+        output.note_scene_submission(exact);
+        let away = request(2, 20.);
+        let confirmed = output.note_projection_submission(away, exact.ordinal);
+        output.note_projection_result(confirmed, true);
+
+        let back = request(3, 0.);
+        let first = output.note_projection_submission(back, exact.ordinal);
+        assert_eq!(output.projection(exact, back, false), None);
+        output.note_projection_result(first, false);
+        assert_eq!(output.projection(exact, back, false), Some([1., 0., 0.]));
+
+        let retry = output.note_projection_submission(back, exact.ordinal);
+        output.note_projection_result(retry, false);
+        assert_eq!(output.projection(exact, back, false), None);
+        assert_eq!(
+            output.projection(exact, request(4, 0.), false),
+            Some([1., 0., 0.])
+        );
+        let fresh = SceneSnapshot {
+            ordinal: 2,
+            ..exact
+        };
+        assert_eq!(output.projection(fresh, back, false), Some([1., 0., 0.]));
+        let first_for_fresh = output.note_projection_submission(back, fresh.ordinal);
+        output.note_projection_result(first_for_fresh, false);
+        assert_eq!(output.projection(fresh, back, false), Some([1., 0., 0.]));
+    }
+
+    #[test]
+    fn a_retired_scope_cannot_resolve_a_reused_output_ordinal() {
+        let old_scope = ((1, 21), 0);
+        let scope = ((1, 22), 0);
+        let pose = |x| CameraPose::new([x, 0., 1., 600., 800., 2.]).unwrap();
+        let request = ProjectionRequest {
+            scope,
+            revision: 1,
+            pose: pose(20.),
+        };
+        let snapshot = SceneSnapshot {
+            scope,
+            ordinal: 2,
+            pose: pose(0.),
+        };
+        let mut output = OutputHistory::default();
+        let old = output.note_projection_submission(
+            ProjectionRequest {
+                scope: old_scope,
+                ..request
+            },
+            1,
+        );
+        let mut output = OutputHistory::default();
+        let pending = output.note_projection_submission(request, snapshot.ordinal);
+        assert_eq!(old.output.ordinal, pending.output.ordinal);
+
+        output.note_projection_result(old, false);
+        assert_eq!(output.projection(snapshot, request, false), None);
+        output.note_projection_result(pending, false);
+        assert!(output.projection(snapshot, request, false).is_some());
+    }
+
+    #[test]
+    fn exact_frame_without_snapshot_retires_the_previous_metal_source() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(Some((1, 21)));
+            shared.enabled.store(true, Ordering::Release);
+            let mut camera = CameraPresenter {
+                shared: Arc::clone(&shared),
+                ordinal: 0,
+                active_frame: None,
+            };
+            let scope = shared.camera.snapshot_scope().unwrap();
+            let texture = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            }
+            .allocate(&device)
+            .expect("allocate a tiny test texture");
+            let pose = |x| CameraPose::new([x, 0., 1., 16., 16., 1.]).unwrap();
+            let request = |revision, x| ProjectionRequest {
+                scope,
+                revision,
+                pose: pose(x),
+            };
+            let snapshot = |ordinal, pose| ReadyFrame {
+                texture: Arc::clone(&texture),
+                snapshot: SceneSnapshot {
+                    scope,
+                    ordinal,
+                    pose,
+                },
+                background: BackgroundState {
+                    bg_color: 0xffffff,
+                    dot_color: 0,
+                    pattern: Default::default(),
+                },
+                fixed_chrome: false,
+            };
+            let note_snapshot = |ordinal, pose| {
+                shared
+                    .frames
+                    .lock()
+                    .unwrap()
+                    .note_snapshot(snapshot(ordinal, pose))
+            };
+
+            camera.begin_frame();
+            assert!(note_snapshot(1, pose(0.)));
+            camera.note_scene_submission(pose(0.).viewport());
+            camera.begin_frame();
+            assert!(shared.project(request(1, 5.)).is_some());
+
+            // The new exact frame need not get a slot in the snapshot ring.
+            camera.note_scene_submission(pose(10.).viewport());
+            assert!(shared.project(request(2, 15.)).is_none());
+            assert!(!note_snapshot(1, pose(0.)));
+            assert!(note_snapshot(2, pose(10.)));
+            assert!(shared.project(request(2, 15.)).is_some());
+        });
+    }
 
     #[test]
     fn camera_background_shader_compiles_in_metal() {

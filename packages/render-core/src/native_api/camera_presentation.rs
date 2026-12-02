@@ -240,7 +240,8 @@ impl CameraPresentation {
         Some((state.snapshot_scope()?, state.revision, state.pose?))
     }
 
-    pub(crate) fn projection_for(
+    #[cfg(test)]
+    fn projection_for(
         &self,
         scope: SnapshotScope,
         source: CameraPose,
