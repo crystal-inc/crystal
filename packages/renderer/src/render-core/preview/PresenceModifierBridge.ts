@@ -75,6 +75,11 @@ import {
   type CommittedWorldTransform,
 } from '../../core/effectiveTransform';
 import { cornersToTuple, expandCornerValue } from '@repo/shared';
+import {
+  invertAffine,
+  mapAffinePoint,
+  type Affine2D,
+} from '@repo/engine/geometry';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 
 /**
@@ -106,6 +111,13 @@ export type BaseWorldTransformResolver = (
 export interface ParentOffset {
   x: number;
   y: number;
+  /**
+   * The parent's complete world affine. A drag converts its world target into
+   * the parent's axes through this inverse; without it the parent is taken to
+   * be a pure translation by `x`/`y`. Subtracting the offset alone is wrong
+   * under a turned, skewed or mirrored parent: the delta stays in world axes.
+   */
+  worldAffine?: Affine2D;
 }
 
 /**
@@ -523,13 +535,24 @@ function resolveOne(
       const base = baseLocalBox(nodeId);
       if (!base) return null;
       // A transform override's x/y are WORLD; the modifier wants a LOCAL delta off
-      // the mirrored position. Convert: effective-parent-local target = world −
-      // bodyParentOffset, delta = that − base. No transform x/y → no translation.
+      // the mirrored position, along the effective parent's axes. No transform
+      // x/y → no translation.
       const t = override.transform;
+      if (t?.x === undefined && t?.y === undefined)
+        return { kind: 'modifier', internedId, tx: 0, ty: 0 };
       const off = bodyParentOffset(nodeId);
-      const tx = t?.x === undefined ? 0 : t.x - off.x - base.x;
-      const ty = t?.y === undefined ? 0 : t.y - off.y - base.y;
-      return { kind: 'modifier', internedId, tx, ty };
+      const local = off.worldAffine
+        ? worldTargetUnderParent(off.worldAffine, base, t)
+        : {
+            x: t.x === undefined ? base.x : t.x - off.x,
+            y: t.y === undefined ? base.y : t.y - off.y,
+          };
+      return {
+        kind: 'modifier',
+        internedId,
+        tx: local.x - base.x,
+        ty: local.y - base.y,
+      };
     }
 
     case 'creation':
@@ -657,4 +680,36 @@ function sameCall(a: ResolvedCall, b: ResolvedCall): boolean {
         a.r3 === b.r3
       );
   }
+}
+
+/**
+ * The local top-left, under a parent placed by `parentWorld`, of a box whose
+ * WORLD top-left is the drag target. Mapped through the box CENTRE, the same
+ * convention `getWorldTransform` and `parentPlacement` use, so the preview
+ * lands exactly where the commit will write it. An axis the override leaves out
+ * keeps the box's current world value. A singular parent has no local space to
+ * map into, so the box stays put.
+ */
+function worldTargetUnderParent(
+  parentWorld: Affine2D,
+  base: BaseLocalBox,
+  target: { readonly x?: number; readonly y?: number },
+): { x: number; y: number } {
+  const halfW = base.width / 2;
+  const halfH = base.height / 2;
+  let inverse: Affine2D;
+  try {
+    inverse = invertAffine(parentWorld);
+  } catch {
+    return { x: base.x, y: base.y };
+  }
+  const current = mapAffinePoint(parentWorld, {
+    x: base.x + halfW,
+    y: base.y + halfH,
+  });
+  const centre = mapAffinePoint(inverse, {
+    x: target.x === undefined ? current.x : target.x + halfW,
+    y: target.y === undefined ? current.y : target.y + halfH,
+  });
+  return { x: centre.x - halfW, y: centre.y - halfH };
 }

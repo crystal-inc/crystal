@@ -1,5 +1,6 @@
-import { getParentWorldOffset } from '@repo/engine/geometry';
+import { getParentWorldOffset, nodeWorldAffine } from '@repo/engine/geometry';
 import type { SceneGraphLike, LocalScene } from '@repo/engine/scene';
+import type { ParentOffset } from './PresenceModifierBridge';
 
 /**
  * The world offset of the parent render-core's MIRROR draws node `id` under.
@@ -24,8 +25,13 @@ export function effectiveBodyParentOffset(
   graph: SceneGraphLike,
   localScene: LocalScene,
   id: string,
-): { x: number; y: number } {
+): ParentOffset {
   const parentId = localScene.getEffectiveParentId(id);
   if (parentId === undefined) return { x: 0, y: 0 };
-  return getParentWorldOffset(graph, parentId);
+  const offset = getParentWorldOffset(graph, parentId);
+  // A turned, skewed or mirrored parent needs its full affine: the offset
+  // alone would leave the drag delta in world axes (see `ParentOffset`).
+  return parentId === null || !graph.getNode(parentId)
+    ? offset
+    : { ...offset, worldAffine: nodeWorldAffine(graph, parentId) };
 }
