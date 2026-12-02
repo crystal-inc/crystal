@@ -879,6 +879,43 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     }
   });
 
+  it('uses the current insertion slot when a destination child changes before release', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 30, width: 40, height: 40 },
+      }),
+      id: 'external',
+    });
+    const session = startSession(s, 'external', { x: 520, y: 50 });
+    session.sample(at(130, 50));
+    expect(readAutoLayoutInsertion(s.context)?.flowSlot).toBe(1);
+
+    s.graph.updateComponent('c1', 'transform', { width: 300 });
+    await session.finish();
+    expect(s.graph.getChildIds('al')).toEqual(['external', 'c1', 'c2', 'c3']);
+  });
+
+  it('refuses release when the marked Auto Layout becomes locked', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 30, width: 40, height: 40 },
+      }),
+      id: 'external',
+    });
+    const session = startSession(s, 'external', { x: 520, y: 50 });
+    session.sample(at(130, 50));
+    expect(readAutoLayoutInsertion(s.context)?.parentId).toBe('al');
+
+    s.graph.updateComponent('al', 'appearance', { locked: true });
+    await expect(session.finish()).resolves.toEqual({
+      kind: 'failed',
+      reason: 'illegal-destination',
+    });
+    expect(s.rec.commits).toHaveLength(0);
+  });
+
   it.each<{
     layout: 'ordinary' | 'vertical' | 'horizontal';
     width: number;
@@ -1454,6 +1491,50 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
   afterEach(() => {
     vi.useRealTimers();
     setInteractionCostRecording(false);
+  });
+
+  it.each([false, true])(
+    'falls back to the containing frame if its child shrinks before release (dwelled=%s)',
+    async (dwelled) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 25, y: 25, width: 140, height: 140 },
+          }),
+          id: 'nested',
+        },
+        'f1',
+      );
+      const session = startSession(s, 'r1', { x: 50, y: 50 });
+      session.sample(at(475, 75));
+      if (dwelled) vi.advanceTimersByTime(50);
+      expect(s.localScene.getEffectiveParentId('r1')).toBe(
+        dwelled ? 'nested' : null,
+      );
+
+      s.graph.updateComponent('nested', 'transform', { width: 75 });
+      await session.finish();
+      expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+    },
+  );
+
+  it('does not briefly enter an outdated frame when dwell expires', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(475, 75));
+    s.graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 450, y: 0, width: 300, height: 300 },
+      }),
+      id: 'front',
+    });
+
+    vi.advanceTimersByTime(50);
+    expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
+    vi.advanceTimersByTime(50);
+    expect(s.localScene.getEffectiveParentId('r1')).toBe('front');
+    session.cancel('pointer-cancel');
   });
 
   it('keeps a frame label on its live top edge when dragging it out after nesting', async () => {

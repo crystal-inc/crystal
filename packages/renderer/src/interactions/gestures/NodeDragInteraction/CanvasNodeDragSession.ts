@@ -225,6 +225,9 @@ interface DragActive {
   pendingParents: Map<string, string>;
   /** A different Auto Layout displays this slot before any entry is made. */
   pendingAutoLayout: AutoLayoutInsertionPreview | null;
+  /** Scene revisions after publishing the last pointer sample, including its own preview writes. */
+  targetGraphVersion: number;
+  targetOverlayRevision: number;
   /** Carried roots lifted to the front, with their opacity before the preview. */
   arrivalOpacity: Map<string, number>;
   /** Last reorder intent recorded inside an auto-layout parent, if any. */
@@ -360,15 +363,31 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     };
   }
 
-  /** Dwell expiry and release-before-expiry share one preview-only reparent. */
+  /** Dwelling enters only the frame still under the pointer. */
   private enterPreviewParent(frameId: string): void {
     const active = this.active;
-    if (!active) return;
+    const sample = active?.lastSample;
+    if (!active || !sample) return;
+    if (this.dropDecisionIsStale(active)) {
+      this.previewSample(sample);
+      // Changing destinations starts a new dwell, rather than entering the old one.
+      if (this.dwell.pending !== frameId) return;
+      this.dwell.cancel();
+    }
+    const entered = this.applyPendingParent(active, frameId);
+    // Re-apply with the held keys so an Auto Layout parent places the node.
+    this.previewSample(sample);
+    if (entered) this.dropHighlight.set(frameId);
+  }
+
+  /** Apply one ordinary parenting decision. Release does not create another dwell. */
+  private applyPendingParent(active: DragActive, frameId: string): boolean {
     const graph = this.effectiveGraph();
     const parent = graph.getNode(frameId);
     const force = active.lastSample?.modifiers.primary === true;
     const fits =
       parent && (force || this.fitsOrdinaryDragTarget(graph, parent));
+    let entered = false;
     this.structureOverlay().batch(() => {
       for (const [id, parentId] of active.pendingParents) {
         const child = graph.getNode(id);
@@ -383,26 +402,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           canAcceptChildInGraph(graph, parent, child)
         ) {
           this.setRootPreviewParent(id, parentId);
+          entered = true;
         }
       }
     });
     active.pendingParents.clear();
-    // Re-apply with the held keys so an Auto Layout parent places the node.
-    const sample = active.lastSample;
-    if (
-      !sample ||
-      measureDevWork(
-        'drag.sample',
-        () => this.applySample(sample),
-        () => this.timingDetails(),
-      )
-    )
-      measureDevWork(
-        'drag.publish-preview',
-        () => this.publishPreview(),
-        () => this.timingDetails(),
-      );
-    this.dropHighlight.set(frameId);
+    return entered;
   }
 
   /** Put the arrivals in the marked slot only once the pointer is released. */
@@ -466,19 +471,38 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const wanted: DragMode = sample.modifiers.duplicate ? 'Duplicate' : 'Move';
     // A switch applies this sample itself (or aborts the gesture on failure).
     if (this.switchMode(wanted, sample)) return;
+    this.previewSample(sample);
+  }
 
+  private previewSample(sample: DragSample): void {
+    const active = this.active;
     if (
+      active &&
       measureDevWork(
         'drag.sample',
         () => this.applySample(sample),
         () => this.timingDetails(),
       )
-    )
+    ) {
       measureDevWork(
         'drag.publish-preview',
         () => this.publishPreview(),
         () => this.timingDetails(),
       );
+      active.targetGraphVersion = this.context.state.getGraph().getVersion();
+      active.targetOverlayRevision = this.context.localScene.getRevision();
+    }
+  }
+
+  private dropDecisionIsStale(active: DragActive): boolean {
+    const state = this.context.state;
+    const graph = state.getGraph();
+    return (
+      graph === this.beginGraph &&
+      state.getActivePageId() === this.beginPageId &&
+      (active.targetGraphVersion !== graph.getVersion() ||
+        active.targetOverlayRevision !== this.context.localScene.getRevision())
+    );
   }
 
   finish(): Promise<NodeDragOutcome> {
@@ -543,9 +567,35 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         return { kind: 'click' };
       }
 
-      // A pending dwell fires on release, so dropping inside a frame still enters it.
+      // The gesture may have outlived its hit or slot. Resolve the last pointer
+      // sample before consuming either decision against the new scene.
+      const sample = active.lastSample;
+      if (sample && this.dropDecisionIsStale(active)) {
+        // Preserve the atomic refusal when an already accepted destination
+        // becomes illegal. A valid frame whose geometry changed can be retargeted.
+        const effectiveGraph = this.effectiveGraph();
+        const previousTargets = new Map<string, string | null>();
+        for (const id of active.reparentedIds) {
+          const node = effectiveGraph.getNode(id);
+          if (node) previousTargets.set(id, node.parentId);
+        }
+        if (active.pendingAutoLayout)
+          for (const [id, parentId] of active.pendingParents)
+            previousTargets.set(id, parentId);
+        const autoLayout = active.pendingAutoLayout;
+        const invariant =
+          autoLayout &&
+          !canInsertAutoLayoutChild(effectiveGraph, autoLayout.parentId)
+            ? 'illegal-destination'
+            : this.preflight(previousTargets, effectiveGraph);
+        if (invariant !== null) {
+          state.tryReleaseLock(active.nodeId);
+          return { kind: 'failed', reason: invariant };
+        }
+        this.applySample(sample);
+      }
       const flushedFrame = this.dwell.flush();
-      if (flushedFrame !== null) this.enterPreviewParent(flushedFrame);
+      if (flushedFrame !== null) this.applyPendingParent(active, flushedFrame);
       if (
         active.pendingAutoLayout &&
         !this.placePendingAutoLayout(active, active.pendingAutoLayout)
@@ -608,7 +658,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       }
 
       // Preflight outside the atomic so a refused gesture leaves no history entry.
-      const invariant = this.preflight(plan, effectiveGraph);
+      const invariant = this.preflight(plan.parentTargets, effectiveGraph);
       if (invariant !== null) {
         state.tryReleaseLock(nodeId);
         measureDevWork(
@@ -680,15 +730,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    * ghost copy's descendants reach the relational validators.
    */
   private preflight(
-    plan: DragPlacementPlan,
+    parentTargets: ReadonlyMap<string, string | null>,
     effectiveGraph: SceneGraphLike,
   ): DragFailureReason | null {
     const state = this.context.state;
     const graph = state.getGraph();
     if (graph !== this.beginGraph) return 'graph-changed';
     if (state.getActivePageId() !== this.beginPageId) return 'page-changed';
-    if (plan.mode !== 'Duplicate') {
-      for (const [id, parentId] of plan.parentTargets) {
+    if (!this.duplicateVisible) {
+      for (const [id, parentId] of parentTargets) {
         if (
           parentId === null ||
           parentId === this.active?.originalParents.get(id)
@@ -711,10 +761,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     for (const { sourceId } of frame.forest.roots) {
       if (!graph.getNode(sourceId)) return 'missing-source';
     }
-    for (const [resultId, placement] of plan.rootPlacements) {
+    for (const [resultId, parentId] of parentTargets) {
       // The page root accepts anything; `canAcceptChild` needs a concrete parent.
-      if (placement.parentId === null) continue;
-      const parent = graph.getNode(placement.parentId);
+      if (parentId === null) continue;
+      const parent = graph.getNode(parentId);
       if (!parent) return 'stale-source';
       const child = frame.overlay.getEffectiveNode(resultId);
       if (!child) return 'stale-source';
@@ -882,18 +932,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       }
     });
     this.dwell.cancel();
-    if (
-      measureDevWork(
-        'drag.sample',
-        () => this.applySample(sample),
-        () => this.timingDetails(),
-      )
-    )
-      measureDevWork(
-        'drag.publish-preview',
-        () => this.publishPreview(),
-        () => this.timingDetails(),
-      );
+    this.previewSample(sample);
     return true;
   }
 
@@ -1672,7 +1711,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   ): boolean {
     if (!isNestedOrdinaryFrame(graph, target)) return true;
     const roots = this.carriedRootIds();
-    if (roots.every((id) => graph.getNode(id)?.parentId === target.id))
+    if (roots.every((id) => this.originalParentOf(id) === target.id))
       return true;
     // Measure the stable source orientation and spacing. A temporary reparent
     // during the gesture is a consequence of this test, so it must not feed it.
@@ -1701,6 +1740,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     return this.duplicateVisible
       ? (this.duplicate?.sourceByResult.get(id) ?? id)
       : id;
+  }
+
+  private originalParentOf(id: string): string | null {
+    return this.duplicateVisible
+      ? (this.duplicate?.defaultParentByResult.get(id) ?? null)
+      : (this.active?.originalParents.get(id) ?? null);
   }
 
   /**
@@ -1892,9 +1937,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.placementScope.clear();
     const active = this.active;
     if (!active) return;
-    const original = this.duplicateVisible
-      ? (this.duplicate?.defaultParentByResult.get(id) ?? null)
-      : (active.originalParents.get(id) ?? null);
+    const original = this.originalParentOf(id);
     if (parentId === original) {
       // Ghosts own their parent directly; releasing a claim only restores real nodes.
       if (this.duplicateVisible)
@@ -2010,6 +2053,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       ),
       pendingParents: new Map(),
       pendingAutoLayout: null,
+      targetGraphVersion: -1,
+      targetOverlayRevision: -1,
       arrivalOpacity: new Map(),
       reorderIntent: null,
       siblingReflow: new Map(),
