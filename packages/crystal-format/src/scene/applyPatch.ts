@@ -15,6 +15,8 @@ import {
   AtomicError,
   captureValueSourceResolutions,
   reconcileValueSources,
+  reconcileValueSourcesInSlices,
+  type ValueSourceInvalidation,
   type ValueSourceResolutionSnapshot,
 } from '@repo/workspace';
 import { writeInSlices, type SliceWriter, type WriteSlices } from '@repo/workspace/operations';
@@ -749,7 +751,7 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
         : null;
       writer.prepareTokenSetRenames(patch);
     };
-    const finish = () => {
+    const finish = (): ValueSourceInvalidation | null => {
       // A local theme or reparent changes the context inherited by the subtree, not only its owner.
       // Resolve those consumers through the same canonical source pipeline as UI edits.
       for (const rootId of writer.tokenScopeRoots) {
@@ -766,18 +768,14 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
       }
       refreshSourceIndex();
       // Resolve the union once: an authored slot can also be affected by its Token or Theme.
-      if (writer.tokenEnvironmentChanged) {
-        reconcileValueSources(workspace, { kind: 'environment' });
-      } else {
-        const consumers = sourceNodes.flatMap(({ pageId, nodeId }) =>
-          workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId));
-        if (writer.tokenContextChanged && before !== null)
-          reconcileValueSources(workspace, { kind: 'context', before, consumers });
-        else if (writer.changedTokenPaths.size)
-          reconcileValueSources(workspace, { kind: 'paths', paths: writer.changedTokenPaths, consumers });
-        else if (consumers.length)
-          reconcileValueSources(workspace, { kind: 'consumers', consumers });
-      }
+      if (writer.tokenEnvironmentChanged) return { kind: 'environment' };
+      const consumers = sourceNodes.flatMap(({ pageId, nodeId }) =>
+        workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId));
+      if (writer.tokenContextChanged && before !== null)
+        return { kind: 'context', before, consumers };
+      if (writer.changedTokenPaths.size)
+        return { kind: 'paths', paths: writer.changedTokenPaths, consumers };
+      return consumers.length ? { kind: 'consumers', consumers } : null;
     };
     const writeSlice = patchSliceWriter(writer, patch);
     const { slices } = options;
@@ -789,12 +787,14 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
             await writeInSlices(slices, writeSlice);
             // Resolving what the patch wrote takes a turn of its own.
             await slices.yield();
-            finish();
+            const invalidation = finish();
+            if (invalidation) await reconcileValueSourcesInSlices(workspace, invalidation, slices);
           }
         : () => {
             begin();
             writeSlice(() => true);
-            finish();
+            const invalidation = finish();
+            if (invalidation) reconcileValueSources(workspace, invalidation);
           },
     );
   } catch (error) {

@@ -182,3 +182,58 @@ it.each(['yjs', 'compact'] as const)('updates a range colour after a prefix inse
   await doc.atomic('Insert prefix', () => graph.editTextBody('copy', body => body.replaceContent(before)));
   expect((await applyPatch(doc, [{ op: 'token', action: 'set', setId: 'colors', token: { path: 'color.accent', type: 'color', value: { type: 'color', source: '#0000FF' } } }], { label: 'Update range colour' })).rejected).toEqual([]);
 });
+
+it('yields between token binding writes and restores the whole patch in one undo', async () => {
+  const ids = ['one', 'two', 'three', 'four'];
+  await seed(
+    '<Tokens id="base" name="Base">space.base: spacing = "8"</Tokens>',
+    ids.map((id) => card(id, 'space.base')).join(''),
+  );
+
+  const seen: number[] = [];
+  const result = await applyPatch(doc, [token('base', '24')], {
+    label: 'Sliced spacing',
+    slices: {
+      budgetMs: 0,
+      async yield() {
+        seen.push(ids.filter((id) => gap(id) === 24).length);
+      },
+    },
+  });
+
+  expect(result.rejected).toEqual([]);
+  expect(seen).toContain(1);
+  expect(ids.map(gap)).toEqual([24, 24, 24, 24]);
+  expect(doc.undo.peekUndoLabel()).toBe('Sliced spacing');
+  doc.undo.undo();
+  expect(ids.map(gap)).toEqual([8, 8, 8, 8]);
+  doc.undo.redo();
+  expect(ids.map(gap)).toEqual([24, 24, 24, 24]);
+});
+
+it('rolls back the token and already resolved bindings if a later slice is cancelled', async () => {
+  const ids = ['one', 'two', 'three'];
+  await seed(
+    '<Tokens id="base" name="Base">space.base: spacing = "8"</Tokens>',
+    ids.map((id) => card(id, 'space.base')).join(''),
+  );
+  const before = fromWorkspace(doc);
+  let interrupted = false;
+
+  await expect(applyPatch(doc, [token('base', '24')], {
+    label: 'Interrupted spacing',
+    slices: {
+      budgetMs: 0,
+      async yield() {
+        if (ids.some((id) => gap(id) === 24)) {
+          interrupted = true;
+          throw new DOMException('Cancelled', 'AbortError');
+        }
+      },
+    },
+  })).rejects.toThrow();
+
+  expect(interrupted).toBe(true);
+  expect(fromWorkspace(doc)).toEqual(before);
+  expect(doc.undo.peekUndoLabel()).toBe('Seed');
+});

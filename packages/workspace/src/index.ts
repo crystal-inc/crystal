@@ -260,6 +260,7 @@ export {
   captureValueSourceResolutions,
   propagateChangedValueSources,
   reconcileValueSources,
+  reconcileValueSourcesInSlices,
   type ValueSourceInvalidation,
   setPropertySource,
   setPropertySources,

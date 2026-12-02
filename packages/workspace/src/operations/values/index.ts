@@ -38,4 +38,4 @@ export {
   type ValueSourcePreviewOptions,
 } from './planValueSourcePreviews';
 
-export { reconcileValueSources, type ValueSourceInvalidation } from './reconcileValueSources';
+export { reconcileValueSources, reconcileValueSourcesInSlices, type ValueSourceInvalidation } from './reconcileValueSources';

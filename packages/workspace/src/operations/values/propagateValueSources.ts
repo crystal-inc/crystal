@@ -43,6 +43,7 @@ import {
   type ConsumerAddress,
 } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
+import { writeInSlices, type SliceWriter, type WriteSlices } from '../writeInSlices';
 import { setPropertySource } from './setPropertySource';
 import {
   getNodeAwareResolutionSnapshot,
@@ -109,40 +110,82 @@ export function propagateConsumerValueSources(
   consumers: readonly ConsumerAddress[],
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  const { tokenStore } = doc;
-  const propertySourceResults: PropertySourceResult[] = [];
+  const work = prepareConsumerPropagation(doc, mutation, consumers, options);
+  work.writeSlice(() => true);
+  return work.results;
+}
+
+/** Resolve complete bindings in batches while keeping the caller's atomic action open. */
+export async function propagateConsumerValueSourcesInSlices(
+  doc: ValueSourceWorkspace,
+  mutation: WorkspaceMutationContext,
+  consumers: readonly ConsumerAddress[],
+  slices: WriteSlices,
+): Promise<readonly PropertySourceResult[]> {
+  const work = prepareConsumerPropagation(doc, mutation, consumers, {});
+  await writeInSlices(slices, work.writeSlice);
+  return work.results;
+}
+
+function prepareConsumerPropagation(
+  doc: ValueSourceWorkspace,
+  mutation: WorkspaceMutationContext,
+  consumers: readonly ConsumerAddress[],
+  options: ValueSourcePropagationOptions,
+): { results: PropertySourceResult[]; writeSlice: SliceWriter } {
   const consumersByPage = new Map<string, Map<string, ConsumerAddress>>();
   for (const address of consumers) {
-    const consumers = consumersByPage.get(address.pageId);
+    const page = consumersByPage.get(address.pageId);
     const key = consumerAddressKey(address);
-    if (consumers) consumers.set(key, address);
+    if (page) page.set(key, address);
     else consumersByPage.set(address.pageId, new Map([[key, address]]));
   }
-  for (const [pageId, consumers] of consumersByPage) {
-    if (!doc.getPage(pageId)) continue;
-    const graph = mutation.scene(pageId);
-    const preparedComposites = new Set<string>();
-    const resolvedConsumers: ConsumerAddress[] = [];
-    graph.batchUpdate(() => {
-      for (const address of consumers.values()) {
-        const results = resolveAndWriteConsumer(
-          doc,
-          mutation,
-          tokenStore,
-          graph,
-          address,
-          preparedComposites,
-          options,
-        );
-        propertySourceResults.push(...results);
-        if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
-      }
-    });
-    if (resolvedConsumers.length > 0) {
-      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
+
+  const results: PropertySourceResult[] = [];
+  function* pageWriters(): Generator<SliceWriter, void, void> {
+    for (const [pageId, page] of consumersByPage) {
+      if (!doc.getPage(pageId)) continue;
+      const graph = mutation.scene(pageId);
+      const preparedComposites = new Set<string>();
+      const resolvedConsumers: ConsumerAddress[] = [];
+      const addresses = page.values();
+      let next = addresses.next();
+      yield (more) => {
+        graph.batchUpdate(() => {
+          while (!next.done) {
+            const address = next.value;
+            const resolved = resolveAndWriteConsumer(
+              doc, mutation, doc.tokenStore, graph, address, preparedComposites, options,
+            );
+            results.push(...resolved);
+            if (resolved.some(({ ok }) => ok)) resolvedConsumers.push(address);
+            next = addresses.next();
+            if (!more()) break;
+          }
+        });
+        if (next.done && resolvedConsumers.length > 0) {
+          options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
+        }
+        return !next.done;
+      };
     }
   }
-  return propertySourceResults;
+
+  const pages = pageWriters();
+  let current = pages.next();
+  return {
+    results,
+    writeSlice(more) {
+      while (!current.done) {
+        let hasBudget = true;
+        const remaining = current.value(() => (hasBudget = more()));
+        if (remaining) return true;
+        current = pages.next();
+        if (!hasBudget) break;
+      }
+      return !current.done;
+    },
+  };
 }
 
 /** Capture only the Token dependency state visible at each indexed consumer. */
