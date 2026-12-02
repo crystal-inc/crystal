@@ -16,7 +16,6 @@ import {
   CollaborationServerFrameSchema,
   CollaborationStateSchema,
   MAX_COLLABORATION_STATE_BYTES,
-  type CollaborationState,
   type CollaborationServerFrame,
 } from '@repo/api-contracts';
 
@@ -282,8 +281,10 @@ describe('workspace collaboration ownership and causal projection', () => {
   it('reads the admitted gesture at commit without admitting the envelope again', () => {
     const doc = createWorkspaceCollaboration('doc');
     const view = doc.getView('main');
-    const sent: CollaborationState[] = [];
-    doc.attachTransport((state) => sent.push(state));
+    const sent: ReturnType<typeof doc.getLocalState>[] = [];
+    doc.attachTransport((state) => {
+      if (state) sent.push(state);
+    });
     const parse = vi.spyOn(CollaborationStateSchema, 'safeParse');
     const build = vi.spyOn(view, 'localSnapshot');
     try {
