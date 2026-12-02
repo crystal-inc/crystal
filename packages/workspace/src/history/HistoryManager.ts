@@ -427,8 +427,13 @@ export class HistoryManager {
       let rollbackBaseline: { before: unknown } | null = null;
       if (reservedIndex !== undefined) {
         if (merged !== step) continue;
-        const earlier = this.undoStack.slice(scope.baselineUndoLength, reservedIndex);
-        const before = this.beforeWithoutScope(scope, earlier, key, step.before);
+        const before = this.beforeWithoutScope(
+          scope,
+          scope.baselineUndoLength,
+          reservedIndex,
+          key,
+          step.before,
+        );
         if (historyValuesEqual(before, step.before)) continue;
         rollbackBaseline = { before };
       } else {
@@ -439,9 +444,16 @@ export class HistoryManager {
         }
         if (rebasedBySlice) {
           const index = this.undoStack.lastIndexOf(own);
-          const earlier = this.undoStack.slice(scope.baselineUndoLength, index);
           // Later writes can change the scope's `after` values before rollback.
-          rollbackBaseline = { before: this.beforeWithoutScope(scope, earlier, key, step.before) };
+          rollbackBaseline = {
+            before: this.beforeWithoutScope(
+              scope,
+              scope.baselineUndoLength,
+              index,
+              key,
+              step.before,
+            ),
+          };
         }
       }
       const overAction = (scope.overAction ??= new Map());
@@ -451,14 +463,19 @@ export class HistoryManager {
     }
   }
 
+  /** `before`, unwound through the scope's writes in undo entries [from, to). */
   private beforeWithoutScope(
     scope: HistoryScope,
-    earlier: readonly MutableEntry[],
+    from: number,
+    to: number,
     key: string,
     before: unknown,
   ): unknown {
-    for (let index = earlier.length - 1; index >= 0; index -= 1) {
-      const entry = earlier[index]!;
+    // The bounds `Array#slice` would take, without copying the stack per step.
+    const length = this.undoStack.length;
+    const end = to < 0 ? Math.max(0, length + to) : Math.min(to, length);
+    for (let index = end - 1; index >= from; index -= 1) {
+      const entry = this.undoStack[index]!;
       const at = entry.index.get(key);
       if (at === undefined) continue;
       const previous = entry.steps[at]!;
