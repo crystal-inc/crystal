@@ -40,6 +40,19 @@ impl CameraPose {
         self.0
     }
 
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn viewport(self) -> Viewport {
+        let [tx, ty, scale, surface_w, surface_h, dpr] = self.0;
+        Viewport {
+            tx,
+            ty,
+            scale,
+            dpr,
+            surface_w,
+            surface_h,
+        }
+    }
+
     #[cfg(target_os = "macos")]
     pub(super) fn same_surface(self, other: Self) -> bool {
         self.0[3..] == other.0[3..]

@@ -200,8 +200,29 @@ impl RenderState {
     }
 
     #[cfg(all(feature = "metal", target_os = "macos"))]
-    pub(crate) fn screen_capture_camera(&self) -> (crate::render::Viewport, u32) {
-        (self.viewport, self.background.get().map_or(0, |background| background.bg_color))
+    pub(crate) fn screen_capture_camera(
+        &self,
+    ) -> (crate::render::Viewport, Option<crate::render::BackgroundState>, bool) {
+        let chrome = &self.chrome;
+        let fixed_chrome = self.debug_tiles
+            || (self.lod_flags.show_labels && !chrome.labels.is_empty())
+            || !chrome.selection.is_empty()
+            || !chrome.snap_lines.is_empty()
+            || chrome.marquee.is_some()
+            || !chrome.hover.is_empty()
+            || !chrome.cursors.is_empty()
+            || !chrome.corner_handles.is_empty()
+            || !chrome.path_vertices.is_empty()
+            || !chrome.measure_lines.is_empty()
+            || !chrome.remote_selections.is_empty()
+            || !chrome.pen_guides.is_empty()
+            || !chrome.component_set_outlines.is_empty()
+            || !chrome.auto_layout_marks.is_empty()
+            || chrome.animations.iter().any(|animation| matches!(
+                animation.placement,
+                crate::render::animations::player::Placement::Screen { .. }
+            ));
+        (self.viewport, self.background.get().copied(), fixed_chrome)
     }
 
     /// The persistent screen a presenting target copies from. Its content is the

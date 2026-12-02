@@ -1,5 +1,5 @@
-//! AppKit may continue a canvas gesture already accepted by the editor. It
-//! only offers presentation samples and never consumes or synthesizes input.
+//! AppKit may continue a canvas drag already accepted by the editor. Wheel
+//! events need the DOM hit target and reach presentation as exact receipts.
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -9,81 +9,16 @@ use block2::RcBlock;
 use objc2::rc::{Retained, Weak as WeakObjc};
 use objc2::runtime::AnyObject;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{
-    NSEvent, NSEventMask, NSEventModifierFlags, NSEventPhase, NSEventType, NSView,
-};
+use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSView};
 use render_core::native_api::{CameraActivation, CameraMotion, RenderHost};
 use serde::Deserialize;
 use tauri::Manager;
 
-// A discrete wheel event does not carry an end phase. Never reuse its
-// accepted target for a new burst after this much input silence.
-const WHEEL_CONTINUATION_MS: f64 = 250.;
 // DOM event timestamps in the editor are rounded to whole milliseconds.
 const EVENT_CLOCK_MARGIN_MS: f64 = 2.;
-const WEBKIT_WHEEL_LINE_PIXELS: f32 = 40.;
 
 thread_local! {
     static REGISTRATION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WheelPolicy {
-    min_zoom: f32,
-    max_zoom: f32,
-    max_wheel_delta: f32,
-    zoom_coefficient: f32,
-    pan_speed: f32,
-}
-
-impl WheelPolicy {
-    fn valid(self) -> bool {
-        [
-            self.min_zoom,
-            self.max_zoom,
-            self.max_wheel_delta,
-            self.zoom_coefficient,
-            self.pan_speed,
-        ]
-        .iter()
-        .all(|value| value.is_finite() && *value > 0.)
-            && self.min_zoom <= self.max_zoom
-    }
-
-    fn motion(self, event: &NSEvent, anchor: [f32; 2]) -> CameraMotion {
-        // WebKit's Cocoa wheel path uses precise scrolling deltas as pixels
-        // and multiplies non-precise line deltas by pixelsPerLineStep().
-        let [x, y] = if event.hasPreciseScrollingDeltas() {
-            [
-                event.scrollingDeltaX() as f32,
-                event.scrollingDeltaY() as f32,
-            ]
-        } else {
-            [
-                event.deltaX() as f32 * WEBKIT_WHEEL_LINE_PIXELS,
-                event.deltaY() as f32 * WEBKIT_WHEEL_LINE_PIXELS,
-            ]
-        };
-        let flags = event.modifierFlags();
-        if flags.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control) {
-            let exponent =
-                y.clamp(-self.max_wheel_delta, self.max_wheel_delta) * self.zoom_coefficient;
-            CameraMotion::Zoom {
-                anchor,
-                factor: 2_f32.powf(exponent),
-                limits: [self.min_zoom, self.max_zoom],
-            }
-        } else if flags.contains(NSEventModifierFlags::Shift) {
-            CameraMotion::Pan {
-                delta: [if x != 0. { x } else { y } * self.pan_speed, 0.],
-            }
-        } else {
-            CameraMotion::Pan {
-                delta: [x * self.pan_speed, y * self.pan_speed],
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -102,7 +37,6 @@ pub struct Receipt {
     point: [f32; 2],
     bounds: [f32; 4],
     camera: [f32; 6],
-    policy: WheelPolicy,
 }
 
 impl Receipt {
@@ -116,7 +50,6 @@ impl Receipt {
             && self.bounds[2] > 0.
             && self.bounds[3] > 0.
             && self.drag_button.is_none_or(|button| button <= 1)
-            && self.policy.valid()
     }
 }
 
@@ -150,31 +83,14 @@ struct Route {
     owner: CameraActivation,
     camera_generation: u32,
     bounds: [f32; 4],
-    policy: WheelPolicy,
     last_receipt: f64,
     drag: Option<Drag>,
-    wheel: Option<Wheel>,
 }
 
 struct Drag {
     button: u8,
     point: [f32; 2],
     at: f64,
-}
-
-struct Wheel {
-    point: [f32; 2],
-    at: f64,
-}
-
-impl Wheel {
-    fn continues(&self, point: [f32; 2], at: f64) -> bool {
-        let age = at - self.at;
-        age >= -EVENT_CLOCK_MARGIN_MS
-            && age <= WHEEL_CONTINUATION_MS
-            && (self.point[0] - point[0]).abs() <= 1.
-            && (self.point[1] - point[1]).abs() <= 1.
-    }
 }
 
 impl Route {
@@ -192,7 +108,6 @@ impl Route {
         if at <= self.last_receipt + EVENT_CLOCK_MARGIN_MS {
             return None;
         }
-        let [left, top, width, height] = self.bounds;
         match event.r#type() {
             NSEventType::LeftMouseDragged | NSEventType::OtherMouseDragged => {
                 let drag = self.drag.as_mut()?;
@@ -202,30 +117,13 @@ impl Route {
                 let previous = drag.point;
                 drag.point = point;
                 drag.at = at;
-                Some(CameraMotion::Pan {
+                Some(CameraMotion {
                     delta: [point[0] - previous[0], point[1] - previous[1]],
                 })
             }
             NSEventType::LeftMouseUp | NSEventType::OtherMouseUp => {
                 self.drag = None;
                 None
-            }
-            NSEventType::ScrollWheel => {
-                let wheel = self.wheel.as_mut()?;
-                if event
-                    .phase()
-                    .intersects(NSEventPhase::Began | NSEventPhase::Cancelled)
-                    || !wheel.continues(point, at)
-                    || point[0] < left
-                    || point[0] >= left + width
-                    || point[1] < top
-                    || point[1] >= top + height
-                {
-                    self.wheel = None;
-                    return None;
-                }
-                wheel.at = at;
-                Some(self.policy.motion(event, [point[0] - left, point[1] - top]))
             }
             _ => None,
         }
@@ -283,29 +181,16 @@ impl GestureRoutes {
                 owner,
                 camera_generation,
                 bounds: receipt.bounds,
-                policy: receipt.policy,
                 last_receipt: receipt.time_ms,
                 drag: None,
-                wheel: None,
             });
         }
         let route = current.as_mut().expect("installed above");
         if route.bounds != receipt.bounds {
             route.drag = None;
-            route.wheel = None;
         }
         route.bounds = receipt.bounds;
-        route.policy = receipt.policy;
         route.last_receipt = receipt.time_ms;
-        if let GestureKind::Wheel = receipt.kind {
-            route.wheel = Some(Wheel {
-                point: receipt.point,
-                at: route
-                    .wheel
-                    .as_ref()
-                    .map_or(receipt.time_ms, |wheel| wheel.at.max(receipt.time_ms)),
-            });
-        }
         if let GestureKind::Drag = receipt.kind {
             if let Some(button) = receipt.drag_button {
                 if route
@@ -362,9 +247,7 @@ impl GestureRoutes {
             return;
         };
         if let Some(motion) = route.observe(event, point, at) {
-            host.offer_camera_gesture_motion(
-                route.owner, route.camera_generation, at, motion,
-            );
+            host.offer_camera_gesture_motion(route.owner, route.camera_generation, at, motion);
         }
     }
 }
@@ -383,6 +266,7 @@ pub(crate) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
             if let (Some(mtm), Some(view)) = (MainThreadMarker::new(), view.load()) {
                 // SAFETY: AppKit supplies this live event for the handler.
                 let input = unsafe { event.as_ref() };
+                let at = event_clock_origin_ms() + input.timestamp() * 1000.;
                 if let (Some(event_window), Some(view_window)) = (input.window(mtm), view.window())
                 {
                     if Retained::as_ptr(&event_window) == Retained::as_ptr(&view_window)
@@ -397,7 +281,6 @@ pub(crate) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
                         } else {
                             bounds.size.height - y
                         };
-                        let at = event_clock_origin_ms() + input.timestamp() * 1000.;
                         owner
                             .state::<GestureRoutes>()
                             .observe(input, [x as f32, y as f32], at);
@@ -412,8 +295,7 @@ pub(crate) fn install(window: &tauri::WebviewWindow) -> tauri::Result<()> {
             | NSEventMask::RightMouseDown
             | NSEventMask::OtherMouseDown
             | NSEventMask::OtherMouseDragged
-            | NSEventMask::OtherMouseUp
-            | NSEventMask::ScrollWheel;
+            | NSEventMask::OtherMouseUp;
         // SAFETY: this app-local monitor returns the unchanged event. It holds
         // a weak reference to the webview and runs only on the main thread.
         let registration =

@@ -701,10 +701,10 @@ impl LayerTarget {
     ) -> Option<PendingCopy> {
         let source = surface_texture(state.screen_surface_mut())?;
         #[cfg(target_os = "macos")]
-        let camera_view = state.screen_capture_camera();
+        let (camera_view, background, fixed_chrome) = state.screen_capture_camera();
         #[cfg(target_os = "macos")]
-        if let Some(camera) = &mut self.camera {
-            camera.publish_snapshot(&self.queue, &source, camera_view);
+        if let (Some(camera), Some(background)) = (&mut self.camera, background) {
+            camera.publish_snapshot(&self.queue, &source, (camera_view, background, fixed_chrome));
         }
         #[cfg(target_os = "macos")]
         let _claim = match &self.camera {
@@ -736,7 +736,7 @@ impl LayerTarget {
             #[cfg(target_os = "macos")]
             _claim,
             #[cfg(target_os = "macos")]
-            camera_view: camera_view.0,
+            camera_view,
         })
     }
 }

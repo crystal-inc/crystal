@@ -24,7 +24,8 @@ use crate::native_api::{
     CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, CameraPose, CameraPresentation,
     PresentedFrameCallback, SnapshotScope,
 };
-use crate::render::Viewport;
+use crate::render::background::{camera_grid, pixel_grid_presence};
+use crate::render::{BackgroundState, Viewport};
 
 use super::{encode_copy, present_observed, SendLayer};
 
@@ -46,8 +47,20 @@ struct ReadyFrame {
     texture: Arc<Texture>,
     scope: SnapshotScope,
     pose: CameraPose,
-    background: u32,
+    background: BackgroundState,
+    fixed_chrome: bool,
     ordinal: u64,
+}
+
+fn compatible_camera_projection(source: CameraPose, next: CameraPose, fixed_chrome: bool) -> bool {
+    let source_scale = source.viewport().scale;
+    let next_scale = next.viewport().scale;
+    // Zooming a baked selection outline or pixel grid changes its device width.
+    // Keep the exact scene on these zooms. Translation preserves those widths.
+    source_scale == next_scale
+        || (!fixed_chrome
+            && pixel_grid_presence(source_scale) <= 0.
+            && pixel_grid_presence(next_scale) <= 0.)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -249,7 +262,7 @@ impl CameraPresenter {
         &mut self,
         queue: &ProtocolObject<dyn MTLCommandQueue>,
         source: &ProtocolObject<dyn MTLTexture>,
-        (view, background): (Viewport, u32),
+        (view, background, fixed_chrome): (Viewport, BackgroundState, bool),
     ) {
         let Some(scope) = self.active_frame else {
             return;
@@ -284,6 +297,7 @@ impl CameraPresenter {
                         scope,
                         pose,
                         background,
+                        fixed_chrome,
                         ordinal,
                     }));
                     shared.camera.wake();
@@ -371,7 +385,9 @@ impl Presentation {
         // including a cancellation or a resize that arrived during that wait.
         let frame = shared.ready_frame(scope)?;
         let (revision, pose, projection) = shared.camera.projection_for(scope, frame.pose)?;
-        if shared.scene_submission(scope).is_some_and(|exact| pose == exact.pose) {
+        if !compatible_camera_projection(frame.pose, pose, frame.fixed_chrome)
+            || shared.scene_submission(scope).is_some_and(|exact| pose == exact.pose)
+        {
             return None;
         }
         let target = drawable.texture();
@@ -388,10 +404,21 @@ impl Presentation {
         attachment.setStoreAction(MTLStoreAction::Store);
         let encoder = command.renderCommandEncoderWithDescriptor(&pass)?;
         let [scale, x, y] = projection;
-        let color = |shift: u32| ((frame.background >> shift) & 255_u32) as f32 / 255.;
-        let uniform = [scale, x, y, 0., color(16), color(8), color(0), 1.];
+        let rgba = |rgb: u32| {
+            let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
+            [channel(16), channel(8), channel(0), 1.]
+        };
+        let grid = camera_grid(&frame.background, &pose.viewport());
+        let uniform = [
+            [scale, x, y, 0.],
+            rgba(frame.background.bg_color),
+            rgba(frame.background.dot_color),
+            grid.dots,
+            grid.pixels,
+            [grid.opacity[0], grid.opacity[1], 0., 0.],
+        ];
         encoder.setRenderPipelineState(&self.pipeline);
-        // SAFETY: the fragment shader reads two float4s; Metal copies the
+        // SAFETY: the fragment shader reads six float4s; Metal copies the
         // bytes now. The command retains the input until its last GPU read.
         unsafe {
             encoder.setFragmentBytes_length_atIndex(
@@ -455,7 +482,10 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
             continue;
         };
         let scene = shared.scene_submission(scope);
-        if scene.is_some_and(|exact| exact.pose == pose) || pose.projection_from(frame.pose).is_none() {
+        if scene.is_some_and(|exact| exact.pose == pose)
+            || pose.projection_from(frame.pose).is_none()
+            || !compatible_camera_projection(frame.pose, pose, frame.fixed_chrome)
+        {
             last_input = Some(input);
             pending = None;
             continue;
@@ -502,5 +532,36 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
             }
             None => thread::park_timeout(FRESH_FRAME_HEAD_START),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camera_background_shader_compiles_in_metal() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            device
+                .newLibraryWithSource_options_error(
+                    &NSString::from_str(include_str!("camera_presentation.metal")),
+                    None,
+                )
+                .expect("Metal must compile the camera preview shader");
+        });
+    }
+
+    #[test]
+    fn only_pan_reuses_pixels_with_fixed_chrome_or_precision_grid() {
+        let pose = |x, scale| CameraPose::new([x, 0., scale, 600., 800., 2.]).unwrap();
+        assert!(compatible_camera_projection(pose(0., 1.), pose(40., 1.), true));
+        assert!(!compatible_camera_projection(pose(0., 1.), pose(40., 2.), true));
+        assert!(compatible_camera_projection(pose(0., 1.), pose(40., 2.), false));
+        assert!(!compatible_camera_projection(pose(0., 1.), pose(40., 64.), false));
+        assert!(!compatible_camera_projection(pose(0., 64.), pose(40., 1.), false));
+        assert!(compatible_camera_projection(pose(0., 64.), pose(40., 64.), false));
     }
 }

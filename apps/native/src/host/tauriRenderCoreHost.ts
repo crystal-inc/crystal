@@ -183,8 +183,6 @@ import {
 } from '@repo/renderer/render-core/trace';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
 import { isBulkSceneDelta } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
-import { MAX_WHEEL_DELTA, PAN_SPEED, ZOOM_WHEEL_COEFF } from '@repo/renderer/config';
-import { MAX_ZOOM, MIN_ZOOM } from '@repo/engine/geometry';
 import {
   NativeInvokeQueue,
   type NativeInvokeDiagnostics,
@@ -384,13 +382,6 @@ export function createTauriRenderCoreHost(
     : null;
   type GesturePreview = NonNullable<NativeRenderCoreHost['cameraGesturePreview']>;
   type GestureReceipt = Parameters<GesturePreview['acknowledge']>[0];
-  const wheelPolicy = {
-    minZoom: MIN_ZOOM,
-    maxZoom: MAX_ZOOM,
-    maxWheelDelta: MAX_WHEEL_DELTA,
-    zoomCoefficient: ZOOM_WHEEL_COEFF,
-    panSpeed: PAN_SPEED,
-  };
   let acknowledgedCamera: GestureReceipt['camera'] | null = null;
   let cameraGeneration = 0;
   let pendingCameraSceneReset: number | null = null;
@@ -399,7 +390,7 @@ export function createTauriRenderCoreHost(
     void cameraQueue.invoke('sync_camera_gesture', {
       owner: visibleCameraOwner,
       cameraGeneration: generation,
-      receipt: receipt === null ? null : { ...receipt, policy: wheelPolicy },
+      receipt,
     }, receipt === null ? null : 'sync_camera_gesture').catch(() => {});
   };
   const beginSceneReplacement = (): number => {

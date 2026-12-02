@@ -792,6 +792,35 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     host.teardown();
   });
 
+  it('passes the handled wheel pose directly to the independent camera queue', async () => {
+    const invoke = vi.fn<TauriInvoke>((command) =>
+      Promise.resolve(command === 'set_canvas_active' ? '7' : undefined),
+    );
+    const host = createTauriRenderCoreHost({
+      invoke,
+      enableCameraPresentation: true,
+      textMeasurement: inertTextMeasurement(),
+    });
+    host.setCanvasActive(true);
+    await flush();
+    const receipt = {
+      kind: 'wheel',
+      timeMs: 42,
+      dragButton: null,
+      point: [200, 150],
+      bounds: [0, 0, 480, 300],
+      camera: [30, 20, 1.5, 960, 600, 2],
+    } as const;
+    requireCapability(host.cameraGesturePreview).acknowledge(receipt);
+
+    expect(invoke).toHaveBeenCalledWith('sync_camera_gesture', {
+      owner: '7',
+      cameraGeneration: 0,
+      receipt,
+    });
+    host.teardown();
+  });
+
   it('waits for the replacement scene before offering new camera previews', async () => {
     let acceptReplacement!: (status: number) => void;
     const replacement = new Promise<number>((resolve) => { acceptReplacement = resolve; });

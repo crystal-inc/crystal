@@ -8,49 +8,18 @@ use super::CameraPose;
 const MAX_PENDING_MOTIONS: usize = 128;
 
 #[derive(Clone, Copy, Debug)]
-pub enum CameraMotion {
-    Pan {
-        delta: [f32; 2],
-    },
-    Zoom {
-        anchor: [f32; 2],
-        factor: f32,
-        limits: [f32; 2],
-    },
+pub struct CameraMotion {
+    pub delta: [f32; 2],
 }
 
 impl CameraMotion {
     pub(super) fn project(self, pose: CameraPose) -> Option<CameraPose> {
         let [tx, ty, scale, width, height, dpr] = pose.values();
-        let screen = [tx * scale, ty * scale];
-        let (screen, next_scale) = match self {
-            Self::Pan { delta: [x, y] } => ([screen[0] + x, screen[1] + y], scale),
-            Self::Zoom {
-                anchor: [x, y],
-                factor,
-                limits: [min, max],
-            } => {
-                if !factor.is_finite()
-                    || factor <= 0.
-                    || !min.is_finite()
-                    || !max.is_finite()
-                    || min <= 0.
-                    || min > max
-                {
-                    return None;
-                }
-                let next_scale = (scale * factor).clamp(min, max);
-                let ratio = next_scale / scale;
-                (
-                    [x + (screen[0] - x) * ratio, y + (screen[1] - y) * ratio],
-                    next_scale,
-                )
-            }
-        };
+        let [x, y] = self.delta;
         CameraPose::new([
-            screen[0] / next_scale,
-            screen[1] / next_scale,
-            next_scale,
+            tx + x / scale,
+            ty + y / scale,
+            scale,
             width,
             height,
             dpr,
@@ -147,8 +116,6 @@ impl CameraGesture {
             return Some(anchor.exact);
         }
         let projected = motion.project(anchor.projected)?;
-        // Keep even motion clamped at a zoom limit: it may have an effect
-        // when replayed over a different, newly acknowledged camera.
         self.pending.push_back(MotionSample { at, motion });
         if projected == anchor.projected {
             return None;
@@ -173,7 +140,7 @@ mod tests {
     }
 
     fn pan(x: f32) -> CameraMotion {
-        CameraMotion::Pan { delta: [x, 0.] }
+        CameraMotion { delta: [x, 0.] }
     }
 
     #[test]
@@ -229,20 +196,13 @@ mod tests {
     }
 
     #[test]
-    fn preserves_the_zoom_anchor_and_rechecks_clamp_after_reconciliation() {
+    fn rebases_an_unacknowledged_drag_over_an_exact_editor_zoom() {
         let mut gesture = CameraGesture::default();
-        let zoom = CameraMotion::Zoom {
-            anchor: [100., 0.],
-            factor: 2.,
-            limits: [0.5, 2.],
-        };
-        gesture.acknowledge(0., pose(20., 2., 600.));
-        assert_eq!(gesture.push(2., zoom), None);
-        // From x=20 the world coordinate anchored at canvas x=100 is 80.
-        // At double zoom, its camera translation must be -60.
+        gesture.acknowledge(0., pose(20., 1., 600.));
+        assert_eq!(gesture.push(2., pan(10.)), Some(pose(30., 1., 600.)));
         assert_eq!(
-            gesture.acknowledge(1., pose(20., 1., 600.)),
-            Some(pose(-60., 2., 600.))
+            gesture.acknowledge(1., pose(-60., 2., 600.)),
+            Some(pose(-50., 2., 600.))
         );
     }
 }
