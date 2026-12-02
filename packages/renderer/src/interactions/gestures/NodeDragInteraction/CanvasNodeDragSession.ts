@@ -5,7 +5,7 @@ import { generateId } from '@repo/shared';
  * Move/Duplicate per sample against the same frozen press anchor; nothing
  * writes the document until the one-shot terminal.
  */
-import type { Point } from '@repo/engine/geometry';
+import { IDENTITY_AFFINE, type Point } from '@repo/engine/geometry';
 import {
   indexAfter,
   indexBetween,
@@ -43,7 +43,7 @@ import {
   isCurrentFlexFlowChild,
   resolveFlexLayout,
 } from '@repo/engine/layout';
-import { reconcileSnapGuides } from '@repo/engine/snapping';
+import { reconcileSnapGuides, type SnapLine } from '@repo/engine/snapping';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
 import {
   createCacheScope,
@@ -101,7 +101,10 @@ import {
 } from './DragPlacementPlan';
 import { FRAME_ENTER_DELAY } from '../../../config';
 import { DragOutsideParentProtection } from './DragOutsideParentProtection';
-import { createEffectiveTransformFrame } from '../../../core/effectiveTransform';
+import {
+  createEffectiveTransformFrame,
+  resolveEffectiveWorldAffine,
+} from '../../../core/effectiveTransform';
 
 /** Why a drag ended without landing anything — the input layer's vocabulary. */
 export type DragCancelCause = InteractionCancelReason;
@@ -273,6 +276,8 @@ interface CarriedPlacement {
   readonly all: readonly CarriedRoot[];
   /** Those of `all` that currently sit inside a parent. */
   readonly parented: readonly CarriedRoot[];
+  /** Those whose current parent can own their position on drop. */
+  readonly flowChildren: readonly CarriedRoot[];
   accepts(
     target: NonNullable<ReturnType<SceneGraphLike['getNode']>>,
     id: string,
@@ -542,22 +547,20 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   private previewSample(sample: DragSample): void {
     const active = this.active;
-    if (
-      active &&
-      measureDevWork(
-        'drag.sample',
-        () => this.applySample(sample),
-        () => this.timingDetails(),
-      )
-    ) {
-      measureDevWork(
-        'drag.publish-preview',
-        () => this.publishPreview(),
-        () => this.timingDetails(),
-      );
-      active.targetGraphVersion = this.context.state.getGraph().getVersion();
-      active.targetOverlayRevision = this.context.localScene.getRevision();
-    }
+    if (!active) return;
+    const guides = measureDevWork(
+      'drag.sample',
+      () => this.applySample(sample),
+      () => this.timingDetails(),
+    );
+    if (!guides) return;
+    measureDevWork(
+      'drag.publish-preview',
+      () => this.publishPreview(guides),
+      () => this.timingDetails(),
+    );
+    active.targetGraphVersion = this.context.state.getGraph().getVersion();
+    active.targetOverlayRevision = this.context.localScene.getRevision();
   }
 
   private dropDecisionIsStale(active: DragActive): boolean {
@@ -632,6 +635,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         state.tryReleaseLock(active.nodeId);
         return { kind: 'click' };
       }
+      this.snap.clearGuides();
 
       // The gesture may have outlived its hit or slot. Resolve the last pointer
       // sample before consuming either decision against the new scene.
@@ -890,6 +894,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     }
     const all: CarriedRoot[] = [];
     const parented: CarriedRoot[] = [];
+    const flowChildren: CarriedRoot[] = [];
     for (const id of rootIds) {
       const child = effectiveGraph.getNode(id);
       if (!child || !canReparentNode(child)) continue;
@@ -899,7 +904,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (current === undefined) continue;
       const root = { id, sourceId: this.sourceIdFor(id), current };
       all.push(root);
-      if (current !== null) parented.push(root);
+      if (current !== null) {
+        parented.push(root);
+        if (
+          isCurrentFlexFlowChild(child) &&
+          effectiveGraph.getNode(current)?.components.children?.flexLayout
+        ) flowChildren.push(root);
+      }
     }
     // Whether a target accepts a root is a fact of the same snapshot, asked
     // again on every sample the pointer rests over that target.
@@ -911,6 +922,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       overlayRevision,
       all,
       parented,
+      flowChildren,
       accepts: (target, id) => {
         let byRoot = accepted.get(target.id);
         if (!byRoot) accepted.set(target.id, (byRoot = new Map()));
@@ -1111,11 +1123,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /**
    * Target, axis lock, snap and the dwell/reorder state machine into `active`.
-   * Returns false when the carried element left the scene (nothing to preview).
+   * Returns null when the carried element left the scene (nothing to preview).
    */
-  private applySample(sample: DragSample, recheckDeparture = true): boolean {
+  private applySample(
+    sample: DragSample,
+    recheckDeparture = true,
+  ): SnapLine[] | null {
     const active = this.active;
-    if (!active) return false;
+    if (!active) return null;
     publishAutoLayoutInsertion(this.context, null);
     active.lastSample = sample;
     active.pendingAutoLayout = null;
@@ -1145,10 +1160,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const departure = this.currentDeparture(active);
     const effectiveGraph = departure?.graph ?? this.effectiveGraph();
     const node = effectiveGraph.getNode(carriedId);
-    if (!node) return false;
+    if (!node) return null;
 
     // Snap in both modes, anchored on the SOURCES (ghosts are not in the graph).
     // A Duplicate excludes nothing, so a copy can snap against its original.
+    let guides: SnapLine[] = [];
     if (!sample.modifiers.snapBypass) {
       const combinedBounds =
         this.multiSelect.computeCombinedBounds(lockedCursor);
@@ -1168,8 +1184,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
-    } else {
-      this.snap.clearGuides();
+      guides = snapDelta.guides;
     }
 
     active.lastTargetX = targetWorldX;
@@ -1327,7 +1342,46 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     } else {
       this.dwell.cancel();
     }
-    return true;
+    if (guides.length === 0 || hasFlowArrival || reorderId) return [];
+    // Flow children can also retain their slot without a reorder, for example
+    // when a parenting lock keeps them in their current container.
+    const retainsFlowSlot = carried.flowChildren.some(
+      ({ id, current }) =>
+        !active.pendingParents.has(id) &&
+        this.context.localScene.getEffectiveParentId(id) === current,
+    );
+    if (retainsFlowSlot || this.dropChangesParentBasis(active, effectiveGraph))
+      return [];
+    return guides;
+  }
+
+  /** Compare the axes of the preview and terminal parents, ignoring translation. */
+  private dropChangesParentBasis(
+    active: DragActive,
+    graph: SceneGraphLike,
+  ): boolean {
+    if (active.pendingParents.size === 0 && active.liftedRoots.size === 0)
+      return false;
+    const { localScene, presence, worldTransformCache } = this.context;
+    const frame = createEffectiveTransformFrame(presence.getLocalPresence());
+    const affine = (parent: string | null) =>
+      parent === null
+        ? IDENTITY_AFFINE
+        : resolveEffectiveWorldAffine(graph, worldTransformCache, parent, frame);
+    const changesBasis = (id: string, destination: string | null) => {
+      const current = localScene.getEffectiveParentId(id) ?? null;
+      if (current === destination) return false;
+      const before = affine(current);
+      const after = affine(destination);
+      return (['a', 'b', 'c', 'd'] as const).some(
+        (axis) => Math.abs(before[axis] - after[axis]) > 1e-9,
+      );
+    };
+    for (const [id, destination] of active.pendingParents)
+      if (changesBasis(id, destination)) return true;
+    for (const id of active.liftedRoots.keys())
+      if (!active.pendingParents.has(id) && changesBasis(id, null)) return true;
+    return false;
   }
 
   private currentDeparture(
@@ -1602,9 +1656,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    * Publish the plan as presence overrides: the full transform component with
    * the plan's WORLD x/y.
    */
-  private publishPreview(): void {
+  private publishPreview(guides: SnapLine[]): void {
     const active = this.active;
     if (!active) return;
+    if (guides.length === 0) this.snap.clearGuides();
+    const guideStore =
+      guides.length > 0
+        ? this.context.getPlugin<SnapGuideStore>('snap')
+        : undefined;
     const graph = this.effectiveGraph();
     const sourceCurrent =
       this.context.state.getGraph() === this.beginGraph &&
@@ -1671,17 +1730,16 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         );
         const presence = this.context.presence.getLocalPresence();
         if (presence) this.autoFitPreview.update(presence, graph);
-        const store = this.context.getPlugin<SnapGuideStore>('snap');
-        if (store?.getGuides) {
+        if (guideStore) {
           measureDevWork(
             'drag.guide-bounds',
             () =>
-              store.setGuides(
-                reconcileSnapGuides(frame.bounds, store.getGuides()),
+              guideStore.setGuides(
+                reconcileSnapGuides(frame.bounds, guides),
               ),
             () => ({
               roots: active.sourceRootIds.length,
-              guides: store.getGuides().length,
+              guides: guides.length,
             }),
           );
         }
@@ -1731,8 +1789,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       const presence = this.context.presence.getLocalPresence();
       if (presence) this.autoFitPreview.update(presence, graph);
     }
-    const store = this.context.getPlugin<SnapGuideStore>('snap');
-    if (!store?.getGuides) return;
+    if (!guideStore) return;
     measureDevWork(
       'drag.guide-bounds',
       () => {
@@ -1756,16 +1813,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           hasRoots = true;
         }
         if (hasRoots)
-          store.setGuides(
+          guideStore.setGuides(
             reconcileSnapGuides(
               { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-              store.getGuides(),
+              guides,
             ),
           );
+        else guideStore.clearGuides();
       },
       () => ({
         roots: active.sourceRootIds.length,
-        guides: store.getGuides().length,
+        guides: guides.length,
       }),
     );
   }

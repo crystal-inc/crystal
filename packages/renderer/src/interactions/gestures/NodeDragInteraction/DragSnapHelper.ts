@@ -5,6 +5,7 @@ import {
   getObjectSnapThreshold,
   SnapTargetIndex,
   type SnapConstraints,
+  type SnapLine,
 } from '@repo/engine/snapping';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
@@ -66,17 +67,17 @@ export class DragSnapSession {
 
   /**
    * Compute snap correction for the given moving bounds.
-   * @returns { dx, dy } delta to add to the primary node's target position.
+   * Guide publication belongs to the drag session, after it resolves the drop.
    */
   computeSnap(
     movingBounds: { x: number; y: number; width: number; height: number },
     graph: SceneGraphLike,
     constraints?: SnapConstraints,
-  ): { dx: number; dy: number } {
+  ): { dx: number; dy: number; guides: SnapLine[] } {
     return measureDevWork(
       'drag.snap',
       () => {
-        if (this.scope.disposed) return { dx: 0, dy: 0 };
+        if (this.scope.disposed) return { dx: 0, dy: 0, guides: [] };
         let prepared = this.prepared.current;
         if (
           !prepared ||
@@ -93,12 +94,10 @@ export class DragSnapSession {
           constraints,
         );
 
-        const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
-        snapGuideStore?.setGuides(snapResult.guides);
-
         return {
           dx: snapResult.x - movingBounds.x,
           dy: snapResult.y - movingBounds.y,
+          guides: snapResult.guides,
         };
       },
       () => ({ anchors: this.anchorIds.length }),

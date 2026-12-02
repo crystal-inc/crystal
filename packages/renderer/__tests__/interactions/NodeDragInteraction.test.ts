@@ -47,6 +47,7 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { DUPLICATE_CURSOR } from '../../src/interactions/cursors';
 import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
+import { SnapGuideStore } from '../../src/render-core/chrome/SnapGuideStore';
 import { ContainerLabelPreparation } from '../../src/render-core/chrome/ContainerLabelPreparation';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
@@ -173,6 +174,7 @@ function makePresence(): PresenceRecorder {
 
 interface Setup {
   context: SharedEngineContext;
+  snapGuides: SnapGuideStore;
   graph: SceneGraph;
   localScene: LocalScene;
   drag: NodeDragInteraction;
@@ -364,6 +366,7 @@ function setup(
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
   const presence = makePresence();
+  const snapGuides = new SnapGuideStore();
   const cursorManager = {
     setTemporary: vi.fn(),
     resetTemporary: vi.fn(),
@@ -394,7 +397,7 @@ function setup(
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
       name === 'snap'
-        ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
+        ? snapGuides
         : name === 'cursorManager'
           ? cursorManager
           : undefined,
@@ -406,9 +409,11 @@ function setup(
     lodFlags: {},
   } as unknown as SharedEngineContext;
 
+  snapGuides.init(ctx);
   const drag = new NodeDragInteraction(ctx);
   return {
     graph,
+    snapGuides,
     localScene,
     drag,
     ctx,
@@ -589,6 +594,81 @@ describe('NodeDragInteraction — translation via presence', () => {
     // r2: start (200,10) + delta (20,20) = (220,30).
     expect(ov.get('r2')!.transform).toMatchObject({ x: 220, y: 30 });
     expect(graph.getNode('r2')!.components.transform.x).toBe(200);
+  });
+});
+
+describe('NodeDragInteraction — drop-aware snap guides', () => {
+  it.each(['flow', 'absolute'] as const)(
+    'publishes guides only for a freely positioned Auto Layout child (participation=%s)',
+    (participation) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      if (participation === 'absolute') {
+        s.graph.updateComponent('c1', 'layoutChild', {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          participation,
+        });
+      }
+      const drag = startSession(s, 'c1', { x: 50, y: 50 });
+      drag.sample(at(68, 50));
+      expect(s.snapGuides.getGuides().length > 0).toBe(
+        participation === 'absolute',
+      );
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      drag.cancel('pointer-cancel');
+      expect(s.snapGuides.getGuides()).toEqual([]);
+    },
+  );
+
+  it('switches from snap guides to a slot marker when entering Auto Layout', async () => {
+    const s = setup({ autoLayout: true, select: ['external'] });
+    s.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 0, width: 40, height: 40 },
+      }),
+      id: 'external',
+    });
+    const drag = startSession(s, 'external', { x: 520, y: 20 });
+    drag.sample(at(470, 20));
+    expect(s.snapGuides.getGuides().length).toBeGreaterThan(0);
+    drag.sample(at(130, 20));
+    expect(readAutoLayoutInsertion(s.context)?.parentId).toBe('al');
+    expect(s.snapGuides.getGuides()).toEqual([]);
+    expect((await drag.finish()).kind).toBe('committed');
+    expect(s.graph.getNode('external')?.parentId).toBe('al');
+  });
+
+  it.each([
+    { rotation: 0, skew: 0, showsGuides: true },
+    { rotation: 0, skew: 25, showsGuides: false },
+    { rotation: 30, skew: 0, showsGuides: false },
+  ])(
+    'shows guides only if a pending ordinary drop preserves its axes (rotation=$rotation, skew=$skew)',
+    async ({ rotation, skew, showsGuides }) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.updateComponent('f1', 'transform', { rotation, skew });
+      const drag = startSession(s, 'r1', { x: 50, y: 50 });
+      drag.sample(at(540, 140));
+      expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
+      expect(s.snapGuides.getGuides().length > 0).toBe(showsGuides);
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+    },
+  );
+
+  it('hides guides when a lifted child drops back onto the page without its inherited skew', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.updateComponent('f1', 'transform', { skew: 25 });
+    s.graph.moveNode('r1', 'f1');
+    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'r1'), { x: 50, y: 50 });
+    const drag = startSession(s, 'r1', start);
+
+    drag.sample(at(1010, 150));
+    const previewParent = s.localScene.getEffectiveParentId('r1');
+    expect(previewParent).toBeTruthy();
+    expect(previewParent).not.toBe('f1');
+    expect(s.snapGuides.getGuides()).toEqual([]);
+    expect((await drag.finish()).kind).toBe('committed');
+    expect(s.graph.getNode('r1')?.parentId).toBeNull();
   });
 });
 
