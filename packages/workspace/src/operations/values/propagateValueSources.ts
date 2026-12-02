@@ -235,33 +235,65 @@ export function consumersForChangedContext(
 /**
  * The consumers whose Token Theme override chain can pass through `roots`:
  * each root's subtree and, when that subtree sits in or holds a component set,
- * every instance of the set, transitively. Use after a node's own override or
- * its place in the tree changes — the store is untouched, the scope moved.
+ * every instance that renders the set — through its source or a slot swapped
+ * to it — transitively. Use after a node's own override or its place in the
+ * tree changes. Each node and set is visited once per call.
  */
 export function consumersInTokenThemeScope(
   doc: ValueSourceWorkspace,
   roots: Iterable<{ readonly pageId: string; readonly nodeId: string }>,
 ): ConsumerAddress[] {
   const consumers: ConsumerAddress[] = [];
-  const visited = new Set<string>();
-  const queue = [...roots];
-  const visitSet = (pageId: string, nodeId: string) => {
-    for (const instance of doc.componentIndex.getInstances({ pageId, nodeId })) queue.push(instance);
+  const queued = new Set<string>();
+  const covered = new Set<string>();
+  const climbed = new Set<string>();
+  const sets = new Set<string>();
+  const queue: { readonly pageId: string; readonly nodeId: string }[] = [];
+  const key = (pageId: string, nodeId: string) => `${pageId}\u0000${nodeId}`;
+  const enqueue = (address: { readonly pageId: string; readonly nodeId: string }) => {
+    const id = key(address.pageId, address.nodeId);
+    if (queued.has(id)) return;
+    queued.add(id);
+    queue.push(address);
   };
+  const visitSet = (pageId: string, nodeId: string): void => {
+    const id = key(pageId, nodeId);
+    if (sets.has(id)) return;
+    sets.add(id);
+    for (const instance of doc.componentIndex.getInstances({ pageId, nodeId })) enqueue(instance);
+    for (const reference of doc.componentRegistry.getSwapReferences(nodeId)) {
+      // A set's instanceSwap default reaches every instance of that set.
+      if (doc.componentRegistry.getComponentSet(reference)) visitSet(reference.pageId, reference.nodeId);
+      else enqueue(reference);
+    }
+  };
+  for (const root of roots) enqueue(root);
   for (let index = 0; index < queue.length; index++) {
     const { pageId, nodeId } = queue[index]!;
-    const key = `${pageId}\u0000${nodeId}`;
-    if (visited.has(key)) continue;
-    visited.add(key);
     const graph = doc.getPage(pageId)?.sceneGraph;
     const root = graph?.getNode(nodeId);
     if (!graph || !root) continue;
-    for (const ancestor of graph.getAncestors(nodeId)) {
-      if (ancestor.components.componentSet) visitSet(pageId, ancestor.id);
+    // Climb until an ancestor whose own chain an earlier node already climbed.
+    climbed.add(key(pageId, nodeId));
+    let parent = root.parentId === null ? undefined : graph.getNode(root.parentId);
+    while (parent) {
+      if (parent.components.componentSet) visitSet(pageId, parent.id);
+      if (climbed.has(key(pageId, parent.id))) break;
+      climbed.add(key(pageId, parent.id));
+      parent = parent.parentId === null ? undefined : graph.getNode(parent.parentId);
     }
-    for (const node of [root, ...graph.getDescendants(nodeId)]) {
-      if (node.components.componentSet) visitSet(pageId, node.id);
-      consumers.push(...doc.valueSourceIndex.getConsumersForNode(pageId, node.id));
+    // Collect the subtree, skipping any part an earlier root already collected.
+    const stack = [nodeId];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (covered.has(key(pageId, id))) continue;
+      covered.add(key(pageId, id));
+      const node = graph.getNode(id);
+      if (!node) continue;
+      if (node.components.componentSet) visitSet(pageId, id);
+      consumers.push(...doc.valueSourceIndex.getConsumersForNode(pageId, id));
+      const children = graph.getChildIds(id);
+      for (let child = children.length - 1; child >= 0; child--) stack.push(children[child]!);
     }
   }
   return consumers;
