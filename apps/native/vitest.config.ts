@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import { viteExtensions } from '../../packages/tooling/platform-resolution/src/index';
-import { harfbuzzjsDist, nativePlatformTarget } from './vite.config';
+import { harfbuzzjsDist, nativePlatformTarget } from './nativeResolution';
 
 const resolution = {
   alias: {
