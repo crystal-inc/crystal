@@ -198,6 +198,11 @@ pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
     a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
 }
 
+static NEXT_GRID_ORIGIN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Membership changes a grid remembers for consumers catching up (4 bytes each).
+const MEMBERSHIP_LOG_LIMIT: usize = 1 << 16;
+
 /// Bidirectional tile↔shape grid. Two maps are kept consistent on every op:
 ///
 ///   * `tile_to_ids`: which shape ids occupy a tile (paint-phase lookup).
@@ -206,6 +211,13 @@ pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
 /// Dirty tiles accumulate across ops and are drained via `take_dirty`.
 pub struct TileGrid {
     membership_revision: u64,
+    // The id behind each membership revision since `log_base`, so a consumer
+    // that derived something from an older revision can catch up over the
+    // ids that moved instead of re-querying the region. Bounded: past
+    // `MEMBERSHIP_LOG_LIMIT` entries it restarts and older revisions are
+    // answered `None`.
+    membership_log: Vec<u32>,
+    log_base: u64,
     // Ordered occupied columns/cells let every range query skip empty space.
     tile_to_ids: BTreeMap<i32, BTreeMap<i32, HashSet<u32>>>,
     id_to_tiles: HashMap<u32, TileRange>,
@@ -214,8 +226,13 @@ pub struct TileGrid {
 
 impl TileGrid {
     pub fn new() -> Self {
+        // Each grid counts from its own origin, so a revision read from a
+        // replaced grid never names a state of this one.
+        let origin = NEXT_GRID_ORIGIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         Self {
-            membership_revision: 0,
+            membership_revision: origin,
+            membership_log: Vec::new(),
+            log_base: origin,
             // Ordered occupied columns/cells let every range query skip empty space.
             tile_to_ids: BTreeMap::new(),
             id_to_tiles: HashMap::new(),
@@ -232,6 +249,22 @@ impl TileGrid {
         self.membership_revision
     }
 
+    /// The ids whose membership changed after `revision`, one per revision
+    /// (an id may repeat), or `None` once the log no longer reaches back there.
+    pub(crate) fn membership_changes_since(&self, revision: u64) -> Option<&[u32]> {
+        let offset = usize::try_from(revision.checked_sub(self.log_base)?).ok()?;
+        self.membership_log.get(offset..)
+    }
+
+    fn note_membership(&mut self, id: u32) {
+        if self.membership_log.len() >= MEMBERSHIP_LOG_LIMIT {
+            self.membership_log.clear();
+            self.log_base = self.membership_revision;
+        }
+        self.membership_revision = self.membership_revision.wrapping_add(1);
+        self.membership_log.push(id);
+    }
+
     /// Record a shape's tiles in both maps and mark them dirty. If the id already
     /// exists, this behaves like `update` (old∪new dirtied).
     pub fn insert(&mut self, id: u32, range: TileRange) {
@@ -239,7 +272,7 @@ impl TileGrid {
             self.update(id, range);
             return;
         }
-        self.membership_revision = self.membership_revision.wrapping_add(1);
+        self.note_membership(id);
         self.add_to_tiles(id, range);
         self.id_to_tiles.insert(id, range);
         self.mark_dirty(range);
@@ -263,7 +296,7 @@ impl TileGrid {
             self.remove_from_tiles(id, old);
             self.mark_dirty(old);
         }
-        self.membership_revision = self.membership_revision.wrapping_add(1);
+        self.note_membership(id);
         self.add_to_tiles(id, range);
         self.id_to_tiles.insert(id, range);
         self.mark_dirty(range);
@@ -272,7 +305,7 @@ impl TileGrid {
     /// Drop a shape; its OLD tiles become dirty. No-op if the id is unknown.
     pub fn remove(&mut self, id: u32) {
         if let Some(old) = self.id_to_tiles.remove(&id) {
-            self.membership_revision = self.membership_revision.wrapping_add(1);
+            self.note_membership(id);
             self.remove_from_tiles(id, old);
             self.mark_dirty(old);
         }
@@ -383,6 +416,30 @@ impl Default for TileGrid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_membership_log_answers_only_revisions_of_its_own_grid() {
+        let range = TileRange { min_col: 0, min_row: 0, max_col: 1, max_row: 1 };
+        let mut grid = TileGrid::new();
+        let start = grid.membership_revision();
+        grid.insert(1, range);
+        grid.update(1, range); // unchanged membership: not a revision
+        grid.update(1, TileRange { max_col: 2, ..range });
+        grid.remove(1);
+        assert_eq!(grid.membership_changes_since(start), Some(&[1, 1, 1][..]));
+        assert_eq!(grid.membership_changes_since(grid.membership_revision()), Some(&[][..]));
+        let mut replaced = TileGrid::new();
+        for id in 0..8 {
+            replaced.insert(id, range);
+        }
+        assert_eq!(replaced.membership_changes_since(start), None);
+        assert_eq!(replaced.membership_changes_since(start + 1), None);
+        for id in 0..MEMBERSHIP_LOG_LIMIT as u32 {
+            replaced.insert(100 + id, range);
+        }
+        assert_eq!(replaced.membership_changes_since(replaced.membership_revision() - 9), None,
+            "a restarted log cannot reach back past its restart");
+    }
 
     proptest::proptest! {
         #[test]
