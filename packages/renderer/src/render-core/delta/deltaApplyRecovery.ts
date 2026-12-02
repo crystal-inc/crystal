@@ -9,6 +9,7 @@
 // routing a LATE negative code into the SAME ladder on the next frame.
 import { isBulkSceneDelta, type DeltaSerializerV2 } from './DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
+import { HEADER_OFFSETS } from '../generated/deltaLayoutV2';
 import {
   DELTA_APPLY_OK,
   deltaApplyStatusName,
@@ -95,7 +96,9 @@ export function applyDeltaWithRecovery(
   const isBulk = isBulkSceneDelta(buf);
   if (isBulk) host.beforeBulkApply();
   const wireVersion =
-    buf.byteLength >= 6 ? new DataView(buf).getUint16(4, true) : -1;
+    buf.byteLength >= HEADER_OFFSETS.version + Uint16Array.BYTES_PER_ELEMENT
+      ? new DataView(buf).getUint16(HEADER_OFFSETS.version, true)
+      : -1;
   const receipt = host.captureApplyResult?.(isBulk, wireVersion);
   let result: ReturnType<RenderCoreHost['applyDeltas']>;
   try {
