@@ -283,3 +283,194 @@ describe('workspace update parts bound the work of one call', () => {
     }
   });
 });
+
+/** Clocks each transaction on `ydoc` deletes, in order. */
+function deletedPerTransaction(ydoc: Y.Doc): { counts: number[]; stop(): void } {
+  const counts: number[] = [];
+  const listener = (transaction: Y.Transaction) => {
+    let deleted = 0;
+    for (const ranges of transaction.deleteSet.clients.values())
+      for (const range of ranges) deleted += range.len;
+    counts.push(deleted);
+  };
+  ydoc.on('afterTransaction', listener);
+  return { counts, stop: () => ydoc.off('afterTransaction', listener) };
+}
+
+describe('workspace update parts keep every part bounded', () => {
+  it('suspends a scan of scattered deletes on budget, searches included', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-scattered' });
+    const graph = base.getPages()[0]!.sceneGraph;
+    const ids = Array.from({ length: 3000 }, (_, index) => `f${index}`);
+    addFrames(graph, ids);
+    const writer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-scattered-writer' },
+      Y.encodeStateAsUpdate(base.ydoc),
+    );
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      const writerGraph = writer.getPages()[0]!.sceneGraph;
+      // Every other node: each deleted run starts a search of the store.
+      writerGraph.batchUpdate(() => {
+        for (const [index, id] of ids.entries()) if (index % 2 === 0) writerGraph.removeNode(id);
+      });
+      const update = Y.encodeStateAsUpdate(writer.ydoc, before);
+      const parts = createWorkspaceUpdateParts(base.ydoc, update);
+      const minStructs = 32;
+      let max = 0;
+      for (;;) {
+        const counter = countStoreReads(base.ydoc);
+        let part;
+        try {
+          part = parts.next(minStructs);
+        } finally {
+          counter.restore();
+        }
+        max = Math.max(max, counter.reads);
+        if (!part) break;
+        part.apply?.();
+      }
+      expect(max).toBeLessThanOrEqual(minStructs * 12);
+      expect(graph.getAllNodes().size).toBe(1500);
+    } finally {
+      for (const doc of [base, writer]) await doc.destroy();
+    }
+  });
+
+  it('moves a node between pages in one part: never on both pages, never on neither', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-move-page' });
+    const pageA = base.getPages()[0]!;
+    const pageB = base.getPage(base.addPage('B'))!;
+    const ids = Array.from({ length: 40 }, (_, index) => `m${index}`);
+    addFrames(pageA.sceneGraph, ids);
+    const writer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-move-page-writer' },
+      Y.encodeStateAsUpdate(base.ydoc),
+    );
+    try {
+      const before = Y.encodeStateVector(writer.ydoc);
+      const fromGraph = writer.getPage(pageA.id)!.sceneGraph;
+      const toGraph = writer.getPage(pageB.id)!.sceneGraph;
+      writer.ydoc.transact(() => {
+        for (const id of ids) {
+          const node = structuredClone(fromGraph.getNode(id)!);
+          fromGraph.removeNode(id);
+          toGraph.addNode({ ...node, name: `moved ${id}` }, null);
+        }
+      });
+      const update = Y.encodeStateAsUpdate(writer.ydoc, before);
+      const parts = createWorkspaceUpdateParts(base.ydoc, update);
+      for (let part = parts.next(4); part; part = parts.next(4)) {
+        part.apply?.();
+        for (const id of ids) {
+          const onA = pageA.sceneGraph.getNode(id) !== undefined;
+          const onB = pageB.sceneGraph.getNode(id) !== undefined;
+          expect(onA !== onB, id).toBe(true);
+        }
+      }
+      for (const id of ids) expect(pageB.sceneGraph.getNode(id)?.name).toBe(`moved ${id}`);
+    } finally {
+      for (const doc of [base, writer]) await doc.destroy();
+    }
+  });
+
+  it('applies what a part depends on with it: nothing waits as pending', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-pending' });
+    const seed = Y.encodeStateAsUpdate(base.ydoc);
+    const low = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-pending-low' }, seed);
+    const high = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-pending-high' }, seed);
+    try {
+      low.ydoc.clientID = 10;
+      high.ydoc.clientID = 2_000_000_000;
+      const before = Y.encodeStateVector(low.ydoc);
+      // The low client makes a page; the high client fills it. Encoded high
+      // client first, so every node comes before the page it lands on.
+      const pageId = low.addPage('New');
+      Y.applyUpdate(high.ydoc, Y.encodeStateAsUpdate(low.ydoc, before));
+      const ids = Array.from({ length: 300 }, (_, index) => `p${index}`);
+      addFrames(high.getPage(pageId)!.sceneGraph, ids);
+      const update = Y.mergeUpdates([
+        Y.encodeStateAsUpdate(low.ydoc, before),
+        Y.encodeStateAsUpdate(high.ydoc, before),
+      ]);
+      const parts = createWorkspaceUpdateParts(base.ydoc, update);
+      let applied = 0;
+      for (let part = parts.next(32); part; part = parts.next(32)) {
+        if (!part.apply) continue;
+        part.apply();
+        applied += 1;
+        expect(base.ydoc.store.pendingStructs).toBeNull();
+      }
+      expect(applied).toBeGreaterThan(4);
+      expect(base.getPage(pageId)!.sceneGraph.getAllNodes().size).toBe(300);
+    } finally {
+      for (const doc of [base, low, high]) await doc.destroy();
+    }
+  });
+
+  it('parts deletes inside many existing nodes by node, and a removal without re-walking it', async () => {
+    const base = await WorkspaceTesting.open({ workspaceId: 'parts-delete-only' });
+    const graph = base.getPages()[0]!.sceneGraph;
+    const ids = Array.from({ length: 2000 }, (_, index) => `d${index}`);
+    const red = { r: 1, g: 0, b: 0, a: 1 };
+    graph.batchUpdate(() => {
+      for (const [index, id] of ids.entries()) {
+        const node = createNode('frame', {
+          transform: { x: index, y: 0, width: 10, height: 10 },
+          fills: { fills: [{ paint: { type: 'solid', color: red }, visible: true, opacity: 1 }] },
+        });
+        node.id = id;
+        graph.addNode(node, index % 4 === 0 ? null : `d${index - (index % 4)}`);
+      }
+    });
+    const writer = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'parts-delete-only-writer' },
+      Y.encodeStateAsUpdate(base.ydoc),
+    );
+    try {
+      const writerGraph = writer.getPages()[0]!.sceneGraph;
+      const minStructs = 64;
+      const measure = (update: Uint8Array, check: () => void) => {
+        expect(workspaceUpdatePartsIfLarge(base.ydoc, update, 128)).not.toBeNull();
+        const parts = createWorkspaceUpdateParts(base.ydoc, update);
+        const deleted = deletedPerTransaction(base.ydoc);
+        try {
+          for (let part = parts.next(minStructs); part; part = parts.next(minStructs)) {
+            part.apply?.();
+            check();
+          }
+        } finally {
+          deleted.stop();
+        }
+        return deleted.counts;
+      };
+
+      // Remove the fill of every node: deletes only, no structs.
+      let before = Y.encodeStateVector(writer.ydoc);
+      writerGraph.batchUpdate(() => {
+        for (const id of ids) {
+          const row = writerGraph.getNode(id)!.components.fills!.fills[0]!.referenceId!;
+          writerGraph.removeCollectionItem(id, 'fills', row);
+        }
+      });
+      const fills = measure(Y.encodeStateAsUpdate(writer.ydoc, before), () => {});
+      expect(fills.length).toBeGreaterThan(4);
+      expect(Math.max(...fills)).toBeLessThanOrEqual(minStructs + 16);
+      for (const id of ids) expect(graph.getNode(id)!.components.fills?.fills ?? []).toEqual([]);
+
+      // Remove every node: children first, each deleted once.
+      before = Y.encodeStateVector(writer.ydoc);
+      writerGraph.batchUpdate(() => {
+        for (const [index, id] of ids.entries()) if (index % 4 === 0) writerGraph.removeNode(id);
+      });
+      const parents = new Map(ids.map((id) => [id, graph.getNode(id)!.parentId]));
+      const removal = measure(Y.encodeStateAsUpdate(writer.ydoc, before), () => {
+        for (const [id, node] of graph.getAllNodes()) expect(node.parentId, id).toBe(parents.get(id));
+      });
+      expect(Math.max(...removal)).toBeLessThanOrEqual(minStructs * 4);
+      expect(graph.getAllNodes().size).toBe(0);
+    } finally {
+      for (const doc of [base, writer]) await doc.destroy();
+    }
+  });
+});
