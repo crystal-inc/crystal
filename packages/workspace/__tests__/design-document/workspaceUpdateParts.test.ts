@@ -6,7 +6,7 @@ import { WorkspaceTesting } from '../../src/testing';
 import { bindWorkspaceRoots } from '../../src/design-document/workspaceRoots';
 import {
   createWorkspaceUpdateParts,
-  workspaceUpdateNeedsSlicing,
+  workspaceUpdatePartsIfLarge,
 } from '../../src/design-document/workspaceUpdateParts';
 
 function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
@@ -27,8 +27,8 @@ describe('workspace update parts', () => {
       for (let index = 0; index < 128; index++) values.set(String(index), true);
       const update = Y.encodeStateAsUpdate(source);
       expect(update.byteLength).toBeLessThan(64 * 1024);
-      expect(workspaceUpdateNeedsSlicing(target, update, 128)).toBe(true);
-      expect(workspaceUpdateNeedsSlicing(target, update, 129)).toBe(false);
+      expect(workspaceUpdatePartsIfLarge(target, update, 128)).not.toBeNull();
+      expect(workspaceUpdatePartsIfLarge(target, update, 129)).toBeNull();
     } finally {
       source.destroy();
       target.destroy();
@@ -70,7 +70,7 @@ describe('workspace update parts', () => {
       const partedGraph = parted.getPages()[0]!.sceneGraph;
       let count = 0;
       for (let part = parts.next(40); part !== null; part = parts.next(40)) {
-        if (part.update) Y.applyUpdate(parted.ydoc, part.update);
+        part.apply?.();
         count += 1;
         for (const [id, node] of partedGraph.getAllNodes()) {
           if (!id.startsWith('n')) continue;
@@ -87,7 +87,7 @@ describe('workspace update parts', () => {
     }
   });
 
-  it('projects only complete fill and stroke rows until their replacements arrive', async () => {
+  it('applies each node with its rows as the update leaves them', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-paint-base' });
     const seed = Y.encodeStateAsUpdate(base.ydoc);
     const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-paint-writer' }, seed);
@@ -145,37 +145,26 @@ describe('workspace update parts', () => {
 
       const graph = base.getPages()[0]!.sceneGraph;
       const parts = createWorkspaceUpdateParts(base.ydoc, update);
-      let sawPendingFill = false;
-      let sawPendingStrokePaint = false;
-      let sawPendingStrokeWeight = false;
-      for (let part = parts.next(40); part; part = parts.next(40)) {
-        if (!part.update) continue;
-        Y.applyUpdate(base.ydoc, part.update);
-        for (const node of graph.getAllNodes().values()) {
-          const uses = nodeSurfaceImageUses(node);
-          const fills = node.components.fills?.fills ?? [];
-          const strokes = node.components.strokes?.strokes ?? [];
-          const strokePaint = strokes.find((stroke) => stroke.referenceId === 'changing-paint');
-          const strokeWeight = strokes.find((stroke) => stroke.referenceId === 'changing-weight');
-          if (!fills.length) sawPendingFill = true;
-          if (!strokePaint) sawPendingStrokePaint = true;
-          if (!strokeWeight) sawPendingStrokeWeight = true;
-          expect(uses?.get('fills-asset')).toBe(fills.length ? 'required' : undefined);
-          expect(uses?.get('strokes-asset')).toBe(strokePaint ? 'required' : undefined);
-          expect(uses?.get('weight-asset')).toBe(strokeWeight ? 'required' : undefined);
-          if (strokeWeight) expect(strokeWeight.weight).toEqual({ kind: 'uniform', value: 2 });
-        }
-      }
-
-      expect(sawPendingFill).toBe(true);
-      expect(sawPendingStrokePaint).toBe(true);
-      expect(sawPendingStrokeWeight).toBe(true);
-      const wholeGraph = whole.getPages()[0]!.sceneGraph;
       const expectedUses = new Map([
         ['fills-asset', 'required'],
         ['strokes-asset', 'required'],
         ['weight-asset', 'required'],
       ]);
+      let applied = 0;
+      for (let part = parts.next(40); part; part = parts.next(40)) {
+        if (!part.apply) continue;
+        part.apply();
+        applied += 1;
+        // A node arrives with its rows as the whole transaction left them.
+        for (const node of graph.getAllNodes().values()) {
+          expect(nodeSurfaceImageUses(node)).toEqual(expectedUses);
+          const strokes = node.components.strokes?.strokes ?? [];
+          expect(strokes.find((stroke) => stroke.referenceId === 'changing-weight')?.weight)
+            .toEqual({ kind: 'uniform', value: 2 });
+        }
+      }
+      expect(applied).toBeGreaterThan(0);
+      const wholeGraph = whole.getPages()[0]!.sceneGraph;
       for (const id of ids) {
         const node = graph.getNode(id)!;
         const expected = wholeGraph.getNode(id)!;
@@ -281,7 +270,7 @@ describe('workspace update parts', () => {
       let count = 0;
       for (let part = parts.next(32); part !== null; part = parts.next(32)) {
         for (const roots of part.removedRoots?.values() ?? []) removedRoots.push([...roots].sort());
-        if (part.update) Y.applyUpdate(parted.ydoc, part.update);
+        part.apply?.();
         count += 1;
         // Never an orphan: every node still has the parent it had.
         for (const [id, node] of partedGraph.getAllNodes())
@@ -335,8 +324,8 @@ describe('workspace update parts', () => {
       const parts = createWorkspaceUpdateParts(base.ydoc, update);
       let applied = 0;
       for (let part = parts.next(31); part; part = parts.next(31)) {
-        if (!part.update) continue;
-        Y.applyUpdate(base.ydoc, part.update);
+        if (!part.apply) continue;
+        part.apply();
         applied += 1;
         for (const id of ids) {
           const node = graph.getNode(id)!;
@@ -387,10 +376,11 @@ describe('workspace update parts', () => {
 
       const parts = createWorkspaceUpdateParts(base.ydoc, update);
       for (let part = parts.next(32); part; part = parts.next(32)) {
-        if (!part.update) continue;
-        Y.applyUpdate(base.ydoc, part.update);
+        if (!part.apply) continue;
+        part.apply();
         const parentId = graph.getNode('survivor')?.parentId;
-        expect(parentId).toBe(graph.getNode('old-parent') ? 'old-parent' : 'new-parent');
+        expect(['old-parent', 'new-parent']).toContain(parentId);
+        expect(graph.getNode(parentId!)).toBeDefined();
       }
       expect(shape(base)).toEqual(shape(whole));
       expect(Y.encodeStateAsUpdate(base.ydoc)).toEqual(Y.encodeStateAsUpdate(whole.ydoc));
@@ -425,15 +415,15 @@ describe('workspace update parts', () => {
             writer.getPage(pageId)!.sceneGraph.removeNode('node-0');
         });
         const update = Y.encodeStateAsUpdate(writer.ydoc, before);
-        expect(workspaceUpdateNeedsSlicing(base.ydoc, update, Infinity)).toBe(true);
+        expect(workspaceUpdatePartsIfLarge(base.ydoc, update, Infinity)).not.toBeNull();
 
         const parts = createWorkspaceUpdateParts(base.ydoc, update);
         let removedRoots: ReadonlyMap<string, readonly string[]> | undefined;
         let applied = 0;
         for (let part = parts.next(32); part; part = parts.next(32)) {
           if (part.removedRoots) removedRoots = part.removedRoots;
-          if (!part.update) continue;
-          Y.applyUpdate(base.ydoc, part.update);
+          if (!part.apply) continue;
+          part.apply();
           applied += 1;
           for (const pageId of pageIds) {
             const graph = base.getPage(pageId)!.sceneGraph;
@@ -479,8 +469,8 @@ describe('workspace update parts', () => {
         for (let part = parts.next(32); part; part = parts.next(32)) {
           if (part.removedRoots)
             roots = part.removedRoots.get(writerPage.id);
-          if (!part.update) continue;
-          Y.applyUpdate(base.ydoc, part.update);
+          if (!part.apply) continue;
+          part.apply();
           if (!graph.getNode('cycle-a')) expect(graph.getAllNodes().size).toBe(0);
         }
         expect(roots).toEqual(['cycle-a']);

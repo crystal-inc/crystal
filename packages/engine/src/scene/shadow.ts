@@ -526,7 +526,7 @@ function hasComponentPropertyDefs(yNode: Y.Map<unknown>): boolean {
 function readFills(yNode: Y.Map<unknown>): FillComponent | undefined {
   const arr = yNode.get(FILLS) as Y.Array<Y.Map<unknown>> | undefined;
   if (!arr) return undefined;
-  return { fills: readSortedByIndex(arr, (row) => row.paint !== undefined) as Fill[] };
+  return { fills: readSortedByIndex(arr) as Fill[] };
 }
 function readStrokes(yNode: Y.Map<unknown>): StrokeComponent | undefined {
   const arr = yNode.get(STROKES) as Y.Array<Y.Map<unknown>> | undefined;
@@ -536,15 +536,7 @@ function readStrokes(yNode: Y.Map<unknown>): StrokeComponent | undefined {
   // NaN / malformed weight downstream.
   // Rows are freshly built by `readSortedByIndex`, so the decoded weight is
   // written in place: same key position, no second copy of every row.
-  const raw = readSortedByIndex(arr, (row, source) => {
-    if (row.paint === undefined) return false;
-    // A sliced update can integrate a deleted weight before its replacement.
-    // A weight that was never written still reaches the schema validator.
-    return (
-      row.weight !== undefined ||
-      !(source._map.get('weight')?.content instanceof Y.ContentDeleted)
-    );
-  }) as Array<Record<string, unknown>>;
+  const raw = readSortedByIndex(arr) as Array<Record<string, unknown>>;
   for (const item of raw) item.weight = decodeStrokeWeight(item.weight);
   return { strokes: raw as unknown as Stroke[] };
 }
@@ -558,12 +550,8 @@ function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
  *  its Y.Map — the same values, in the same key order, as `toJSON()` minus
  *  the internal `sys:index` — so the emitted POJO never has a property
  *  deleted from it (which would push it into dictionary mode for every
- *  later reader). Rows sort by `sys:index`; `Array#sort` is stable.
- *  The filter can keep transiently incomplete rows out of the projection. */
-function readSortedByIndex(
-  arr: Y.Array<Y.Map<unknown>>,
-  include?: (row: Record<string, unknown>, source: Y.Map<unknown>) => boolean,
-): unknown[] {
+ *  later reader). Rows sort by `sys:index`; `Array#sort` is stable. */
+function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
   const rows: Array<Record<string, unknown>> = [];
   const order: string[] = [];
   arr.forEach((yMap) => {
@@ -576,7 +564,6 @@ function readSortedByIndex(
       }
       row[key] = value instanceof Y.AbstractType ? value.toJSON() : value;
     });
-    if (include && !include(row, yMap)) return;
     rows.push(row);
     order.push(index);
   });

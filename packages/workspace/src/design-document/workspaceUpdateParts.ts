@@ -6,10 +6,14 @@ import { PAGES } from './workspaceRoots';
 const REMOVAL_PARTS_MIN_NODES = 64;
 /** Structs a removed node stands for when sizing a removal part. */
 const STRUCTS_PER_REMOVED_NODE = 16;
+/** Structs decoded per struct a part applies: decoding is the cheaper half. */
+const READ_STRUCTS_PER_APPLIED = 2;
+/** Deleted structs examined per struct a part applies, while preparing. */
+const SCAN_STRUCTS_PER_APPLIED = 4;
 
 export interface WorkspaceUpdatePart {
-  /** `null` when the part only prepared what follows: nothing to apply. */
-  readonly update: Uint8Array | null;
+  /** Applies the part to the document; absent when the part only prepared. */
+  readonly apply?: (origin?: unknown) => void;
   /**
    * On the first part of a large removal: per page, the topmost nodes it
    * removes. The parts after it remove their subtrees, children first.
@@ -19,9 +23,8 @@ export interface WorkspaceUpdatePart {
 
 export interface WorkspaceUpdateParts {
   /**
-   * The next part, or `null` once the update is spent. A part holds at least
-   * `minStructs` structs (or reads that many while preparing a removal). It
-   * can end before a new node or between contiguous edits to distinct nodes.
+   * The next part, or `null` once the update is spent. A part applies at
+   * least `minStructs` structs, or prepares about as much work.
    */
   next(minStructs: number): WorkspaceUpdatePart | null;
 }
@@ -29,110 +32,394 @@ export interface WorkspaceUpdateParts {
 /**
  * A V1 update of a workspace document read in parts that apply in order to the
  * same state the whole update gives, so a large remote write can be integrated
- * over several tasks. Boundaries belong to pages already in `ydoc`. A large
- * delete-only tail removes children before their parents and then applies its
- * original delete set. A mixed tail applies its structs and deletes together.
+ * over several tasks.
+ *
+ * Every part is a coherent state for each scene node: everything the update
+ * writes into or deletes from a node — its fields, collection rows and text
+ * body — lands in one part, so between parts a node shows either what it was
+ * or what the update makes it, never a mix. The update is decoded once, over
+ * the first parts, and its structs are integrated as decoded. What the update
+ * deletes outside any node it writes into is deleted last; a large removal of
+ * nodes then goes children first.
  */
 export function createWorkspaceUpdateParts(
   ydoc: Y.Doc,
   update: Uint8Array,
 ): WorkspaceUpdateParts {
-  const nodeMaps = pageNodeMaps(ydoc);
-  const nodeMapIds = new Set<string>();
-  for (const nodes of nodeMaps.keys()) {
-    const { id } = (nodes as Y.Map<unknown>)._item!;
-    nodeMapIds.add(`${id.client}:${id.clock}`);
-  }
-  const splitter = Y.createUpdateSplitter(update);
-  const isBoundary = (struct: Y.Item | Y.GC, previous: Y.Item | Y.GC): boolean => {
-    if (!(struct instanceof Y.Item)) return false;
-    const parent = struct.parent;
-    if (
-      struct.parentSub !== null &&
-      parent instanceof Y.ID &&
-      nodeMapIds.has(`${parent.client}:${parent.clock}`)
-    )
-      return true;
-
-    if (!(previous instanceof Y.Item)) return false;
-    const node = existingNodeOwner(ydoc.store, nodeMaps, struct);
-    if (!node) return false;
-    const previousNode = existingNodeOwner(ydoc.store, nodeMaps, previous);
-    return previousNode !== undefined && previousNode !== node;
-  };
-  // One part read ahead: the last one carries the delete set.
-  let ahead: Uint8Array | null | undefined;
-  let last: Uint8Array | null = null;
-  let removal: RemovalPlan | null = null;
-  return {
-    next(minStructs) {
-      if (removal) {
-        const part = removal.next(minStructs);
-        if (part) return part;
-        removal = null;
-        const update = last!;
-        last = null;
-        return { update };
-      }
-      if (last) return null;
-      const part = ahead === undefined ? splitter.next(minStructs, isBoundary) : ahead;
-      if (part === null) return null;
-      ahead = splitter.next(minStructs, isBoundary);
-      if (ahead !== null) return { update: part };
-      // The first V1 field counts struct blocks. Tail structs may move a child
-      // out of a subtree, so only a delete-only tail can remove parents early.
-      if (part[0] !== 0) return { update: part };
-      last = part;
-      removal = planRemoval(ydoc, nodeMaps, Y.decodeUpdate(part).ds);
-      return this.next(minStructs);
-    },
-  };
+  return new UpdateParts(ydoc, Y.createUpdateReader(update));
 }
 
-/** Resolve a wire item to the existing node that owns its type or field. */
-function existingNodeOwner(
-  store: Y.Doc['store'],
-  nodeMaps: ReadonlyMap<unknown, string>,
-  struct: Y.Item,
-): Y.Item | undefined {
-  const parent = struct.parent;
-  const reference =
-    parent instanceof Y.ID ? parent : (struct.origin ?? struct.rightOrigin);
-  if (!reference || reference.clock >= Y.getState(store, reference.client)) return;
-  const item = Y.getItem(store, reference);
-  if (!(item instanceof Y.Item)) return;
-  let type = item.parent;
-  if (parent instanceof Y.ID) {
-    if (!(item.content instanceof Y.ContentType)) return;
-    type = item.content.type;
-  }
-  while (type instanceof Y.AbstractType) {
-    const owner = type._item;
-    if (!owner) return;
-    if (nodeMaps.has(owner.parent)) return owner;
-    type = owner.parent;
-  }
-  return undefined;
-}
-
-/** Whether the update carries enough changes to warrant applying it in parts. */
-export function workspaceUpdateNeedsSlicing(
+/**
+ * The parts of an update that carries at least `minStructs` structs or removes
+ * many nodes, else `null`. Decodes the update now: meant for a small update,
+ * whose size alone does not decide.
+ */
+export function workspaceUpdatePartsIfLarge(
   ydoc: Y.Doc,
   update: Uint8Array,
   minStructs: number,
-): boolean {
-  const { structs, ds } = Y.decodeUpdate(update);
-  if (structs.length >= minStructs) return true;
-  const scan = scanRemovedNodes(
-    ydoc,
-    pageNodeMaps(ydoc),
-    ds,
-    new Map(),
-    REMOVAL_PARTS_MIN_NODES,
-  );
-  let step = scan.next();
-  while (!step.done) step = scan.next();
-  return step.value >= REMOVAL_PARTS_MIN_NODES;
+): WorkspaceUpdateParts | null {
+  const parts = new UpdateParts(ydoc, Y.createUpdateReader(update));
+  parts.readAll();
+  return parts.structCount >= minStructs || parts.removesManyNodes() ? parts : null;
+}
+
+type Struct = Y.Item | Y.GC | Y.Skip;
+type DeleteSet = ReturnType<typeof Y.createDeleteSet>;
+type Owner = string;
+
+/** What an item is to the scene, for grouping what the update does by node. */
+interface ItemRole {
+  /** The node whose content the item is (a node's own entry owns itself). */
+  readonly owner: Owner | undefined;
+  readonly kind: 'page' | 'nodes' | 'node' | 'other';
+}
+
+const OTHER: ItemRole = { owner: undefined, kind: 'other' };
+const PENDING = null;
+
+const idKey = (client: number, clock: number): string => `${client}:${clock}`;
+
+class UpdateParts implements WorkspaceUpdateParts {
+  private readonly structs: Struct[] = [];
+  private readonly roles: (ItemRole | typeof PENDING)[] = [];
+  /** Per client, the indexes of its structs in this update, in clock order. */
+  private readonly byClient = new Map<number, number[]>();
+  /** Per client, the struct holding each first and last clock: what IDs name. */
+  private readonly atClock = new Map<number, Map<number, number>>();
+  private readonly deferred: number[] = [];
+  private readonly lastIndex = new Map<Owner, number>();
+  private readonly storeRoles = new Map<Y.Item, ItemRole>();
+  private readonly nodeMaps: Map<unknown, string>;
+  private readonly pagesRoot: Y.Map<unknown>;
+  private ds: DeleteSet | null = null;
+  private assignment: Generator<void, void, void> | null = null;
+  private readonly dsByOwner = new Map<Owner, [number, number, number][]>();
+  private readonly unowned: [number, number, number][] = [];
+  private assigned = false;
+  private position = 0;
+  private tail: RemovalPlan | 'whole' | 'done' | null = null;
+
+  private readonly ydoc: Y.Doc;
+  private readonly reader: ReturnType<typeof Y.createUpdateReader>;
+
+  constructor(ydoc: Y.Doc, reader: ReturnType<typeof Y.createUpdateReader>) {
+    this.ydoc = ydoc;
+    this.reader = reader;
+    this.nodeMaps = pageNodeMaps(ydoc);
+    this.pagesRoot = ydoc.getMap(PAGES);
+  }
+
+  get structCount(): number {
+    return this.structs.length;
+  }
+
+  readAll(): void {
+    while (!this.read(Infinity));
+  }
+
+  /** Whether what the update deletes outside its nodes removes many nodes. */
+  removesManyNodes(): boolean {
+    this.readAll();
+    while (!this.assignDeletes(Infinity));
+    const scan = scanRemovedNodes(
+      this.ydoc,
+      this.nodeMaps,
+      this.unownedDeleteSet(),
+      new Map(),
+      REMOVAL_PARTS_MIN_NODES,
+    );
+    let step = scan.next();
+    while (!step.done) step = scan.next();
+    return step.value >= REMOVAL_PARTS_MIN_NODES;
+  }
+
+  next(minStructs: number): WorkspaceUpdatePart | null {
+    if (!this.read(minStructs * READ_STRUCTS_PER_APPLIED)) return {};
+    if (!this.assignDeletes(minStructs * SCAN_STRUCTS_PER_APPLIED)) return {};
+    if (this.position < this.structs.length) return this.nextStructPart(minStructs);
+    return this.nextTailPart(minStructs);
+  }
+
+  /** Decode up to `max` more structs; `true` once the update is read whole. */
+  private read(max: number): boolean {
+    if (this.ds) return true;
+    for (const struct of this.reader.read(max)) {
+      const index = this.structs.length;
+      this.structs.push(struct);
+      let indexes = this.byClient.get(struct.id.client);
+      if (!indexes) {
+        indexes = [];
+        this.byClient.set(struct.id.client, indexes);
+      }
+      indexes.push(index);
+      let clocks = this.atClock.get(struct.id.client);
+      if (!clocks) {
+        clocks = new Map();
+        this.atClock.set(struct.id.client, clocks);
+      }
+      if (!(struct instanceof Y.Skip)) {
+        clocks.set(struct.id.clock, index);
+        clocks.set(struct.id.clock + struct.length - 1, index);
+      }
+      const role = this.roleOf(struct);
+      this.roles.push(role);
+      if (role === PENDING) this.deferred.push(index);
+      else if (role.owner !== undefined) this.lastIndex.set(role.owner, index);
+    }
+    const ds = this.reader.deleteSet();
+    if (!ds) return false;
+    this.ds = ds;
+    this.resolveDeferred();
+    return true;
+  }
+
+  /** Roles of structs that refer to structs read after them. */
+  private resolveDeferred(): void {
+    let progress = true;
+    while (this.deferred.length > 0 && progress) {
+      progress = false;
+      for (let at = 0; at < this.deferred.length; ) {
+        const index = this.deferred[at]!;
+        const role = this.roleOf(this.structs[index]!);
+        if (role === PENDING) {
+          at += 1;
+          continue;
+        }
+        this.roles[index] = role;
+        if (role.owner !== undefined)
+          this.lastIndex.set(role.owner, Math.max(this.lastIndex.get(role.owner) ?? -1, index));
+        this.deferred.splice(at, 1);
+        progress = true;
+      }
+    }
+    // Whatever still refers to nothing this update or the document holds.
+    for (const index of this.deferred) this.roles[index] = OTHER;
+    this.deferred.length = 0;
+  }
+
+  private roleOf(struct: Struct): ItemRole | typeof PENDING {
+    if (!(struct instanceof Y.Item)) return OTHER;
+    const parent = struct.parent as unknown;
+    const key = idKey(struct.id.client, struct.id.clock);
+    if (typeof parent === 'string')
+      return parent === PAGES && struct.parentSub !== null ? { owner: undefined, kind: 'page' } : OTHER;
+    if (parent instanceof Y.ID) {
+      const container = this.roleOfId(parent);
+      if (container === PENDING) return PENDING;
+      if (struct.parentSub !== null) {
+        if (container.kind === 'nodes') return { owner: key, kind: 'node' };
+        if (container.kind === 'page' && struct.parentSub === NODES)
+          return { owner: undefined, kind: 'nodes' };
+      }
+      return container.kind === 'node' || container.owner !== undefined
+        ? { owner: container.owner, kind: 'other' }
+        : OTHER;
+    }
+    // Parent and key are copied from a neighbour: an overwritten entry is the
+    // same kind of entry as the one it overwrites.
+    const reference = struct.origin ?? struct.rightOrigin;
+    if (!reference) return OTHER;
+    const sibling = this.roleOfId(reference);
+    if (sibling === PENDING) return PENDING;
+    if (sibling.kind === 'node') return { owner: key, kind: 'node' };
+    if (sibling.kind === 'other') return sibling.owner !== undefined ? sibling : OTHER;
+    return { owner: undefined, kind: sibling.kind };
+  }
+
+  /** The role of the item at `id`, in the document or earlier in this update. */
+  private roleOfId(id: Y.ID): ItemRole | typeof PENDING {
+    const store = this.ydoc.store;
+    if (id.clock < Y.getState(store, id.client)) {
+      const item = Y.getItem(store, id);
+      return item instanceof Y.Item ? this.storeRole(item) : OTHER;
+    }
+    const indexes = this.byClient.get(id.client);
+    if (!indexes) return this.ds ? OTHER : PENDING;
+    const index =
+      this.atClock.get(id.client)!.get(id.clock) ??
+      findStructIndex(this.structs, indexes, id.clock);
+    if (index === undefined) return this.ds ? OTHER : PENDING;
+    return this.roles[index] ?? PENDING;
+  }
+
+  private storeRole(item: Y.Item): ItemRole {
+    const known = this.storeRoles.get(item);
+    if (known) return known;
+    let role: ItemRole = OTHER;
+    const parent = item.parent;
+    if (parent === this.pagesRoot && item.parentSub !== null) role = { owner: undefined, kind: 'page' };
+    else if (item.content instanceof Y.ContentType && this.nodeMaps.has(item.content.type))
+      role = { owner: undefined, kind: 'nodes' };
+    else if (this.nodeMaps.has(parent)) role = { owner: idKey(item.id.client, item.id.clock), kind: 'node' };
+    else {
+      for (let type = parent; type instanceof Y.AbstractType; ) {
+        const holder = type._item;
+        if (!holder) break;
+        if (this.nodeMaps.has(holder.parent)) {
+          role = { owner: idKey(holder.id.client, holder.id.clock), kind: 'other' };
+          break;
+        }
+        type = holder.parent;
+      }
+    }
+    this.storeRoles.set(item, role);
+    return role;
+  }
+
+  /**
+   * Sort what the update deletes by the node it belongs to, examining about
+   * `budget` structs; `true` once done.
+   */
+  private assignDeletes(budget: number): boolean {
+    if (this.assigned) return true;
+    this.assignment ??= this.deleteAssignment();
+    for (let step = 0; step < budget; step += SCAN_STEP) {
+      if (this.assignment.next().done) {
+        this.assigned = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private *deleteAssignment(): Generator<void, void, void> {
+    const store = this.ydoc.store;
+    const assign = (owner: Owner | undefined, client: number, clock: number, len: number) => {
+      if (owner !== undefined && this.lastIndex.has(owner)) {
+        let ranges = this.dsByOwner.get(owner);
+        if (!ranges) {
+          ranges = [];
+          this.dsByOwner.set(owner, ranges);
+        }
+        ranges.push([client, clock, len]);
+      } else this.unowned.push([client, clock, len]);
+    };
+    let read = 0;
+    for (const [client, ranges] of this.ds!.clients) {
+      const known = Y.getState(store, client);
+      const structs = store.clients.get(client);
+      const indexes = this.byClient.get(client);
+      for (const { clock, len } of ranges) {
+        const end = clock + len;
+        let at = clock;
+        if (structs && at < known) {
+          for (
+            let index = Y.findIndexSS(structs, at);
+            index < structs.length && at < Math.min(end, known);
+            index += 1
+          ) {
+            if (++read % SCAN_STEP === 0) yield;
+            const struct = structs[index]!;
+            const stop = Math.min(end, known, struct.id.clock + struct.length);
+            const role = struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
+            assign(role.owner, client, at, stop - at);
+            at = stop;
+          }
+        }
+        if (indexes && at < end) {
+          let index = findStructPosition(this.structs, indexes, at);
+          for (; index < indexes.length && at < end; index += 1) {
+            if (++read % SCAN_STEP === 0) yield;
+            const struct = this.structs[indexes[index]!]!;
+            if (struct.id.clock > at) break;
+            const stop = Math.min(end, struct.id.clock + struct.length);
+            assign(this.roles[indexes[index]!]?.owner, client, at, stop - at);
+            at = stop;
+          }
+        }
+        if (at < end) assign(undefined, client, at, end - at);
+      }
+    }
+  }
+
+  /** The next run of structs that leaves no node half written. */
+  private nextStructPart(minStructs: number): WorkspaceUpdatePart {
+    const start = this.position;
+    let end = start;
+    let closes = start;
+    const owners = new Set<Owner>();
+    while (end < this.structs.length) {
+      if (end - start >= minStructs && closes <= end) break;
+      const owner = this.roles[end]?.owner;
+      if (owner !== undefined) {
+        owners.add(owner);
+        closes = Math.max(closes, this.lastIndex.get(owner)! + 1);
+      }
+      end += 1;
+    }
+    this.position = end;
+    const ds = Y.createDeleteSet();
+    for (const owner of owners)
+      for (const range of this.dsByOwner.get(owner) ?? []) addRange(ds, range);
+    const structs = this.structs.slice(start, end);
+    const ydoc = this.ydoc;
+    return { apply: (origin) => Y.applyUpdateStructs(ydoc, structs, ds, origin) };
+  }
+
+  private unownedDeleteSet(): DeleteSet {
+    const ds = Y.createDeleteSet();
+    for (const range of this.unowned) addRange(ds, range);
+    return ds;
+  }
+
+  /** What the update deletes outside its nodes, a large removal in parts. */
+  private nextTailPart(minStructs: number): WorkspaceUpdatePart | null {
+    if (this.tail === 'done') return null;
+    if (this.tail === null) {
+      if (this.unowned.length === 0) {
+        this.tail = 'done';
+        return null;
+      }
+      // Structs may have moved a child out of a removed subtree; they are
+      // all applied now, so removing children before parents is safe.
+      this.tail = planRemoval(this.ydoc, this.nodeMaps, this.unownedDeleteSet());
+    }
+    if (this.tail !== 'whole') {
+      const part = this.tail.next(minStructs);
+      if (part) return part;
+      this.tail = 'whole';
+    }
+    this.tail = 'done';
+    const ds = this.unownedDeleteSet();
+    const ydoc = this.ydoc;
+    return { apply: (origin) => Y.applyUpdateStructs(ydoc, [], ds, origin) };
+  }
+}
+
+function addRange(ds: DeleteSet, [client, clock, len]: [number, number, number]): void {
+  let items = ds.clients.get(client);
+  if (!items) {
+    items = [];
+    ds.clients.set(client, items);
+  }
+  items.push({ clock, len });
+}
+
+/** Position in `indexes` of the first struct ending after `clock`. */
+function findStructPosition(structs: readonly Struct[], indexes: readonly number[], clock: number): number {
+  let low = 0;
+  let high = indexes.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const struct = structs[indexes[middle]!]!;
+    if (struct.id.clock + struct.length <= clock) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** Index in `structs` of the struct holding `clock`, if this update has it. */
+function findStructIndex(
+  structs: readonly Struct[],
+  indexes: readonly number[],
+  clock: number,
+): number | undefined {
+  const position = findStructPosition(structs, indexes, clock);
+  if (position >= indexes.length) return undefined;
+  const index = indexes[position]!;
+  const struct = structs[index]!;
+  return struct.id.clock <= clock && !(struct instanceof Y.Skip) ? index : undefined;
 }
 
 function pageNodeMaps(ydoc: Y.Doc): Map<unknown, string> {
@@ -182,24 +469,24 @@ function planRemoval(
             break;
           }
         }
-        if (order === null) return { update: null };
+        if (order === null) return {};
       }
       if (start >= order.length) return null;
       const size = Math.max(1, Math.ceil(minStructs / STRUCTS_PER_REMOVED_NODE));
       const items = order.slice(start, start + size);
       const first = start === 0;
       start += size;
+      const removal = Y.createDeleteSet();
+      for (const item of items) addRange(removal, [item.id.client, item.id.clock, item.length]);
       return {
-        update: deleteOnlyUpdate(items),
+        apply: (origin) => Y.applyUpdateStructs(ydoc, [], removal, origin),
         ...(first ? { removedRoots: roots! } : {}),
       };
     },
   };
 }
 
-type DeleteSet = ReturnType<typeof Y.decodeUpdate>['ds'];
-
-/** Structs read between suspensions of {@link scanRemovedNodes}. */
+/** Structs read between suspensions of the delete scans. */
 const SCAN_STEP = 64;
 
 /**
@@ -282,42 +569,4 @@ function removalOrder(
     roots.set(pageId, pageRoots);
   }
   return [order, roots];
-}
-
-/** A V1 update that deletes exactly these items: no structs, one delete set. */
-function deleteOnlyUpdate(items: readonly Y.Item[]): Uint8Array {
-  const byClient = new Map<number, number[]>();
-  for (const item of items) {
-    const clocks = byClient.get(item.id.client) ?? [];
-    for (let offset = 0; offset < item.length; offset += 1)
-      clocks.push(item.id.clock + offset);
-    byClient.set(item.id.client, clocks);
-  }
-  const bytes: number[] = [];
-  const varUint = (value: number) => {
-    let rest = value;
-    while (rest > 0x7f) {
-      bytes.push((rest & 0x7f) | 0x80);
-      rest = Math.floor(rest / 128);
-    }
-    bytes.push(rest);
-  };
-  varUint(0); // no structs
-  varUint(byClient.size);
-  for (const [client, clocks] of byClient) {
-    clocks.sort((a, b) => a - b);
-    const ranges: [number, number][] = [];
-    for (const clock of clocks) {
-      const last = ranges[ranges.length - 1];
-      if (last && last[0] + last[1] === clock) last[1] += 1;
-      else ranges.push([clock, 1]);
-    }
-    varUint(client);
-    varUint(ranges.length);
-    for (const [clock, len] of ranges) {
-      varUint(clock);
-      varUint(len);
-    }
-  }
-  return Uint8Array.from(bytes);
 }
