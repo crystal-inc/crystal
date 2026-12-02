@@ -452,13 +452,14 @@ export function chooseAutoLayoutInsertion(
 }
 
 /** Use the settled order rather than the drag's reflow to read travel between slots. */
-export function chooseAutoLayoutReorderSlot(
+export function prepareAutoLayoutReorderSlot(
   graph: SceneGraphLike,
   parentId: string,
+): ((
   carried: ReadonlySet<string>,
   worldDelta: Point,
   parentAffine: Affine2D,
-): number | null {
+) => number | null) | null {
   const parent = graph.getNode(parentId);
   const layout = parent?.components.children?.flexLayout;
   if (!parent || !layout || layout.wrap) return null;
@@ -473,18 +474,20 @@ export function chooseAutoLayoutReorderSlot(
     id,
     ...resolveTransformedFlowReservation(transform),
   }));
-  let delta: Point;
-  try {
-    delta = mapAffineVector(invertAffine(parentAffine), worldDelta);
-  } catch {
-    return null;
-  }
-  return resolveAutoLayoutReorderSlot(
-    items,
-    carried,
-    layout.direction,
-    layout.direction === 'horizontal' ? delta.x : delta.y,
-  );
+  return (carried, worldDelta, parentAffine) => {
+    let delta: Point;
+    try {
+      delta = mapAffineVector(invertAffine(parentAffine), worldDelta);
+    } catch {
+      return null;
+    }
+    return resolveAutoLayoutReorderSlot(
+      items,
+      carried,
+      layout.direction,
+      layout.direction === 'horizontal' ? delta.x : delta.y,
+    );
+  };
 }
 
 /**

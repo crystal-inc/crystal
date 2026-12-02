@@ -27,6 +27,7 @@ import {
   getNodeRotatedVisualBounds,
   SpatialIndex,
   mapAffinePoint,
+  nodeWorldAffine,
   transformAffine,
 } from '@repo/engine/geometry';
 import {
@@ -805,6 +806,23 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(graph.getNode('c2')!.components.transform.y).toBeCloseTo(0);
   });
 
+  it('updates the reorder travel threshold when a neighbor is resized during the drag', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(75, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+
+    s.graph.updateComponent('c2', 'transform', { width: 180 });
+    materializeSceneGeometry(s.graph, ['al']);
+    drag.sample(at(100, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+
+    drag.sample(at(140, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    drag.cancel('pointer-cancel');
+    expect(s.localScene.isEmpty()).toBe(true);
+  });
+
   it('shows only a line for a different Auto Layout and delays destination reflow until release', async () => {
     vi.useFakeTimers();
     try {
@@ -1063,6 +1081,159 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       expect(s.rec.commits).toHaveLength(0);
     },
   );
+
+  it.each([
+    ['Move', false],
+    ['Duplicate', false],
+    ['Move', true],
+    ['Duplicate', true],
+  ] as const)(
+    'keeps the complete carried subtree affine while floating during a %s between Auto Layout parents (via blank=%s)',
+    async (mode, viaBlank) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      const source = s.graph.getNode('al')!;
+      const publish = vi.fn(s.presence.provider.publishLocalScenePreview);
+      s.presence.provider.publishLocalScenePreview = publish;
+      s.graph.addNode({
+        ...createNode('frame', {
+          transform: { width: 1400, height: 480, skew: 25 },
+        }),
+        id: 'outer',
+      });
+      s.graph.moveNode('al', 'outer');
+      s.graph.updateComponent('al', 'transform', { rotation: 30 });
+      s.graph.updateComponent('al', 'children', { clipContent: true });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 700, width: 400, height: 200, rotation: 30 },
+            children: { flexLayout: source.components.children!.flexLayout! },
+          }),
+          id: 'destination',
+        },
+        'outer',
+      );
+      s.graph.removeNode('c1');
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { width: 100, height: 100, rotation: 15 },
+          }),
+          id: 'c1',
+        },
+        'al',
+        0,
+      );
+      s.graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 10, y: 20, width: 20, height: 10, rotation: -12 },
+          }),
+          id: 'detail',
+        },
+        'c1',
+      );
+      materializeSceneGeometry(s.graph, ['al', 'destination']);
+      reconcileSpatialIndex(s.graph, s.context.spatialIndex, new Set(['__all__']));
+
+      const before = nodeWorldAffine(s.graph, 'detail');
+      const start = mapAffinePoint(nodeWorldAffine(s.graph, 'c1'), {
+        x: 50,
+        y: 50,
+      });
+      const point = mapAffinePoint(nodeWorldAffine(s.graph, 'destination'), {
+        x: 130,
+        y: 90,
+      });
+      const drag = startSession(s, 'c1', start);
+      const sample = (
+        point: { x: number; y: number },
+        sampledMode: SampledMode,
+        entering: boolean,
+      ) => {
+        const sample = inMode(sampledMode, point.x, point.y);
+        drag.sample({
+          ...sample,
+          modifiers: { ...sample.modifiers, snapBypass: true },
+        });
+        expect(readAutoLayoutInsertion(s.context)?.parentId ?? null).toBe(
+          entering ? 'destination' : null,
+        );
+        const drawn = drawnSceneRead(s.context).graph;
+        const carriedId = [...s.selectedIds][0]!;
+        const [detail] = drawn.getChildIds(carriedId);
+        const lifted = nodeWorldAffine(drawn, detail!);
+        for (const axis of ['a', 'b', 'c', 'd'] as const)
+          expect(lifted[axis]).toBeCloseTo(before[axis], 7);
+        expect(lifted.tx - before.tx).toBeCloseTo(point.x - start.x, 0);
+        expect(lifted.ty - before.ty).toBeCloseTo(point.y - start.y, 0);
+        const carrierIds = [...s.localScene.ghostIds()].filter(
+          (id) => !s.localScene.getEffectiveNode(id)?.name,
+        );
+        expect(carrierIds).toHaveLength(2);
+        const [preview] = publish.mock.lastCall ?? [];
+        expect(
+          preview?.reparents.find(({ nodeId }) => nodeId === carriedId)
+            ?.parentId,
+        ).toBeNull();
+        expect(
+          s.localScene.getEffectiveNode(carriedId)?.components.appearance.opacity,
+        ).toBe(entering ? 0.5 : 1);
+        if (entering) {
+          expect(preview?.overrides.get(carriedId)?.appearance?.opacity).toBe(
+            0.5,
+          );
+        }
+        expect(
+          preview?.ghosts.some(({ node }) => carrierIds.includes(node.id)),
+        ).not.toBe(true);
+        expect(
+          preview?.reparents.some(
+            ({ parentId }) => parentId && carrierIds.includes(parentId),
+          ),
+        ).not.toBe(true);
+        return { carriedId, detail };
+      };
+      if (viaBlank) {
+        const blank = mapAffinePoint(nodeWorldAffine(s.graph, 'outer'), {
+          x: 550,
+          y: 620,
+        });
+        sample(blank, mode, false);
+        sample(point, mode, true);
+        sample(point, mode === 'Move' ? 'Duplicate' : 'Move', true);
+        sample(blank, mode, false);
+      }
+      const { carriedId, detail } = sample(point, mode, true);
+
+      expect((await drag.finish()).kind).toBe('committed');
+      expect(s.graph.getNode(carriedId)?.parentId).toBe('destination');
+      const landed = nodeWorldAffine(s.graph, detail!);
+      for (const axis of ['a', 'b', 'c', 'd'] as const)
+        expect(landed[axis]).toBeCloseTo(before[axis], 7);
+      expect(s.localScene.isEmpty()).toBe(true);
+    },
+  );
+
+  it('settles a floating subtree at the page root when released over blank canvas', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.updateComponent('al', 'transform', { rotation: 30 });
+    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'c1'), { x: 50, y: 50 });
+    const drag = startSession(s, 'c1', start);
+    drag.sample({
+      pointerWorld: { x: 700, y: 600 },
+      modifiers: { ...MOVE_MODIFIERS, snapBypass: true },
+    });
+    expect(s.localScene.getEffectiveParentId('c1')).not.toBeNull();
+    expect((await drag.finish()).kind).toBe('committed');
+    expect(s.graph.getNode('c1')?.parentId).toBeNull();
+    expect(s.graph.getNode('c1')?.components.transform).toMatchObject({
+      x: 650,
+      y: 550,
+      rotation: 0,
+    });
+    expect(s.localScene.isEmpty()).toBe(true);
+  });
 
   it.each([
     { width: 180, force: false, parentId: 'nested' },
@@ -1883,7 +2054,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
   });
 
   it('publishes presence overrides for DISPLACED siblings at their reflowed flow positions (live gap)', () => {
-    const { drag, presence, graph, canvasRect } = setup({
+    const { drag, presence, graph, context, canvasRect } = setup({
       autoLayout: true,
       select: ['c1'],
     });
@@ -1894,17 +2065,19 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 
     const ov = presence.current!.overrides;
 
-    // The single presence publish carries the dragged node AND every displaced
-    // sibling — not the dragged node alone.
+    // The carried node and displaced sibling move. The sibling already
+    // occupying its resolved slot keeps its existing body and needs no write.
     expect(ov.has('c1')).toBe(true);
     expect(ov.has('c2')).toBe(true);
-    expect(ov.has('c3')).toBe(true);
+    expect(ov.has('c3')).toBe(false);
 
     // Reflowed flow of the merged order [c2, c1, c3] (gap 10, no padding):
     //   c2 → local x 0, c1 → local x 110, c3 → local x 220.
     // The DISPLACED siblings sit at their resolved flow slots — opening a gap.
     expect(ov.get('c2')!.transform).toMatchObject({ x: 0, y: 0 });
-    expect(ov.get('c3')!.transform).toMatchObject({ x: 220, y: 0 });
+    expect(
+      drawnSceneRead(context).graph.getNode('c3')?.components.transform,
+    ).toMatchObject({ x: 220, y: 0 });
 
     // The dragged node follows the cursor while its target slot starts at x=110.
     expect(ov.get('c1')!.transform!.x).toBe(100);
