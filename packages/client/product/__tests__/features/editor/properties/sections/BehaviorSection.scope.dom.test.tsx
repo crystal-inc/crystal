@@ -144,7 +144,9 @@ describe('BehaviorSection — scoped recomputation', () => {
       .mockImplementation(() => (time += 2));
     try {
       const { doc } = await renderWithDoc(<SelectedInstanceBehavior />, {
-        setup: (doc) => seedBehaviorScene(attachLiveTestScene(doc).sceneGraph),
+        setup: (doc) => {
+          seedBehaviorScene(attachLiveTestScene(doc).sceneGraph);
+        },
       });
       const graph = doc.getPages()[0]!.sceneGraph;
       expect(tasks.length).toBeGreaterThan(0);
