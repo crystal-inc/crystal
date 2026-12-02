@@ -24,7 +24,10 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { StockImageWireSchema } from '@repo/api-contracts';
+import {
+  StockImageWireSchema,
+  type AgentPhotoAttribution,
+} from '@repo/api-contracts';
 import { useMountEffect } from '@repo/shared/react';
 import { ChevronDown, Eye, Replace } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
@@ -994,7 +997,8 @@ function ToolCard({
 }
 
 function photoCredits(item: Extract<AgentChatItemView, { kind: 'tool' }>) {
-  const photos = item.photoAttributions?.length
+  const photos: readonly Readonly<AgentPhotoAttribution>[] = item
+    .photoAttributions?.length
     ? item.photoAttributions
     : item.photoAttribution
       ? [item.photoAttribution]
