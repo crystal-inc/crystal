@@ -199,7 +199,16 @@ impl OutputHistory {
                     && previous.output.order.native_tail
                     && previous.output.order.intent == output.order.intent
                     && latest.is_none_or(|latest| latest.order <= output.order);
-                if previous.output.order > output.order && !cancels_tail {
+                // Native input can return to the acknowledged camera while its
+                // exact scene is still rendering. The mailbox revision orders
+                // those projections even when the native tail becomes empty.
+                let advances_projection = previous.output.order.intent == output.order.intent
+                    && matches!(
+                        (previous.output.kind, output.kind),
+                        (Projection { revision: before }, Projection { revision: after })
+                            if after > before
+                    );
+                if previous.output.order > output.order && !(cancels_tail || advances_projection) {
                     return false;
                 }
                 if output.kind == Exact
@@ -367,6 +376,7 @@ struct Shared {
 struct PublishedFrames {
     ready: Option<Arc<ReadyFrame>>,
     output: OutputHistory,
+    retired_through: u64,
 }
 
 struct OutputCandidate {
@@ -456,6 +466,7 @@ impl Drop for OutputReceipt {
         let current = {
             let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
             let current = !shared.stopped.load(Ordering::Acquire)
+                && self.submission.output.snapshot.ordinal > frames.retired_through
                 && shared.camera.ready_output_scope()
                     == Some(self.submission.output.snapshot.scope);
             if current {
@@ -553,6 +564,27 @@ impl CameraPresenter {
         let _ = self.shared.admission.set(admission);
     }
 
+    pub(super) fn discard_derived_resources(&mut self) {
+        self.active_frame = None;
+        let retired = {
+            let mut frames = self.shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            frames.retired_through = self.ordinal;
+            frames.ready.take()
+        };
+        let snapshots = {
+            let mut pool = self
+                .shared
+                .snapshots
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *pool)
+        };
+        // Metal commands keep their own texture references until completion.
+        drop(retired);
+        drop(snapshots);
+        self.shared.camera.wake();
+    }
+
     fn prepare_snapshot(&self, source: &ProtocolObject<dyn MTLTexture>) -> Option<Arc<Texture>> {
         let shape = TextureShape::of(source);
         // The worker allocates independently. A later render can take the slot.
@@ -567,12 +599,40 @@ impl CameraPresenter {
             .iter()
             .find(|(size, texture)| *size == shape && Arc::strong_count(texture) == 1)
             .map(|(_, texture)| Arc::clone(texture));
-        // A transient allocation failure must not disable exact presentation.
-        // Retry through the next render demand if there is still no free slot.
-        if available.is_none() && pool.unavailable.take().is_some() {
-            self.shared.camera.wake();
+        if available.is_some() || pool.unavailable != Some(shape) {
+            return available;
         }
-        available
+
+        // This is the only path that needs both locks. Hold the pool first,
+        // then try the frame store so the render thread never waits for it.
+        // Once the ready frame is removed, only the ring and this copy may
+        // own its texture. A candidate or GPU command still sampling it owns
+        // a ReadyFrame lease and prevents recycling.
+        let retired = self.shared.frames.try_lock().ok().and_then(|mut frames| {
+            let ready = frames.ready.as_ref()?;
+            let unleased = Arc::strong_count(ready) == 1
+                && Arc::strong_count(&ready.texture) == 2
+                && pool
+                    .slots
+                    .iter()
+                    .any(|(size, texture)| *size == shape && Arc::ptr_eq(texture, &ready.texture));
+            if unleased {
+                frames.ready.take()
+            } else {
+                None
+            }
+        });
+        if let Some(retired) = retired {
+            drop(pool);
+            return Some(Arc::clone(&retired.texture));
+        }
+
+        // If no compatible texture is safe to reuse, the next render demand
+        // can still recover from a transient allocation failure.
+        pool.unavailable = None;
+        drop(pool);
+        self.shared.camera.wake();
+        None
     }
 
     /// Put a scene copy after Skia on the scene queue without acquiring a drawable.
@@ -630,7 +690,8 @@ impl CameraPresenter {
                 }
                 let retired = {
                     let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
-                    if shared.camera.ready_output_scope() != Some(frame.snapshot.scope)
+                    if frame.snapshot.ordinal <= frames.retired_through
+                        || shared.camera.ready_output_scope() != Some(frame.snapshot.scope)
                         || frames
                             .ready
                             .as_ref()
@@ -787,6 +848,7 @@ impl Presentation {
         let submission = {
             let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
             if shared.stopped.load(Ordering::Acquire)
+                || candidate.output.snapshot.ordinal <= frames.retired_through
                 || shared.camera.ready_output_scope() != Some(candidate.output.snapshot.scope)
                 || !frames
                     .output
@@ -1000,6 +1062,70 @@ mod tests {
     }
 
     #[test]
+    fn reversal_or_cancellation_restores_a_newer_anchor_before_its_exact_frame_is_ready() {
+        use crate::native_api::CameraMotion;
+
+        for (anchor_x, reverse, acknowledge, cancel) in [
+            (10., true, false, false),
+            (10., false, false, true),
+            (10., true, false, true),
+            (0., true, true, true),
+        ] {
+            let activation = SCOPE.0.unwrap();
+            let camera = CameraPresentation::default();
+            camera.activate(Some(activation));
+            let exact = snapshot(1, 1, 0.);
+            let mut history = OutputHistory::default();
+            let submission = history.submit(FrameOutput::exact(exact, None));
+            history.complete(submission, true);
+
+            let anchor_values = [anchor_x, 0., 1., 16., 16., 1.];
+            assert!(camera.acknowledge_gesture(activation, 0, 2, 10., anchor_values));
+            assert!(camera.offer_gesture_motion(
+                activation,
+                0,
+                11.,
+                CameraMotion { delta: [20., 0.] }
+            ));
+            let tail = ProjectionRequest::latest(&camera).unwrap();
+            assert_eq!(
+                history.projection(exact, tail, false),
+                Some([1., -(anchor_x + 20.), 0.])
+            );
+            let submission = history.submit(FrameOutput::projection(exact, tail));
+            history.complete(submission, true);
+
+            if reverse {
+                assert!(camera.offer_gesture_motion(
+                    activation,
+                    0,
+                    12.,
+                    CameraMotion { delta: [-20., 0.] }
+                ));
+            }
+            if acknowledge {
+                // WebKit sees the original pointer position, so it only
+                // acknowledges the motion and emits no new viewport record.
+                assert!(camera.acknowledge_gesture(activation, 0, 3, 12., anchor_values));
+            }
+            if cancel {
+                camera.cancel_gesture(activation, 0);
+            }
+            let anchor = ProjectionRequest::latest(&camera).unwrap();
+            assert_eq!(anchor.pose, pose(anchor_x));
+            if anchor_x == 0. {
+                assert!(history.permits(FrameOutput::exact(exact, Some(anchor)), Some(anchor)));
+            } else {
+                assert_eq!(
+                    history.projection(exact, anchor, false),
+                    Some([1., -anchor_x, 0.])
+                );
+            }
+            assert!(!history.permits(FrameOutput::projection(exact, tail), Some(anchor)));
+        }
+    }
+
+    #[test]
     fn cancelled_receipt_restores_an_older_snapshot_at_the_same_anchor_pose() {
         let exact = snapshot(1, 4, 0.);
         let settled = request(5, 0.);
@@ -1161,6 +1287,169 @@ mod tests {
             assert!(shared.candidate(false).is_none());
             drop(receipt(retry, Some(1.0)));
             assert!(display.try_recv().is_err());
+        });
+    }
+
+    #[test]
+    fn discarding_hidden_resources_retires_snapshots_without_invalidating_gpu_leases() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let queue = device.newCommandQueue().unwrap();
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let input = shape.allocate(&device).unwrap();
+            let ready_texture = shape.allocate(&device).unwrap();
+            let late_texture = shape.allocate(&device).unwrap();
+            let ready_ref = Arc::downgrade(&ready_texture);
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(SCOPE.0);
+            let mut presenter = CameraPresenter {
+                shared: Arc::clone(&shared),
+                ordinal: 2,
+                active_frame: Some((SCOPE, 2)),
+            };
+            *shared.snapshots.lock().unwrap() = SnapshotPool {
+                wanted: Some(shape),
+                slots: vec![
+                    (shape, Arc::clone(&ready_texture)),
+                    (shape, Arc::clone(&late_texture)),
+                ],
+                ..SnapshotPool::default()
+            };
+            let scene = |ordinal, texture: Arc<Texture>| {
+                let command = queue.commandBuffer().unwrap();
+                assert!(encode_copy(&command, &input.0, &texture.0));
+                PreparedScene {
+                    command,
+                    frame: ReadyFrame {
+                        snapshot: snapshot(ordinal, 1, 0.),
+                        texture,
+                        background: None,
+                        fixed_chrome: false,
+                        observer: None,
+                    },
+                }
+            };
+            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                snapshot: snapshot(1, 1, 0.),
+                texture: ready_texture,
+                background: None,
+                fixed_chrome: false,
+                observer: None,
+            }));
+            let gpu_lease = shared.candidate(false).unwrap().source;
+            let late = scene(2, late_texture);
+
+            presenter.discard_derived_resources();
+            assert!(presenter.active_frame.is_none());
+            assert!(shared.snapshots.lock().unwrap().wanted.is_none());
+            assert!(shared.snapshots.lock().unwrap().slots.is_empty());
+            assert!(shared.candidate(false).is_none());
+            assert!(ready_ref.upgrade().is_some());
+            drop(gpu_lease);
+            assert!(ready_ref.upgrade().is_none());
+
+            let command = late.command.clone();
+            presenter.submit_scene(late, None);
+            command.waitUntilCompleted();
+            assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
+            assert!(shared.candidate(false).is_none());
+
+            assert!(presenter.begin_frame());
+            let fresh = scene(presenter.ordinal, shape.allocate(&device).unwrap());
+            let command = fresh.command.clone();
+            presenter.submit_scene(fresh, None);
+            command.waitUntilCompleted();
+            assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
+            assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 3);
+        });
+    }
+
+    #[test]
+    fn a_single_snapshot_recycles_after_its_presentation_lease_is_released() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let queue = device.newCommandQueue().unwrap();
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let input = shape.allocate(&device).unwrap();
+            let texture = shape.allocate(&device).unwrap();
+            let snapshot_texture = Arc::downgrade(&texture);
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(SCOPE.0);
+            let presenter = CameraPresenter {
+                shared: Arc::clone(&shared),
+                ordinal: 2,
+                active_frame: None,
+            };
+            *shared.snapshots.lock().unwrap() = SnapshotPool {
+                wanted: Some(shape),
+                slots: vec![(shape, Arc::clone(&texture))],
+                ..SnapshotPool::default()
+            };
+            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                snapshot: snapshot(1, 1, 0.),
+                texture,
+                background: None,
+                fixed_chrome: false,
+                observer: None,
+            }));
+
+            // The producer normally preserves the completed frame until the
+            // worker allocates another texture.
+            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            let lease = shared.candidate(false).unwrap().source;
+            let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(shape);
+            fail_allocation();
+            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            assert!(shared.snapshots.lock().unwrap().unavailable.is_none());
+            assert!(Arc::ptr_eq(
+                &lease,
+                &shared.candidate(false).unwrap().source
+            ));
+            let texture_lease = Arc::clone(&lease.texture);
+            drop(lease);
+
+            fail_allocation();
+            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            assert!(shared.candidate(false).is_some());
+            drop(texture_lease);
+
+            fail_allocation();
+            let reused = presenter
+                .prepare_snapshot(&input.0)
+                .expect("the only texture is available after its lease ends");
+            assert_eq!(Arc::as_ptr(&reused), snapshot_texture.as_ptr());
+            assert!(shared.candidate(false).is_none());
+
+            let command = queue.commandBuffer().unwrap();
+            assert!(encode_copy(&command, &input.0, &reused.0));
+            presenter.submit_scene(
+                PreparedScene {
+                    command: command.clone(),
+                    frame: ReadyFrame {
+                        snapshot: snapshot(2, 1, 0.),
+                        texture: reused,
+                        background: None,
+                        fixed_chrome: false,
+                        observer: None,
+                    },
+                },
+                None,
+            );
+            command.waitUntilCompleted();
+            assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
+            assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 2);
         });
     }
 

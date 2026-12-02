@@ -269,10 +269,13 @@ impl CameraPresentation {
     pub(crate) fn cancel_gesture(&self, activation: CameraActivation, generation: u32) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.accepts_input(activation, generation) {
-            // A pointerdown can anchor an unchanged editor camera without a
-            // viewport record. Keep that exact pose eligible at the anchor's
-            // intent so cancelling its native tail can restore it.
-            let anchor = state.gesture.exact_under_projection().or(state.cancelled_anchor);
+            // Acknowledging a return to the same viewport can empty the tail
+            // without a viewport record. The presenter may still show the
+            // prior tail, so keep the anchor of the published pose eligible.
+            let anchor = state
+                .pose
+                .and_then(|(pose, _)| state.gesture.exact_anchor_for(pose))
+                .or(state.cancelled_anchor);
             state.clear_pose();
             state.cancelled_anchor = anchor;
             state.revision += 1;
@@ -426,6 +429,21 @@ mod tests {
         assert_eq!(input.projection_for(scope, source), None);
         input.offer(owner, 3, 0, [10., 0., 1., 900., 600., 2.]);
         assert_eq!(input.projection_for(scope, source), None);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn cancellation_does_not_restore_an_anchor_superseded_by_a_viewport_offer() {
+        let owner = (1, 21);
+        let input = CameraPresentation::default();
+        input.activate(Some(owner));
+        assert!(input.acknowledge_gesture(owner, 0, 5, 100., [0., 0., 1., 800., 600., 2.]));
+        assert!(input.offer_gesture_motion(owner, 0, 110., CameraMotion { delta: [5., 0.] }));
+        assert!(input.offer_gesture_motion(owner, 0, 120., CameraMotion { delta: [-5., 0.] }));
+        input.offer(owner, 6, 0, [40., 0., 1., 800., 600., 2.]);
+        assert_eq!(input.latest().unwrap().2.values()[0], 40.);
+        input.cancel_gesture(owner, 0);
+        assert!(input.latest().is_none());
     }
 
     #[test]

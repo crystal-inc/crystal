@@ -763,6 +763,13 @@ impl crate::native_api::FrameTarget for LayerTarget {
         configure_renderer(state, self.queue.clone());
     }
 
+    #[cfg(target_os = "macos")]
+    fn discard_derived_resources(&mut self) {
+        if let Some(camera) = &mut self.camera {
+            camera.discard_derived_resources();
+        }
+    }
+
     fn start_pipeline_warmup(
         &mut self,
         gate: std::sync::Arc<crate::render::pipeline_warmup::WarmupGate>,

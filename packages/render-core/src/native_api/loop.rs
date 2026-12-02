@@ -1186,6 +1186,7 @@ pub(crate) fn run_thread(
                     state.discard_derived_resources(generation)
                 };
                 if result.is_ok() && !resource_active {
+                    target.discard_derived_resources();
                     retry_after_missing_drawable = false;
                     dirty = true;
                 }

@@ -61,6 +61,9 @@ pub trait FrameTarget {
     /// target's Skia context. Per-frame painting stays platform-independent.
     fn initialize_renderer(&mut self, _state: &mut RenderState) {}
 
+    /// Release cached presentation resources when the render loop trims a hidden canvas.
+    fn discard_derived_resources(&mut self) {}
+
     /// Start the idle GPU pipeline warm-up (`render::pipeline_warmup`) on a
     /// context of the target's device, reading `gate` between its frames.
     /// `false` when this target has none to run (offscreen targets, or the

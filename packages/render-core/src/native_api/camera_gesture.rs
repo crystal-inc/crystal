@@ -137,8 +137,11 @@ impl CameraGesture {
         self.discarded_through.or_else(|| self.pending.back().map(|sample| sample.at))
     }
 
-    pub(super) fn exact_under_projection(&self) -> Option<CameraPose> {
-        self.anchor.as_ref().filter(|_| self.is_projecting()).map(|anchor| anchor.exact)
+    pub(super) fn exact_anchor_for(&self, published: CameraPose) -> Option<CameraPose> {
+        self.anchor
+            .as_ref()
+            .filter(|anchor| anchor.projected == published)
+            .map(|anchor| anchor.exact)
     }
 }
 
