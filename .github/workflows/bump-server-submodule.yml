@@ -160,12 +160,10 @@ jobs:
           done <<< "$stale"
 
       # PRs opened with the default GITHUB_TOKEN do NOT trigger `pull_request`
-      # workflows — GitHub's recursion guard. That silently exempted every
-      # submodule-bump PR from CI, including contract-drift.yml, whose entire
-      # purpose is to vet THIS EXACT PR (new server vs current contracts).
-      # Once contract-drift is a required check, a GITHUB_TOKEN-authored PR is
-      # worse than unchecked: it never reports at all, so the PR deadlocks on
-      # "Expected — waiting for status".
+      # workflows — GitHub's recursion guard. That would silently exempt every
+      # submodule-bump PR from CI, and once any check is required a
+      # GITHUB_TOKEN-authored PR is worse than unchecked: it never reports at
+      # all, so the PR deadlocks on "Expected — waiting for status".
       #
       # A GitHub App installation token is not subject to that guard, so the PR
       # it opens triggers workflows normally.
