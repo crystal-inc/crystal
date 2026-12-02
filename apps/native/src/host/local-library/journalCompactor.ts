@@ -1,6 +1,8 @@
 import type { WorkspaceJournal } from '@repo/workspace/persistence';
 type Prefix = Awaited<ReturnType<WorkspaceJournal['load']>>;
 export type CompactJournal = (prefix: Prefix) => Promise<Uint8Array>;
+/** How many budgets a held stream may grow before it compacts anyway. */
+const HELD_STREAM_LIMIT = 4;
 /** This registry owns pending compaction work, rather than a cache of editor state. */
 export function createJournalCompactor(
   journal: WorkspaceJournal,
@@ -11,18 +13,21 @@ export function createJournalCompactor(
   const holds = new Map<string, number>();
   let job: Promise<void> | null = null;
   let closed = false;
-  const eligible = (value: { updates: number; bytes: number }) =>
-    value.updates >= budget.maxUpdates || value.bytes >= budget.maxBytes;
+  const over = (value: { updates: number; bytes: number }, factor: number) =>
+    value.updates >= budget.maxUpdates * factor ||
+    value.bytes >= budget.maxBytes * factor;
+  // A hold defers a checkpoint, never forever: back-to-back holds would grow
+  // the journal without bound, so a stream this far over compacts regardless.
+  const due = (streamId: string, value: { updates: number; bytes: number }) =>
+    holds.has(streamId) ? over(value, HELD_STREAM_LIMIT) : over(value, 1);
   function schedule() {
     if (closed || job) return;
-    const next = [...streams].find(
-      ([streamId, value]) => !holds.has(streamId) && eligible(value),
-    );
+    const next = [...streams].find(([streamId, value]) => due(streamId, value));
     if (!next) return;
     const [streamId, state] = next;
     const captured = { ...state };
     job = Promise.resolve().then(async () => {
-      if (closed || holds.has(streamId)) {
+      if (closed || !due(streamId, state)) {
         job = null;
         if (!closed) schedule();
         return;

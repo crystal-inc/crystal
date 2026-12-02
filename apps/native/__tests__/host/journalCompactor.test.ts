@@ -165,3 +165,21 @@ it('a failed optional checkpoint never fails an acknowledged edit or loops', asy
   await compactor.drain();
   expect(journal.checkpoint).toHaveBeenCalledTimes(1);
 });
+it('compacts a held stream once it is four budgets over, so holds never grow it without bound', async () => {
+  const { journal, compact, compactor } = fixture({ maxUpdates: 128, maxBytes: 1 << 30 });
+  const held = compactor.hold('doc');
+  for (let index = 0; index < 511; index++) compactor.appended(append(String(index)));
+  await compactor.drain();
+  expect(compact).not.toHaveBeenCalled();
+  compactor.appended(append('512'));
+  await compactor.drain();
+  expect(journal.checkpoint).toHaveBeenCalledExactlyOnceWith('doc', '2', new Uint8Array([9]));
+  // What it compacted no longer counts; the hold defers the next budget again.
+  for (let index = 0; index < 128; index++) compactor.appended(append(`next-${index}`));
+  await compactor.drain();
+  expect(compact).toHaveBeenCalledTimes(1);
+  held();
+  await compactor.drain();
+  expect(compact).toHaveBeenCalledTimes(2);
+  await compactor.close();
+});
