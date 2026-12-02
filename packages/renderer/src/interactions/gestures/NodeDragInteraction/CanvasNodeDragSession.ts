@@ -5,7 +5,7 @@ import { generateId } from '@repo/shared';
  * Move/Duplicate per sample against the same frozen press anchor; nothing
  * writes the document until the one-shot terminal.
  */
-import { getWorldTransform, type Point } from '@repo/engine/geometry';
+import type { Point } from '@repo/engine/geometry';
 import {
   indexAfter,
   indexBetween,
@@ -52,7 +52,11 @@ import {
 } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { buildDragPreview } from './DragPreview';
-import { checksDragTargetFit, fitsDragTarget } from './DragTargetFit';
+import {
+  fitsAutoLayoutDrop,
+  fitsOrdinaryFrameDrop,
+  isNestedOrdinaryFrame,
+} from './DragTargetFit';
 import { DragAutoFitPreview } from './DragAutoFitPreview';
 import { PreparedDragTranslation } from './PreparedDragTranslation';
 import { DUPLICATE_CURSOR } from '../../cursors';
@@ -362,10 +366,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (!active) return;
     const graph = this.effectiveGraph();
     const parent = graph.getNode(frameId);
-    const requireFit =
-      parent &&
-      active.lastSample?.modifiers.primary !== true &&
-      checksDragTargetFit(parent, this.carriedRootIds().length === 1);
+    const force = active.lastSample?.modifiers.primary === true;
+    const fits =
+      parent && (force || this.fitsOrdinaryDragTarget(graph, parent));
     this.structureOverlay().batch(() => {
       for (const [id, parentId] of active.pendingParents) {
         const child = graph.getNode(id);
@@ -373,7 +376,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           parentId === frameId &&
           parent &&
           child &&
-          (!requireFit || fitsDragTarget(child, parent)) &&
+          fits &&
+          (!parent.components.children?.flexLayout ||
+            force ||
+            fitsAutoLayoutDrop(child, parent)) &&
           canAcceptChildInGraph(graph, parent, child)
         ) {
           this.setRootPreviewParent(id, parentId);
@@ -416,7 +422,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         !child ||
         !canAcceptChildInGraph(graph, parent, child) ||
         locks.isEscapeLocked(this.sourceIdFor(id), parent.id) ||
-        (!force && !fitsDragTarget(child, parent))
+        (!force && !fitsAutoLayoutDrop(child, parent))
       )
         return false;
       arrivals.push(child);
@@ -1062,11 +1068,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const isDifferentAutoLayout =
       !!targetParent?.components.children?.flexLayout &&
       targetParent.id !== sameParent;
-    const requireFit =
-      targetParent &&
-      targetParent.id !== sameParent &&
-      !sample.modifiers.primary &&
-      checksDragTargetFit(targetParent, this.carriedRootIds().length === 1);
     const locks = this.context.state.getLocks();
     const frame = createEffectiveTransformFrame(
       this.context.presence.getLocalPresence(),
@@ -1096,15 +1097,23 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (targetParent) {
         if (
           !carried.accepts(targetParent, id) ||
-          locks.isEscapeLocked(sourceId, targetParent.id)
+          locks.isEscapeLocked(sourceId, targetParent.id) ||
+          !this.permitsGroupDragArrival(
+            targetParent,
+            sourceId,
+            sample.modifiers.primary,
+          )
         )
           continue;
-        if (isDifferentAutoLayout || requireFit) {
+        if (isDifferentAutoLayout) {
           const child = effectiveGraph.getNode(id);
-          if (!child || (requireFit && !fitsDragTarget(child, targetParent)))
+          if (
+            !child ||
+            (!sample.modifiers.primary &&
+              !fitsAutoLayoutDrop(child, targetParent))
+          )
             continue;
-          hasFlowArrival ||=
-            isDifferentAutoLayout && isCurrentFlexFlowChild(child);
+          hasFlowArrival ||= isCurrentFlexFlowChild(child);
         }
         active.pendingParents.set(id, targetParent.id);
       } else if (current !== null && !protectedParent) {
@@ -1630,22 +1639,62 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     return findCanvasInsertionTarget(this.context, graph, sample.pointerWorld, {
       excluded,
       reorderContainer,
-      accepts: (target) =>
-        sample.modifiers.primary ||
-        target.id === reorderContainer ||
-        !checksDragTargetFit(target, roots.length === 1) ||
-        roots.some((id) => {
+      accepts: (target) => {
+        if (sample.modifiers.primary || target.id === reorderContainer)
+          return true;
+        if (target.type === 'group') {
+          return roots.some((id) =>
+            this.permitsGroupDragArrival(target, this.sourceIdFor(id), false),
+          );
+        }
+        if (!target.components.children?.flexLayout) {
+          return this.fitsOrdinaryDragTarget(graph, target);
+        }
+        return roots.some((id) => {
           const child = graph.getNode(id);
           return (
             child !== undefined &&
             (child.parentId === target.id ||
-              (canReparentNode(child) && fitsDragTarget(child, target)))
+              (canReparentNode(child) && fitsAutoLayoutDrop(child, target)))
           );
-        }),
+        });
+      },
       // The gesture's presence overrides its carried roots (all excluded)
       // unless a reorder also previews displaced siblings.
       excludesPresence: this.active?.siblingReflow.size === 0,
     });
+  }
+
+  /** Staying in a frame is valid even if the existing selection protrudes. */
+  private fitsOrdinaryDragTarget(
+    graph: SceneGraphLike,
+    target: BaseNode,
+  ): boolean {
+    if (!isNestedOrdinaryFrame(graph, target)) return true;
+    const roots = this.carriedRootIds();
+    if (roots.every((id) => graph.getNode(id)?.parentId === target.id))
+      return true;
+    // Measure the stable source orientation and spacing. A temporary reparent
+    // during the gesture is a consequence of this test, so it must not feed it.
+    return fitsOrdinaryFrameDrop(
+      graph,
+      target,
+      roots,
+      (id) => this.multiSelect.getStartBox(this.sourceIdFor(id)),
+    );
+  }
+
+  /** Groups can keep their existing children. Normal canvas entry targets frames. */
+  private permitsGroupDragArrival(
+    target: BaseNode,
+    sourceId: string,
+    force: boolean,
+  ): boolean {
+    return (
+      target.type !== 'group' ||
+      force ||
+      this.active?.originalParents.get(sourceId) === target.id
+    );
   }
 
   private sourceIdFor(id: string): string {
@@ -1922,13 +1971,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // Capture the drawn placement, including another owner's parent projection.
     // Mixing a canonical start with an effective finish invents movement and
     // offsets the first real drag sample by the outstanding projection.
-    const worldPos = getWorldTransform(effectiveGraph, nodeId);
-    this.multiSelect.init(
+    const worldPos = this.multiSelect.init(
       nodeId,
       worldPoint,
       rootIds,
       effectiveGraph,
-      worldPos,
     );
 
     const owner = Symbol('node-drag');

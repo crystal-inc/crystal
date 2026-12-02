@@ -3807,6 +3807,169 @@ describe('Move readout while the spatial index is behind the canonical scene', (
 });
 
 describe('cursor-driven drag parenting', () => {
+  it.each([
+    { mode: 'Move', secondX: 60, expected: 'nested' },
+    { mode: 'Move', secondX: 200, expected: 'f1' },
+    { mode: 'Duplicate', secondX: 60, expected: 'nested' },
+    { mode: 'Duplicate', secondX: 200, expected: 'f1' },
+  ] as const)(
+    'lands the whole $mode selection in $expected using its combined size',
+    async ({ mode, secondX, expected }) => {
+      const s = setup({ withFrame: true, second: true, select: ['r1', 'r2'] });
+      s.graph.updateComponent('r1', 'transform', { width: 40, height: 40 });
+      s.graph.updateComponent('r2', 'transform', {
+        x: secondX,
+        width: 40,
+        height: 40,
+      });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 25, y: 25, width: 130, height: 100 },
+          }),
+          id: 'nested',
+        },
+        'f1',
+      );
+      const session = startSession(s, 'r1', { x: 30, y: 30 }, ['r1', 'r2']);
+      session.sample(inMode(mode, 475, 75));
+      const outcome = await session.finish();
+      expect(outcome.kind).toBe('committed');
+      if (outcome.kind !== 'committed') return;
+      expect(
+        outcome.rootIds.map((id) => s.graph.getNode(id)?.parentId),
+      ).toEqual([expected, expected]);
+    },
+  );
+
+  it.each([
+    { rotation: 0, expected: 'nested' },
+    { rotation: 45, expected: 'f1' },
+  ])(
+    'chooses $expected from the size in a frame rotated $rotation degrees',
+    async ({ rotation, expected }) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.updateComponent('r1', 'transform', {
+        width: 120,
+        height: 10,
+        rotation: 45,
+      });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 25, y: 25, width: 100, height: 100, rotation },
+          }),
+          id: 'nested',
+        },
+        'f1',
+      );
+      const session = startSession(s, 'r1', { x: 70, y: 15 });
+      session.sample(at(475, 75));
+      await session.finish();
+      expect(s.graph.getNode('r1')?.parentId).toBe(expected);
+    },
+  );
+
+  it('lets a page-level frame in a section accept an oversized layer', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode({
+      ...createNode('section', {
+        transform: { x: 350, width: 500, height: 350 },
+      }),
+      id: 'section',
+    });
+    s.graph.moveNode('f1', 'section');
+    s.graph.updateComponent('f1', 'transform', { x: 50, width: 75 });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(450, 50));
+    await session.finish();
+    expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+  });
+
+  it('uses the size drawn at the start of the drag for a nested destination', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 25, y: 25, width: 125, height: 125 },
+        }),
+        id: 'nested',
+      },
+      'f1',
+    );
+    s.localScene
+      .forOwner('layout', { role: 'derived-background' })
+      .overrideNode('r1', { transform: { width: 150 } });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(475, 75));
+    await session.finish();
+    expect(s.graph.getNode('r1')?.parentId).toBe('f1');
+  });
+
+  it.each([
+    { x: 450, width: 50, expected: 'nested' },
+    { x: 450, width: 120, expected: 'f1' },
+    { x: 520, width: 50, expected: 'f1' },
+  ])(
+    'looks through a group and lands in $expected at x=$x with width=$width',
+    async ({ x, width, expected }) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.updateComponent('r1', 'transform', { width, height: 50 });
+      s.graph.addNode(
+        {
+          ...createNode('group', { transform: { width: 200, height: 150 } }),
+          id: 'group',
+        },
+        'f1',
+      );
+      s.graph.addNode(
+        {
+          ...createNode('frame', { transform: { width: 100, height: 100 } }),
+          id: 'nested',
+        },
+        'group',
+      );
+      s.graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 155, width: 45, height: 140 },
+          }),
+          id: 'group-sibling',
+        },
+        'group',
+      );
+      const session = startSession(s, 'r1', { x: 35, y: 35 });
+      session.sample(at(x, 50));
+      await session.finish();
+      expect(s.graph.getNode('r1')?.parentId).toBe(expected);
+    },
+  );
+
+  it('lets a grouped layer move freely within its current group', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.addNode(
+      {
+        ...createNode('group', {
+          transform: { x: 25, y: 25, width: 200, height: 150 },
+        }),
+        id: 'group',
+      },
+      'f1',
+    );
+    s.graph.moveNode('r1', 'group');
+    const session = startSession(s, 'r1', { x: 475, y: 75 });
+    session.sample({
+      pointerWorld: { x: 490, y: 85 },
+      modifiers: { ...MOVE_MODIFIERS, snapBypass: true },
+    });
+    await session.finish();
+    expect(s.graph.getNode('r1')?.parentId).toBe('group');
+    expect(s.graph.getNode('r1')?.components.transform).toMatchObject({
+      x: 25,
+      y: 20,
+    });
+  });
+
   it('enters by the grip cursor even when most of the box stays outside', async () => {
     const s = setup({ withFrame: true, select: ['r1'] });
     s.graph.updateComponent('r1', 'transform', { width: 1000 });

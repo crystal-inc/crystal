@@ -1,9 +1,17 @@
 import {
-  getWorldTransform,
+  mapAffinePoint,
+  nodeWorldAffine,
+  type Affine2D,
   type Bounds,
   type Point,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
+
+export interface DragStartBox {
+  readonly world: Affine2D;
+  readonly width: number;
+  readonly height: number;
+}
 
 /**
  * Tracks other selected nodes during multi-selection drag.
@@ -13,6 +21,8 @@ import type { SceneGraphLike } from '@repo/engine/scene';
  */
 export class MultiSelectDrag {
   private startPositions = new Map<string, { x: number; y: number }>();
+  /** Drawn geometry captured at the grab, replaced at every new drag. */
+  private startBoxes = new Map<string, DragStartBox>();
   private cursorStartX = 0;
   private cursorStartY = 0;
   private startBounds: Bounds | null = null;
@@ -25,37 +35,39 @@ export class MultiSelectDrag {
     cursorStart: Point,
     rootIds: readonly string[],
     graph: SceneGraphLike,
-    primaryStartWorld = getWorldTransform(graph, primaryId),
-  ): void {
+  ): Point {
     this.cursorStartX = cursorStart.x;
     this.cursorStartY = cursorStart.y;
     this.startPositions.clear();
+    this.startBoxes.clear();
     const draggedIds = [primaryId];
 
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    const includeBounds = (
-      id: string,
-      worldPosition: { x: number; y: number },
-    ): void => {
+    const captureBox = (id: string): Point => {
       const node = graph.getNode(id);
-      if (!node) return;
-      const transform = node.components.transform;
-      minX = Math.min(minX, worldPosition.x);
-      minY = Math.min(minY, worldPosition.y);
-      maxX = Math.max(maxX, worldPosition.x + transform.width);
-      maxY = Math.max(maxY, worldPosition.y + transform.height);
+      if (!node) return { x: 0, y: 0 };
+      const { width, height } = node.components.transform;
+      const world = nodeWorldAffine(graph, id);
+      this.startBoxes.set(id, { world, width, height });
+      // The captured position is the origin of the box before its rotation.
+      const center = mapAffinePoint(world, { x: width / 2, y: height / 2 });
+      const x = center.x - width / 2;
+      const y = center.y - height / 2;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x + width);
+      maxY = Math.max(maxY, y + height);
+      return { x, y };
     };
-    includeBounds(primaryId, primaryStartWorld);
+    const primaryStart = captureBox(primaryId);
 
     for (const id of rootIds) {
       if (id === primaryId) continue;
-      const wp = getWorldTransform(graph, id);
-      this.startPositions.set(id, { x: wp.x, y: wp.y });
+      this.startPositions.set(id, captureBox(id));
       draggedIds.push(id);
-      includeBounds(id, wp);
     }
     this.draggedIds = draggedIds;
     this.draggedIdSet = new Set(draggedIds);
@@ -70,6 +82,11 @@ export class MultiSelectDrag {
       minX === Infinity
         ? null
         : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+    return primaryStart;
+  }
+
+  getStartBox(id: string): DragStartBox | undefined {
+    return this.startBoxes.get(id);
   }
 
   /**
@@ -118,6 +135,7 @@ export class MultiSelectDrag {
 
   clear(): void {
     this.startPositions.clear();
+    this.startBoxes.clear();
     this.startBounds = null;
     this.draggedIds = [];
     this.draggedIdSet.clear();
