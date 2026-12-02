@@ -44,6 +44,9 @@ describe('effectiveBodyParentOffset', () => {
     expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({
       x: 360,
       y: 120,
+      // The frame's full world affine rides along, so a drag can map its world
+      // target into the frame's axes rather than only subtracting its origin.
+      worldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 360, ty: 120 },
     });
   });
 

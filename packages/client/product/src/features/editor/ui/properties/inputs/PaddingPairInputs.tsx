@@ -5,6 +5,7 @@ import {
   valueOrFallback,
   type WithMixed,
 } from '@/features/editor/core/utils/mixed';
+import { formatFieldNumber } from '@/features/editor/core/values/resolve/format';
 import { PropertyInput } from './PropertyInput';
 import type { NumberEditBinding } from './NumberEditBinding';
 
@@ -32,14 +33,12 @@ export function PaddingPairInputs({
     isMixed(layout.paddingLeft) || isMixed(layout.paddingRight);
   const verticalMixed =
     isMixed(layout.paddingTop) || isMixed(layout.paddingBottom);
-  const horizontalDisplay =
-    !horizontalMixed && layout.paddingLeft !== layout.paddingRight
-      ? `${layout.paddingLeft}, ${layout.paddingRight}`
-      : undefined;
-  const verticalDisplay =
-    !verticalMixed && layout.paddingTop !== layout.paddingBottom
-      ? `${layout.paddingTop}, ${layout.paddingBottom}`
-      : undefined;
+  const horizontalDisplay = horizontalMixed
+    ? undefined
+    : pairDisplay(layout.paddingLeft as number, layout.paddingRight as number);
+  const verticalDisplay = verticalMixed
+    ? undefined
+    : pairDisplay(layout.paddingTop as number, layout.paddingBottom as number);
 
   return (
     <div className='grid min-w-0 grid-cols-2 gap-1.5'>
@@ -67,4 +66,15 @@ export function PaddingPairInputs({
       />
     </div>
   );
+}
+
+/**
+ * Two sides that differ, formatted exactly as one side is (the field's default
+ * precision rounds to whole units). Sides that read the same once formatted
+ * show as one value, so float noise never surfaces as a pair.
+ */
+function pairDisplay(first: number, second: number): string | undefined {
+  const a = formatFieldNumber(first, 0);
+  const b = formatFieldNumber(second, 0);
+  return a === b ? undefined : `${a}, ${b}`;
 }
