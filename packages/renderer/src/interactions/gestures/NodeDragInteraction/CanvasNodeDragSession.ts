@@ -22,6 +22,7 @@ import {
   canAcceptChildInGraph,
   hasComponent,
   normalizeTransformForWrite,
+  type BaseNode,
 } from '@repo/engine/nodes';
 import {
   applyPreparedSiblingReparent,
@@ -245,6 +246,13 @@ interface CarriedPlacement {
   /** Those of `all` that currently sit inside a parent. */
   readonly parented: readonly CarriedRoot[];
   accepts(target: NonNullable<ReturnType<SceneGraphLike['getNode']>>, id: string): boolean;
+}
+
+/** New arrivals must fit the receiving frame unless the user forces entry. */
+function fitsAutoLayoutDrop(child: BaseNode, parent: BaseNode): boolean {
+  const { width, height } = child.components.transform;
+  const bounds = parent.components.transform;
+  return width <= bounds.width && height <= bounds.height;
 }
 
 class CanvasNodeDrag implements CanvasNodeDragSession {
@@ -979,12 +987,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.context.state.tryReleaseLocks(active.sourceRootIds, worldPoint);
     const targetParentId = measureDevWork(
       'drag.drop-target',
-      () => this.findDropTarget(effectiveGraph, active.excludeIds, worldPoint),
+      () => this.findDropTarget(effectiveGraph, active.excludeIds, sample),
       () => this.timingDetails(),
     );
     const targetParent = targetParentId
       ? effectiveGraph.getNode(targetParentId)
       : null;
+    const requireFit =
+      !sample.modifiers.primary && !!targetParent?.components.children?.flexLayout;
     const locks = this.context.state.getLocks();
     const frame = createEffectiveTransformFrame(
       this.context.presence.getLocalPresence(),
@@ -1011,9 +1021,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       if (targetParent?.id === current) continue;
       if (current && locks.isEnterLocked(sourceId, current)) continue;
       if (targetParent) {
+        const child = requireFit ? effectiveGraph.getNode(id) : null;
         if (
           !carried.accepts(targetParent, id) ||
-          locks.isEscapeLocked(sourceId, targetParent.id)
+          locks.isEscapeLocked(sourceId, targetParent.id) ||
+          (child && !fitsAutoLayoutDrop(child, targetParent))
         )
           continue;
         active.pendingParents.set(id, targetParent.id);
@@ -1440,9 +1452,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private findDropTarget(
     graph: SceneGraphLike,
     excludeIds: Set<string>,
-    pointer: Point,
+    sample: DragSample,
   ): string | null {
-    const canPlace = this.carriedRootIds().some((id) => {
+    const rootIds = this.carriedRootIds();
+    const canPlace = rootIds.some((id) => {
       const child = graph.getNode(id);
       if (!child) return false;
       return (
@@ -1458,8 +1471,46 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const excluded = copies
       ? { has: (id: string) => excludeIds.has(id) || copies.has(id) }
       : excludeIds;
-    return findCanvasInsertionTarget(this.context, graph, pointer, {
+    const currentParent =
+      graph.getNode(this.carriedPrimaryId())?.parentId ?? null;
+    const reordering =
+      currentParent !== null &&
+      !!graph.getNode(currentParent)?.components.children?.flexLayout;
+    return findCanvasInsertionTarget(this.context, graph, sample.pointerWorld, {
       excluded,
+      // Another card must not capture a reorder in its containing flow.
+      // The primary modifier opens its subtree as possible drop targets.
+      blocked: sample.modifiers.primary
+        ? undefined
+        : (target) => {
+            if (target.parentId === null || target.id === currentParent)
+              return false;
+            if (reordering && target.parentId === currentParent) return true;
+            return (
+              !!target.components.children?.flexLayout &&
+              graph.getAncestors(target.id).some(
+                (ancestor) => ancestor.components.children?.flexLayout,
+              ) &&
+              (!currentParent ||
+                !graph.getAncestors(currentParent).some(
+                  (ancestor) => ancestor.id === target.id,
+                ))
+            );
+          },
+      // A frame that fits none of the dragged roots is not a drop target.
+      // Eligible roots of a multi-selection can still enter independently.
+      accepts: sample.modifiers.primary
+        ? undefined
+        : (target) =>
+            !target.components.children?.flexLayout ||
+            rootIds.some((id) => {
+              const child = graph.getNode(id);
+              return (
+                child !== undefined &&
+                (child.parentId === target.id ||
+                  (canReparentNode(child) && fitsAutoLayoutDrop(child, target)))
+              );
+            }),
       // The gesture's presence overrides its carried roots (all excluded)
       // unless a reorder also previews displaced siblings.
       excludesPresence: this.active?.siblingReflow.size === 0,
