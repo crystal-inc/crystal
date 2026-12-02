@@ -21,8 +21,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
-import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
-import { peerRectUpdate } from './_agentUpdates';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';import { peerRectUpdate } from './_agentUpdates';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
@@ -995,5 +994,149 @@ describe('a large live write', () => {
     doc.undo.undo();
     expect(graph.getNode('big-0')).toBeUndefined();
     expect(graph.getNode('big-599')).toBeUndefined();
+  });
+});
+
+describe('a stop that waits for a parted write', () => {
+  const kinds = (socket: FakeSocket) =>
+    socket.sent.map((value) => (JSON.parse(value) as { kind: string }).kind);
+  const acceptedFrame = (doc: WorkspaceDoc, serverSeq: number, stateHash: string) => {
+    const stateVector = Y.encodeStateVector(doc.ydoc);
+    return {
+      kind: 'accepted',
+      documentId: doc.id,
+      access: 'editor',
+      generation: 3,
+      currentServerSeq: serverSeq,
+      stateHash,
+      snapshotUpdateDigest: `sha256:${sha256(Y.encodeStateAsUpdate(doc.ydoc))}`,
+      stateVector: toBase64(stateVector),
+      sync: toBase64(Y.encodeStateAsUpdate(doc.ydoc, stateVector)),
+    };
+  };
+  const stopFrames = {
+    kicked: (doc: WorkspaceDoc) => ({
+      kind: 'kicked',
+      documentId: doc.id,
+      generation: 3,
+      reason: 'forbidden',
+    }),
+    rejected: () => ({ kind: 'rejected', reason: 'forbidden' }),
+  } as const;
+
+  /** A client whose every connection gets a socket of its own. */
+  async function reconnectable(doc: WorkspaceDoc) {
+    const sockets: FakeSocket[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head,
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      scheduleReconnect: () => () => undefined,
+      currentUserId: () => 'user-1',
+    });
+    const started = client.start();
+    sockets[0]!.open();
+    sockets[0]!.message(acceptedFrame(doc, 5, digest('a')));
+    await started;
+    return { client, head, sockets };
+  }
+
+  /** Starts a large live write and answers once its first part has landed. */
+  async function midIntegration(doc: WorkspaceDoc, socket: FakeSocket) {
+    const bytes = await largePeerInsert(doc);
+    const observed = observeFirstReplayPart(doc);
+    const frame = inlineHead(doc, bytes, undefined);
+    socket.message(frame);
+    expect(await observed.firstPart).toBeLessThan(600);
+    return { frame, observed };
+  }
+
+  const allNodes = (doc: WorkspaceDoc) =>
+    doc.getPages()[0]!.sceneGraph.getAllNodes().size;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it.each(['kicked', 'rejected'] as const)(
+    'leaves a connection opened meanwhile alone when the old socket was told to stop (%s)',
+    async (kind) => {
+      const doc = await openDoc();
+      const { client, head, sockets } = await reconnectable(doc);
+      const { frame, observed } = await midIntegration(doc, sockets[0]!);
+      try {
+        sockets[0]!.message(stopFrames[kind](doc));
+        const reconnected = client.retryConnection();
+        expect(sockets).toHaveLength(2);
+        sockets[1]!.open();
+        await vi.waitFor(() => expect(allNodes(doc)).toBe(600));
+        await vi.waitFor(() => expect(kinds(sockets[1]!)).toContain('hello'));
+        await settle();
+
+        // The stop belonged to the old socket: the new one stays open.
+        expect(sockets[0]!.readyState).toBe(3);
+        expect(sockets[1]!.readyState).toBe(1);
+        expect(head.store.getSnapshot().connectivity).not.toBe('revoked');
+        sockets[1]!.message(acceptedFrame(doc, 6, frame.stateHash));
+        await reconnected;
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 6,
+          connectivity: 'online',
+        });
+
+        // A stop the new connection is told takes effect at once.
+        sockets[1]!.message(stopFrames[kind](doc));
+        expect(sockets[1]!.readyState).toBe(3);
+        expect(head.store.getSnapshot().connectivity).toBe('revoked');
+      } finally {
+        observed.dispose();
+        await client.dispose();
+      }
+    },
+  );
+
+  it('takes effect once, after the write, when a second stop follows the first', async () => {
+    const doc = await openDoc();
+    const { client, head, sockets } = await reconnectable(doc);
+    const { observed } = await midIntegration(doc, sockets[0]!);
+    try {
+      sockets[0]!.message(stopFrames.kicked(doc));
+      sockets[0]!.message(stopFrames.rejected());
+      expect(allNodes(doc)).toBeLessThan(600);
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 6,
+          connectivity: 'revoked',
+        }),
+      );
+      expect(allNodes(doc)).toBe(600);
+      expect(sockets[0]!.readyState).toBe(3);
+      expect(sockets).toHaveLength(1);
+    } finally {
+      observed.dispose();
+      await client.dispose();
+    }
+  });
+
+  it('does not revoke a client disposed while its stop waits for the write', async () => {
+    const doc = await openDoc();
+    const { client, head, sockets } = await reconnectable(doc);
+    const { observed } = await midIntegration(doc, sockets[0]!);
+    try {
+      sockets[0]!.message(stopFrames.kicked(doc));
+      await client.dispose();
+      await settle();
+      expect(allNodes(doc)).toBe(600);
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        connectivity: 'offline',
+      });
+    } finally {
+      observed.dispose();
+    }
   });
 });

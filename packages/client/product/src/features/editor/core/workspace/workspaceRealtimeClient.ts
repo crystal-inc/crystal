@@ -803,8 +803,8 @@ export function createWorkspaceRealtimeClient(
   let heldBootstrap: [Uint8Array, number, Uint8Array] | null = null;
   let disposed = false;
   let disposal: Promise<void> | null = null;
-  /** A stop is waiting for the accepted row being integrated in parts. */
-  let stopping = false;
+  /** The connection (socket epoch) whose stop waits for a row integrating in parts. */
+  let stoppingEpoch: number | null = null;
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
   let rejectConnection: ((error: unknown) => void) | null = null;
@@ -1625,7 +1625,7 @@ export function createWorkspaceRealtimeClient(
     const head = options.head.store.getSnapshot();
     if (
       disposed ||
-      stopping ||
+      stoppingEpoch === socketEpoch ||
       !handshakeAccepted ||
       !outgoingReady ||
       holdOutgoingUntilReconciled ||
@@ -2178,13 +2178,18 @@ export function createWorkspaceRealtimeClient(
   const handleFrame = (frame: ServerFrame): void | Promise<void> => {
     // A stop takes effect once the row already accepted from this connection
     // has integrated, in its parts. The socket is not heard meanwhile, so its
-    // close is not taken for a transient loss.
+    // close is not taken for a transient loss. The stop is that connection's
+    // alone: once another replaced it, or a stop already ended it, it is void.
     if ((frame.kind === 'kicked' || frame.kind === 'rejected') && partedApply) {
       clearSocketListeners();
-      stopping = true;
+      const epoch = socketEpoch;
+      const stoppedSocket = socket;
+      stoppingEpoch = epoch;
       const stop = (): void | Promise<void> => {
-        stopping = false;
-        if (!disposed) return handleFrame(frame);
+        if (disposed || epoch !== socketEpoch || socket !== stoppedSocket)
+          return;
+        stoppingEpoch = null;
+        return handleFrame(frame);
       };
       return partedApply.done.then(stop, stop);
     }
