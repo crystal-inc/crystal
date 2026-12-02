@@ -62,6 +62,7 @@ import {
   type HistoryStep,
   type HistoryTarget,
   type InstanceRestore,
+  type PropertyStep,
   type TextChange,
   type TextChangeMerger,
 } from '@repo/engine/history';
@@ -99,6 +100,8 @@ interface MutableEntry extends HistoryEntry {
   /** Step index → the value a rollback restores instead of `before`: what
    * another tracked writer stored under the action's write. */
   rollbackBefore?: Map<number, unknown>;
+  /** Property steps whose `before` was rebased across a sliced write. */
+  slicedBefore?: Set<number>;
 }
 
 type ForeignRecord =
@@ -139,8 +142,13 @@ export interface HistoryScope {
   readonly entries: Set<MutableEntry>;
   /** When another tracked writer last wrote during the action. */
   otherLastChange: number;
-  /** Another writer's entry → its step keys whose `before` the action wrote. */
-  overAction?: Map<MutableEntry, Set<string>>;
+  /** Latest scope property writers that coalesced below the top of history. */
+  propertyWriters?: Map<string, MutableEntry>;
+  /** Sliced writers that recorded changes during the scope, including holds. */
+  slicedWriters?: Set<MutableEntry>;
+  /** Steps that restore a different baseline if the scope rolls back. A
+   * baseline across a sliced write is captured before the scope can write again. */
+  overAction?: Map<MutableEntry, Map<string, { before: unknown } | null>>;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
   /** Entities the action created: foreign writes matter to rollback only
@@ -168,6 +176,8 @@ export interface HistoryManagerOptions {
 interface InvertRules {
   /** Keep an entity the steps created when foreign content lives in it. */
   readonly keeps?: (entity: HistoryEntityPath) => boolean;
+  /** Skip a rebased property when the sliced write already supplies its value. */
+  readonly slicedBefore?: ReadonlySet<number>;
 }
 
 let nextEntryId = 0;
@@ -283,9 +293,15 @@ export class HistoryManager {
       this.noteOtherWriter(scope, dest, batch.steps);
     } else if (scope) {
       this.reachUnderOthers(scope, dest, batch.steps);
-      for (const step of batch.steps)
+      const belowTop = dest !== this.undoStack.at(-1);
+      for (const step of batch.steps) {
         if (step.kind === 'lifecycle' && step.after !== null)
           scope.created.add(entityPathKey(step.entity));
+        else if (step.kind === 'property') {
+          if (belowTop) (scope.propertyWriters ??= new Map()).set(stepKey(step), dest);
+          else scope.propertyWriters?.delete(stepKey(step));
+        }
+      }
     }
     this.trim();
     return added;
@@ -339,23 +355,34 @@ export class HistoryManager {
     const scope = this.scope;
     if (!scope) return;
     for (const step of steps) {
-      const key = stepKey(step);
-      if (step.kind === 'property') {
-        for (
-          let index = scope.baselineUndoLength;
-          index < this.undoStack.length;
-          index += 1
-        ) {
-          const entry = this.undoStack[index]!;
-          const at = entry.index.get(key);
-          if (at === undefined) continue;
-          const local = entry.steps[at]!;
-          if (local.kind === 'property')
-            entry.steps[at] = { ...local, before: step.after };
-          entry.rollbackBefore?.delete(at);
-        }
-      }
+      if (step.kind === 'property')
+        this.rebaseUndoEntries(step, scope.baselineUndoLength, 'foreign');
       this.rememberForeign(scope, step);
+    }
+  }
+
+  private rebaseUndoEntries(
+    step: PropertyStep,
+    from: number,
+    writer: 'foreign' | 'held',
+  ): void {
+    const key = stepKey(step);
+    if (writer === 'foreign') this.scope?.propertyWriters?.delete(key);
+    for (let index = from; index < this.undoStack.length; index += 1) {
+      const entry = this.undoStack[index]!;
+      const at = entry.index.get(key);
+      if (at === undefined) continue;
+      const local = entry.steps[at]!;
+      if (local.kind === 'property')
+        entry.steps[at] = { ...local, before: step.after };
+      // The new surviving value supplies the baseline for any later write.
+      this.scope?.overAction?.get(entry)?.delete(key);
+      if (writer === 'foreign') {
+        entry.rollbackBefore?.delete(at);
+        entry.slicedBefore?.delete(at);
+      } else {
+        (entry.slicedBefore ??= new Set()).add(at);
+      }
     }
   }
 
@@ -369,15 +396,20 @@ export class HistoryManager {
     scope: HistoryScope,
     own: MutableEntry,
     steps: readonly HistoryStep[],
+    reservedIndex?: number,
   ): void {
+    if (reservedIndex !== undefined) (scope.slicedWriters ??= new Set()).add(own);
     for (const step of steps) {
       this.rememberForeign(scope, step);
       if (step.kind !== 'property') continue;
       const key = stepKey(step);
+      scope.propertyWriters?.delete(key);
       let overwritesAction = false;
+      let rebasedBySlice = false;
       for (const entry of scope.entries) {
         const at = entry.index.get(key);
         if (at === undefined) continue;
+        rebasedBySlice ||= entry.slicedBefore?.has(at) === true;
         const action = entry.steps[at]!;
         if (
           action.kind === 'property' &&
@@ -387,20 +419,56 @@ export class HistoryManager {
         (entry.rollbackBefore ??= new Map()).set(at, step.after);
       }
       if (!overwritesAction) continue;
-      // The writer's step over a value the action wrote starts at that
-      // value, also when it coalesced into an earlier write of the same
-      // run: undoing it alone must not reach back past the action.
       const at = own.index.get(key)!;
       const merged = own.steps[at]!;
-      if (merged !== step && merged.kind === 'property')
-        own.steps[at] = { ...merged, before: step.before };
       // Once the action is rolled back, undoing the writer restores what
-      // the action replaced, not the action's value.
+      // the action replaced. A slice starts at its reserved position, so
+      // only unwind the older scope writes that produced its baseline.
+      let rollbackBaseline: { before: unknown } | null = null;
+      if (reservedIndex !== undefined) {
+        if (merged !== step) continue;
+        const earlier = this.undoStack.slice(scope.baselineUndoLength, reservedIndex);
+        const before = this.beforeWithoutScope(scope, earlier, key, step.before);
+        if (historyValuesEqual(before, step.before)) continue;
+        rollbackBaseline = { before };
+      } else {
+        if (merged !== step && merged.kind === 'property') {
+          // A coalesced tracked writer still undoes back to the scope's value.
+          own.steps[at] = { ...merged, before: step.before };
+          own.slicedBefore?.delete(at);
+        }
+        if (rebasedBySlice) {
+          const index = this.undoStack.lastIndexOf(own);
+          const earlier = this.undoStack.slice(scope.baselineUndoLength, index);
+          // Later writes can change the scope's `after` values before rollback.
+          rollbackBaseline = { before: this.beforeWithoutScope(scope, earlier, key, step.before) };
+        }
+      }
       const overAction = (scope.overAction ??= new Map());
       let keys = overAction.get(own);
-      if (!keys) overAction.set(own, (keys = new Set()));
-      keys.add(key);
+      if (!keys) overAction.set(own, (keys = new Map()));
+      keys.set(key, rollbackBaseline);
     }
+  }
+
+  private beforeWithoutScope(
+    scope: HistoryScope,
+    earlier: readonly MutableEntry[],
+    key: string,
+    before: unknown,
+  ): unknown {
+    for (let index = earlier.length - 1; index >= 0; index -= 1) {
+      const entry = earlier[index]!;
+      const at = entry.index.get(key);
+      if (at === undefined) continue;
+      const previous = entry.steps[at]!;
+      if (previous.kind !== 'property' || !historyValuesEqual(before, previous.after)) continue;
+      if (!scope.entries.has(entry)) break;
+      before = previous.before;
+      // The sliced write survives the scope even if its entry is still held.
+      if (entry.slicedBefore?.has(at)) break;
+    }
+    return before;
   }
 
   /**
@@ -434,6 +502,7 @@ export class HistoryManager {
     key: string,
     from: number,
     ignored?: ReadonlySet<MutableEntry>,
+    latestWriter?: MutableEntry,
   ): HistoryStep {
     if (step.kind !== 'property') return step;
     let oldest: HistoryStep | undefined;
@@ -446,6 +515,7 @@ export class HistoryManager {
       oldest ??= entry.steps[other];
       newest = entry.steps[other];
     }
+    if (latestWriter) newest = latestWriter.steps[latestWriter.index.get(key)!];
     return oldest?.kind === 'property' &&
       newest?.kind === 'property' &&
       historyValuesEqual(newest.after, step.before)
@@ -597,22 +667,33 @@ export class HistoryManager {
           if (placement === 'first-write') {
             scopeAtFirstWrite = this.scope;
             this.clearRedo();
+            // These writes survive a scope rollback even while the entry is held.
+            if (scopeAtFirstWrite)
+              this.discard(scopeAtFirstWrite.detachedRedo.splice(0));
             this.stopCapturing();
           }
         }
         const index = insertionIndex();
-        if (index < this.undoStack.length) {
-          const heldEntry = entry;
-          this.appendSteps(entry, batch.steps.map((step) => {
-            const key = stepKey(step);
-            return heldEntry.index.has(key)
-              ? step
-              : this.rebaseUnderNewerWrites(step, key, index);
-          }));
-        } else {
-          this.appendSteps(entry, batch.steps);
-        }
-        this.observeForeign(batch.steps);
+        const heldEntry = entry;
+        const steps = index < this.undoStack.length
+          ? batch.steps.map((step) => {
+              const key = stepKey(step);
+              if (heldEntry.index.has(key)) return step;
+              const latestWriter = this.scope?.propertyWriters?.get(key);
+              if (latestWriter && latestWriter.id < heldEntry.id) return step;
+              return this.rebaseUnderNewerWrites(step, key, index, undefined, latestWriter);
+            })
+          : batch.steps;
+        this.appendSteps(entry, steps);
+        if (placement === 'first-write') {
+          if (this.scope) this.noteOtherWriter(this.scope, entry, steps, index);
+          // A newer edit may continue across slices. Undoing that edit has
+          // to reveal the latest value written underneath it by this action.
+          if (index < this.undoStack.length) {
+            for (const step of batch.steps)
+              if (step.kind === 'property') this.rebaseUndoEntries(step, index, 'held');
+          }
+        } else this.observeForeign(batch.steps);
       },
       commit: () => {
         if (!open) return false;
@@ -652,6 +733,7 @@ export class HistoryManager {
       discard: () => {
         if (!open) return;
         open = false;
+        if (entry) this.scope?.overAction?.delete(entry);
         releaseAll(retained);
       },
     };
@@ -686,11 +768,37 @@ export class HistoryManager {
   /** A committed action invalidates the detached redo branch. */
   commitScope(scope: HistoryScope): void {
     this.settle(scope);
+    this.rebaseRepeatedScopeWrites(scope);
     this.forgetRollback(scope);
     // Anything that left redo while the action ran is gone for good.
     this.discard(this.redoStack.splice(0));
     this.discard(scope.detachedRedo);
     this.trim();
+  }
+
+  private rebaseRepeatedScopeWrites(scope: HistoryScope): void {
+    if (!scope.slicedWriters || !scope.propertyWriters) return;
+    const slicedWriters = [...scope.slicedWriters];
+    const laterWrites = new Set([
+      ...this.undoStack.slice(scope.baselineUndoLength),
+      ...slicedWriters,
+    ]);
+    for (const [key, writer] of scope.propertyWriters) {
+      if (!slicedWriters.some((entry) => entry.index.has(key))) continue;
+      const latest = writer.steps[writer.index.get(key)!];
+      if (latest?.kind !== 'property') continue;
+      // The scope wrote this value again from a coalesced older entry. Equal
+      // values in newer entries no longer represent the document's writer.
+      for (const entry of laterWrites) {
+        if (entry.id <= writer.id) continue;
+        const index = entry.index.get(key);
+        if (index === undefined) continue;
+        const olderValue = entry.steps[index]!;
+        if (olderValue.kind !== 'property' || !historyValuesEqual(olderValue.after, latest.after)) continue;
+        entry.steps[index] = { ...olderValue, before: latest.after };
+        (entry.slicedBefore ??= new Set()).add(index);
+      }
+    }
   }
 
   /**
@@ -745,19 +853,25 @@ export class HistoryManager {
   }
 
   /** Another writer's steps over the action's values now stand over what
-   * the action replaced (its oldest step's `before`). */
+   * survived it, or over the eldest step's `before` for an ordinary scope. */
   private rebaseOverAction(
     scope: HistoryScope,
     entries: readonly MutableEntry[],
   ): void {
     for (const [own, keys] of scope.overAction ?? []) {
-      for (const key of keys) {
-        const action = entries.find((entry) => entry.index.has(key));
+      for (const [key, baseline] of keys) {
         const at = own.index.get(key);
-        if (!action || at === undefined) continue;
-        const original = action.steps[action.index.get(key)!]!;
+        if (at === undefined) continue;
         const step = own.steps[at]!;
-        if (original.kind === 'property' && step.kind === 'property')
+        if (step.kind !== 'property') continue;
+        if (baseline) {
+          own.steps[at] = { ...step, before: baseline.before };
+          continue;
+        }
+        if (own.slicedBefore?.has(at)) continue;
+        const action = entries.find((entry) => entry.index.has(key));
+        const original = action?.steps[action.index.get(key)!];
+        if (original?.kind === 'property')
           own.steps[at] = { ...step, before: original.before };
       }
     }
@@ -776,6 +890,8 @@ export class HistoryManager {
   private forgetRollback(scope: HistoryScope): void {
     for (const entry of scope.entries) delete entry.rollbackBefore;
     scope.overAction = undefined;
+    scope.propertyWriters = undefined;
+    scope.slicedWriters = undefined;
   }
 
   private settle(scope: HistoryScope): void {
@@ -843,7 +959,9 @@ export class HistoryManager {
         this.counterpart = counterpart;
         let performed: boolean;
         try {
-          performed = this.invertSteps(entry.steps, target, {});
+          performed = this.invertSteps(entry.steps, target, {
+            slicedBefore: entry.slicedBefore,
+          });
         } catch (error) {
           // The entry is consumed either way; what it wrote stays recorded.
           counterpart.retained.unshift(...entry.retained);
@@ -852,11 +970,16 @@ export class HistoryManager {
         } finally {
           this.counterpart = null;
         }
-        if (!entry.localOnly && !performed) {
+        // A sliced write can replace the document steps while the entry's
+        // effects still belong to this action and travel with its counterpart.
+        const keepsRebasedEffects =
+          (entry.slicedBefore?.size ?? 0) > 0 && entry.effects.length > 0;
+        if (!entry.localOnly && !performed && !keepsRebasedEffects) {
           dead.push(entry, counterpart);
           continue;
         }
-        counterpart.localOnly = entry.localOnly;
+        counterpart.localOnly =
+          entry.localOnly || (keepsRebasedEffects && counterpart.steps.length === 0);
         counterpart.retained.unshift(...entry.retained);
         to.push(counterpart);
         if (kind === 'undo') this.lastChange = 0;
@@ -914,7 +1037,8 @@ export class HistoryManager {
           const current = target.readProperty(step.entity, step.key);
           if (
             current === UNRESOLVED ||
-            !historyValuesEqual(current, step.after)
+            !historyValuesEqual(current, step.after) ||
+            (rules.slicedBefore?.has(index) && historyValuesEqual(current, step.before))
           )
             continue;
           target.writeProperty(step.entity, step.key, step.before);
