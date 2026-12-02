@@ -72,6 +72,11 @@ import { PreparedDragTranslation } from './PreparedDragTranslation';
 import { DUPLICATE_CURSOR } from '../../cursors';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { DragTracker } from '../../helpers/DragTracker';
+import {
+  GestureSceneChanges,
+  type GestureSceneChange,
+} from '../../helpers/GestureSceneChanges';
+import { SceneReadRecorder } from '../../helpers/SceneReadRecorder';
 import { type ParentPlacement } from '../../helpers/parentPlacement';
 import { createParentPlacementFrame } from '../../helpers/parentPlacementFrame';
 import type { InteractionCancelReason } from '../../InteractionLayer';
@@ -291,12 +296,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly dwell: DwellTimer;
   private readonly multiSelect = new MultiSelectDrag();
   // Owner: one drag. Capacity: one compiled placement frame, bounded by its
-  // carried roots. Valid only for the unchanged begin graph and hierarchy;
-  // clear on a structural/mode preview and dispose on every terminal exit.
+  // carried roots. Valid for the begin graph while no member and no ancestor
+  // of one changes (`inputs`); a newer version that touched neither rebases
+  // it. Clear on a structural/mode preview, dispose on every terminal exit.
   private readonly translationScope = createCacheScope();
   private readonly translation = this.translationScope.slot<{
     readonly prepared: PreparedDragTranslation | null;
+    readonly inputs: ReadonlySet<string>;
+    version: number;
   } | null>(null);
+  /** Edits to the scene this gesture reads, for the derivations it keeps. */
+  private readonly sceneChanges: GestureSceneChanges;
   private readonly placementScope = createCacheScope();
   private readonly placement =
     this.placementScope.slot<CarriedPlacement | null>(null);
@@ -308,12 +318,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     DragSnapSession
   >();
   // Owner: this gesture. One settled layout and one preview layout for its
-  // current parent. The settled input changes with the authored graph or an
-  // overlay from another owner, while its order stays free of this drag's claims.
-  // The preview also depends on the overlay order and the carried roots.
+  // current parent. The settled input changes with an edit to the parent, its
+  // children or its parent, committed or from another overlay owner, while its
+  // order stays free of this drag's claims. The preview also depends on the
+  // overlay order and the carried roots.
   private readonly settledAutoLayout = this.terminalScope.slot<{
     graph: SceneGraphLike;
-    version: number;
     parentId: string;
     inputs: ReadonlySet<string>;
     chooseSlot: ReturnType<typeof prepareAutoLayoutReorderSlot>;
@@ -327,12 +337,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     layout: AutoLayoutInsertionLayout;
     reflow: Map<string, Point>;
   } | null>(null);
-  // Owner: this gesture. One live departure geometry, valid until an authored
-  // or overlay revision changes. Its spatial candidates and slot share a view.
+  // Owner: this gesture. One live departure geometry for one set of source
+  // parents, valid until an edit touches a node or child list it read.
+  // Its spatial candidates and slot share a view.
   private readonly departureProjection = this.terminalScope.slot<{
     graph: SceneGraphLike;
-    version: number;
-    overlayRevision: number;
+    sourceParents: string;
+    reads: SceneReadRecorder;
     projection: AutoLayoutDepartureProjection | null;
   } | null>(null);
   private readonly departureInsertion = this.terminalScope.slot<{
@@ -375,26 +386,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.translation.current?.prepared?.dispose(),
     );
     this.context = context;
-    this.terminalScope.own(
-      context.localScene.subscribe(({ owner, affectedIds }) => {
-        const settled = this.settledAutoLayout.current;
-        if (
-          !settled ||
-          owner === this.active?.owner ||
-          owner === this.duplicate?.owner
-        )
-          return;
-        if (
-          affectedIds.some(
-            (id) =>
-              settled.inputs.has(id) ||
-              context.localScene.getEffectiveParentId(id) === settled.parentId,
-          )
-        ) {
-          this.settledAutoLayout.current = null;
-        }
-      }),
+    this.sceneChanges = new GestureSceneChanges(
+      context.state.getGraph(),
+      context.localScene,
     );
+    this.terminalScope.own(() => this.sceneChanges.dispose());
+    this.sceneChanges.listen((change) => this.noteSceneChange(change));
     this.authoredScene = createAuthoredLocalScenePublisher(
       context.presence,
       this.authoredScenePreviewId,
@@ -420,6 +417,36 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       () => this.beginDrag(origin),
       () => ({ roots: origin.rootIds.length }),
     );
+  }
+
+  /**
+   * Drop only the kept derivations an edit can change. Each test is bounded
+   * by the edit's own ids, so an agent writing elsewhere costs nothing here.
+   */
+  private noteSceneChange({ source, owner, ids }: GestureSceneChange): void {
+    const { localScene } = this.context;
+    const parentOf = (id: string) => localScene.getEffectiveParentId(id);
+    const settled = this.settledAutoLayout.current;
+    if (
+      settled &&
+      owner !== this.active?.owner &&
+      owner !== this.duplicate?.owner &&
+      (ids === null ||
+        ids.some(
+          (id) => settled.inputs.has(id) || parentOf(id) === settled.parentId,
+        ))
+    )
+      this.settledAutoLayout.current = null;
+    const departure = this.departureProjection.current;
+    if (departure && (ids === null || departure.reads.touches(ids, parentOf)))
+      this.departureProjection.current = null;
+    const translation = this.translation.current;
+    if (
+      translation &&
+      source === 'committed' &&
+      (ids === null || ids.some((id) => translation.inputs.has(id)))
+    )
+      this.translationScope.clear();
   }
 
   /** Small diagnostic metadata, constructed only while a DEV recorder is active. */
@@ -1384,6 +1411,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     return false;
   }
 
+  /** What a compiled translation read: its members and their ancestry. */
+  private translationInputs(
+    graph: SceneGraphLike,
+    active: DragActive,
+  ): ReadonlySet<string> {
+    const inputs = new Set<string>();
+    const members = this.multiSelect.getStartPositions().keys();
+    for (const id of [active.nodeId, ...members]) {
+      for (
+        let current: string | null | undefined = id;
+        current && !inputs.has(current);
+        current = graph.getNode(current)?.parentId
+      )
+        inputs.add(current);
+    }
+    return inputs;
+  }
+
   private currentDeparture(
     active: DragActive,
   ): AutoLayoutDepartureProjection | null {
@@ -1391,16 +1436,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       return null;
     }
     const graph = this.context.state.getGraph();
-    const version = graph.getVersion();
-    const overlayRevision = this.context.localScene.getRevision();
-    const prepared = this.departureProjection.current;
-    if (
-      prepared?.graph === graph &&
-      prepared.version === version &&
-      prepared.overlayRevision === overlayRevision
-    ) {
-      return prepared.projection;
-    }
+    this.sceneChanges.drain();
     const sourceParents = new Set<string>();
     for (const id of active.reparentedIds) {
       const parentId = active.originalParents.get(id);
@@ -1409,14 +1445,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         sourceParents.add(parentId);
       }
     }
+    const key = [...sourceParents].sort().join('\0');
+    const prepared = this.departureProjection.current;
+    if (prepared?.graph === graph && prepared.sourceParents === key) {
+      return prepared.projection;
+    }
+    const reads = new SceneReadRecorder();
     const projection =
       sourceParents.size > 0
-        ? projectAutoLayoutDeparture(this.effectiveGraph(), sourceParents)
+        ? projectAutoLayoutDeparture(
+            reads.record(this.effectiveGraph()),
+            sourceParents,
+          )
         : null;
+    reads.stop();
     this.departureProjection.current = {
       graph,
-      version,
-      overlayRevision,
+      sourceParents: key,
+      reads,
       projection,
     };
     return projection;
@@ -1665,13 +1711,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         ? this.context.getPlugin<SnapGuideStore>('snap')
         : undefined;
     const graph = this.effectiveGraph();
-    const sourceCurrent =
-      this.context.state.getGraph() === this.beginGraph &&
-      graph.getVersion() === this.beginGraphVersion;
+    // A concurrent edit keeps the compiled translation unless it touched a
+    // carried node or its ancestry (see `noteSceneChange`).
+    this.sceneChanges.drain();
+    const sourceCurrent = this.context.state.getGraph() === this.beginGraph;
+    const version = this.beginGraph.getVersion();
     const indexReady =
       sourceCurrent &&
       this.context.insertionIndexGraph === this.beginGraph &&
-      this.context.insertionIndexVersion === this.beginGraphVersion;
+      this.context.insertionIndexVersion === version;
     if (
       this.subject().mode === 'Move' &&
       !this.autoFitPreview.hasOtherPreviews() &&
@@ -1680,15 +1728,22 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.siblingReflow.size === 0 &&
       sourceCurrent
     ) {
+      const kept = this.translation.current;
+      if (kept && kept.version !== version) {
+        kept.prepared?.rebase(version);
+        kept.version = version;
+      }
       if (this.translation.current === null) {
         this.translation.current = {
+          inputs: this.translationInputs(graph, active),
+          version,
           prepared: measureDevWork(
             'drag.prepare-translation',
             () =>
               PreparedDragTranslation.prepare({
                 graph,
                 sourceGraph: this.beginGraph,
-                sourceVersion: this.beginGraphVersion,
+                sourceVersion: version,
                 primaryId: active.nodeId,
                 primaryStart: {
                   x: active.nodeStartWorldX,
@@ -1764,7 +1819,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.reparentedIds.size === 0 &&
       !plan.reorder &&
       active.siblingReflow.size === 0 &&
-      indexReady
+      indexReady &&
+      // Nothing here proves the carried nodes unchanged since the press.
+      version === this.beginGraphVersion
         ? {
             graph: this.beginGraph,
             version: this.beginGraphVersion,
@@ -2010,13 +2067,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const draggedIdSet = new Set(draggedIds);
     let reorderSlot: number | null = null;
     if (sameParentDelta) {
-      const version = graph.getVersion();
+      this.sceneChanges.drain();
       let prepared = this.settledAutoLayout.current;
-      if (
-        prepared?.graph !== graph ||
-        prepared.version !== version ||
-        prepared.parentId !== parentId
-      ) {
+      if (prepared?.graph !== graph || prepared.parentId !== parentId) {
         const scene = this.context.localScene;
         const { owner } = this.structureOverlay();
         const readNode = (id: string) =>
@@ -2032,7 +2085,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         if (ancestorId) inputs.add(ancestorId);
         prepared = {
           graph,
-          version,
           parentId,
           inputs,
           chooseSlot: prepareAutoLayoutReorderSlot(

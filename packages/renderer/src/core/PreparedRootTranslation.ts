@@ -161,7 +161,7 @@ export class PreparedRootTranslation {
   // Owner: this plan; one graph identity until disposal revokes provenance.
   // Retained frame values own only immutable member data after that boundary.
   private readonly sourceGraph = this.scope.slot<SceneGraphLike | null>(null);
-  private readonly sourceVersion: number;
+  private sourceVersion: number;
 
   constructor(
     members: readonly RootTranslationMember[],
@@ -228,6 +228,11 @@ export class PreparedRootTranslation {
       graph === this.sourceGraph.current &&
       graph.getVersion() === this.sourceVersion
     );
+  }
+
+  /** The graph moved on without touching a member or its ancestry. */
+  rebase(version: number): void {
+    this.sourceVersion = version;
   }
 
   dispose(): void {

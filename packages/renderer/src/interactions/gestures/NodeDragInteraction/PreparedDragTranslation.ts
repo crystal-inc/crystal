@@ -44,7 +44,7 @@ export class PreparedDragTranslation {
   private readonly nodeIds: readonly string[];
   private readonly carriedIds: ReadonlySet<string>;
   private readonly sourceGraph: SceneGraphLike;
-  private readonly sourceVersion: number;
+  private sourceVersion: number;
 
   private constructor(
     members: readonly Member[],
@@ -142,6 +142,16 @@ export class PreparedDragTranslation {
       input.sourceGraph,
       input.sourceVersion,
     );
+  }
+
+  /**
+   * Keep this plan for a newer version of its source graph. Valid only when
+   * no member and no ancestor of one changed: those are all it compiled.
+   */
+  rebase(version: number): void {
+    this.sourceVersion = version;
+    this.readout.rebase(version);
+    this.rootTranslation?.rebase(version);
   }
 
   dispose(): void {

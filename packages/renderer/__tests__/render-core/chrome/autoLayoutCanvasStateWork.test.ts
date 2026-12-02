@@ -73,8 +73,7 @@ describe('Auto Layout spacing chrome work per pointer move', () => {
       graph.updateComponent(childId, 'transform', { width: 40 });
       const updated = resolveAutoLayoutCanvasState(ctx, { x: 160, y: 80 });
       expect(solve).toHaveBeenCalledTimes(2);
-      if (role === 'hovered')
-        expect(updated?.childQuads[0]?.[1].x).toBe(140);
+      if (role === 'hovered') expect(updated?.childQuads[0]?.[1].x).toBe(140);
       else expect(updated?.geometry).not.toEqual(first?.geometry);
     },
   );
