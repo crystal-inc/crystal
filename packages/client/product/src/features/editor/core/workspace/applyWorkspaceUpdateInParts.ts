@@ -231,14 +231,16 @@ export function applyWorkspaceUpdateInParts({
             if (part.apply) {
               part.apply(origin);
               const ms = performance.now() - started;
-              // At most double: a cheap part says little about the next one.
+              // Paced by the work the part did, which can exceed what was
+              // asked where one node's writes span further. At most double:
+              // a cheap part says little about the next one.
               if (ms > 0)
                 minStructs = Math.min(
                   PART_STRUCTS.max,
                   minStructs * 2,
                   Math.max(
                     PART_STRUCTS.min,
-                    Math.round((minStructs * PART_TARGET_MS) / ms),
+                    Math.round(((part.size ?? minStructs) * PART_TARGET_MS) / ms),
                   ),
                 );
             }
