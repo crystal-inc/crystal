@@ -10,6 +10,7 @@ import {
 } from '@/features/agent/local/localAgentDocumentBridge';
 
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
+import { workspaceWritesLanded } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 
 type Listener = (update: LocalAgentUpdate) => void;
 
@@ -214,7 +215,7 @@ it('integrates a large local agent deletion in parts and drains later writes bef
     expect(writerGraph.getNode('after-bulk')).toBeDefined();
     expect(graph.getNode('bulk')).toBeDefined();
     expect(graph.getNode('after-bulk')).toBeUndefined();
-    expect(detach.pendingUpdates()).toBeDefined();
+    expect(workspaceWritesLanded(doc)).toBeDefined();
     expect(deferCompaction).toHaveBeenCalledOnce();
     expect(releaseCompaction).not.toHaveBeenCalled();
     await detach();

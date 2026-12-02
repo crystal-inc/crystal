@@ -183,6 +183,78 @@ it('waits for a sliced Hosted write and labels its complete document with the ap
   }
 });
 
+it('answers a Hosted read between writes an agent keeps streaming in parts, not after all of them', async () => {
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+  });
+  const host = fakeHost();
+  const endpoint = 'https://crystal.test';
+  bindWorkspaceDocumentRef(doc, {
+    workspaceId: doc.id,
+    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+  });
+  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
+    authorizationVersion: 'v1',
+    capabilities: { canView: true, canEdit: true },
+  }));
+  const head = createWorkspaceHeadController(doc.id);
+  const at = (serverSequence: number) => ({
+    generation: 1, serverSequence, stateHash: `sha256:${serverSequence.toString(16).padStart(64, '0')}`,
+  });
+  head.publishApplied(at(5));
+  const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
+  retain(documents, doc);
+  const unregister = documents.register(doc, host, vi.fn());
+  const writer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: 'streaming-agent' }, Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  const writerGraph = writer.getPages()[0]!.sceneGraph;
+  const rows: Uint8Array[] = [];
+  for (let row = 0; row < 12; row++) {
+    const vector = Y.encodeStateVector(writer.ydoc);
+    writerGraph.batchUpdate(() => {
+      for (let i = 0; i < 200; i++)
+        writerGraph.addNode({ ...createTestNode('rect'), id: `agent-${row}-${i}` });
+    });
+    rows.push(Y.encodeStateAsUpdate(writer.ydoc, vector));
+  }
+  // Like the socket's frame chain: each row starts the moment the one before it lands.
+  let started = 0;
+  const stream = (index: number): Promise<void> => {
+    if (index >= rows.length) return Promise.resolve();
+    started = index + 1;
+    return applyWorkspaceUpdateInParts({
+      document: doc,
+      parts: createWorkspaceUpdateParts(doc.ydoc, rows[index]!),
+      origin: {},
+      commit: at(6 + index),
+      applied: () => head.publishApplied(at(6 + index)),
+    }).done.then(() => stream(index + 1));
+  };
+  const streaming = stream(0);
+  try {
+    const [handle] = host.handleEditorRequests.mock.calls[0]!;
+    const result = await handle(
+      { op: 'hosted-snapshot', documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) },
+      new AbortController().signal,
+    );
+    if (result.op !== 'hosted-snapshot' || !result.head || !result.document)
+      throw new Error('Expected a Hosted snapshot');
+    // Bounded: it waits for the row integrating when it was asked, not the rows after it.
+    expect(result.head.serverSequence).toBe(6);
+    expect(started).toBeLessThan(rows.length);
+    // Consistent: the document is exactly the rows its head names.
+    const agentNodes = result.document.nodes.filter(([id]) => id.startsWith('agent-'));
+    expect(agentNodes).toHaveLength(200 * (result.head.serverSequence - 5));
+  } finally {
+    await streaming;
+    await writer.destroy();
+    await unregister();
+    unpublish();
+    revoke();
+  }
+});
+
 async function hostedSnapshot() {
   const documents = createLocalAgentDocuments({
     editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },

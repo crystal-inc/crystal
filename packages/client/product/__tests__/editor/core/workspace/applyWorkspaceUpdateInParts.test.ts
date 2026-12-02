@@ -5,7 +5,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createTestNode } from '@repo/engine/testing';
 import {
   applyWorkspaceUpdateInParts,
-  pendingWorkspaceUpdate,
+  workspaceWritesLanded,
   WorkspaceDestroyedDuringApplyError,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 
@@ -41,14 +41,14 @@ it('stops a write whose document is destroyed while it integrates, rejecting it'
   });
   try {
     await firstChange;
-    expect(pendingWorkspaceUpdate(doc)).toBe(apply.done);
+    expect(workspaceWritesLanded(doc)).toBeDefined();
     const seen = changes;
     await doc.destroy();
     await expect(apply.done).rejects.toBeInstanceOf(WorkspaceDestroyedDuringApplyError);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(changes).toBe(seen);
     expect(applied).toEqual([]);
-    expect(pendingWorkspaceUpdate(doc)).toBeUndefined();
+    expect(workspaceWritesLanded(doc)).toBeUndefined();
   } finally {
     await writer.destroy();
   }

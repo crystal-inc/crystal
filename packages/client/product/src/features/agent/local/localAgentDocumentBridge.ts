@@ -4,6 +4,7 @@ import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
 import {
   applyWorkspaceUpdateInParts,
   partedWorkspaceUpdate,
+  trackWorkspaceWrite,
 } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
@@ -56,10 +57,7 @@ const EMPTY_UPDATE_BYTES = 2;
 
 type AgentWrite = Extract<LocalAgentUpdate, { kind: 'update' }>;
 
-interface LocalAgentDocumentBridge {
-  (): Promise<void>;
-  pendingUpdates(): Promise<void> | undefined;
-}
+type LocalAgentDocumentBridge = () => Promise<void>;
 
 /**
  * Keeps the editor's document and the helper's replica in sync while attached.
@@ -254,6 +252,8 @@ export function attachLocalAgentDocument(
       ? incoming.then(() => applyIncoming(message, present))
       : applyIncoming(message, present);
     if (!next) return;
+    // Readers of the canvas wait for it through the document's one registry.
+    trackWorkspaceWrite(doc, next);
     incoming = next;
     next.then(() => {
       if (incoming === next) incoming = undefined;
@@ -309,5 +309,5 @@ export function attachLocalAgentDocument(
     });
     return closing;
   };
-  return Object.assign(detach, { pendingUpdates: () => incoming });
+  return detach;
 }
