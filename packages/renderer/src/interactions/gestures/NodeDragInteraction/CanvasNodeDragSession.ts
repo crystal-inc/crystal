@@ -52,6 +52,7 @@ import {
 } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { buildDragPreview } from './DragPreview';
+import { projectAutoLayoutDeparture } from './AutoLayoutDeparture';
 import {
   createDragLift,
   readDragAncestorBasis,
@@ -83,6 +84,7 @@ import {
   carriedAutoLayoutInsertion,
   chooseAutoLayoutInsertion,
   findCanvasInsertionTarget,
+  prepareAutoLayoutInsertion,
   prepareAutoLayoutReorderSlot,
   publishAutoLayoutInsertion,
   type AutoLayoutInsertionLayout,
@@ -314,6 +316,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     carried: readonly string[];
     layout: AutoLayoutInsertionLayout;
     reflow: Map<string, Point>;
+  } | null>(null);
+  // Owner: this gesture. One departure-affected target, stable until its
+  // authored geometry or effective hierarchy changes. Disposed on gesture end.
+  private readonly departureInsertion = this.terminalScope.slot<{
+    graph: SceneGraphLike;
+    version: number;
+    overlayRevision: number;
+    parentId: string;
+    choose: ReturnType<typeof prepareAutoLayoutInsertion>;
   } | null>(null);
   private readonly cursor = new DragTracker();
   /** The document and page this gesture is allowed to land in. */
@@ -1223,7 +1234,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
     const arrival =
       hasFlowArrival && targetParentId
-        ? chooseAutoLayoutInsertion(this.context, targetParentId, worldPoint)
+        ? this.prepareDepartureInsertion(active, graph, effectiveGraph, targetParentId)?.(
+            worldPoint,
+          ) ??
+          chooseAutoLayoutInsertion(this.context, targetParentId, worldPoint)
         : null;
     const reorderId =
       !arrival && targetParent?.components.children?.flexLayout
@@ -1254,12 +1268,21 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.siblingReflow = new Map();
     }
 
+    const beforeArrival = this.context.localScene.getRevision();
     this.previewAutoLayoutArrivals(active, effectiveGraph, arrival !== null);
     if (arrival) {
       this.dwell.cancel();
       if (this.context.state.getSelection().dropTargetFrameId !== null)
         this.dropHighlight.set(null);
-      active.pendingAutoLayout = { ...arrival, enteringParent: true };
+      // Entering an ancestor directly can itself lift a child out of an
+      // inner layout. Publish the decision from that new hierarchy now.
+      const currentArrival =
+        beforeArrival !== this.context.localScene.getRevision()
+          ? this.prepareDepartureInsertion(active, graph, effectiveGraph, arrival.parentId)?.(
+              worldPoint,
+            ) ?? arrival
+          : arrival;
+      active.pendingAutoLayout = { ...currentArrival, enteringParent: true };
       publishAutoLayoutInsertion(this.context, active.pendingAutoLayout);
     } else if (targetParentId !== null && active.pendingParents.size > 0) {
       this.dwell.schedule(targetParentId);
@@ -1267,6 +1290,44 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.dwell.cancel();
     }
     return true;
+  }
+
+  private prepareDepartureInsertion(
+    active: DragActive,
+    graph: SceneGraphLike,
+    effectiveGraph: SceneGraphLike,
+    parentId: string,
+  ): ReturnType<typeof prepareAutoLayoutInsertion> {
+    if (this.duplicateVisible || active.reparentedIds.size === 0) {
+      return null;
+    }
+    const version = graph.getVersion();
+    const overlayRevision = this.context.localScene.getRevision();
+    let prepared = this.departureInsertion.current;
+    if (
+      prepared?.graph !== graph ||
+      prepared.version !== version ||
+      prepared.overlayRevision !== overlayRevision ||
+      prepared.parentId !== parentId
+    ) {
+      const sourceParents = new Set<string>();
+      for (const id of active.reparentedIds) {
+        const source = graph.getNode(id);
+        if (source?.parentId && isCurrentFlexFlowChild(source)) {
+          sourceParents.add(source.parentId);
+        }
+      }
+      const settled = projectAutoLayoutDeparture(effectiveGraph, parentId, sourceParents);
+      prepared = {
+        graph,
+        version,
+        overlayRevision,
+        parentId,
+        choose: settled && prepareAutoLayoutInsertion(this.context, parentId, undefined, settled),
+      };
+      this.departureInsertion.current = prepared;
+    }
+    return prepared.choose;
   }
 
   /** Keep hovering arrivals above the target's fill and clear of ancestor clips. */

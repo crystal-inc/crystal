@@ -43,6 +43,7 @@ import {
 } from '../../rendering/helpers/autoLayoutInsertion';
 import {
   insertionSegment,
+  prepareInsertionSegments,
   type AutoLayoutCanvasInput,
   type AutoLayoutCanvasSegment,
 } from './autoLayoutCanvasGeometry';
@@ -314,18 +315,18 @@ export function autoLayoutInsertionInput(
   {
     excluded = new Set(),
     layout,
+    settledGraph,
   }: {
     readonly pointTolerance?: number;
     readonly excluded?: ReadonlySet<string>;
     readonly layout?: AutoLayoutInsertionLayout;
+    /** Geometry already settled for the structural preview, as on the wire. */
+    readonly settledGraph?: SceneGraphLike;
   } = {},
 ): AutoLayoutCanvasInput | null {
-  const graph = effectiveSceneGraph(
-    context.state.getGraph(),
-    context.localScene,
-  );
+  const graph = settledGraph ?? effectiveSceneGraph(context.state.getGraph(), context.localScene);
   if (!canInsertAutoLayoutChild(graph, parentId)) return null;
-  const presence = context.presence.getLocalPresence();
+  const presence = settledGraph ? null : context.presence.getLocalPresence();
   const frame = createEffectiveTransformFrame(presence);
   const node = projectAuthoredEditNode(
     graph,
@@ -419,36 +420,46 @@ export function chooseAutoLayoutInsertion(
   point: Point,
   excluded: ReadonlySet<string> = new Set(),
 ) {
-  const input = autoLayoutInsertionInput(context, parentId, { excluded });
+  return prepareAutoLayoutInsertion(context, parentId, excluded)?.(point) ?? null;
+}
+
+/** Prepare the geometry once when it belongs to a stable structural preview. */
+export function prepareAutoLayoutInsertion(
+  context: SharedEngineContext,
+  parentId: string,
+  excluded: ReadonlySet<string> = new Set(),
+  settledGraph?: SceneGraphLike,
+): ((point: Point) => AutoLayoutInsertionPreview | null) | null {
+  const input = autoLayoutInsertionInput(context, parentId, { excluded, settledGraph });
   if (!input) return null;
-  let local: Point;
+  let toLocal: Affine2D;
   try {
-    local = mapAffinePoint(invertAffine(input.worldAffine), point);
+    toLocal = invertAffine(input.worldAffine);
   } catch {
     return null;
   }
   const layout = input.node.components.children!.flexLayout!;
-  const slot = resolveAutoLayoutInsertionSlot(
-    input.items,
-    local.x,
-    local.y,
-    layout.direction,
-    layout.wrap,
-    input.lineItemCounts,
-  );
-  const graph = effectiveSceneGraph(
-    context.state.getGraph(),
-    context.localScene,
-  );
-  const structuralIndex = resolveAutoLayoutStructuralIndex(
-    graph.getChildIds(parentId).filter((id) => !excluded.has(id)),
-    input.items.map(({ id }) => id),
-    slot.index,
-  );
-  const segment = insertionSegment(input, slot);
-  return segment
-    ? { parentId, flowSlot: slot.index, structuralIndex, segment }
-    : null;
+  const graph = settledGraph ?? effectiveSceneGraph(context.state.getGraph(), context.localScene);
+  const childIds = graph.getChildIds(parentId).filter((id) => !excluded.has(id));
+  const flowIds = input.items.map(({ id }) => id);
+  const segmentAt = prepareInsertionSegments(input);
+  if (!segmentAt) return null;
+  return (point) => {
+    const local = mapAffinePoint(toLocal, point);
+    const slot = resolveAutoLayoutInsertionSlot(
+      input.items,
+      local.x,
+      local.y,
+      layout.direction,
+      layout.wrap,
+      input.lineItemCounts,
+    );
+    const structuralIndex = resolveAutoLayoutStructuralIndex(childIds, flowIds, slot.index);
+    const segment = segmentAt(slot);
+    return segment
+      ? { parentId, flowSlot: slot.index, structuralIndex, segment }
+      : null;
+  };
 }
 
 /** Use the settled order rather than the drag's reflow to read travel between slots. */

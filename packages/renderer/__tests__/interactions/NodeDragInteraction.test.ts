@@ -1,5 +1,6 @@
 import { canvasStateFixture } from '../_canvasStateFixture';
 import * as InsertionQueries from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
+import * as WireAutoLayout from '../../src/render-core/delta/projectWireAutoLayout';
 /**
  * NodeDragInteraction — OVERLAY model (read-only-core compatible).
  *
@@ -912,6 +913,81 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     s.graph.updateComponent('c1', 'transform', { width: 300 });
     await session.finish();
     expect(s.graph.getChildIds('al')).toEqual(['external', 'c1', 'c2', 'c3']);
+  });
+
+  it.each([
+    { acrossBlank: true, hug: true },
+    { acrossBlank: false, hug: true },
+    { acrossBlank: true, hug: false },
+  ])('uses the live outer insertion line after departure (blank=$acrossBlank, hug=$hug)', ({
+    acrossBlank, hug,
+  }) => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const vertical = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'vertical' as const,
+      sizing: { horizontal: 'hug', vertical: 'hug' } as const,
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      distribution: { mode: 'packed', gap: 10 } as const,
+    };
+    s.graph.updateComponent('al', 'children', { flexLayout: vertical });
+    s.graph.addNode({
+      ...createNode('frame', {
+        transform: { width: 300, height: 100 },
+        children: {
+          flexLayout: hug ? vertical : {
+            ...vertical,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      }),
+      id: 'inner',
+    }, 'al');
+    s.graph.moveNode('c1', 'inner');
+    s.graph.moveNode('c2', 'inner');
+    s.graph.updateComponent('c1', 'transform', { width: 300, height: 40 });
+    s.graph.updateComponent('c2', 'transform', { width: 60, height: 50 });
+    s.graph.updateComponent('c3', 'transform', { width: 100, height: 80 });
+    s.graph.reorderChildren('al', ['inner', 'c3']);
+    materializeSceneGeometry(s.graph, ['c1', 'c2', 'c3', 'inner', 'al']);
+    expect(s.graph.getNode('al')?.components.transform.width).toBe(300);
+
+    const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
+    const session = startSession(s, 'c1', { x: 20, y: 20 });
+    const move = (x: number, y: number) => session.sample({
+      pointerWorld: { x, y },
+      modifiers: { ...MOVE_MODIFIERS, primary: true, snapBypass: true },
+    });
+    try {
+      if (acrossBlank) {
+        move(600, 400);
+        expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+      }
+      move(50, 125);
+      expect(readAutoLayoutInsertion(s.context)).toMatchObject({
+        parentId: 'al',
+        flowSlot: hug ? 2 : 1,
+        segment: hug
+          ? [{ x: 0, y: 140 }, { x: 100, y: 140 }]
+          : [{ x: 0, y: 105 }, { x: 300, y: 105 }],
+      });
+      const preparations = project.mock.calls.length;
+      expect(preparations > 0).toBe(hug);
+      for (let x = 51; x <= 65; x++) move(x, 125);
+      expect(project).toHaveBeenCalledTimes(preparations);
+      if (hug) {
+        s.graph.updateComponent('c3', 'transform', { width: 140 });
+        move(66, 125);
+        expect(readAutoLayoutInsertion(s.context)?.segment[1].x).toBe(140);
+        expect(project).toHaveBeenCalledTimes(preparations + 1);
+      }
+    } finally {
+      session.cancel('pointer-cancel');
+      project.mockRestore();
+    }
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(readAutoLayoutInsertion(s.context)).toBeNull();
+    expect(s.graph.getNode('c1')?.parentId).toBe('inner');
   });
 
   it('refuses release when the marked Auto Layout becomes locked', async () => {

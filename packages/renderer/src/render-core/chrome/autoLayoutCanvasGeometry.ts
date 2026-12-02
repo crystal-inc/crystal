@@ -295,22 +295,35 @@ export function insertionSegment(
   input: AutoLayoutCanvasInput,
   slot: number | AutoLayoutInsertionSlot,
 ): AutoLayoutCanvasSegment | null {
+  return prepareInsertionSegments(input)?.(slot) ?? null;
+}
+
+/** Prepare the seams before the pointer starts choosing between them. */
+export function prepareInsertionSegments(
+  input: AutoLayoutCanvasInput,
+): ((slot: number | AutoLayoutInsertionSlot) => AutoLayoutCanvasSegment | null) | null {
   const geometry = projectAutoLayoutCanvas(input);
   if (!geometry) return null;
-  const index = Math.max(
-    0,
-    Math.min(
-      Math.trunc(typeof slot === 'number' ? slot : slot.index),
-      input.items.length,
-    ),
-  );
-  if (typeof slot !== 'number') {
-    const own = geometry.lineInsertionSegments[slot.line];
-    const start = geometry.lineInsertionSegments
-      .slice(0, slot.line)
-      .reduce((sum, line) => sum + line.length - 1, 0);
-    const seam = own?.[index - start];
-    if (seam) return seam;
+  const { insertionSegments, lineInsertionSegments } = geometry;
+  const slotCount = input.items.length;
+  const starts: number[] = [];
+  let start = 0;
+  for (const line of lineInsertionSegments) {
+    starts.push(start);
+    start += line.length - 1;
   }
-  return geometry.insertionSegments[index] ?? null;
+  return (slot) => {
+    const index = Math.max(
+      0,
+      Math.min(Math.trunc(typeof slot === 'number' ? slot : slot.index), slotCount),
+    );
+    if (typeof slot !== 'number') {
+      const lineStart = starts[slot.line];
+      const seam = lineStart === undefined
+        ? undefined
+        : lineInsertionSegments[slot.line]?.[index - lineStart];
+      if (seam) return seam;
+    }
+    return insertionSegments[index] ?? null;
+  };
 }
