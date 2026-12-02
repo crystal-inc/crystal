@@ -5,7 +5,10 @@ use std::collections::VecDeque;
 
 use super::CameraPose;
 
-const MAX_PENDING_MOTIONS: usize = 128;
+// Unacknowledged motions replay exactly onto each editor receipt. A trackpad
+// sends about 120 per second, so this keeps a pan continuous through ~30 s of
+// a blocked editor (24 B each). Past it the projection holds until a receipt.
+const MAX_PENDING_MOTIONS: usize = 4096;
 
 /// WebKit editor events round to whole milliseconds. Use this uncertainty to
 /// match samples or compare clocks, never to consume more native motions.
@@ -191,20 +194,24 @@ mod tests {
                 Some(pose(at as f32, 1., 600.))
             );
         }
-        assert_eq!(gesture.push(129., pan(1.)), None);
-        assert_eq!(gesture.push(130., pan(1.)), None);
+        let full = MAX_PENDING_MOTIONS as f32;
+        assert_eq!(gesture.push(f64::from(full + 1.), pan(1.)), None);
+        assert_eq!(gesture.push(f64::from(full + 2.), pan(1.)), None);
         assert_eq!(
-            gesture.acknowledge(129., pose(129., 1., 600.)),
-            Some(pose(128., 1., 600.))
+            gesture.acknowledge(f64::from(full + 1.), pose(full + 1., 1., 600.)),
+            Some(pose(full, 1., 600.))
         );
         assert!(gesture.is_projecting());
         assert_eq!(
-            gesture.acknowledge(130., pose(130., 1., 600.)),
-            Some(pose(130., 1., 600.))
+            gesture.acknowledge(f64::from(full + 2.), pose(full + 2., 1., 600.)),
+            Some(pose(full + 2., 1., 600.))
         );
-        assert_eq!(gesture.push(133., pan(5.)), Some(pose(135., 1., 600.)));
         assert_eq!(
-            gesture.acknowledge(131., pose(0., 1., 700.)),
+            gesture.push(f64::from(full + 5.), pan(5.)),
+            Some(pose(full + 7., 1., 600.))
+        );
+        assert_eq!(
+            gesture.acknowledge(f64::from(full + 3.), pose(0., 1., 700.)),
             Some(pose(0., 1., 700.))
         );
         assert!(!gesture.is_projecting());
