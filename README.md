@@ -1,6 +1,26 @@
 # Crystal
 
-Crystal is a pnpm/Turborepo monorepo for a design product with profiles, workspaces, onboarding, settings, navigation, and an editor. It has independent web, native Tauri, and server applications.
+Crystal is a design tool: a canvas editor with components, design tokens and auto layout, and an AI agent that edits the design with you. It ships as a native macOS app; the same editor also builds for the web. The canvas is drawn by its own Rust/Skia engine.
+
+This repository holds the editor, the rendering engine and the shared document model. The backend server is in a separate private repository.
+
+## Status
+
+Crystal is in active development. Expect breaking changes and missing pieces.
+
+You can build and test the core packages from this repository alone (see [CONTRIBUTING.md](CONTRIBUTING.md)). Running the full app locally needs the private server for now, so `pnpm --filter web dev`, `build`, `test` and `check-types` fail without it. Making the editor run standalone is planned.
+
+## License
+
+Crystal is licensed under [AGPL-3.0](LICENSE). A package with a `LICENSE` file of its own is licensed under that file instead. The Crystal name and logo are covered by [TRADEMARKS.md](TRADEMARKS.md).
+
+## Contributing
+
+Bug reports, ideas and bug fixes are welcome. Report a bug or suggest an idea in an issue; a fix comes as a pull request that links its issue. We design new features ourselves, so we do not take feature pull requests. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md), and report security issues privately as described in [SECURITY.md](SECURITY.md).
+
+---
+
+The rest of this file describes how the repository is put together.
 
 ## Client architecture
 

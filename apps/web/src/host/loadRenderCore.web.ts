@@ -535,7 +535,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * A profiler PULLS from it — `takeFrameTiming()` yields finished samples, each
    * carrying the id of the frame it belongs to (a timer query answers a frame or
    * two late) and its own `kind`, `'measured'` or `'bound'`. It is OFF unless
-   * this tab opted in (`?glaze.gpuTiming=1`) or something calls `setEnabled(true)`:
+   * this tab opted in (`?crystal.gpuTiming=1`) or something calls `setEnabled(true)`:
    * timer queries can serialise the driver pipeline, which is the thing being
    * measured, and `state()` reports whether they are active so the overlay can
    * say so.

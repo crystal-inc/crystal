@@ -48,7 +48,7 @@ describe('orderedGeometryIds', () => {
   });
 
   it('reads each ancestor link once rather than once per comparison', () => {
-    // Glaze-sized deep trees: the comparator used to walk to the root on every
+    // Large imported deep trees: the comparator used to walk to the root on every
     // comparison, O(n log n × depth) parent reads per stage and pass.
     const { read, ids, reads } = chainForest(40, 50);
     orderedGeometryIds(read, ids, 'bottom-up');
