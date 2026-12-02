@@ -877,6 +877,96 @@ describe('HistoryManager (store-agnostic)', () => {
       expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
     });
 
+    const edited = (manager: HistoryManager, origin: object, log: string[], name: string) =>
+      manager.recordLocalEffect(
+        { apply: () => log.push(`${name}+`), revert: () => log.push(`${name}-`) },
+        origin,
+      );
+
+    it('keeps the effects of an absorbed edit as their own step when an older entry is in between', () => {
+      const { manager, store, routes } = setup();
+      const origin = { label: 'Edit' };
+      const log: string[] = [];
+      const popped: unknown[] = [];
+      manager.on('popped', (event) => popped.push(event.entry.label));
+      store.write(remote, () => store.create(node, { x: 0, y: 0, z: 0 }));
+      const action = sliced(manager, routes);
+      store.write(agent, () => store.set(node, 'x', 1));
+      store.write({ label: 'Other' }, () => store.set(node, 'z', 5));
+      manager.stopCapturing();
+      store.write(origin, () => store.set(node, 'y', 2));
+      edited(manager, origin, log, 'edit');
+      store.write(agent, () => store.set(node, 'y', 3));
+      action.commit();
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent', 'Other', 'Edit']);
+
+      // The edit changes nothing any more: Cmd+Z restores its own local
+      // state, and the unrelated edit below keeps its own step.
+      expect(manager.undo(store)?.label).toBe('Edit');
+      expect([store.get(node, 'x'), store.get(node, 'y'), store.get(node, 'z')]).toEqual([1, 3, 5]);
+      expect(log).toEqual(['edit-']);
+      expect(manager.undo(store)?.label).toBe('Other');
+      expect(store.get(node, 'z')).toBe(0);
+      expect(log).toEqual(['edit-']);
+      expect(manager.undo(store)?.label).toBe('Agent');
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
+      expect(log).toEqual(['edit-']);
+      expect(popped).toEqual(['Edit', 'Other', 'Agent']);
+      // Each comes back on its own step.
+      expect(manager.redo(store)?.label).toBe('Agent');
+      expect(manager.redo(store)?.label).toBe('Other');
+      expect(manager.redo(store)?.label).toBe('Edit');
+      expect(log).toEqual(['edit-', 'edit+']);
+    });
+
+    it('keeps the effects of an absorbed edit when the write that absorbed it changes nothing either', () => {
+      const { manager, store, routes } = setup();
+      const origin = { label: 'Edit' };
+      const log: string[] = [];
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      const action = sliced(manager, routes);
+      store.write(agent, () => store.set(node, 'x', 1));
+      store.write(origin, () => store.set(node, 'y', 2));
+      edited(manager, origin, log, 'edit');
+      store.write(agent, () => store.set(node, 'y', 3));
+      action.commit();
+      // A peer overwrites everything the agent left.
+      store.write(remote, () => {
+        store.set(node, 'x', 8);
+        store.set(node, 'y', 9);
+      });
+
+      expect(manager.undo(store)?.label).toBe('Edit');
+      expect(log).toEqual(['edit-']);
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([8, 9]);
+      expect(manager.undo(store)).toBeNull();
+      expect(manager.redo(store)?.label).toBe('Edit');
+      expect(log).toEqual(['edit-', 'edit+']);
+    });
+
+    it('keeps an absorbed edit on the stack when the undo it rides with fails', () => {
+      const { manager, store, routes } = setup();
+      const origin = { label: 'Edit' };
+      const log: string[] = [];
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      const action = sliced(manager, routes);
+      store.write(agent, () => store.set(node, 'x', 1));
+      store.write(origin, () => store.set(node, 'y', 2));
+      edited(manager, origin, log, 'edit');
+      store.write(agent, () => store.set(node, 'y', 3));
+      action.commit();
+      const failing = Object.create(store) as typeof store;
+      failing.writeProperty = () => {
+        throw new Error('store failed');
+      };
+
+      expect(() => manager.undo(failing)).toThrow('store failed');
+      expect(log).toEqual([]);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Edit']);
+      expect(manager.undo(store)?.label).toBe('Edit');
+      expect(log).toEqual(['edit-']);
+    });
+
     it('carries the effects of an edit a later slice replaced into the next undo step', () => {
       const { manager, store, routes } = setup();
       const origin = { label: 'Edit' };

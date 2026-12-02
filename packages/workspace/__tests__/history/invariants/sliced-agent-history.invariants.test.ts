@@ -23,7 +23,11 @@
  *     also `model(the entries on the undo stack)`;
  * (b) every undo and every redo changes the document — no Cmd+Z is a step of
  *     its own unless its entry wrote a property back to where it started,
- *     which history still counts as a change.
+ *     which history still counts as a change, or it restores that entry's
+ *     own local effects;
+ * (c) local effects run only with the step that owns them — their entry's,
+ *     or the undo of the sliced write that absorbed that entry — and that
+ *     entry is reported popped in the same step.
  *
  * Not checked: that each intermediate undo lands on `model(the entries left
  * on the stack)`. History stores one `before` per property and entry, so
@@ -126,13 +130,17 @@ function run(sequence: readonly Event[]): void {
   const identity = new Map<number, number>();
   const keyOf = (entry: HistoryEntry) => identity.get(entry.id) ?? entry.id;
   let counterpart: HistoryEntry | null = null;
+  // One step may pop several entries; the counterpart is the last one's.
+  let popped: (string | undefined)[] = [];
   manager.on('added', (event) => {
     if (event.origin === manager) counterpart = event.entry;
   });
   manager.on('popped', (event) => {
     if (counterpart) identity.set(counterpart.id, keyOf(event.entry));
-    counterpart = null;
+    popped.push(event.entry.label);
   });
+  /** Labels of the entries whose local effects ran in the current step. */
+  let ran: string[] = [];
 
   const AGENT_PENDING = -1;
   /** A peer's write: in every document, never undone. */
@@ -187,7 +195,13 @@ function run(sequence: readonly Event[]): void {
       // A change outside the document (an editing target) joins the entry;
       // while an atomic action is open, such a change is the action's.
       if (wrote && event.effect && !scope)
-        manager.recordLocalEffect({ apply() {}, revert() {} }, origin);
+        manager.recordLocalEffect(
+          {
+            apply: () => ran.push(origin.label),
+            revert: () => ran.push(origin.label),
+          },
+          origin,
+        );
     } else if (event.kind === 'open') {
       if (scope) continue;
       const label = `Action ${(actions += 1)}`;
@@ -245,14 +259,26 @@ function run(sequence: readonly Event[]): void {
   for (const kind of ['undo', 'redo'] as const) {
     for (;;) {
       const before = read();
+      ran = [];
+      popped = [];
       const entry = kind === 'undo' ? manager.undo(store) : manager.redo(store);
       if (!entry) break;
       const after = read();
-      if (mustChange(keyOf(entry)))
-        expect(
-          after,
-          `${kind} of ${entry.label} was a no-op: ${context()}`,
-        ).not.toEqual(before);
+      const at = `${kind} of ${entry.label}: ${context()}`;
+      // (c) local effects run with the step that owns them: their own entry,
+      // or the sliced write that absorbed it, popped with it so view
+      // sidecars see the entry.
+      // On redo the absorbed entry is no step any more: its effects come
+      // back with the write that absorbed it.
+      for (const label of ran) {
+        if (label === entry.label) continue;
+        expect(entry.label, at).toBe('Agent');
+        if (kind === 'undo') expect(popped, at).toContain(label);
+      }
+      // A step that changes no document is one that only restores the local
+      // effects of its own entry.
+      if (mustChange(keyOf(entry)) && !ran.includes(entry.label!))
+        expect(after, `${at} was a no-op`).not.toEqual(before);
     }
   }
 }

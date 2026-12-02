@@ -102,6 +102,9 @@ interface MutableEntry extends HistoryEntry {
   rollbackBefore?: Map<number, unknown>;
   /** Property steps whose `before` was rebased across a sliced write. */
   slicedBefore?: Set<number>;
+  /** The writes that rebased those steps: when they leave this entry
+   * changing nothing, its effects go with their undo (see `pop`). */
+  absorbedBy?: Set<MutableEntry>;
 }
 
 type ForeignRecord =
@@ -390,7 +393,7 @@ export class HistoryManager {
   private rebaseUndoEntries(
     step: PropertyStep,
     from: number,
-    writer: 'foreign' | 'held',
+    writer: 'foreign' | MutableEntry,
   ): void {
     const key = stepKey(step);
     if (writer === 'foreign') this.scope?.propertyWriters?.delete(key);
@@ -408,6 +411,7 @@ export class HistoryManager {
         entry.slicedBefore?.delete(at);
       } else {
         (entry.slicedBefore ??= new Set()).add(at);
+        (entry.absorbedBy ??= new Set()).add(writer);
       }
     }
   }
@@ -823,7 +827,7 @@ export class HistoryManager {
           // to reveal the latest value written underneath it by this action.
           if (index < this.undoStack.length) {
             for (const step of batch.steps)
-              if (step.kind === 'property') this.rebaseUndoEntries(step, index, 'held');
+              if (step.kind === 'property') this.rebaseUndoEntries(step, index, heldEntry);
           }
         } else this.observeForeign(batch.steps);
       },
@@ -945,6 +949,7 @@ export class HistoryManager {
       if (olderValue.kind !== 'property' || !historyValuesEqual(olderValue.after, latest.after)) return;
       entry.steps[index] = { ...olderValue, before: latest.after };
       (entry.slicedBefore ??= new Set()).add(index);
+      (entry.absorbedBy ??= new Set()).add(writer);
     };
     // Walk whichever side is smaller: a sliced write can hold every node.
     for (const entry of laterWrites) {
@@ -1101,6 +1106,19 @@ export class HistoryManager {
     return this.pop('redo', target);
   }
 
+  /**
+   * Undo (or redo) the newest entry that still does something. An entry that
+   * changes nothing is dropped and the next one tried, with one exception
+   * for its local effects (editing target, amendments), which belong to that
+   * entry's own step:
+   *
+   * - when a sliced write absorbed the entry's document change and that
+   *   write's entry is the next one down, the two are one step: the effects
+   *   run with its undo and the entry is reported popped first, so view
+   *   sidecars see both;
+   * - otherwise the entry is a step of its own that only runs its effects,
+   *   as an entry holding nothing but effects always is.
+   */
   private pop(
     kind: 'undo' | 'redo',
     target: HistoryTarget,
@@ -1108,21 +1126,14 @@ export class HistoryManager {
     const from = kind === 'undo' ? this.undoStack : this.redoStack;
     const to = kind === 'undo' ? this.redoStack : this.undoStack;
     const dead: MutableEntry[] = [];
-    // Effects of dead entries whose steps a later slice absorbed, in the
-    // order the live entry's effects run (newest last).
-    let carried: HistoryEffect[] = [];
+    // Dead entries with effects, in pop order, riding with the next entry.
+    const carried: MutableEntry[] = [];
     try {
       while (from.length > 0) {
         const entry = from.pop()!;
         const counterpart = this.createEntry(entry.origin);
         counterpart.label = entry.label;
         counterpart.origin = entry.origin;
-        counterpart.effects =
-          carried.length === 0
-            ? entry.effects
-            : kind === 'undo'
-              ? [...entry.effects, ...carried]
-              : [...carried, ...entry.effects];
         this.counterpart = counterpart;
         let performed: boolean;
         try {
@@ -1133,41 +1144,84 @@ export class HistoryManager {
           // The entry is consumed either way; what it wrote stays recorded.
           counterpart.retained.unshift(...entry.retained);
           dead.push(counterpart);
+          // Entries riding with it were not run: they stay where they were.
+          from.push(...carried.reverse());
           throw error;
         } finally {
           this.counterpart = null;
         }
-        if (!entry.localOnly && !performed) {
-          // A later slice of a sliced write replaced this entry's document
-          // steps: it is no step of its own, but its effects still belong to
-          // the action and go with the next step that changes the document.
-          if ((entry.slicedBefore?.size ?? 0) > 0 && entry.effects.length > 0)
-            carried =
-              kind === 'undo'
-                ? [...entry.effects, ...carried]
-                : [...carried, ...entry.effects];
-          dead.push(entry, counterpart);
-          continue;
+        const dropped = !entry.localOnly && !performed;
+        if (dropped && entry.effects.length === 0) {
+          if (carried.length === 0) {
+            dead.push(entry, counterpart);
+            continue;
+          }
+          // The write those entries ride with changes nothing either: it
+          // stays for the next undo, and they are a step of their own.
+          from.push(entry);
+          return this.landStep(kind, carried.splice(0), null, to);
+        }
+        if (dropped) {
+          const next = from.at(-1);
+          if (next && entry.absorbedBy?.has(next)) {
+            carried.push(entry);
+            continue;
+          }
+          if (carried.length > 0) {
+            from.push(entry);
+            return this.landStep(kind, carried.splice(0), null, to);
+          }
+          // Its effects are all that is left of it.
+          return this.landStep(kind, [entry], null, to);
         }
         counterpart.localOnly = entry.localOnly;
-        counterpart.retained.unshift(...entry.retained);
-        to.push(counterpart);
-        if (kind === 'undo') this.lastChange = 0;
-        this.emit('added', {
-          entry: counterpart,
-          origin: this,
-          type: kind === 'undo' ? 'redo' : 'undo',
-        });
-        this.trim();
-        const failure = this.runEffects(counterpart.effects, kind);
-        this.emit('popped', { entry, origin: this, type: kind });
-        if (failure) throw failure.error;
-        return entry;
+        return this.landStep(kind, [...carried.splice(0), entry], counterpart, to);
       }
       return null;
     } finally {
       this.discard(dead);
     }
+  }
+
+  /**
+   * Land one undo / redo step made of `entries` (pop order, newest first for
+   * undo): the last one performed its steps into `performer` (its
+   * counterpart), or none did and the step only runs their effects.
+   */
+  private landStep(
+    kind: 'undo' | 'redo',
+    entries: readonly MutableEntry[],
+    performer: MutableEntry | null,
+    to: MutableEntry[],
+  ): MutableEntry {
+    const owner = entries.at(-1)!;
+    const counterpart =
+      performer ??
+      Object.assign(this.createEntry(owner.origin), {
+        label: owner.label,
+        origin: owner.origin,
+        localOnly: true,
+      });
+    // Effects in the order they were made: oldest action first.
+    const ordered = kind === 'undo' ? [...entries].reverse() : entries;
+    counterpart.effects =
+      entries.length === 1
+        ? owner.effects
+        : ordered.flatMap((entry) => entry.effects);
+    for (const entry of entries) counterpart.retained.unshift(...entry.retained);
+    to.push(counterpart);
+    if (kind === 'undo') this.lastChange = 0;
+    this.emit('added', {
+      entry: counterpart,
+      origin: this,
+      type: kind === 'undo' ? 'redo' : 'undo',
+    });
+    this.trim();
+    const failure = this.runEffects(counterpart.effects, kind);
+    for (const entry of entries)
+      this.emit('popped', { entry, origin: this, type: kind });
+    if (failure) throw failure.error;
+    return owner;
   }
 
   /**
