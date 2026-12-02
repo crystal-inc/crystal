@@ -1025,10 +1025,14 @@ describe('a stop that waits for a parted write', () => {
   } as const;
 
   /** A client whose every connection gets a socket of its own. */
-  async function reconnectable(doc: WorkspaceDoc) {
+  async function reconnectable(
+    doc: WorkspaceDoc,
+    options?: Pick<WorkspaceRealtimeClientOptions, 'reauthorizeWebSocketProtocols'>,
+  ) {
     const sockets: FakeSocket[] = [];
     const head = createWorkspaceHeadController(doc.id);
     const client = createWorkspaceRealtimeClient({
+      ...options,
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
       webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
@@ -1121,6 +1125,37 @@ describe('a stop that waits for a parted write', () => {
       await client.dispose();
     }
   });
+
+  it.each(['unauthenticated', 'forbidden'] as const)(
+    'still stops on a kick (%s) when the write it waits for fails',
+    async (reason) => {
+      const doc = await openDoc();
+      const reauthorize = vi.fn(async () => null);
+      const { client, head, sockets } = await reconnectable(doc, {
+        reauthorizeWebSocketProtocols: reauthorize,
+      });
+      const { observed } = await midIntegration(doc, sockets[0]!);
+      try {
+        sockets[0]!.message({ ...stopFrames.kicked(doc), reason });
+        // Destroying the document stops the write and rejects it.
+        await doc.destroy();
+        await vi.waitFor(() =>
+          expect(head.store.getSnapshot().connectivity).toBe('revoked'),
+        );
+        if (reason === 'unauthenticated') {
+          expect(reauthorize).toHaveBeenCalledWith([
+            'crystal-workspace-v2',
+            'csrf-proof',
+          ]);
+          expect(head.store.getSnapshot().syncFailure).toBe('session-ended');
+        } else expect(reauthorize).not.toHaveBeenCalled();
+        expect(sockets).toHaveLength(1);
+      } finally {
+        observed.dispose();
+        await client.dispose();
+      }
+    },
+  );
 
   it('does not revoke a client disposed while its stop waits for the write', async () => {
     const doc = await openDoc();

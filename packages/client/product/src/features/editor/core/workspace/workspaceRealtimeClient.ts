@@ -2175,21 +2175,25 @@ export function createWorkspaceRealtimeClient(
     stoppedSocket?.close(1000, 'document integrity');
   };
 
-  const handleFrame = (frame: ServerFrame): void | Promise<void> => {
+  const handleFrame = (
+    frame: ServerFrame,
+    stoppedProtocols: readonly [string, ...string[]] | null = null,
+  ): void | Promise<void> => {
     // A stop takes effect once the row already accepted from this connection
     // has integrated, in its parts. The socket is not heard meanwhile, so its
-    // close is not taken for a transient loss. The stop is that connection's
-    // alone: once another replaced it, or a stop already ended it, it is void.
+    // close is not taken for a transient loss. The first stop is that
+    // connection's: void once another replaced it, and it still wins over a
+    // failure of the row it waited for, which keeps the socket's credential.
     if ((frame.kind === 'kicked' || frame.kind === 'rejected') && partedApply) {
       clearSocketListeners();
+      if (stoppingEpoch === socketEpoch) return;
       const epoch = socketEpoch;
-      const stoppedSocket = socket;
+      const protocols = stoppedProtocols ?? socketProtocols;
       stoppingEpoch = epoch;
       const stop = (): void | Promise<void> => {
-        if (disposed || epoch !== socketEpoch || socket !== stoppedSocket)
-          return;
-        stoppingEpoch = null;
-        return handleFrame(frame);
+        if (stoppingEpoch === epoch) stoppingEpoch = null;
+        if (disposed || epoch !== socketEpoch) return;
+        return handleFrame(frame, protocols);
       };
       return partedApply.done.then(stop, stop);
     }
@@ -2290,7 +2294,7 @@ export function createWorkspaceRealtimeClient(
         );
         {
           const rejectedSocket = socket;
-          const rejectedProtocols = socketProtocols;
+          const rejectedProtocols = stoppedProtocols ?? socketProtocols;
           socket = null;
           socketProtocols = null;
           clearSocketListeners();
@@ -2310,7 +2314,7 @@ export function createWorkspaceRealtimeClient(
         );
         {
           const rejectedSocket = socket;
-          const rejectedProtocols = socketProtocols;
+          const rejectedProtocols = stoppedProtocols ?? socketProtocols;
           socket = null;
           socketProtocols = null;
           clearSocketListeners();
