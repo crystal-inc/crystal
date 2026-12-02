@@ -130,7 +130,13 @@ impl AppliedFrame {
 
 trait FrameMutationTarget {
     fn apply_deltas(&mut self, body: &[u8]) -> (i32, bool);
-    fn set_viewport(&mut self, values: [f32; 6]) -> bool;
+    fn set_viewport(
+        &mut self,
+        values: [f32; 6],
+        activation: u64,
+        intent: u64,
+        event_ms: Option<f64>,
+    ) -> bool;
     fn set_chrome(&mut self, body: &[u8]) -> bool;
     fn set_background(&mut self, bg: u32, dot: u32, pattern: u8) -> bool;
     fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool;
@@ -147,10 +153,14 @@ impl FrameMutationTarget for RenderState {
         self.apply_deltas_with_change(body)
     }
 
-    fn set_viewport(&mut self, values: [f32; 6]) -> bool {
-        self.set_viewport(
-            values[0], values[1], values[2], values[3], values[4], values[5],
-        )
+    fn set_viewport(
+        &mut self,
+        values: [f32; 6],
+        activation: u64,
+        intent: u64,
+        event_ms: Option<f64>,
+    ) -> bool {
+        self.set_frame_viewport(values, activation, intent, event_ms)
     }
 
     fn set_chrome(&mut self, body: &[u8]) -> bool {
@@ -226,14 +236,16 @@ fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> 
                 }
                 changed
             }
-            TAG_SET_VIEWPORT => state.set_viewport([
-                f32_at(body, 0),
-                f32_at(body, 4),
-                f32_at(body, 8),
-                f32_at(body, 12),
-                f32_at(body, 16),
-                f32_at(body, 20),
-            ]),
+            TAG_SET_VIEWPORT => state.set_viewport(
+                std::array::from_fn(|index| f32_at(body, index * 4)),
+                body.get(40..48)
+                    .map_or(0, |bytes| u64::from_le_bytes(bytes.try_into().unwrap())),
+                body.get(24..32)
+                    .map_or(0, |bytes| u64::from_le_bytes(bytes.try_into().unwrap())),
+                body.get(32..40)
+                    .map(|bytes| f64::from_le_bytes(bytes.try_into().unwrap()))
+                    .filter(|time| time.is_finite() && *time > 0.),
+            ),
             TAG_SET_CHROME => state.set_chrome(body),
             TAG_SET_BACKGROUND => {
                 state.set_background(u32_at(body, 0), u32_at(body, 4), u32_at(body, 8) as u8)
@@ -318,7 +330,6 @@ pub(crate) fn modifier_box_args(body: &[u8]) -> ModifierBoxArgs {
 /// takes a variable-length body (the delta and chrome blobs).
 fn fixed_body_len(tag: u8) -> Option<usize> {
     match tag {
-        TAG_SET_VIEWPORT => Some(24),        // 6 × f32
         TAG_SET_BACKGROUND => Some(12),      // 3 × u32
         TAG_SET_MODIFIER => Some(12),        // u32 id + 2 × f32
         TAG_SET_MODIFIER_BOX => Some(32),    // u32 id + u32 flip + 6 × f32
@@ -383,6 +394,11 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
         }
         if let Some(expected) = fixed_body_len(tag) {
             if body_len != expected {
+                return Err(FRAME_ERR_BODY_LEN);
+            }
+        } else if tag == TAG_SET_VIEWPORT {
+            // 6 × f32, optionally followed by intent u64, event time f64 and activation u64.
+            if !matches!(body_len, 24 | 48) {
                 return Err(FRAME_ERR_BODY_LEN);
             }
         } else if tag == TAG_SET_MODIFIER_GROUP {
@@ -455,6 +471,7 @@ mod tests {
     struct FakeMutationTarget {
         delta_status: i32,
         changed: bool,
+        viewport: Option<([f32; 6], u64, u64, Option<f64>)>,
         pointer: Option<(f32, f32, u32)>,
     }
 
@@ -463,7 +480,14 @@ mod tests {
             (self.delta_status, self.changed && self.delta_status == 0)
         }
 
-        fn set_viewport(&mut self, _values: [f32; 6]) -> bool {
+        fn set_viewport(
+            &mut self,
+            values: [f32; 6],
+            activation: u64,
+            intent: u64,
+            event_ms: Option<f64>,
+        ) -> bool {
+            self.viewport = Some((values, activation, intent, event_ms));
             self.changed
         }
 
@@ -526,6 +550,23 @@ mod tests {
             .iter()
             .flat_map(|v| v.to_le_bytes())
             .collect()
+    }
+
+    #[test]
+    fn validates_a_sequenced_viewport_alongside_other_records() {
+        let intent = u64::from(u32::MAX) + 2;
+        let mut body = viewport_body();
+        body.extend_from_slice(&intent.to_le_bytes());
+        body.extend_from_slice(&42.25_f64.to_le_bytes());
+        body.extend_from_slice(&9_u64.to_le_bytes());
+        let buf = frame(&[(TAG_SET_VIEWPORT, body), (TAG_CLEAN_MODIFIERS, vec![])]);
+        let decoded = decode_frame(&buf).expect("valid sequenced viewport");
+        let mut state = FakeMutationTarget::default();
+        apply_records(&mut state, decoded.records);
+        assert_eq!(
+            state.viewport,
+            Some(([1., 2., 3., 800., 600., 2.], 9, intent, Some(42.25)))
+        );
     }
 
     #[test]

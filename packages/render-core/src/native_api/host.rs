@@ -787,7 +787,7 @@ impl RenderHost {
     pub fn set_camera_presentation_pose(
         &self,
         activation: super::CameraActivation,
-        sequence: u32,
+        sequence: u64,
         camera_generation: u32,
         values: [f32; 6],
     ) {
@@ -801,11 +801,12 @@ impl RenderHost {
         &self,
         owner: super::CameraActivation,
         camera_generation: u32,
+        intent: u64,
         through: f64,
         values: [f32; 6],
     ) -> bool {
         self.camera_presentation.as_ref().is_some_and(|camera| {
-            camera.acknowledge_gesture(owner, camera_generation, through, values)
+            camera.acknowledge_gesture(owner, camera_generation, intent, through, values)
         })
     }
 

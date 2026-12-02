@@ -502,7 +502,7 @@ pub fn offer_camera_presentation(
     request: Request<'_>,
     state: State<'_, AppState>,
     owner: &str,
-    sequence: u32,
+    sequence: u64,
     camera_generation: u32,
     camera: [f32; 6],
 ) -> Result<(), String> {

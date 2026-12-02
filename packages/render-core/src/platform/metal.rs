@@ -515,8 +515,8 @@ pub fn offscreen_timed(
 ///
 /// This is NOT a general-purpose thread-safe `CALayer`. A view-owned layer still
 /// has main-thread aliases: AppKit/UIKit updates its geometry and the native shell
-/// updates visibility/scale, while the render thread acquires and presents Metal
-/// drawables. Apple's [`nextDrawable`](https://developer.apple.com/documentation/quartzcore/cametallayer/nextdrawable())
+/// updates visibility/scale. The target presents Metal drawables on the desktop
+/// presenter or on the render thread. Apple's [`nextDrawable`](https://developer.apple.com/documentation/quartzcore/cametallayer/nextdrawable())
 /// contract explicitly describes blocking the calling thread, and the
 /// [Metal drawable guidance](https://developer.apple.com/library/archive/documentation/3DDrawing/Conceptual/MTLBestPracticesGuide/Drawables.html)
 /// treats drawable acquisition as the render loop's blocking boundary. It does
@@ -524,7 +524,7 @@ pub fn offscreen_timed(
 ///
 /// Therefore construction AND raw access are `unsafe`: each platform integration
 /// must audit that main-thread code is limited to layer-tree properties and that
-/// render-thread code is limited to device/drawable operations, with Core
+/// render/presentation code is limited to device/drawable operations, with Core
 /// Animation transactions owning the main-thread mutations. Keeping the field
 /// private prevents safe code from silently widening that contract.
 ///
@@ -580,13 +580,10 @@ impl SendLayer {
 // aliasing/thread audit documented above.
 unsafe impl Send for SendLayer {}
 
-/// On-screen [`FrameTarget`](crate::native_api::FrameTarget). The canvas renders
-/// into a PERSISTENT BGRA screen surface; only after that CPU work is submitted
-/// does `acquire_presentation` take a `CAMetalLayer` drawable, and `end_frame`
-/// copies the screen into it and presents. Apple's drawable guidance: "Always
-/// acquire a drawable as late as possible; preferably, immediately before
-/// encoding an on-screen render pass" — a blocking `nextDrawable` then overlaps
-/// the GPU executing the frame instead of delaying the CPU before it starts.
+/// On-screen [`FrameTarget`](crate::native_api::FrameTarget). The canvas draws
+/// into a persistent BGRA surface. On desktop a dedicated presenter takes
+/// completed scene copies and owns every drawable. Other targets acquire a
+/// drawable after submitting the scene, when GPU work can overlap the wait.
 ///
 /// The persistent screen also means read-backs read the rendered frame itself,
 /// and a frame that found no drawable is still on the screen for the retry.
@@ -603,6 +600,8 @@ pub struct LayerTarget {
     pending: Option<PendingCopy>,
     #[cfg(target_os = "macos")]
     camera: Option<camera_presentation::CameraPresenter>,
+    #[cfg(target_os = "macos")]
+    pending_scene: Option<camera_presentation::PreparedScene>,
     /// GPU-side frame timing. Armed only while somebody is reading frame metrics;
     /// see [`MetalGpuTimer`].
     timer: MetalGpuTimer,
@@ -614,10 +613,6 @@ pub struct LayerTarget {
 struct PendingCopy {
     source: Retained<ProtocolObject<dyn MTLTexture>>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-    #[cfg(target_os = "macos")]
-    _claim: Option<camera_presentation::DrawableClaim>,
-    #[cfg(target_os = "macos")]
-    camera_view: crate::render::Viewport,
 }
 
 impl LayerTarget {
@@ -628,8 +623,8 @@ impl LayerTarget {
         #[cfg(target_os = "macos")]
         let camera = (|| {
             let queue = queue.device().newCommandQueue()?;
-            // SAFETY: the alternate presenter only uses drawable operations.
-            // It serializes those operations with this target using a claim.
+            // SAFETY: the desktop presenter owns all drawable operations.
+            // This target retains the layer for size and device metadata only.
             let layer = unsafe { SendLayer::new_unchecked(layer.0.clone()) };
             camera_presentation::CameraPresenter::spawn(layer, queue)
         })();
@@ -639,6 +634,8 @@ impl LayerTarget {
             pending: None,
             #[cfg(target_os = "macos")]
             camera,
+            #[cfg(target_os = "macos")]
+            pending_scene: None,
             timer: MetalGpuTimer::new(),
             #[cfg(debug_assertions)]
             device_checked: false,
@@ -669,11 +666,9 @@ impl LayerTarget {
         })
     }
 
-    /// DEBUG-ONLY device-parity check, run once on the first drawable acquisition.
+    /// DEBUG-ONLY device-parity check, run once when the first scene is prepared.
     /// The command queue and the layer MUST belong to the same `MTLDevice` — a
-    /// cross-device pairing has undefined present ordering. Checked HERE (not in
-    /// `new`) because a `CAMetalLayer`'s `device` is only reliably set once Core
-    /// Animation has vended its first drawable.
+    /// cross-device pairing has undefined present ordering.
     #[cfg(debug_assertions)]
     fn debug_assert_device_parity(&mut self) {
         if self.device_checked {
@@ -694,31 +689,22 @@ impl LayerTarget {
         }
     }
 
-    /// Take a drawable the screen can be copied into exactly, or `None`.
-    fn acquire(
-        &mut self,
-        state: &mut crate::render::RenderState,
-    ) -> Option<PendingCopy> {
-        let source = surface_texture(state.screen_surface_mut())?;
-        #[cfg(target_os = "macos")]
-        let (camera_view, background, fixed_chrome) = state.screen_capture_camera();
-        #[cfg(target_os = "macos")]
-        if let (Some(camera), Some(background)) = (&mut self.camera, background) {
-            camera.publish_snapshot(&self.queue, &source, (camera_view, background, fixed_chrome));
-        }
-        #[cfg(target_os = "macos")]
-        let _claim = match &self.camera {
-            Some(camera) => Some(camera.claim_drawable()?),
-            None => None,
-        };
-        // SAFETY: called only on the render thread, for drawable acquisition and
-        // metadata — the audited render role of this handle.
+    fn sync_drawable_size(&self, state: &crate::render::RenderState) {
+        // SAFETY: only the render thread sets the committed drawable size.
         let layer = unsafe { self.layer.as_raw_unchecked() };
         let (width, height) = state.screen_size();
         let committed = objc2_core_foundation::CGSize::new(width as f64, height as f64);
         if layer.drawableSize() != committed {
             layer.setDrawableSize(committed);
         }
+    }
+
+    /// Take a drawable the screen can be copied into exactly, or `None`.
+    fn acquire(&mut self, state: &mut crate::render::RenderState) -> Option<PendingCopy> {
+        let source = surface_texture(state.screen_surface_mut())?;
+        self.sync_drawable_size(state);
+        // SAFETY: used only without a dedicated drawable presenter.
+        let layer = unsafe { self.layer.as_raw_unchecked() };
         // Pool exhausted past the layer's timeout: no frame this turn.
         let drawable = layer.nextDrawable()?;
         #[cfg(debug_assertions)]
@@ -733,11 +719,19 @@ impl LayerTarget {
         .then_some(PendingCopy {
             source,
             drawable,
-            #[cfg(target_os = "macos")]
-            _claim,
-            #[cfg(target_os = "macos")]
-            camera_view,
         })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn prepare_desktop_scene(
+        &mut self,
+        state: &mut crate::render::RenderState,
+    ) -> Option<camera_presentation::PreparedScene> {
+        let source = surface_texture(state.screen_surface_mut())?;
+        self.sync_drawable_size(state);
+        #[cfg(debug_assertions)]
+        self.debug_assert_device_parity();
+        self.camera.as_mut()?.prepare_scene(&self.queue, &source, state)
     }
 }
 
@@ -782,8 +776,8 @@ impl crate::native_api::FrameTarget for LayerTarget {
         _state: &mut crate::render::RenderState,
     ) -> bool {
         #[cfg(target_os = "macos")]
-        if let Some(camera) = &mut self.camera {
-            camera.begin_frame();
+        if self.camera.as_mut().is_some_and(|camera| !camera.begin_frame()) {
+            return false;
         }
         // Nothing waits here: the screen is persistent and current.
         self.timer.open_frame(&self.queue);
@@ -795,8 +789,17 @@ impl crate::native_api::FrameTarget for LayerTarget {
         ctx: &mut gpu::DirectContext,
         state: &mut crate::render::RenderState,
     ) -> bool {
-        // Submit first so the GPU executes the frame while this thread waits.
+        // Submit before handing completed pixels off, or before waiting for a
+        // drawable on the target without a separate desktop presenter.
         ctx.flush_and_submit();
+        #[cfg(target_os = "macos")]
+        if self.camera.is_some() {
+            self.pending_scene = autoreleasepool(|_| self.prepare_desktop_scene(state));
+            if self.pending_scene.is_none() {
+                self.timer.abort_frame();
+            }
+            return self.pending_scene.is_some();
+        }
         // PER-FRAME AUTORELEASEPOOL: the drawable and its texture accessors are
         // autoreleased; the retained `PendingCopy` escapes the pool.
         self.pending = autoreleasepool(|_| self.acquire(state));
@@ -835,12 +838,19 @@ impl crate::native_api::FrameTarget for LayerTarget {
 }
 
 impl LayerTarget {
-    /// The one frame-finishing path: copy, present (observed or not), and close
-    /// or abort the GPU bracket on the same evidence.
+    /// Finish the frame's submission and close or abort its GPU bracket.
     fn finish_frame(
         &mut self,
         observer: Option<crate::native_api::PresentedFrameCallback>,
     ) -> crate::native_api::FramePresentOutcome {
+        #[cfg(target_os = "macos")]
+        if let (Some(camera), Some(scene)) = (&self.camera, self.pending_scene.take()) {
+            camera.submit_scene(scene, observer);
+            // The desktop queue owns only drawable output. This bracket
+            // measures scene production and the copy that makes it portable.
+            self.timer.close_frame(&self.queue);
+            return crate::native_api::FramePresentOutcome::Presented;
+        }
         // The acquired copy exists only after the scene's final Skia flush.
         // Keep drawable ownership free of all further Skia calls.
         let presented = self.pending.take().is_some_and(|copy| {
@@ -853,10 +863,6 @@ impl LayerTarget {
                     return false;
                 }
                 present_observed(&command, copy.drawable, observer);
-                #[cfg(target_os = "macos")]
-                if let Some(camera) = &self.camera {
-                    camera.note_scene_submission(copy.camera_view);
-                }
                 true
             })
         });

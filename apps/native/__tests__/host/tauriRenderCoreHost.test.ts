@@ -708,6 +708,37 @@ describe('createTauriRenderCoreHost — acknowledged readiness', () => {
 });
 
 describe('createTauriRenderCoreHost — render / context / resize', () => {
+  it('carries the same camera intent on the independent receipt and the ordered viewport', async () => {
+    const invoke = vi.fn<TauriInvoke>((command) =>
+      Promise.resolve(command === 'set_canvas_active' ? '7' : 0),
+    );
+    const host = createTauriRenderCoreHost({
+      invoke,
+      enableCameraPresentation: true,
+      textMeasurement: inertTextMeasurement(),
+    });
+    host.setCanvasActive(true);
+    await flush();
+    const preview = requireCapability(host.cameraGesturePreview);
+    const camera = [30, 20, 1.5, 960, 600, 2] as const;
+    preview.acknowledge({
+      kind: 'drag', timeMs: 42, dragButton: 0, point: [200, 150],
+      bounds: [0, 0, 480, 300], camera,
+    });
+    host.setViewport(...camera);
+    host.render(0, 16);
+    await flush();
+    const payload = invoke.mock.calls.find(([command]) => command === 'sync_camera_gesture')?.[1];
+    const viewport = theFrame(invoke)[0]!;
+    const view = new DataView(viewport.body.buffer, viewport.body.byteOffset, viewport.body.byteLength);
+    expect(view.byteLength).toBe(48);
+    expect(view.getBigUint64(24, true)).toBe(1n);
+    expect(view.getFloat64(32, true)).toBe(42);
+    expect(view.getBigUint64(40, true)).toBe(7n);
+    expect(payload).toEqual(expect.objectContaining({ receipt: expect.objectContaining({ intent: 1 }) }));
+    host.teardown();
+  });
+
   it('offers the visible camera while the previous native commit is waiting', async () => {
     let acknowledge!: (status: number) => void;
     const waiting = new Promise<number>((resolve) => { acknowledge = resolve; });
@@ -732,7 +763,7 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     host.render(16, 16);
     expect(invoke).toHaveBeenCalledWith('offer_camera_presentation', {
       owner: '7',
-      sequence: 1,
+      sequence: 2,
       cameraGeneration: 0,
       camera: [30, 20, 1.5, 960, 600, 2],
     });
@@ -742,7 +773,50 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     await flush();
     const frames = invoke.mock.calls.filter(([command]) => command === 'frame_commit');
     expect(frames).toHaveLength(2);
-    expect(f32s(decodeFrame(frames[1]![1])[0]!)).toEqual([30, 20, 1.5, 960, 600, 2]);
+    const viewport = decodeFrame(frames[1]![1])[0]!;
+    expect(f32s(viewport).slice(0, 6)).toEqual([30, 20, 1.5, 960, 600, 2]);
+    expect(new DataView(viewport.body.buffer, viewport.body.byteOffset).getBigUint64(24, true)).toBe(2n);
+    host.teardown();
+  });
+
+  it('coalesces stamped viewports as an intact pose and intent', async () => {
+    let unblock!: (status: number) => void;
+    const waiting = new Promise<number>((resolve) => { unblock = resolve; });
+    let commits = 0;
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'set_canvas_active') return Promise.resolve('5:7');
+      if (command === 'frame_commit' && ++commits === 1) return waiting;
+      return Promise.resolve(0);
+    });
+    const host = createTauriRenderCoreHost({
+      invoke,
+      enableCameraPresentation: true,
+      textMeasurement: inertTextMeasurement(),
+    });
+    host.setCanvasActive(true);
+    await flush();
+    const preview = requireCapability(host.cameraGesturePreview);
+    for (const x of [10, 20, 30]) {
+      const camera = [x, 20, 1, 960, 600, 2] as const;
+      preview.acknowledge({
+        kind: 'drag', timeMs: 100 + x, dragButton: x === 30 ? null : 0,
+        point: [x, 20], bounds: [0, 0, 480, 300], camera,
+      });
+      host.setViewport(...camera);
+      host.render(x, 16);
+    }
+    unblock(0);
+    await flush();
+    const frames = invoke.mock.calls.filter(([command]) => command === 'frame_commit');
+    expect(frames).toHaveLength(2);
+    const records = decodeFrame(frames[1]![1]);
+    expect(records).toHaveLength(1);
+    const body = records[0]!.body;
+    const view = new DataView(body.buffer, body.byteOffset, body.byteLength);
+    expect(view.getFloat32(0, true)).toBe(30);
+    expect(view.getBigUint64(24, true)).toBe(3n);
+    expect(view.getFloat64(32, true)).toBe(0);
+    expect(view.getBigUint64(40, true)).toBe(7n);
     host.teardown();
   });
 
@@ -784,10 +858,10 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
       .filter(([command]) => command === 'sync_camera_gesture')
       .map(([, payload]) => payload);
     expect(updates).toEqual([
-      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 10 }) },
-      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 11 }) },
+      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 10, intent: 1 }) },
+      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 11, intent: 2 }) },
       { owner: '7', cameraGeneration: 0, receipt: null },
-      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 12 }) },
+      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 12, intent: 4 }) },
     ]);
     host.teardown();
   });
@@ -816,7 +890,7 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     expect(invoke).toHaveBeenCalledWith('sync_camera_gesture', {
       owner: '7',
       cameraGeneration: 0,
-      receipt,
+      receipt: { ...receipt, intent: 1 },
     });
     host.teardown();
   });
@@ -857,9 +931,9 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     await flush();
     const receipts = invoke.mock.calls.filter(([cmd]) => cmd === 'sync_camera_gesture');
     expect(receipts).toEqual([
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: drag }],
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: end }],
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: wheel }],
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: { ...drag, intent: 1 } }],
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: { ...end, intent: 2 } }],
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: { ...wheel, intent: 3 } }],
     ]);
     host.teardown();
   });

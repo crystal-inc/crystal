@@ -4,9 +4,8 @@
 //! persistent screen surface `RenderState` holds:
 //!   * `OffscreenTarget` (here) — `end_frame` flushes the context. Used by the
 //!     tests and any bench-style headless driver.
-//!   * `LayerTarget` (`platform::metal`) — after render, submits the frame and
-//!     takes a `CAMetalLayer` drawable; `end_frame` copies the screen into it and
-//!     presents.
+//!   * `LayerTarget` (`platform::metal`) — hands the scene off to the desktop
+//!     presentation worker, or acquires and presents a drawable directly.
 //!
 //! The trait is deliberately NOT `Send`: the target is constructed ON the render
 //! thread inside the builder closure (a CAMetalLayer-holding target is !Send).
@@ -20,9 +19,9 @@ use super::gpu_metrics::GpuTimingDrain;
 
 /// Whether the backend accepted this frame at its present boundary.
 ///
-/// `Presented` means the target's actual submit/present call succeeded. It does
-/// not claim display scanout. `Failed` is terminal evidence that no present was
-/// queued, so callers must not advance presentation ordinals or metrics.
+/// `Presented` means the target accepted the frame for submission, including
+/// targets with a separate display worker. Proof of display comes from the
+/// observer. `Failed` means the frame was not accepted for submission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FramePresentOutcome {
     Presented,
@@ -74,18 +73,18 @@ pub trait FrameTarget {
     }
 
     /// Prepare the frame. Return `false` to skip it; the loop then answers
-    /// read-backs off the current content rather than spin. Must not wait for
-    /// the display: that belongs in `acquire_presentation`, after the CPU work.
+    /// read-backs off the current content rather than spin. Any wait for a
+    /// drawable belongs after scene rendering.
     fn begin_frame(&mut self, ctx: &mut DirectContext, state: &mut RenderState) -> bool;
 
-    /// After `RenderState::render`: submit the frame's GPU work and take where it
-    /// will be shown. `false` = nowhere to show it now; the rendered screen stays
-    /// as it is and the loop's retry presents it.
+    /// After `RenderState::render`: submit scene GPU work and acquire capacity
+    /// for the frame. On screen, that can be a drawable or a separate scene
+    /// texture. If acquisition fails, the loop keeps presentation work armed.
     fn acquire_presentation(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
         true
     }
 
-    /// Finish the frame — flush the GPU work and (on-screen) present the drawable.
+    /// Finish the frame's GPU submission.
     fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome;
 
     /// Finish a frame and call `presented` ONLY after it is actually shown
@@ -108,7 +107,7 @@ pub trait FrameTarget {
     // the loop asks the same three questions of every target.
     //
     // The bracket itself is NOT on the trait: it opens inside `begin_frame` and
-    // closes inside `end_frame` (after the present), the same pair of moments
+    // closes inside `end_frame`, the same pair of moments
     // the target already owns.
 
     /// Whether this target can measure GPU time at all.

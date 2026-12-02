@@ -263,6 +263,10 @@ pub struct RenderState {
     /// EMPTY at rest, so it never affects a static (golden) frame.
     retained_prev: retained_tiles::RetainedTiles<Image>,
     viewport: Viewport,
+    #[cfg(not(target_arch = "wasm32"))]
+    viewport_intent: (u64, u64),
+    #[cfg(not(target_arch = "wasm32"))]
+    viewport_event_ms: Option<f64>,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
     /// debounce model on `set_viewport` / `render`).
@@ -742,6 +746,10 @@ impl RenderState {
             bake_scale: viewport.scale,
             tracked_ids: std::collections::HashSet::new(),
             viewport,
+            #[cfg(not(target_arch = "wasm32"))]
+            viewport_intent: (0, 0),
+            #[cfg(not(target_arch = "wasm32"))]
+            viewport_event_ms: None,
             pending: None,
             rebake_tiles: std::collections::HashMap::new(),
             assets: AssetStore::with_pin_registry(pin_registry),

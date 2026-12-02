@@ -199,6 +199,23 @@ export function f32Body(values: readonly number[]): Uint8Array {
   return out;
 }
 
+/** Private native viewport record, optionally stamped for the camera presenter. */
+export function viewportBody(
+  camera: readonly number[],
+  activation: bigint,
+  intent: number,
+  eventTimeMs: number | undefined,
+): Uint8Array {
+  if (activation === 0n || intent === 0) return f32Body(camera);
+  const body = new Uint8Array(48);
+  const view = new DataView(body.buffer);
+  camera.forEach((value, index) => view.setFloat32(index * 4, value, true));
+  view.setBigUint64(24, BigInt(intent), true);
+  view.setFloat64(32, eventTimeMs ?? 0, true);
+  view.setBigUint64(40, activation, true);
+  return body;
+}
+
 export function idF32Body(id: number, values: readonly number[]): Uint8Array {
   const out = new Uint8Array(4 + values.length * 4);
   const view = new DataView(out.buffer);

@@ -7,6 +7,10 @@ use super::CameraPose;
 
 const MAX_PENDING_MOTIONS: usize = 128;
 
+/// WebKit editor events round to whole milliseconds. Use this uncertainty to
+/// match samples or compare clocks, never to consume more native motions.
+pub const CAMERA_EVENT_CLOCK_MARGIN_MS: f64 = 2.;
+
 #[derive(Clone, Copy, Debug)]
 pub struct CameraMotion {
     pub delta: [f32; 2],
@@ -124,6 +128,17 @@ impl CameraGesture {
                 .anchor
                 .as_ref()
                 .is_some_and(|anchor| anchor.projected != anchor.exact)
+    }
+
+    pub(super) fn projection_frontier_ms(&self) -> Option<f64> {
+        if !self.is_projecting() {
+            return None;
+        }
+        self.discarded_through.or_else(|| self.pending.back().map(|sample| sample.at))
+    }
+
+    pub(super) fn exact_under_projection(&self) -> Option<CameraPose> {
+        self.anchor.as_ref().filter(|_| self.is_projecting()).map(|anchor| anchor.exact)
     }
 }
 

@@ -26,9 +26,9 @@ mod surface_reads;
 mod thread_priority;
 
 #[cfg(target_os = "macos")]
-pub use camera_gesture::CameraMotion;
+pub use camera_gesture::{CameraMotion, CAMERA_EVENT_CLOCK_MARGIN_MS};
 pub use camera_presentation::{CameraActivation, CameraPresentation};
-pub(crate) use camera_presentation::{CameraPose, SnapshotScope};
+pub(crate) use camera_presentation::{CameraOrder, CameraPose};
 #[cfg(target_os = "macos")]
 pub(crate) use thread_priority::mark_render_thread as mark_presentation_thread;
 

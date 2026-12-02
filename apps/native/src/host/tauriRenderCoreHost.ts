@@ -85,7 +85,7 @@ import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
  *   --------------------|---------------------|----------------------------------
  *   applyDeltas         | APPLY_DELTAS        | delta bytes (variable)
  *   setChrome           | SET_CHROME          | chrome bytes (variable)
- *   setViewport         | SET_VIEWPORT        | f32 × 6: x, y, scale, w, h, dpr
+ *   setViewport         | SET_VIEWPORT        | f32 × 6: x, y, scale, w, h, dpr; optional intent, event time and activation
  *                       |                     |   x,y = WORLD-units pan (screen px ÷ scale);
  *                       |                     |   scale = unitless zoom; w,h = DEVICE px
  *                       |                     |   (canvas.width/height); dpr = devicePixelRatio.
@@ -210,6 +210,7 @@ import {
   type NativeFrameRecord,
   u32Body,
   withHeader,
+  viewportBody,
 } from './render-core/nativeFrameCodec';
 
 export type TauriInvoke = (
@@ -376,16 +377,18 @@ export function createTauriRenderCoreHost(
 
   let canvasOwner: Promise<string | null> | null = null;
   let visibleCameraOwner: string | null = null;
+  let visibleCameraActivation = 0n;
   let cameraSequence = 0;
   const cameraQueue = opts.enableCameraPresentation
     ? new NativeInvokeQueue(invoke, (command) => command)
     : null;
   type GesturePreview = NonNullable<NativeRenderCoreHost['cameraGesturePreview']>;
   type GestureReceipt = Parameters<GesturePreview['acknowledge']>[0];
-  let acknowledgedCamera: GestureReceipt['camera'] | null = null;
+  type StampedGestureReceipt = GestureReceipt & { intent: number };
+  let acknowledgedCamera: StampedGestureReceipt | null = null;
   let cameraGeneration = 0;
   let pendingCameraSceneReset: number | null = null;
-  const syncGesture = (receipt: GestureReceipt | null, generation = cameraGeneration): void => {
+  const syncGesture = (receipt: StampedGestureReceipt | null, generation = cameraGeneration): void => {
     if (cameraQueue === null || visibleCameraOwner === null || dead || disposed) return;
     // A later wheel receipt must not overwrite the end of a drag.
     const coalesce =
@@ -411,8 +414,8 @@ export function createTauriRenderCoreHost(
     : {
         acknowledge(receipt) {
           if (pendingCameraSceneReset !== null || visibleCameraOwner === null || dead || disposed) return;
-          acknowledgedCamera = receipt.camera;
-          syncGesture(receipt);
+          acknowledgedCamera = { ...receipt, intent: ++cameraSequence };
+          syncGesture(acknowledgedCamera);
         },
         cancel() {
           if (acknowledgedCamera === null) return;
@@ -470,7 +473,12 @@ export function createTauriRenderCoreHost(
       });
       canvasOwner = owner;
       void owner.then((ticket) => {
-        if (canvasOwner === owner) visibleCameraOwner = ticket;
+        if (canvasOwner !== owner) return;
+        visibleCameraOwner = ticket;
+        // The main renderer outlives a WebView reload. Every activation starts
+        // a new comparison scope even if its JavaScript camera sequence restarts.
+        const activation = ticket?.slice(ticket.lastIndexOf(':') + 1);
+        visibleCameraActivation = activation && /^\d+$/.test(activation) ? BigInt(activation) : 0n;
       });
       enqueueCanvasActivity({ active: true, dispatched: false, acknowledge });
     } else {
@@ -478,6 +486,7 @@ export function createTauriRenderCoreHost(
       cameraGesturePreview?.cancel();
       canvasOwner = null;
       visibleCameraOwner = null;
+      visibleCameraActivation = 0n;
       // A ticketless hide still forms a queue barrier, but cannot touch another
       // host's native owner. Each ticket is released once when its reply arrives.
       enqueueCanvasActivity({
@@ -963,19 +972,26 @@ export function createTauriRenderCoreHost(
     setViewport(x, y, scale, w, h, dpr): void {
       const camera = [x, y, scale, w, h, dpr];
       const confirmed = acknowledgedCamera;
-      if (confirmed !== null && camera.some((value, index) => confirmed[index] !== value)) {
+      if (confirmed !== null && camera.some((value, index) => confirmed.camera[index] !== value)) {
         cameraGesturePreview?.cancel();
       }
+      const receipt = acknowledgedCamera;
+      const intent = cameraQueue === null ? 0 : receipt?.intent ?? ++cameraSequence;
+      // Only a live drag has a matching raw AppKit point. Wheel, pointerup
+      // and programmatic poses settle in editor order without waiting for one.
+      const eventTimeMs = receipt?.kind === 'drag' && receipt.dragButton !== null
+        ? receipt.timeMs
+        : undefined;
       bufferFrameRecord(
         FRAME_RECORD.SET_VIEWPORT,
-        f32Body(camera),
+        viewportBody(camera, visibleCameraActivation, intent, eventTimeMs),
       );
       if (cameraQueue !== null && visibleCameraOwner !== null && pendingCameraSceneReset === null &&
           acknowledgedCamera === null && latestReceipt !== null && !dead && !disposed) {
         // A dropped preview sample has no bearing on the ordered commit.
         void cameraQueue.invoke('offer_camera_presentation', {
           owner: visibleCameraOwner,
-          sequence: ++cameraSequence,
+          sequence: intent,
           cameraGeneration,
           camera,
         }).catch(() => {});

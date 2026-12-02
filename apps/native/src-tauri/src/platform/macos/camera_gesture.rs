@@ -11,13 +11,12 @@ use objc2::rc::{Retained, Weak as WeakObjc};
 use objc2::runtime::AnyObject;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventType, NSView};
-use render_core::native_api::{CameraActivation, CameraMotion, RenderHost};
+use render_core::native_api::{
+    CameraActivation, CameraMotion, RenderHost, CAMERA_EVENT_CLOCK_MARGIN_MS,
+};
 use serde::Deserialize;
 use tauri::Manager;
 
-// DOM event timestamps in the editor are rounded to whole milliseconds. Use
-// this margin to match a pointer sample, never to consume more native events.
-const EVENT_CLOCK_MARGIN_MS: f64 = 2.;
 const MAX_PENDING_POINTS: usize = 128;
 
 thread_local! {
@@ -35,6 +34,7 @@ enum GestureKind {
 #[serde(rename_all = "camelCase")]
 pub struct Receipt {
     kind: GestureKind,
+    intent: u64,
     time_ms: f64,
     drag_button: Option<u8>,
     point: [f32; 2],
@@ -44,7 +44,8 @@ pub struct Receipt {
 
 impl Receipt {
     fn valid(&self) -> bool {
-        self.time_ms.is_finite()
+        self.intent != 0
+            && self.time_ms.is_finite()
             && self
                 .bounds
                 .iter()
@@ -101,7 +102,7 @@ struct PointerSample {
 impl PointerSample {
     fn matches(self, point: [f32; 2], dom_time: f64) -> bool {
         // The two APIs may round the same CSS position to an adjacent fraction.
-        (self.at - dom_time).abs() <= EVENT_CLOCK_MARGIN_MS
+        (self.at - dom_time).abs() <= CAMERA_EVENT_CLOCK_MARGIN_MS
             && (self.point[0] - point[0]).abs() <= 0.5
             && (self.point[1] - point[1]).abs() <= 0.5
     }
@@ -183,7 +184,7 @@ impl Drag {
     }
 
     fn frontier_after_native_tail(&self, at: f64) -> Option<f64> {
-        (self.pending.is_empty() || at > self.latest().at + EVENT_CLOCK_MARGIN_MS)
+        (self.pending.is_empty() || at > self.latest().at + CAMERA_EVENT_CLOCK_MARGIN_MS)
             .then(|| at.max(self.confirmed.at))
     }
 
@@ -270,7 +271,7 @@ impl GestureRoutes {
         // AppKit already observed the release of this press. Pair its time
         // with the terminal receipt even if DOM rounds its pointer differently.
         let released_here = release_at.filter(|released_at| {
-            terminal_drag && (released_at - sample.at).abs() <= EVENT_CLOCK_MARGIN_MS
+            terminal_drag && (released_at - sample.at).abs() <= CAMERA_EVENT_CLOCK_MARGIN_MS
         });
         if !receipt.valid()
             || (sample.at < valid_from && pressed_here.is_none() && released_here.is_none())
@@ -313,7 +314,13 @@ impl GestureRoutes {
         } else {
             receipt.time_ms
         };
-        if !host.acknowledge_camera_gesture(owner, camera_generation, through, receipt.camera) {
+        if !host.acknowledge_camera_gesture(
+            owner,
+            camera_generation,
+            receipt.intent,
+            through,
+            receipt.camera,
+        ) {
             return;
         }
         if current.as_ref().is_none_or(|route| {
