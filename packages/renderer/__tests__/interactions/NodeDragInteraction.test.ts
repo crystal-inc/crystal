@@ -584,6 +584,83 @@ describe('NodeDragInteraction — translation via presence', () => {
 });
 
 describe('NodeDragInteraction — Auto Layout structural drag', () => {
+  it.each([
+    { grab: 10, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'] },
+    { grab: 90, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'] },
+    { grab: 200, card: 'c2', delta: -1, step: 44, next: ['c2', 'c1', 'c3'] },
+    { grab: 55, card: 'c1', delta: 1, step: 66, next: ['c2', 'c1', 'c3'] },
+    { grab: 10, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'], vertical: true },
+  ])('reorders at 40% from grip $grab in direction $delta', async ({
+    grab, card, delta, step, next, vertical,
+  }) => {
+    const { drag, graph, context, localScene, canvasRect } = setup({
+      autoLayout: true,
+      select: [card],
+    });
+    if (step === 66) {
+      graph.updateComponent('c2', 'transform', { width: 155 });
+      graph.updateComponent('c3', 'transform', { x: 275 });
+    }
+    if (vertical) {
+      graph.updateComponent('al', 'transform', { height: 400 });
+      graph.updateComponent('al', 'children', {
+        flexLayout: {
+          ...graph.getNode('al')!.components.children!.flexLayout!,
+          direction: 'vertical',
+        },
+      });
+      graph.updateComponent('c2', 'transform', { x: 0, y: 110 });
+      graph.updateComponent('c3', 'transform', { x: 0, y: 220 });
+    }
+    press(drag, card, vertical ? 50 : grab, vertical ? grab : 50);
+    const moveBy = (distance: number) => {
+      const position = grab + distance * delta;
+      const point = vertical ? { x: 50, y: position } : { x: position, y: 50 };
+      drag.onPointerMove(
+        pmove(point.x, point.y, { ctrlKey: true }),
+        point,
+        canvasRect,
+      );
+    };
+    const order = () => localScene.getEffectiveChildIds('al');
+    const original = ['c1', 'c2', 'c3'];
+    moveBy(step - 1);
+    expect(order()).toEqual(original);
+    moveBy(step + 1);
+    expect(order()).toEqual(next);
+    moveBy(step - 1);
+    expect(order()).toEqual(original);
+    moveBy(step + 1);
+    expect(readAutoLayoutInsertion(context)?.structuralIndex).toBe(
+      next.indexOf(card),
+    );
+    await drag.onPointerUp(pup());
+    expect(graph.getChildIds('al')).toEqual(next);
+  });
+
+  it('uses the parent reorder when the grip crosses a neighboring frame', async () => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.removeNode('c2');
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 110, width: 100, height: 100 },
+        }),
+        id: 'card',
+      },
+      'al',
+      1,
+    );
+    press(drag, 'c1', 90, 50);
+    drag.onPointerMove(pmove(135, 50), { x: 135, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+    await drag.onPointerUp(pup());
+    expect(graph.getChildIds('al')).toEqual(['card', 'c1', 'c3']);
+  });
+
   it('shows a blue slot for an unchanged order and clears it on cancellation', async () => {
     const { drag, context, canvasRect } = setup({
       autoLayout: true,
@@ -1467,25 +1544,21 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     expect(rec.commits).toHaveLength(1);
   });
 
-  it('dragging a child past a sibling midpoint writes the owned local projection', () => {
+  it('dragging a child past a slot boundary writes the owned local projection', () => {
     const { drag, localScene, graph, canvasRect } = setup({
       autoLayout: true,
       select: ['c1'],
     });
 
-    // c1 sits at local x 0..100; c2 at 110..210 (mid 160), c3 at 220..320.
-    // Grab c1 at its center (world 50,50) and drag right past c2's midpoint.
+    // The next two boundaries are 44px and 154px from the initial slot.
     press(drag, 'c1', 50, 50);
-    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(150, 50), { x: 150, y: 50 }, canvasRect);
 
     // c1 reordered in the overlay; graph child order is untouched.
     expect(localScene.isReordered('c1')).toBe(true);
     expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
 
-    // The merged child view places c1 after c2 (and/or c3) per midpoint logic.
-    const merged = localScene.getEffectiveChildEntries('al').map((e) => e.id);
-    expect(merged).not.toEqual(['c1', 'c2', 'c3']);
-    expect(merged.indexOf('c1')).toBeGreaterThan(merged.indexOf('c2'));
+    expect(localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
   });
 
   it('publishes presence overrides for DISPLACED siblings at their reflowed flow positions (live gap)', () => {
@@ -1494,11 +1567,9 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
       select: ['c1'],
     });
 
-    // Grab c1 at its center (world 50,50), drag right so its parent-local target
-    // (200) sits past c2's midpoint (160) but before c3's midpoint (270). The
-    // midpoint reorder lands c1 between them → merged order [c2, c1, c3].
+    // Advance 100px to pass the first slot boundary and stop before the second.
     press(drag, 'c1', 50, 50);
-    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(150, 50), { x: 150, y: 50 }, canvasRect);
 
     const ov = presence.current!.overrides;
 
@@ -1514,11 +1585,8 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     expect(ov.get('c2')!.transform).toMatchObject({ x: 0, y: 0 });
     expect(ov.get('c3')!.transform).toMatchObject({ x: 220, y: 0 });
 
-    // The DRAGGED node keeps its cursor-following float (NOT a flow slot): it
-    // floats over the gap its target slot opens. Grab cursor (50,50), node start
-    // world (0,0) → drag delta to (250,50) means target world (200,0); local to
-    // frame at origin = (200,0). It is NOT pinned to its flow slot x=220.
-    expect(ov.get('c1')!.transform!.x).toBe(200);
+    // The dragged node follows the cursor while its target slot starts at x=110.
+    expect(ov.get('c1')!.transform!.x).toBe(100);
     expect(ov.get('c1')!.transform!.y).toBe(0);
 
     // Graph transforms untouched mid-drag.

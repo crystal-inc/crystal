@@ -69,6 +69,7 @@ import {
   canInsertAutoLayoutChild,
   carriedAutoLayoutInsertion,
   chooseAutoLayoutInsertion,
+  chooseAutoLayoutReorderSlot,
   findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
 } from '../../../render-core/chrome/AutoLayoutInsertionPreview';
@@ -936,7 +937,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     let targetWorldX = nodeStartWorldX + dx;
     let targetWorldY = nodeStartWorldY + dy;
 
-    // Snapping follows the constrained geometry; parenting and slots follow the physical cursor.
+    // Snapping follows the constrained geometry; parent changes follow the physical cursor.
     const lockedCursor: Point = {
       x: cursorStartWorld.x + dx,
       y: cursorStartWorld.y + dy,
@@ -975,11 +976,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     active.lastTargetX = targetWorldX;
     active.lastTargetY = targetWorldY;
 
+    const sameParent = this.sameParentFlowMove(effectiveGraph, active);
     // Spatial choice is shared; legality and manual Layers locks are per root.
     this.context.state.tryReleaseLocks(active.sourceRootIds, worldPoint);
     const targetParentId = measureDevWork(
       'drag.drop-target',
-      () => this.findDropTarget(effectiveGraph, active.excludeIds, worldPoint),
+      () =>
+        this.findDropTarget(
+          effectiveGraph,
+          active.excludeIds,
+          worldPoint,
+          sample.modifiers.primary ? null : sameParent,
+        ),
       () => this.timingDetails(),
     );
     const targetParent = targetParentId
@@ -1038,10 +1046,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (reorderId && targetParentId) {
       this.reorderInAutoLayout(
         reorderId,
-        worldPoint.x,
-        worldPoint.y,
+        worldPoint,
         targetParentId,
         graph,
+        targetParentId === sameParent ? delta : null,
       );
     } else {
       const reorder = active.reorderIntent;
@@ -1437,10 +1445,29 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     );
   }
 
+  private sameParentFlowMove(
+    graph: SceneGraphLike,
+    active: DragActive,
+  ): string | null {
+    if (this.duplicateVisible || active.reparentedIds.size > 0) return null;
+    const node = graph.getNode(active.nodeId);
+    const parentId = node?.parentId;
+    if (!node || !parentId || !isCurrentFlexFlowChild(node)) return null;
+    const layout = graph.getNode(parentId)?.components.children?.flexLayout;
+    return layout &&
+      !layout.wrap &&
+      active.sourceRootIds.every(
+        (id) => active.originalParents.get(id) === parentId,
+      )
+      ? parentId
+      : null;
+  }
+
   private findDropTarget(
     graph: SceneGraphLike,
     excludeIds: Set<string>,
     pointer: Point,
+    preferredContainer: string | null,
   ): string | null {
     const canPlace = this.carriedRootIds().some((id) => {
       const child = graph.getNode(id);
@@ -1460,6 +1487,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       : excludeIds;
     return findCanvasInsertionTarget(this.context, graph, pointer, {
       excluded,
+      preferredContainer,
       // The gesture's presence overrides its carried roots (all excluded)
       // unless a reorder also previews displaced siblings.
       excludesPresence: this.active?.siblingReflow.size === 0,
@@ -1478,16 +1506,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    */
   private reorderInAutoLayout(
     nodeId: string,
-    worldX: number,
-    worldY: number,
+    pointer: Point,
     parentId: string,
     graph: SceneGraphLike,
+    sameParentDelta: Point | null,
   ): void {
     const parent = graph.getNode(parentId);
+    const effectiveGraph = this.effectiveGraph();
     if (
       !parent ||
       !hasComponent(parent, 'children') ||
-      !canInsertAutoLayoutChild(this.effectiveGraph(), parentId)
+      !canInsertAutoLayoutChild(effectiveGraph, parentId)
     )
       return;
 
@@ -1506,15 +1535,22 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const flowIdSet = new Set(flowIds);
     const draggedIds = flowIds.filter((id) => selected.has(id));
     const draggedIdSet = new Set(draggedIds);
-    const decision = chooseAutoLayoutInsertion(
-      this.context,
-      parentId,
-      { x: worldX, y: worldY },
-      selected,
-    );
-    if (!decision) return;
+    const reorderSlot = sameParentDelta
+      ? chooseAutoLayoutReorderSlot(
+          graph,
+          parentId,
+          selected,
+          sameParentDelta,
+          autoLayoutWorldAffine(this.context, effectiveGraph, parentId),
+        )
+      : null;
+    const insertion = reorderSlot === null
+      ? chooseAutoLayoutInsertion(this.context, parentId, pointer, selected)
+      : null;
+    const slot = reorderSlot ?? insertion?.flowSlot;
+    if (slot === undefined) return;
     const flowOrder = flowIds.filter((id) => !selected.has(id));
-    flowOrder.splice(decision.flowSlot, 0, ...draggedIds);
+    flowOrder.splice(slot, 0, ...draggedIds);
     let flowCursor = 0;
     const active = this.active!;
     const enteringParent = [...selected].some((id) => {
@@ -1532,7 +1568,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (enteringParent) {
       // A new child takes the decided structural slot, not its inherited
       // index; the commit replays the order because moveNode appends.
-      newOrder.splice(decision.structuralIndex, 0, ...draggedIds);
+      if (!insertion) return;
+      newOrder.splice(insertion.structuralIndex, 0, ...draggedIds);
       active.reorderIntent = { parentId, order: newOrder };
     }
 
@@ -1540,7 +1577,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const publishSlot = (input: AutoLayoutCanvasInput | null) => {
       const preview =
         input &&
-        carriedAutoLayoutInsertion(input, decision, newOrder.indexOf(nodeId));
+        carriedAutoLayoutInsertion(
+          input,
+          parentId,
+          slot,
+          newOrder.indexOf(nodeId),
+        );
       if (preview) publishAutoLayoutInsertion(this.context, preview);
     };
     // Re-publish even when the structural order is already identical.

@@ -92,6 +92,48 @@ export interface AutoLayoutInsertionSlot {
   readonly line: number;
 }
 
+const REORDER_TRAVEL_FRACTION = 0.4;
+
+/** Reorder one contiguous run in a single line. Distances are measured from
+ * the original arrangement so live reflow cannot move a boundary mid-drag. */
+export function resolveAutoLayoutReorderSlot(
+  items: readonly AutoLayoutInsertionItem[],
+  carried: ReadonlySet<string>,
+  direction: 'horizontal' | 'vertical',
+  delta: number,
+): number | null {
+  const first = items.findIndex(({ id }) => carried.has(id));
+  if (first < 0 || !Number.isFinite(delta)) return null;
+  const rest = items.filter(({ id }) => !carried.has(id));
+  const runLength = items.length - rest.length;
+  if (items.slice(first, first + runLength).some(({ id }) => !carried.has(id)))
+    return null;
+  if (rest.length === 0) return 0;
+  const start = (item: AutoLayoutInsertionItem) =>
+    direction === 'horizontal' ? item.x : item.y;
+  const size = (item: AutoLayoutInsertionItem) =>
+    direction === 'horizontal' ? item.width : item.height;
+  // The solved line already reflects packed gaps or automatic distribution.
+  const gap = start(items[1]!) - start(items[0]!) - size(items[0]!);
+  const steps = rest.map((item) => size(item) + gap);
+  // When overlap makes slots coincide or reverse, keep the spatial pick rule.
+  if (steps.some((step) => !Number.isFinite(step) || step <= 0)) return null;
+  const directionStep = delta < 0 ? -1 : 1;
+  const travel = Math.abs(delta);
+  let slot = first;
+  let passed = 0;
+  for (
+    let index = directionStep < 0 ? first - 1 : first;
+    index >= 0 && index < steps.length;
+    index += directionStep) {
+    const step = steps[index]!;
+    if (travel < passed + REORDER_TRAVEL_FRACTION * step) break;
+    slot += directionStep;
+    passed += step;
+  }
+  return slot;
+}
+
 /**
  * Public gesture policy for an Auto Layout drop slot. Wrapped
  * layouts choose a visual line first, then a midpoint within that line; an

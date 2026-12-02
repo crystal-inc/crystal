@@ -2,6 +2,8 @@ import {
   boundsFromPoints,
   invertAffine,
   mapAffinePoint,
+  mapAffineVector,
+  type Affine2D,
   type Bounds,
   type Point,
 } from '@repo/engine/geometry';
@@ -36,6 +38,7 @@ import {
   autoLayoutSlotBefore,
   classifyAutoLayoutLines,
   resolveAutoLayoutInsertionSlot,
+  resolveAutoLayoutReorderSlot,
   resolveAutoLayoutStructuralIndex,
 } from '../../rendering/helpers/autoLayoutInsertion';
 import {
@@ -109,6 +112,8 @@ interface CanvasInsertionTargetOptions {
   readonly excluded?: Pick<ReadonlySet<string>, 'has'>;
   readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
   readonly blocked?: (id: string) => boolean;
+  /** A containing frame can hold the gesture before its descendants compete. */
+  readonly preferredContainer?: string | null;
   /**
    * The caller's `excluded` set contains every node its own gesture presence
    * overrides, so those overrides cannot contribute a candidate.
@@ -234,6 +239,14 @@ export function findCanvasInsertionTarget(
         node.components.instance
       )
         continue;
+      if (
+        id === options.preferredContainer &&
+        getParentingConfig(node).acceptsChildren &&
+        !isInertContainer(node) &&
+        nodeClipContainsPoint(node, worldAffine(id), point) &&
+        options.accepts?.(node, graph) !== false
+      )
+        return id;
       pending.push(node);
       if (
         node.components.children?.clipContent !== true ||
@@ -433,13 +446,50 @@ export function chooseAutoLayoutInsertion(
     : null;
 }
 
+/** Use the settled order rather than the drag's reflow to read travel between slots. */
+export function chooseAutoLayoutReorderSlot(
+  graph: SceneGraphLike,
+  parentId: string,
+  carried: ReadonlySet<string>,
+  worldDelta: Point,
+  parentAffine: Affine2D,
+): number | null {
+  const parent = graph.getNode(parentId);
+  const layout = parent?.components.children?.flexLayout;
+  if (!parent || !layout || layout.wrap) return null;
+  const children = graph.getChildren(parentId);
+  const resolution = solveDrawnLayout(
+    parent,
+    children,
+    graph.getParent(parentId)?.components.children?.flexLayout ?? null,
+  );
+  if (!resolution || resolution.stats.lines.length !== 1) return null;
+  const items = [...resolution.items].map(([id, transform]) => ({
+    id,
+    ...resolveTransformedFlowReservation(transform),
+  }));
+  let delta: Point;
+  try {
+    delta = mapAffineVector(invertAffine(parentAffine), worldDelta);
+  } catch {
+    return null;
+  }
+  return resolveAutoLayoutReorderSlot(
+    items,
+    carried,
+    layout.direction,
+    layout.direction === 'horizontal' ? delta.x : delta.y,
+  );
+}
+
 /**
  * Re-project a decided insertion onto a layout that already holds the carried
- * items at `decision.flowSlot`: the seam directly before them, on their line.
+ * items at `flowSlot`: the seam directly before them, on their line.
  */
 export function carriedAutoLayoutInsertion(
   input: AutoLayoutCanvasInput,
-  decision: AutoLayoutInsertionPreview,
+  parentId: string,
+  flowSlot: number,
   structuralIndex: number,
 ): AutoLayoutInsertionPreview | null {
   const layout = input.node.components.children?.flexLayout;
@@ -452,7 +502,7 @@ export function carriedAutoLayoutInsertion(
   );
   const segment = insertionSegment(
     input,
-    autoLayoutSlotBefore(lines, decision.flowSlot),
+    autoLayoutSlotBefore(lines, flowSlot),
   );
-  return segment ? { ...decision, structuralIndex, segment } : null;
+  return segment ? { parentId, flowSlot, structuralIndex, segment } : null;
 }
