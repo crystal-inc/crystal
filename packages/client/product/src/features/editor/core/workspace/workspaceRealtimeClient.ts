@@ -801,6 +801,7 @@ export function createWorkspaceRealtimeClient(
   /** A bootstrap's catch-up an open hold defers: it would publish held writes. */
   let heldBootstrap: [Uint8Array, number, Uint8Array] | null = null;
   let disposed = false;
+  let disposal: Promise<void> | null = null;
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
   let rejectConnection: ((error: unknown) => void) | null = null;
@@ -1252,7 +1253,6 @@ export function createWorkspaceRealtimeClient(
         update,
         origin,
         commit,
-        isCancelled: () => disposed,
         settled: () => {
           if (partedApply === handle) partedApply = null;
           history?.commit();
@@ -1620,6 +1620,7 @@ export function createWorkspaceRealtimeClient(
   const pump = (): void => {
     const head = options.head.store.getSnapshot();
     if (
+      disposed ||
       !handshakeAccepted ||
       !outgoingReady ||
       holdOutgoingUntilReconciled ||
@@ -2850,27 +2851,38 @@ export function createWorkspaceRealtimeClient(
     start: connect,
     retryConnection: (retry) =>
       retry?.refreshAdmission ? retryFromServer() : connect(),
-    async dispose() {
-      if (disposed) return;
+    dispose() {
+      if (disposal !== null) return disposal;
       disposed = true;
-      partedApply?.finishNow();
-      outgoingReadinessController.abort();
-      detachCollaboration();
-      detachCollaborationHead();
-      cancelReconnect?.();
-      cancelReconnect = null;
-      detachDocument();
-      releaseAgentOrigins(options.document);
-      const active = socket;
-      socket = null;
-      socketProtocols = null;
-      socketEpoch += 1;
-      clearSocketListeners();
-      active?.close(1000, 'workspace disposed');
-      rejectHandshake(
-        new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
-      );
-      options.head.setConnectivity('offline');
+      // Register one barrier before invoking any lifecycle observers. A
+      // synchronous observer may dispose while a verified row is being admitted.
+      disposal = Promise.resolve().then(async () => {
+        const applying = partedApply?.done;
+        try {
+          outgoingReadinessController.abort();
+          detachCollaboration();
+          detachCollaborationHead();
+          cancelReconnect?.();
+          cancelReconnect = null;
+          detachDocument();
+          const active = socket;
+          socket = null;
+          socketProtocols = null;
+          socketEpoch += 1;
+          clearSocketListeners();
+          active?.close(1000, 'workspace disposed');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
+          );
+          // A verified row now belongs to the document. Its persistence and
+          // history must receive the rest before the caller can destroy it.
+          await applying;
+        } finally {
+          releaseAgentOrigins(options.document);
+          options.head.setConnectivity('offline');
+        }
+      });
+      return disposal;
     },
   };
 }

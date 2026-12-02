@@ -738,6 +738,46 @@ describe('a large live write', () => {
     }
   });
 
+  it('settles an accepted replay row before disposing its connection', async () => {
+    const doc = await openDoc();
+    const bytes = await largePeerInsert(doc);
+    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const { client, head, socket } = await connect(doc, 'user-1', fetch);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const observed = observeFirstReplayPart(doc);
+    const activity: string[] = [];
+    const stopActivity = subscribeWorkspaceCanonicalActivity(doc, (event) => {
+      activity.push(`${event.phase}:${event.serverSequence}`);
+    });
+    const frame = replayHead(doc.id, bytes);
+    try {
+      socket.message(frame);
+      expect(await observed.firstPart).toBeLessThan(600);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+
+      const closing = client.dispose();
+      const alsoClosing = client.dispose();
+      expect(alsoClosing).toBe(closing);
+      await Promise.all([closing, alsoClosing]);
+
+      expect(socket.readyState).toBe(3);
+      expect(graph.getAllNodes().size).toBe(600);
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        stateHash: frame.stateHash,
+        connectivity: 'offline',
+      });
+      expect(activity).toEqual(['before:6', 'applied:6']);
+      expect(doc.undo.undoEntries()).toHaveLength(1);
+      await doc.undo.undoAsync();
+      expect(graph.getAllNodes().size).toBe(0);
+    } finally {
+      stopActivity();
+      observed.dispose();
+      await client.dispose();
+    }
+  });
+
   it('keeps access revoked when a kick arrives during an HTTP replay', async () => {
     const doc = await openDoc();
     const bytes = await largePeerInsert(doc);
