@@ -581,9 +581,9 @@ impl SendLayer {
 unsafe impl Send for SendLayer {}
 
 /// On-screen [`FrameTarget`](crate::native_api::FrameTarget). The canvas draws
-/// into a persistent BGRA surface. On desktop a dedicated presenter takes
-/// completed scene copies and owns every drawable. Other targets acquire a
-/// drawable after submitting the scene, when GPU work can overlap the wait.
+/// into a persistent BGRA surface and acquires a drawable after submitting the
+/// scene, when GPU work can overlap the wait. On desktop it also keeps a copy of
+/// the presented scene so a worker can reproject it while the next scene renders.
 ///
 /// The persistent screen also means read-backs read the rendered frame itself,
 /// and a frame that found no drawable is still on the screen for the retry.
@@ -731,7 +731,10 @@ impl LayerTarget {
         self.sync_drawable_size(state);
         #[cfg(debug_assertions)]
         self.debug_assert_device_parity();
-        self.camera.as_mut()?.prepare_scene(&self.queue, &source, state)
+        // SAFETY: render-thread drawable access, serialized with the presenter
+        // worker inside `prepare_scene`.
+        let layer = unsafe { self.layer.as_raw_unchecked() };
+        self.camera.as_mut()?.prepare_scene(layer, source, state)
     }
 }
 
@@ -851,12 +854,28 @@ impl LayerTarget {
         observer: Option<crate::native_api::PresentedFrameCallback>,
     ) -> crate::native_api::FramePresentOutcome {
         #[cfg(target_os = "macos")]
-        if let (Some(camera), Some(scene)) = (&self.camera, self.pending_scene.take()) {
-            camera.submit_scene(scene, observer);
-            // The desktop queue owns only drawable output. This bracket
-            // measures scene production and the copy that makes it portable.
-            self.timer.close_frame(&self.queue);
-            return crate::native_api::FramePresentOutcome::Presented;
+        if let (Some(camera), Some(mut scene)) = (&self.camera, self.pending_scene.take()) {
+            // Present the screen directly, as without a presenter. The bracket
+            // closes behind the present; the projection copy follows outside it.
+            let presented =
+                autoreleasepool(|_| camera.present_scene(&self.queue, &mut scene, observer));
+            let shown = presented.shown();
+            if shown {
+                self.timer.close_frame(&self.queue);
+            }
+            // An unshown frame stays accepted when its copy can still be shown.
+            let retained = autoreleasepool(|_| camera.retain_scene(&self.queue, scene, presented));
+            return match (shown, retained) {
+                (true, _) => crate::native_api::FramePresentOutcome::Presented,
+                (false, true) => {
+                    self.timer.close_frame(&self.queue);
+                    crate::native_api::FramePresentOutcome::Presented
+                }
+                (false, false) => {
+                    self.timer.abort_frame();
+                    crate::native_api::FramePresentOutcome::Failed
+                }
+            };
         }
         // The acquired copy exists only after the scene's final Skia flush.
         // Keep drawable ownership free of all further Skia calls.
@@ -998,5 +1017,58 @@ mod tests {
             "the screen persists across presents"
         );
         assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Failed);
+    }
+
+    /// With a camera owner, each exact frame is still submitted to its drawable
+    /// on the scene queue before `end_frame` returns: no snapshot round trip,
+    /// no worker hop. The projection copy uses at most two textures.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn exact_frames_present_directly_while_a_bounded_snapshot_follows() {
+        if make_context().is_none() {
+            eprintln!("no Metal device; skipping");
+            return;
+        }
+        let layer = CAMetalLayer::new();
+        layer.setPixelFormat(objc2_metal::MTLPixelFormat::BGRA8Unorm);
+        layer.setFramebufferOnly(false);
+        // SAFETY: the test thread is the only user of this layer.
+        let send = unsafe { SendLayer::new_unchecked(layer) };
+        let metal = make_context().unwrap();
+        let layer = unsafe { send.into_raw_unchecked() };
+        layer.setDevice(Some(&metal.device));
+        let mut ctx = metal.skia;
+        let screen = layer_screen_surface(&mut ctx, 64, 64).unwrap();
+        let mut target = LayerTarget::new(unsafe { SendLayer::new_unchecked(layer) }, metal.queue);
+        let mut state = scene_state(ctx.clone(), screen);
+        crate::native_api::FrameTarget::initialize_renderer(&mut target, &mut state);
+        let camera = crate::native_api::FrameTarget::camera_presentation(&target).unwrap();
+        camera.activate(Some((1, 1)));
+        let mut ordinal = 0;
+        for frame in 0..6 {
+            use crate::native_api::FrameTarget;
+            assert!(target.begin_frame(&mut ctx, &mut state));
+            state.set_viewport(frame as f32, 0., 1., 64., 64., 1.);
+            state.render(1000., &InstantClock::new());
+            if !target.acquire_presentation(&mut ctx, &mut state) {
+                eprintln!("no drawable for a standalone layer here; skipping");
+                return;
+            }
+            assert_eq!(target.end_frame(&mut ctx), FramePresentOutcome::Presented);
+            let presenter = target.camera.as_ref().unwrap();
+            let (submitted, exact) = presenter.last_submission().unwrap();
+            assert!(exact, "frame {frame} is an exact output");
+            assert!(submitted > ordinal, "frame {frame} was submitted synchronously");
+            ordinal = submitted;
+            assert!(presenter.snapshot_textures() <= 2);
+            // Let the queue drain so the worker can publish and allocate.
+            let drain = target.queue.commandBuffer().unwrap();
+            drain.commit();
+            drain.waitUntilCompleted();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let presenter = target.camera.as_ref().unwrap();
+        assert!(presenter.ready_ordinal().is_some(), "a projection source was retained");
+        assert!(presenter.snapshot_textures() <= 2);
     }
 }

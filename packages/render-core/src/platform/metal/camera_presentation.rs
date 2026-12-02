@@ -1,6 +1,8 @@
-//! Presents completed scene pixels, optionally reprojected to a newer camera.
-//! Both modes acquire drawables and submit on the same queue, independently
-//! of unfinished scene work on the Skia queue.
+//! Presents exact scene frames from the render thread and, when the scene
+//! renderer misses its refresh, reprojects the last completed scene to a newer
+//! camera from a dedicated worker. Both paths submit through one ordered chain:
+//! every drawable command buffer waits on the GPU for the previous submission,
+//! so display order follows submission order across the two queues.
 
 use std::mem::size_of_val;
 use std::ptr::NonNull;
@@ -14,11 +16,11 @@ use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
     MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder, MTLCommandQueue, MTLDevice,
-    MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
+    MTLEvent, MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
     MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStorageMode,
     MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
-use objc2_quartz_core::CAMetalDrawable;
+use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
 use crate::native_api::{
     CameraActivation, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, CameraOrder,
@@ -33,9 +35,12 @@ use super::{encode_copy, present_observed, SendLayer};
 // risk, a camera update can use completed pixels while the scene catches up.
 const FRESH_FRAME_HEAD_START: Duration = Duration::from_millis(24);
 const CAMERA_COMMIT_HEAD_START: Duration = Duration::from_millis(9);
-// Keep the latest scene available while one texture is rendered and another
-// may still be sampled by an in-flight drawable.
-const MAX_SNAPSHOT_TEXTURES: usize = 3;
+// One texture holds the latest completed scene while the next copy lands in
+// the other. Exact frames never read either: they present the screen itself.
+const MAX_SNAPSHOT_TEXTURES: usize = 2;
+// After this long without a rendered frame, release the spare texture. The
+// latest scene stays available as the projection source.
+const SNAPSHOT_IDLE_RECLAIM: Duration = Duration::from_secs(1);
 
 struct Texture(Retained<ProtocolObject<dyn MTLTexture>>);
 
@@ -350,6 +355,7 @@ struct SnapshotPool {
     wanted: Option<TextureShape>,
     unavailable: Option<TextureShape>,
     slots: Vec<(TextureShape, Arc<Texture>)>,
+    last_demand: Option<Instant>,
 }
 
 impl SnapshotPool {
@@ -359,6 +365,34 @@ impl SnapshotPool {
             .retain(|(shape, texture)| Some(*shape) == wanted || Arc::strong_count(texture) > 1);
         wanted.filter(|_| wanted != self.unavailable && self.slots.len() < MAX_SNAPSHOT_TEXTURES)
     }
+
+    /// Release every texture nothing reads once frames stop. Returns how long
+    /// to wait before checking again, or `None` when nothing is held for reuse.
+    fn reclaim_idle(&mut self, now: Instant) -> Option<Duration> {
+        self.wanted?;
+        let idle = now.saturating_duration_since(self.last_demand.unwrap_or(now));
+        if idle < SNAPSHOT_IDLE_RECLAIM {
+            return Some(SNAPSHOT_IDLE_RECLAIM - idle);
+        }
+        // The published scene and any in-flight copy or sample keep a lease.
+        self.wanted = None;
+        self.unavailable = None;
+        self.slots.retain(|(_, texture)| Arc::strong_count(texture) > 1);
+        None
+    }
+}
+
+/// Orders drawable submissions from the render and presenter queues.
+struct PresentChain(Retained<ProtocolObject<dyn MTLEvent>>);
+
+// SAFETY: Metal events are thread-safe; both queues only encode waits and signals.
+unsafe impl Send for PresentChain {}
+unsafe impl Sync for PresentChain {}
+
+enum SubmitOutcome {
+    Submitted,
+    Refused,
+    Failed,
 }
 
 #[derive(Default)]
@@ -370,6 +404,8 @@ struct Shared {
     observer: Mutex<Option<CameraDisplayObserver>>,
     admission: OnceLock<CameraAdmission>,
     pipeline: OnceLock<Option<ProjectionPipeline>>,
+    chain: OnceLock<PresentChain>,
+    drawables: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -448,6 +484,96 @@ impl Shared {
                 .map(|(_, at)| at),
         })
     }
+
+    /// Both presenting threads take drawables from one layer, one at a time.
+    fn next_drawable(
+        &self,
+        layer: &CAMetalLayer,
+    ) -> Option<Retained<ProtocolObject<dyn CAMetalDrawable>>> {
+        let _turn = self.drawables.lock().unwrap_or_else(|e| e.into_inner());
+        layer.nextDrawable()
+    }
+
+    /// Whether an exact frame would be shown now. A later camera can still
+    /// refuse it at submission.
+    fn admits_exact(&self, snapshot: SceneSnapshot) -> bool {
+        let latest =
+            ProjectionRequest::latest(&self.camera).filter(|latest| latest.scope == snapshot.scope);
+        let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        snapshot.ordinal > frames.retired_through
+            && frames
+                .output
+                .permits(FrameOutput::exact(snapshot, latest), latest)
+    }
+
+    /// Validate and submit one output under the frame lock. The command buffer
+    /// waits for the previous submission and signals its own ordinal before the
+    /// lock is released, so the GPU chain never waits for an uncommitted value.
+    #[allow(clippy::too_many_arguments)]
+    fn submit_output(
+        self: &Arc<Self>,
+        queue: &ProtocolObject<dyn MTLCommandQueue>,
+        drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
+        output: impl FnOnce(Option<ProjectionRequest>) -> FrameOutput,
+        encode: impl FnOnce(&ProtocolObject<dyn MTLCommandBuffer>, &ProtocolObject<dyn MTLTexture>) -> bool,
+        retain: Option<Arc<ReadyFrame>>,
+        exact_observer: Option<Arc<SceneObserver>>,
+        preview_observer: Option<PresentedFrameCallback>,
+    ) -> SubmitOutcome {
+        let Some(command) = queue.commandBuffer() else {
+            return SubmitOutcome::Failed;
+        };
+        let mut frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        let latest = ProjectionRequest::latest(&self.camera);
+        let output = output(latest);
+        if self.stopped.load(Ordering::Acquire)
+            || output.snapshot.ordinal <= frames.retired_through
+            || self.camera.ready_output_scope() != Some(output.snapshot.scope)
+            || !frames.output.permits(output, latest)
+        {
+            return SubmitOutcome::Refused;
+        }
+        let submission = frames.output.submit(output);
+        let chain = self.chain.get();
+        if let Some(chain) = chain {
+            command.encodeWaitForEvent_value(&chain.0, submission.ordinal - 1);
+        }
+        let drew = encode(&command, &drawable.texture());
+        if let Some(chain) = chain {
+            command.encodeSignalEvent_value(&chain.0, submission.ordinal);
+        }
+        if !drew {
+            // The signal still has to reach the GPU for later submissions.
+            command.commit();
+            frames.output.complete(submission, false);
+            return SubmitOutcome::Failed;
+        }
+        if let Some(retained_frame) = retain {
+            let retain_frame =
+                block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                    // The ring cannot recycle this sampled input before GPU completion.
+                    let _retained = &retained_frame;
+                });
+            unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
+        }
+        let mut receipt = OutputReceipt {
+            shared: Arc::downgrade(self),
+            submission,
+            exact_observer,
+            preview_observer,
+            shown_at: None,
+        };
+        present_observed(
+            &command,
+            drawable,
+            Some(Box::new(move |time| {
+                receipt.shown_at = Some(time);
+                drop(receipt);
+            })),
+        );
+        drop(frames);
+        SubmitOutcome::Submitted
+    }
 }
 
 struct OutputReceipt {
@@ -492,7 +618,19 @@ impl Drop for OutputReceipt {
     }
 }
 
+/// A rendered scene, before the render thread presents it.
 pub(super) struct PreparedScene {
+    source: Retained<ProtocolObject<dyn MTLTexture>>,
+    snapshot: SceneSnapshot,
+    background: Option<BackgroundState>,
+    fixed_chrome: bool,
+    admitted: bool,
+    drawable: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    slot: Option<Arc<Texture>>,
+}
+
+/// A copy of a presented scene that becomes the projection source once it completes.
+struct SnapshotCopy {
     command: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
     frame: ReadyFrame,
 }
@@ -508,9 +646,11 @@ impl CameraPresenter {
         layer: SendLayer,
         queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     ) -> Option<Self> {
-        let shared = Arc::new(Shared::default());
-        let worker_state = Arc::clone(&shared);
         let device = queue.device();
+        let shared = Arc::new(Shared::default());
+        // Without the chain the two queues could show frames out of order.
+        let _ = shared.chain.set(PresentChain(device.newEvent()?));
+        let worker_state = Arc::clone(&shared);
         thread::Builder::new()
             .name("crystal-metal-camera".to_owned())
             .spawn(move || {
@@ -589,6 +729,7 @@ impl CameraPresenter {
         let shape = TextureShape::of(source);
         // The worker allocates independently. A later render can take the slot.
         let mut pool = self.shared.snapshots.try_lock().ok()?;
+        pool.last_demand = Some(Instant::now());
         if pool.wanted != Some(shape) {
             pool.wanted = Some(shape);
             pool.unavailable = None;
@@ -635,51 +776,121 @@ impl CameraPresenter {
         None
     }
 
-    /// Put a scene copy after Skia on the scene queue without acquiring a drawable.
-    /// A frame becomes eligible for display only after this copy has completed.
+    /// Stamp the rendered scene and take what presenting it needs: a drawable
+    /// when the exact frame would be shown, and a snapshot slot when a later
+    /// camera may project it. `None` only when neither could be had.
     pub(super) fn prepare_scene(
         &mut self,
-        queue: &ProtocolObject<dyn MTLCommandQueue>,
-        source: &ProtocolObject<dyn MTLTexture>,
+        layer: &CAMetalLayer,
+        source: Retained<ProtocolObject<dyn MTLTexture>>,
         state: &RenderState,
     ) -> Option<PreparedScene> {
         let (scope, ordinal) = self.active_frame.take()?;
         if self.shared.camera.ready_output_scope() != Some(scope) {
             return None;
         }
-        let texture = self.prepare_snapshot(source)?;
-        let command = queue.commandBuffer()?;
-        if !encode_copy(&command, source, &texture.0) {
-            return None;
-        }
         let (view, background, fixed_chrome) = state.screen_capture_camera();
         let (intent, event_ms) = state.screen_capture_camera_stamp(scope.0);
+        let snapshot = SceneSnapshot {
+            scope,
+            ordinal,
+            pose: CameraPose::from_viewport(view),
+            order: CameraOrder::exact(intent),
+            event_ms,
+        };
+        // Without a camera owner or a background no projection can use the copy.
+        let slot = (scope.0.is_some() && background.is_some())
+            .then(|| self.prepare_snapshot(&source))
+            .flatten();
+        let admitted = self.shared.admits_exact(snapshot);
+        let drawable = admitted
+            .then(|| self.shared.next_drawable(layer))
+            .flatten()
+            .filter(|drawable| TextureShape::of(&drawable.texture()) == TextureShape::of(&source));
+        if admitted && drawable.is_none() && slot.is_none() {
+            return None;
+        }
         Some(PreparedScene {
-            command,
-            frame: ReadyFrame {
-                texture,
-                snapshot: SceneSnapshot {
-                    scope,
-                    ordinal,
-                    pose: CameraPose::from_viewport(view),
-                    order: CameraOrder::exact(intent),
-                    event_ms,
-                },
-                background,
-                fixed_chrome,
-                observer: None,
-            },
+            source,
+            snapshot,
+            background,
+            fixed_chrome,
+            admitted,
+            drawable,
+            slot,
         })
     }
 
-    pub(super) fn submit_scene(
+    /// Present the exact scene straight from the screen on the scene queue.
+    pub(super) fn present_scene(
         &self,
-        copy: PreparedScene,
+        queue: &ProtocolObject<dyn MTLCommandQueue>,
+        scene: &mut PreparedScene,
         observer: Option<PresentedFrameCallback>,
-    ) {
-        let PreparedScene { command, mut frame } = copy;
-        frame.observer =
+    ) -> PresentedScene {
+        let observer =
             observer.map(|observer| Arc::new(SceneObserver(Mutex::new(Some(observer)))));
+        let Some(drawable) = scene.drawable.take() else {
+            // A refused frame is superseded by a newer camera. An admitted one
+            // without a drawable can still be retried from its snapshot.
+            return PresentedScene {
+                observer,
+                shown: !scene.admitted,
+            };
+        };
+        let snapshot = scene.snapshot;
+        let source = &scene.source;
+        let outcome = self.shared.submit_output(
+            queue,
+            drawable,
+            |latest| {
+                FrameOutput::exact(snapshot, latest.filter(|latest| latest.scope == snapshot.scope))
+            },
+            |command, target| encode_copy(command, source, target),
+            None,
+            observer.clone(),
+            None,
+        );
+        PresentedScene {
+            observer,
+            shown: !matches!(outcome, SubmitOutcome::Failed),
+        }
+    }
+
+    /// Copy the presented scene for later projection or a skipped-frame retry.
+    /// The copy follows the present on the same queue and is off its latency
+    /// path. `true` when the copy was submitted.
+    pub(super) fn retain_scene(
+        &self,
+        queue: &ProtocolObject<dyn MTLCommandQueue>,
+        scene: PreparedScene,
+        presented: PresentedScene,
+    ) -> bool {
+        let Some(texture) = scene.slot else {
+            return false;
+        };
+        let Some(command) = queue.commandBuffer() else {
+            return false;
+        };
+        if !encode_copy(&command, &scene.source, &texture.0) {
+            return false;
+        }
+        self.publish(SnapshotCopy {
+            command,
+            frame: ReadyFrame {
+                texture,
+                snapshot: scene.snapshot,
+                background: scene.background,
+                fixed_chrome: scene.fixed_chrome,
+                observer: presented.observer,
+            },
+        });
+        true
+    }
+
+    /// Publish a snapshot once its copy has completed on the GPU.
+    fn publish(&self, copy: SnapshotCopy) {
+        let SnapshotCopy { command, frame } = copy;
         let frame = Arc::new(frame);
         let shared = Arc::clone(&self.shared);
         let on_complete = block2::RcBlock::new(
@@ -708,6 +919,42 @@ impl CameraPresenter {
         // The block owns the target texture until Metal is done writing it.
         unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&on_complete)) };
         command.commit();
+    }
+}
+
+#[cfg(test)]
+impl CameraPresenter {
+    /// Snapshot textures the pool holds, leased or not.
+    pub(super) fn snapshot_textures(&self) -> usize {
+        self.shared.snapshots.lock().unwrap().slots.len()
+    }
+
+    /// The last submitted output's ordinal and whether it was an exact frame.
+    pub(super) fn last_submission(&self) -> Option<(u64, bool)> {
+        let frames = self.shared.frames.lock().unwrap();
+        frames
+            .output
+            .last_submission
+            .map(|(submission, _)| (submission.ordinal, submission.output.kind == OutputKind::Exact))
+    }
+
+    /// The ordinal of the published projection source, if any.
+    pub(super) fn ready_ordinal(&self) -> Option<u64> {
+        let frames = self.shared.frames.lock().unwrap();
+        frames.ready.as_ref().map(|ready| ready.snapshot.ordinal)
+    }
+}
+
+/// The exact present's outcome, carried to the snapshot that can retry it.
+pub(super) struct PresentedScene {
+    observer: Option<Arc<SceneObserver>>,
+    shown: bool,
+}
+
+impl PresentedScene {
+    /// The frame was submitted, or a newer camera superseded it.
+    pub(super) fn shown(&self) -> bool {
+        self.shown
     }
 }
 
@@ -805,9 +1052,10 @@ impl Presentation {
         pipeline: Option<&ProtocolObject<dyn MTLRenderPipelineState>>,
         camera_observer: Option<PresentedFrameCallback>,
     ) -> PresentResult {
-        // SAFETY: the presenter is the only macOS drawable owner on this path.
+        // SAFETY: this worker and the render thread take drawables from the
+        // layer only through `Shared::next_drawable`.
         let layer = unsafe { self.layer.as_raw_unchecked() };
-        let Some(drawable) = layer.nextDrawable() else {
+        let Some(drawable) = shared.next_drawable(layer) else {
             return PresentResult::Unavailable;
         };
         // Core Animation can wait for a drawable. Select again after the wait
@@ -820,71 +1068,37 @@ impl Presentation {
         {
             return PresentResult::Superseded;
         }
-        let target = drawable.texture();
-        let frame = &candidate.source;
-        if TextureShape::of(&target) != TextureShape::of(&frame.texture.0) {
+        let frame = Arc::clone(&candidate.source);
+        if TextureShape::of(&drawable.texture()) != TextureShape::of(&frame.texture.0) {
             return PresentResult::Unavailable;
         }
-        let Some(command) = self.queue.commandBuffer() else {
-            return PresentResult::Unavailable;
-        };
-        let drew = match candidate.projection {
-            Some(transform) if transform != [1., 0., 0.] => pipeline.is_some_and(|pipeline| {
-                encode_projection(
-                    pipeline,
-                    &command,
-                    &target,
-                    frame,
-                    candidate.output.pose,
-                    transform,
-                )
-                .is_some()
-            }),
-            _ => encode_copy(&command, &frame.texture.0, &target),
-        };
-        if !drew {
-            return PresentResult::Unavailable;
-        }
-        let submission = {
-            let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
-            if shared.stopped.load(Ordering::Acquire)
-                || candidate.output.snapshot.ordinal <= frames.retired_through
-                || shared.camera.ready_output_scope() != Some(candidate.output.snapshot.scope)
-                || !frames
-                    .output
-                    .permits(candidate.output, ProjectionRequest::latest(&shared.camera))
-            {
-                return PresentResult::Superseded;
-            }
-            frames.output.submit(candidate.output)
-        };
         let (exact_observer, preview_observer) = match candidate.output.kind {
             OutputKind::Exact => (frame.observer.clone(), None),
             OutputKind::Projection { .. } => (None, camera_observer),
         };
-        let retained_frame = candidate.source;
-        let retain_frame =
-            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
-                // The ring cannot recycle this sampled input before GPU completion.
-                let _retained = &retained_frame;
-            });
-        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
-        let mut receipt = OutputReceipt {
-            shared: Arc::downgrade(shared),
-            submission,
+        let output = candidate.output;
+        let projection = candidate.projection;
+        drop(candidate);
+        let outcome = shared.submit_output(
+            &self.queue,
+            drawable,
+            |_| output,
+            |command, target| match projection {
+                Some(transform) if transform != [1., 0., 0.] => pipeline.is_some_and(|pipeline| {
+                    encode_projection(pipeline, command, target, &frame, output.pose, transform)
+                        .is_some()
+                }),
+                _ => encode_copy(command, &frame.texture.0, target),
+            },
+            Some(Arc::clone(&frame)),
             exact_observer,
             preview_observer,
-            shown_at: None,
-        };
-        present_observed(
-            &command,
-            drawable,
-            Some(Box::new(move |time| {
-                receipt.shown_at = Some(time);
-                drop(receipt);
-            })),
         );
-        PresentResult::Submitted
+        match outcome {
+            SubmitOutcome::Submitted => PresentResult::Submitted,
+            SubmitOutcome::Refused => PresentResult::Superseded,
+            SubmitOutcome::Failed => PresentResult::Unavailable,
+        }
     }
 }
 
@@ -903,7 +1117,15 @@ fn run(shared: Arc<Shared>, presentation: &Presentation) {
         let pipeline = shared.pipeline.get().and_then(Option::as_deref);
         let Some(candidate) = shared.candidate(pipeline.is_some()) else {
             pending = None;
-            thread::park();
+            let recheck = shared
+                .snapshots
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .reclaim_idle(Instant::now());
+            match recheck {
+                Some(after) => thread::park_timeout(after),
+                None => thread::park(),
+            }
             continue;
         };
         let camera_observer = match candidate.output.kind {
@@ -1246,20 +1468,18 @@ mod tests {
                 active_frame: None,
             };
             let (did_display, display) = std::sync::mpsc::channel();
-            let observer = Box::new(move |time| did_display.send(time).unwrap());
-            presenter.submit_scene(
-                PreparedScene {
-                    command: command.clone(),
-                    frame: ReadyFrame {
-                        snapshot: snapshot(1, 1, 0.),
-                        texture,
-                        background: None,
-                        fixed_chrome: false,
-                        observer: None,
-                    },
+            let observer: PresentedFrameCallback =
+                Box::new(move |time| did_display.send(time).unwrap());
+            presenter.publish(SnapshotCopy {
+                command: command.clone(),
+                frame: ReadyFrame {
+                    snapshot: snapshot(1, 1, 0.),
+                    texture,
+                    background: None,
+                    fixed_chrome: false,
+                    observer: Some(Arc::new(SceneObserver(Mutex::new(Some(observer))))),
                 },
-                Some(observer),
-            );
+            });
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
 
@@ -1324,7 +1544,7 @@ mod tests {
             let scene = |ordinal, texture: Arc<Texture>| {
                 let command = queue.commandBuffer().unwrap();
                 assert!(encode_copy(&command, &input.0, &texture.0));
-                PreparedScene {
+                SnapshotCopy {
                     command,
                     frame: ReadyFrame {
                         snapshot: snapshot(ordinal, 1, 0.),
@@ -1355,7 +1575,7 @@ mod tests {
             assert!(ready_ref.upgrade().is_none());
 
             let command = late.command.clone();
-            presenter.submit_scene(late, None);
+            presenter.publish(late);
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
             assert!(shared.candidate(false).is_none());
@@ -1363,7 +1583,7 @@ mod tests {
             assert!(presenter.begin_frame());
             let fresh = scene(presenter.ordinal, shape.allocate(&device).unwrap());
             let command = fresh.command.clone();
-            presenter.submit_scene(fresh, None);
+            presenter.publish(fresh);
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
             assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 3);
@@ -1434,22 +1654,62 @@ mod tests {
 
             let command = queue.commandBuffer().unwrap();
             assert!(encode_copy(&command, &input.0, &reused.0));
-            presenter.submit_scene(
-                PreparedScene {
-                    command: command.clone(),
-                    frame: ReadyFrame {
-                        snapshot: snapshot(2, 1, 0.),
-                        texture: reused,
-                        background: None,
-                        fixed_chrome: false,
-                        observer: None,
-                    },
+            presenter.publish(SnapshotCopy {
+                command: command.clone(),
+                frame: ReadyFrame {
+                    snapshot: snapshot(2, 1, 0.),
+                    texture: reused,
+                    background: None,
+                    fixed_chrome: false,
+                    observer: None,
                 },
-                None,
-            );
+            });
             command.waitUntilCompleted();
             assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
             assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 2);
+        });
+    }
+
+    #[test]
+    fn the_pool_keeps_two_textures_and_releases_all_but_leased_ones_when_idle() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let shared = Shared::default();
+            let demand = Instant::now();
+            {
+                let mut pool = shared.snapshots.lock().unwrap();
+                pool.wanted = Some(shape);
+                pool.last_demand = Some(demand);
+            }
+            shared.prepare_snapshots(&device);
+            let leased = {
+                let pool = shared.snapshots.lock().unwrap();
+                assert_eq!(pool.slots.len(), MAX_SNAPSHOT_TEXTURES);
+                assert_eq!(MAX_SNAPSHOT_TEXTURES, 2);
+                Arc::clone(&pool.slots[0].1)
+            };
+            let mut pool = shared.snapshots.lock().unwrap();
+            assert_eq!(
+                pool.reclaim_idle(demand + Duration::from_millis(400)),
+                Some(SNAPSHOT_IDLE_RECLAIM - Duration::from_millis(400))
+            );
+            assert_eq!(pool.slots.len(), 2);
+            assert_eq!(pool.reclaim_idle(demand + SNAPSHOT_IDLE_RECLAIM), None);
+            // The published scene stays the projection source; the spare goes.
+            assert_eq!(pool.slots.len(), 1);
+            assert!(Arc::ptr_eq(&pool.slots[0].1, &leased));
+            assert!(pool.wanted.is_none());
+            assert!(pool.wanted_slot().is_none());
+            drop(leased);
+            assert!(pool.wanted_slot().is_none());
+            assert!(pool.slots.is_empty());
         });
     }
 
