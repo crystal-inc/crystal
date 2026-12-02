@@ -833,6 +833,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         },
         'destination',
       );
+      graph.updateComponent('c1', 'appearance', { opacity: 0.8 });
       press(drag, 'c1', 50, 50);
       drag.onPointerMove(pmove(70, 50), { x: 70, y: 50 }, canvasRect);
       expect(readAutoLayoutInsertion(context)).toBeNull();
@@ -861,6 +862,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       ]);
       expect(presence.current?.overrides.has('destination-child')).toBe(false);
       expect(graph.getNode('c1')?.parentId).toBe('al');
+      expect(localScene.getEffectiveChildIds(null).at(-1)).toBe('c1');
+      expect(
+        localScene.getEffectiveNode('c1')?.components.appearance.opacity,
+      ).toBe(0.4);
       await drag.onPointerUp(pup());
       expect(graph.getChildIds('destination')[marker.structuralIndex]).toBe(
         'c1',
@@ -873,6 +878,154 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each<{
+    layout: 'ordinary' | 'vertical' | 'horizontal';
+    width: number;
+    height: number;
+    hug?: boolean;
+    wrap?: boolean;
+    expected: 'nested' | 'outer';
+  }>([
+    { layout: 'ordinary', width: 140, height: 140, expected: 'nested' },
+    { layout: 'ordinary', width: 75, height: 140, expected: 'outer' },
+    { layout: 'ordinary', width: 140, height: 75, expected: 'outer' },
+    { layout: 'vertical', width: 140, height: 75, expected: 'nested' },
+    { layout: 'vertical', width: 75, height: 140, expected: 'outer' },
+    { layout: 'horizontal', width: 75, height: 140, expected: 'nested' },
+    { layout: 'horizontal', width: 140, height: 75, expected: 'outer' },
+    {
+      layout: 'horizontal',
+      width: 140,
+      height: 75,
+      hug: true,
+      expected: 'outer',
+    },
+    {
+      layout: 'horizontal',
+      width: 75,
+      height: 140,
+      wrap: true,
+      expected: 'outer',
+    },
+  ])(
+    'chooses $expected in a $width × $height $layout nested frame',
+    async ({ layout, width, height, hug, wrap, expected }) => {
+      const { drag, graph, context, canvasRect } = setup({
+        autoLayout: true,
+        select: ['c1'],
+      });
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 500, width: 400, height: 250 },
+        }),
+        id: 'outer',
+      });
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 10, y: 10, width, height },
+            ...(layout !== 'ordinary' && {
+              children: {
+                flexLayout: {
+                  ...DEFAULT_FLEX_LAYOUT,
+                  direction: layout,
+                  sizing: {
+                    horizontal: 'fixed',
+                    vertical: hug ? 'hug' : 'fixed',
+                  },
+                  wrap: wrap === true,
+                },
+              },
+            }),
+          }),
+          id: 'nested',
+        },
+        'outer',
+      );
+      press(drag, 'c1', 50, 50);
+      drag.onPointerMove(pmove(550, 50), { x: 550, y: 50 }, canvasRect);
+      expect(readAutoLayoutInsertion(context)?.parentId ?? null).toBe(
+        layout !== 'ordinary' && expected === 'nested' ? 'nested' : null,
+      );
+      await drag.onPointerUp(pup());
+      expect(graph.getNode('c1')?.parentId).toBe(expected);
+    },
+  );
+
+  it('marks the receiving Auto Layout when its ordinary child is too small', async () => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['r1'],
+    });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 500, y: 20, width: 100, height: 100 },
+      }),
+      id: 'r1',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 160, y: 10, width: 65, height: 100 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          },
+        }),
+        id: 'small-frame',
+      },
+      'al',
+    );
+    press(drag, 'r1', 550, 50);
+    drag.onPointerMove(pmove(190, 50), { x: 190, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+    await drag.onPointerUp(pup());
+    expect(graph.getNode('r1')?.parentId).toBe('al');
+  });
+
+  it.each(['Move', 'Duplicate'] as const)(
+    'restores opacity and hierarchy when a %s leaves the destination and is cancelled',
+    (mode) => {
+      const s = setup({ autoLayout: true, select: ['r1'] });
+      s.graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 500, y: 20, width: 100, height: 100 },
+            appearance: { opacity: 0.8 },
+          }),
+          id: 'r1',
+        },
+        null,
+        0,
+      );
+      const sourceOrder = s.graph.getRootIds();
+      const session = startSession(s, 'r1', { x: 550, y: 50 });
+      session.sample(inMode(mode, 100, 50));
+      expect(readAutoLayoutInsertion(s.context)?.parentId).toBe('al');
+      const carriedId = [...s.selectedIds][0]!;
+      const opacity = () =>
+        s.localScene.getEffectiveNode(carriedId)?.components.appearance.opacity;
+      expect(s.localScene.getEffectiveChildIds(null).at(-1)).toBe(carriedId);
+      expect(opacity()).toBe(0.4);
+      if (mode === 'Duplicate') {
+        expect(carriedId).not.toBe('r1');
+        expect(
+          s.localScene.getEffectiveNode('r1')?.components.appearance.opacity,
+        ).toBe(0.8);
+      }
+
+      session.sample(inMode(mode, 700, 400));
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      expect(opacity()).toBe(0.8);
+      if (mode === 'Move')
+        expect(s.localScene.getEffectiveChildIds(null)).toEqual(sourceOrder);
+      session.cancel('pointer-cancel');
+      expect(s.localScene.isEmpty()).toBe(true);
+      expect(s.graph.getRootIds()).toEqual(sourceOrder);
+      expect(s.rec.commits).toHaveLength(0);
+    },
+  );
 
   it.each([
     { width: 180, force: false, parentId: 'nested' },
@@ -898,6 +1051,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
           children: {
             flexLayout: {
               ...DEFAULT_FLEX_LAYOUT,
+              direction: 'vertical',
               sizing: { horizontal: 'fixed', vertical: 'fixed' },
             },
           },
