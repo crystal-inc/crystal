@@ -75,15 +75,6 @@ export interface LayersRowProps {
   depth: number;
   hasChildren: boolean;
   isDropTarget?: boolean;
-  /**
-   * Where this row sits in the whole tree, and how big the tree is.
-   *
-   * The tree is virtualized, so the DOM holds a window rather than the list.
-   * Without these a screen reader counts what it can see and announces "3 of
-   * 40" in a document with ten thousand layers.
-   */
-  posInSet?: number;
-  setSize?: number;
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
@@ -119,8 +110,6 @@ const LayersRowContent = memo(function LayersRowContent({
   depth,
   hasChildren,
   isDropTarget,
-  posInSet,
-  setSize,
   rowKey: key,
   isCollapsed,
   renamingNodeId,
@@ -214,8 +203,8 @@ const LayersRowContent = memo(function LayersRowContent({
       data-layer-key={key}
       aria-selected={isSelected}
       aria-level={depth + 1}
-      aria-posinset={posInSet}
-      aria-setsize={setSize}
+      // aria-posinset / aria-setsize: written by the tree, which knows the
+      // whole list (`LayersTree`).
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}

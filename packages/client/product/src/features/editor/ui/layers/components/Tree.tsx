@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type Ref } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type Ref } from 'react';
 import { REPLAY_PRIVATE } from '@/features/observability/replayMasking';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { DragProvider } from '@repo/ui-kit/list/drag';
@@ -114,6 +114,28 @@ function LayersTreeContent({
       ? flatItems.findIndex((item) => item.key === selectionReveal.key)
       : -1;
 
+  // A virtualized tree holds only its window, so a row can no longer be
+  // counted by looking at its siblings: each says where it sits in the whole
+  // tree and how big the tree is, or a screen reader announces "3 of 40" in a
+  // document with ten thousand layers. One added layer shifts every row
+  // below it, so the tree writes these two attributes itself rather than
+  // re-rendering each memoized row for two numbers.
+  const windowRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const slots = windowRef.current?.children;
+    if (!slots) return;
+    const setSize = String(flatItems.length);
+    virtualRows.forEach((virtualRow, slot) => {
+      const row = slots[slot]?.querySelector('[role="treeitem"]');
+      if (!row) return;
+      const posInSet = String(virtualRow.index + 1);
+      if (row.getAttribute('aria-posinset') !== posInSet)
+        row.setAttribute('aria-posinset', posInSet);
+      if (row.getAttribute('aria-setsize') !== setSize)
+        row.setAttribute('aria-setsize', setSize);
+    });
+  });
+
   if (rootIds.length === 0) return <EmptyLayers contentRef={contentRef} />;
 
   return (
@@ -160,6 +182,7 @@ function LayersTreeContent({
           className='px-1 pb-2 w-full'
         >
           <div
+            ref={windowRef}
             className='flex flex-col'
             style={{ transform: `translateY(${virtualRows[0]?.start ?? 0}px)` }}
           >
@@ -193,14 +216,6 @@ function LayersTreeContent({
                 node.parentId === intent.frameId &&
                 prevId === intent.frameId;
 
-              // A virtualized tree holds only its window, so the row can no
-              // longer be counted by looking at its siblings. It has to say
-              // where it sits and how many there are.
-              const position = {
-                posInSet: index + 1,
-                setSize: flatItems.length,
-              };
-
               return (
                 // The slot, not the row, is what the virtualizer measured. The
                 // row keeps its own `h-7`; the 2px the list used to spend on
@@ -218,7 +233,6 @@ function LayersTreeContent({
                         insertLineBefore || isFirstChildOfTargetFrame
                       }
                       insertLineAfter={insertLineAfter}
-                      {...position}
                     />
                   ) : (
                     <LayersRow
@@ -226,7 +240,6 @@ function LayersTreeContent({
                       node={node}
                       depth={depth}
                       hasChildren={hasChildren}
-                      {...position}
                     />
                   )}
                 </div>
