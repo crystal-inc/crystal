@@ -18,6 +18,7 @@ import { resolveEditDecision, type BaseNode } from '@repo/engine/nodes';
 import {
   resolveInstanceTree,
   sceneTargetKey,
+  type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
 import { visibleSceneRead } from '../../rendering/helpers/visibleSceneRead';
@@ -245,6 +246,31 @@ export function resolveSelectedAutoLayoutCanvasState(
   return resolveCanvasState(context, null, readOnly, null);
 }
 
+/** Everything about one target's spacing controls the pointer cannot change. */
+interface SettledCanvasTarget {
+  readonly key: string;
+  /** Exactly what the derivation read: node identities, child ids and scale.
+   * Shadow nodes keep their identity while unchanged, so an edit elsewhere on
+   * the page keeps the answer and an edit to anything read replaces it. */
+  readonly deps: readonly unknown[];
+  readonly state: Omit<AutoLayoutCanvasState, 'hit' | 'editHit'> | null;
+  readonly box: { readonly width: number; readonly height: number } | null;
+}
+
+// Owner: the committed graph (weak key). Validity: `deps`. Capacity: the
+// selected and the hovered target, the only two one resolution asks for.
+const settledTargets = new WeakMap<
+  SceneGraphLike,
+  readonly SettledCanvasTarget[]
+>();
+const SETTLED_TARGET_CAPACITY = 2;
+
+function sameDeps(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
 function resolveCanvasState(
   context: AutoLayoutCanvasContext,
   point: Point | null,
@@ -269,19 +295,18 @@ function resolveCanvasState(
     return null;
   const sceneRead = preparedRead ?? visibleSceneRead(context, presence);
   const graph = sceneRead.graph;
+  const committed = state.getGraph();
+  const scale = state.getViewport().scale;
   const selectedTarget = selection.targets.values().next().value;
   const trees = new Map<string, ReturnType<typeof resolveInstanceTree>>();
-  const resolveTarget = (
+  const settleTarget = (
     target: SceneTarget,
     selected: boolean,
-  ): AutoLayoutCanvasState | null => {
-    const frameId = target.kind === 'node' ? target.nodeId : target.instanceId;
-    const source = graph.getNode(frameId);
-    if (!source) return null;
-    // Plain frames have no spacing chrome. A component occurrence can inherit
-    // it from its variant, so its effective layout still needs resolution.
-    if (!source.components.instance && !source.components.children?.flexLayout)
-      return null;
+    source: BaseNode,
+    ancestors: readonly BaseNode[],
+  ): Pick<SettledCanvasTarget, 'state' | 'box'> => {
+    const none = { state: null, box: null };
+    const frameId = source.id;
     let node = source;
     let worldAffine = nodeWorldAffine(graph, source.id);
     let parentLayout = source.parentId
@@ -300,7 +325,7 @@ function resolveCanvasState(
       const hierarchy = trees.get(source.id)?.hierarchy;
       const resolved = hierarchy?.find(target);
       if (!hierarchy || !resolved || !hierarchy.isVisibleAndUnlocked(resolved))
-        return null;
+        return none;
       const parent = hierarchy.parentOf(resolved);
       if (parent)
         parentLayout = parent.node.components.children?.flexLayout ?? null;
@@ -317,7 +342,7 @@ function resolveCanvasState(
         return children;
       };
     } else {
-      if (target.kind !== 'node') return null;
+      if (target.kind !== 'node') return none;
       readChildren = () => {
         const children: BaseNode[] = [];
         for (const id of graph.getChildIds(source.id)) {
@@ -342,25 +367,14 @@ function resolveCanvasState(
         targets: [{ target, node, readOnly }],
       }).enabled
     )
-      return null;
+      return none;
     // A locked/hidden ancestor makes the occurrence unavailable too.
-    for (const ancestor of [source, ...graph.getAncestors(source.id)]) {
+    for (const ancestor of [source, ...ancestors]) {
       if (
         ancestor.components.appearance.locked ||
         !ancestor.components.appearance.visible
       )
-        return null;
-    }
-    if (point && selected && !activeHit) {
-      let local: Point;
-      try {
-        local = mapAffinePoint(invertAffine(worldAffine), point);
-      } catch {
-        return null;
-      }
-      const { width, height } = node.components.transform;
-      if (local.x < 0 || local.y < 0 || local.x > width || local.y > height)
-        return null;
+        return none;
     }
     const children = readChildren();
     const authored = createRuntimeFlexState(
@@ -371,12 +385,12 @@ function resolveCanvasState(
       undefined,
       parentLayout,
     );
-    if (!authored) return null;
+    if (!authored) return none;
     const canonical = canonicalizeFlexState(authored);
     if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)
-      return null;
+      return none;
     const resolved = resolveFlexLayout(canonical.state);
-    if (resolved.diagnostics.length) return null;
+    if (resolved.diagnostics.length) return none;
     const items = children.filter(isCurrentFlexFlowChild).map((child) => ({
       id: child.id,
       ...resolveTransformedFlowReservation(child.components.transform),
@@ -393,8 +407,7 @@ function resolveCanvasState(
       items: membershipMatches ? items : [],
       lineItemCounts: membershipMatches ? lineItemCounts : [],
     });
-    if (!geometry) return null;
-    const scale = state.getViewport().scale;
+    if (!geometry) return none;
     const handles = selected ? visibleAutoLayoutHandles(geometry, scale) : [];
     const sizing = { ...node.components.children.flexLayout.sizing };
     for (const axis of ['horizontal', 'vertical'] as const) {
@@ -404,16 +417,89 @@ function resolveCanvasState(
       )
         sizing[axis] = 'fixed';
     }
+    const { width, height } = node.components.transform;
     return {
-      frameId,
-      target,
-      selected,
-      worldAffine,
-      direction: node.components.children.flexLayout.direction,
-      sizing,
-      geometry,
-      childQuads,
-      handles,
+      box: { width, height },
+      state: {
+        frameId,
+        target,
+        selected,
+        worldAffine,
+        direction: node.components.children.flexLayout.direction,
+        sizing,
+        geometry,
+        childQuads,
+        handles,
+        scale,
+      },
+    };
+  };
+  const settle = (
+    target: SceneTarget,
+    selected: boolean,
+  ): SettledCanvasTarget | null => {
+    const frameId = target.kind === 'node' ? target.nodeId : target.instanceId;
+    const source = graph.getNode(frameId);
+    if (!source) return null;
+    // Plain frames have no spacing chrome. A component occurrence can inherit
+    // it from its variant, so its effective layout still needs resolution.
+    if (!source.components.instance && !source.components.children?.flexLayout)
+      return null;
+    const ancestors = graph.getAncestors(source.id);
+    const key = `${sceneTargetKey(target)}\0${selected}`;
+    const deps: unknown[] = [scale, source, ...ancestors];
+    if (source.components.instance) {
+      // An occurrence also reads its component sources: key it on revisions.
+      deps.push(
+        committed.getVersion(),
+        context.localScene.getRevision(),
+        presence,
+        state.getComponentIndex(),
+      );
+    } else if (target.kind === 'node') {
+      for (const id of graph.getChildIds(source.id))
+        deps.push(id, graph.getNode(id));
+    }
+    const cached = settledTargets.get(committed) ?? [];
+    const reuse = cached.find(
+      (entry) => entry.key === key && sameDeps(entry.deps, deps),
+    );
+    if (reuse) return reuse;
+    const settled: SettledCanvasTarget = {
+      key,
+      deps,
+      ...settleTarget(target, selected, source, ancestors),
+    };
+    settledTargets.set(
+      committed,
+      [settled, ...cached.filter((entry) => entry.key !== key)].slice(
+        0,
+        SETTLED_TARGET_CAPACITY,
+      ),
+    );
+    return settled;
+  };
+  const resolveTarget = (
+    target: SceneTarget,
+    selected: boolean,
+  ): AutoLayoutCanvasState | null => {
+    const settled = settle(target, selected);
+    const base = settled?.state;
+    if (!settled?.box || !base) return null;
+    const { geometry, handles, worldAffine } = base;
+    if (point && selected && !activeHit) {
+      let local: Point;
+      try {
+        local = mapAffinePoint(invertAffine(worldAffine), point);
+      } catch {
+        return null;
+      }
+      const { width, height } = settled.box;
+      if (local.x < 0 || local.y < 0 || local.x > width || local.y > height)
+        return null;
+    }
+    return {
+      ...base,
       editHit: point
         ? hitAutoLayoutHandles(
             target,
@@ -436,7 +522,6 @@ function resolveCanvasState(
               ...geometry.paddingBands,
             ])
           : null,
-      scale,
     };
   };
   const selectedState = selectedTarget
