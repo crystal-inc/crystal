@@ -9,8 +9,8 @@ import { useComments } from '../core/useComments';
 import { useCommentUi } from '../core/useCommentUi';
 import { useCloseOnPageChange } from '../core/useCloseOnPageChange';
 import {
+  useCommentAnchorsRevision,
   useCommentCanvas,
-  useSceneVersion,
   type CommentCanvas,
 } from '../core/useCommentCanvas';
 import { CommentPin } from './CommentPin';
@@ -48,10 +48,11 @@ function CommentSurface({
   active: boolean;
 }) {
   const canvas = useCommentCanvas();
-  useSceneVersion();
   const ui = useCommentUi();
   const author = useCommentAuthor();
   const threads = useComments(canvas.pageId);
+  // Pins follow their nodes: re-place them when an anchor can have moved.
+  useCommentAnchorsRevision(doc, canvas.graph, threads);
   useCloseOnPageChange(doc.id);
   // A thread or draft belongs to one document, page and canvas view.
   const here = (at: { docId: string; viewId: string } | null) =>
