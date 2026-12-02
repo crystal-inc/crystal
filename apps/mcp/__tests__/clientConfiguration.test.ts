@@ -24,6 +24,17 @@ afterEach(async () => {
   await rm(profile, { recursive: true, force: true });
 });
 
+/** A file that exists, so its registration counts as a live installation. */
+async function present(path: string) {
+  await mkdir(join(path, '..'), { recursive: true });
+  await writeFile(path, '');
+  return path;
+}
+/** A launcher path inside the profile: `/installed/mcp.mjs` → `<profile>/installed/mcp.mjs`. */
+async function launcher(path: string) {
+  return present(join(profile, path));
+}
+
 async function registrations() {
   return [
     parse(await readFile(join(profile, '.codex/config.toml'), 'utf8'))
@@ -47,9 +58,9 @@ test('production and multiple dev apps keep their own registrations on every cli
     'crystal-dev-4211',
     'crystal-dev-wabc123',
   ]) {
-    const connection = join(profile, name, 'connection.json');
+    const connection = await present(join(profile, name, 'connection.json'));
     const results = await configureLocalClients(
-      '/installed/mcp.mjs',
+      await launcher('/installed/mcp.mjs'),
       connection,
       name,
     );
@@ -69,7 +80,7 @@ test('production and multiple dev apps keep their own registrations on every cli
       expect(servers).toMatchObject({
         [name]: {
           args: [
-            '/installed/mcp.mjs',
+            join(profile, '/installed/mcp.mjs'),
             '--stdio',
             '--connection',
             join(profile, name, 'connection.json'),
@@ -82,14 +93,14 @@ test('production and multiple dev apps keep their own registrations on every cli
 
 test('a registration owned by another installation is left unchanged', async () => {
   await configureLocalClients(
-    '/installed/mcp.mjs',
-    '/first/connection.json',
+    await launcher('/installed/mcp.mjs'),
+    await present(join(profile, 'first/connection.json')),
     'crystal-dev-3011',
   );
   const before = await registrations();
   const results = await configureLocalClients(
-    '/other/mcp.mjs',
-    '/other/connection.json',
+    await launcher('/other/mcp.mjs'),
+    await present(join(profile, 'other/connection.json')),
     'crystal-dev-3011',
   );
   expect(results.map(({ status }) => status)).toEqual([
@@ -106,10 +117,10 @@ test('concurrent dev registrations keep both entries and unrelated settings', as
     '# Preserve this comment\nmodel = "test-model"\n',
   );
   const results = await Promise.all(
-    ['crystal-dev-3011', 'crystal-dev-3111'].map((name) =>
+    ['crystal-dev-3011', 'crystal-dev-3111'].map(async (name) =>
       configureLocalClients(
-        '/installed/mcp.mjs',
-        join(profile, name, 'connection.json'),
+        await launcher('/installed/mcp.mjs'),
+        await present(join(profile, name, 'connection.json')),
         name,
       ),
     ),
@@ -124,7 +135,7 @@ test('concurrent dev registrations keep both entries and unrelated settings', as
     expect(servers).toMatchObject({
       'crystal-dev-3011': {
         args: [
-          '/installed/mcp.mjs',
+          join(profile, '/installed/mcp.mjs'),
           '--stdio',
           '--connection',
           join(profile, 'crystal-dev-3011/connection.json'),
@@ -132,7 +143,7 @@ test('concurrent dev registrations keep both entries and unrelated settings', as
       },
       'crystal-dev-3111': {
         args: [
-          '/installed/mcp.mjs',
+          join(profile, '/installed/mcp.mjs'),
           '--stdio',
           '--connection',
           join(profile, 'crystal-dev-3111/connection.json'),
@@ -146,20 +157,22 @@ test('concurrent dev registrations keep both entries and unrelated settings', as
 });
 
 test('refreshes only the named installation when its bundled runtime changes', async () => {
-  const devConnection = join(profile, 'dev/connection.json');
-  const productionConnection = join(profile, 'production/connection.json');
+  const devConnection = await present(join(profile, 'dev/connection.json'));
+  const productionConnection = await present(
+    join(profile, 'production/connection.json'),
+  );
   await configureLocalClients(
-    '/installed/mcp.mjs',
+    await launcher('/installed/mcp.mjs'),
     devConnection,
     'crystal-dev-3011',
   );
   await configureLocalClients(
-    '/production/mcp.mjs',
+    await launcher('/production/mcp.mjs'),
     productionConnection,
     'crystal',
   );
   const results = await configureLocalClients(
-    '/updated/mcp.mjs',
+    await launcher('/updated/mcp.mjs'),
     devConnection,
     'crystal-dev-3011',
   );
@@ -171,11 +184,16 @@ test('refreshes only the named installation when its bundled runtime changes', a
   for (const servers of await registrations()) {
     expect(servers).toMatchObject({
       'crystal-dev-3011': {
-        args: ['/updated/mcp.mjs', '--stdio', '--connection', devConnection],
+        args: [
+          await launcher('/updated/mcp.mjs'),
+          '--stdio',
+          '--connection',
+          devConnection,
+        ],
       },
       crystal: {
         args: [
-          '/production/mcp.mjs',
+          await launcher('/production/mcp.mjs'),
           '--stdio',
           '--connection',
           productionConnection,
@@ -183,4 +201,65 @@ test('refreshes only the named installation when its bundled runtime changes', a
       },
     });
   }
+});
+
+test('prunes Crystal registrations whose installation is gone and keeps everything else', async () => {
+  const live = await launcher('/live/mcp.mjs');
+  const liveConnection = await present(join(profile, 'live/connection.json'));
+  await configureLocalClients(live, liveConnection, 'crystal-dev-3111');
+  // A deleted dev app: its launcher is gone, its data directory remains.
+  const deletedApp = await launcher('/deleted-app/mcp.mjs');
+  await configureLocalClients(
+    deletedApp,
+    await present(join(profile, 'deleted-app/connection.json')),
+    'crystal-dev-3211',
+  );
+  // A dev slot whose data directory was removed.
+  await configureLocalClients(
+    await launcher('/deleted-data/mcp.mjs'),
+    await present(join(profile, 'deleted-data/data/connection.json')),
+    'crystal-dev-3311',
+  );
+  // An entry the user wrote under a Crystal-like name, and an unrelated one.
+  const userEntry = { command: '/nowhere/node', args: ['/nowhere/server.js'] };
+  await writeFile(
+    join(profile, '.codex/config.toml'),
+    (await readFile(join(profile, '.codex/config.toml'), 'utf8')) +
+      '\n[mcp_servers.crystal-mine]\ncommand = "/nowhere/node"\nargs = ["/nowhere/server.js"]\n\n[mcp_servers.other]\nurl = "https://example.com/mcp"\n',
+  );
+  for (const path of ['.claude.json', '.cursor/mcp.json']) {
+    const config = JSON.parse(await readFile(join(profile, path), 'utf8'));
+    config.mcpServers['crystal-mine'] = userEntry;
+    config.mcpServers.other = { url: 'https://example.com/mcp' };
+    await writeFile(join(profile, path), JSON.stringify(config));
+  }
+  await rm(deletedApp);
+  await rm(join(profile, 'deleted-data/data'), { recursive: true });
+
+  const results = await configureLocalClients(
+    await launcher('/production/mcp.mjs'),
+    await present(join(profile, 'production/connection.json')),
+    'crystal',
+  );
+  expect(results.map(({ status }) => status)).toEqual([
+    'configured',
+    'configured',
+    'configured',
+  ]);
+  for (const servers of await registrations()) {
+    assert.ok(isJsonObject(servers));
+    expect(Object.keys(servers).sort()).toEqual([
+      'crystal',
+      'crystal-dev-3111',
+      'crystal-mine',
+      'other',
+    ]);
+    expect(servers['crystal-dev-3111']).toMatchObject({
+      args: [live, '--stdio', '--connection', liveConnection],
+    });
+    expect(servers['crystal-mine']).toMatchObject(userEntry);
+  }
+  expect(
+    await readFile(join(profile, '.codex/config.toml'), 'utf8'),
+  ).not.toContain('crystal-dev-3211');
 });
