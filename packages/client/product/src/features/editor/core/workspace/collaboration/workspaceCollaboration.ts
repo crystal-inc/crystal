@@ -30,6 +30,7 @@ import {
   encodeDocumentPreview,
   selectPagePreview,
   isPreviewOverEntryLimit,
+  omitDragLiftCarriers,
 } from './previewCodec';
 
 type AppliedHead = Pick<
@@ -37,6 +38,10 @@ type AppliedHead = Pick<
   'generation' | 'serverSequence' | 'stateHash'
 >;
 type Transport = (state: CollaborationState | null) => void;
+interface LocalWireSnapshot {
+  readonly view: CollaborationView;
+  acceptRevision?(): void;
+}
 export interface CollaborationTextCodec {
   capture(
     pageId: string,
@@ -65,9 +70,15 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
   private readonly invalidationListeners = new Set<() => void>();
   private documentPreview: AuthoredDocumentPreview | null = null;
   private scenePreview: AuthoredScenePreview | null = null;
+  // Owner: this view. One admitted fallback for the current structural preview;
+  // cleared on its publication, page/connection changes and disposal.
+  private readonly wirePreviewScope = createCacheScope();
+  private readonly reducedScenePreview =
+    this.wirePreviewScope.slot<AuthoredScenePreview | null>(null);
   private sharedGesture: GesturePresence | null = null;
   private finishing: CollaborationGesture | undefined;
   private frameSequence = 0;
+  private lastWireWasReduced = false;
   private disposed = false;
 
   readonly viewId: string;
@@ -105,7 +116,7 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       this.sharedGesture &&
       this.owner.isAwaitingCommit(this.viewId, this.sharedGesture.gestureId)
     ) {
-      this.finishing = this.currentGesture();
+      this.finishing = this.finishingGesture(this.sharedGesture.gestureId);
     } else if (next && next.gestureId !== this.finishing?.id)
       this.finishing = undefined;
     if (next && this.documentPreview?.previewId !== next.gestureId)
@@ -122,12 +133,12 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       this.scenePreview &&
       this.owner.isAwaitingCommit(this.viewId, this.scenePreview.previewId)
     ) {
-      this.finishing = this.currentGesture();
+      this.finishing = this.finishingGesture(this.scenePreview.previewId);
     } else if (next && next.previewId !== this.finishing?.id)
       this.finishing = undefined;
     if (next && this.documentPreview?.previewId !== next.previewId)
       this.documentPreview = null;
-    this.scenePreview = next;
+    this.setScenePreview(next);
     this.frameSequence++;
     this.owner.localChanged();
   }
@@ -139,12 +150,12 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       this.documentPreview &&
       this.owner.isAwaitingCommit(this.viewId, this.documentPreview.previewId)
     )
-      this.finishing = this.currentGesture();
+      this.finishing = this.finishingGesture(this.documentPreview.previewId);
     else if (next && next.previewId !== this.finishing?.id)
       this.finishing = undefined;
     this.documentPreview = next;
     if (next) {
-      this.scenePreview = null;
+      this.setScenePreview(null);
       this.sharedGesture = null;
     }
     this.frameSequence++;
@@ -188,7 +199,7 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       this.invalidateLocalEdits();
       this.sharedGesture = null;
       this.documentPreview = null;
-      this.scenePreview = null;
+      this.setScenePreview(null);
       this.finishing = undefined;
       super.setLocalPresence(null);
     }
@@ -226,16 +237,66 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
   refreshRemote(): void {
     this.notify();
   }
-  localSnapshot(): CollaborationView | null {
+  localSnapshot(): LocalWireSnapshot | null {
     if (!this.state) return null;
-    const gesture = this.currentGesture();
+    const association = this.activeAssociation();
+    const queued = association
+      ? this.owner.queuedGesture(this.viewId, association.gestureId)
+      : undefined;
+    // Keep the admitted body and revision from capture through cleanup.
+    const gesture = queued ?? this.currentGesture();
     const pendingGestures = this.owner
       .pendingPreviews(this.viewId)
       .filter((entry) => entry.gesture.id !== gesture?.id);
-    return {
+    const view = {
       ...this.state,
       ...(gesture ? { gesture } : {}),
       ...(pendingGestures.length ? { pendingGestures } : {}),
+    };
+    if (queued) return { view };
+    return this.wireSnapshot(
+      view,
+      this.reducedScenePreview.current !== null,
+    );
+  }
+  snapshotWithoutDragLiftCarriers(
+    view: CollaborationView,
+  ): (LocalWireSnapshot & { preferReduced(): void }) | undefined {
+    const source = this.scenePreview;
+    if (
+      !source ||
+      this.documentPreview ||
+      this.finishing ||
+      this.reducedScenePreview.current
+    )
+      return;
+    const reduced = omitDragLiftCarriers(source);
+    if (!reduced) return;
+    const gesture = this.currentGesture(reduced);
+    if (!gesture) return;
+    return {
+      ...this.wireSnapshot({ ...view, gesture }, true),
+      preferReduced: () => {
+        this.reducedScenePreview.current = reduced;
+      },
+    };
+  }
+  private wireSnapshot(
+    view: CollaborationView,
+    reduced: boolean,
+  ): LocalWireSnapshot {
+    const gesture = view.gesture;
+    if (!gesture || this.finishing || reduced === this.lastWireWasReduced)
+      return { view };
+    // The receiver deduplicates by gesture ID and sequence. A change in the
+    // admitted wire body needs a revision even with a stationary pointer.
+    const seq = gesture.seq + 1;
+    return {
+      view: { ...view, gesture: { ...gesture, seq } },
+      acceptRevision: () => {
+        this.frameSequence = seq;
+        this.lastWireWasReduced = reduced;
+      },
     };
   }
   activeAssociation(): CollaborationGestureAssociation | null {
@@ -255,8 +316,9 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
     this.invalidateLocalEdits();
     this.sharedGesture = null;
     this.documentPreview = null;
-    this.scenePreview = null;
+    this.setScenePreview(null);
     this.finishing = undefined;
+    this.lastWireWasReduced = false;
   }
   retireGesture(id: string): void {
     if (this.finishing?.id === id) {
@@ -264,7 +326,20 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       this.owner.localChanged();
     }
   }
-  private currentGesture(): CollaborationGesture | undefined {
+  private setScenePreview(next: AuthoredScenePreview | null): void {
+    this.scenePreview = next;
+    this.wirePreviewScope.clear();
+  }
+  private finishingGesture(
+    gestureId: string,
+  ): CollaborationGesture | undefined {
+    return (
+      this.owner.queuedGesture(this.viewId, gestureId) ?? this.currentGesture()
+    );
+  }
+  private currentGesture(
+    scene = this.reducedScenePreview.current ?? this.scenePreview,
+  ): CollaborationGesture | undefined {
     // Multiple owners can publish reduced same-ID snapshots while releasing.
     // Keep the complete terminal frame frozen until ACK or a new gesture.
     if (this.finishing) return this.finishing;
@@ -279,22 +354,26 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
     // document preview over the same limit is not.
     try {
       if (
-        this.scenePreview &&
+        scene &&
         this.sharedGesture &&
-        this.scenePreview.previewId === this.sharedGesture.gestureId
+        scene.previewId === this.sharedGesture.gestureId
       )
         return encodeCombinedPreview(
-          this.scenePreview,
+          scene,
           this.sharedGesture,
           this.frameSequence,
         );
-      if (this.scenePreview)
-        return encodeAuthoredPreview(this.scenePreview, this.frameSequence);
+      if (scene) return encodeAuthoredPreview(scene, this.frameSequence);
       if (this.sharedGesture)
         return encodeGesture(this.sharedGesture, this.frameSequence);
     } catch (error) {
-      if (isPreviewOverEntryLimit(error)) return undefined;
-      throw error;
+      if (!isPreviewOverEntryLimit(error)) throw error;
+      const reduced =
+        scene === this.scenePreview && scene && omitDragLiftCarriers(scene);
+      if (!reduced) return undefined;
+      const gesture = this.currentGesture(reduced);
+      if (gesture) this.reducedScenePreview.current = reduced;
+      return gesture;
     }
     return this.finishing;
   }
@@ -305,7 +384,8 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
     this.disposed = true;
     this.clearLocal();
     this.documentPreview = null;
-    this.scenePreview = null;
+    this.setScenePreview(null);
+    this.wirePreviewScope.dispose();
     this.sharedGesture = null;
     this.finishing = undefined;
     this.state = null;
@@ -411,12 +491,13 @@ export class WorkspaceCollaboration {
     }
   }
   getLocalState(): CollaborationState {
-    const views = [...this.views.values()]
+    const snapshots = [...this.views.values()]
       .flatMap((view) => {
         const state = view.localSnapshot();
         return state ? [state] : [];
       })
       .slice(0, 16);
+    const views = snapshots.map(({ view }) => view);
     const admit = (
       candidate: readonly CollaborationView[],
     ): CollaborationState | undefined => {
@@ -429,8 +510,10 @@ export class WorkspaceCollaboration {
       return parsed.data;
     };
     const complete = admit(views);
-    if (complete) return complete;
-    // Omit a new inadmissible pose, retaining already admitted queued edits.
+    if (complete) {
+      for (const snapshot of snapshots) snapshot.acceptRevision?.();
+      return complete;
+    }
     const protectedGesture = (
       viewId: string,
       gesture: CollaborationGesture | undefined,
@@ -438,6 +521,45 @@ export class WorkspaceCollaboration {
       gesture && this.queuedPreviews.has(`${viewId}/${gesture.id}`)
         ? gesture
         : undefined;
+    // Keep an active drag's movement when its transform carriers put the
+    // envelope over a wire limit. Queued frames have already been admitted.
+    const reductions = views.map((view) =>
+      protectedGesture(view.viewId, view.gesture)
+        ? undefined
+        : this.views.get(view.viewId)?.snapshotWithoutDragLiftCarriers(view),
+    );
+    if (reductions.some((result) => result !== undefined)) {
+      const reduced = admit(
+        views.map((view, index) => reductions[index]?.view ?? view),
+      );
+      if (reduced) {
+        for (const [index, snapshot] of snapshots.entries()) {
+          (reductions[index] ?? snapshot).acceptRevision?.();
+        }
+        for (const [index, result] of reductions.entries()) {
+          if (!result) continue;
+          const { viewId, pageId, gesture } = views[index]!;
+          // Other views, queued bodies and selection can free room mid-gesture.
+          // Only a gesture exceeding the budget on its own stays reduced.
+          const isolated = CollaborationStateSchema.safeParse({
+            seq: 0,
+            views: [
+              {
+                viewId,
+                pageId,
+                gesture,
+                cursor: null,
+                selectedNodeIds: [],
+                activity: 'idle',
+              },
+            ],
+          });
+          if (!isolated.success) result.preferReduced();
+        }
+        return reduced;
+      }
+    }
+    // Omit a new inadmissible pose, retaining already admitted queued edits.
     const retained = views.map(({ gesture, ...view }) => ({
       ...view,
       ...(protectedGesture(view.viewId, gesture)
@@ -550,6 +672,12 @@ export class WorkspaceCollaboration {
       .filter((preview) => preview.viewId === viewId)
       .slice(-8)
       .map(({ pageId, gesture }) => ({ pageId, gesture }));
+  }
+  queuedGesture(
+    viewId: string,
+    gestureId: string,
+  ): CollaborationGesture | undefined {
+    return this.queuedPreviews.get(`${viewId}/${gestureId}`)?.gesture;
   }
   currentCommitAssociation(): CollaborationGestureAssociation | null {
     return [...this.commitScopes.values()].at(-1) ?? null;

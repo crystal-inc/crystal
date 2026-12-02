@@ -230,3 +230,6 @@ export function readKeyedPresenceSlot(
   }
   return undefined;
 }
+/** Marks temporary transform ancestors that the collaboration encoder may omit
+ * when a complete drag pose exceeds the existing transport limits. */
+export const DRAG_LIFT_CARRIER = Symbol('drag-lift-carrier');

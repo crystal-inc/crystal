@@ -9,6 +9,7 @@ import {
 } from '@repo/engine/nodes';
 import { validateNativeSceneComponents } from '@repo/engine/serialization';
 import type { LocalSceneComponentPatch } from '@repo/engine/scene';
+import { DRAG_LIFT_CARRIER } from '@repo/renderer/core/PresenceProvider';
 import type {
   AuthoredScenePreview,
   AuthoredDocumentPreview,
@@ -146,6 +147,45 @@ export function encodeAuthoredPreview(
       nodeId,
       order: index,
     })),
+  };
+}
+
+/** Retain the authored movement when the wire cannot afford its affine carriers. */
+export function omitDragLiftCarriers(
+  preview: AuthoredScenePreview,
+): AuthoredScenePreview | undefined {
+  const carriers = new Map(
+    preview.ghosts
+      .filter(({ node }) => DRAG_LIFT_CARRIER in node)
+      .map((ghost) => [ghost.node.id, ghost]),
+  );
+  if (carriers.size === 0) return undefined;
+  const parentWithoutCarrier = <
+    Entry extends { parentId: string | null; index?: string },
+  >(
+    entry: Entry,
+  ): Entry => {
+    let { parentId, index } = entry;
+    while (parentId !== null) {
+      const carrier = carriers.get(parentId);
+      if (!carrier) break;
+      ({ parentId, index } = carrier);
+    }
+    return parentId === entry.parentId ? entry : { ...entry, parentId, index };
+  };
+  return {
+    ...preview,
+    overrides: new Map(
+      [...preview.overrides].filter(([id]) => !carriers.has(id)),
+    ),
+    ghosts: preview.ghosts
+      .filter(({ node }) => !carriers.has(node.id))
+      .map(parentWithoutCarrier),
+    hiddenNodeIds: preview.hiddenNodeIds.filter((id) => !carriers.has(id)),
+    reparents: preview.reparents
+      .filter(({ nodeId }) => !carriers.has(nodeId))
+      .map(parentWithoutCarrier),
+    reorders: preview.reorders.filter(({ nodeId }) => !carriers.has(nodeId)),
   };
 }
 

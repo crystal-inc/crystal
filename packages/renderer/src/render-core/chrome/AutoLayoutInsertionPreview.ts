@@ -121,6 +121,8 @@ interface CanvasInsertionTargetOptions {
    * overrides, so those overrides cannot contribute a candidate.
    */
   readonly excludesPresence?: boolean;
+  /** Candidates moved or grown by a transient layout solve since indexing. */
+  readonly projectedCandidates?: (bounds: Bounds) => readonly string[];
 }
 
 /** Query possible containers spatially, then retain the original depth/stack
@@ -143,6 +145,10 @@ export function findCanvasInsertionTarget(
     height: 2 * (options.pointTolerance ?? 0),
   };
   const candidates = index ? new Set(index.search(pointWindow)) : null;
+  if (candidates && options.projectedCandidates) {
+    for (const id of options.projectedCandidates(pointWindow))
+      candidates.add(id);
+  }
   // Call-local derived transforms share one presence snapshot and resolve each
   // ancestor once across every candidate and clipping check in this query.
   const presence = context.presence.getLocalPresence();
@@ -464,22 +470,19 @@ export function prepareAutoLayoutInsertion(
 
 /** Use the settled order rather than the drag's reflow to read travel between slots. */
 export function prepareAutoLayoutReorderSlot(
-  graph: SceneGraphLike,
-  parentId: string,
-): ((
-  carried: ReadonlySet<string>,
-  worldDelta: Point,
-  parentAffine: Affine2D,
-) => number | null) | null {
-  const parent = graph.getNode(parentId);
+  parent: BaseNode | undefined,
+  children: readonly BaseNode[],
+  parentLayout: FlexLayout | null,
+):
+  | ((
+      carried: ReadonlySet<string>,
+      worldDelta: Point,
+      parentAffine: Affine2D,
+    ) => number | null)
+  | null {
   const layout = parent?.components.children?.flexLayout;
-  if (!parent || !layout || layout.wrap) return null;
-  const children = graph.getChildren(parentId);
-  const resolution = solveDrawnLayout(
-    parent,
-    children,
-    graph.getParent(parentId)?.components.children?.flexLayout ?? null,
-  );
+  if (!parent || !layout) return null;
+  const resolution = solveDrawnLayout(parent, children, parentLayout);
   if (!resolution || resolution.stats.lines.length !== 1) return null;
   const items = [...resolution.items].map(([id, transform]) => ({
     id,

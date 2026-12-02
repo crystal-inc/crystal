@@ -1,7 +1,21 @@
-import { buildTextDocFragment } from '@repo/engine/nodes';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { indexAfter } from '@repo/engine/scene';
+import {
+  DRAG_LIFT_CARRIER,
+  type AuthoredScenePreview,
+  type GesturePresence,
+} from '@repo/renderer/core/PresenceProvider';
+import { generateId } from '@repo/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { createWorkspaceCollaboration } from '@/features/editor/core/workspace/collaboration/workspaceCollaboration';
-import type { CollaborationServerFrame } from '@repo/api-contracts';
+import {
+  createWorkspaceCollaboration,
+  type WorkspaceViewPresence,
+} from '@/features/editor/core/workspace/collaboration/workspaceCollaboration';
+import { encodeCombinedPreview } from '@/features/editor/core/workspace/collaboration/previewCodec';
+import {
+  MAX_COLLABORATION_STATE_BYTES,
+  type CollaborationServerFrame,
+} from '@repo/api-contracts';
 
 const snapshot = (clock = 1): CollaborationServerFrame => ({
   kind: 'collaboration',
@@ -71,6 +85,84 @@ const receipt: CollaborationServerFrame = {
     stateHash: `sha256:${'a'.repeat(64)}`,
   },
 };
+
+function floatingDrag(roots: number, depth: number) {
+  const ghosts: AuthoredScenePreview['ghosts'][number][] = [];
+  const reparents: AuthoredScenePreview['reparents'][number][] = [];
+  const rootOrder = new Map<string, string>();
+  let index: string | null = null;
+  const blankFrame = createNode('frame', {
+    transform: { width: 0, height: 0, rotation: 45 },
+    appearance: { locked: true },
+    fills: { fills: [] },
+    children: { clipContent: false },
+  });
+  const wireId = () => generateId().padStart(36, '0');
+  const ordinaryGhost = { ...blankFrame, id: wireId(), name: '' };
+  ghosts.push({ node: ordinaryGhost, parentId: null });
+  const nodes = Array.from({ length: roots }, () => {
+    const node = { ...createNode('rect'), id: wireId() };
+    index = indexAfter(index);
+    rootOrder.set(node.id, index);
+    let parentId: string | null = null;
+    for (let ancestor = 0; ancestor < depth; ancestor++) {
+      const ghost = {
+        ...blankFrame,
+        id: wireId(),
+        name: '',
+        [DRAG_LIFT_CARRIER]: true,
+      };
+      ghosts.push({
+        node: ghost,
+        parentId,
+        index: parentId === null ? index : undefined,
+      });
+      parentId = ghost.id;
+    }
+    reparents.push({ nodeId: node.id, parentId });
+    return node;
+  });
+  const localView = {
+    pageId: 'page-1',
+    cursor: { x: 100, y: 100 },
+    selectedNodeIds: nodes.map((node) => node.id),
+  };
+  const scene: AuthoredScenePreview = {
+    previewId: 'drag',
+    overrides: new Map(),
+    ghosts,
+    hiddenNodeIds: [],
+    reparents,
+    reorders: [],
+  };
+  const gesture: GesturePresence = {
+    gestureId: 'drag',
+    kind: 'drag',
+    nodeIds: localView.selectedNodeIds,
+    overrides: new Map(
+      nodes.map((node) => [node.id, { transform: node.components.transform }]),
+    ),
+  };
+  return {
+    ghosts,
+    reparents,
+    rootOrder,
+    ordinaryGhost,
+    nodes,
+    localView,
+    scene,
+    gesture,
+  };
+}
+
+function publishFloatingDrag(
+  view: WorkspaceViewPresence,
+  drag: ReturnType<typeof floatingDrag>,
+) {
+  view.publishLocalViewState(drag.localView);
+  view.publishLocalScenePreview(drag.scene);
+  view.setLocalPresence(drag.gesture);
+}
 
 describe('workspace collaboration ownership and causal projection', () => {
   it('keeps local gestures and keys isolated per view and document', () => {
@@ -271,6 +363,153 @@ describe('workspace collaboration ownership and causal projection', () => {
     });
     expect(() => doc.getLocalState()).not.toThrow();
     expect(doc.getLocalState().views[0]?.gesture).toBeUndefined();
+    doc.dispose();
+  });
+
+  it.each([
+    { roots: 2, depth: 2, reduce: false },
+    { roots: 500, depth: 1, reduce: true },
+    { roots: 900, depth: 4, reduce: true },
+  ])(
+    'keeps a drag shareable with $roots roots and $depth transform ancestors',
+    ({ roots, depth, reduce }) => {
+      const doc = createWorkspaceCollaboration('doc');
+      const view = doc.getView();
+      const {
+        ghosts,
+        reparents,
+        rootOrder,
+        ordinaryGhost,
+        nodes,
+        localView,
+        scene,
+        gesture,
+      } = floatingDrag(roots, depth);
+      if (roots === 500) {
+        const state = {
+          seq: 1,
+          views: [
+            {
+              ...localView,
+              viewId: view.viewId,
+              activity: 'active',
+              gesture: encodeCombinedPreview(scene, gesture, 1),
+            },
+          ],
+        };
+        expect(
+          new TextEncoder().encode(JSON.stringify(state)).byteLength,
+        ).toBeGreaterThan(MAX_COLLABORATION_STATE_BYTES);
+      }
+      view.publishLocalViewState(localView);
+      view.publishLocalScenePreview(scene);
+      view.setLocalPresence(gesture);
+      const captured = doc.getLocalState().views[0];
+      expect(captured?.cursor).toEqual({ x: 100, y: 100 });
+      expect(captured?.gesture?.id).toBe('drag');
+      expect(Object.keys(captured?.gesture?.overrides ?? {})).toHaveLength(
+        roots,
+      );
+      expect(captured?.gesture?.ghosts?.map((node) => node.id)).toEqual(
+        reduce ? [ordinaryGhost.id] : ghosts.map(({ node }) => node.id),
+      );
+      expect(captured?.gesture?.reparents).toEqual(
+        reduce
+          ? nodes.map(({ id }) => ({
+              nodeId: id,
+              parentId: null,
+              index: rootOrder.get(id),
+            }))
+          : reparents,
+      );
+      if (reduce) {
+        const resumedGhosts = ghosts.slice(0, depth + 1);
+        view.publishLocalScenePreview({
+          ...scene,
+          ghosts: resumedGhosts,
+          reparents: reparents.slice(0, 1),
+        });
+        view.setLocalPresence({
+          ...gesture,
+          nodeIds: gesture.nodeIds.slice(0, 1),
+          overrides: new Map([...gesture.overrides].slice(0, 1)),
+        });
+        expect(
+          doc.getLocalState().views[0]?.gesture?.ghosts?.map((node) => node.id),
+        ).toEqual(resumedGhosts.map(({ node }) => node.id));
+      }
+      doc.dispose();
+    },
+  );
+
+  it('restores a full drag preview when another view clears its gesture', () => {
+    const doc = createWorkspaceCollaboration('doc');
+    const first = doc.getView('first');
+    const second = doc.getView('second');
+    publishFloatingDrag(first, floatingDrag(300, 1));
+    expect(doc.getLocalState().views[0]?.gesture?.ghosts).toHaveLength(301);
+
+    publishFloatingDrag(second, floatingDrag(200, 1));
+    expect(
+      doc.getLocalState().views.map(({ gesture }) => gesture?.ghosts?.length),
+    ).toEqual([1, 1]);
+
+    second.setLocalPresence(null);
+    second.publishLocalScenePreview(null);
+    expect(doc.getLocalState().views[0]?.gesture?.ghosts).toHaveLength(301);
+    doc.dispose();
+  });
+
+  it('freezes the admitted drag when a combined envelope required temporary reduction', () => {
+    const doc = createWorkspaceCollaboration('doc');
+    const first = doc.getView('first');
+    const second = doc.getView('second');
+    publishFloatingDrag(first, floatingDrag(300, 1));
+    publishFloatingDrag(second, floatingDrag(200, 1));
+    const admitted = doc.getLocalState().views[0]?.gesture;
+    expect(admitted?.ghosts).toHaveLength(1);
+
+    const release = first.beginAuthoredCommit('drag');
+    doc.captureQueuedUpdate('drag-update');
+    expect(doc.getLocalState().views[0]?.gesture).toEqual(admitted);
+    second.setLocalPresence(null);
+    second.publishLocalScenePreview(null);
+    expect(doc.getLocalState().views[0]?.gesture).toEqual(admitted);
+    first.setLocalPresence(null);
+    first.publishLocalScenePreview(null);
+    const frozen = doc.getLocalState().views[0]?.gesture;
+    expect(frozen?.ghosts).toHaveLength(1);
+    expect(frozen).toEqual(admitted);
+    release();
+    doc.dispose();
+  });
+
+  it('revises only the drag wire body when another view changes the available budget', () => {
+    const doc = createWorkspaceCollaboration('doc');
+    const first = doc.getView('first');
+    const second = doc.getView('second');
+    const read = () => doc.getLocalState().views[0]!.gesture!;
+    const idle = { pageId: 'page-1', cursor: null, selectedNodeIds: [] };
+    publishFloatingDrag(first, floatingDrag(300, 1));
+    second.publishLocalViewState(idle);
+    const full = read();
+    expect(full.ghosts).toHaveLength(301);
+    second.publishLocalViewState({
+      ...idle,
+      selectedNodeIds: Array.from({ length: 1024 }, (_, i) =>
+        `selected-${i}`.padEnd(128, '0'),
+      ),
+    });
+    const reduced = read();
+    expect(reduced.ghosts).toHaveLength(1);
+    expect(reduced.seq).toBeGreaterThan(full.seq);
+    expect(read().seq).toBe(reduced.seq);
+    second.publishLocalViewState(idle);
+    const restored = read();
+    expect(restored.ghosts).toHaveLength(301);
+    expect(restored.seq).toBeGreaterThan(reduced.seq);
+    second.publishLocalViewState({ ...idle, cursor: { x: 100, y: 1 } });
+    expect(read().seq).toBe(restored.seq);
     doc.dispose();
   });
 

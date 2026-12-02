@@ -1,5 +1,10 @@
-import { createNode, type TransformComponent } from '@repo/engine/nodes';
+import {
+  createNode,
+  type BaseNode,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import type { OwnedLocalScene, SceneGraphLike } from '@repo/engine/scene';
+import { DRAG_LIFT_CARRIER } from '../../../core/PresenceProvider';
 
 export type DragAncestorBasis = readonly Pick<
   TransformComponent,
@@ -7,9 +12,10 @@ export type DragAncestorBasis = readonly Pick<
 >[];
 
 export interface DragLift {
-  readonly rootId: string;
+  readonly root: BaseNode;
   readonly parentId: string;
   readonly basis: DragAncestorBasis;
+  readonly frameIds: readonly string[];
 }
 
 export function readDragAncestorBasis(
@@ -35,6 +41,7 @@ export function readDragAncestorBasis(
  * Put the dragged subtree above the page without losing its inherited basis.
  * The drag's world-space centre supplies translation. The transient frames
  * supply only the linear part, with no clipping, paint, or drop hit area.
+ * Sharing these ghosts lets a peer draw the same pose from any one snapshot.
  * Keeping each ancestor's own transform also preserves composed skew, which
  * can stretch a child in a way that a single node transform cannot represent.
  */
@@ -43,8 +50,9 @@ export function createDragLift(
   overlay: OwnedLocalScene,
   frontIndex: string,
 ): DragLift | null {
-  let rootId: string | null = null;
+  let root: BaseNode | undefined;
   let parentId: string | null = null;
+  const frameIds: string[] = [];
   for (const { rotation, skew, flipHorizontal } of basis) {
     const frame = {
       ...createNode('frame', {
@@ -60,11 +68,16 @@ export function createDragLift(
         children: { clipContent: false },
       }),
       name: '',
+      [DRAG_LIFT_CARRIER]: true,
     };
-    overlay.addGhost(frame, parentId, parentId === null ? frontIndex : undefined);
-    rootId ??= frame.id;
+    overlay.addGhost(
+      frame,
+      parentId,
+      parentId === null ? frontIndex : undefined,
+    );
+    root ??= frame;
+    frameIds.push(frame.id);
     parentId = frame.id;
   }
-  if (rootId === null || parentId === null) return null;
-  return { rootId, parentId, basis };
+  return root && parentId ? { root, parentId, basis, frameIds } : null;
 }

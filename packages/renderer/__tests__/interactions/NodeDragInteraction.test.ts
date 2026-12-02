@@ -38,6 +38,8 @@ import {
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
 import { getPreparedTranslationReadout } from '../../src/core/PreparedTranslationReadout';
+import { RemoteSceneProjection } from '../../src/core/RemoteSceneProjection';
+import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
 import { oracle as translationPositionOracle } from './_translationReadoutFixtures';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
@@ -48,6 +50,11 @@ import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
 import { ContainerLabelPreparation } from '../../src/render-core/chrome/ContainerLabelPreparation';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
+import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
+import {
+  applyDeltaV2ToPool,
+  DecodedPoolV2,
+} from '../render-core/delta/_deltaDecodeV2';
 import {
   startCanvasNodeDrag,
   type CanvasNodeDragSession,
@@ -592,13 +599,23 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     { grab: 200, card: 'c2', delta: -1, step: 44, next: ['c2', 'c1', 'c3'] },
     { grab: 55, card: 'c1', delta: 1, step: 66, next: ['c2', 'c1', 'c3'] },
     { grab: 10, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'], vertical: true },
-  ])('reorders at 40% from grip $grab in direction $delta', async ({
-    grab, card, delta, step, next, vertical,
+    { grab: 50, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'], wrap: true },
+  ])('reorders at 40% from grip $grab in direction $delta (Wrap=$wrap)', async ({
+    grab, card, delta, step, next, vertical, wrap,
   }) => {
     const { drag, graph, context, localScene, canvasRect } = setup({
       autoLayout: true,
       select: [card],
     });
+    if (wrap) {
+      graph.updateComponent('al', 'transform', { width: 400 });
+      graph.updateComponent('al', 'children', {
+        flexLayout: {
+          ...graph.getNode('al')!.components.children!.flexLayout!,
+          wrap: true,
+        },
+      });
+    }
     if (step === 66) {
       graph.updateComponent('c2', 'transform', { width: 155 });
       graph.updateComponent('c3', 'transform', { x: 275 });
@@ -824,6 +841,23 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(s.localScene.isEmpty()).toBe(true);
   });
 
+  it('updates the 40 percent reorder threshold after a visible preview resizes a neighbor', () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const drag = startSession(s, 'c1', { x: 50, y: 50 });
+    drag.sample(at(75, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+
+    const resize = s.localScene.forOwner(Symbol('remote-resize'));
+    resize.overrideNode('c2', { transform: { width: 180 } });
+    drag.sample(at(100, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+    drag.sample(at(140, 50));
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    drag.cancel('pointer-cancel');
+    resize.clear();
+    expect(s.localScene.isEmpty()).toBe(true);
+  });
+
   it('shows only a line for a different Auto Layout and delays destination reflow until release', async () => {
     vi.useFakeTimers();
     try {
@@ -989,6 +1023,142 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(readAutoLayoutInsertion(s.context)).toBeNull();
     expect(s.graph.getNode('c1')?.parentId).toBe('inner');
   });
+
+  it.each([
+    { point: { x: 240, y: 70 }, expected: null, fill: false },
+    { point: { x: 85, y: 70 }, expected: 'destination', fill: false },
+    { point: { x: 85, y: 70 }, expected: 'nested', fill: true },
+  ])(
+    'uses live insertion hit bounds after departure ($expected)',
+    async ({ point, expected, fill }) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      const layout = {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'vertical' as const,
+        sizing: { horizontal: 'hug', vertical: 'hug' } as const,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        distribution: { mode: 'packed', gap: 10 } as const,
+      };
+      s.graph.updateComponent('al', 'children', { flexLayout: layout });
+      s.graph.addNode(
+        {
+          ...createNode('frame', { children: { flexLayout: layout } }),
+          id: 'inner',
+        },
+        'al',
+      );
+      s.graph.moveNode('c1', 'inner');
+      s.graph.moveNode('c2', 'inner');
+      s.graph.updateComponent('c1', 'transform', { width: 300, height: 40 });
+      s.graph.updateComponent('c2', 'transform', { width: 60, height: 50 });
+      s.graph.updateComponent('c3', 'transform', { width: 100, height: 80 });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { width: 100, height: 35 },
+            children: {
+              flexLayout: {
+                ...layout,
+                direction: fill ? 'horizontal' : 'vertical',
+                alignment: {
+                  horizontal: fill ? 'end' : 'start',
+                  vertical: 'start',
+                },
+                sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              },
+            },
+            ...(fill && {
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                sizing: { horizontal: 'fill', vertical: 'fixed' },
+              },
+            }),
+          }),
+          id: 'destination',
+        },
+        'al',
+      );
+      if (fill) {
+        s.graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: { width: 40, height: 30 },
+              children: {
+                flexLayout: {
+                  ...layout,
+                  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                },
+              },
+            }),
+            id: 'nested',
+          },
+          'destination',
+        );
+      }
+      s.graph.reorderChildren('al', ['inner', 'destination', 'c3']);
+      materializeSceneGeometry(s.graph, [
+        'c1',
+        'c2',
+        'c3',
+        'inner',
+        'destination',
+        'al',
+      ]);
+      expect(s.graph.getNode('al')?.components.transform.width).toBe(300);
+      expect(s.graph.getNode('destination')?.components.transform.y).toBe(110);
+
+      const insertionIndex = new SpatialIndex();
+      reconcileSpatialIndex(s.graph, insertionIndex, new Set(['__all__']));
+      Object.assign(s.context, {
+        insertionIndex,
+        insertionIndexGraph: s.graph,
+        insertionIndexVersion: s.graph.getVersion(),
+      });
+      expect(
+        insertionIndex.search({ ...point, width: 0, height: 0 }),
+      ).not.toContain(fill ? 'nested' : 'destination');
+      const serializer = new DeltaSerializerV2(s.graph, s.localScene);
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const session = startSession(s, 'c1', { x: 20, y: 20 });
+      const move = (pointerWorld: typeof point) =>
+        session.sample({
+          pointerWorld,
+          modifiers: { ...MOVE_MODIFIERS, primary: true, snapBypass: true },
+        });
+      move({ x: 600, y: 400 });
+      expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+      // The frame loop forwards the dirty id from the LocalScene reparent.
+      applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set(['c1'])));
+      const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
+      try {
+        move(point);
+        const marker = readAutoLayoutInsertion(s.context);
+        expect(marker?.parentId ?? null).toBe(expected);
+        if (fill) {
+          const destination = pool.get(serializer.internedId('destination')!);
+          const child = pool.get(serializer.internedId('nested')!);
+          expect(destination).toMatchObject({ y: 60, w: 100 });
+          expect(child).toMatchObject({ x: 60, y: 0, w: 40 });
+          expect(marker?.segment).toEqual([
+            { x: 60, y: 60 },
+            { x: 100, y: 60 },
+          ]);
+          const preparations = project.mock.calls.length;
+          move({ x: 86, y: 70 });
+          move({ x: 87, y: 70 });
+          expect(project).toHaveBeenCalledTimes(preparations);
+        }
+        expect((await session.finish()).kind).toBe('committed');
+        expect(s.graph.getNode('c1')?.parentId).toBe(expected);
+        expect(s.localScene.isEmpty()).toBe(true);
+      } finally {
+        session.cancel('pointer-cancel');
+        serializer.dispose();
+        project.mockRestore();
+      }
+    },
+  );
 
   it('refuses release when the marked Auto Layout becomes locked', async () => {
     const s = setup({ autoLayout: true, select: ['external'] });
@@ -1222,6 +1392,30 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         y: 90,
       });
       const drag = startSession(s, 'c1', start);
+      const receiverScene = new LocalScene(s.graph);
+      const receiverPresence = makePresence().provider;
+      receiverPresence.getRemoteCollaborators = () => [
+        {
+          id: 'peer',
+          connectionId: 'peer',
+          userId: 'peer',
+          viewId: 'peer',
+          pageId: 'page-1',
+          cursor: null,
+          selectedNodeIds: [],
+          name: 'Peer',
+          color: 0,
+          scenePreview: publish.mock.lastCall?.[0] ?? undefined,
+          gesture: s.presence.current ?? undefined,
+        },
+      ];
+      const receiver = new RemoteSceneProjection(
+        s.context.state,
+        receiverPresence,
+        receiverScene,
+        () => {},
+      );
+      const remoteGraph = effectiveSceneGraph(s.graph, receiverScene);
       const sample = (
         point: { x: number; y: number },
         sampledMode: SampledMode,
@@ -1248,10 +1442,15 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         );
         expect(carrierIds).toHaveLength(2);
         const [preview] = publish.mock.lastCall ?? [];
+        receiver.update();
+        const remotePose = nodeWorldAffine(remoteGraph, detail!);
+        for (const axis of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
+          expect(remotePose[axis]).toBeCloseTo(lifted[axis], 7);
+        }
         expect(
           preview?.reparents.find(({ nodeId }) => nodeId === carriedId)
             ?.parentId,
-        ).toBeNull();
+        ).toBe(carrierIds.at(-1));
         expect(
           s.localScene.getEffectiveNode(carriedId)?.components.appearance.opacity,
         ).toBe(entering ? 0.5 : 1);
@@ -1260,14 +1459,15 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
             0.5,
           );
         }
+        const sharedCarriers = preview?.ghosts.filter(({ node }) =>
+          carrierIds.includes(node.id),
+        );
         expect(
-          preview?.ghosts.some(({ node }) => carrierIds.includes(node.id)),
-        ).not.toBe(true);
-        expect(
-          preview?.reparents.some(
-            ({ parentId }) => parentId && carrierIds.includes(parentId),
-          ),
-        ).not.toBe(true);
+          sharedCarriers?.map(({ node, parentId }) => [node.id, parentId]),
+        ).toEqual([
+          [carrierIds[0], null],
+          [carrierIds[1], carrierIds[0]],
+        ]);
         return { carriedId, detail };
       };
       if (viaBlank) {
@@ -1281,8 +1481,15 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         sample(blank, mode, false);
       }
       const { carriedId, detail } = sample(point, mode, true);
+      const remoteParent = receiverScene.getEffectiveParentId(carriedId);
+      expect(remoteParent).not.toBeNull();
+      sample({ x: point.x + 5, y: point.y }, mode, true);
+      expect(receiverScene.getEffectiveParentId(carriedId)).toBe(remoteParent);
 
       expect((await drag.finish()).kind).toBe('committed');
+      receiver.update();
+      expect(receiverScene.isEmpty()).toBe(true);
+      receiver.dispose();
       expect(s.graph.getNode(carriedId)?.parentId).toBe('destination');
       const landed = nodeWorldAffine(s.graph, detail!);
       for (const axis of ['a', 'b', 'c', 'd'] as const)
@@ -1310,6 +1517,120 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     });
     expect(s.localScene.isEmpty()).toBe(true);
   });
+
+  it.each([null, 'source'] as const)(
+    'shares the floating basis after dwelling in a rotated frame (source=%s)',
+    (originalParent) => {
+      vi.useFakeTimers();
+      const s = setup({ select: ['r1'] });
+      const publish = vi.fn(s.presence.provider.publishLocalScenePreview);
+      s.presence.provider.publishLocalScenePreview = publish;
+      s.graph.addNode({
+        ...createNode('frame', {
+          transform: { width: 300, height: 300, rotation: 15 },
+        }),
+        id: 'source',
+      });
+      s.graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 500, width: 400, height: 400, rotation: 45 },
+        }),
+        id: 'destination',
+      });
+      s.graph.updateComponent('r1', 'transform', {
+        x: 30,
+        y: 30,
+        width: 60,
+        height: 60,
+      });
+      if (originalParent) s.graph.moveNode('r1', originalParent);
+      const start = mapAffinePoint(nodeWorldAffine(s.graph, 'r1'), {
+        x: 30,
+        y: 30,
+      });
+      const drag = startSession(s, 'r1', start);
+      const receiverPresence = makePresence().provider;
+      receiverPresence.getRemoteCollaborators = () => [
+        {
+          id: 'peer',
+          connectionId: 'peer',
+          userId: 'peer',
+          viewId: 'peer',
+          pageId: 'page-1',
+          cursor: null,
+          selectedNodeIds: [],
+          name: 'Peer',
+          color: 0,
+          scenePreview: publish.mock.lastCall?.[0] ?? undefined,
+          gesture: s.presence.current ?? undefined,
+        },
+      ];
+      const receiverScene = new LocalScene(s.graph);
+      const receiver = new RemoteSceneProjection(
+        s.context.state,
+        receiverPresence,
+        receiverScene,
+        () => {},
+      );
+      const move = (mode: SampledMode, x: number, y: number) => {
+        const sample = inMode(mode, x, y);
+        drag.sample({
+          ...sample,
+          modifiers: { ...sample.modifiers, primary: true, snapBypass: true },
+        });
+        receiver.update();
+      };
+      const compare = (scene: LocalScene, id: string) => {
+        const local = nodeWorldAffine(drawnSceneRead(s.context).graph, id);
+        expect(local.a).toBeCloseTo(Math.SQRT1_2, 7);
+        expect(local.b).toBeCloseTo(Math.SQRT1_2, 7);
+        const remote = nodeWorldAffine(effectiveSceneGraph(s.graph, scene), id);
+        for (const axis of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
+          expect(remote[axis]).toBeCloseTo(local[axis], 7);
+        }
+      };
+      try {
+        move('Move', 700, 200);
+        vi.advanceTimersByTime(300);
+        receiver.update();
+        expect(receiverScene.getEffectiveParentId('r1')).toBe('destination');
+        compare(receiverScene, 'r1');
+        move('Move', 950, 530);
+        compare(receiverScene, 'r1');
+        move('Duplicate', 951, 531);
+        const [copy] = s.selectedIds;
+        expect(copy).toBeDefined();
+        compare(receiverScene, copy!);
+
+        const lateScene = new LocalScene(s.graph);
+        const lateReceiver = new RemoteSceneProjection(
+          s.context.state,
+          receiverPresence,
+          lateScene,
+          () => {},
+        );
+        try {
+          compare(lateScene, copy!);
+        } finally {
+          lateReceiver.dispose();
+        }
+
+        move('Duplicate', 700, 200);
+        vi.advanceTimersByTime(300);
+        receiver.update();
+        const [preview] = publish.mock.lastCall ?? [];
+        expect(preview?.ghosts.map(({ node }) => node.id)).toEqual([copy]);
+        expect(receiverScene.getEffectiveParentId(copy!)).toBe('destination');
+        drag.cancel('pointer-cancel');
+        receiver.update();
+        expect(receiverScene.isEmpty()).toBe(true);
+      } finally {
+        drag.cancel('pointer-cancel');
+        receiver.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it.each([
     { width: 180, force: false, parentId: 'nested' },
