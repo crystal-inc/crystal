@@ -4,6 +4,7 @@ import {
 } from '@repo/engine/serialization';
 
 import type { ProgramDefinition } from '@repo/paint';
+import { copyCanonicalBytes } from '@repo/shared';
 import type { CandidateRenderRequiredResourceV1 } from './candidateRenderContracts';
 
 type CandidateRenderFontResourceV1 = Extract<
@@ -106,7 +107,7 @@ export function createFrozenSceneResourceSource(
         style: font.style,
         ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
         ...(font.isFallback ? { isFallback: true } : {}),
-        bytes: new Uint8Array(font.bytes),
+        bytes: copyCanonicalBytes(font.bytes),
       }),
     )
     .sort(compareFonts);
@@ -119,7 +120,7 @@ export function createFrozenSceneResourceSource(
       mimeType: image.mimeType,
       declaredWidth: image.width,
       declaredHeight: image.height,
-      bytes: new Uint8Array(image.bytes),
+      bytes: copyCanonicalBytes(image.bytes),
     }),
   );
 

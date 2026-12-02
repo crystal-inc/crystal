@@ -16,6 +16,9 @@ export interface LocalEditorFontFace {
   readonly bytes: Uint8Array;
   /** Immutable render bytes when the source owns a registered physical face. */
   readonly resourceBytes?: readonly number[];
+  readonly prepareResourceBytes?: (
+    drive: (steps: Generator<void, readonly number[], void>) => Promise<readonly number[]>,
+  ) => Promise<readonly number[]>;
   /** Hex SHA-256 of `bytes`. */
   readonly hash: string;
   readonly subsetTag?: string;
@@ -124,6 +127,7 @@ export async function collectUsedSceneFonts(
             get resourceBytes() {
               return present.resourceBytes;
             },
+            prepareResourceBytes: present.prepareResourceBytes,
             ...(present.subsetTag === undefined
               ? {}
               : { subsetTag: present.subsetTag }),

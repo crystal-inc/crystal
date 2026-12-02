@@ -114,7 +114,7 @@ export {
 export { WorkspacePage } from './design-document/WorkspacePage';
 export {
   createWorkspaceUpdateParts,
-  removesManyNodes,
+  workspaceUpdateNeedsSlicing,
   type WorkspaceUpdatePart,
   type WorkspaceUpdateParts,
 } from './design-document/workspaceUpdateParts';

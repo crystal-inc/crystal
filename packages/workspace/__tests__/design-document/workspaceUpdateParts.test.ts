@@ -6,7 +6,7 @@ import { WorkspaceTesting } from '../../src/testing';
 import { bindWorkspaceRoots } from '../../src/design-document/workspaceRoots';
 import {
   createWorkspaceUpdateParts,
-  removesManyNodes,
+  workspaceUpdateNeedsSlicing,
 } from '../../src/design-document/workspaceUpdateParts';
 
 function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
@@ -19,6 +19,22 @@ function shape(doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>) {
 }
 
 describe('workspace update parts', () => {
+  it('detects an update with many small structures without requiring node removal', () => {
+    const source = new Y.Doc();
+    const target = new Y.Doc();
+    try {
+      const values = source.getMap('values');
+      for (let index = 0; index < 128; index++) values.set(String(index), true);
+      const update = Y.encodeStateAsUpdate(source);
+      expect(update.byteLength).toBeLessThan(64 * 1024);
+      expect(workspaceUpdateNeedsSlicing(target, update, 128)).toBe(true);
+      expect(workspaceUpdateNeedsSlicing(target, update, 129)).toBe(false);
+    } finally {
+      source.destroy();
+      target.destroy();
+    }
+  });
+
   it('apply in order to the state the whole update gives, never showing a node without its fields', async () => {
     const base = await WorkspaceTesting.open({ workspaceId: 'parts-base' });
     const graph = base.getPages()[0]!.sceneGraph;
@@ -409,7 +425,7 @@ describe('workspace update parts', () => {
             writer.getPage(pageId)!.sceneGraph.removeNode('node-0');
         });
         const update = Y.encodeStateAsUpdate(writer.ydoc, before);
-        expect(removesManyNodes(base.ydoc, update)).toBe(true);
+        expect(workspaceUpdateNeedsSlicing(base.ydoc, update, Infinity)).toBe(true);
 
         const parts = createWorkspaceUpdateParts(base.ydoc, update);
         let removedRoots: ReadonlyMap<string, readonly string[]> | undefined;

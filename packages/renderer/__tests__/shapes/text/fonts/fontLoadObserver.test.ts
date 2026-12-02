@@ -131,12 +131,17 @@ function makeScene() {
     getAllNodes(): ReadonlyMap<string, FakeNode> {
       return nodes;
     },
+    getNode(id: string): FakeNode | undefined {
+      return nodes.get(id);
+    },
     subscribeAll(cb: Listener): () => void {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
   };
 }
+
+const yieldToFontProbe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function makeLoader(ensureFontLoaded = vi.fn().mockResolvedValue(undefined)) {
   return {
@@ -148,6 +153,27 @@ function makeLoader(ensureFontLoaded = vi.fn().mockResolvedValue(undefined)) {
 describe('attachFontLoadObserver', () => {
   beforeEach(() => {
     clearFontRegistry();
+  });
+
+  it('probes dirty text without asking for a page-wide node snapshot', async () => {
+    const scene = makeScene();
+    const snapshot = vi.spyOn(scene, 'getAllNodes');
+    const loader = makeLoader();
+    const detach = attachFontLoadObserver({
+      scene: scene as unknown as Parameters<typeof attachFontLoadObserver>[0]['scene'],
+      loader,
+      initialUsages: [],
+    });
+    try {
+      scene.addNode(makeTextNode('pasted', 'Test face', 400, false));
+      scene.fire(['pasted', 'deleted']);
+      expect(loader.ensureFontLoaded).not.toHaveBeenCalled();
+      await yieldToFontProbe();
+      expect(loader.ensureFontLoaded).toHaveBeenCalledWith('Test face', 400, false);
+      expect(snapshot).not.toHaveBeenCalled();
+    } finally {
+      detach();
+    }
   });
 
   it('fires ensureFontLoaded for a tuple that arrives post-bootstrap (multiplayer peer scenario)', async () => {
@@ -165,6 +191,7 @@ describe('attachFontLoadObserver', () => {
     // Multiplayer peer adds a Pacifico text node.
     scene.addNode(makeTextNode('t1', 'Pacifico', 400, false));
     scene.fire(['t1']);
+    await yieldToFontProbe();
 
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
     expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
@@ -189,7 +216,7 @@ describe('attachFontLoadObserver', () => {
     expect(loader.ensureFontLoaded).toHaveBeenCalledWith('Roboto', 700, true);
   });
 
-  it("takes the caller's scan of the page instead of reading every text again", () => {
+  it("takes the caller's scan of the page instead of reading every text again", async () => {
     // Opening a page scans its text once for the warm-up; the observer's
     // attach-time probe asks the same question of the same scene. Handed that
     // scan, it reads no text document at attach — on modern-100k each full
@@ -215,6 +242,7 @@ describe('attachFontLoadObserver', () => {
     // Later batches are still probed, from the changed node itself.
     scene.addNode(makeTextNode('t2', 'Pacifico', 400, false));
     scene.fire(['t2']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
       'Pacifico',
       400,
@@ -223,7 +251,7 @@ describe('attachFontLoadObserver', () => {
     expect(reads).not.toHaveBeenCalled();
   });
 
-  it('coalesces — typing burst into a new family fires ensureFontLoaded exactly once', () => {
+  it('coalesces — typing burst into a new family fires ensureFontLoaded exactly once', async () => {
     const scene = makeScene();
     const loader = makeLoader();
     attachFontLoadObserver({
@@ -236,6 +264,7 @@ describe('attachFontLoadObserver', () => {
     scene.fire(['t1']);
     scene.fire(['t1']);
     scene.fire(['t1']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
   });
 
@@ -255,6 +284,7 @@ describe('attachFontLoadObserver', () => {
     });
     scene.addNode(makeTextNode('t1', 'Roboto', 400, false));
     scene.fire(['t1']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).not.toHaveBeenCalled();
   });
 
@@ -307,7 +337,7 @@ describe('attachFontLoadObserver', () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve));
 
     scene.fire(['t1']);
-    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    await yieldToFontProbe();
 
     expect(loader.ensureSubsetForCodepoint).toHaveBeenCalledTimes(2);
   });
@@ -339,6 +369,37 @@ describe('attachFontLoadObserver', () => {
     });
   });
 
+  it('keeps the glyph requests of different edited text nodes while their font is loading', async () => {
+    const scene = makeScene();
+    let finishLoad!: () => void;
+    const load = new Promise<void>((resolve) => { finishLoad = resolve; });
+    const loader = makeLoader(vi.fn(() => load));
+    const detach = attachFontLoadObserver({
+      scene: scene as unknown as Parameters<typeof attachFontLoadObserver>[0]['scene'],
+      loader,
+    });
+    try {
+      scene.addNode(makeTextNode('arabic', 'Test face', 400, false, 'ا'));
+      scene.addNode(makeTextNode('cyrillic', 'Test face', 400, false, 'я'));
+      scene.fire(['arabic']);
+      await yieldToFontProbe();
+      scene.fire(['cyrillic']);
+      await yieldToFontProbe();
+      expect(loader.ensureFontLoaded).toHaveBeenCalledOnce();
+      finishLoad();
+      await load;
+      expect(loader.ensureSubsetForCodepoint).toHaveBeenCalledWith(
+        'Test face', 400, false, 0x0627,
+      );
+      expect(loader.ensureSubsetForCodepoint).toHaveBeenCalledWith(
+        'Test face', 400, false, 0x044f,
+      );
+    } finally {
+      detach();
+      finishLoad();
+    }
+  });
+
   it('does not request subsets after the observer is unsubscribed', async () => {
     let finishCanonicalLoad!: () => void;
     const canonicalLoad = new Promise<void>((resolve) => {
@@ -362,7 +423,7 @@ describe('attachFontLoadObserver', () => {
     expect(loader.ensureSubsetForCodepoint).not.toHaveBeenCalled();
   });
 
-  it('handles two different new tuples in one batch', () => {
+  it('handles two different new tuples in one batch', async () => {
     const scene = makeScene();
     const loader = makeLoader();
     attachFontLoadObserver({
@@ -374,6 +435,7 @@ describe('attachFontLoadObserver', () => {
     scene.addNode(makeTextNode('a', 'Pacifico', 400, false));
     scene.addNode(makeTextNode('b', 'Lobster', 400, false));
     scene.fire(['a', 'b']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2);
     expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
       'Pacifico',
@@ -396,8 +458,7 @@ describe('attachFontLoadObserver', () => {
     scene.fire(['t1']);
     scene.fire(['t1']);
     scene.fire(['t1']);
-    // Wait a tick for the rejection to settle.
-    await new Promise<void>((r) => queueMicrotask(r));
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
   });
 
@@ -413,6 +474,7 @@ describe('attachFontLoadObserver', () => {
     scene.addNode(makeTextNode('t1', 'Pacifico', 400, false));
     // 1) Not registered/baked → fetch fires once + attempt recorded.
     scene.fire(['t1']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
     // 2) Load completes → font registers. Probe sees it registered and clears
     //    the attempt dedup (so a future eviction can re-trigger).
@@ -421,16 +483,18 @@ describe('attachFontLoadObserver', () => {
       italic: false,
     });
     scene.fire(['t1']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
     // 3) LRU eviction drops the registry slot while the text is still on
     //    screen. The probe MUST re-fetch — before the fix the stale `attempted`
     //    entry left it stuck on fallback / blank forever.
     clearFontRegistry();
     scene.fire(['t1']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2);
   });
 
-  it('reads only the text a batch changed, and none for a batch that only moved nodes', () => {
+  it('reads only the text a batch changed, and none for a batch that only moved nodes', async () => {
     const scene = makeScene();
     const reads = new Map<string, number>();
     for (const id of ['t1', 't2', 't3']) {
@@ -456,14 +520,16 @@ describe('attachFontLoadObserver', () => {
 
     // Dropping a dragged selection: every node is dirty, nothing but transforms changed.
     scene.fire(['t1', 't2', 't3'], { transformOnly: true });
+    await yieldToFontProbe();
     expect(reads.size).toBe(0);
 
     // An edit to one text reads that text alone, not the whole document.
     scene.fire(['t2'], { transformOnly: false });
+    await yieldToFontProbe();
     expect([...reads.keys()]).toEqual(['t2']);
   });
 
-  it('unsubscribe stops the observer from firing on subsequent batches', () => {
+  it('unsubscribe stops the observer from firing on subsequent batches', async () => {
     const scene = makeScene();
     const loader = makeLoader();
     const unsub = attachFontLoadObserver({
@@ -472,9 +538,11 @@ describe('attachFontLoadObserver', () => {
       >[0]['scene'],
       loader,
     });
-    unsub();
     scene.addNode(makeTextNode('t1', 'Pacifico', 400, false));
     scene.fire(['t1']);
+    unsub();
+    scene.fire(['t1']);
+    await yieldToFontProbe();
     expect(loader.ensureFontLoaded).not.toHaveBeenCalled();
   });
 });

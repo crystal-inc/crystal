@@ -2,7 +2,7 @@ import * as Y from 'yjs';
 import type { DepartureHandle, LandingHandle, LandingPort } from '@repo/renderer';
 import {
   createWorkspaceUpdateParts,
-  removesManyNodes,
+  workspaceUpdateNeedsSlicing,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import { getLiveDocumentCanvasSessions } from './currentMainCanvasSession';
@@ -13,11 +13,15 @@ import {
 
 /** A live write this large is integrated over several tasks, a part per budget. */
 const PARTED_APPLY_MIN_BYTES = 64 * 1024;
+/** Small fields can still create hundreds of entries for the scene observers. */
+const PARTED_APPLY_MIN_STRUCTS = 128;
 /** Main-thread time one task may spend integrating parts of a live write. */
 const PART_BUDGET_MS = 4;
 /** What one part should cost; part sizes follow the cost measured so far. */
 const PART_TARGET_MS = 2;
-const PART_STRUCTS = { initial: 256, min: 16, max: 4096 } as const;
+// The first partition has no measured cost yet. On an empty page 256 structs
+// took 18 ms including scene observers, before the next task could adapt.
+const PART_STRUCTS = { initial: 32, min: 16, max: 4096 } as const;
 
 export function needsPartedWorkspaceApply(
   document: WorkspaceDoc,
@@ -25,7 +29,7 @@ export function needsPartedWorkspaceApply(
 ): boolean {
   return (
     update.byteLength >= PARTED_APPLY_MIN_BYTES ||
-    removesManyNodes(document.ydoc, update)
+    workspaceUpdateNeedsSlicing(document.ydoc, update, PARTED_APPLY_MIN_STRUCTS)
   );
 }
 
@@ -191,6 +195,8 @@ export function applyWorkspaceUpdateInParts({
     }
   };
   const handle = { done, finishNow: () => run(Infinity) };
-  queueMicrotask(() => run(PART_BUDGET_MS));
+  // The work that admitted the update and the first integration slice need
+  // separate turns, just like successive slices of the same update.
+  scheduled = setTimeout(() => run(PART_BUDGET_MS), 0);
   return handle;
 }

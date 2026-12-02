@@ -115,12 +115,18 @@ function existingNodeOwner(
   return undefined;
 }
 
-/** Whether applying `update` removes enough nodes to be removed in parts. */
-export function removesManyNodes(ydoc: Y.Doc, update: Uint8Array): boolean {
+/** Whether the update carries enough changes to warrant applying it in parts. */
+export function workspaceUpdateNeedsSlicing(
+  ydoc: Y.Doc,
+  update: Uint8Array,
+  minStructs: number,
+): boolean {
+  const { structs, ds } = Y.decodeUpdate(update);
+  if (structs.length >= minStructs) return true;
   const scan = scanRemovedNodes(
     ydoc,
     pageNodeMaps(ydoc),
-    Y.decodeUpdate(update).ds,
+    ds,
     new Map(),
     REMOVAL_PARTS_MIN_NODES,
   );

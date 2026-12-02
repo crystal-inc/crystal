@@ -25,6 +25,7 @@ const asFace = (
   get resourceBytes() {
     return font.resourceBytes;
   },
+  prepareResourceBytes: font.prepareResourceBytes,
   hash: font.hash,
   ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
   ...(font.isFallback ? { isFallback: true } : {}),

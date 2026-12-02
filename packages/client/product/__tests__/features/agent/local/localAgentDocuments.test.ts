@@ -31,7 +31,7 @@ function fakeHost() {
     closeDocument: vi.fn(async () => {
       replica = null;
     }),
-    subscribeAgentUpdates: vi.fn(() => () => undefined),
+    subscribeAgentUpdates: vi.fn<LocalAgentHost['subscribeAgentUpdates']>(() => () => undefined),
     handleEditorRequests: vi.fn<LocalAgentHost['handleEditorRequests']>(() => () => undefined),
   } satisfies LocalAgentHost;
   return host;
@@ -309,6 +309,60 @@ it('answers the agent’s editor requests once per host while any of its documen
   closeSecond();
   expect(released).toHaveBeenCalledTimes(1);
   expect(work.held).toBe(0);
+});
+
+it('answers revisioned geometry from the request while the editor is integrating that write', async () => {
+  const graph = doc.getPages()[0]!.sceneGraph;
+  doc.ydoc.transact(() => {
+    graph.addNode({ ...createTestNode('frame'), id: 'bulk' });
+    for (let index = 0; index < 80; index++)
+      graph.addNode({ ...createTestNode('rect'), id: `bulk-${index}` }, 'bulk');
+  });
+  const host = fakeHost();
+  const served: Array<{ stillIntegrating: boolean; requestSnapshotOnly: boolean }> = [];
+  const documents = createLocalAgentDocuments({
+    editorRequestHandler: () => async (_request, _signal, _observer, options) => {
+      served.push({
+        stillIntegrating: graph.getNode('bulk') !== undefined,
+        requestSnapshotOnly: options?.requestSnapshotOnly ?? false,
+      });
+      return { op: 'geometry', boxes: [], textExtents: [], substitutedFontIds: [], diagnostics: [] };
+    },
+  });
+  retain(documents, doc);
+  const close = documents.register(bindLocalAgentTestDocument(doc), host);
+  const writer = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: 'replica' }, Y.encodeStateAsUpdate(doc.ydoc),
+  );
+  try {
+    await documents.whenReady(doc.id);
+    const vector = Y.encodeStateVector(writer.ydoc);
+    writer.getPages()[0]!.sceneGraph.removeNode('bulk');
+    const [receive] = host.subscribeAgentUpdates.mock.calls[0]!;
+    receive({
+      kind: 'update',
+      documentId: doc.id,
+      libraryId: 'library',
+      update: Y.encodeStateAsUpdate(writer.ydoc, vector),
+      commit: { generation: 1, serverSequence: 1, stateHash: 'sha256:' + '0'.repeat(64),
+        author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' } },
+    });
+    const [handle] = host.handleEditorRequests.mock.calls[0]!;
+    const request = {
+      op: 'geometry', documentId: doc.id, libraryId: 'library', crystal: '<Crystal />', rootIds: [],
+    } as const;
+    const signal = new AbortController().signal;
+    const legacy = handle({ ...request, rootIds: [] }, signal);
+    const revisioned = handle({ ...request, rootIds: [], revision: writer.getRevision() }, signal);
+    await flush();
+    const servedBeforeIntegration = [...served];
+    await Promise.all([legacy, revisioned]);
+    expect(servedBeforeIntegration).toEqual([{ stillIntegrating: true, requestSnapshotOnly: true }]);
+    expect(served.at(-1)).toEqual({ stillIntegrating: false, requestSnapshotOnly: false });
+  } finally {
+    await close();
+    await writer.destroy();
+  }
 });
 
 it('host teardown waits for an already retiring generation and rejects late resources', async () => {

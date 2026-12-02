@@ -30,7 +30,6 @@ import {
 import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
 import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
 import {
-  createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   NATIVE_SCENE_RESOURCE_LIMITS,
@@ -39,7 +38,6 @@ import {
 import {
   bytesToBase64,
   computeImageHash,
-  createCanonicalByteArray,
   isStoredImageKey,
   devTrace,
   devTraceId,
@@ -74,6 +72,15 @@ import {
   type FontResourceSource,
   type LocalEditorFontFace,
 } from './localEditorFonts';
+import {
+  abortableWriteSlices,
+  MAIN_THREAD_WRITE_SLICES,
+} from '@/shared/mainThreadWriteSlices';
+import {
+  lookResourceBundle,
+  prepareLookResourceBundle,
+  type LookImageSource,
+} from './prepareLookResources';
 
 /** The server rasterizer's scene bound (`render-core-design-rasterizer`). */
 export const LOCAL_LOOK_MAX_NODES = 5000;
@@ -242,7 +249,11 @@ export async function renderLocalLook(
     return captureLookScene(candidate, context, canvas);
   }
   if (canPrepareLive) work.start('build', 'async');
-  const built = await materializeRasterScene(scope, LOCAL_LOOK_MAX_NODES);
+  const built = await materializeRasterScene(
+    scope,
+    LOCAL_LOOK_MAX_NODES,
+    deps.signal ? abortableWriteSlices(deps.signal) : MAIN_THREAD_WRITE_SLICES,
+  );
   work.end(built.ok ? 'completed' : 'failed');
   if (!built.ok) return failure(built.reason, built.detail);
   const { scene } = built;
@@ -337,18 +348,21 @@ async function captureLookScene(
         'nothing-painted',
         `no requested root paints anything: ${unpaintedRoots.join(', ')}`,
       );
-    const fontResources = fonts.faces.map(fontResource);
+    const fontBytes = fonts.faces.reduce(
+      (total, font) => total + font.bytes.byteLength,
+      0,
+    );
     const { images, missingImages } = await collectLookImages(
       graph,
       async (key) => suppliedImages.get(key) ?? deps.images(key),
       {
-        count: CANDIDATE_RENDER_LIMITS.maxResources - fontResources.length,
-        bytes:
-          CANDIDATE_RENDER_LIMITS.maxInputResourceBytes -
-          fontResources.reduce((total, font) => total + font.bytes.length, 0),
+        count: CANDIDATE_RENDER_LIMITS.maxResources - fonts.faces.length,
+        bytes: CANDIDATE_RENDER_LIMITS.maxInputResourceBytes - fontBytes,
       },
       deps.observer,
+      deps.signal,
     );
+    deps.signal?.throwIfAborted();
     tracePhase('collect-images');
     work.start('snapshot', 'sync', { itemCount: nodeIds.length });
     const selectedRoots = canonicalRoots(graph, paintedRoots);
@@ -369,21 +383,27 @@ async function captureLookScene(
       ),
     ]);
     const snapshotRoots = withComponentSources(graph, layoutRoots);
-    let materialization;
+    let snapshot: ReturnType<typeof encodeNativeSceneSnapshot>;
+    let snapshotHash: string;
+    let programs: ReturnType<typeof collectLookPrograms>;
     let usesPrograms = false;
     // Programs this look draws nothing for before any renderer runs.
     const unrendered: ProgramNotDrawn[] = [];
     try {
       const preparedSnapshot = scene.live?.snapshot;
-      const snapshot =
+      snapshot =
         preparedSnapshot &&
         snapshotRoots.length === preparedSnapshot.rootIds.length &&
         snapshotRoots.every(
           (id, index) => id === preparedSnapshot.rootIds[index],
         )
           ? preparedSnapshot
-          : encodeNativeSceneSnapshot(graph, snapshotRoots);
-      const programs = collectLookPrograms(snapshot, scene.programs);
+          : measureDevWork('agent.look.encode-snapshot', () =>
+              encodeNativeSceneSnapshot(graph, snapshotRoots),
+            );
+      programs = measureDevWork('agent.look.program-resources', () =>
+        collectLookPrograms(snapshot, scene.programs),
+      );
       if (programs.omittedIds.length > 0)
         diagnostics.add(`programs-omitted:${programs.omittedIds.length}`);
       for (const id of programs.undefinedIds)
@@ -392,20 +412,9 @@ async function captureLookScene(
         unrendered.push(programNotDrawn(id, TOO_MANY_PROGRAMS_REASON));
       usesPrograms =
         programs.programs.length > 0 || programs.omittedIds.length > 0;
-      materialization = {
-        snapshot,
-        resources: createNativeSceneResourceBundle({
-          schemaVersion: 2,
-          fonts: fontResources,
-          images,
-          tokenSets: [],
-          themes: [],
-          themeGroups: [],
-          activeThemes: [],
-          programs: programs.programs,
-        }),
-        snapshotHash: hashNativeSceneSnapshot(snapshot),
-      };
+      snapshotHash = measureDevWork('agent.look.hash-snapshot', () =>
+        hashNativeSceneSnapshot(snapshot),
+      );
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       return failure(
@@ -419,8 +428,7 @@ async function captureLookScene(
       | SceneRasterizerResultV1
       | { ok: true; artifact: LocalLookCapture };
     try {
-      const rasterRequest: SceneRasterizerRequestV1 = {
-        materialization,
+      const rasterRequest: Omit<SceneRasterizerRequestV1, 'materialization'> = {
         ...(deps.observer ? { onPhase: deps.observer } : {}),
         // Only the requested roots are drawn; component sources ride along in the snapshot.
         selection: { rootIds: selectedRoots },
@@ -451,13 +459,24 @@ async function captureLookScene(
         canvas?.document.id === request.documentId &&
         missingImages.length === 0 &&
         fonts.missing.length === 0 &&
+        fonts.faces.length <= NATIVE_SCENE_RESOURCE_LIMITS.maxFonts &&
+        fontBytes <= CANDIDATE_RENDER_LIMITS.maxInputResourceBytes &&
+        fonts.faces.every((font) => font.bytes.byteLength <= NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes) &&
         (request.images ?? []).every((image) => isStoredImageKey(image.key))
           ? (scene.live?.source ?? liveSource(selectedRoots))
           : undefined;
       // A miss renders this scene in isolation: a prepared live snapshot is already certified.
       const live = expected
         ? await captureLiveLook(
-            rasterRequest,
+            {
+              ...rasterRequest,
+              materialization: {
+                snapshot,
+                snapshotHash,
+                // Live capture uses the open renderer's resident fonts and images.
+                resources: lookResourceBundle([], [], []),
+              },
+            },
             expected,
             canvas!,
             deps.pngComposer,
@@ -465,9 +484,25 @@ async function captureLookScene(
           )
         : null;
       tracePhase(live ? 'capture-live' : 'capture-isolated');
-      rendered = live
-        ? { ok: true, artifact: live }
-        : await deps.rasterizer.rasterize(rasterRequest);
+      if (live) {
+        rendered = { ok: true, artifact: live };
+      } else {
+        deps.signal?.throwIfAborted();
+        work.start('snapshot', 'async', { itemCount: nodeIds.length });
+        let resources;
+        try {
+          resources = await prepareLookResourceBundle(fonts.faces, images, programs.programs, deps.signal);
+        } catch (error) {
+          deps.signal?.throwIfAborted();
+          const detail = error instanceof Error ? error.message : String(error);
+          return failure(LIMIT_MESSAGE.test(detail) ? 'too-large' : 'render-failed', detail);
+        }
+        work.end();
+        rendered = await deps.rasterizer.rasterize({
+          ...rasterRequest,
+          materialization: { snapshot, snapshotHash, resources },
+        });
+      }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       return failure(
@@ -681,23 +716,6 @@ function solidRgba(hex: string): number {
   return (Number.parseInt(hex.slice(1), 16) * 256 + 0xff) >>> 0;
 }
 
-function fontResource(face: LocalEditorFontFace) {
-  return {
-    id: `font:${JSON.stringify([face.family, face.weight, face.italic, face.subsetTag ?? null])}`,
-    family: face.family,
-    weight: face.weight,
-    style: face.italic ? ('italic' as const) : ('normal' as const),
-    bytes:
-      face.resourceBytes ??
-      createCanonicalByteArray(
-        face.bytes,
-        NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-      ),
-    ...(face.subsetTag === undefined ? {} : { subsetTag: face.subsetTag }),
-    ...(face.isFallback ? { isFallback: true } : {}),
-  };
-}
-
 function fallbackFor(
   requested: { family: string; weight: number; italic: boolean },
   faces: readonly LocalEditorFontFace[],
@@ -715,6 +733,7 @@ function fallbackFor(
 }
 
 type ImageMime = NativeSceneImageResourceV1['mimeType'];
+
 
 function sniffImageMime(bytes: Uint8Array): ImageMime | null {
   if (
@@ -743,11 +762,12 @@ export async function collectLookImages(
   read: LocalLookDeps['images'],
   budget: { count: number; bytes: number },
   observer?: LocalAgentEditorWorkObserver,
+  signal?: AbortSignal,
 ): Promise<{
-  images: Omit<NativeSceneImageResourceV1, 'contentHash'>[];
+  images: LookImageSource[];
   missingImages: string[];
 }> {
-  const images: Omit<NativeSceneImageResourceV1, 'contentHash'>[] = [];
+  const images: LookImageSource[] = [];
   const missingImages: string[] = [];
   let bytesLeft = budget.bytes;
   const keys = sceneImageKeys(graph);
@@ -769,6 +789,7 @@ export async function collectLookImages(
   });
   let itemIndex = 0;
   for (const key of keys) {
+    signal?.throwIfAborted();
     emit({
       stage: 'images',
       state: 'progress',
@@ -782,6 +803,7 @@ export async function collectLookImages(
     try {
       bytes = await read(key);
     } catch {
+      signal?.throwIfAborted();
       bytes = undefined;
     }
     slowestItemMs = Math.max(slowestItemMs, performance.now() - itemStartedAt);
@@ -803,10 +825,8 @@ export async function collectLookImages(
         mimeType,
         width,
         height,
-        bytes: createCanonicalByteArray(
-          bytes,
-          NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-        ),
+        // Own an independent copy across the remaining asynchronous reads.
+        bytes: new Uint8Array(bytes),
       });
       bytesLeft -= bytes.byteLength;
     } catch {

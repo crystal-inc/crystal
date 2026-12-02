@@ -13,6 +13,7 @@ import {
   deepFreeze,
   hashCanonicalJsonValue,
   isCanonicalByteArray,
+  sha256Async,
 } from '@repo/shared';
 import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
 import { validateToken } from './nativeSceneTokenValidation';
@@ -493,6 +494,23 @@ const binaryEntryHashes = new WeakMap<
     readonly hash: string;
   }
 >();
+
+/** Prepare a codec-owned binary entry's canonical digest without hashing on the caller's thread. */
+export async function prepareNativeSceneBinaryResourceHash(
+  kind: 'font' | 'image',
+  entry:
+    | Omit<NativeSceneFontResourceV1, 'contentHash'>
+    | Omit<NativeSceneImageResourceV1, 'contentHash'>,
+): Promise<void> {
+  const payload = normalizedResourcePayload(kind, entry as Record<string, unknown>);
+  const { bytes, ...metadataPayload } = payload;
+  if (!Array.isArray(bytes) || !isCanonicalByteArray(bytes) || !globalThis.crypto?.subtle) return;
+  const metadata = canonicalJsonStringify({ kind, payload: metadataPayload });
+  if (binaryEntryHashes.get(bytes)?.metadata === metadata) return;
+  const text = canonicalJsonStringify({ kind, payload });
+  const hash = `sha256:${await sha256Async(new TextEncoder().encode(text))}`;
+  binaryEntryHashes.set(bytes, { metadata, hash });
+}
 
 function computeNativeSceneResourceEntryHash(
   kind: NativeSceneResourceEntryKind,

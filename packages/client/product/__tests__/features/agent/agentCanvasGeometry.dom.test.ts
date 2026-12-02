@@ -3,6 +3,11 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  beginInteractionOps,
+  drainInteractionOps,
+  setInteractionCostRecording,
+} from '@repo/renderer/interactions/interactionCost';
 import { captureScenePresentation } from '@/features/agent/ui/scene-presentation/captureScenePresentation';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import {
@@ -125,9 +130,13 @@ it('captures resolved cross-page variant geometry even after the source changes 
   );
   const observed = createAgentCanvasGeometrySource(view.session);
   let updates = 0;
-  const off = observed.subscribe(() => {
+  let deferCanonical = false;
+  const off = observed.subscribeInvalidation((origin, beginRead) => {
     updates++;
-    observed.read('instance');
+    if (origin !== 'canonical' || !deferCanonical) {
+      beginRead();
+      observed.read('instance');
+    }
   });
   expect(observed.read('instance')).toEqual(live);
   local
@@ -136,6 +145,12 @@ it('captures resolved cross-page variant geometry even after the source changes 
   expect(updates).toBe(1);
   page.sceneGraph.updateComponent(extra.id, 'transform', { y: 16 });
   expect(updates).toBe(2);
+  deferCanonical = true;
+  page.sceneGraph.updateComponent(extra.id, 'transform', { y: 17 });
+  local
+    .forOwner(Symbol('second drag'))
+    .overrideNode(extra.id, { transform: { x: 25 } });
+  expect(updates).toBe(4);
   off();
   detach();
   sources.sceneGraph.updateComponent('variant', 'transform', {
@@ -426,21 +441,46 @@ it('invalidates related local and committed transforms and retains broad invalid
   );
   const geometry = createAgentCanvasGeometrySource(view.session);
   let notifications = 0;
-  let quad = geometry.read(targets[0]!.id);
+  let deferCanonical = false;
+  let quad: ReturnType<typeof geometry.read> = null;
   const render = () => {
     notifications++;
     for (const target of targets) geometry.read(target.id);
     quad = geometry.read(targets[0]!.id);
   };
-  const off = geometry.subscribe(render);
+  const off = geometry.subscribeInvalidation((origin, beginRead) => {
+    if (origin !== 'canonical' || !deferCanonical) {
+      beginRead();
+      render();
+    }
+  });
   try {
+    setInteractionCostRecording(true);
+    beginInteractionOps();
     render();
+    expect(drainInteractionOps().effectiveSceneGraph).toBe(1);
+    setInteractionCostRecording(false);
     for (let x = 1; x <= 16; x++)
       drag.overrideNode(dragged.id, { transform: { x } });
     expect(notifications).toBe(1);
     drag.overrideNode(first.id, { transform: { x: 82 } });
     expect(notifications).toBe(2);
     expect(quad).toEqual(readAgentCanvasGeometry(view.session, targets[0]!.id));
+    deferCanonical = true;
+    graph.updateComponent(first.id, 'transform', { y: 17 });
+    const beforeDrag = quad;
+    drag.overrideNode(first.id, { transform: { x: 98 } });
+    expect(quad).not.toEqual(beforeDrag);
+    expect(quad).toEqual(readAgentCanvasGeometry(view.session, targets[0]!.id));
+
+    graph.moveNode(targets[0]!.id, second.id, 0);
+    const beforeNewParentMove = quad;
+    drag.overrideNode(second.id, { transform: { y: 170 } });
+    expect(quad).not.toEqual(beforeNewParentMove);
+    expect(quad).toEqual(readAgentCanvasGeometry(view.session, targets[0]!.id));
+    deferCanonical = false;
+    graph.moveNode(targets[0]!.id, first.id, 0);
+
     drag.reparent(targets[0]!.id, second.id);
     const beforeSecondMove = quad;
     drag.overrideNode(second.id, { transform: { y: 300 } });
@@ -467,11 +507,73 @@ it('invalidates related local and committed transforms and retains broad invalid
     geometry.read('missing-target');
     graph.updateComponent(dragged.id, 'transform', { x: 73 });
     expect(notifications).toBe(n + 3);
+    const beforeDetach = quad;
+    detach();
+    expect(quad).not.toEqual(beforeDetach);
+    expect(quad).toEqual(readAgentCanvasGeometry(view.session, targets[0]!.id));
   } finally {
+    setInteractionCostRecording(false);
     off();
     const afterUnsubscribe = notifications;
     drag.overrideNode(first.id, { transform: { y: 10 } });
     expect(notifications).toBe(afterUnsubscribe);
+    detach();
+    view.close();
+    await doc.destroy();
+  }
+});
+
+it('keeps synchronous geometry refreshes scoped after a canonical change', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'synchronous-overlay-geometry',
+  });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  const target = createNode('frame');
+  const unrelated = createNode('rect');
+  graph.batchUpdate(() => {
+    graph.addNode(target);
+    graph.addNode(unrelated);
+  });
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'import',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'import' },
+    },
+    () => true,
+  );
+  const local = new LocalScene(graph);
+  const drag = local.forOwner(Symbol('pointer drag'));
+  const detach = view.session.attachRenderer(
+    {
+      id: 'import',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+    },
+    local,
+  );
+  const geometry = createAgentCanvasGeometrySource(view.session);
+  let quad = geometry.read(target.id);
+  let refreshes = 0;
+  const off = geometry.subscribe(() => {
+    refreshes++;
+    quad = geometry.read(target.id);
+  });
+  try {
+    graph.updateComponent(target.id, 'transform', { x: 20 });
+    expect(quad?.[0].x).toBe(20);
+    drag.overrideNode(unrelated.id, { transform: { x: 10 } });
+    expect(refreshes).toBe(1);
+    drag.overrideNode(target.id, { transform: { x: 30 } });
+    expect(refreshes).toBe(2);
+    expect(quad?.[0].x).toBe(30);
+  } finally {
+    off();
     detach();
     view.close();
     await doc.destroy();

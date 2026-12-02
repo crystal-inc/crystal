@@ -2,6 +2,7 @@ import * as hb from 'harfbuzzjs';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import {
+  buildCanonicalByteArray,
   createCacheScope,
   createCanonicalByteArray,
   sha256Async,
@@ -10,6 +11,10 @@ import { loadHarfBuzz } from './loader';
 import { isCodepointCoveredByFont } from './coverageCheck';
 import { parseCssUnicodeRange } from './unicodeRange';
 import { calculateActiveFontCap } from './calculateActiveFontCap';
+
+type DriveResourceBytes = (
+  steps: Generator<void, readonly number[], void>,
+) => Promise<readonly number[]>;
 
 /**
  * Shared registration of a font binary across two engines:
@@ -51,6 +56,7 @@ export interface RegisteredFont {
   buffer: ArrayBuffer; // kept for re-registration on harfbuzzjs reload
   /** Codec-owned immutable bytes of this registration, shared by render requests. */
   readonly resourceBytes: readonly number[];
+  prepareResourceBytes(drive: DriveResourceBytes): Promise<readonly number[]>;
   /**
    * Stable identifier for the Unicode subset this binary covers (e.g.
    * `'latin'`, `'latin-ext'`, `'cyrillic'`). When omitted the entry is
@@ -342,19 +348,20 @@ const arrayBufferByteLength = Object.getOwnPropertyDescriptor(
  * Replacement/eviction/clear release registry ownership; consumers may retain
  * the old leaf. No mutable buffer escapes, and conversion releases its raw copy.
  */
-function resourceByteReader(
-  input: Uint8Array | undefined,
-): () => readonly number[] {
+function resourceByteReader(input: Uint8Array | undefined) {
   let value: readonly number[] | undefined;
-  return () => {
-    if (value === undefined) {
-      value = createCanonicalByteArray(
-        input!,
-        NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-      );
-      input = undefined;
-    }
+  const remember = (bytes: readonly number[]) => {
+    value ??= bytes;
+    input = undefined;
     return value;
+  };
+  return {
+    read: () => value ?? remember(createCanonicalByteArray(
+      input!, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+    )),
+    prepare: async (drive: DriveResourceBytes) => value ?? remember(await drive(
+      buildCanonicalByteArray(input!, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes),
+    )),
   };
 }
 
@@ -478,7 +485,7 @@ export async function registerFont(
     const unicodeRanges = unicodeRange
       ? parseCssUnicodeRange(unicodeRange)
       : undefined;
-    const readResourceBytes = resourceByteReader(admitted);
+    const resourceBytes = resourceByteReader(admitted);
     const entry: RegisteredFont = {
       family,
       weight,
@@ -489,8 +496,9 @@ export async function registerFont(
       fontFace,
       buffer: registrationBuffer,
       get resourceBytes() {
-        return readResourceBytes();
+        return resourceBytes.read();
       },
+      prepareResourceBytes: resourceBytes.prepare,
       subsetTag,
       unicodeRanges,
       defaultAxes: options.axes,

@@ -85,14 +85,13 @@ const arrayJoin = Array.prototype.join;
 const arrayFrom = Array.from;
 const canonicalByteArrays = new WeakMap<
   object,
-  { readonly byteLength: number; text?: string }
+  { readonly byteLength: number; readonly binary?: Uint8Array; text?: string }
 >();
 
-/** Copies binary input into an immutable JSON value. Canonical traversals may share this owned leaf. */
-export function createCanonicalByteArray(
+function ownCanonicalBytes(
   input: Uint8Array,
   maxByteLength: number,
-): readonly number[] {
+): Uint8Array {
   if (typedArrayTag.call(input) !== 'Uint8Array')
     throw new Error('Canonical bytes require a Uint8Array');
   if (!Number.isSafeInteger(maxByteLength) || maxByteLength < 0)
@@ -104,6 +103,16 @@ export function createCanonicalByteArray(
   arrayBufferByteLength.call(typedArrayBuffer.call(input)); // reject shared memory
   const owned = new Uint8Array(length);
   typedArraySet.call(owned, input);
+  return owned;
+}
+
+/** Copies binary input into an immutable JSON value. Canonical traversals may share this owned leaf. */
+export function createCanonicalByteArray(
+  input: Uint8Array,
+  maxByteLength: number,
+): readonly number[] {
+  const owned = ownCanonicalBytes(input, maxByteLength);
+  const length: number = typedArrayLength.call(owned);
   const shape: { length: number } = Object.create(null);
   shape.length = length;
   // Array.from uses CreateDataProperty, so inherited numeric setters cannot create holes.
@@ -116,6 +125,45 @@ export function createCanonicalByteArray(
   Object.freeze(bytes);
   canonicalByteArrays.set(bytes, { byteLength });
   return bytes;
+}
+
+/**
+ * Build the same immutable leaf for a caller that can yield between groups of bytes.
+ * WebKit seals indexed data properties one by one when freezing a dense array.
+ * Define them already immutable, and only publish the leaf once it is sealed.
+ */
+export function* buildCanonicalByteArray(
+  input: Uint8Array,
+  maxByteLength: number,
+): Generator<void, readonly number[], void> {
+  const owned = ownCanonicalBytes(input, maxByteLength);
+  const length: number = typedArrayLength.call(owned);
+  const bytes: number[] = [];
+  const descriptor = { value: 0, writable: false, configurable: false, enumerable: true };
+  let text = '[';
+  let byteLength = 1;
+  for (let start = 0; start < length; start += 1024) {
+    let chunk = '';
+    const end = Math.min(start + 1024, length);
+    for (let index = start; index < end; index++) {
+      const byte = owned[index]!;
+      descriptor.value = byte;
+      Object.defineProperty(bytes, index, descriptor);
+      chunk += index === 0 ? String(byte) : `,${byte}`;
+    }
+    text += chunk;
+    byteLength += chunk.length;
+    if (end < length) yield;
+  }
+  Object.defineProperty(bytes, 'length', { writable: false });
+  Object.preventExtensions(bytes);
+  canonicalByteArrays.set(bytes, { byteLength: byteLength + 1, binary: owned, text: `${text}]` });
+  return bytes;
+}
+
+/** Copy without walking the indexed JSON properties when the codec still owns the binary. */
+export function copyCanonicalBytes(bytes: readonly number[]): Uint8Array {
+  return new Uint8Array(canonicalByteArrays.get(bytes)?.binary ?? bytes);
 }
 
 /** Only values minted by the codec carry this proof, never arbitrary frozen arrays. */

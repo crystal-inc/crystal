@@ -1,5 +1,6 @@
 import {
   resolveSceneTarget,
+  type LocalScene,
   type ResolveSceneTargetInput,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -9,24 +10,41 @@ import type { CanvasActivityQuad } from '../application/agentCanvasActivity';
 import { effectiveSceneGraph } from '@repo/renderer/rendering/helpers/effectiveSceneGraph';
 import { resolvedTargetWorldCorners } from '@repo/renderer/selection/resolvedSelectionGeometry';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import type { EffectiveSceneChangeListener } from '@/features/editor/core/engine/currentLocalScene';
 
 export type CanvasQuad = CanvasActivityQuad;
 export type ReadAgentCanvasGeometry = (id: string) => CanvasQuad | null;
+export type AgentCanvasGeometryChange =
+  Parameters<EffectiveSceneChangeListener>[1];
+/** Begin a fresh dependency collection immediately before reading current geometry. */
+export type AgentCanvasGeometryListener = (
+  origin: AgentCanvasGeometryChange,
+  beginRead: () => void,
+) => void;
 
 /** Reads the same effective affine boxes as selection chrome; no scene writes. */
 export function readAgentCanvasGeometry(
   session: CanvasSession,
   id: string,
-  observe?: (graph: SceneGraphLike, id: string) => void,
 ): CanvasQuad | null {
   const graph = session.binding.state.scene.getState().graph;
   if (!graph || session.signal.aborted) return null;
   const local = session.getLocalScene();
-  const effective = local ? effectiveSceneGraph(graph, local) : graph;
-  observe?.(effective, id);
+  return readLiveTargetCorners(
+    session,
+    local ? effectiveSceneGraph(graph, local) : graph,
+    id,
+  );
+}
+
+function readLiveTargetCorners(
+  session: CanvasSession,
+  graph: SceneGraphLike,
+  id: string,
+): CanvasQuad | null {
   return visibleTargetCorners({
     pageId: session.binding.getPage().id,
-    graph: effective,
+    graph,
     components: session.state.getComponentIndex(),
     target: { kind: 'node', nodeId: id },
   });
@@ -127,7 +145,20 @@ export function captureAgentCanvasGeometry(
 export function createAgentCanvasGeometrySource(session: CanvasSession) {
   const lifetime = createCacheScope();
   const dependencies = lifetime.set<string>();
+  // One live adapter for this mounted view. Its reads follow both sources;
+  // only a graph or renderer rebind invalidates its identity.
+  const projection = lifetime.slot<{
+    graph: SceneGraphLike;
+    local: LocalScene;
+    effective: SceneGraphLike;
+  } | null>(null);
   let needsAllChanges = false;
+  let invalidationPending = false;
+  const beginRead = () => {
+    dependencies.clear();
+    needsAllChanges = false;
+    invalidationPending = false;
+  };
   const observe = (graph: SceneGraphLike, target: string) => {
     if (lifetime.disposed) return;
     let id: string | null = target;
@@ -138,30 +169,59 @@ export function createAgentCanvasGeometrySource(session: CanvasSession) {
       id = node?.parentId ?? null;
     }
   };
-  return {
-    read: (id: string) => readAgentCanvasGeometry(session, id, observe),
-    subscribe(listener: () => void) {
-      const off = session.subscribeEffectiveScene((dirty, origin, batch) => {
-        // A committed transform affects world geometry only for that node and its descendants.
-        // Keep structural, appearance and unknown canonical batches broad.
-        if ((origin === 'local' || batch?.transformOnly) && dirty && !needsAllChanges) {
-          let relevant = false;
-          for (const id of dirty) {
-            if (dependencies.has(id)) {
-              relevant = true;
-              break;
-            }
+  const subscribeInvalidation = (listener: AgentCanvasGeometryListener) => {
+    const off = session.subscribeEffectiveScene((dirty, origin, batch) => {
+      if (origin === 'rebind') projection.current = null;
+      // A committed transform affects world geometry only for that node and its descendants.
+      // A pending refresh may have changed the parent chains needed by local reads.
+      if (
+        !invalidationPending &&
+        !needsAllChanges &&
+        dirty &&
+        (origin === 'local' || batch?.transformOnly)
+      ) {
+        let relevant = false;
+        for (const id of dirty) {
+          if (dependencies.has(id)) {
+            relevant = true;
+            break;
           }
-          if (!relevant) return;
         }
-        dependencies.clear();
-        needsAllChanges = false;
-        listener();
-      });
-      return () => {
-        off();
-        lifetime.dispose();
-      };
+        if (!relevant) return;
+      }
+      invalidationPending = true;
+      listener(origin, beginRead);
+    });
+    return () => {
+      off();
+      lifetime.dispose();
+    };
+  };
+  return {
+    read(id: string) {
+      if (lifetime.disposed) return readAgentCanvasGeometry(session, id);
+      const graph = session.binding.state.scene.getState().graph;
+      if (!graph || session.signal.aborted) return null;
+      const local = session.getLocalScene();
+      let effective: SceneGraphLike = graph;
+      if (local) {
+        const previous = projection.current;
+        if (previous?.graph === graph && previous.local === local) {
+          effective = previous.effective;
+        } else {
+          effective = effectiveSceneGraph(graph, local);
+          projection.current = { graph, local, effective };
+        }
+      }
+      observe(effective, id);
+      return readLiveTargetCorners(session, effective, id);
     },
+    subscribe(refresh: () => void) {
+      return subscribeInvalidation((_origin, beginRead) => {
+        beginRead();
+        refresh();
+      });
+    },
+    subscribeInvalidation,
   };
 }

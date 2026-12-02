@@ -99,7 +99,7 @@ export function AgentCanvasOverlay() {
         },
         subscribeCanonical: (listener) =>
           subscribeWorkspaceCanonicalActivity(session.document, listener),
-        subscribeGeometry: geometry.subscribe,
+        subscribeGeometry: geometry.subscribeInvalidation,
       });
       let disposed = false;
       const dispose = () => {

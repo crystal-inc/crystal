@@ -14,6 +14,7 @@ import { observeWorkspaceActions } from '@/features/editor/core/workspace/worksp
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { measureLocalGeometry, measureRevisionGeometry } from '@/features/agent/local/editor-requests/measureLocalGeometry';
 import { LOCAL_LOOK_MAX_NODES, renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
+import { handleLocalAgentEditorRequest } from '@/features/agent/local/editor-requests/handleLocalAgentEditorRequest';
 import {
   fakeRasterizer,
   fixedGlyphProvider,
@@ -162,6 +163,80 @@ it('uses the settled canvas export for the exact requested document and page', a
     );
     expect(f.rasterize).not.toHaveBeenCalled();
   } finally {
+    await f.close();
+  }
+});
+
+it('measures and renders the helper snapshot while the open canvas is partially updated', async () => {
+  const f = await fixture();
+  try {
+    const revision = f.doc.getRevision();
+    f.graph.updateComponent('root', 'transform', { x: 40 });
+    const canvas = vi.fn(() => f.view.session);
+    const { rasterizer, rasterize } = fakeRasterizer();
+    const deps = {
+      findDocument: () => f.doc,
+      provider: () => fixedGlyphProvider,
+      canvas,
+      rasterizer: () => rasterizer,
+      fonts: noFonts,
+    };
+    const { documentId, rootIds, crystal } = f.request;
+    const signal = new AbortController().signal;
+    const options = { requestSnapshotOnly: true } as const;
+    const measured = await handleLocalAgentEditorRequest(
+      { op: 'geometry', documentId, rootIds, crystal, revision },
+      signal, deps, undefined, options,
+    );
+    if (measured.op !== 'geometry') throw new Error('Expected geometry');
+    expect(new Map(measured.boxes).get('root')).toMatchObject({ x: 0 });
+    const look = await handleLocalAgentEditorRequest(
+      { ...f.request, revision }, signal, deps, undefined, options,
+    );
+    expect(look).toMatchObject({ op: 'render', ok: true, bounds: { x: 0 } });
+    expect(f.graph.getNode('root')?.components.transform.x).toBe(40);
+    expect(canvas).not.toHaveBeenCalled();
+    expect(f.exportSelection).not.toHaveBeenCalled();
+    expect(rasterize).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
+
+it('waits for a referenced image only when the helper snapshot did not supply its bytes and storage has not received them', async () => {
+  const f = await fixture();
+  let release!: () => void;
+  const pendingAssets = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    const key = computeImageHash(TWO_BY_TWO_PNG);
+    const load = vi.spyOn(f.doc, 'loadImage')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(TWO_BY_TWO_PNG);
+    const { rasterizer, rasterize } = fakeRasterizer();
+    const render = handleLocalAgentEditorRequest({
+      ...f.request,
+      revision: f.doc.getRevision(),
+      crystal: `<Crystal><Page id="${f.request.pageId}">
+        <Image id="root" x={0} y={0} w={2} h={2} src="${key}" />
+      </Page></Crystal>`,
+    }, new AbortController().signal, {
+      findDocument: () => f.doc,
+      provider: () => fixedGlyphProvider,
+      rasterizer: () => rasterizer,
+      fonts: noFonts,
+    }, undefined, { requestSnapshotOnly: true, pendingAssets });
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+    expect(rasterize).not.toHaveBeenCalled();
+    release();
+    await expect(render).resolves.toMatchObject({ op: 'render', ok: true, missingImages: [] });
+    expect(load).toHaveBeenNthCalledWith(2, key);
+    expect(rasterize).toHaveBeenCalledWith(
+      expect.objectContaining({ materialization: expect.objectContaining({
+        resources: expect.objectContaining({ images: [expect.objectContaining({ id: key })] }),
+      }) }),
+    );
+  } finally {
+    release();
     await f.close();
   }
 });

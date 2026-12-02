@@ -186,7 +186,13 @@ export function createLocalAgentDocuments(
             }
           }
           const pending = entry.detach?.pendingUpdates();
-          if (pending) {
+          // A revisioned geometry or render request already carries the helper's
+          // design snapshot. If the editor is mid-write, answer from that snapshot
+          // without reading a partially integrated canvas.
+          const requestSnapshotOnly = pending !== undefined &&
+            (request.op === 'geometry' || request.op === 'render') &&
+            request.revision !== undefined;
+          if (pending && !requestSnapshotOnly) {
             await pending;
             lifetime.throwIfAborted();
           }
@@ -195,7 +201,10 @@ export function createLocalAgentDocuments(
             return current?.host === host && hasEditor(current)
               ? current.doc
               : undefined;
-          })(request, lifetime, observe);
+          })(request, lifetime, observe, requestSnapshotOnly ? {
+            requestSnapshotOnly,
+            ...(request.op === 'render' ? { pendingAssets: pending } : {}),
+          } : undefined);
         }),
       });
     entry.releaseRequests = () => {
