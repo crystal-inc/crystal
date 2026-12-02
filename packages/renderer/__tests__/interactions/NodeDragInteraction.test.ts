@@ -638,7 +638,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(graph.getChildIds('al')).toEqual(next);
   });
 
-  it('uses the parent reorder when the grip crosses a neighboring frame', async () => {
+  it('uses the parent reorder over a neighboring frame even with the primary modifier', async () => {
     const { drag, graph, context, canvasRect } = setup({
       autoLayout: true,
       select: ['c1'],
@@ -655,10 +655,36 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       1,
     );
     press(drag, 'c1', 90, 50);
-    drag.onPointerMove(pmove(135, 50), { x: 135, y: 50 }, canvasRect);
+    drag.onPointerMove(
+      pmove(135, 50, { metaKey: true, ctrlKey: true }),
+      { x: 135, y: 50 },
+      canvasRect,
+    );
     expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
     await drag.onPointerUp(pup());
     expect(graph.getChildIds('al')).toEqual(['card', 'c1', 'c3']);
+  });
+
+  it('lets a card leave for the canvas over a protruding sibling frame', async () => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 420, width: 100, height: 100 },
+          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+        }),
+        id: 'outside',
+      },
+      'al',
+    );
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(pmove(450, 50), { x: 450, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    await drag.onPointerUp(pup());
+    expect(graph.getNode('c1')?.parentId).toBeNull();
   });
 
   it('shows a blue slot for an unchanged order and clears it on cancellation', async () => {
@@ -813,10 +839,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     expect(graph.getNode('c2')!.components.transform.y).toBeCloseTo(0);
   });
 
-  it('clears the old slot on target change and publishes the new empty-frame slot after dwell', async () => {
+  it('shows only an arrow for a different Auto Layout and delays destination reflow until release', async () => {
     vi.useFakeTimers();
     try {
-      const { drag, graph, context, canvasRect } = setup({
+      const { drag, graph, context, localScene, presence, canvasRect } = setup({
         autoLayout: true,
         select: ['c1'],
       });
@@ -832,26 +858,123 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         }),
         id: 'destination',
       });
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 10, y: 10, width: 100, height: 100 },
+          }),
+          id: 'destination-child',
+        },
+        'destination',
+      );
       press(drag, 'c1', 50, 50);
       drag.onPointerMove(pmove(70, 50), { x: 70, y: 50 }, canvasRect);
       expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
-      drag.onPointerMove(pmove(600, 50), { x: 600, y: 50 }, canvasRect);
-      expect(readAutoLayoutInsertion(context)).toBeNull();
-      vi.advanceTimersByTime(50);
+      drag.onPointerMove(pmove(530, 50), { x: 530, y: 50 }, canvasRect);
       const marker = readAutoLayoutInsertion(context)!;
       expect(marker).toMatchObject({
         parentId: 'destination',
         flowSlot: 0,
         structuralIndex: 0,
+        presentation: 'arrow',
       });
+      expect(
+        collectAutoLayoutCanvasChrome({ context, pointer: null }).marks.map(
+          ({ kind }) => kind,
+        ),
+      ).toEqual(['insertion-slot', 'insertion-slot', 'insertion-slot']);
+      vi.advanceTimersByTime(50);
+      expect(localScene.getEffectiveChildIds('destination')).toEqual([
+        'destination-child',
+      ]);
+      expect(presence.current?.overrides.has('destination-child')).toBe(false);
+      expect(graph.getNode('c1')?.parentId).toBe('al');
       await drag.onPointerUp(pup());
       expect(graph.getChildIds('destination')[marker.structuralIndex]).toBe(
         'c1',
       );
+      materializeSceneGeometry(graph, ['destination']);
+      expect(graph.getNode('c1')?.components.transform.x).toBe(10);
+      expect(graph.getNode('destination-child')?.components.transform.x).toBe(120);
       expect(readAutoLayoutInsertion(context)).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    { width: 180, force: false, parentId: 'nested' },
+    { width: 75, force: false, parentId: null },
+    { width: 75, force: true, parentId: 'nested' },
+  ])('uses the nested destination and fit rule (width=$width, modifier=$force)', async ({
+    width, force, parentId,
+  }) => {
+    const { drag, graph, context, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 500, width: 400, height: 250 },
+      }),
+      id: 'outer',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 370, width, height: 140 },
+          children: {
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            },
+          },
+        }),
+        id: 'nested',
+      },
+      'outer',
+    );
+    // The target extends outside its unclipped wrapper. A rejected nested
+    // frame has no alternate target here.
+    graph.updateComponent('outer', 'children', { clipContent: false });
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(
+      pmove(920, 50, { metaKey: force, ctrlKey: force }),
+      { x: 920, y: 50 },
+      canvasRect,
+    );
+    expect(readAutoLayoutInsertion(context)?.parentId ?? null).toBe(parentId);
+    await drag.onPointerUp(pup());
+    expect(graph.getNode('c1')?.parentId).toBe(parentId);
+  });
+
+  it('clears a destination arrow on return and restores the original reorder preview', async () => {
+    const { drag, graph, context, localScene, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 500, width: 400, height: 250 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      }),
+      id: 'destination',
+    });
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(pmove(550, 50), { x: 550, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)?.presentation).toBe('arrow');
+    drag.onPointerMove(pmove(100, 50), { x: 100, y: 50 }, canvasRect);
+    expect(readAutoLayoutInsertion(context)?.parentId).toBe('al');
+    expect(readAutoLayoutInsertion(context)?.presentation).toBeUndefined();
+    expect(localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c1', 'c3']);
+    await drag.onPointerUp(pcancel());
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
   });
 
   it('walks drop targets once when leaving a reordered parent for root', () => {
@@ -999,7 +1122,7 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     async ({ point, anchors, flowSlot, structuralIndex, markerX }) => {
       vi.useFakeTimers();
       try {
-        const { drag, graph, context, state, selectedIds, canvasRect } = setup({
+        const { drag, graph, context, localScene, selectedIds, canvasRect } = setup({
           autoLayout: true,
           select: [],
         });
@@ -1033,33 +1156,20 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
           id: 'external',
         });
         selectedIds.add('external');
-        const commit = state.commit;
-        const observed = vi.fn(() => {
-          expect(
-            context.localScene.getEffectiveChildEntries('al')[structuralIndex]
-              ?.id,
-          ).toBe('external');
-          return readAutoLayoutInsertion(context);
-        });
-        state.commit = (...args) => {
-          observed();
-          return commit(...args);
-        };
         press(drag, 'external', 520, 50);
         drag.onPointerMove(pmove(point.x, point.y), point, canvasRect);
-        expect(readAutoLayoutInsertion(context)).toBeNull();
+        expect(localScene.getEffectiveParentId('external')).toBeNull();
+        expect(readAutoLayoutInsertion(context)).toMatchObject({
+          parentId: 'al',
+          flowSlot,
+          structuralIndex,
+          presentation: 'arrow',
+          segment: [
+            { x: markerX, y: 0 },
+            { x: markerX, y: 100 },
+          ],
+        });
         await drag.onPointerUp(pup());
-        expect(observed).toHaveReturnedWith(
-          expect.objectContaining({
-            parentId: 'al',
-            flowSlot,
-            structuralIndex,
-            segment: [
-              { x: markerX, y: 0 },
-              { x: markerX, y: 100 },
-            ],
-          }),
-        );
         expect(graph.getChildIds('al')[structuralIndex]).toBe('external');
         if (anchors)
           expect(graph.getChildIds('al')).toEqual([

@@ -22,6 +22,7 @@ import {
   canAcceptChildInGraph,
   hasComponent,
   normalizeTransformForWrite,
+  type BaseNode,
 } from '@repo/engine/nodes';
 import {
   applyPreparedSiblingReparent,
@@ -72,6 +73,7 @@ import {
   chooseAutoLayoutReorderSlot,
   findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
+  type AutoLayoutInsertionPreview,
 } from '../../../render-core/chrome/AutoLayoutInsertionPreview';
 import type { AutoLayoutCanvasInput } from '../../../render-core/chrome/autoLayoutCanvasGeometry';
 import {
@@ -215,6 +217,8 @@ interface DragActive {
   readonly reparentedIds: Set<string>;
   readonly outsideProtection: DragOutsideParentProtection;
   pendingParents: Map<string, string>;
+  /** A different Auto Layout displays this slot before any entry is made. */
+  pendingAutoLayout: AutoLayoutInsertionPreview | null;
   /** Last reorder intent recorded inside an auto-layout parent, if any. */
   reorderIntent: ReorderIntent | null;
   /**
@@ -246,6 +250,12 @@ interface CarriedPlacement {
   /** Those of `all` that currently sit inside a parent. */
   readonly parented: readonly CarriedRoot[];
   accepts(target: NonNullable<ReturnType<SceneGraphLike['getNode']>>, id: string): boolean;
+}
+
+function fitsAutoLayoutDrop(child: BaseNode, parent: BaseNode): boolean {
+  const { width, height } = child.components.transform;
+  const bounds = parent.components.transform;
+  return width <= bounds.width && height <= bounds.height;
 }
 
 class CanvasNodeDrag implements CanvasNodeDragSession {
@@ -383,6 +393,49 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.dropHighlight.set(frameId);
   }
 
+  /** Put the arrivals in the marked slot only once the pointer is released. */
+  private placePendingAutoLayout(
+    active: DragActive,
+    drop: AutoLayoutInsertionPreview,
+  ): boolean {
+    const graph = this.effectiveGraph();
+    const parent = graph.getNode(drop.parentId);
+    if (!parent || !canInsertAutoLayoutChild(graph, parent.id)) return false;
+    const force = active.lastSample?.modifiers.primary === true;
+    const locks = this.context.state.getLocks();
+    const arrivals: BaseNode[] = [];
+    for (const id of active.pendingParents.keys()) {
+      const child = graph.getNode(id);
+      if (
+        !child ||
+        !canAcceptChildInGraph(graph, parent, child) ||
+        locks.isEscapeLocked(this.sourceIdFor(id), parent.id) ||
+        (!force && !fitsAutoLayoutDrop(child, parent))
+      )
+        return false;
+      arrivals.push(child);
+    }
+    if (arrivals.length === 0) return false;
+    const entries = this.context.localScene.getEffectiveChildEntries(parent.id);
+    const next = entries[drop.structuralIndex]?.index ?? null;
+    let previous = entries[drop.structuralIndex - 1]?.index ?? null;
+    this.structureOverlay().batch(() => {
+      for (const child of arrivals) {
+        if (isCurrentFlexFlowChild(child)) {
+          previous = indexBetween(previous, next);
+          this.setRootPreviewParent(child.id, parent.id, previous);
+        } else {
+          this.setRootPreviewParent(child.id, parent.id);
+        }
+      }
+    });
+    active.reorderIntent = {
+      parentId: parent.id,
+      order: this.context.localScene.getEffectiveChildIds(parent.id),
+    };
+    return true;
+  }
+
   get isDragging(): boolean {
     return this.cursor.hasCrossedThreshold;
   }
@@ -481,6 +534,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       // A pending dwell fires on release, so dropping inside a frame still enters it.
       const flushedFrame = this.dwell.flush();
       if (flushedFrame !== null) this.enterPreviewParent(flushedFrame);
+      if (
+        active.pendingAutoLayout &&
+        !this.placePendingAutoLayout(active, active.pendingAutoLayout)
+      )
+        return { kind: 'failed', reason: 'illegal-destination' };
       this.dwell.cancel();
 
       const effectiveGraph = this.effectiveGraph();
@@ -921,6 +979,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (!active) return false;
     publishAutoLayoutInsertion(this.context, null);
     active.lastSample = sample;
+    active.pendingAutoLayout = null;
 
     const { nodeStartWorldX, nodeStartWorldY, cursorStartWorld } = active;
     const carriedId = this.carriedPrimaryId();
@@ -976,7 +1035,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     active.lastTargetX = targetWorldX;
     active.lastTargetY = targetWorldY;
 
-    const sameParent = this.sameParentFlowMove(effectiveGraph, active);
+    const sameParent = this.originalAutoLayoutParent(effectiveGraph, active);
     // Spatial choice is shared; legality and manual Layers locks are per root.
     this.context.state.tryReleaseLocks(active.sourceRootIds, worldPoint);
     const targetParentId = measureDevWork(
@@ -985,14 +1044,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         this.findDropTarget(
           effectiveGraph,
           active.excludeIds,
-          worldPoint,
-          sample.modifiers.primary ? null : sameParent,
+          sample,
+          sameParent,
         ),
       () => this.timingDetails(),
     );
     const targetParent = targetParentId
       ? effectiveGraph.getNode(targetParentId)
       : null;
+    const isDifferentAutoLayout =
+      !!targetParent?.components.children?.flexLayout &&
+      targetParent.id !== sameParent;
+    const requireFit = isDifferentAutoLayout && !sample.modifiers.primary;
     const locks = this.context.state.getLocks();
     const frame = createEffectiveTransformFrame(
       this.context.presence.getLocalPresence(),
@@ -1003,6 +1066,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     };
     active.pendingParents.clear();
     const leaving: string[] = [];
+    let hasFlowArrival = false;
     const carried = this.carriedPlacement(effectiveGraph);
     // A root already at page level has nowhere to leave to, so with no drop
     // target under the pointer only the PARENTED roots are looked at — a drag
@@ -1024,25 +1088,45 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           locks.isEscapeLocked(sourceId, targetParent.id)
         )
           continue;
+        if (isDifferentAutoLayout) {
+          const child = effectiveGraph.getNode(id);
+          if (!child || (requireFit && !fitsAutoLayoutDrop(child, targetParent)))
+            continue;
+          hasFlowArrival ||= isCurrentFlexFlowChild(child);
+        }
         active.pendingParents.set(id, targetParent.id);
       } else if (current !== null && !protectedParent) {
         leaving.push(id);
       }
     }
-    if (leaving.length > 0) {
+    const returning =
+      sameParent !== null &&
+      targetParentId === sameParent &&
+      active.pendingParents.size > 0;
+    if (leaving.length > 0 || returning) {
       this.structureOverlay().batch(() => {
         for (const id of leaving) this.setRootPreviewParent(id, null);
+        if (returning) {
+          for (const id of active.pendingParents.keys())
+            this.setRootPreviewParent(id, sameParent);
+          active.pendingParents.clear();
+        }
       });
     }
 
-    const reorderId = targetParent?.components.children?.flexLayout
-      ? this.carriedRootIds().find((id) => {
-          const child = effectiveGraph.getNode(id);
-          return (
-            child?.parentId === targetParentId && isCurrentFlexFlowChild(child)
-          );
-        })
-      : undefined;
+    const arrival =
+      hasFlowArrival && targetParentId
+        ? chooseAutoLayoutInsertion(this.context, targetParentId, worldPoint)
+        : null;
+    const reorderId =
+      !arrival && targetParent?.components.children?.flexLayout
+        ? this.carriedRootIds().find((id) => {
+            const child = effectiveGraph.getNode(id);
+            return (
+              child?.parentId === targetParentId && isCurrentFlexFlowChild(child)
+            );
+          })
+        : undefined;
     if (reorderId && targetParentId) {
       this.reorderInAutoLayout(
         reorderId,
@@ -1063,8 +1147,21 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.siblingReflow.clear();
     }
 
-    // Entering uses the configured dwell; release flushes any pending entry.
-    if (targetParentId !== null && active.pendingParents.size > 0) {
+    if (arrival) {
+      // Lift a carried node clear of the old parent's clip without moving it
+      // into the target. The target's children remain in their committed slots.
+      this.structureOverlay().batch(() => {
+        for (const id of active.pendingParents.keys()) {
+          if (effectiveGraph.getNode(id)?.parentId)
+            this.setRootPreviewParent(id, null);
+        }
+      });
+      this.dwell.cancel();
+      if (this.context.state.getSelection().dropTargetFrameId !== null)
+        this.dropHighlight.set(null);
+      active.pendingAutoLayout = { ...arrival, presentation: 'arrow' };
+      publishAutoLayoutInsertion(this.context, active.pendingAutoLayout);
+    } else if (targetParentId !== null && active.pendingParents.size > 0) {
       this.dwell.schedule(targetParentId);
     } else {
       this.dwell.cancel();
@@ -1445,17 +1542,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     );
   }
 
-  private sameParentFlowMove(
+  private originalAutoLayoutParent(
     graph: SceneGraphLike,
     active: DragActive,
   ): string | null {
-    if (this.duplicateVisible || active.reparentedIds.size > 0) return null;
-    const node = graph.getNode(active.nodeId);
-    const parentId = node?.parentId;
-    if (!node || !parentId || !isCurrentFlexFlowChild(node)) return null;
+    if (this.duplicateVisible) return null;
+    const parentId = active.originalParents.get(active.nodeId);
+    if (!parentId) return null;
     const layout = graph.getNode(parentId)?.components.children?.flexLayout;
     return layout &&
-      !layout.wrap &&
       active.sourceRootIds.every(
         (id) => active.originalParents.get(id) === parentId,
       )
@@ -1466,10 +1561,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private findDropTarget(
     graph: SceneGraphLike,
     excludeIds: Set<string>,
-    pointer: Point,
-    preferredContainer: string | null,
+    sample: DragSample,
+    reorderContainer: string | null,
   ): string | null {
-    const canPlace = this.carriedRootIds().some((id) => {
+    const roots = this.carriedRootIds();
+    const canPlace = roots.some((id) => {
       const child = graph.getNode(id);
       if (!child) return false;
       return (
@@ -1485,9 +1581,21 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const excluded = copies
       ? { has: (id: string) => excludeIds.has(id) || copies.has(id) }
       : excludeIds;
-    return findCanvasInsertionTarget(this.context, graph, pointer, {
+    return findCanvasInsertionTarget(this.context, graph, sample.pointerWorld, {
       excluded,
-      preferredContainer,
+      reorderContainer,
+      accepts: (target) =>
+        sample.modifiers.primary ||
+        target.id === reorderContainer ||
+        !target.components.children?.flexLayout ||
+        roots.some((id) => {
+          const child = graph.getNode(id);
+          return (
+            child !== undefined &&
+            (child.parentId === target.id ||
+              (canReparentNode(child) && fitsAutoLayoutDrop(child, target)))
+          );
+        }),
       // The gesture's presence overrides its carried roots (all excluded)
       // unless a reorder also previews displaced siblings.
       excludesPresence: this.active?.siblingReflow.size === 0,
@@ -1676,7 +1784,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     });
   }
 
-  private setRootPreviewParent(id: string, parentId: string | null): void {
+  private setRootPreviewParent(
+    id: string,
+    parentId: string | null,
+    index?: string,
+  ): void {
     publishAutoLayoutInsertion(this.context, null);
     // A batched overlay write is not announced until its batch closes.
     this.placementScope.clear();
@@ -1687,11 +1799,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       : (active.originalParents.get(id) ?? null);
     if (parentId === original) {
       // Ghosts own their parent directly; releasing a claim only restores real nodes.
-      if (this.duplicateVisible) this.structureOverlay().reparent(id, parentId);
-      else this.structureOverlay().releaseReparent(id);
+      if (this.duplicateVisible)
+        this.structureOverlay().reparent(id, parentId, index);
+      else {
+        this.structureOverlay().releaseReparent(id);
+        if (index !== undefined) this.structureOverlay().reorder(id, index);
+      }
       active.reparentedIds.delete(id);
     } else {
-      this.structureOverlay().reparent(id, parentId);
+      this.structureOverlay().reparent(id, parentId, index);
       active.reparentedIds.add(id);
     }
     if (parentId !== original)
@@ -1797,6 +1913,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         worldPoint,
       ),
       pendingParents: new Map(),
+      pendingAutoLayout: null,
       reorderIntent: null,
       siblingReflow: new Map(),
       cursorStartWorld: { x: worldPoint.x, y: worldPoint.y },

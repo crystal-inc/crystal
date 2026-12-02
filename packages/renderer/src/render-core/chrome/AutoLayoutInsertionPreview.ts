@@ -52,6 +52,7 @@ export interface AutoLayoutInsertionPreview {
   readonly flowSlot: number;
   readonly structuralIndex: number;
   readonly segment: AutoLayoutCanvasSegment;
+  readonly presentation?: 'arrow';
 }
 
 // Context lifetime bounds this transient channel; gestures own its terminal clear.
@@ -112,8 +113,8 @@ interface CanvasInsertionTargetOptions {
   readonly excluded?: Pick<ReadonlySet<string>, 'has'>;
   readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
   readonly blocked?: (id: string) => boolean;
-  /** A containing frame can hold the gesture before its descendants compete. */
-  readonly preferredContainer?: string | null;
+  /** During a reorder, test this container as a unit and skip its descendants. */
+  readonly reorderContainer?: string | null;
   /**
    * The caller's `excluded` set contains every node its own gesture presence
    * overrides, so those overrides cannot contribute a candidate.
@@ -239,14 +240,16 @@ export function findCanvasInsertionTarget(
         node.components.instance
       )
         continue;
-      if (
-        id === options.preferredContainer &&
-        getParentingConfig(node).acceptsChildren &&
-        !isInertContainer(node) &&
-        nodeClipContainsPoint(node, worldAffine(id), point) &&
-        options.accepts?.(node, graph) !== false
-      )
-        return id;
+      if (id === options.reorderContainer) {
+        if (
+          getParentingConfig(node).acceptsChildren &&
+          !isInertContainer(node) &&
+          nodeClipContainsPoint(node, worldAffine(id), point) &&
+          options.accepts?.(node, graph) !== false
+        )
+          return id;
+        continue;
+      }
       pending.push(node);
       if (
         node.components.children?.clipContent !== true ||
@@ -259,12 +262,8 @@ export function findCanvasInsertionTarget(
     const node = next;
     const id = node.id;
     const { width, height } = node.components.transform;
-    if (
-      !getParentingConfig(node).acceptsChildren ||
-      options.accepts?.(node, graph) === false
-    )
+    if (!getParentingConfig(node).acceptsChildren || isInertContainer(node))
       continue;
-    if (isInertContainer(node)) continue;
     const tolerance =
       options.pointTolerance &&
       !node.components.children?.flexLayout &&
@@ -272,21 +271,27 @@ export function findCanvasInsertionTarget(
         ? options.pointTolerance
         : 0;
     if (tolerance === 0) {
-      if (nodeClipContainsPoint(node, worldAffine(id), point)) return id;
-      continue;
-    }
-    try {
-      const local = mapAffinePoint(invertAffine(worldAffine(id)), point);
       if (
-        local.x >= -tolerance &&
-        local.y >= -tolerance &&
-        local.x <= width + tolerance &&
-        local.y <= height + tolerance
+        nodeClipContainsPoint(node, worldAffine(id), point) &&
+        options.accepts?.(node, graph) !== false
       )
         return id;
+      continue;
+    }
+    let local: Point;
+    try {
+      local = mapAffinePoint(invertAffine(worldAffine(id)), point);
     } catch {
       continue;
     }
+    if (
+      local.x >= -tolerance &&
+      local.y >= -tolerance &&
+      local.x <= width + tolerance &&
+      local.y <= height + tolerance &&
+      options.accepts?.(node, graph) !== false
+    )
+      return id;
   }
   return null;
 }
