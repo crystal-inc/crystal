@@ -3,7 +3,7 @@ import {
   createRuntimeFlexState,
   resolveFlexLayout,
 } from '@repo/engine/layout';
-import { flexAllocationIsKnown } from '../../core/arrivalStaging/ArrivalStaging';
+import { flexAllocationIsKnown, flexFlowParent } from './flexFlow';
 import type { GeometryReadView } from './types';
 
 /**
@@ -23,8 +23,8 @@ export function flexArrivalAllocation(
   const parent = parentId ? read.getNode(parentId) : undefined;
   const flex = parent?.components.children?.flexLayout;
   if (
-    !child || !parent || !flex || !flexAllocationIsKnown(parent, child) ||
-    child.components.layoutChild?.participation === 'absolute'
+    !child || !parent || !flex || flexFlowParent(read, childId) === null ||
+    !flexAllocationIsKnown(parent, child)
   ) return null;
   const cross = flex.direction === 'horizontal' ? 'vertical' : 'horizontal';
   if (child.components.layoutChild?.sizing[cross] !== 'fill') return null;

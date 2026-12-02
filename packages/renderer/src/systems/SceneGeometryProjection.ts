@@ -163,7 +163,7 @@ import {
   StagedGeometryRun,
   type StagedRunHost,
 } from './sceneGeometry/stagedGeometryRun';
-import { flexFlowParent } from '../core/arrivalStaging/ArrivalStaging';
+import { flexFlowParent } from './sceneGeometry/flexFlow';
 import type {
   LandingPreparer,
   StagedGeometryPort,
@@ -514,16 +514,6 @@ interface SettledPage {
   >;
 }
 
-/** A flow child of a Flex container: its place is that container's output, not its input. */
-function placedInFlexFlow(read: GeometryReadView, id: string): boolean {
-  const parentId = read.getParentId(id);
-  if (!parentId || !read.getNode(parentId)?.components.children?.flexLayout)
-    return false;
-  return (
-    read.getNode(id)?.components.layoutChild?.participation !== 'absolute'
-  );
-}
-
 /** Layout of the visible scene omits incoming Flex children until their reveal frame. */
 function visibleFlexRead(
   read: GeometryReadView,
@@ -587,7 +577,8 @@ function openContainerDescent(
       everything ||
       open.has(id) ||
       read.getChildIds(id).length === 0 ||
-      !placedInFlexFlow(read, id),
+      // A flow child's place is its Flex container's output, not its input.
+      flexFlowParent(read, id) === null,
     openResized(base, affectedIds, patches, settled) {
       if (everything) return [];
       const opened: string[] = [];

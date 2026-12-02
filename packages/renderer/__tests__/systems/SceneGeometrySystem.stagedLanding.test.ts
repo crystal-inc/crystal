@@ -611,6 +611,31 @@ describe('a landing in a Flex parent', () => {
     }
   });
 
+  it('reveals a hidden section without re-laying the flow it does not join', () => {
+    const staged = withStaging();
+    try {
+      screen(staged.graph);
+      settle(staged, drain(staged.graph));
+      for (const id of ['screen', 'first']) staged.emitted.add(id);
+      const landing = staged.staging.beginLanding({ pageId: 'page' });
+      landing.claim(['section']);
+      section(staged.graph);
+      staged.graph.updateComponent('section', 'appearance', { visible: false });
+      landing.end();
+      let revealed = false;
+      for (let frame = 0; frame < 100 && !revealed; frame += 1) {
+        const dirty = staged.admit();
+        expect(dirty.revealedFlexParents).toBeUndefined();
+        staged.system.update(dirty);
+        revealed = staged.push().includes('section');
+      }
+      expect(revealed).toBe(true);
+      expect(staged.local.getEffectiveNode('first')?.components.transform.y).toBe(20);
+    } finally {
+      staged.close();
+    }
+  });
+
   it('lays out a staged root when admission falls back to the ordinary systems', () => {
     const staged = withStaging(true);
     try {

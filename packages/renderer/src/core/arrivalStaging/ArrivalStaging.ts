@@ -1,6 +1,10 @@
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import { hasComponent, isAutoFittingContainer } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../types';
+import {
+  flexAllocationIsKnown,
+  flexFlowParent,
+} from '../../systems/sceneGeometry/flexFlow';
 import type {
   ArrivalStagingRead,
   BeginDepartureOptions,
@@ -1266,17 +1270,6 @@ function replacesDrawnContent(dirty: MutableDirty, parentId: string): boolean {
   return touched === undefined || touched.has('instance');
 }
 
-/** A node positioned by its Flex parent, whose layout must agree with the reveal. */
-export function flexFlowParent(graph: StagingGraph, id: string): string | null {
-  const node = graph.getNode(id);
-  const parentId = node?.parentId;
-  return parentId != null &&
-    node?.components.layoutChild?.participation !== 'absolute' &&
-    graph.getNode(parentId)?.components.children?.flexLayout
-    ? parentId
-    : null;
-}
-
 /** The landing's members under its roots, parents first. */
 function subtreeOrder(
   graph: StagingGraph,
@@ -1296,30 +1289,6 @@ function subtreeOrder(
 }
 
 /**
- * Whether a Flex flow child's box is settled by its own content alone, given
- * the cross extent its parent hands it: the parent's cross size is fixed, so
- * no sibling and no content moves it, nothing wraps, nothing aligns to the
- * child's baseline, and the child does not share the main axis by Fill. The
- * staged run takes that cross extent from the parent (`flexArrivalAllocation`);
- * the reveal re-lays the parent alone.
- */
-export function flexAllocationIsKnown(parent: BaseNode, root: BaseNode): boolean {
-  const flex = parent.components.children?.flexLayout;
-  if (!flex) return false;
-  const horizontal = flex.direction === 'horizontal';
-  const transform = root.components.transform;
-  const item = root.components.layoutChild?.sizing;
-  return (
-    !flex.wrap &&
-    !(horizontal && flex.alignment.vertical === 'baseline') &&
-    flex.sizing[horizontal ? 'vertical' : 'horizontal'] === 'fixed' &&
-    (item?.[horizontal ? 'horizontal' : 'vertical'] ?? 'fixed') !== 'fill' &&
-    transform.rotation % 360 === 0 &&
-    !transform.skew
-  );
-}
-
-/**
  * The subtree under a new arrival root, parents first, or `null` when Phase 1
  * cannot stage it: its parent's geometry depends on it in a way the reveal
  * cannot settle alone (a Flex flow child whose allocation is not known
@@ -1336,6 +1305,7 @@ export function stageableSubtree(
   if (root.parentId !== null) {
     const parent = graph.getNode(root.parentId);
     if (parent === undefined) return null;
+    // Not `flexFlowParent`: a hidden root can be shown before its reveal.
     if (
       parent.components.children?.flexLayout &&
       root.components.layoutChild?.participation !== 'absolute' &&

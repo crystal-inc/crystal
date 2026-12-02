@@ -6,7 +6,7 @@ import {
   DEFAULT_FLEX_LAYOUT,
 } from '@repo/engine/layout';
 import type { SceneGraph } from '@repo/engine/scene';
-import { drain } from './_fixedFreeGeometryFixture';
+import { allDirty, drain } from './_fixedFreeGeometryFixture';
 import { canonical, effective, owner, settle } from './_stagedLanding';
 import { createStagingHarness } from '../../core/arrivalStaging/_stagingHarness';
 import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
@@ -152,11 +152,12 @@ describe('staged landing geometry', () => {
           x: fc.integer({ min: -50, max: 50 }),
         }),
       ),
+      fc.option(fc.nat(12)),
     ],
     { seed: 20261125, numRuns: 80 },
   )(
     'lands through staging on the mirror and document a one-shot insert gives',
-    (root, sliceNodes, edit) => {
+    (root, sliceNodes, edit, wholeSceneAt) => {
       const staged = owner();
       const reference = owner();
       const harness = createStagingHarness(staged.graph, {
@@ -178,6 +179,9 @@ describe('staged landing geometry', () => {
             settle(reference, drain(reference.graph));
           }
           harness.frame();
+          // A whole-scene projection (a page reopened) leaves the landing's
+          // geometry to the landing.
+          if (frame === wholeSceneAt) staged.system.update(allDirty());
           if (frame > (edit?.frame ?? 0) && !harness.staging.hasLandings())
             break;
         }
