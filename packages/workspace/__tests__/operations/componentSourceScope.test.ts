@@ -1,0 +1,124 @@
+/**
+ * Swapping the source a slot renders moves the Token Theme chain of the layers
+ * drawn through it: their bound overrides resolve again, as after a full
+ * propagation, without the whole document.
+ */
+import { describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
+import { createSwitchComponentIntent, type EditIntent } from '@repo/engine/operations';
+import { componentLayerId, resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
+import { parseTokenId } from '@repo/engine/tokens';
+import { WorkspaceTesting } from '../../src/testing';
+import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
+import type { WorkspaceMutationContext } from '../../src/mutations';
+import { applyEditIntents } from '../../src/operations/applyEditIntents';
+import { resolveSetInstancePropertyIntent } from '../../src/operations/resolveSetInstancePropertyIntent';
+import { propagateAllValueSources } from '../../src/operations/values/propagateValueSources';
+import { setPropertySource } from '../../src/operations/values/setPropertySource';
+import {
+  componentSourceScopeRoots,
+  settleComponentSourceScope,
+} from '../../src/operations/values/componentSourceScope';
+
+type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
+
+async function run<T>(doc: Doc, fn: (mutation: WorkspaceMutationContext) => T): Promise<T> {
+  const result = await new WorkspaceActionRunner(doc).run('Act', fn);
+  if (!result.ok) throw result.error.cause;
+  return result.value;
+}
+
+const NESTED = componentLayerId('nested');
+const LAYER = componentLayerId('x-layer');
+const target: SceneTarget = { kind: 'instance-layer', instanceId: 'i', layerPath: [NESTED, LAYER] };
+
+/** A's slot shows B by default; C's layer carries a dark Theme override, B's none. */
+async function build(workspaceId: string, backend: 'yjs' | 'compact', bound: boolean): Promise<Doc> {
+  const doc = backend === 'compact'
+    ? await WorkspaceTesting.openCompact({ workspaceId })
+    : await WorkspaceTesting.open({ workspaceId });
+  for (const [setId, source] of [['light-set', '0.2'], ['dark-set', '0.6']] as const) {
+    doc.tokenStore.addSet({ id: setId, name: setId, tokens: {} });
+    const tokenId = parseTokenId(`${setId}-size`);
+    doc.tokenStore.setToken(setId, tokenId, { id: tokenId, setId, path: 'size', name: 'size', type: 'number', value: { type: 'number', source } });
+  }
+  doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+  for (const [id, on, off] of [['light', 'light-set', 'dark-set'], ['dark', 'dark-set', 'light-set']] as const)
+    doc.tokenThemeStore.createTokenTheme({ id, name: id, groupId: 'scheme', sets: [{ setId: on, status: 'enabled' }, { setId: off, status: 'disabled' }] });
+  doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  await doc.atomic('Seed', () => {
+    for (const id of ['b', 'c', 'a']) {
+      graph.addNode(Object.assign(createTestNode('frame', {
+        componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
+        ...(id === 'a' ? { componentPropertyDefs: { definitions: [{ id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: 'b' }] } } : {}),
+      }), { id }));
+      graph.addNode(Object.assign(createTestNode('frame', { componentVariant: { coordinates: {} } }), { id: `${id}-v` }), id);
+      if (id === 'a') {
+        graph.addNode(Object.assign(createTestNode('frame', {
+          componentLayer: { id: NESTED },
+          instance: { componentSetId: 'b', variantId: 'b-v' },
+          ...(bound ? { componentPropertyRefs: { mainComponent: 'slot' } } : {}),
+        }), { id: 'nested' }), 'a-v');
+      } else {
+        graph.addNode(Object.assign(createTestNode('rect', {
+          componentLayer: { id: LAYER },
+          ...(id === 'c' ? { themeOverrides: { overrides: { scheme: 'dark' } } } : {}),
+        }), { id: `${id}-child` }), `${id}-v`);
+      }
+    }
+    graph.addNode(Object.assign(createTestNode('frame', {
+      instance: { componentSetId: 'a', variantId: 'a-v' },
+      instanceOverrides: { properties: [] },
+    }), { id: 'i' }));
+  });
+  await run(doc, (mutation) => {
+    const result = setPropertySource(doc, mutation, {
+      pageId: page.id, sceneTarget: target, bindingTarget: { kind: 'appearance', field: 'opacity' }, authoredSource: '{size}',
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result));
+  });
+  return doc;
+}
+
+function opacity(doc: Doc): number | undefined {
+  const page = doc.getPages()[0]!;
+  return resolveSceneTarget({ pageId: page.id, graph: page.sceneGraph, components: doc.componentIndex, target })
+    ?.node.components.appearance.opacity;
+}
+
+const swaps: Record<string, (doc: Doc) => EditIntent> = {
+  property: (doc) => resolveSetInstancePropertyIntent(doc.getPages()[0]!.sceneGraph, doc.componentRegistry, doc.getPages()[0]!.id, { instanceId: 'i', defId: 'slot', value: 'c' }),
+  switch: (doc) => createSwitchComponentIntent({ kind: 'instance-layer', instanceId: 'i', layerPath: [NESTED] }, { pageId: doc.getPages()[0]!.id, componentSetId: 'c', variantId: 'c-v' }),
+};
+
+describe('a swap re-resolves the layers drawn through the slot', () => {
+  for (const backend of ['yjs', 'compact'] as const) {
+    for (const [name, swap] of Object.entries(swaps)) {
+      it(`${name} swap, ${backend}`, async () => {
+        // A slot bound to a property follows the property, not a source override.
+        const bound = name === 'property';
+        const doc = await build(`source-scope-${name}-${backend}`, backend, bound);
+        const full = await build(`source-scope-full-${name}-${backend}`, backend, bound);
+        try {
+          expect(opacity(doc)).toBe(0.2);
+          await run(doc, (mutation) => {
+            const pageId = doc.getPages()[0]!.id;
+            const plans = applyEditIntents(doc, mutation, { pageId, intents: [swap(doc)] });
+            settleComponentSourceScope(doc, mutation, componentSourceScopeRoots(plans).map((nodeId) => ({ pageId, nodeId })));
+          });
+          await run(full, (mutation) => {
+            applyEditIntents(full, mutation, { pageId: full.getPages()[0]!.id, intents: [swap(full)] });
+            propagateAllValueSources(full, mutation);
+          });
+          expect(opacity(full)).toBe(0.6);
+          expect(opacity(doc)).toBe(0.6);
+        } finally {
+          await doc.destroy();
+          await full.destroy();
+        }
+      });
+    }
+  }
+});

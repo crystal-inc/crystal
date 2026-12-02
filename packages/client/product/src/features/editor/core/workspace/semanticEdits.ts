@@ -10,7 +10,12 @@ import {
   type EditIntent,
 } from '@repo/engine/operations';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { applyEditIntents, type WorkspaceDoc } from '@repo/workspace';
+import {
+  applyEditIntents,
+  componentSourceScopeRoots,
+  settleComponentSourceScope,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
@@ -59,7 +64,15 @@ export async function commitEditIntents(
   const selection = captureSelection?.();
   const apply = (
     mutation: import('@repo/workspace').WorkspaceMutationContext,
-  ) => applyEditIntents(doc, mutation, { pageId: page.id, intents });
+  ) => {
+    const plans = applyEditIntents(doc, mutation, { pageId: page.id, intents });
+    settleComponentSourceScope(
+      doc,
+      mutation,
+      componentSourceScopeRoots(plans).map((nodeId) => ({ pageId: page.id, nodeId })),
+    );
+    return plans;
+  };
   if (context) await executeOperationAction(doc, label, apply, context);
   else
     await (topLevel ? submitWorkspaceAction : runWorkspaceAction)(

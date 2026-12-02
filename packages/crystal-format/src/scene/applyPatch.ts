@@ -13,6 +13,7 @@ import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
+  COMPONENT_SOURCE_COMPONENTS,
   captureValueSourceResolutions,
   consumersInTokenThemeScope,
   reconcileValueSources,
@@ -386,7 +387,10 @@ class Writer {
       }
     }
     this.writtenNodes.add(op.id);
-    if (dirty.has('themeOverrides')) this.tokenScopeRoots.add(op.id);
+    // A Theme or a slot's source (a swap, a property, a default) moves the
+    // Theme chain of everything drawn through this node.
+    if (dirty.has('themeOverrides') || dirty.has('instanceOverrides') || [...dirty].some((key) => COMPONENT_SOURCE_COMPONENTS.has(key)))
+      this.tokenScopeRoots.add(op.id);
     this.applied += 1;
   }
 

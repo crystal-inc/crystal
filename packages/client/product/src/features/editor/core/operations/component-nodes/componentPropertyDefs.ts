@@ -18,8 +18,25 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import {
+  settleComponentSourceScope,
+  type WorkspaceDoc,
+  type WorkspaceMutationContext,
+} from '@repo/workspace';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
+
+/** A default or a removed swap property changes what the set's slots render. */
+function settleSetSourceScope(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  setId: string,
+  context?: WorkspaceSceneContext,
+): void {
+  const page = findScenePage(doc, context?.graph ?? requireGraph());
+  if (page) settleComponentSourceScope(doc, mutation, [{ pageId: page.id, nodeId: setId }]);
+}
 
 function readDefs(
   setId: string,
@@ -162,7 +179,12 @@ export async function editComponentProperty(
   return executeOperationAction(
     doc,
     'Edit component property',
-    () => _editComponentProperty(input, context),
+    async (mutation) => {
+      const result = await _editComponentProperty(input, context);
+      if (result.ok && input.patch.defaultValue !== undefined)
+        settleSetSourceScope(doc, mutation, input.setId, context);
+      return result;
+    },
     context,
   );
 }
@@ -277,7 +299,11 @@ export async function deleteComponentProperty(
   return executeOperationAction(
     doc,
     'Delete component property',
-    () => _deleteComponentProperty(input, context),
+    async (mutation) => {
+      const result = await _deleteComponentProperty(input, context);
+      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, context);
+      return result;
+    },
     context,
   );
 }

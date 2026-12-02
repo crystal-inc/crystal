@@ -864,8 +864,8 @@ function untrackSwapValues(page: PageComponentIndex, nodeId: string): void {
 }
 
 /** Set ids this node's own data can put into a nested slot: swap defaults,
- * property values, and slot source / property overrides. Text values ride
- * along as harmless misses. Undefined (no allocation) for most nodes. */
+ * property values, slot source / property overrides. A value's type lives on a
+ * set that may arrive later, so text values stay in (a shared string, a miss). */
 function componentSwapValues(node: BaseNode): ReadonlySet<string> | undefined {
   const { componentPropertyDefs, componentProperties, instanceOverrides } = node.components;
   if (!componentPropertyDefs && !componentProperties && !instanceOverrides) return undefined;

@@ -39,4 +39,9 @@ export {
   type ValueSourcePreviewOptions,
 } from './planValueSourcePreviews';
 
+export {
+  COMPONENT_SOURCE_COMPONENTS,
+  componentSourceScopeRoots,
+  settleComponentSourceScope,
+} from './componentSourceScope';
 export { reconcileValueSources, reconcileValueSourcesInSlices, type ValueSourceInvalidation } from './reconcileValueSources';
