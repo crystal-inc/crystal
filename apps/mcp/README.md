@@ -44,6 +44,9 @@ SSE reconnects and session termination, and refuses redirects.
 installed application path. Other servers and settings are retained. A conflicting `crystal` entry
 or an invalid configuration is left unchanged and reported in the app console.
 Existing client sessions may need to reload their MCP configuration.
+A `crystal` / `crystal-*` entry in Crystal's own shape whose Node command,
+launcher or connection file is definitely gone (a deleted app or dev slot) is
+removed; an unreadable path counts as present, and every other entry is kept.
 
 While the editor is connected, the helper fetches current tools/instructions
 from the shared implementation. A private `catalog.json` snapshot permits
@@ -54,6 +57,18 @@ An actual tool call waits for an existing web tab to reconnect. If no editor
 connects, it opens the recorded Crystal installation and waits for a workspace.
 Writes are sent once; transport failures never cause a replay. Closing stdin or
 terminating the client closes its stdio session and any relay it owns.
+
+One call has one budget, wider at each layer outwards (`src/callBudget.ts`):
+the relay waits 60 s for the editor, the stdio worker 70 s for the relay and
+the reloadable bridge 80 s for its worker. The relay's own answer, which tells
+the agent to inspect the document before repeating a write, therefore always
+arrives first; an outer timeout says the same rather than a bare transport error.
+
+The relay serves at most 64 MCP sessions. A session with no request in flight
+and no open event stream for 15 minutes is closed, and at capacity a new client
+takes the slot of the longest-abandoned one; a session with a call in flight is
+never closed. A stdio process ends the sessions it opened instead of dropping
+them, and a full relay is reported to the agent as such.
 
 The web host connects to its configured relay origin; automatic discovery of
 fallback ports in a browser is not yet supported. Native development
