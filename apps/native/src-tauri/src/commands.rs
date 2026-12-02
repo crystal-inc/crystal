@@ -482,13 +482,52 @@ pub async fn frame_commit(
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_output_host(state.inner(), &request)?;
+    let camera_generation = request.headers().get("x-crystal-camera-generation")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or_default();
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit_presented(bytes)
+        host.frame_commit_presented_in_camera_scope(bytes, camera_generation)
             .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
+}
+
+/// A disposable camera sample for presentation while the renderer is busy.
+/// The ordered commit still owns the canonical camera and every scene change.
+#[tauri::command]
+pub fn offer_camera_presentation(
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    owner: &str,
+    sequence: u32,
+    camera_generation: u32,
+    camera: [f32; 6],
+) -> Result<(), String> {
+    let host = clone_output_host(state.inner(), &request)?;
+    host.set_camera_presentation_pose(canvas_owner(owner)?, sequence, camera_generation, camera);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn sync_camera_gesture(
+    app: tauri::AppHandle,
+    request: Request<'_>,
+    state: State<'_, AppState>,
+    owner: &str,
+    camera_generation: u32,
+    receipt: Option<crate::platform::macos::camera_gesture::Receipt>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let host = clone_output_host(state.inner(), &request)?;
+    let owner = canvas_owner(owner)?;
+    if let Some(routes) = app.try_state::<crate::platform::macos::camera_gesture::GestureRoutes>() {
+        routes.sync(&host, owner, camera_generation, receipt);
+    }
+    Ok(())
 }
 
 /// The same Mach host clock that timestamps displayed Metal drawables.
@@ -1206,6 +1245,9 @@ pub async fn set_canvas_active(
                 // Admission follows the accepted owner transition. A stale
                 // release must not suspend a replacement's render host either.
                 if let Some(render) = render {
+                    render.set_camera_presentation_owner(
+                        ticket.as_deref().map(canvas_owner).transpose()?,
+                    );
                     let _ = render.set_resource_active(active);
                 }
                 #[cfg(any(target_os = "macos", target_os = "ios"))]

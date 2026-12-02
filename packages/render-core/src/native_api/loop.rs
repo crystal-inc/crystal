@@ -992,6 +992,7 @@ pub(crate) fn run_thread(
         state.set_settle_quiet_ms(AUTONOMOUS_SETTLE_QUIET_MS);
     }
     let mut present = PresentRecorder::new();
+    target.set_camera_presentation_observer(present.camera_display_observer());
     let mut gpu = GpuRecorder::new();
     // Capability belongs to the target, even before its first render cycle.
     gpu.set_supported(target.supports_gpu_timing());
@@ -1008,6 +1009,11 @@ pub(crate) fn run_thread(
     let pacing = display_wake
         .filter(|_| target.observes_display() && render_drive == RenderDrivePolicy::Autonomous)
         .map(AnimationPacing::new);
+    if let (Some(pacing), Some(camera)) = (&pacing, target.camera_presentation()) {
+        pacing.attach_camera(camera);
+        let pacing = Arc::clone(pacing);
+        target.set_camera_admission(Arc::new(move |observer| pacing.observe_camera(observer)));
+    }
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
     // First-use GPU pipeline compiles move to a warm-up of their own, fed
@@ -1465,11 +1471,15 @@ fn handle(
         Msg::FrameCommitPresented {
             buf,
             context,
+            camera_scene_replacement,
             ack,
             presented: reply,
         } => {
             let applied = frame_commit::apply_validated_frame(state, &buf);
             let status = applied.status;
+            if let Some((camera, generation)) = camera_scene_replacement {
+                camera.finish_scene_replacement(status == 0, generation);
+            }
             #[cfg(debug_assertions)]
             if status > frame_commit::FRAME_ERR_MAGIC {
                 if let Some(trace) = trace {

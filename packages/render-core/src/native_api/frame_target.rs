@@ -29,8 +29,29 @@ pub enum FramePresentOutcome {
     Failed,
 }
 
+pub type CameraDisplayObserver = std::sync::Arc<dyn Fn(f64) + Send + Sync>;
+
+pub enum CameraFrameAdmission {
+    Ready(super::PresentedFrameCallback),
+    WaitUntil(std::time::Instant),
+}
+
+pub type CameraAdmission = std::sync::Arc<
+    dyn Fn(Option<super::PresentedFrameCallback>) -> CameraFrameAdmission + Send + Sync,
+>;
+
 /// Per-frame surface lifecycle. See the module doc for the two implementors.
 pub trait FrameTarget {
+    /// Camera input that can reach the presenter even when scene work is busy.
+    fn camera_presentation(&self) -> Option<std::sync::Arc<super::CameraPresentation>> {
+        None
+    }
+
+    fn set_camera_presentation_observer(&mut self, _observer: CameraDisplayObserver) {}
+
+    /// Preview frames and exact scene frames use the same presentation pool.
+    fn set_camera_admission(&mut self, _admission: CameraAdmission) {}
+
     /// This target accepts an observer tied to an actual displayed drawable.
     /// The native scheduler can wait for it before requesting another animation pose.
     fn observes_display(&self) -> bool {

@@ -17,7 +17,7 @@ import {
   owningComponentSetIds,
 } from '../../systems/sceneGeometry/componentSourceConsumers';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
-import { OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
+import { OPS, HEADER_FLAGS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import {
   mergedEntries,
   orderedEffectiveChildEntries,
@@ -69,6 +69,14 @@ import {
   type ReadyFont,
 } from '../../shapes/text/fontReadyInvalidation';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
+
+/** Bulk delta replaces the host's scene and numeric IDs. */
+export function isBulkSceneDelta(buffer: ArrayBuffer): boolean {
+  return (
+    buffer.byteLength >= HEADER_SIZE &&
+    (new DataView(buffer).getUint16(10, true) & HEADER_FLAGS.BULK) !== 0
+  );
+}
 
 /** The program definitions a serializer encodes usages against. */
 export interface SerializerPrograms {

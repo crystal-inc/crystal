@@ -524,6 +524,8 @@ pub fn run() {
                 <tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window)
                     .window()
                     .set_background_color(Some(tauri::utils::config::Color(248, 249, 251, 255)))?;
+                #[cfg(target_os = "macos")]
+                platform::macos::camera_gesture::install(&window)?;
                 let webview_owner = app.handle().clone();
                 window.with_webview(move |webview| {
                     *webview_owner.state::<AppState>().native_webview.lock().unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
@@ -623,6 +625,8 @@ pub fn run() {
             platform::macos::window_geometry::on_window_event(_window, _event);
             #[cfg(target_os = "macos")]
             platform::macos::traffic_lights::on_window_event(_window, _event);
+            #[cfg(target_os = "macos")]
+            platform::macos::camera_gesture::on_window_event(_window, _event);
             #[cfg(target_os = "macos")]
             if _window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
@@ -738,6 +742,9 @@ pub fn run() {
             commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
+            commands::offer_camera_presentation,
+            #[cfg(target_os = "macos")]
+            commands::sync_camera_gesture,
             #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
             commands::sample_display_clock,
             commands::read_presentation_state,

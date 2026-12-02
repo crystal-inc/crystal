@@ -453,6 +453,7 @@ export class RenderCoreCanvasEngine {
   });
   private readonly frameDriver = new RenderCoreFrameDriver({
     isDestroyed: () => this.destroyed,
+    scheduleFrame: (callback) => this.core?.scheduleFrame?.(callback),
     hasPendingDirtyWork: () =>
       (this.dirtyTracker?.hasPending() ?? false) ||
       this.graphBinding.hasChromeAnimations(),
@@ -624,6 +625,7 @@ export class RenderCoreCanvasEngine {
     this.context = buildEngineContext({
       canvas,
       interactionSurface: container,
+      cameraGesturePreview: core.cameraGesturePreview,
       state: stateProvider,
       presence,
       dirtyTracker: this.dirtyTracker,
@@ -1229,8 +1231,7 @@ export class RenderCoreCanvasEngine {
    * after one pass there and the guarantee it exists to give is a WASM-host
    * guarantee (see `RenderCoreHost.render`).
    *
-   * It does NOT touch the rAF loop or the scheduler's wake discipline (`rafId`,
-   * `corePartialPending`, `scheduler` are left untouched), so the natural
+   * It leaves the frame request, `corePartialPending` and `scheduler` alone, so the natural
    * frame-pacing the flip gate's 9d axis measures is unaffected — this is an
    * explicit, opt-in capture step, never run by the engine itself.
    *
@@ -1318,7 +1319,10 @@ export class RenderCoreCanvasEngine {
     if (!this.context) return false;
     const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
     const graphChanged = this.graphBinding.ensureGraph(liveGraph);
-    if (graphChanged) this.firstFramePending = true;
+    if (graphChanged) {
+      this.core?.beginSceneReplacement?.();
+      this.firstFramePending = true;
+    }
     return graphChanged;
   }
 

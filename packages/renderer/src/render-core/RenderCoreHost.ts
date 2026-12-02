@@ -1,4 +1,5 @@
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
+import type { CameraGesturePreview } from '../interactions/gestures/CameraGesturePreview';
 import type { ResourceBudgetPort } from './resource-budget/SharedResourceBudget';
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
@@ -40,6 +41,9 @@ export type RenderCorePresentedScene = Readonly<{
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  readonly cameraGesturePreview?: CameraGesturePreview;
+  /** Schedule a foreground shell frame asynchronously and return its cancellation. */
+  scheduleFrame?(callback: () => void): () => void;
   /** Ordered production quota + derived-cache lifecycle; absent means independent reference limits. */
   resourceBudget?: ResourceBudgetPort;
   /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
@@ -81,6 +85,8 @@ export interface RenderCoreHost {
    * `applyDeltas` never branch on the return value beyond forwarding it.
    */
   applyDeltas(buf: ArrayBuffer): number | Promise<number>;
+  /** Retire the camera preview before work for a different scene begins. */
+  beginSceneReplacement?(): void;
   /** Push the camera (world x/y + scale, device w/h, dpr) into the core. */
   setViewport(
     x: number,

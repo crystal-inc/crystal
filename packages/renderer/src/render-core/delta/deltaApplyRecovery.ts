@@ -7,9 +7,8 @@
 // LOGIC: log + report a rejection, attempt exactly ONE re-BULK, and treat a
 // pending / rejected async `applyDeltas` as optimistic success this frame while
 // routing a LATE negative code into the SAME ladder on the next frame.
-import type { DeltaSerializerV2 } from './DeltaSerializerV2';
+import { isBulkSceneDelta, type DeltaSerializerV2 } from './DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
-import { HEADER_FLAGS, HEADER_SIZE } from '../generated/deltaLayoutV2';
 import {
   DELTA_APPLY_OK,
   deltaApplyStatusName,
@@ -93,9 +92,7 @@ export function applyDeltaWithRecovery(
 ): number {
   // Incremental serialization can itself require a full reseed. The wire is
   // authoritative for baseline reset, late error attribution and retry bounds.
-  const isBulk =
-    buf.byteLength >= HEADER_SIZE &&
-    (new DataView(buf).getUint16(10, true) & HEADER_FLAGS.BULK) !== 0;
+  const isBulk = isBulkSceneDelta(buf);
   if (isBulk) host.beforeBulkApply();
   const wireVersion =
     buf.byteLength >= 6 ? new DataView(buf).getUint16(4, true) : -1;

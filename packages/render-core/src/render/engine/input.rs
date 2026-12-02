@@ -199,6 +199,11 @@ impl RenderState {
         (self.screen.width(), self.screen.height())
     }
 
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn screen_capture_camera(&self) -> (crate::render::Viewport, u32) {
+        (self.viewport, self.background.get().map_or(0, |background| background.bg_color))
+    }
+
     /// The persistent screen a presenting target copies from. Its content is the
     /// last rendered frame; drawing into it is the renderer's job alone.
     pub fn screen_surface_mut(&mut self) -> &mut Surface {

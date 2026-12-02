@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { NativeQueueAdmission } from '@repo/product/platform';
 import { FRAME_METRICS_BYTES } from '@repo/renderer';
+import {
+  DELTA_MAGIC_LE,
+  DELTA_V2_VERSION,
+  HEADER_FLAGS,
+  HEADER_SIZE,
+} from '@repo/renderer/render-core/generated/deltaLayoutV2';
 import { subscribeTextLayoutSnapshots } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   createTauriRenderCoreHost,
@@ -702,6 +708,200 @@ describe('createTauriRenderCoreHost — acknowledged readiness', () => {
 });
 
 describe('createTauriRenderCoreHost — render / context / resize', () => {
+  it('offers the visible camera while the previous native commit is waiting', async () => {
+    let acknowledge!: (status: number) => void;
+    const waiting = new Promise<number>((resolve) => { acknowledge = resolve; });
+    let commits = 0;
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'set_canvas_active') return Promise.resolve('7');
+      if (command === 'frame_commit' && ++commits === 1) return waiting;
+      return Promise.resolve(0);
+    });
+    const host = createTauriRenderCoreHost({
+      invoke,
+      enableCameraPresentation: true,
+      textMeasurement: inertTextMeasurement(),
+    });
+    host.setCanvasActive(true);
+    await flush();
+    host.setViewport(10, 20, 1, 960, 600, 2);
+    host.render(0, 16);
+    expect(invoke).not.toHaveBeenCalledWith('offer_camera_presentation', expect.anything());
+
+    host.setViewport(30, 20, 1.5, 960, 600, 2);
+    host.render(16, 16);
+    expect(invoke).toHaveBeenCalledWith('offer_camera_presentation', {
+      owner: '7',
+      sequence: 1,
+      cameraGeneration: 0,
+      camera: [30, 20, 1.5, 960, 600, 2],
+    });
+    expect(commits).toBe(1);
+
+    acknowledge(0);
+    await flush();
+    const frames = invoke.mock.calls.filter(([command]) => command === 'frame_commit');
+    expect(frames).toHaveLength(2);
+    expect(f32s(decodeFrame(frames[1]![1])[0]!)).toEqual([30, 20, 1.5, 960, 600, 2]);
+    host.teardown();
+  });
+
+  it('preserves the gesture cancellation between delayed camera acknowledgements', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let gestures = 0;
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'set_canvas_active') return Promise.resolve('7');
+      if (command === 'sync_camera_gesture' && ++gestures === 1) return pending;
+      return Promise.resolve(undefined);
+    });
+    const host = createTauriRenderCoreHost({
+      invoke,
+      enableCameraPresentation: true,
+      textMeasurement: inertTextMeasurement(),
+    });
+    const preview = requireCapability(host.cameraGesturePreview);
+    host.setCanvasActive(true);
+    await flush();
+    const acknowledge = (timeMs: number) => preview.acknowledge({
+      kind: 'drag',
+      timeMs,
+      dragButton: 1,
+      point: [200, 150],
+      bounds: [0, 0, 480, 300],
+      camera: [timeMs, 20, 1, 960, 600, 2],
+    });
+
+    acknowledge(10);
+    acknowledge(11);
+    host.setViewport(100, 20, 1, 960, 600, 2);
+    acknowledge(12);
+    expect(gestures).toBe(1);
+
+    release();
+    await flush();
+    const updates = invoke.mock.calls
+      .filter(([command]) => command === 'sync_camera_gesture')
+      .map(([, payload]) => payload);
+    expect(updates).toEqual([
+      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 10 }) },
+      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 11 }) },
+      { owner: '7', cameraGeneration: 0, receipt: null },
+      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 12 }) },
+    ]);
+    host.teardown();
+  });
+
+  it('waits for the replacement scene before offering new camera previews', async () => {
+    let acceptReplacement!: (status: number) => void;
+    const replacement = new Promise<number>((resolve) => { acceptReplacement = resolve; });
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'set_canvas_active') return Promise.resolve('7');
+      if (command === 'frame_commit') return replacement;
+      return Promise.resolve(undefined);
+    });
+    const host = createTauriRenderCoreHost({
+      invoke,
+      enableCameraPresentation: true,
+      textMeasurement: inertTextMeasurement(),
+    });
+    const preview = requireCapability(host.cameraGesturePreview);
+    const acknowledge = (timeMs: number) => preview.acknowledge({
+      kind: 'drag',
+      timeMs,
+      dragButton: 1,
+      point: [200, 150],
+      bounds: [0, 0, 480, 300],
+      camera: [timeMs, 20, 1, 960, 600, 2],
+    });
+    host.setCanvasActive(true);
+    await flush();
+    acknowledge(10);
+    host.beginSceneReplacement?.();
+    acknowledge(15);
+    host.setViewport(15, 20, 1, 960, 600, 2);
+    const bulk = new DataView(new ArrayBuffer(HEADER_SIZE));
+    bulk.setUint32(0, DELTA_MAGIC_LE, true);
+    bulk.setUint16(4, DELTA_V2_VERSION, true);
+    bulk.setUint16(10, HEADER_FLAGS.BULK, true);
+    const applied = host.applyDeltas(bulk.buffer);
+    host.setViewport(20, 20, 1, 960, 600, 2);
+    host.render(0, 16);
+    acknowledge(20);
+    host.setViewport(30, 20, 1, 960, 600, 2);
+    await flush();
+    expect(invoke).toHaveBeenCalledWith(
+      'frame_commit',
+      expect.any(Uint8Array),
+      { 'x-crystal-camera-generation': '2' },
+    );
+    expect(invoke).not.toHaveBeenCalledWith('offer_camera_presentation', expect.anything());
+    expect(invoke.mock.calls.filter(([command]) => command === 'sync_camera_gesture')).toEqual([
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 10 }) }],
+      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: null }],
+    ]);
+
+    acceptReplacement(0);
+    await expect(applied).resolves.toBe(0);
+    acknowledge(30);
+    await flush();
+    expect(invoke.mock.calls.filter(([command]) => command === 'sync_camera_gesture').at(-1)).toEqual([
+      'sync_camera_gesture',
+      { owner: '7', cameraGeneration: 2, receipt: expect.objectContaining({ timeMs: 30 }) },
+    ]);
+    host.teardown();
+  });
+
+  it('sends the latest viewport over IPC while WebKit stops dispatching animation frames', () => {
+    vi.useFakeTimers();
+    const webkitFrame = vi.fn<(callback: FrameRequestCallback) => number>().mockReturnValue(1);
+    const cancelWebKitFrame = vi.fn();
+    const page = { visibilityState: 'visible' };
+    vi.stubGlobal('requestAnimationFrame', webkitFrame);
+    vi.stubGlobal('cancelAnimationFrame', cancelWebKitFrame);
+    vi.stubGlobal('document', page);
+    try {
+      const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
+      const host = make(invoke);
+      let x = 10;
+      const commit = vi.fn(() => {
+        host.setViewport(x, 20, 1, 960, 600, 2);
+        host.render(25, 4);
+      });
+      host.scheduleFrame!(commit);
+      x = 30;
+      expect(commit).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(25);
+      expect(commit).toHaveBeenCalledOnce();
+      const [viewport] = theFrame(invoke);
+      expect(viewport?.tag).toBe(FRAME_RECORD.SET_VIEWPORT);
+      expect(f32s(viewport!)).toEqual([30, 20, 1, 960, 600, 2]);
+      expect(cancelWebKitFrame).toHaveBeenCalledWith(1);
+      webkitFrame.mock.calls[0]![0](26);
+      expect(commit).toHaveBeenCalledOnce();
+
+      host.scheduleFrame!(commit);
+      webkitFrame.mock.calls[1]![0](30);
+      vi.advanceTimersByTime(25);
+      expect(commit).toHaveBeenCalledTimes(2);
+
+      host.scheduleFrame!(commit)();
+      vi.advanceTimersByTime(25);
+      expect(commit).toHaveBeenCalledTimes(2);
+
+      host.scheduleFrame!(commit);
+      page.visibilityState = 'hidden';
+      vi.advanceTimersByTime(25);
+      expect(commit).toHaveBeenCalledTimes(2);
+      page.visibilityState = 'visible';
+      webkitFrame.mock.calls[3]![0](105);
+      expect(commit).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('render returns 0 and invokes nothing for an empty frame', () => {
     // `render` is the FRAME BOUNDARY on native (it flushes the buffered frame),
     // but the native loop still owns its own scheduling — hence a constant 0

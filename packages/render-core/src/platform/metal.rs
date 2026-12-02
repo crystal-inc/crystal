@@ -26,6 +26,9 @@ use skia_safe::{
 
 use crate::native_api::{GpuFrameSpan, GpuTimingDrain};
 
+#[cfg(target_os = "macos")]
+mod camera_presentation;
+
 /// A live Metal GPU context: the system-default device, one command queue, and
 /// the Skia `DirectContext` wrapping them. The device/queue are retained here so
 /// the interactive window path (which drives its own drawables) can reach them;
@@ -213,24 +216,12 @@ fn encode_copy(
     true
 }
 
-/// Copy the rendered screen into `drawable` and present it on one command buffer.
-/// When `presented` is given it runs ONLY once Metal reports the drawable on
-/// screen; a skipped present drops it uncalled, so a submitted frame is never
-/// mistaken for a visible one.
-fn present_copy_observed(
-    queue: &ProtocolObject<dyn MTLCommandQueue>,
-    source: &ProtocolObject<dyn MTLTexture>,
+/// Report a frame only when Metal confirms it reached the display.
+fn present_observed(
+    command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
     presented: Option<crate::native_api::PresentedFrameCallback>,
-) -> bool {
-    // Under device pressure either can be nil: skip this present rather than
-    // panic the render thread. The screen keeps the frame for the next attempt.
-    let Some(command_buffer) = queue.commandBuffer() else {
-        return false;
-    };
-    if !encode_copy(&command_buffer, source, &drawable.texture()) {
-        return false;
-    }
+) {
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
     if let Some(presented) = presented {
         let callback = std::sync::Mutex::new(Some(presented));
@@ -251,7 +242,6 @@ fn present_copy_observed(
     }
     command_buffer.presentDrawable(&drawable);
     command_buffer.commit();
-    true
 }
 
 // ─────────────────────────── GPU-side frame timing ───────────────────────────
@@ -611,6 +601,8 @@ pub struct LayerTarget {
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     /// Acquired after render, presented + released in `end_frame`.
     pending: Option<PendingCopy>,
+    #[cfg(target_os = "macos")]
+    camera: Option<camera_presentation::CameraPresenter>,
     /// GPU-side frame timing. Armed only while somebody is reading frame metrics;
     /// see [`MetalGpuTimer`].
     timer: MetalGpuTimer,
@@ -622,6 +614,10 @@ pub struct LayerTarget {
 struct PendingCopy {
     source: Retained<ProtocolObject<dyn MTLTexture>>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
+    #[cfg(target_os = "macos")]
+    _claim: Option<camera_presentation::DrawableClaim>,
+    #[cfg(target_os = "macos")]
+    camera_view: crate::render::Viewport,
 }
 
 impl LayerTarget {
@@ -629,10 +625,20 @@ impl LayerTarget {
     /// builder (both are !Send, so the target itself is !Send — only the builder
     /// closure crosses the thread boundary).
     pub fn new(layer: SendLayer, queue: Retained<ProtocolObject<dyn MTLCommandQueue>>) -> Self {
+        #[cfg(target_os = "macos")]
+        let camera = (|| {
+            let queue = queue.device().newCommandQueue()?;
+            // SAFETY: the alternate presenter only uses drawable operations.
+            // It serializes those operations with this target using a claim.
+            let layer = unsafe { SendLayer::new_unchecked(layer.0.clone()) };
+            camera_presentation::CameraPresenter::spawn(layer, queue)
+        })();
         Self {
             layer,
             queue,
             pending: None,
+            #[cfg(target_os = "macos")]
+            camera,
             timer: MetalGpuTimer::new(),
             #[cfg(debug_assertions)]
             device_checked: false,
@@ -693,6 +699,18 @@ impl LayerTarget {
         &mut self,
         state: &mut crate::render::RenderState,
     ) -> Option<PendingCopy> {
+        let source = surface_texture(state.screen_surface_mut())?;
+        #[cfg(target_os = "macos")]
+        let camera_view = state.screen_capture_camera();
+        #[cfg(target_os = "macos")]
+        if let Some(camera) = &mut self.camera {
+            camera.publish_snapshot(&self.queue, &source, camera_view);
+        }
+        #[cfg(target_os = "macos")]
+        let _claim = match &self.camera {
+            Some(camera) => Some(camera.claim_drawable()?),
+            None => None,
+        };
         // SAFETY: called only on the render thread, for drawable acquisition and
         // metadata — the audited render role of this handle.
         let layer = unsafe { self.layer.as_raw_unchecked() };
@@ -701,7 +719,6 @@ impl LayerTarget {
         if layer.drawableSize() != committed {
             layer.setDrawableSize(committed);
         }
-        let source = surface_texture(state.screen_surface_mut())?;
         // Pool exhausted past the layer's timeout: no frame this turn.
         let drawable = layer.nextDrawable()?;
         #[cfg(debug_assertions)]
@@ -713,11 +730,37 @@ impl LayerTarget {
         (target.width() == source.width()
             && target.height() == source.height()
             && target.pixelFormat() == source.pixelFormat())
-        .then_some(PendingCopy { source, drawable })
+        .then_some(PendingCopy {
+            source,
+            drawable,
+            #[cfg(target_os = "macos")]
+            _claim,
+            #[cfg(target_os = "macos")]
+            camera_view: camera_view.0,
+        })
     }
 }
 
 impl crate::native_api::FrameTarget for LayerTarget {
+    #[cfg(target_os = "macos")]
+    fn camera_presentation(&self) -> Option<std::sync::Arc<crate::native_api::CameraPresentation>> {
+        self.camera.as_ref().map(camera_presentation::CameraPresenter::camera)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_camera_presentation_observer(&mut self, observer: crate::native_api::CameraDisplayObserver) {
+        if let Some(camera) = &self.camera {
+            camera.set_observer(observer);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_camera_admission(&mut self, admission: crate::native_api::CameraAdmission) {
+        if let Some(camera) = &self.camera {
+            camera.set_admission(admission);
+        }
+    }
+
     fn observes_display(&self) -> bool {
         true
     }
@@ -738,6 +781,10 @@ impl crate::native_api::FrameTarget for LayerTarget {
         _ctx: &mut gpu::DirectContext,
         _state: &mut crate::render::RenderState,
     ) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(camera) = &mut self.camera {
+            camera.begin_frame();
+        }
         // Nothing waits here: the screen is persistent and current.
         self.timer.open_frame(&self.queue);
         true
@@ -761,17 +808,17 @@ impl crate::native_api::FrameTarget for LayerTarget {
 
     fn end_frame(
         &mut self,
-        ctx: &mut gpu::DirectContext,
+        _ctx: &mut gpu::DirectContext,
     ) -> crate::native_api::FramePresentOutcome {
-        self.finish_frame(ctx, None)
+        self.finish_frame(None)
     }
 
     fn end_frame_observed(
         &mut self,
-        ctx: &mut gpu::DirectContext,
+        _ctx: &mut gpu::DirectContext,
         presented: crate::native_api::PresentedFrameCallback,
     ) -> crate::native_api::FramePresentOutcome {
-        self.finish_frame(ctx, Some(presented))
+        self.finish_frame(Some(presented))
     }
 
     fn supports_gpu_timing(&self) -> bool {
@@ -792,15 +839,25 @@ impl LayerTarget {
     /// or abort the GPU bracket on the same evidence.
     fn finish_frame(
         &mut self,
-        ctx: &mut gpu::DirectContext,
         observer: Option<crate::native_api::PresentedFrameCallback>,
     ) -> crate::native_api::FramePresentOutcome {
-        // Normally a no-op: `acquire_presentation` already submitted the frame.
-        ctx.flush_and_submit();
+        // The acquired copy exists only after the scene's final Skia flush.
+        // Keep drawable ownership free of all further Skia calls.
         let presented = self.pending.take().is_some_and(|copy| {
             // The present's command buffer is autoreleased — drain it here.
             autoreleasepool(|_| {
-                present_copy_observed(&self.queue, &copy.source, copy.drawable, observer)
+                let Some(command) = self.queue.commandBuffer() else {
+                    return false;
+                };
+                if !encode_copy(&command, &copy.source, &copy.drawable.texture()) {
+                    return false;
+                }
+                present_observed(&command, copy.drawable, observer);
+                #[cfg(target_os = "macos")]
+                if let Some(camera) = &self.camera {
+                    camera.note_scene_submission(copy.camera_view);
+                }
+                true
             })
         });
         if presented {

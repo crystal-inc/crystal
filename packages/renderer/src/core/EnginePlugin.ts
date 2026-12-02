@@ -16,6 +16,7 @@ import type {
 } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
+import type { CameraGesturePreview } from '../interactions/gestures/CameraGesturePreview';
 import type {
   NodeComponents,
   TextCreationProperties,
@@ -79,6 +80,7 @@ export interface SharedEngineContext {
    * bubbling input from either path reaches the same interaction handlers.
    */
   interactionSurface?: HTMLElement;
+  cameraGesturePreview?: CameraGesturePreview;
   state: CanvasStateProvider;
   presence: PresenceProvider;
   keyboard: KeyboardEmitter;

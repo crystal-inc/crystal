@@ -31,6 +31,8 @@ commands.allow = [
   "app_update_restart",
   "frame_commit",
   "frame_presentation",
+  "offer_camera_presentation",
+  "sync_camera_gesture",
   "read_presentation_state",
   "resize_surface",
   "claim_canvas_resource_budget",

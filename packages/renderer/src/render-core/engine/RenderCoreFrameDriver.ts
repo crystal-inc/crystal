@@ -34,6 +34,7 @@ export interface RenderCoreFrameResult {
 
 export interface RenderCoreFrameDriverHost {
   isDestroyed(): boolean;
+  scheduleFrame?(callback: () => void): (() => void) | undefined;
   hasPendingDirtyWork(): boolean;
   renderCoreFrame(): RenderCoreFrameResult;
   sampleFrameMetrics(): FrameMetricsSnapshot | null;
@@ -63,7 +64,7 @@ export interface RenderCoreFrameDriverHost {
 /** Owns live-frame cadence and metrics emission timing. */
 export class RenderCoreFrameDriver {
   private readonly host: RenderCoreFrameDriverHost;
-  private rafId: number | null = null;
+  private cancelFrame: (() => void) | null = null;
   private stateDirtySignaled = true;
   private corePartialPending = false;
   private readonly scheduler = new RenderScheduler();
@@ -149,8 +150,8 @@ export class RenderCoreFrameDriver {
    *   awake that was not already awake.
    */
   wake(source?: WakeSource): boolean {
-    if (this.host.isDestroyed() || this.rafId !== null) return false;
-    this.rafId = requestAnimationFrame(this.tick);
+    if (this.host.isDestroyed() || this.cancelFrame !== null) return false;
+    this.scheduleFrame();
     if (source) this.wokeCounts[source] += 1;
     return true;
   }
@@ -203,10 +204,18 @@ export class RenderCoreFrameDriver {
   destroy(): void {
     this.workTiming?.dispose();
     this.workTiming = null;
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+    this.cancelFrame?.();
+    this.cancelFrame = null;
+  }
+
+  private scheduleFrame(): void {
+    const cancel = this.host.scheduleFrame?.(this.tick);
+    if (cancel) {
+      this.cancelFrame = cancel;
+      return;
     }
+    const frame = requestAnimationFrame(this.tick);
+    this.cancelFrame = () => cancelAnimationFrame(frame);
   }
 
   private readonly tick = (): void => {
@@ -236,11 +245,11 @@ export class RenderCoreFrameDriver {
     const keepLooping =
       this.scheduler.shouldKeepLooping(this.host.hasPendingDirtyWork()) ||
       this.corePartialPending;
-    if (keepLooping) {
-      this.rafId = requestAnimationFrame(this.tick);
+    if (keepLooping && !this.host.isDestroyed()) {
+      this.scheduleFrame();
       return;
     }
-    this.rafId = null;
+    this.cancelFrame = null;
     this.lastMetricsTimestamp = 0;
   }
 

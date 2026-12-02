@@ -82,6 +82,14 @@ pub struct DecodedFrameCommit<'a> {
     pub records: Records<'a>,
 }
 
+impl DecodedFrameCommit<'_> {
+    pub(crate) fn replaces_scene(&self) -> bool {
+        self.records.clone().any(|(tag, body)| {
+            tag == TAG_APPLY_DELTAS && crate::scene::apply_delta_v2::replaces_scene(body)
+        })
+    }
+}
+
 fn u16_at(buf: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([buf[off], buf[off + 1]])
 }
@@ -410,7 +418,7 @@ pub fn decode_frame_commit(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
 }
 
 /// Iterator over `(tag, body)` of a VALIDATED buffer.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Records<'a> {
     buf: &'a [u8],
     off: usize,

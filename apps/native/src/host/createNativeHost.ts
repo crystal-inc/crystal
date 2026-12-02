@@ -188,6 +188,7 @@ interface CreateNativeHostOptions {
   readonly mcp?: ClientHost['mcp'];
   readonly enableColorSampling?: boolean;
   readonly enableNativeDiagnostics?: boolean;
+  readonly enableCameraPresentation?: boolean;
   /** The shell installs its own updates (a packaged macOS release). */
   readonly enableAppUpdates?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
@@ -329,12 +330,13 @@ export function createNativeHost(
             : invoke('create_canvas_output', { id: outputId });
         const host = createTauriRenderCoreHost({
           outputId,
+          enableCameraPresentation: options.enableCameraPresentation === true,
           recordAgentFonts:
             options.enableLocalAi === true && viewId === 'main-canvas',
-          invoke: (command, args) => {
+          invoke: (command, args, headers) => {
             const send = () =>
               invoke(command, args as Parameters<typeof invoke>[1], {
-                headers: { 'x-crystal-output': outputId },
+                headers: { ...headers, 'x-crystal-output': outputId },
               });
             return outputId === 'main-canvas' ? send() : preparation.then(send);
           },

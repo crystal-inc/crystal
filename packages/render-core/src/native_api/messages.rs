@@ -213,6 +213,7 @@ pub(crate) enum Msg {
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
+        camera_scene_replacement: Option<(std::sync::Arc<super::CameraPresentation>, u32)>,
         ack: Reply<FrameCommitAck>,
         presented: Reply<FrameCommitReply>,
     },
