@@ -127,6 +127,68 @@ async function runExportUnsafe(
   input: RunExportInput,
   canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
+  const produced = await produceExport(input, canvas, { notice: notifyError });
+  if (!produced.ok || !produced.data)
+    return {
+      ok: false,
+      ...(produced.error ? { error: produced.error } : {}),
+    };
+  const file = produced.data;
+  const { filename, mimeType, report } = file;
+  const data = file.svg ?? file.bytes!;
+  const save = await saveFile(data, filename, mimeType);
+  if (save !== 'saved') {
+    return {
+      ok: false,
+      error: {
+        code: save === 'failed' ? 'save-failed' : 'save-cancelled',
+        message: `Export ${save}`,
+      },
+    };
+  }
+  // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
+  // gradient, backdrop blur, an unapplied blend mode, endpoints, dropped image
+  // attributes, unpositioned text) — surface the count; the file still saves.
+  notifyApproximations(filename, report);
+  return {
+    ok: true,
+    data:
+      file.svg !== undefined
+        ? { filename, svg: file.svg }
+        : { filename, bytes: file.bytes! },
+  };
+}
+
+function notifyError(message: string): void {
+  notify(message, { severity: 'error' });
+}
+
+/** What {@link produceExport} made, before anything is saved. */
+export interface ProducedExport {
+  filename: string;
+  mimeType: string;
+  svg?: string;
+  bytes?: Uint8Array;
+  /** What the format could not express; `vector` outcomes are faithful. */
+  report: ExportReport;
+}
+
+export interface ProduceExportOptions {
+  /** Told, in user copy, why a failure happened (the editor shows a toast). */
+  notice?: (message: string) => void;
+}
+
+/**
+ * EXPORT one node in one format and hand back the encoded file without saving
+ * it — the half of {@link runExport} that every export consumer shares (the
+ * export panel saves it, an agent tool returns it). A READ: no undo entry.
+ */
+export async function produceExport(
+  input: RunExportInput,
+  canvas?: CanvasSession,
+  options: ProduceExportOptions = {},
+): Promise<OperationResult<ProducedExport>> {
+  const notice = options.notice ?? (() => {});
   const { nodeId, setting } = input;
   const { doc, canonicalGraph, graph } = resolveExportSource(canvas);
   const node = graph.getNode(nodeId);
@@ -154,26 +216,11 @@ async function runExportUnsafe(
     );
     if (!result.ok) {
       const mapped = mapExportError('svg', result.error);
-      notify('SVG export failed', { severity: 'error' });
+      notice('SVG export failed');
       return { ok: false, error: mapped };
     }
     const { svg, report } = result;
-    const save = await saveFile(svg, filename, MIME.svg);
-    if (save !== 'saved') {
-      return {
-        ok: false,
-        error: {
-          code: save === 'failed' ? 'save-failed' : 'save-cancelled',
-          message: `Export ${save}`,
-        },
-      };
-    }
-    // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
-    // gradient, backdrop blur, an unapplied blend mode, endpoints, dropped image
-    // attributes, unpositioned text) — surface the count; the file still
-    // downloads.
-    notifyApproximations(filename, report);
-    return { ok: true, data: { filename, svg } };
+    return { ok: true, data: { filename, mimeType: MIME.svg, svg, report } };
   }
 
   // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
@@ -184,11 +231,8 @@ async function runExportUnsafe(
     // No active channel — the engine is not up yet. Every render-core export
     // (raster + PDF/krilla) genuinely needs the
     // render-core renderer.
-    notify(
+    notice(
       `${setting.format.toUpperCase()} export needs the render-core renderer`,
-      {
-        severity: 'error',
-      },
     );
     return {
       ok: false,
@@ -253,24 +297,18 @@ async function runExportUnsafe(
     // over-budget node, a cancellation, a hidden/degenerate root, or a dead native
     // host. A real failure, not "not implemented yet".
     const mapped = mapExportError(setting.format, result.error);
-    notify(`${setting.format.toUpperCase()} export failed`, {
-      severity: 'error',
-    });
+    notice(`${setting.format.toUpperCase()} export failed`);
     return { ok: false, error: mapped };
   }
-  const bytes = result.bytes;
-  const save = await saveFile(bytes, filename, MIME[setting.format]);
-  if (save !== 'saved') {
-    return {
-      ok: false,
-      error: {
-        code: save === 'failed' ? 'save-failed' : 'save-cancelled',
-        message: `Export ${save}`,
-      },
-    };
-  }
-  notifyApproximations(filename, result.report);
-  return { ok: true, data: { filename, bytes } };
+  return {
+    ok: true,
+    data: {
+      filename,
+      mimeType: MIME[setting.format],
+      bytes: result.bytes,
+      report: result.report,
+    },
+  };
 }
 
 /**
