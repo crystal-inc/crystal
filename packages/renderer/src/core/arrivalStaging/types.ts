@@ -112,6 +112,12 @@ export interface ArrivalStagingRead {
   isArriving?(id: string): boolean;
   /** While a departure is active, hides its existing labels without rebuilding them. */
   readonly departureFilter?: ((id: string) => boolean) | undefined;
+  /**
+   * Nodes scene geometry does not lay out: departing subtrees, and arrivals
+   * whose geometry their landing prepares itself. An arrival handed to the
+   * ordinary path is laid out. `undefined` when there are none.
+   */
+  readonly offLayout?: ((id: string) => boolean) | undefined;
   /** Roots of the landings in flight. */
   stagedRoots(): readonly string[];
   /** Changes whenever the staged set gains or loses a landing. */

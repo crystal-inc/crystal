@@ -137,6 +137,8 @@ interface Landing {
   admittedFrame: number;
   /** The frame its geometry was ready (prepared or handed to the systems). */
   geometryFrame: number | null;
+  /** Handed to the ordinary path (`inject`): the systems lay it out until it shows. */
+  injected: boolean;
   /** The last frame a member changed: geometry starts on a quiet frame. */
   changedFrame: number;
   /** Whether the geometry owner was asked since the last (re)start. */
@@ -257,6 +259,17 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
   isStaged(id: string): boolean {
     return this.isArriving(id) || this.isDeparting(id);
   }
+
+  get offLayout(): ((id: string) => boolean) | undefined {
+    return this.departures.size === 0 &&
+      this.landings.every((landing) => landing.injected)
+      ? undefined
+      : this.isOffLayout;
+  }
+
+  /** Departing, or arriving with geometry its own run prepares off-screen. */
+  private readonly isOffLayout = (id: string): boolean =>
+    this.memberOf.get(id)?.injected === false || this.isDeparting(id);
 
   isWireHidden(id: string): boolean {
     const landing = this.memberOf.get(id);
@@ -1036,6 +1049,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     dirty: MutableDirty,
   ): void {
     landing.geometryFrame = this.frame;
+    landing.injected = true;
     for (const id of subtreeOrder(graph, landing.roots, landing)) {
       dirty.nodes.add(id);
       dirty.nodeTouches.delete(id);
@@ -1175,6 +1189,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       outcome: 'revealed',
       admittedFrame: this.frame,
       geometryFrame: null,
+      injected: false,
       changedFrame: this.frame,
       geometryStarted: false,
       geometryRestarts: 0,

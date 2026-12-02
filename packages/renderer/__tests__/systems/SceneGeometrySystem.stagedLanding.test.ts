@@ -389,6 +389,44 @@ describe('a revealed landing', () => {
   );
 });
 
+/** A geometry owner driven by a real `ArrivalStaging`, as the binding drives it. */
+function withStaging(
+  forceFallback = false,
+  wrapGeometry: (port: StagedGeometryPort) => StagedGeometryPort = (port) => port,
+) {
+  let current: ReturnType<typeof owner> | undefined;
+  let geometry: StagedGeometryPort | null = null;
+  const emitted = new Set<string>();
+  const staging = new ArrivalStaging({
+    getGraph: () => current?.graph ?? null,
+    getActivePageId: () => 'page',
+    isEmitted: (id) => emitted.has(id),
+    isGeometrySettled: () => true,
+    canAdmit: () => true,
+    getEditingNodeId: () => null,
+    isGestureActive: () => false,
+    requestFrame: () => {},
+    markNodesDirty: () => {},
+    getGeometry: () => (forceFallback ? null : geometry),
+  });
+  const staged = current = owner(undefined, staging);
+  geometry = wrapGeometry(staged.system.stagedGeometry);
+  return {
+    ...staged,
+    staging,
+    emitted,
+    admit: () => staging.admit(drain(staged.graph), 'claimed'),
+    push: () => {
+      for (const id of staging.takeSlice()) emitted.add(id);
+      return staging.takeReveal();
+    },
+    close: () => {
+      staging.dispose();
+      staged.close();
+    },
+  };
+}
+
 describe('a landing in a Flex parent', () => {
   const column = (width: number, extra = {}) =>
     createNode('frame', {
@@ -441,38 +479,6 @@ describe('a landing in a Flex parent', () => {
         }
       }
     });
-  }
-
-  function withStaging(forceFallback = false) {
-    let current: ReturnType<typeof owner> | undefined;
-    const emitted = new Set<string>();
-    const staging = new ArrivalStaging({
-      getGraph: () => current?.graph ?? null,
-      getActivePageId: () => 'page',
-      isEmitted: (id) => emitted.has(id),
-      isGeometrySettled: () => true,
-      canAdmit: () => true,
-      getEditingNodeId: () => null,
-      isGestureActive: () => false,
-      requestFrame: () => {},
-      markNodesDirty: () => {},
-      getGeometry: () => forceFallback ? null : current?.system.stagedGeometry ?? null,
-    });
-    const staged = current = owner(undefined, staging);
-    return {
-      ...staged,
-      staging,
-      emitted,
-      admit: () => staging.admit(drain(staged.graph), 'claimed'),
-      push: () => {
-        for (const id of staging.takeSlice()) emitted.add(id);
-        return staging.takeReveal();
-      },
-      close: () => {
-        staging.dispose();
-        staged.close();
-      },
-    };
   }
 
   it('places a prepared section in the same frame that makes it visible', () => {
@@ -635,6 +641,52 @@ describe('a landing in a Flex parent', () => {
       expect(getChildIds).not.toHaveBeenCalled();
     } finally {
       fixture.close();
+    }
+  });
+});
+
+describe('a staged landing outside any Flex parent', () => {
+  it('is not laid out by a whole-scene projection while its own run prepares it', () => {
+    const restart = vi.fn();
+    let status: string | null = null;
+    const staged = withStaging(false, (port) => ({
+      ...port,
+      // Every deadline already past: the run suspends at each pause point.
+      step: (id, roots, members) => (status = port.step(id, roots, members, 0)),
+      restart: (id) => {
+        restart(id);
+        port.restart(id);
+      },
+    }));
+    try {
+      const landing = staged.staging.beginLanding({ pageId: 'page' });
+      landing.claim(['board']);
+      const members = arriveColumns(staged.graph);
+      landing.end();
+      // Admitted, then its run starts on the next quiet frame.
+      for (let frame = 0; frame < 3 && status === null; frame += 1)
+        staged.system.update(staged.admit());
+      expect(status).toBe('more');
+      const before = canonical(staged.graph);
+
+      const solved = new Set<string>();
+      const project = staged.projection.project.bind(staged.projection);
+      staged.projection.project = (read, options, graph) => {
+        const result = project(read, options, graph);
+        for (const id of result.patches.keys()) solved.add(id);
+        return result;
+      };
+      // A whole-scene projection (a page opened, a full resync).
+      staged.system.update(allDirty());
+      expect([...solved].filter((id) => members.has(id))).toEqual([]);
+      expect(canonical(staged.graph)).toEqual(before);
+
+      // Its next frame finds nothing of the landing changed by someone else.
+      staged.system.update(staged.admit());
+      expect(restart).not.toHaveBeenCalled();
+      expect(staged.staging.isStaged('board')).toBe(true);
+    } finally {
+      staged.close();
     }
   });
 });

@@ -1075,6 +1075,13 @@ export class SceneGeometryProjection {
       (options.invalidatedIds?.length ?? 0) > 0
     )
       options.plannedWorklist.tasks = worklist;
+    // Nothing off the canvas is laid out, however the plan reached it: a
+    // whole-scene projection reaches every node.
+    const onCanvas = (tasks: readonly GeometryQuantityRef[]) =>
+      options.offCanvas === undefined || scopeIds !== undefined
+        ? tasks
+        : tasks.filter(({ nodeId }) => !options.offCanvas!(nodeId));
+    worklist = onCanvas(worklist);
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
     // A container its Flex parent only places keeps its own settled layout.
     const resolvedId = (id: string) =>
@@ -1430,11 +1437,13 @@ export class SceneGeometryProjection {
             options.settledPatches,
           ) ?? [];
         if (opened.length > 0) {
-          worklist = planGeometryWorklist(
-            dependencyGraphFor(),
-            options.invalidations!,
-            compareIds,
-            descent!.follows,
+          worklist = onCanvas(
+            planGeometryWorklist(
+              dependencyGraphFor(),
+              options.invalidations!,
+              compareIds,
+              descent!.follows,
+            ),
           );
           const grown = worklist
             .map(({ nodeId }) => nodeId)
@@ -2415,12 +2424,13 @@ export class SceneGeometrySystem implements EngineSystem {
       dirtyInvalidations === undefined || owedTextIds.length === 0
         ? dirtyInvalidations
         : [...dirtyInvalidations, ...textContentInvalidations(reopenedTextIds)];
-    // A subtree off the canvas (one being removed) is not laid out again.
-    const departing = this.context.staging?.departureFilter;
+    // A subtree off the canvas (one being removed, or one whose landing
+    // prepares its geometry itself) is not laid out here.
+    const offLayout = this.context.staging?.offLayout;
     const invalidations =
-      withTail === undefined || !departing
+      withTail === undefined || !offLayout
         ? withTail
-        : withTail.filter(({ nodeId }) => !departing(nodeId));
+        : withTail.filter(({ nodeId }) => !offLayout(nodeId));
     // Geometry dependencies follow topology, text membership, Flex configuration,
     // and child participation. An edit that changes none of those — a drag, a
     // fill, typing into a text — keeps the same graph instead of rebuilding
@@ -2618,7 +2628,7 @@ export class SceneGeometrySystem implements EngineSystem {
                 withoutIds(this.privatePatches.snapshot(), sourceChanged),
               ),
           settledPatches: this.privatePatches.snapshot(),
-          ...(departing ? { offCanvas: departing } : {}),
+          ...(offLayout ? { offCanvas: offLayout } : {}),
           outputTracking: outputs,
           constraintBaselines: this.pendingConstraints.read(),
           measureStages: this.measureStages,
