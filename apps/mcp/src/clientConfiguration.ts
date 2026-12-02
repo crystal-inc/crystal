@@ -75,33 +75,77 @@ export async function readLocalClientCredential(
   return token;
 }
 
-function managedEntry(entry: unknown, connectionPath: string): boolean {
-  if (entry === undefined) return true;
+/** Every name a Crystal installation registers under (`crystal`, `crystal-dev-3011`, …). */
+const MANAGED_NAME = /^crystal(?:-[a-z0-9-]+)?$/;
+
+/** The shape Crystal writes; any other entry under a Crystal name is the user's. */
+function managedShape(
+  entry: unknown,
+): entry is { command: string; args: [string, string, string, string] } {
   return (
     isJsonObject(entry) &&
     typeof entry.command === 'string' &&
     Array.isArray(entry.args) &&
+    entry.args.length === 4 &&
     typeof entry.args[0] === 'string' &&
     entry.args[0].endsWith('/mcp.mjs') &&
     entry.args[1] === '--stdio' &&
     entry.args[2] === '--connection' &&
-    entry.args[3] === connectionPath
+    typeof entry.args[3] === 'string'
   );
 }
 
-function updateCodex(
+function managedEntry(entry: unknown, connectionPath: string): boolean {
+  if (entry === undefined) return true;
+  return managedShape(entry) && entry.args[3] === connectionPath;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    // Only a definite absence counts: an unreadable path may still be live.
+    return !(isJsonObject(error) && error.code === 'ENOENT');
+  }
+}
+
+/**
+ * Crystal registrations whose installation is gone: the bundled runtime, the
+ * launcher or the connection file no longer exists (a deleted app or dev
+ * slot). Entries Crystal did not write, and live installations, are kept.
+ */
+async function staleRegistrations(
+  servers: Record<string, unknown>,
+  keep: string,
+): Promise<string[]> {
+  const stale: string[] = [];
+  for (const [name, entry] of Object.entries(servers)) {
+    if (name === keep || !MANAGED_NAME.test(name) || !managedShape(entry))
+      continue;
+    const [launcher, , , connection] = entry.args;
+    const present = await Promise.all(
+      [entry.command, launcher, connection].map(exists),
+    );
+    if (present.includes(false)) stale.push(name);
+  }
+  return stale;
+}
+
+async function updateCodex(
   previous: string,
   entry: { command: string; args: string[] },
   name: string,
   connectionPath: string,
-): string | undefined {
+): Promise<string | undefined> {
   const config = parse(previous);
   const candidate: unknown = config.mcp_servers;
   if (candidate !== undefined && !isJsonObject(candidate))
     throw new Error('INVALID_CLIENT_CONFIGURATION');
   const servers = isJsonObject(candidate) ? candidate : {};
   if (!managedEntry(servers[name], connectionPath)) return undefined;
-  if (isDeepStrictEqual(servers[name], entry)) return previous;
+  const stale = new Set(await staleRegistrations(servers, name));
+  if (isDeepStrictEqual(servers[name], entry) && !stale.size) return previous;
   // Keep other settings and comments verbatim. Validate the edited document
   // semantically before writing; unsupported inline/table spellings stay intact.
   let skip = false;
@@ -114,7 +158,7 @@ function updateCodex(
             line,
           );
         const key = match?.[1] ?? match?.[2] ?? match?.[3];
-        skip = key === name;
+        skip = key === name || (key !== undefined && stale.has(key));
       }
       return !skip;
     })
@@ -122,7 +166,10 @@ function updateCodex(
   const next =
     kept.trimEnd() + '\n\n' + stringify({ mcp_servers: { [name]: entry } });
   const parsed = parse(next);
-  const expected = { ...config, mcp_servers: { ...servers, [name]: entry } };
+  const remaining = Object.fromEntries(
+    Object.entries(servers).filter(([server]) => !stale.has(server)),
+  );
+  const expected = { ...config, mcp_servers: { ...remaining, [name]: entry } };
   if (!isDeepStrictEqual(parsed, expected))
     throw new Error('INVALID_CLIENT_CONFIGURATION');
   return next;
@@ -133,8 +180,7 @@ export async function configureLocalClients(
   connectionPath: string,
   name: string,
 ): Promise<ClientConfigurationResult[]> {
-  if (!/^crystal(?:-[a-z0-9-]+)?$/.test(name))
-    throw new Error('MCP_CLIENT_NAME_INVALID');
+  if (!MANAGED_NAME.test(name)) throw new Error('MCP_CLIENT_NAME_INVALID');
   const home = homedir();
   const entry = {
     command: process.execPath,
@@ -189,7 +235,7 @@ export async function configureLocalClients(
       const previous = await readOptional(path);
       let next: string | undefined;
       if (definition.toml)
-        next = updateCodex(previous ?? '', entry, name, connectionPath);
+        next = await updateCodex(previous ?? '', entry, name, connectionPath);
       else {
         const config: unknown = JSON.parse(previous ?? '{}');
         if (
@@ -201,8 +247,11 @@ export async function configureLocalClients(
           ? config.mcpServers
           : {};
         if (managedEntry(servers[name], connectionPath)) {
+          const stale = new Set(await staleRegistrations(servers, name));
           config.mcpServers = {
-            ...servers,
+            ...Object.fromEntries(
+              Object.entries(servers).filter(([server]) => !stale.has(server)),
+            ),
             [name]: {
               type: 'stdio',
               ...entry,
