@@ -1,6 +1,7 @@
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
 import { acquireProjection } from '@/features/canvas-autocomplete/projection/docProjection';
+import { pendingWorkspaceUpdate } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
@@ -18,6 +19,7 @@ import {
   retainLocalAgentEditorWork,
   type LocalAgentEditorRequestHandler,
 } from './editor-requests/handleLocalAgentEditorRequest';
+import { untilAborted } from './untilAborted';
 
 /**
  * Where a document stands with the on-device agent:
@@ -108,7 +110,16 @@ export function createLocalAgentDocuments(
           lifetime.throwIfAborted();
           if (request.op === 'hosted-snapshot') {
             if (!entry.hosted) throw localAgentError('NOT_OPEN');
-            await entry.doc.loadRemainingPages();
+            await untilAborted(entry.doc.loadRemainingPages(), lifetime);
+            // Read the projection and head in the same turn after the last
+            // integration publishes its applied head.
+            for (
+              let pending = pendingWorkspaceUpdate(entry.doc);
+              pending;
+              pending = pendingWorkspaceUpdate(entry.doc)
+            ) {
+              await untilAborted(pending, lifetime);
+            }
             lifetime.throwIfAborted();
             const access = getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
             if (access !== 'edit' && access !== 'view')
@@ -185,15 +196,23 @@ export function createLocalAgentDocuments(
               throw error;
             }
           }
-          const pending = entry.detach?.pendingUpdates();
+          const readsCanvas = request.op === 'geometry' || request.op === 'render';
+          const pendingUpdate = () =>
+            entry.detach?.pendingUpdates() ?? pendingWorkspaceUpdate(entry.doc);
+          const pending = readsCanvas ? pendingUpdate() : undefined;
           // A revisioned geometry or render request already carries the helper's
           // design snapshot. If the editor is mid-write, answer from that snapshot
           // without reading a partially integrated canvas.
-          const requestSnapshotOnly = pending !== undefined &&
-            (request.op === 'geometry' || request.op === 'render') &&
-            request.revision !== undefined;
+          const requestSnapshotOnly =
+            pending !== undefined && readsCanvas && request.revision !== undefined;
           if (pending && !requestSnapshotOnly) {
-            await pending;
+            for (
+              let waiting: Promise<void> | undefined = pending;
+              waiting;
+              waiting = pendingUpdate()
+            ) {
+              await untilAborted(waiting, lifetime);
+            }
             lifetime.throwIfAborted();
           }
           return handler((documentId) => {

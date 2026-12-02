@@ -38,6 +38,15 @@ export interface PartedWorkspaceApply {
   finishNow(): void;
 }
 
+// Consumers that need a whole write wait through publication of its applied head.
+const activeApplies = new WeakMap<WorkspaceDoc, Set<Promise<void>>>();
+
+export function pendingWorkspaceUpdate(
+  document: WorkspaceDoc,
+): Promise<void> | undefined {
+  return activeApplies.get(document)?.values().next().value;
+}
+
 /** Integrates a live write across tasks, presenting its canonical commit once. */
 export function applyWorkspaceUpdateInParts({
   document,
@@ -126,6 +135,14 @@ export function applyWorkspaceUpdateInParts({
     settle = resolve;
     fail = reject;
   });
+  const active = activeApplies.get(document) ?? new Set<Promise<void>>();
+  activeApplies.set(document, active);
+  active.add(done);
+  const releaseIntegration = () => {
+    active.delete(done);
+    if (active.size === 0) activeApplies.delete(document);
+  };
+  void done.then(releaseIntegration, releaseIntegration);
   const end = () => {
     if (finished) return;
     finished = true;

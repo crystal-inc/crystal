@@ -28,6 +28,7 @@ import { localAgentEditorWork } from './localAgentEditorWork';
 import { renderLocalLook } from './renderLocalLook';
 import { captureLocalPage } from './captureLocalPage';
 import { compileLocalPrograms } from './compileLocalPrograms';
+import { untilAborted } from '../untilAborted';
 import type { BrowserHost, ClientHost } from '@/platform';
 
 export type LocalAgentEditorRequestHandler = (
@@ -100,21 +101,6 @@ export async function handleLocalAgentEditorRequest(
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** `work`, or the signal's reason once it aborts, whichever comes first. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    void work.catch(() => undefined);
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener('abort', onAbort, { once: true });
-    work
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener('abort', onAbort));
-  });
 }
 
 async function answer(

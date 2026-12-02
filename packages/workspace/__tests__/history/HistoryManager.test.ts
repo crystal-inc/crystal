@@ -602,6 +602,40 @@ describe('HistoryManager (store-agnostic)', () => {
       return action;
     };
 
+    it('rebases a later slice over a user write whose entry is above it', () => {
+      const { manager, store, routes } = setup();
+      const agent = { kind: 'agent', label: 'Agent' };
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      const action = manager.holdAction(agent, 'first-write');
+      routes.set(agent, (batch) => action.record(batch));
+      store.write(agent, () => store.set(node, 'x', 1));
+      store.write(user, () => store.set(node, 'y', 2));
+      store.write(agent, () => store.set(node, 'y', 3));
+      expect(manager.undoDepth).toBe(1);
+      action.commit();
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent', undefined]);
+
+      manager.undo(store);
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([0, 0]);
+    });
+
+    it('keeps a reserved entry below an atomic action opened after its first write', () => {
+      const { manager, store, routes } = setup();
+      const agent = { kind: 'agent', label: 'Agent' };
+      store.write(remote, () => store.create(node, { x: 0, y: 0 }));
+      const action = manager.holdAction(agent, 'first-write');
+      routes.set(agent, (batch) => action.record(batch));
+      store.write(agent, () => store.set(node, 'x', 1));
+      const edit = manager.beginScope('Edit', user);
+      store.write(user, () => store.set(node, 'y', 2));
+      action.commit();
+      manager.rollbackScope(edit, store);
+      expect([store.get(node, 'x'), store.get(node, 'y')]).toEqual([1, 0]);
+      expect(manager.undoEntries().map((entry) => entry.label)).toEqual(['Agent']);
+      manager.undo(store);
+      expect(store.get(node, 'x')).toBe(0);
+    });
+
     it('lands as one new entry on top, after the entries made meanwhile', () => {
       const { manager, store, routes } = setup();
       const action = held(manager, routes);

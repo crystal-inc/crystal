@@ -29,6 +29,7 @@ import {
   HISTORY_LIMIT,
   HistoryManager,
   type HeldHistoryAction,
+  type HeldHistoryPlacement,
   type HistoryEntry,
   type HistoryEvent,
   type HistoryScope,
@@ -229,16 +230,18 @@ export class Undo {
 
   /**
    * Hold the transactions written under `writeOrigin` for one action that
-   * enters history only on `commit`, as one entry on top (see
-   * `HistoryManager.holdAction`).
+   * enters history only on `commit` as one entry (see `HistoryManager.holdAction`).
    */
   holdAction(
     writeOrigin: object,
-    { includeExcluded = true }: { includeExcluded?: boolean } = {},
+    {
+      includeExcluded = true,
+      placement,
+    }: { includeExcluded?: boolean; placement?: HeldHistoryPlacement } = {},
   ): HeldHistoryAction {
     if (this.held.has(writeOrigin))
       throw new Error('This origin already holds an action');
-    const action = this.history.holdAction(writeOrigin);
+    const action = this.history.holdAction(writeOrigin, placement);
     const release = () => this.held.delete(writeOrigin);
     const owned: HeldHistoryAction = {
       record: (batch) =>

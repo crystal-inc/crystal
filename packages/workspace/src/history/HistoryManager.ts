@@ -37,8 +37,8 @@
  * action's steps roll back to that writer's values in the same way.
  *
  * A held action ({@link HistoryManager.holdAction}) is background work kept
- * off both stacks until it lands as one new entry on top; an action open
- * meanwhile sees its writes as another writer's.
+ * off both stacks until it lands as one new entry; an action open meanwhile
+ * sees its writes as another writer's.
  *
  * Retention: a batch may carry store resources kept alive for a later undo
  * (removed content). They follow the action — an undone entry hands them to
@@ -130,7 +130,7 @@ interface ForeignWrites {
 export interface HistoryScope {
   readonly label: string | undefined;
   readonly origin: unknown;
-  readonly baselineUndoLength: number;
+  baselineUndoLength: number;
   /** Origins whose writes are the action's own: its origin and the host's. */
   readonly members: ReadonlySet<unknown>;
   /** The entry the action writes into, once it has one. */
@@ -198,6 +198,10 @@ export interface HeldHistoryAction {
   /** Drop the held steps: what was written stands outside history. */
   discard(): void;
 }
+
+/** A sliced write keeps its first write's position. A background action
+ * such as an import enters history when it commits. */
+export type HeldHistoryPlacement = 'first-write' | 'commit';
 
 export class HistoryManager {
   /** Origin of every store transaction this manager writes. */
@@ -418,25 +422,35 @@ export class HistoryManager {
       const key = stepKey(step);
       const at = own.index.get(key)!;
       if (own.steps[at] !== step) continue;
-      let lowest: HistoryStep | undefined;
-      let newest: HistoryStep | undefined;
-      for (let index = from; index < this.undoStack.length; index += 1) {
-        const entry = this.undoStack[index]!;
-        if (scope.entries.has(entry)) continue;
-        const other = entry.index.get(key);
-        if (other === undefined) continue;
-        lowest ??= entry.steps[other];
-        newest = entry.steps[other];
-      }
-      if (
-        lowest?.kind !== 'property' ||
-        newest?.kind !== 'property' ||
-        !historyValuesEqual(newest.after, step.before)
-      )
-        continue;
-      own.steps[at] = { ...step, before: lowest.before };
+      const rebased = this.rebaseUnderNewerWrites(step, key, from, scope.entries);
+      if (rebased === step) continue;
+      own.steps[at] = rebased;
       (own.rollbackBefore ??= new Map()).set(at, step.before);
     }
+  }
+
+  private rebaseUnderNewerWrites(
+    step: HistoryStep,
+    key: string,
+    from: number,
+    ignored?: ReadonlySet<MutableEntry>,
+  ): HistoryStep {
+    if (step.kind !== 'property') return step;
+    let oldest: HistoryStep | undefined;
+    let newest: HistoryStep | undefined;
+    for (let index = from; index < this.undoStack.length; index += 1) {
+      const entry = this.undoStack[index]!;
+      if (ignored?.has(entry)) continue;
+      const other = entry.index.get(key);
+      if (other === undefined) continue;
+      oldest ??= entry.steps[other];
+      newest = entry.steps[other];
+    }
+    return oldest?.kind === 'property' &&
+      newest?.kind === 'property' &&
+      historyValuesEqual(newest.after, step.before)
+      ? { ...step, before: oldest.before }
+      : step;
   }
 
   private rememberForeign(scope: HistoryScope, step: HistoryStep): void {
@@ -551,39 +565,86 @@ export class HistoryManager {
 
   /**
    * An action written over time in the background that enters history only
-   * when it lands: its writes are held aside (an action open meanwhile sees
-   * them as another writer's), and `commit` pushes them as one entry on top
-   * of the stack, as if the whole action were made at that moment.
+   * when it settles. A sliced write reserves its position on the first
+   * recorded change. A background action lands on top when it commits.
    */
-  holdAction(origin: unknown): HeldHistoryAction {
-    const steps: HistoryStep[] = [];
+  holdAction(
+    origin: unknown,
+    placement: HeldHistoryPlacement = 'commit',
+  ): HeldHistoryAction {
+    let entry: MutableEntry | undefined;
     const retained: HistoryRetention[] = [];
+    let scopeAtFirstWrite: HistoryScope | null = null;
     let open = true;
+    const insertionIndex = () => {
+      if (entry && placement === 'first-write') {
+        const { id } = entry;
+        if ((this.undoStack.at(-1)?.id ?? 0) > id)
+          return this.undoStack.findIndex((other) => other.id > id);
+      }
+      return this.undoStack.length;
+    };
     return {
       record: (batch) => {
         if (!open) {
           batch.retention?.release();
           return;
         }
-        this.observeForeign(batch.steps);
-        steps.push(...batch.steps);
         if (batch.retention) retained.push(batch.retention);
+        if (batch.steps.length === 0) return;
+        if (!entry) {
+          entry = this.createEntry(origin, false);
+          if (placement === 'first-write') {
+            scopeAtFirstWrite = this.scope;
+            this.clearRedo();
+            this.stopCapturing();
+          }
+        }
+        const index = insertionIndex();
+        if (index < this.undoStack.length) {
+          const heldEntry = entry;
+          this.appendSteps(entry, batch.steps.map((step) => {
+            const key = stepKey(step);
+            return heldEntry.index.has(key)
+              ? step
+              : this.rebaseUnderNewerWrites(step, key, index);
+          }));
+        } else {
+          this.appendSteps(entry, batch.steps);
+        }
+        this.observeForeign(batch.steps);
       },
       commit: () => {
         if (!open) return false;
         open = false;
-        if (steps.length === 0) {
+        if (!entry) {
           releaseAll(retained);
           return false;
         }
-        this.clearRedo();
-        const entry = this.createEntry(origin, false);
-        this.appendSteps(entry, steps);
+        const index = insertionIndex();
+        if (placement === 'commit') {
+          this.clearRedo();
+          // Stamp commit-ordered entries here, so their ids follow stack order.
+          const label = labelOf(origin);
+          entry = {
+            ...entry,
+            id: ++nextEntryId,
+            label,
+            origin: label === undefined ? undefined : origin,
+          };
+          if (this.scope) this.scope.otherLastChange = 0;
+          else this.lastChange = 0;
+        } else if (
+          this.scope &&
+          this.scope !== scopeAtFirstWrite &&
+          index <= this.scope.baselineUndoLength
+        ) {
+          // An atomic action opened after this write. Its previously visible
+          // baseline now includes this entry.
+          this.scope.baselineUndoLength += 1;
+        }
         entry.retained.push(...retained);
-        this.undoStack.push(entry);
-        // Closed: the next write starts an entry of its own.
-        if (this.scope) this.scope.otherLastChange = 0;
-        else this.lastChange = 0;
+        this.undoStack.splice(index, 0, entry);
         this.emit('added', { entry, origin, type: 'undo' });
         this.trim();
         return true;

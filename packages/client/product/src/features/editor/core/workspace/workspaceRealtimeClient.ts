@@ -1240,7 +1240,10 @@ export function createWorkspaceRealtimeClient(
       : REMOTE_WORKSPACE_ORIGIN;
     // The commit owns one undo entry even when its parts span the capture window.
     const history = agent
-      ? options.document.undo.holdAction(origin, { includeExcluded: false })
+      ? options.document.undo.holdAction(origin, {
+          includeExcluded: false,
+          placement: 'first-write',
+        })
       : null;
     if (agent) rememberPreApplySelection(options.document);
     try {

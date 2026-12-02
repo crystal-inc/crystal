@@ -200,7 +200,10 @@ function replayServer(
   });
 }
 
-async function largePeerInsert(doc: WorkspaceDoc): Promise<Uint8Array> {
+async function largePeerInsert(
+  doc: WorkspaceDoc,
+  addMore?: (graph: ReturnType<WorkspaceDoc['getPages']>[number]['sceneGraph']) => void,
+): Promise<Uint8Array> {
   const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
     doc.captureSnapshot(),
   );
@@ -208,6 +211,7 @@ async function largePeerInsert(doc: WorkspaceDoc): Promise<Uint8Array> {
     const before = Y.encodeStateVector(peer.ydoc);
     const graph = peer.getPages()[0]!.sceneGraph;
     graph.batchUpdate(() => {
+      addMore?.(graph);
       for (let i = 0; i < 600; i += 1)
         graph.addNode({ ...createNode('rect', {}), id: `replayed-${i}` });
     });
@@ -593,6 +597,52 @@ describe('author-aware realtime apply', () => {
 });
 
 describe('a large live write', () => {
+  it('undoes a user edit above the agent row it interrupted', async () => {
+    const doc = await openDoc();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    await doc.atomic('Setup', () => {
+      graph.addNode({ ...createNode('rect', {}), id: 'existing', name: 'Before' });
+    });
+    expect(graph.getNode('existing')?.name).toBe('Before');
+    doc.undo.history.clear();
+    const bytes = await largePeerInsert(doc, (peer) => {
+      peer.updateNode('existing', { name: 'Agent' });
+    });
+    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const { client, head, socket } = await connect(doc, 'user-1', fetch);
+    const observed = observeFirstReplayPart(doc);
+    const applied = deferred<void>();
+    const stopHead = head.store.subscribe(() => {
+      if (head.store.getSnapshot().serverSequence === 6) applied.resolve();
+    });
+    try {
+      socket.message(replayHead(doc.id, bytes));
+      expect(await observed.firstPart).toBeLessThan(600);
+      expect(graph.getNode('existing')?.name).toBe('Agent');
+      expect(doc.undo.undoEntries()).toHaveLength(0);
+      await doc.atomic('Rename', () => {
+        graph.updateNode('existing', { name: 'Mine' });
+      });
+      await applied.promise;
+
+      expect(doc.undo.undoEntries()).toHaveLength(2);
+      await doc.undo.undoAsync();
+      expect(graph.getNode('existing')?.name).toBe('Agent');
+      expect(graph.getAllNodes().size).toBe(601);
+      await doc.undo.undoAsync();
+      expect(graph.getNode('existing')?.name).toBe('Before');
+      expect(graph.getAllNodes().size).toBe(1);
+      await doc.undo.redoAsync();
+      await doc.undo.redoAsync();
+      expect(graph.getNode('existing')?.name).toBe('Mine');
+      expect(graph.getAllNodes().size).toBe(601);
+    } finally {
+      stopHead();
+      observed.dispose();
+      await client.dispose();
+    }
+  });
+
   it('integrates an HTTP replay in parts without publishing its head or undo early', async () => {
     const doc = await openDoc();
     const bytes = await largePeerInsert(doc);
